@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import flow from "../dist/orb-flow.js"
 
-const { livePass, caption, opening, pageTokenOf, pickAgent, answerOf, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS } = flow
+const { livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
 
 test("C11: one rolling pass at a time, not too often, none past the 30 s cap", () => {
   assert.equal(LIVE_WORDS_CAP_MS, 30_000)
@@ -20,22 +20,65 @@ test("C11: the orb page uses the same numbers as the rules", async () => {
   assert.match(page, new RegExp(`EVERY_MS = ${LIVE_WORDS_EVERY_MS}\\b`))
 })
 
-test("the live caption keeps the newest words, whole", () => {
-  assert.equal(caption("  hello   there "), "hello there")
-  const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ")
-  const c = caption(long, 40)
-  assert.ok(c.startsWith("…"))
-  assert.ok(c.endsWith("word59"))
-  assert.ok(!/^…\S*\d\S* /.test(c) || c.slice(1).split(" ").every((w) => /^word\d+$/.test(w)), "no cut word")
-  assert.ok(c.length <= 41)
+const words = (t) => t.split(" ").filter(Boolean)
+const long = "AgentX is restarting for an upgrade to version 0.319.0, which takes about three minutes; your message is kept. " +
+  "When it is back, the agent reads it and answers here, in this same conversation, and you can also read it in the Hub. " +
+  "Nothing else is needed from you. " +
+  Array.from({ length: 70 }, (_, i) => `word${i}`).join(" ") + "."
+
+test("#2597: the whole text comes back as phrases, nothing left out, nothing cut with …", () => {
+  const ps = phrasesOf(long)
+  assert.ok(ps.length > 3)
+  assert.deepEqual(words(ps.join(" ")), words(long), "every word, in order, once")
+  for (const p of ps) {
+    assert.ok(p.length <= PHRASE_MAX, `fits the pill: ${p}`)
+    assert.ok(!p.startsWith("…") && !p.endsWith("…"), "no … added")
+  }
+  assert.equal(ps.at(-1).endsWith("word69."), true)
 })
 
-test("the spoken answer shows its first words, whole", () => {
-  assert.equal(opening("Done."), "Done.")
-  const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ")
-  const o = opening(long, 40)
-  assert.ok(o.startsWith("word0 ") && o.endsWith("…"))
-  assert.ok(o.slice(0, -1).split(" ").every((w) => /^word\d+$/.test(w)), "no cut word")
+test("#2597: phrases break at sentences, then clauses, then whole words", () => {
+  assert.deepEqual(phrasesOf("  Done.  "), ["Done."])
+  assert.deepEqual(phrasesOf(""), [])
+  const two = "The first sentence is long enough to stand. The second one is long enough as well!"
+  assert.deepEqual(phrasesOf(two), ["The first sentence is long enough to stand.", "The second one is long enough as well!"])
+  const clauses = "This sentence goes on for a while about the machine and its disk, then it talks about the room the run needs; then the queue."
+  const ps = phrasesOf(clauses, 70)
+  assert.ok(ps[0].endsWith("disk,"), ps[0])
+  assert.ok(ps.every((p) => p.length <= 70))
+  const link = "See https://github.com/anis-marrouchi/agentx/issues/2597#issuecomment-1234567890-and-a-very-long-anchor-name-here"
+  assert.deepEqual(words(phrasesOf(link, 40).join(" ")), words(link), "a long link stays whole")
+})
+
+test("#2597: a very short piece joins its neighbour, so the pill never flashes one word", () => {
+  assert.deepEqual(phrasesOf("Okay. The agent is on it now and will answer soon."), ["Okay. The agent is on it now and will answer soon."])
+})
+
+test("#2597: each phrase stays for its words at reading speed, never under the floor", () => {
+  assert.ok(READ_WPM >= 200 && READ_WPM <= 240)
+  assert.equal(readMs("Done."), PHRASE_FLOOR_MS)
+  const twenty = Array.from({ length: 20 }, () => "word").join(" ")
+  assert.equal(readMs(twenty), Math.round((20 * 60_000) / READ_WPM))
+  const r = readingOf(long)
+  assert.deepEqual(r.map((p) => p.text), phrasesOf(long))
+  assert.equal(readingMs(r), r.reduce((s, p) => s + p.ms, 0) + (r.length - 1) * PHRASE_FADE_MS)
+  assert.equal(readingMs([]), 0)
+})
+
+test("#2597: live words show the newest phrase, whole, with no … in front", () => {
+  assert.equal(newestPhrase("hello there"), "hello there")
+  const n = newestPhrase(long)
+  assert.ok(n.endsWith("word69.") && !n.startsWith("…"))
+  assert.equal(newestPhrase(""), "")
+})
+
+test("#2597: the orb page fades with the same number as the rules", async () => {
+  const { readFile } = await import("node:fs/promises")
+  const page = await readFile(new URL("../resources/orb/orb.js", import.meta.url), "utf8")
+  assert.match(page, new RegExp(`FADE_MS = ${PHRASE_FADE_MS}\\b`))
+  const css = await readFile(new URL("../resources/orb/orb.css", import.meta.url), "utf8")
+  assert.match(css, new RegExp(`transition: opacity ${PHRASE_FADE_MS}ms`))
+  assert.doesNotMatch(css, /line-clamp/, "no clamp cuts the pill text")
 })
 
 test("the page token is read from window.AX_LOCAL_TOKEN, nothing else", () => {

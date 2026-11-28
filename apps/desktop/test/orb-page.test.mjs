@@ -51,6 +51,9 @@ function page() {
   const frames = []
   const recorders = []
   let clock = 1_000_000
+  // Timers run only when a test asks (tick), oldest first.
+  const timers = new Map()
+  let timerIds = 0
   class MediaRecorder {
     constructor(stream) {
       this.stream = stream
@@ -92,8 +95,11 @@ function page() {
     },
     requestAnimationFrame: (fn) => frames.push(fn),
     cancelAnimationFrame() {},
-    setTimeout: () => 0,
-    clearTimeout() {},
+    setTimeout: (fn, ms) => {
+      timers.set(++timerIds, { fn, ms })
+      return timerIds
+    },
+    clearTimeout: (id) => timers.delete(id),
     Blob,
     URLSearchParams,
     Uint8Array,
@@ -117,6 +123,14 @@ function page() {
     /** Runs the meter's next frame (it drives the rolling passes). */
     frame: () => frames.splice(0).forEach((f) => f()),
     later: (ms) => (clock += ms),
+    /** Runs the timers set so far (not the ones they set), and says which delays ran. */
+    tick: () => {
+      const due = [...timers.entries()]
+      due.forEach(([id]) => timers.delete(id))
+      due.forEach(([, t]) => t.fn())
+      return due.map(([, t]) => t.ms)
+    },
+    timers,
   }
 }
 
@@ -251,4 +265,49 @@ test("#2549: a plain hold on the orb still talks", async () => {
   p.els.orb.listeners.pointerup(at(10, 10))
   assert.equal(p.state(), "thinking")
   assert.equal(named(p, "dragMove").length, 0)
+})
+
+// #2597: the pill reads a long text phrase by phrase, with a fade between.
+test("#2597: phrases show one at a time, fade out, and the last one stays", () => {
+  const p = page()
+  const phrases = [
+    { text: "First phrase of the answer.", ms: 1800 },
+    { text: "Second phrase of the answer.", ms: 2000 },
+    { text: "Last phrase.", ms: 1800 },
+  ]
+  p.on.onState({ state: "speaking", title: "Coder", text: phrases.map((x) => x.text).join(" "), phrases })
+  assert.equal(p.text(), "First phrase of the answer.", "the first phrase, not all at once")
+  assert.equal(p.els.pill.hidden, false)
+  assert.deepEqual(p.tick(), [1800], "held for its reading time")
+  assert.ok(p.els.text.classes.has("fading"), "fades out to make room")
+  assert.equal(p.text(), "First phrase of the answer.")
+  assert.deepEqual(p.tick(), [220], "the fade")
+  assert.equal(p.text(), "Second phrase of the answer.")
+  assert.ok(!p.els.text.classes.has("fading"), "fades in")
+  p.tick()
+  p.tick()
+  assert.equal(p.text(), "Last phrase.")
+  assert.equal(p.timers.size, 0, "the last phrase stays until the app says otherwise")
+})
+
+test("#2597: a new state stops the reading at once", () => {
+  const p = page()
+  const phrases = [
+    { text: "One.", ms: 1800 },
+    { text: "Two.", ms: 1800 },
+  ]
+  p.on.onState({ state: "idle", title: "Not sent", text: "One. Two.", tone: "error", phrases })
+  assert.equal(p.text(), "One.")
+  p.on.onState({ state: "idle" }) // tapped, or a new turn
+  assert.equal(p.text(), "")
+  assert.equal(p.els.pill.hidden, true)
+  assert.equal(p.timers.size, 0, "no timer of the old reading is left")
+  assert.ok(!p.els.text.classes.has("fading"))
+})
+
+test("#2597: text without phrases (live words) shows at once, whole", () => {
+  const p = page()
+  p.on.onState({ state: "thinking", title: "Coder", text: "a short live line" })
+  assert.equal(p.text(), "a short live line")
+  assert.equal(p.timers.size, 0)
 })

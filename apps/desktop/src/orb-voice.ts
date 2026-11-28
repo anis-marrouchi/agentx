@@ -12,7 +12,7 @@
 // audio, words or token are logged.
 
 import { ipcMain, type IpcMainEvent } from "electron"
-import { answerOf, caption, failureNote, opening, MIN_TALK_MS, oneAtATime, pageTokenOf, pickAgent, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
+import { answerOf, failureNote, MIN_TALK_MS, newestPhrase, oneAtATime, pageTokenOf, pickAgent, readingMs, readingOf, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
 
 export interface OrbVoiceOptions {
@@ -30,7 +30,8 @@ export interface OrbVoiceOptions {
 
 const POLL_MS = 1_500
 const ANSWER_LIMIT_MS = 10 * 60_000
-const NOTE_MS = 6_000
+/** After the last phrase of a note, the pill stays this long before it rests (#2597). */
+const NOTE_LINGER_MS = 1_500
 const STT_LIMIT_MS = 60_000
 
 let o: OrbVoiceOptions
@@ -40,7 +41,26 @@ let thread: { id: string; node?: string; agent: string } | null = null
 const stt = oneAtATime()
 // Each turn has a number; a newer press (or a stop) makes older work drop its result.
 let turn = 0
-let noteTimer: NodeJS.Timeout | null = null
+// When the pill goes back to rest: after a note or a spoken answer has been
+// read in full (#2597). A new turn or a stop clears it.
+let restTimer: NodeJS.Timeout | null = null
+// When the pill has read the spoken answer to the end (ms since epoch).
+let readUntil = 0
+
+function clearRest(): void {
+  if (restTimer) clearTimeout(restTimer)
+  restTimer = null
+  readUntil = 0
+}
+
+/** The pill rests in `ms`, unless a newer turn or a stop comes first. */
+function restIn(ms: number): void {
+  if (restTimer) clearTimeout(restTimer)
+  restTimer = setTimeout(() => {
+    restTimer = null
+    o.show({ state: "idle" })
+  }, ms)
+}
 
 async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
   if (token === null) {
@@ -100,11 +120,13 @@ async function transcribe(bytes: ArrayBuffer, type: string, ms: number): Promise
 }
 
 /** A note on the pill, then back to rest. `text` is the whole message,
- *  never cut (#2598); `tone` tells a calm notice from an error. */
+ *  never cut (#2598); `tone` tells a calm notice from an error. The pill
+ *  reads it phrase by phrase and rests only once all of it was shown (#2597). */
 function note(title: string, text = "", tone: OrbNote["tone"] = "notice"): void {
-  o.show({ state: "idle", title, text, tone })
-  if (noteTimer) clearTimeout(noteTimer)
-  noteTimer = setTimeout(() => o.show({ state: "idle" }), NOTE_MS)
+  clearRest()
+  const phrases = readingOf(text)
+  o.show({ state: "idle", title, text, tone, phrases })
+  restIn(readingMs(phrases) + NOTE_LINGER_MS)
 }
 
 async function agentNow(): Promise<{ id: string; name: string } | null> {
@@ -156,6 +178,7 @@ async function readThread(): Promise<ThreadMessage[]> {
 async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<void> {
   const mine = ++turn
   const live = (): boolean => mine === turn
+  clearRest()
   if (ms < MIN_TALK_MS) return note("Hold the orb while you speak, then let go.")
   o.show({ state: "thinking", text: "Writing it down…" })
   try {
@@ -169,7 +192,7 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
     // The same conversation while the orb talks to the same agent.
     if (thread && thread.agent !== agent.id) thread = null
     const before = (await readThread()).length
-    o.show({ state: "thinking", title: agent.name, text: caption(words) })
+    o.show({ state: "thinking", title: agent.name, text: newestPhrase(words) })
     const r = await call("/api/assistant", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -200,7 +223,7 @@ async function answer(name: string, before: number, live: () => boolean): Promis
     if (a.kind === "working") {
       // The agent's words as they come, while it works; before it starts,
       // why it waits (room on the machine, an upgrade).
-      if (a.partial) o.show({ state: "thinking", title: name, text: caption(a.partial) })
+      if (a.partial) o.show({ state: "thinking", title: name, text: newestPhrase(a.partial) })
       else if (a.notice) o.show({ state: "thinking", title: name, text: a.notice, tone: "notice" })
       continue
     }
@@ -210,7 +233,10 @@ async function answer(name: string, before: number, live: () => boolean): Promis
 }
 
 async function speak(name: string, text: string, live: () => boolean): Promise<void> {
-  o.show({ state: "speaking", title: name, text: opening(text) })
+  // All of the answer, phrase by phrase at reading speed (#2597).
+  const phrases = readingOf(text)
+  o.show({ state: "speaking", title: name, text, phrases })
+  readUntil = Date.now() + readingMs(phrases)
   const r = await call("/api/assistant/voice/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -239,7 +265,7 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     const pass = stt.tryRun(() => transcribe(bytes, type, ms as number))
     if (!pass) return o.send("orb:partial", null, id)
     pass.then(
-      (text) => o.send("orb:partial", mine === turn ? caption(text) : null, id),
+      (text) => o.send("orb:partial", mine === turn ? newestPhrase(text) : null, id),
       (err) => {
         o.log("orb: a rolling pass failed", err)
         o.send("orb:partial", null, id) // the page keeps the meter
@@ -254,13 +280,24 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   ipcMain.on("orb:cancel", (e) => {
     if (!o.isOrb(e)) return
     turn++
+    clearRest()
     o.show({ state: "idle" })
   })
   // A new recording: whatever the orb was doing for the last one stops.
   ipcMain.on("orb:begin", (e) => {
-    if (o.isOrb(e)) turn++
+    if (!o.isOrb(e)) return
+    turn++
+    clearRest()
   })
+  // The voice ended. The pill may still be reading (speech is slower than
+  // reading, but not always): it rests once the last phrase was shown.
   ipcMain.on("orb:played", (e) => {
-    if (o.isOrb(e)) o.show({ state: "idle" })
+    if (!o.isOrb(e)) return
+    const left = readUntil - Date.now()
+    if (left > 0) restIn(left + NOTE_LINGER_MS)
+    else {
+      clearRest()
+      o.show({ state: "idle" })
+    }
   })
 }

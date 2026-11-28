@@ -12,6 +12,9 @@ export interface OrbView {
   level?: number
   /** A note that is not the agent's answer: "notice" (calm) or "error" (#2598). */
   tone?: "notice" | "error"
+  /** The text as timed phrases (#2597): the page reads them out one by one,
+   *  with a fade between, instead of showing `text` at once. */
+  phrases?: { text: string; ms: number }[]
 }
 
 /** The answer to say: audio from the node, or text for the system's own voice. */

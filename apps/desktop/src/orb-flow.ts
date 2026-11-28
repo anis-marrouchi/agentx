@@ -15,8 +15,16 @@ export const LIVE_WORDS_EVERY_MS = 2_500
 export const MIN_TALK_MS = 350
 /** A recording stops by itself after two minutes, as on the phone. */
 export const MAX_TALK_MS = 120_000
-/** The pill shows the tail of the words, no more than this many characters. */
-export const CAPTION_MAX = 140
+/** One phrase on the pill is at most about this many characters (three short lines). */
+export const PHRASE_MAX = 100
+/** A phrase shorter than this joins the next one, so the pill never flashes one word. */
+export const PHRASE_MIN = 24
+/** Reading speed for the pill (#2597): an average reader, 200–240 words a minute. */
+export const READ_WPM = 220
+/** A phrase stays at least this long, however short it is. */
+export const PHRASE_FLOOR_MS = 1_800
+/** The fade between two phrases; orb.js and orb.css use the same number. */
+export const PHRASE_FADE_MS = 220
 
 export type PassDecision = "pass" | "skip" | "meter"
 
@@ -54,22 +62,108 @@ export function oneAtATime(): {
   return { busy: () => running > 0, tryRun: (fn) => (running > 0 ? undefined : run(fn)), run }
 }
 
-/** The last words, whole words only, with "…" in front when cut: the live caption. */
-export function caption(text: string, max = CAPTION_MAX): string {
-  const t = String(text || "").replace(/\s+/g, " ").trim()
-  if (t.length <= max) return t
-  const tail = t.slice(t.length - max)
-  const space = tail.indexOf(" ")
-  return "…" + (space > 0 && space < 24 ? tail.slice(space + 1) : tail)
+/** Whitespace folded to single spaces. */
+function plain(text: string): string {
+  return String(text || "").replace(/\s+/g, " ").trim()
 }
 
-/** The first words of an answer, whole words only, with "…" after when cut: what the orb says. */
-export function opening(text: string, max = CAPTION_MAX): string {
-  const t = String(text || "").replace(/\s+/g, " ").trim()
-  if (t.length <= max) return t
-  const head = t.slice(0, max)
-  const space = head.lastIndexOf(" ")
-  return (space > max - 24 ? head.slice(0, space) : head) + "…"
+/** Pieces of `text` cut after each mark that `at` finds, marks kept. */
+function cutAfter(text: string, at: RegExp): string[] {
+  return text
+    .split(at)
+    .map((p) => p.trim())
+    .filter(Boolean)
+}
+
+/** Whole words in runs of at most `max` characters, the runs about the same length. */
+function wordRuns(text: string, max: number): string[] {
+  const words = text.split(" ")
+  const runs = Math.ceil(text.length / max)
+  const target = Math.ceil(text.length / runs)
+  const out: string[] = []
+  let cur = ""
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w
+    if (cur && (next.length > max || cur.length >= target)) {
+      out.push(cur)
+      cur = w
+    } else cur = next
+  }
+  if (cur) out.push(cur)
+  return out
+}
+
+/**
+ * The whole text as phrases for the pill (#2597), in order, nothing left
+ * out and nothing cut with "…": sentences first, a long sentence at its
+ * commas, semicolons and dashes (clauses packed together while they fit),
+ * a still-long clause at whole words. A very
+ * short piece joins the next one while both fit. A single word longer than
+ * `max` (a link) stays whole; the pill wraps it.
+ */
+export function phrasesOf(text: string, max = PHRASE_MAX): string[] {
+  const t = plain(text)
+  if (!t) return []
+  const pieces: string[] = []
+  for (const sentence of cutAfter(t, /(?<=[.!?…])\s+(?=\S)/)) {
+    if (sentence.length <= max) {
+      pieces.push(sentence)
+      continue
+    }
+    // Clauses packed together while they fit, so a phrase reads as a thought.
+    let cur = ""
+    for (const clause of cutAfter(sentence, /(?<=[,;:])\s+|\s+(?=[—–] )/)) {
+      if (cur && cur.length + 1 + clause.length <= max) {
+        cur = `${cur} ${clause}`
+        continue
+      }
+      if (cur) pieces.push(cur)
+      cur = ""
+      if (clause.length <= max) cur = clause
+      else pieces.push(...wordRuns(clause, max))
+    }
+    if (cur) pieces.push(cur)
+  }
+  const out: string[] = []
+  for (const p of pieces) {
+    const last = out[out.length - 1]
+    if (last !== undefined && (last.length < PHRASE_MIN || p.length < PHRASE_MIN) && last.length + 1 + p.length <= max) {
+      out[out.length - 1] = `${last} ${p}`
+    } else out.push(p)
+  }
+  return out
+}
+
+/** How long a phrase stays on the pill: its words at reading speed, never under the floor. */
+export function readMs(phrase: string): number {
+  const words = plain(phrase).split(" ").filter(Boolean).length
+  return Math.max(PHRASE_FLOOR_MS, Math.round((words * 60_000) / READ_WPM))
+}
+
+/** One phrase on the pill and how long it stays there. */
+export interface PillPhrase {
+  text: string
+  ms: number
+}
+
+/** The whole text as timed phrases: what the orb page reads out on the pill. */
+export function readingOf(text: string): PillPhrase[] {
+  return phrasesOf(text).map((p) => ({ text: p, ms: readMs(p) }))
+}
+
+/** How long the pill needs for all of it, fades included. */
+export function readingMs(phrases: readonly PillPhrase[]): number {
+  return phrases.reduce((sum, p) => sum + p.ms, 0) + Math.max(0, phrases.length - 1) * PHRASE_FADE_MS
+}
+
+/**
+ * Live words (what you say, what the agent writes while it works): the
+ * newest phrase, whole, with no "…" in front. The rest is read in full
+ * when the turn ends.
+ */
+export function newestPhrase(text: string): string {
+  const all = phrasesOf(text)
+  return all[all.length - 1] || ""
 }
 
 /** The token a dashboard page on this machine carries (window.AX_LOCAL_TOKEN), or "" when it has none. */
