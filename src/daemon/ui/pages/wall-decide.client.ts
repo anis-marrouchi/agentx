@@ -464,7 +464,7 @@ export const WALL_DECIDE_CSS = `
 .wdc__tabs button { flex: 1 1 0; }
 .wdc__fold { border-bottom: 1px solid var(--ax-border); }
 .wdc__fold > summary { margin: 8px 10px 0; }
-.wdc__fold > summary > .ax-af-count { margin-left: 0; }
+.wdc__fold .axp-fold__t { flex: none; }
 .wdc__chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 12px; }
 .wdc__chip { font: inherit; font-size: var(--ax-fs-sm); padding: 5px 14px; min-height: 36px; border-radius: var(--ax-radius-pill); border: 1px solid var(--ax-border-2); background: var(--ax-bg); color: var(--ax-text); cursor: pointer; }
 .wdc__chip.is-on { background: var(--ax-text); color: var(--ax-bg); border-color: var(--ax-text); }

@@ -57,7 +57,7 @@ describe("Hub folds: the header", () => {
   it("uses the shared count chip (ax-af-count), adds classes, and can leave an empty chip for a script to fill", () => {
     const h = hubFoldHtml("chat.agents", "Agents", null, "<div></div>", { cls: "hc__sfold", summaryCls: "x__h", countId: "hc-strip-n" })
     expect(h).toBe('<details class="axp-fold hc__sfold" data-fold="chat.agents" open><summary class="axp-fold__h x__h"><span class="axp-fold__t">Agents</span><span class="ax-af-count" id="hc-strip-n" data-n="0"></span></summary><div></div></details>')
-    expect(HUB_FOLDS_CSS).toContain(".axp-fold > summary > .ax-af-count { margin-left: auto;")
+    expect(HUB_FOLDS_CSS).toContain(".axp-fold__t { flex: 1; min-width: 0; }")
     expect(HUB_FOLDS_CSS).not.toContain("axp-fold__n")
   })
   it("is self-contained, so the page script can call it after injectFns()", () => {

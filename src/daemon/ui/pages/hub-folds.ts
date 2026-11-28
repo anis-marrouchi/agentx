@@ -132,8 +132,8 @@ export const HUB_FOLDS_CSS = `
 .axp-fold > summary::-webkit-details-marker { display: none; }
 .axp-fold > summary::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; -webkit-mask: ${HUB_CHEVRON_MASK} center / contain no-repeat; mask: ${HUB_CHEVRON_MASK} center / contain no-repeat; transition: transform 150ms ease-out; }
 .axp-fold[open] > summary::before { transform: rotate(90deg); }
-/* The count is the shared chip (ax-af-count); in a fold header it sits at the end. */
-.axp-fold > summary > .ax-af-count { margin-left: auto; letter-spacing: 0; text-transform: none; }
+/* The count is the shared chip (ax-af-count, styled only in affect.css.ts): the title grows, so the chip sits at the end. */
+.axp-fold__t { flex: 1; min-width: 0; }
 .axp-fold > summary:focus-visible { outline: 2px solid var(--ax-ring, var(--ax-accent)); outline-offset: 1px; }
 @media (hover: hover) { .axp-fold > summary:hover { color: var(--ax-text-2); } }
 [data-cap]:not(.is-all) > :nth-child(n+${HUB_CAP + 1}) { display: none; }
