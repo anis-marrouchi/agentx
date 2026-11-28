@@ -10,6 +10,7 @@ import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
 import { loadDaemonConfig, type DaemonConfig } from "./config"
 import { dashboardTokenForNode } from "./mesh-auth"
+import { proxyTaskArtifact } from "./task-artifact-proxy"
 import { handleLogin, hasSession, hasStreamTicket, isOffBox, pageToken, redirectToLogin, streamTicket, STREAM_TICKET_TTL_S } from "./dashboard-session"
 import { loadOperatorKey, OPERATOR_HEADER } from "@/requests/operator"
 import { currentPeople, handleMemberRequest } from "./member-routes"
@@ -1431,6 +1432,23 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     if (!nodeUrl || !agentId) { sendJson(res, 400, { error: "node and agent query params required" }); return }
     const up = new URLSearchParams({ task: u.searchParams.get("task") || "", path: u.searchParams.get("path") || "" })
     await proxyNodeGet(res, ctx, nodeUrl, `/agents/${encodeURIComponent(agentId)}/project?${up}`, "application/json; charset=utf-8")
+    return
+  }
+
+  // A file a run sent with its answer, for the Hub's Session tab (#2101 R15):
+  // the node's own GET /app-files serves it, with the phone's checks
+  // (app-files-api.ts, task-artifact-proxy.ts). Owner only.
+  //   GET /api/task/artifact?node=<url>&agent=<id>&file=<declared path>
+  if ((method === "GET" || method === "HEAD") && path === "/api/task/artifact") {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    const u = new URL(req.url || "/", "http://localhost")
+    const nodeUrl = u.searchParams.get("node")
+    const agentId = u.searchParams.get("agent")
+    const file = u.searchParams.get("file")
+    if (!nodeUrl || !agentId || !file) { sendJson(res, 400, { error: "node, agent and file query params required" }); return }
+    const target = await allowedNode(ctx, nodeUrl)
+    if (!target) { sendJson(res, 403, { error: "node not in dashboard allowlist", target: nodeUrl.replace(/\/+$/, "") }); return }
+    await proxyTaskArtifact(req, res, { url: target, token: dashboardTokenForNode(ctx.config.dashboard, target) }, agentId, file)
     return
   }
 
@@ -2970,6 +2988,20 @@ async function proxyTaskHistory(
   await proxyNodeGet(res, ctx, nodeUrl, upstreamPath)
 }
 
+/** The node's URL when it is in the dashboard's allowlist (its own daemon,
+ *  its dashboard.daemons, its mesh peers), else null. */
+async function allowedNode(ctx: { config: DaemonConfig }, nodeUrl: string): Promise<string | null> {
+  const target = nodeUrl.replace(/\/+$/, "")
+  const allowed = new Set<string>()
+  allowed.add(ctx.config.dashboard.daemonUrl.replace(/\/+$/, ""))
+  for (const d of ctx.config.dashboard.daemons) allowed.add(d.url.replace(/\/+$/, ""))
+  try {
+    const peers = await fetchMeshPeers(ctx.config.dashboard.daemonUrl.replace(/\/+$/, ""), ctx.config.dashboard.token)
+    for (const p of peers) allowed.add(p.url.replace(/\/+$/, ""))
+  } catch { /* */ }
+  return allowed.has(target) ? target : null
+}
+
 /** A GET passed on to a daemon in the dashboard's allowlist (its own, its
  *  dashboard.daemons, its mesh peers) with that node's token. */
 async function proxyNodeGet(
@@ -2979,16 +3011,9 @@ async function proxyNodeGet(
   upstreamPath: string,
   contentType?: string,
 ): Promise<void> {
-  const target = nodeUrl.replace(/\/+$/, "")
-  const allowed = new Set<string>()
-  allowed.add(ctx.config.dashboard.daemonUrl.replace(/\/+$/, ""))
-  for (const d of ctx.config.dashboard.daemons) allowed.add(d.url.replace(/\/+$/, ""))
-  try {
-    const peers = await fetchMeshPeers(ctx.config.dashboard.daemonUrl.replace(/\/+$/, ""), ctx.config.dashboard.token)
-    for (const p of peers) allowed.add(p.url.replace(/\/+$/, ""))
-  } catch { /* */ }
-  if (!allowed.has(target)) {
-    sendJson(res, 403, { error: "node not in dashboard allowlist", target })
+  const target = await allowedNode(ctx, nodeUrl)
+  if (!target) {
+    sendJson(res, 403, { error: "node not in dashboard allowlist", target: nodeUrl.replace(/\/+$/, "") })
     return
   }
   const tokenForNode = dashboardTokenForNode(ctx.config.dashboard, target)

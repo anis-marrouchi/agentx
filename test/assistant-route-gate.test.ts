@@ -365,4 +365,20 @@ describe("daemon /agents/:id/workspace?path= and its dashboard proxy (#2101 R17)
     expect(await res.json()).toMatchObject({ kind: "file", path: "chart.png", content: "png" })
     expect((await call(board, "GET", `/api/task/workspace?node=${encodeURIComponent("http://elsewhere.invalid")}&agent=helper&path=`, owner)).status).toBe(403)
   })
+
+  // #2101 R15: the Session tab opens a sent file through the node's /app-files.
+  it("serves a sent file to the owner alone, through the node's /app-files", async () => {
+    const daemonUrl = await serveDaemon(buildDaemon(MESH_CONFIG), () => LOCAL)
+    const config = daemonConfigSchema.parse({ node: { id: "board", name: "board" }, dashboard: { token: OWNER, daemonUrl } })
+    const board = await listen((req, res) => { void handleBoardRequest(req, res, { boards: [], sources: new Map(), token: OWNER, config } as never) })
+    const art = (file: string, node = daemonUrl) => `/api/task/artifact?node=${encodeURIComponent(node)}&agent=helper&file=${encodeURIComponent(file)}`
+    expect((await call(board, "GET", art("chart.png"))).status).toBe(401)
+    const res = await call(board, "GET", art("chart.png"), owner)
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toBe("image/png")
+    expect(await res.text()).toBe("png")
+    // The node's own checks hold: nothing outside the workspace.
+    expect((await call(board, "GET", art("../outside.png"), owner)).status).toBe(403)
+    expect((await call(board, "GET", art("chart.png", "http://elsewhere.invalid"), owner)).status).toBe(403)
+  })
 })
