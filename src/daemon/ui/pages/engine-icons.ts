@@ -1,7 +1,7 @@
 // --- The AI engines' own logos, in their own colours (#2272) ---
 //
 // One map for every Hub page that shows an engine (an agent's tier:
-// claude-code, codex-cli, gemini-cli, opencode, sdk) or a model family
+// claude-code, codex-cli, gemini-cli, opencode, antigravity-cli, sdk) or a model family
 // (anthropic, openai, google, from ltProvider in wall-tree.ts). Anis
 // (req-01M8A6K917P220JRN9A49SXC0W, 2026-11-25): the original icons, with
 // the original colours.
@@ -29,6 +29,7 @@ export function engineIconKey(key: string): string {
   if (k === "gemini-cli") return "gemini-cli"
   if (k === "google" || k === "gemini") return "gemini"
   if (k === "opencode") return "opencode"
+  if (k === "antigravity-cli" || k === "antigravity") return "antigravity"
   return "other"
 }
 
@@ -49,12 +50,15 @@ export function engineIcon(key: string, cls?: string, label?: string): string {
       '<path fill="#1E1E2E" fill-rule="evenodd" clip-rule="evenodd" d="M19.74 1.444a2.816 2.816 0 012.816 2.816v15.48a2.816 2.816 0 01-2.816 2.816H4.26a2.816 2.816 0 01-2.816-2.816V4.26A2.816 2.816 0 014.26 1.444h15.48zM7.236 8.564l7.752 3.728-7.752 3.727v2.802l9.557-4.596v-3.866L7.236 5.763v2.801z"/>',
     gemini: '<path fill="#3186FF" d="' + spark + '"/><path fill="url(#' + id + 'a) none" d="' + spark + '"/><path fill="url(#' + id + 'b) none" d="' + spark + '"/><path fill="url(#' + id + 'd) none" d="' + spark + '"/>',
     opencode: '<path fill="currentColor" fill-rule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z"/>',
+    // The Antigravity arch (#2614); its blurred colour wash drawn as one gradient of the same colours.
+    antigravity: '<path fill="url(#' + id + 'v) #3186FF" d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"/>',
     other: '<circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
   }
   const grads = (w: string): string => {
     const id = "ax-eng-" + w + "-"
     const g: Record<string, string> = {
       codex: '<linearGradient id="' + id + 'c" gradientUnits="userSpaceOnUse" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"/><stop offset=".5" stop-color="#7A9DFF"/><stop offset="1" stop-color="#3941FF"/></linearGradient>',
+      antigravity: '<linearGradient id="' + id + 'v" gradientUnits="userSpaceOnUse" x1="2" x2="22" y1="20" y2="3"><stop stop-color="#3186FF"/><stop offset=".35" stop-color="#00B95C"/><stop offset=".65" stop-color="#FBBC04"/><stop offset="1" stop-color="#FC413D"/></linearGradient>',
       "gemini-cli": '<linearGradient id="' + id + 'g" gradientUnits="userSpaceOnUse" x1="24" x2="0" y1="6.587" y2="16.494"><stop stop-color="#EE4D5D"/><stop offset=".328" stop-color="#B381DD"/><stop offset=".476" stop-color="#207CFE"/></linearGradient>',
       gemini: '<linearGradient id="' + id + 'a" gradientUnits="userSpaceOnUse" x1="7" x2="11" y1="15.5" y2="12"><stop stop-color="#08B962"/><stop offset="1" stop-color="#08B962" stop-opacity="0"/></linearGradient>' +
         '<linearGradient id="' + id + 'b" gradientUnits="userSpaceOnUse" x1="8" x2="11.5" y1="5.5" y2="11"><stop stop-color="#F94543"/><stop offset="1" stop-color="#F94543" stop-opacity="0"/></linearGradient>' +
@@ -70,7 +74,7 @@ export function engineIcon(key: string, cls?: string, label?: string): string {
   // Either way the output stays the same for the same input.
   const doc = typeof document !== "undefined" ? document : null
   if (doc && doc.body && !doc.getElementById("ax-eng-defs")) {
-    const all = ["codex", "gemini-cli", "gemini"].map(grads).join("")
+    const all = ["codex", "gemini-cli", "gemini", "antigravity"].map(grads).join("")
     doc.body.insertAdjacentHTML("afterbegin", '<svg id="ax-eng-defs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><defs>' + all + "</defs></svg>")
   }
   const defs = !doc && grads(which) ? "<defs>" + grads(which) + "</defs>" : ""

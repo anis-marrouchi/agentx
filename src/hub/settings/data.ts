@@ -31,7 +31,7 @@ export interface LiveReply { nodes?: LiveNode[] }
 export interface TokenRow { revokedAt?: string | null; expiresAt?: string | null }
 
 export const ENGINE_NAMES: Record<string, string> = {
-  "claude-code": "Claude Code", "codex-cli": "Codex", opencode: "OpenCode", sdk: "Anthropic API (SDK)", orchestrator: "Orchestrator", "gemini-cli": "Gemini CLI",
+  "claude-code": "Claude Code", "codex-cli": "Codex", opencode: "OpenCode", sdk: "Anthropic API (SDK)", orchestrator: "Orchestrator", "gemini-cli": "Gemini CLI", "antigravity-cli": "Antigravity",
 }
 /** The engines Add agent offers, as the old Settings does. */
 export const ENGINE_CHOICES = ["claude-code", "codex-cli", "opencode", "sdk", "orchestrator"] as const

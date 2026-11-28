@@ -45,6 +45,8 @@ export interface LtAgent {
   id: string
   name?: string
   model?: string
+  /** Its engine (claude-code, codex-cli, antigravity-cli…), for the row icon (#2614). */
+  tier?: string
   color?: string
   lastActive?: string
   lastSummary?: { text: string; at: string; ok: boolean }
@@ -145,8 +147,12 @@ export function ltModel(model: unknown): string {
   return m
 }
 
-/** Which provider runs the model, for its icon. */
-export function ltProvider(model: unknown): string {
+/** Which icon a row shows: the engine when the agent runs on another CLI
+ *  than Claude Code (an Antigravity agent on Opus shows Antigravity, #2614),
+ *  else the family of its model. */
+export function ltProvider(model: unknown, tier?: unknown): string {
+  const t = String(tier || "").toLowerCase()
+  if (t === "antigravity-cli" || t === "codex-cli" || t === "gemini-cli" || t === "opencode") return t
   const m = String(model || "").toLowerCase()
   if (/^claude|^anthropic|opus|sonnet|haiku|fable/.test(m)) return "anthropic"
   if (/^gpt|^o\d|codex|openai/.test(m)) return "openai"
@@ -301,7 +307,7 @@ export function liveTreeModel(nodes: LtNode[], posts: LtPost[], now: number): Lt
       shown[a.id] = true
       const base = {
         agentId: a.id, agentName: String(a.name || a.id), color: a.color || null,
-        model: ltModel(a.model), provider: ltProvider(a.model),
+        model: ltModel(a.model), provider: ltProvider(a.model, a.tier),
       }
       const running = a.runningTasks || []
       for (const t of running) {
