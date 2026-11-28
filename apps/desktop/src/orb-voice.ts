@@ -46,6 +46,9 @@ let turn = 0
 let restTimer: NodeJS.Timeout | null = null
 // When the pill has read the spoken answer to the end (ms since epoch).
 let readUntil = 0
+// The turn whose answer the page is playing; -1 when none. orb:played from
+// any other turn is a late end of an older play and is ignored.
+let playTurn = -1
 
 function clearRest(): void {
   if (restTimer) clearTimeout(restTimer)
@@ -213,6 +216,9 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
 
 async function answer(name: string, before: number, live: () => boolean): Promise<void> {
   const t0 = Date.now()
+  // The waiting notice on the pill now: shown again only when it changes,
+  // so a long one keeps reading across polls instead of restarting (#2597).
+  let noticeShown = ""
   while (live() && Date.now() - t0 < ANSWER_LIMIT_MS) {
     await new Promise((r) => setTimeout(r, POLL_MS))
     if (!live()) return
@@ -223,8 +229,14 @@ async function answer(name: string, before: number, live: () => boolean): Promis
     if (a.kind === "working") {
       // The agent's words as they come, while it works; before it starts,
       // why it waits (room on the machine, an upgrade).
-      if (a.partial) o.show({ state: "thinking", title: name, text: newestPhrase(a.partial) })
-      else if (a.notice) o.show({ state: "thinking", title: name, text: a.notice, tone: "notice" })
+      if (a.partial) {
+        noticeShown = ""
+        o.show({ state: "thinking", title: name, text: newestPhrase(a.partial) })
+      } else if (a.notice && a.notice !== noticeShown) {
+        noticeShown = a.notice
+        // heldLine and the upgrade-hold line run past PHRASE_MAX: read them whole.
+        o.show({ state: "thinking", title: name, text: a.notice, tone: "notice", phrases: readingOf(a.notice) })
+      }
       continue
     }
     return speak(name, a.text, live)
@@ -245,11 +257,16 @@ async function speak(name: string, text: string, live: () => boolean): Promise<v
   if (!live()) return
   const type = r.headers.get("content-type") || ""
   if (r.ok && type.startsWith("audio/")) {
-    o.send("orb:play", { audio: await r.arrayBuffer(), type, text })
+    const audio = await r.arrayBuffer()
+    if (!live()) return
+    playTurn = turn
+    o.send("orb:play", { audio, type, text })
     return
   }
   const d = (await r.json().catch(() => ({}))) as { fallback?: string; text?: string }
+  if (!live()) return
   // No voice on the node: the system's own voice says it (orb page).
+  playTurn = turn
   o.send("orb:play", { text: d.text || text, system: true })
 }
 
@@ -293,6 +310,10 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   // reading, but not always): it rests once the last phrase was shown.
   ipcMain.on("orb:played", (e) => {
     if (!o.isOrb(e)) return
+    // Only the end of the turn now playing counts: a late end of an older
+    // play must not rest a newer turn (#2597).
+    if (playTurn !== turn) return
+    playTurn = -1
     const left = readUntil - Date.now()
     if (left > 0) restIn(left + NOTE_LINGER_MS)
     else {

@@ -235,8 +235,10 @@
 
   // --- Playing the answer ---
   let player = null // { audio?, meter?, url? }
+  let playGen = 0 // bumped by every stop; a play reports its end only while current
 
   function stopPlaying(tell) {
+    playGen++
     if (player) {
       player.audio?.pause()
       player.meter?.stop()
@@ -250,7 +252,11 @@
 
   bridge?.onPlay((p) => {
     stopPlaying(false)
+    // Only this play may report its end: cancel() on an older one fires its
+    // onend/onerror later, and that must not rest a newer turn (#2597).
+    const mine = playGen
     const done = () => {
+      if (mine !== playGen) return
       stopPlaying(false)
       bridge?.played()
     }
@@ -320,7 +326,8 @@
 
   // --- The orb: hold to talk, drag to move, tap to stop ---
   // A move of more than 4 px drags the window; a press in idle records until
-  // release; a press while the agent works or speaks stops it.
+  // release; a press while the agent works or speaks stops it; a tap in idle
+  // while the pill shows a note puts the note away.
   let press = null
   orb.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return
@@ -360,6 +367,12 @@
     if (!press) return
     clearTimeout(press.holdTimer)
     if (press.holding) stopTalk()
+    else if (!press.dragging && press.before === "idle" && !$("pill").hidden) {
+      // A tap while a note is being read (#2597): put it away and rest.
+      stopReading()
+      render({ state: "idle" })
+      bridge?.cancel()
+    }
     bridge?.dragEnd()
     press = null
   }

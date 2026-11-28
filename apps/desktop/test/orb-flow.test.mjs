@@ -172,3 +172,14 @@ test("#2598: dashboard failures are plain words, never a bare HTTP code", () => 
   }
   for (const s of [0, 400, 401, 404, 500, 502, 503]) assert.doesNotMatch(failureNote(s).text + failureNote(s).title, /^HTTP \d+$|\bHTTP \d{3}\b/)
 })
+
+test("#2597: with Reduce Motion, phrases change in place, without a fade or a blank gap", async () => {
+  const { readFile } = await import("node:fs/promises")
+  const css = await readFile(new URL("../resources/orb/orb.css", import.meta.url), "utf8")
+  const m = css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)
+  assert.ok(m, "a reduced-motion block")
+  const block = m[1]
+  assert.match(block, /\.pill-text\s*\{\s*transition:\s*none;\s*\}/, "no fade between phrases")
+  assert.match(block, /\.pill-text\.fading\s*\{\s*opacity:\s*1;\s*\}/, "the fading phrase stays visible: no blank gap")
+  assert.match(block, /\.pill\s*\{\s*animation:\s*pill-fade 120ms/, "the pill only fades in, no slide")
+})

@@ -311,3 +311,64 @@ test("#2597: text without phrases (live words) shows at once, whole", () => {
   assert.equal(p.text(), "a short live line")
   assert.equal(p.timers.size, 0)
 })
+
+// #2597 review: a tap in idle puts away a note being read.
+test("#2597: a tap in idle while a note reads puts it away and ends the turn", () => {
+  const p = page()
+  const phrases = [
+    { text: "AgentX is upgrading, back in about 3 minutes.", ms: 1800 },
+    { text: "If the restart stops this message, send it again then.", ms: 2600 },
+  ]
+  p.on.onState({ state: "idle", title: "Coder", text: phrases.map((x) => x.text).join(" "), tone: "notice", phrases })
+  assert.equal(p.els.pill.hidden, false)
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  assert.equal(p.els.pill.hidden, true, "the note is gone")
+  assert.equal(p.text(), "")
+  assert.equal(p.timers.size, 0, "no reading or hold timer is left")
+  assert.equal(named(p, "cancel").length, 1, "the app clears its rest timer")
+  assert.equal(named(p, "begin").length, 0, "a tap never talks")
+})
+
+test("#2597: a tap in idle with nothing shown does nothing", () => {
+  const p = page()
+  p.on.onState({ state: "idle" })
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  assert.equal(named(p, "cancel").length, 0)
+})
+
+test("#2597: a drag in idle moves the orb and keeps the note", () => {
+  const p = page()
+  p.on.onState({ state: "idle", title: "Coder", text: "A note.", tone: "notice", phrases: [{ text: "A note.", ms: 1800 }] })
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointermove(at(40, 40))
+  p.els.orb.listeners.pointerup(at(40, 40))
+  assert.equal(p.els.pill.hidden, false)
+  assert.equal(named(p, "cancel").length, 0)
+})
+
+// #2597 review: cancel() on an older utterance fires its end later; only the
+// play now current may report played.
+test("#2597: a late end of an older play does not report played", () => {
+  const p = page()
+  const spoken = []
+  const synth = { speak: (u) => spoken.push(u), cancel() {} }
+  p.ctx.window.speechSynthesis = synth
+  p.ctx.speechSynthesis = synth
+  p.ctx.window.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text
+    }
+  }
+  p.ctx.SpeechSynthesisUtterance = p.ctx.window.SpeechSynthesisUtterance
+  p.on.onPlay({ text: "older answer" })
+  p.on.onPlay({ text: "newer answer" })
+  assert.equal(spoken.length, 2)
+  spoken[0].onerror() // the cancel of the older one, settling late
+  assert.equal(named(p, "played").length, 0, "the older play is not current")
+  spoken[1].onend()
+  assert.equal(named(p, "played").length, 1)
+  spoken[1].onerror() // a second end of the same play
+  assert.equal(named(p, "played").length, 1, "reported once")
+})
