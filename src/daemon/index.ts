@@ -2836,6 +2836,16 @@ export class AgentXDaemon {
       applied.push(`people(${next.people.length})`)
     }
 
+    // Routing (#2012): the job → model table is read when a run starts, from
+    // the registry's own config reference; hand it over even when `agents`
+    // has an add or remove waiting for a restart.
+    const routing = next.decisions.routing
+    if (JSON.stringify(this.config.decisions.routing) !== JSON.stringify(routing)) {
+      this.registry.setRouting(routing)
+      const tableChanged = JSON.stringify(this.config.decisions.routing.jobModels) !== JSON.stringify(routing.jobModels)
+      applied.push(tableChanged ? `decisions.routing.jobModels(${routing.jobModels.length})` : "decisions.routing")
+    }
+
     if (!meshHandled) restartRequired.push("mesh")
     if (JSON.stringify(this.config.node) !== JSON.stringify(next.node)) {
       restartRequired.push("node")

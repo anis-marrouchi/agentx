@@ -2,7 +2,7 @@ import { DELIVERED_SPOKEN, DELIVERED_TEXT, MidTurnInbox, midTurnChat, midTurnKey
 import { redactSourcesRead } from "@/situations/sources/redact"
 import type { DaemonConfig, AgentDef } from "@/daemon/config"
 import { modelAfterSwitch } from "./engine-model"
-import { cheapModelForEngine, triageModelFor, type RouteResult } from "./routing"
+import { cheapModelForEngine, tableModelFor, triageModelFor, type RouteResult } from "./routing"
 import { canHoldUpgrade, coldResumeChoice, heldEdgeRoute, isWarm, modelFitsRuntime, modelToStore, namedModelRotates, ownerWarmReturn, resumeModel, sameModel, warmEdgeRotates } from "./session-model"
 import { IMPLIED_AT, edgeModelForEngine, edgePlanFor, edgeRouteLog, edgeSeatOn, jobModelFor, routeTaskEdge, type EdgeRouteResult } from "./edge-routing"
 import { labelToolSetRun, startToolSetShadow } from "./tool-set"
@@ -42,7 +42,7 @@ import { describeJobState, JOB_STATE_ASK, JOB_STATE_RULE, jobStateInText, needsJ
 import { isQuietAnswer } from "@/crons/quiet"
 import { withoutExitMarker } from "@/crons/exit-check"
 import { emitSignal } from "@/improve/signals"
-import { queueCostSignals, startTokens } from "@/improve/cost"
+import { jobTypeOf, queueCostSignals, startTokens } from "@/improve/cost"
 import { queueAwarenessSignals, type RunEnd } from "@/improve/awareness"
 import { queueBayanSignals } from "@/improve/bayan"
 import { MessageQueue, staleQueueNote, type QueueMode, type QueuedMessage } from "./message-queue"
@@ -1482,6 +1482,12 @@ export class AgentRegistry {
    *  they start, so the next turn is stamped from the new list. */
   setPeople(people: DaemonConfig["people"]): void {
     this.config = { ...this.config, people }
+  }
+
+  /** Swap the routing block on a config reload (#2012): the job → model
+   *  table and the routing models are read when a run starts. */
+  setRouting(routing: DaemonConfig["decisions"]["routing"]): void {
+    this.config = { ...this.config, decisions: { ...this.config.decisions, routing } }
   }
 
   /** People permissions (#379): the note a limited person is answered with
@@ -3848,7 +3854,21 @@ export class AgentRegistry {
       // queueing (#455). The answer is still in hand before the task runs.
       // A run started only by triage events (a label, a close) goes to the
       // configured triage model first: a fixed rule, no seat asked (#615).
-      const triage = !task.model
+      // A row in the job → model table comes before it: a model named on
+      // the task wins, then the row, then triage, then the seat (#2012).
+      // It is the same kind of fixed rule, so it takes triage's place.
+      const jobRow = !task.model
+        ? tableModelFor({
+            tier: state.def.tier,
+            jobType: jobTypeOf(task.agentId, channel, chatId, task.workflowId, wakeKindOf(task.context)),
+            rows: this.config.decisions.routing.jobModels,
+            isFollowUp: Boolean(resumeSessionId),
+            sessionIdleMs: resumeSessionId ? priorIdleMs : null,
+          })
+        : undefined
+      const triage = jobRow?.downgraded
+        ? jobRow
+        : !task.model
         ? triageModelFor({
             tier: state.def.tier,
             channel,

@@ -1,6 +1,7 @@
 import { askSeat } from "@/decisions/seat"
 import { PRE_SPAWN_SEAT_TIMEOUT_MS } from "@/decisions/limits"
 import { CACHE_TTL_MS } from "./prompt-cache"
+import { jobKey, type JobType } from "@/improve/cost"
 import {
   TASK_TIER_SEAT,
   taskTierQuestions,
@@ -191,6 +192,58 @@ export async function routeTaskModel(opts: RouteOptions): Promise<RouteResult> {
     seat: "answered",
     reason: `mechanical task (${p.toFixed(2)} below ${threshold}) → ${opts.cheapModel}`,
   }
+}
+
+// --- Job type → model table (#2012) ---
+//
+// A fixed rule like the triage model below: a row names one repeating job
+// (a cron, a workflow, or a kind of daemon wake) and the model its runs
+// use. Nothing is asked. The rows live in config and are read at each
+// start, so a deleted row applies to the next run. No rows: no change.
+
+export interface JobModelRow {
+  agent?: string
+  channel: string
+  job: string
+  model: string
+  off?: string
+}
+
+export interface JobModelOptions {
+  tier: string
+  jobType: JobType
+  rows?: JobModelRow[]
+  isFollowUp: boolean
+  sessionIdleMs?: number | null
+  cacheTtlMs?: number
+}
+
+/** The job id a row matches: the workflow id, the cron id, or
+ *  `wake:<kind>`. Null for a chat job type, which no row can name. */
+export function jobIdOf(jt: JobType): string | null {
+  return jt.workflowId ?? jt.cronId ?? (jt.wakeKind ? `wake:${jt.wakeKind}` : null)
+}
+
+/** The table's model for this run, or a kept result. Pure: no seat, no I/O. */
+export function tableModelFor(opts: JobModelOptions): RouteResult {
+  const keep = (reason: string): RouteResult => ({ downgraded: false, needsFlagship: null, reason })
+  const jt = opts.jobType
+  if (!opts.rows?.length) return keep("no job model rows")
+  if (channelKeepsConfiguredModel(jt.channel)) return keep(`${jt.channel} requests retain the configured model`)
+  const job = jobIdOf(jt)
+  if (!job) return keep("a chat job type has no row")
+  // A row naming this agent wins over a row for every agent, in any order.
+  const live = opts.rows.filter((r) => !r.off && r.job === job && r.channel === jt.channel)
+  const row = live.find((r) => r.agent === jt.agentId) ?? live.find((r) => !r.agent)
+  if (!row) return keep(`no row for ${jobKey(jt)}`)
+  const model = cheapModelForEngine(opts.tier, { cheapModels: { [opts.tier]: row.model } })
+  if (!model) return keep(`row model ${row.model} does not fit ${opts.tier}`)
+  if (opts.isFollowUp) {
+    const idle = opts.sessionIdleMs ?? 0
+    const ttl = opts.cacheTtlMs ?? CACHE_TTL_MS
+    if (idle < ttl) return keep(`follow-up on a warm cache (idle ${Math.round(idle / 1000)}s) — keeping the session's model`)
+  }
+  return { model, downgraded: true, needsFlagship: null, reason: `${jobKey(jt)} → ${model} (row)` }
 }
 
 // --- Triage model (#615) ---
