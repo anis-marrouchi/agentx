@@ -14,12 +14,13 @@
 // It stops and restarts `node dist/cli.js demo`: run it on CI or a demo
 // machine only, never beside a daemon you use.
 import { execSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { setTimeout as sleep } from "node:timers/promises"
+import { closeChrome, pickChrome } from "./headless-chrome.mjs"
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const { values: args } = parseArgs({ options: { out: { type: "string" } } })
@@ -27,11 +28,7 @@ const out = resolve(args.out || join(tmpdir(), "agentx-hub-reconnect"))
 mkdirSync(out, { recursive: true })
 const base = "http://127.0.0.1:18931"
 const token = process.env.HUB_CHECK_TOKEN || "ci-demo-only-token"
-const chromePath = process.env.CHROME_PATH || [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
-].find(existsSync)
-if (!chromePath) throw new Error("Set CHROME_PATH to Chrome or Chromium")
+const chromePath = pickChrome(["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"])
 
 const port = 9333
 const profile = mkdtempSync(join(tmpdir(), "hub-reconnect-"))
@@ -42,8 +39,7 @@ const chrome = spawn(chromePath, ["--headless=new", "--disable-gpu", "--no-first
 // Chrome keeps writing its profile while it closes: wait for it to exit,
 // and never let removing the temporary profile change the result.
 const done = async (code) => {
-  try { chrome.kill() } catch {}
-  await Promise.race([new Promise((r) => chrome.once("exit", r)), sleep(5000)])
+  await closeChrome(chrome, port)
   try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch {}
   process.exit(code)
 }

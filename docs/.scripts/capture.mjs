@@ -7,6 +7,7 @@ import { dirname, resolve, join } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
+import { closeChrome, pickChrome } from "../../scripts/headless-chrome.mjs"
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const out = resolve(repo, "docs/public/screenshots")
@@ -14,11 +15,7 @@ const target = process.env.AGENTX_DASHBOARD || "http://127.0.0.1:18931"
 if (target !== "http://127.0.0.1:18931") throw new Error("Refusing a non-demo dashboard target")
 const cfg = JSON.parse(readFileSync(resolve(repo, ".agentx-demo/node-a/agentx.json"), "utf8"))
 if (cfg.node?.id !== "demo-laptop" || cfg.agents?.cx?.provider !== "demo") throw new Error("Expected the isolated scripted demo")
-const chromePath = process.env.CHROME_PATH || [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
-].find(existsSync)
-if (!chromePath) throw new Error("Set CHROME_PATH to Chrome or Chromium")
+const chromePath = pickChrome()
 
 const askSteps = [
   { click: ".ax-chat__pill" },
@@ -201,11 +198,12 @@ const chrome = spawn(chromePath, ["--headless=new", "--mute-audio", "--disable-g
 let launchError
 chrome.on("error", e => { launchError = e })
 let ws
+let port
 try {
   const portFile = join(profile, "DevToolsActivePort")
   for (let i = 0; !existsSync(portFile) && i < 100; i++) { if (launchError) throw launchError; await sleep(100) }
   if (!existsSync(portFile)) throw new Error("Chrome did not start; check local process permissions")
-  const port = readFileSync(portFile, "utf8").split("\n")[0]
+  port = readFileSync(portFile, "utf8").split("\n")[0]
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
   ws = new WebSocket(pages.find(p => p.type === "page").webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }) })
@@ -321,8 +319,6 @@ try {
   }
 } finally {
   ws?.close()
-  chrome.kill("SIGTERM")
-  await sleep(1000)
-  if (chrome.exitCode === null && chrome.signalCode === null) chrome.kill("SIGKILL")
+  await closeChrome(chrome, port)
   rmSync(profile, { recursive: true, force: true })
 }
