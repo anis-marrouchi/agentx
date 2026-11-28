@@ -20,6 +20,7 @@ import "../../web/task-conversation/styles.css"
 import "../shell/chat-markdown.css"
 import { apiFetch, apiPost } from "../api"
 import { followTaskStream, taskStreamUrl } from "../shell/chat-stream"
+import { BoxMic, appendWords } from "../shell/Mic"
 import { Button, Icon, Kbd, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { Ago, Rows, TaskSection } from "./parts"
 import {
@@ -163,6 +164,7 @@ function Steer({ run, node, onNewRun }: { run: RequestRun; node: string; onNewRu
           placeholder="Steer it: your words go in as its next turn" aria-label="Steer the run"
           className="max-h-[200px] min-h-8 flex-1 resize-none self-center bg-transparent py-1 text-base leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground md:text-sm"
         />
+        <BoxMic append={(w) => setText((t) => appendWords(t, w))} onNote={(n) => setNote({ text: n?.text ?? "", err: !!n?.err })} disabled={busy} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" variant="outline" size="icon-sm" aria-label="Stop" onClick={() => void stop()} className="shrink-0 rounded-full">

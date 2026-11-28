@@ -37,6 +37,7 @@ import {
   type CloseKind, type LiveSnapshot, type TaskAddress, type TaskRead,
 } from "./task-data"
 import { addressRun, requestRuns } from "./runs"
+import { BoxMic, appendWords } from "../shell/Mic"
 
 const TaskRuns = lazy(() => import("./TaskRuns"))
 
@@ -303,10 +304,12 @@ function Actions({ read, live, nameOf }: { read: TaskRead; live: LiveSnapshot | 
               )}
             </>
           )}
+          <span className="ml-auto" />
+          <BoxMic append={(w) => setText((t) => appendWords(t, w))} onNote={(n) => setNote(n?.text ?? "")} disabled={busy} />
           <Tooltip>
             <TooltipTrigger asChild>
               <button type="submit" aria-label="Comment" disabled={!text.trim() || busy}
-                className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground">
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground">
                 <Icon name="arrow-up" />
               </button>
             </TooltipTrigger>
