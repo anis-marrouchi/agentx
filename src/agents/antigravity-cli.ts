@@ -53,6 +53,8 @@ export class AgyStream {
   error?: string
   private steps?: AgyUsage
   private total?: AgyUsage
+  /** Tool steps whose start was told and whose end was not yet. */
+  private openTools = new Set<string>()
 
   /** This run's tokens. The steps are summed because they belong to this
    *  run alone; the `result` total is the fallback when no step carried one. */
@@ -60,9 +62,10 @@ export class AgyStream {
     return this.steps ?? this.total
   }
 
-  /** Read one line. Returns the event when the line is one, and the text it
-   *  added to the answer, if any. A line that is not JSON returns null. */
-  push(line: string): { event: any; delta?: string } | null {
+  /** Read one line. Returns the event when the line is one, the text it
+   *  added to the answer, if any, and its tool step as claude-code events
+   *  (#2606). A line that is not JSON returns null. */
+  push(line: string): { event: any; delta?: string; toolEvents?: any[] } | null {
     if (!line.trim()) return null
     let event: any
     try { event = JSON.parse(line) } catch { return null }
@@ -86,6 +89,10 @@ export class AgyStream {
         this.text += body.text_delta
         return { event, delta: body.text_delta }
       }
+      if (body.step_type === "tool") {
+        const toolEvents = this.toolEvents(body)
+        if (toolEvents.length) return { event, toolEvents }
+      }
     }
     if (event.event === "result") {
       if (body.usage) this.total = toUsage(body.usage)
@@ -97,5 +104,30 @@ export class AgyStream {
       }
     }
     return { event }
+  }
+
+  /** A tool step as the assistant `tool_use` / user `tool_result` events
+   *  claude-code sends, so the Task page, trace steps, tool tallies, turn
+   *  watch and chat badges read agy's tools as they read Claude's (#2606).
+   *  agy sends one ACTIVE line when a tool starts and one DONE line, with
+   *  its output, when it ends. */
+  private toolEvents(body: any): any[] {
+    const info = body.tool_info && typeof body.tool_info === "object" ? body.tool_info : {}
+    const name = typeof info.name === "string" && info.name ? info.name : typeof body.tool_name === "string" && body.tool_name ? body.tool_name : "tool"
+    const id = `agy_${body.conversation_id ?? this.sessionId ?? ""}_${body.step_index ?? ""}`
+    const input = info.parameters && typeof info.parameters === "object" ? info.parameters : {}
+    const use = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } }
+    const state = String(body.state ?? "")
+    const failed = /ERROR|FAIL|CANCEL/i.test(state) || Boolean(info.error)
+    if (state !== "DONE" && !failed) {
+      if (this.openTools.has(id)) return []
+      this.openTools.add(id)
+      return [use]
+    }
+    const out: any[] = this.openTools.delete(id) ? [] : [use]
+    const raw = info.output ?? info.error
+    const content = typeof raw === "string" ? raw : raw == null ? "" : JSON.stringify(raw)
+    out.push({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, is_error: failed }] } })
+    return out
   }
 }

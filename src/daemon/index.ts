@@ -9771,7 +9771,9 @@ export class AgentXDaemon {
               const first = Object.values(input).find((x) => typeof x === "string") as string | undefined
               return first ? first.replace(/\s+/g, " ").slice(0, 48) : ""
             }
-            const emittedTools = new Set<string>()
+            // Badge id → tool name, so a tool_result can end its badge.
+            const emittedTools = new Map<string, string>()
+            const endedTools = new Set<string>()
             const onEvent = (event: any) => {
               const kind = event?.type
               if (kind === "tool_call") {
@@ -9790,9 +9792,19 @@ export class AgentXDaemon {
                 // block id so re-emitted message snapshots don't double-badge.
                 for (const block of event.message.content) {
                   if (block?.type === "tool_use" && block.id && !emittedTools.has(block.id)) {
-                    emittedTools.add(block.id)
+                    emittedTools.set(block.id, block.name)
                     writeSse("tool", { status: "start", id: block.id, name: block.name, arg: toolArg(block.input) })
                   }
+                }
+              } else if (kind === "user" && Array.isArray(event.message?.content)) {
+                // The result of a badge started above (claude-code, and
+                // antigravity-cli through AgyStream, #2606).
+                for (const block of event.message.content) {
+                  const name = block?.type === "tool_result" ? emittedTools.get(block.tool_use_id) : undefined
+                  // Kept in the map: a re-sent message snapshot must not start it again.
+                  if (name === undefined || endedTools.has(block.tool_use_id)) continue
+                  endedTools.add(block.tool_use_id)
+                  writeSse("tool", { status: "result", id: block.tool_use_id, name, error: block.is_error === true })
                 }
               }
             }
