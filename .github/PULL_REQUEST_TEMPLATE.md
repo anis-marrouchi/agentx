@@ -26,6 +26,11 @@ after looking. Hub page still in the old style? Add it to issue #2218. -->
 
 - [ ] New controls are hidden by default or the PR says why they must always show (Rule B, progressive disclosure).
 
+<!-- UI PR? Keep one line below (docs/design/vision.md). A vision change
+needs the owner's yes, quoted with its date. Not a UI PR? Delete it. -->
+
+Vision: fits / changes <what>
+
 ## Verification
 
 Commands run and results; include OS/Node version for installation changes:

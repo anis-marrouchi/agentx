@@ -51,6 +51,14 @@ orca-design is the default skill for every Hub and app page, component and user 
 - Every UI PR says in its description that it follows orca-design, and the reviewer checks it against the skill.
 - Settings: only the new Settings from the #2101 mocks (ST1–ST5) is accepted. A PR that shows, records or documents the old Settings page as finished work is not accepted. Where docs must still point at the old Settings, mark it as the interim Settings, to be re-recorded on the new one.
 
+## Hub Vision Rule (Anis 2026-11-28, #2616)
+
+- Before you design, build or review any Hub or phone UI, read `docs/design/vision.md` (what the Hub is for, its principles, the screens that must not come back) and `docs/design/screens.md` (the current implementation and last approved PR of each screen).
+- Every UI PR body has one line: `Vision: fits` or `Vision: changes <what>`. A vision change needs the owner's yes, quoted in the PR with its date.
+- A review fails when the line is missing, or the PR rebuilds a screen listed as superseded in `vision.md`.
+- Queued UI work older than 24 hours (an issue, a review note, a follow-up): check its screen's row in `screens.md` before you build. If the screen was superseded since, say so on the issue with the row and stop until the requester confirms. Rebase UI PRs on current main before review.
+- A PR that changes a screen updates its row in `screens.md`. A frozen old page is changed only with a PR body line `Old page change: <reason, with the issue number>` (the Hub screen gate checks it).
+
 ## Documentation Rule
 
 Applies to every change under `docs/` and to any code change that adds or renames a feature, setting or command. Full text and screenshot tooling: [CONTRIBUTING.md › Docs conventions](CONTRIBUTING.md#docs-conventions).

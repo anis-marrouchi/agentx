@@ -20,6 +20,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 import { apiGet, apiPost } from "../api"
 import { useLiveSnapshot } from "../live-react"
+import { BoxMic, appendWords } from "../shell/Mic"
 import type { HubPageProps } from "../registry"
 import { HUB_CAP, HUB_FOLDS_KEY, hubCapLabel, hubFoldIsOpen, hubFoldsRead } from "../../daemon/ui/pages/hub-folds"
 import { fdClock } from "../../daemon/ui/pages/wall-feed-model"
@@ -367,10 +368,12 @@ function Composer({ live, onPosted }: { live: FeedLive | undefined; onPosted: ()
           <Kbd className="mr-0.5 h-4 border-border bg-surface-2 px-[5px] font-sans text-[11px] leading-4">Enter</Kbd> to send,{" "}
           <Kbd className="mr-0.5 h-4 border-border bg-surface-2 px-[5px] font-sans text-[11px] leading-4">Shift Enter</Kbd> for a new line
         </span>
+        <span className="max-[1180px]:ml-auto" />
+        <BoxMic append={(w) => setText((t) => appendWords(t, w))} onNote={(n) => setNote(n?.text ?? "")} disabled={sending} />
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="submit" aria-label="Send" disabled={!text.trim() || sending}
-              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground max-[1180px]:ml-auto">
+              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground">
               <Icon name="arrow-up" />
             </button>
           </TooltipTrigger>

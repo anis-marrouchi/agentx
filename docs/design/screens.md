@@ -1,0 +1,78 @@
+# Hub screen register
+
+This page lists every Hub and phone screen: where its current code lives, the last merged pull request (PR) that set its approved design, and what is left of its old page. Read it with the [Hub vision](./vision.md) before you design, build or review a screen. When builders and reviewers work from their own memory of a screen, superseded designs come back after merges (issue #2616). This page is the one record they share.
+
+**Current** means what the owner sees by default: the React Hub (`src/hub/`), unless a row says otherwise. The old HTML pages (`src/daemon/ui/pages/wall*.ts`) are still served to people who are not the owner, with `?legacy=1`, and for pages listed in `dashboard.hub.legacyPages`. So they are frozen, not removed yet (#2457 removes them as their React page lands).
+
+## Screens
+
+| Screen | Current code | Last approved PR (sha) | Old page |
+|---|---|---|---|
+| Chat (agent conversation) | `src/hub/pages/ShellPage.tsx` | #2462 (46694ca1) | `wall-chat.client.ts`: frozen |
+| Composer card (ask box) | `src/hub/shell/Composer.tsx`, recorder `src/hub/shell/Mic.tsx` | #2462 (46694ca1), mic #2267 (8b29cdcb), recorder shared in #2616 | `wall-chat-input.client.ts`: frozen |
+| Side menu | `src/hub/shell/SideMenu.tsx`, on old pages `src/hub/shell/HubMenuFrame.tsx` | #2602 (9efa5927) | old rows in `wall.ts` step aside (`.is-react-menu`) |
+| Live sidebar (need you, unread, working) | `src/daemon/ui/pages/hub-agents.ts` (shared with React) | #2562 (bedc8ffc) | none |
+| Feed and List | `src/hub/feed/FeedPage.tsx` (`#page=feed-preview`) | #2596 (f205213a) | `wall-feed.client.ts`: frozen |
+| Tasks (by project) | `src/hub/pages/ShellTasks.tsx` | #2601 (cd41cb37) | none |
+| Task page (one per request) | `src/hub/task/TaskPage.tsx`, `src/hub/task/TaskRuns.tsx` | #2586 (5b5e8dba), runs #2478 (4656e42c), links #2532 (e6432bad) | `wall-task.client.ts`, `wall-task-ctl.ts`, `wall-task-session.ts`: frozen |
+| Session tab and Files | `src/hub/shell/SessionTab.tsx`, `src/hub/shell/FilesPanel.tsx` | #2612 (e022a422) | none |
+| Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
+| Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
+| Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2581 (91647666) | current: not moved to React yet |
+| Settings | `src/hub/settings/` (ST1 to ST5) | #2580 (9da50467), one menu #2481 (b38b435b) | `wall-settings*.client.ts`: frozen |
+| Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |
+| Activity | `src/hub/pages/ShellActivity.tsx` | #2491 (d63a0e79) | `wall-activity.client.ts`: frozen |
+| Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
+| Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4) | none |
+| Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa) | none |
+
+Jobs and Agents are the two screens still built on old pages. Until #2457 moves them, their old files are current: change them there, not in a new React copy.
+
+## Frozen old files
+
+The **Hub screen gate** check (`scripts/hub-screen-gate.mjs`) reads this table from the base branch. It fails a PR that changes one of these files unless the PR body has a line `Old page change: <reason, with the issue number>`. Use that line only for a fix that people who still get the old page need, such as a guest or a `legacyPages` user.
+
+| Old file | Status | Replaced by |
+|---|---|---|
+| `src/daemon/ui/pages/wall-chat.client.ts` | frozen | Chat in `ShellPage.tsx` |
+| `src/daemon/ui/pages/wall-chat-input.client.ts` | frozen | `Composer.tsx` |
+| `src/daemon/ui/pages/wall-feed.client.ts` | frozen | `FeedPage.tsx` |
+| `src/daemon/ui/pages/wall-task.client.ts` | frozen | `TaskPage.tsx` |
+| `src/daemon/ui/pages/wall-task-ctl.ts` | frozen | `TaskPage.tsx` |
+| `src/daemon/ui/pages/wall-task-session.ts` | frozen | `TaskRuns.tsx` |
+| `src/daemon/ui/pages/wall-settings*.client.ts` | frozen | `src/hub/settings/` |
+| `src/daemon/ui/pages/wall-workflows.client.ts` | frozen | `ShellWorkflows.tsx` |
+| `src/daemon/ui/pages/wall-activity.client.ts` | frozen | `ShellActivity.tsx` |
+
+Files the React Hub still imports (`hub-agents.ts`, `hub-folds.ts`, `wall-feed-model.ts`, `wall-files.ts`, `wall-sidebar.ts`, `wall-tree.ts`) are shared code, not frozen.
+
+## Boxes you write to an agent in
+
+Every one of them has the mic, from the one recorder in `src/hub/shell/Mic.tsx`. `test/hub-screen-contract.test.ts` reads this table and fails when a box loses it.
+
+| Box | File | Form label |
+|---|---|---|
+| Composer card (agent chat) | `src/hub/shell/Composer.tsx` | `data-shell="composer"` |
+| Task page comment | `src/hub/task/TaskPage.tsx` | `aria-label="Comment"` |
+| Feed new task | `src/hub/feed/FeedPage.tsx` | `aria-label="Give an agent a task"` |
+| Run steer | `src/hub/task/TaskRuns.tsx` | `aria-label="Steer the run"` |
+
+## Keep this page true
+
+1. A PR that changes a screen updates its row: the code path, and the PR number with its merge sha once merged.
+2. A PR that adds a box you write to an agent in adds a row to the boxes table and uses `MicButton` or `BoxMic` from `Mic.tsx`.
+3. A PR that moves a screen to React marks the old file `frozen` here; the PR that deletes it marks it `removed`.
+
+## Before you start older queued UI work
+
+When a UI issue, review note or follow-up has waited more than 24 hours, check its screen's row here before you build. If its last approved PR is newer than the note, or its old file is frozen, the work may target a superseded screen. Say so on the issue, with the row, and stop until the requester confirms. Rebase UI PRs on current main before review.
+
+## Check it worked
+
+1. Open a PR that changes a frozen file without an `Old page change:` line: the **Hub screen gate** check fails and names the file.
+2. Run `npx vitest run test/hub-screen-contract.test.ts`: it passes on main.
+
+## If something is wrong
+
+- The gate fails on a file that is current, not frozen: fix its row here in its own PR first; the gate reads the base branch.
+- A screen's row points at a PR that was reverted or replaced: update the row to the PR now on main, and name the reason in that PR.

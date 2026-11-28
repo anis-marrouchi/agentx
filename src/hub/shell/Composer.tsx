@@ -16,12 +16,12 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type Cli
 import { modelChoices } from "../../daemon/assistant-model"
 import { HubApiError } from "../api"
 import { Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { MicButton, appendWords, useRecorder } from "./Mic"
 
 /** Files one message may carry (assistant-upload.ts ATTACH_MAX). */
 export const ATTACH_MAX = 5
 export const MODEL_KEY = "ax-hub-chat-model"
 export const CHECK_KEY = "ax-hub-chat-mic-check"
-const MAX_REC_MS = 120_000
 
 export interface ComposerAgent { id: string; name: string; model?: string; tier?: string }
 export interface Attachment { name: string; path: string }
@@ -97,22 +97,16 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [note, setNote] = useState<{ text: string; err?: boolean } | null>(null)
   const [model, setModel] = useState("")
-  const [canRecord, setCanRecord] = useState(false)
-  const [recording, setRecording] = useState(false)
   const [checkFirst, setCheckFirst] = useState(false)
-  const [lastUrl, setLastUrl] = useState("")
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; chunks: Blob[]; at: number; timer: ReturnType<typeof setTimeout> } | null>(null)
   const nextKey = useRef(0)
 
   const choices = modelChoices(agent?.tier)
   const say = (t: string, err?: boolean) => setNote(t ? { text: t, err } : null)
 
-  // The browser's own parts are read after the first draw, so the server render matches.
+  // Read after the first draw, so the server render matches.
   useEffect(() => {
-    const nav = window.navigator as Navigator | undefined
-    setCanRecord(!!(nav?.mediaDevices?.getUserMedia && typeof window.MediaRecorder === "function"))
     // The old card keeps the plain "1" / "0", not JSON.
     try { setCheckFirst(localStorage.getItem(CHECK_KEY) === "1") } catch { /* private mode: off */ }
   }, [])
@@ -131,7 +125,6 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
     el.style.height = "auto"
     el.style.height = Math.min(el.scrollHeight, 160) + "px"
   }, [text])
-  useEffect(() => () => { if (lastUrl) URL.revokeObjectURL(lastUrl) }, [lastUrl])
 
   const uploading = drafts.some((d) => !d.path)
   const ready = drafts.filter((d) => d.path).map((d) => ({ name: d.name, path: d.path }))
@@ -203,50 +196,22 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
     try { localStorage.setItem(CHECK_KEY, v ? "1" : "0") } catch { /* kept for this page only */ }
     say(v ? "Recordings now wait in the box for you to send." : "Recordings now send when you stop.")
   }
-  const stopRec = () => { const c = rec.current; if (c) { clearTimeout(c.timer); if (c.r.state !== "inactive") c.r.stop() } }
-  const finish = async () => {
-    const c = rec.current
-    rec.current = null
-    setRecording(false)
-    if (!c) return
-    c.stream.getTracks().forEach((t) => t.stop())
-    const type = c.r.mimeType || "audio/webm"
-    const blob = new Blob(c.chunks, { type })
-    if (!blob.size) { say("Nothing was recorded.", true); return }
-    setLastUrl(URL.createObjectURL(blob))
-    say("Writing it down…")
-    try {
-      const d = await postRaw<{ text?: string }>("/api/assistant/voice/transcribe", blob, type.split(";")[0], { "X-Audio-Duration-Ms": String(Date.now() - c.at) })
-      if (!d.text) throw new Error("no words")
+  // The one recorder (Mic.tsx): its words wait in the box, or go at once.
+  const recorder = useRecorder({
+    onNote: (n) => setNote(n),
+    stopHint: checkFirst ? "Recording… press the mic again to stop." : "Recording… press the mic again to send.",
+    onText: async (words) => {
       if (checkFirst) {
-        setText((t) => (t.trim() ? t.trim() + " " + d.text : d.text!))
+        setText((t) => appendWords(t, words))
         box.current?.focus()
         say("Check it, then send.")
         return
       }
       say("")
-      await sendNow(d.text, true)
-    } catch (e) {
-      say("Not written down: " + (e instanceof Error ? e.message : "failed"), true)
-    }
-  }
-  const startRec = () => {
-    if (!agent) { say("Pick an agent first.", true); return }
-    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
-      const r = new MediaRecorder(stream)
-      const c = { r, stream, chunks: [] as Blob[], at: Date.now(), timer: setTimeout(stopRec, MAX_REC_MS) }
-      r.addEventListener("dataavailable", (e) => { if (e.data?.size) c.chunks.push(e.data) })
-      r.addEventListener("stop", () => { void finish() })
-      rec.current = c
-      r.start()
-      setRecording(true)
-      say(checkFirst ? "Recording… press the mic again to stop." : "Recording… press the mic again to send.")
-    }).catch(() => say("The browser did not give the microphone.", true))
-  }
-  const play = () => {
-    if (!lastUrl) return
-    new Audio(lastUrl).play().catch(() => say("Could not play the recording.", true))
-  }
+      await sendNow(words, true)
+    },
+  })
+  const { recording, lastUrl } = recorder
 
   return (
     <form onSubmit={submit} className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4" data-shell="composer">
@@ -308,15 +273,9 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
             </Tooltip>
           ) : null}
           <span className="ml-auto" />
-          {canRecord ? (
+          {recorder.canRecord ? (
             <>
-              <button
-                type="button" className={cn(round, recording && "border-transparent bg-[var(--ax-red-t)] text-err-ink hover:bg-[var(--ax-red-t)]")}
-                aria-label="Record a voice message" aria-pressed={recording} title="Record a voice message" disabled={!agent}
-                onClick={() => (recording ? stopRec() : startRec())}
-              >
-                <Icon name="mic" />
-              </button>
+              <MicButton recorder={recorder} disabled={!agent} className={round} />
               <button
                 type="button" className={cn(round, checkFirst && "border-transparent bg-[var(--ax-blue-t)] text-[var(--ax-blue-d)]")}
                 aria-label="Check before sending" aria-pressed={checkFirst} onClick={toggleCheck}
@@ -325,7 +284,7 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
                 <Icon name="pencil-line" />
               </button>
               {lastUrl ? (
-                <button type="button" className={round} aria-label="Hear my message" title="Hear my message" onClick={play}>
+                <button type="button" className={round} aria-label="Hear my message" title="Hear my message" onClick={recorder.play}>
                   <Icon name="play" />
                 </button>
               ) : null}
