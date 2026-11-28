@@ -80,7 +80,7 @@ export function OrgCard({ org, d, b, inChart, head, home, folded, onFold, classN
       className={cn("relative flex min-w-0 flex-col gap-1.5 rounded-lg border bg-background p-2.5",
         person ? "rounded-2xl border-l-4 border-(--ax-person-ink) bg-(--ax-person-t)" : "border-border",
         b.remote && "border-dashed", b.remote && b.remote.seen !== "up" && "opacity-60 grayscale",
-        head && "ring-2 ring-primary/50", home && "border-dashed bg-transparent", className)}>
+        home &&"border-dashed bg-transparent", className)}>
       <KindTag kind={b.kind} />
       {href ? <a href={href} className={cn("min-w-0 rounded-sm hover:underline", ring)} title={`${b.name}: open its chat`}>{name}</a> : name}
       {chips.length > 0 && (
@@ -321,7 +321,7 @@ export function OrgBody({ org, initialWho = "everyone" }: { org: OrgReply; initi
     <div role="toolbar" aria-label="Org tools" className="flex flex-wrap items-center gap-2">
       <Segmented label="View" items={orgViews(org)} value={view} onPick={setPicked} />
       {view !== "projects" && <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">Show<Segmented label="Show" items={WHO} value={who} onPick={pickWho} /></span>}
-      {view === "chart" && hasDotted && <Button variant={dotted ? "secondary" : "outline"} size="sm" className="h-7 text-xs" aria-pressed={dotted} onClick={() => setDotted((x) => !x)}>Show dotted lines</Button>}
+      {view === "chart" && hasDotted && <Button variant={dotted ? "secondary" : "outline"} size="sm" className="hidden h-7 text-xs sm:inline-flex" aria-pressed={dotted} onClick={() => setDotted((x) => !x)}>Show dotted lines</Button>}
       {view === "chart" && (
         <span role="group" aria-label="Zoom" className="hidden items-center rounded-md border border-border sm:inline-flex">
           <button type="button" aria-label="Zoom out" onClick={() => zoomBy(-1)} className={cn("h-7 px-2 text-muted-foreground hover:text-foreground", ring)}><span aria-hidden="true">−</span></button>
