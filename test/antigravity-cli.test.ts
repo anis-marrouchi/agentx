@@ -91,3 +91,76 @@ describe("antigravity-cli: tier", () => {
     expect(getConventions("antigravity-cli")?.cli?.command).toBe("agy")
   })
 })
+
+// #2606: agy's tool steps go out as claude-code events, so every reader of
+// the live stream (Task page, trace steps, tool tallies, chat badges) sees them.
+describe("antigravity-cli: live stream (#2606)", () => {
+  const feed = (lines: string[]) => {
+    const s = new AgyStream()
+    const events: any[] = []
+    for (const l of lines) {
+      const r = s.push(l)
+      if (!r) continue
+      events.push(r.event, ...(r.toolEvents ?? []))
+    }
+    return events
+  }
+
+  it("turns a tool's ACTIVE and DONE lines into one tool_use and one tool_result", () => {
+    const tools = feed(RUN).filter((e) => e.type === "assistant" || e.type === "user")
+    expect(tools).toEqual([
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "agy_ad7c9688_2", name: "read_file", input: { Path: "/tmp/w/note.txt" } }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "agy_ad7c9688_2", content: "1 lines, 25 bytes", is_error: false }] } },
+    ])
+  })
+
+  it("starts a tool once, and still starts one whose ACTIVE line never came", () => {
+    const tools = feed([RUN[3], RUN[3], RUN[4].replace('"step_index":2', '"step_index":9')])
+      .filter((e) => e.type === "assistant" || e.type === "user")
+    expect(tools.map((e) => e.type)).toEqual(["assistant", "assistant", "user"])
+    expect(tools[2].message.content[0].tool_use_id).toBe("agy_ad7c9688_9")
+  })
+
+  it("marks a failed tool as an error result", () => {
+    const failed = `{"event":"step_update","step_update":{"conversation_id":"c","step_index":4,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"false"},"error":"exit 1"}}}`
+    const result = feed([failed]).find((e) => e.type === "user")
+    expect(result.message.content[0]).toMatchObject({ content: "exit 1", is_error: true })
+  })
+
+  it("writes init, the tool call and its output, and done on the Task page, without the answer twice", async () => {
+    const { makeStreamEventFormatter } = await import("../src/agents/registry")
+    const format = makeStreamEventFormatter()
+    const out = [{ type: "antigravity.spawned", model: "gemini-3.8-flash-low" }, ...feed(RUN)].map(format).join("")
+    expect(out).toContain(". agy started model=gemini-3.8-flash-low\n")
+    expect(out).toContain("· init model=gemini-3.8-flash-low session=ad7c9688\n")
+    expect(out).toContain('→ read_file({"Path":"/tmp/w/note.txt"})\n')
+    expect(out).toContain("← 1 lines, 25 bytes\n")
+    expect(out.trimEnd().endsWith("· done (7s)")).toBe(true)
+    // The answer reaches the buffer through onDelta, not the formatter.
+    expect(out).not.toContain("plum")
+  })
+
+  it("writes a failed run's cause as an error line", async () => {
+    const { makeStreamEventFormatter } = await import("../src/agents/registry")
+    const out = makeStreamEventFormatter()({ event: "result", result: { status: "ERROR", error: "quota exceeded\nAvailable models:\n- a" } })
+    expect(out).toBe("[error] quota exceeded\n")
+  })
+
+  it("counts agy tools in the workflow read-only check and the task trace", async () => {
+    const { toolUsesOf } = await import("../src/workflows/required")
+    const { emitTraceStepsFromStreamEvent } = await import("../src/agents/registry")
+    const { getEventBus } = await import("../src/events/bus")
+    const events = feed(RUN)
+    expect(events.flatMap(toolUsesOf)).toEqual([{ name: "read_file", input: { Path: "/tmp/w/note.txt" } }])
+    const bus = getEventBus()
+    const seen: any[] = []
+    const on = (p: any) => seen.push(p)
+    bus.on("task:step", on)
+    try {
+      for (const e of events) emitTraceStepsFromStreamEvent("01AGY", "gem", e)
+    } finally {
+      bus.off("task:step", on)
+    }
+    expect(seen.map((s) => [s.name, s.action ?? null, s.status])).toEqual([["tool_use", "read_file", "in-flight"], ["tool_result", null, "ok"]])
+  })
+})

@@ -730,6 +730,30 @@ export function makeStreamEventFormatter(atLineStart?: () => boolean): (event: a
       const resume = event.resumeSessionId ? ` resume=${String(event.resumeSessionId).slice(0, 8)}` : ""
       return line(`. codex started${model}${resume}\n`)
     }
+    // antigravity-cli (#2606): agy's own events carry `event`, not `type`.
+    // Its text reaches the buffer through onDelta and its tool steps come
+    // again as assistant / user events (AgyStream), so only these three
+    // are written here.
+    if (t === "antigravity.spawned") {
+      const model = event.model ? ` model=${event.model}` : ""
+      const resume = event.resumeSessionId ? ` resume=${String(event.resumeSessionId).slice(0, 8)}` : ""
+      return line(`. agy started${model}${resume}\n`)
+    }
+    if (!t && event.event === "init") {
+      const body = event.init || {}
+      const m = body.model ? ` model=${body.model}` : ""
+      const id = event.conversation_id ? ` session=${String(event.conversation_id).slice(0, 8)}` : ""
+      return line(`· init${m}${id}\n`)
+    }
+    if (!t && event.event === "result") {
+      const body = event.result || {}
+      if (body.status !== "SUCCESS") {
+        const raw = typeof body.error === "string" && body.error.trim() ? body.error.trim() : `status ${body.status ?? "unknown"}`
+        return line(`[error] ${clip(raw.split("\nAvailable models:")[0], 800)}\n`)
+      }
+      const dur = typeof body.duration_seconds === "number" ? ` (${Math.round(body.duration_seconds)}s)` : ""
+      return line(`· done${dur}\n`)
+    }
     if (t === "thread.started") {
       const tid = event.thread_id ? ` thread=${String(event.thread_id).slice(0, 8)}` : ""
       return line(`. codex thread started${tid}\n`)
