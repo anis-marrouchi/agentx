@@ -12,8 +12,9 @@ pnpm bench:football --out match.json                 # keep every message and mo
 pnpm bench:football --replay match.json              # re-apply the record on its seed, check, rescore
 ```
 
-No model is called. The seats are scripted baselines that check the bench
-works; they are not research evidence.
+With the scripted policies no model is called: they are baselines that
+check the bench works, not research evidence. Agent seats (below) put one
+agent in each position.
 
 ## Pieces
 
@@ -23,6 +24,8 @@ works; they are not research evidence.
 | `referee.ts` | Asks each seat for its move, holds the message budget per team per tick (the rest is dropped and counted), applies the rules, records every message and move. `replayMatch` re-applies a record and names the first tick that differs. |
 | `measures.ts` | Reads a record and scores each team. |
 | `policies.ts` | `free-talk` (everyone chases, keeps asking in words) and `cue` (typed events only when something changes, no asking). |
+| `format.ts` | Match formats as config: `baseline` (the scripted runs) and `phase1` (15×9, keeper, defender and striker a side, 80 turns, one move or one message per turn, $10 per team hard stop). |
+| `seats.ts` | Agent seats: one light model call per player per turn, parsed into one move or one message. |
 
 A seat is `(view) => { action, say? }`, sync or async, so an agent behind
 a mesh can take a seat without changing the engine or the referee.
@@ -45,9 +48,31 @@ a fix that changes the moves changes only what follows from them. Compare
 a fix by running the same seeds before and after, over several seeds, not
 one.
 
+## Agent seats
+
+```bash
+pnpm bench:football --format phase1 --seed 7 --concurrency 1 \
+  --home agent:cue --home-agents keeper-agent,defender-agent,striker-agent \
+  --away agent:free-talk --away-agents keeper-b,defender-b,striker-b \
+  --broadcast A --out out/match-b.json
+```
+
+- One seat, one agent, one call per turn: a bare `claude -p` (no tools,
+  MCP, hooks or session, no extended thinking), Haiku by default. Not a
+  Claude Code session. `--concurrency 1` asks the seats one after another.
+- The answer must be one JSON object: a move, a pass, a shot, stay, or one
+  message (free text in `free-talk`, a cue such as `mine` or `open` in
+  `cue`). An answer that cannot be read, or a call that fails or times out,
+  makes the player stay and is marked `fallback` in the record. No scripted
+  move ever stands in for the agent's.
+- `--broadcast A` gives team A the referee's ball position every turn.
+- The record keeps, per seat per turn, the raw answer, tokens, cost, time
+  and where the call ran. `cost` sums it per team; once a team reaches its
+  money budget (`--usd`, $10 in `phase1`) the match stops after that turn.
+- Replay re-applies the recorded moves and never calls an agent, so a
+  match played by agents replays exactly.
+
 ## Not built yet
 
-- Agent seats: two fleets on two meshes (proposed: the Mac node vs the
-  `clawd-server` peer), one agent per position, budget set before the run.
-- The first experiment with agents in the seats: free talk vs Cue-style
-  events, same seed.
+- Seats on a second node, through the mesh: the other team's calls run on
+  its own node.
