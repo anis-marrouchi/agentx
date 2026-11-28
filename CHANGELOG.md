@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.323.0](https://github.com/anis-marrouchi/agentx/compare/v0.322.0...v0.323.0) (2026-11-28)
+
+
+### Features
+
+* **hub:** Tasks by project with counts, and move a request ([#2587](https://github.com/anis-marrouchi/agentx/issues/2587) PR 2) ([#2601](https://github.com/anis-marrouchi/agentx/issues/2601)) ([cd41cb3](https://github.com/anis-marrouchi/agentx/commit/cd41cb377409bf733a3cb9edabe71a49b1c83f3a))
+
+
+### Bug Fixes
+
+* **hub:** screen register, frozen old pages gate, mic on every chat box ([#2616](https://github.com/anis-marrouchi/agentx/issues/2616)) ([#2621](https://github.com/anis-marrouchi/agentx/issues/2621)) ([c40b2da](https://github.com/anis-marrouchi/agentx/commit/c40b2dab26d9447e4bb01f03bb672a15bb85efbc))
+
 ## [0.322.0](https://github.com/anis-marrouchi/agentx/compare/v0.321.0...v0.322.0) (2026-11-28)
 
 
