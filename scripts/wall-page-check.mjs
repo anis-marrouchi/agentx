@@ -19,6 +19,7 @@ import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { setTimeout as sleep } from "node:timers/promises"
+import { closeChrome, pickChrome } from "./headless-chrome.mjs"
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const { values: args } = parseArgs({ options: { only: { type: "string" }, out: { type: "string" } } })
@@ -37,11 +38,7 @@ const READY_MS = 20000
 // After the view draws: requests it starts late, and errors they cause.
 const SETTLE_MS = 1500
 
-const chromePath = process.env.CHROME_PATH || [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
-].find(existsSync)
-if (!chromePath) throw new Error("Set CHROME_PATH to Chrome or Chromium")
+const chromePath = pickChrome(["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"])
 
 function client(ws, onEvent) {
   let id = 0
@@ -101,13 +98,14 @@ chrome.on("error", (e) => { launchError = e })
 let chromeErr = ""
 chrome.stderr.on("data", (d) => { chromeErr = (chromeErr + d).slice(-2000) })
 let ws
+let port
 const report = []
 try {
   const portFile = join(profile, "DevToolsActivePort")
   // Up to 30 s: a busy CI runner has taken more than 15 s to start Chrome (#2218).
   for (let i = 0; !existsSync(portFile) && i < 300; i++) { if (launchError) throw launchError; await sleep(100) }
   if (!existsSync(portFile)) throw new Error(`Chrome did not start${chromeErr ? `:\n${chromeErr}` : ""}`)
-  const port = readFileSync(portFile, "utf8").split("\n")[0]
+  port = readFileSync(portFile, "utf8").split("\n")[0]
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
   ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl)
   await new Promise((res, rej) => { ws.addEventListener("open", res, { once: true }); ws.addEventListener("error", rej, { once: true }) })
@@ -143,9 +141,7 @@ try {
   }
 } finally {
   ws?.close()
-  chrome.kill("SIGTERM")
-  await sleep(500)
-  if (chrome.exitCode === null && chrome.signalCode === null) chrome.kill("SIGKILL")
+  await closeChrome(chrome, port)
   rmSync(profile, { recursive: true, force: true })
 }
 

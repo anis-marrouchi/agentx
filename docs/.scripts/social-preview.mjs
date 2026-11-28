@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
+import { closeChrome, pickChrome } from "../../scripts/headless-chrome.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const template = resolve(here, "social-preview/template.html")
@@ -18,11 +19,7 @@ const WIDTH = 1280
 const HEIGHT = 640
 const check = process.argv.includes("--check")
 
-const chromePath = process.env.CHROME_PATH || [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
-].find(existsSync)
-if (!chromePath) throw new Error("Set CHROME_PATH to Chrome or Chromium")
+const chromePath = pickChrome()
 
 // WCAG contrast, so a palette change cannot quietly make the card unreadable.
 const luminance = hex => {
@@ -56,11 +53,12 @@ const chrome = spawn(chromePath, ["--headless=new", "--disable-gpu", "--hide-scr
 let launchError
 chrome.on("error", e => { launchError = e })
 let ws
+let port
 try {
   const portFile = join(profile, "DevToolsActivePort")
   for (let i = 0; !existsSync(portFile) && i < 300; i++) { if (launchError) throw launchError; await sleep(100) }
   if (!existsSync(portFile)) throw new Error("Chrome did not start; check local process permissions")
-  const port = readFileSync(portFile, "utf8").split("\n")[0]
+  port = readFileSync(portFile, "utf8").split("\n")[0]
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
   ws = new WebSocket(pages.find(p => p.type === "page").webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }) })
@@ -107,8 +105,6 @@ try {
   }
 } finally {
   ws?.close()
-  chrome.kill("SIGTERM")
-  await sleep(1000)
-  if (chrome.exitCode === null && chrome.signalCode === null) chrome.kill("SIGKILL")
+  await closeChrome(chrome, port)
   rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
 }
