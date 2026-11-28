@@ -18,6 +18,9 @@ import { watchConfigFile } from "./config-watch"
 import { resolve, dirname, extname, normalize } from "path"
 import { randomBytes } from "crypto"
 import { homedir } from "os"
+import { desktopAppHealth } from "@/desktop/app-build"
+import { isMacOS } from "@/native/macos/platform"
+import { packageRoot } from "@/desktop/install"
 import { loadDaemonConfig, validateWorkspaces, type DaemonConfig } from "./config"
 import { AgentRegistry, DEFAULT_SLOT_WAIT_MS, setGlobalRegistry } from "@/agents/registry"
 import { describeJobState, jobStateFrom, needsJobState } from "@/agents/run-state"
@@ -8578,6 +8581,9 @@ export class AgentXDaemon {
             // has moved on since (#465).
             ...restartSummary(this.bootLog),
             build: diskBuild(),
+            // The desktop app on this Mac and whether it lags this release,
+            // so an app a daemon upgrade left behind shows (#2605 follow-up).
+            desktop: isMacOS() ? desktopAppHealth(() => packageRoot(), homedir()) : null,
             agents: this.registry.list(),
             crons: this.cron.list().map((j) => ({ id: j.id, enabled: j.enabled, nextRun: j.nextRun })),
             mesh: this.mesh?.directory() || [],

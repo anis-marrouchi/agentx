@@ -18,11 +18,14 @@ import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showO
 import { nodeDefault, orbAgents, setupOrbVoice } from "./orb-voice.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
 import { isWayland, talkModeLine } from "./talk-key.js"
+import { buildLine, readBuildInfo } from "./build-info.js"
 
 const BASE = dashboardUrl()
 const HUB = hubUrl(BASE)
 // Packaged: resources sit next to app.asar; from a checkout: apps/desktop/resources.
 const RESOURCES = app.isPackaged ? join(process.resourcesPath, "resources") : join(__dirname, "..", "resources")
+// Read once: the build does not change while the app runs.
+const APP_BUILD = buildLine(readBuildInfo(RESOURCES))
 
 let win: BrowserWindow | null = null
 let quitting = false
@@ -163,6 +166,7 @@ function trayState(): TrayState {
     talkLine: talkModeLine(globalKeyMode(), KEY_LABEL),
     orbAgents: agents,
     orbDefault: agentDefault,
+    appBuild: APP_BUILD,
   }
 }
 

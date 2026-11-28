@@ -44,6 +44,7 @@ The app is still in preview. Each change to it is built for all three systems by
 | **Open at login** | Starts the app when you log in. macOS and Windows only. The first time the app starts, it shows what the system already has. |
 | **Show the window at launch** | Off: the app starts in the top bar only. |
 | **Closing the window** | **Hide to the tray** (the default) or **Quit the app**. |
+| **AgentX 0.322.0 · 1a2b3c4d · built …** | Which build this app is: the AgentX release, its commit and when it was built. **build not stamped** means it was built before stamps, so it is older than the release. `agentx daemon upgrade` rebuilds the app when a release changes it ([move to a new release](../jobs/restart-safely.md#move-to-a-new-release-mac)). |
 | **Quit AgentX** | Closes the app. The daemon keeps running. |
 
 Start, Stop and Restart act on this computer only. When the app points at a daemon on another machine (`AGENTX_DAEMON_URL` not on 127.x.x.x, ::1 or localhost; `0.0.0.0` counts as another machine), all three are off and say **(on another machine)**, whether that daemon is up or down.
@@ -131,6 +132,8 @@ The window remembers its size and position between launches.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **A fix is out but the app does not have it**: compare the build line above **Quit AgentX** with the release, or open the daemon's `/health` and look at `desktop.stale`. If the line says **build not stamped**, or `stale` is `true`, run `agentx desktop orb` once (or the next `agentx daemon upgrade` rebuilds it).
+- **The orb says "Transcribing on this Mac, slower"**: the cloud transcriber (ElevenLabs) failed or is not set up, so this computer writes your words down with Whisper. That can take close to a minute on a busy Mac. The orb waits up to almost 3 minutes.
 - **The menu says "Talk: press ⌥Space, press again to send (macOS permission not given)"**: open **System Settings › Privacy & Security › Accessibility**, turn on **AgentX**, then turn **Global talk key** off and on.
 - **⌥Space does two things on a Mac**: the AgentX Voice app also uses ⌥Space. Turn off **Global talk key** here, or quit AgentX Voice.
 - **The menu says "is taken by another app"**: another app holds Alt+Space. Free it there, then turn **Global talk key** off and on.

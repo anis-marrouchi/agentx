@@ -8,6 +8,7 @@
 // native/macos/launchd.ts, the command in commands/daemon-upgrade.ts.
 
 import { dirname } from "path"
+import type { DesktopRefresh } from "@/desktop/app-refresh"
 
 /** The release folder a job runs: the folder holding dist/cli.js in its
  *  program arguments. Null when no argument is a release CLI. */
@@ -229,6 +230,8 @@ export interface UpgradeOutcome {
   /** With `--people-only`: the fleet's own runs still going at the switch.
    *  They got the drain time; any that outlasted it were cut. */
   cut?: CutRun[]
+  /** What happened to the installed desktop app (app-refresh.ts). */
+  desktop?: DesktopRefresh
   /** This node's version and commit after the upgrade (#2227). */
   self?: { version: string | null; commit: string | null }
   /** Mesh peers on another version or commit; empty when all match. */

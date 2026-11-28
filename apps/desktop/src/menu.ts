@@ -28,6 +28,8 @@ export interface TrayState {
   orbAgents: readonly { id: string; name: string }[]
   /** The daemon's node.defaultAgent, used while none is chosen. */
   orbDefault?: string
+  /** Which build this app is (buildLine in build-info.ts); absent: not shown. */
+  appBuild?: string
 }
 
 export interface TrayActions {
@@ -116,6 +118,7 @@ export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorO
     },
     { label: "Closing the window", submenu: [close("hide"), close("quit")] },
     { type: "separator" },
+    ...(s.appBuild ? [{ label: s.appBuild, enabled: false }] : []),
     { label: "Quit AgentX", click: a.onQuit },
   ]
 }

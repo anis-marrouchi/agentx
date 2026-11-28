@@ -16,6 +16,7 @@ import {
   upgradeJobLabel, type HubProbe, type PeerSkew, type UpgradeOutcome,
 } from "@/daemon/upgrade"
 import { linkDirs, listLinks, moveReleaseLinks, pruneReleases } from "@/daemon/upgrade-prune"
+import { refreshDesktopApp } from "@/desktop/app-refresh"
 import { dashboardBaseUrl } from "./start-plan"
 import { daemonBase, drainLimitMs, getJson, postJson, readHolding, readInflight, readRunning } from "./daemon-http"
 
@@ -37,6 +38,9 @@ export interface UpgradeRunOptions {
   /** Release folders kept after an ok upgrade, live and rollback included;
    *  0 keeps them all (#2495). */
   keepReleases?: number
+  /** Rebuild the installed desktop app when the release changes
+   *  apps/desktop (default on; --no-desktop-app turns it off). */
+  desktopApp?: boolean
 }
 
 /** The version a release folder's CLI reports, or null when it does not run. */
@@ -298,6 +302,16 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
       if (moved.length) outcome.cliLinks = moved
       if (o.keepReleases) outcome.releases = pruneReleases({ live: o.dir, rollback: oldDir, keep: o.keepReleases }, log)
     }
+    // 3d. The desktop app follows the release: a daemon upgrade alone left
+    // every orb fix out of the running app (#2605 follow-up). Its result
+    // never rolls the daemon back; a failed rebuild keeps the old app.
+    if (o.desktopApp !== false) {
+      const desktop = await refreshDesktopApp({ releaseDir: o.dir, version, commit: checks.self.commit, log })
+      outcome.desktop = desktop
+      log(`desktop app: ${desktop.result}${desktop.detail ? ` (${desktop.detail})` : ""}`)
+      if (desktop.result === "rebuilt") reasons.push(`desktop app rebuilt${desktop.restarted ? " and restarted" : ""}`)
+      if (desktop.result === "failed") reasons.push(`desktop app NOT rebuilt, still the old build: ${desktop.detail}`)
+    } else log("desktop app: left as it is (--no-desktop-app)")
     return finish(hubBroken ? "degraded" : "ok", reasons.length ? `daemon upgraded; ${reasons.join("; ")}` : undefined)
   }
 

@@ -246,7 +246,7 @@ Restart the daemon through launchd, systemd or a plain stop + start; --when-idle
 
 ### `agentx daemon upgrade <release-dir>`
 
-Move this node (launchd) to a built release folder: holds new runs and waits for idle, switches the daemon and dashboard, rolls back on failure. See [move to a new release](../jobs/restart-safely.md#move-to-a-new-release-mac).
+Move this node (launchd) to a built release folder: holds new runs and waits for idle, switches the daemon and dashboard, rolls back on failure, then rebuilds the desktop app if the release changed it. See [move to a new release](../jobs/restart-safely.md#move-to-a-new-release-mac).
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -256,6 +256,7 @@ Move this node (launchd) to a built release folder: holds new runs and waits for
 | `--force` | — | Restart even if tasks are still running when --timeout runs out. |
 | `--people-only` | — | Wait only for runs a person is waiting on; the fleet's own runs (agent to agent, schedules, workflows) get the drain time and are cut. |
 | `--boot-timeout <minutes>` | `5` | How long the new daemon may take to answer. |
+| `--no-desktop-app` | — | Do not rebuild the installed desktop app (AgentX.app) when the release changes apps/desktop. |
 | `--no-follow` | — | Start the upgrade and return without showing its log. |
 | `--dry-run` | — | Show what would change, without changing anything. |
 
