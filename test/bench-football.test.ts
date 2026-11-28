@@ -39,6 +39,23 @@ describe("football bench engine", () => {
     }
   })
 
+  it("does not let an interceptor act on the ball in the same tick", () => {
+    const s = kickoff(DEFAULT_PITCH, "A")
+    const team = s.players.filter((p) => p.team === "A")
+    const [from, to] = [team[0], team[team.length - 1]]
+    const marker = s.players.find((p) => p.team === "B")!
+    marker.x = to.x; marker.y = to.y
+    s.ball = { x: from.x, y: from.y, owner: from.id }
+    let intercepted = 0
+    for (let seed = 0; seed < 50; seed++) {
+      const r = resolveTick(s, { [from.id]: { type: "pass", to: to.id }, [marker.id]: { type: "shoot" } }, seed)
+      expect(r.events.filter((e) => e.kind === "pass" || e.kind === "shot")).toHaveLength(1)
+      expect(r.events).toContainEqual({ kind: "invalid", by: marker.id, action: "shoot" })
+      if (r.state.ball.owner === marker.id) intercepted++
+    }
+    expect(intercepted).toBeGreaterThan(0)
+  })
+
   it("restarts from kickoff for the other team after a goal", () => {
     const s: MatchState = kickoff(DEFAULT_PITCH, "A")
     const striker = s.players.find((p) => p.id === s.ball.owner)!
