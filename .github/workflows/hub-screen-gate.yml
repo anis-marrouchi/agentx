@@ -1,0 +1,35 @@
+name: Hub screen gate
+
+# Old Hub pages a React screen replaced are frozen (docs/design/screens.md,
+# #2616). A PR that changes one fails here unless its body has a line
+# "Old page change: <reason, with the issue number>".
+on:
+  pull_request:
+    # "edited" re-runs the gate when the PR body changes.
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - "src/daemon/ui/pages/**"
+      - "docs/design/screens.md"
+      - "scripts/hub-screen-gate*.mjs"
+      - ".github/workflows/hub-screen-gate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Hub screen gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Frozen old pages stay frozen
+        env:
+          # Passed through env, never inlined into the script.
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/hub-screen-gate.mjs --base "$BASE_SHA" --head HEAD
