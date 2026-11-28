@@ -23,11 +23,13 @@
   const orb = $("orb")
   let shown = { state: "idle" }
 
-  /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number}} s */
+  /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string}} s */
   function render(s) {
     shown = s
     const state = STATES.includes(s.state) ? s.state : "idle"
     stage.dataset.state = state
+    // A calm notice or a real error (#2598); empty for the agent's own words.
+    stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
     $("title").textContent = s.title || ""
     $("text").textContent = s.text || ""
     $("pill").hidden = !s.title && !s.text
@@ -345,6 +347,6 @@
   bridge?.onTalk((edge) => (edge === "start" ? startTalk() : stopTalk()))
 
   const q = new URLSearchParams(location.search)
-  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0 })
+  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "" })
   bridge?.onState(render)
 })()

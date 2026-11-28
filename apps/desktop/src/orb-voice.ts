@@ -12,7 +12,7 @@
 // audio, words or token are logged.
 
 import { ipcMain, type IpcMainEvent } from "electron"
-import { answerOf, caption, opening, MIN_TALK_MS, oneAtATime, pageTokenOf, pickAgent, type AgentLike, type ThreadMessage } from "./orb-flow.js"
+import { answerOf, caption, failureNote, opening, MIN_TALK_MS, oneAtATime, pageTokenOf, pickAgent, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
 
 export interface OrbVoiceOptions {
@@ -55,19 +55,35 @@ async function authHeaders(extra: Record<string, string> = {}): Promise<Record<s
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra
 }
 
+/** A request the dashboard did not take, with the plain words for the pill (#2598). */
+class NotTaken extends Error {
+  constructor(readonly note: OrbNote) {
+    super(`${note.title}: ${note.text}`)
+  }
+}
+
 async function call(path: string, init: { method?: string; headers?: Record<string, string>; body?: BodyInit; signal?: AbortSignal } = {}): Promise<Response> {
-  let r = await fetch(o.base + path, { ...init, headers: await authHeaders(init.headers) })
+  const send = async (): Promise<Response> => {
+    try {
+      return await fetch(o.base + path, { ...init, headers: await authHeaders(init.headers) })
+    } catch (err) {
+      // The dashboard did not answer at all: say so, not "fetch failed".
+      if (init.signal?.aborted) throw err
+      o.log(`orb: the dashboard did not answer ${path}`, err)
+      throw new NotTaken(failureNote(0))
+    }
+  }
+  let r = await send()
   if (r.status === 401 && token !== null) {
     token = null // rotated: read it again once
-    r = await fetch(o.base + path, { ...init, headers: await authHeaders(init.headers) })
+    r = await send()
   }
   return r
 }
 
-async function errorOf(r: Response): Promise<string> {
-  const d = (await r.json().catch(() => ({}))) as { error?: string; hint?: string }
-  if (r.status === 401) return "The dashboard did not accept this app. Open the Hub once, then try again."
-  return [d.error, d.hint].filter(Boolean).join(" ") || `HTTP ${r.status}`
+async function errorOf(r: Response): Promise<NotTaken> {
+  const d = (await r.json().catch(() => ({}))) as Record<string, unknown>
+  return new NotTaken(failureNote(r.status, d))
 }
 
 async function transcribe(bytes: ArrayBuffer, type: string, ms: number): Promise<string> {
@@ -78,21 +94,22 @@ async function transcribe(bytes: ArrayBuffer, type: string, ms: number): Promise
     // A stuck pass must not hold the final one back for ever (one at a time, C11).
     signal: AbortSignal.timeout(STT_LIMIT_MS),
   })
-  if (!r.ok) throw new Error(await errorOf(r))
+  if (!r.ok) throw await errorOf(r)
   const d = (await r.json()) as { text?: string }
   return String(d.text || "").trim()
 }
 
-/** A short note on the pill, then back to rest. */
-function note(title: string, text = ""): void {
-  o.show({ state: "idle", title, text })
+/** A note on the pill, then back to rest. `text` is the whole message,
+ *  never cut (#2598); `tone` tells a calm notice from an error. */
+function note(title: string, text = "", tone: OrbNote["tone"] = "notice"): void {
+  o.show({ state: "idle", title, text, tone })
   if (noteTimer) clearTimeout(noteTimer)
   noteTimer = setTimeout(() => o.show({ state: "idle" }), NOTE_MS)
 }
 
 async function agentNow(): Promise<{ id: string; name: string } | null> {
   const r = await call("/api/agents")
-  if (!r.ok) throw new Error(await errorOf(r))
+  if (!r.ok) throw await errorOf(r)
   const d = (await r.json()) as AgentLike[] | { agents?: AgentLike[] }
   return pickAgent(Array.isArray(d) ? d : d.agents || [], o.agent(), await nodeDefault())
 }
@@ -132,7 +149,7 @@ async function readThread(): Promise<ThreadMessage[]> {
   const at = thread.node ? `&node=${encodeURIComponent(thread.node)}` : ""
   const r = await call(`/api/assistant/thread?id=${encodeURIComponent(thread.id)}${at}`)
   if (r.status === 404) return []
-  if (!r.ok) throw new Error(await errorOf(r))
+  if (!r.ok) throw await errorOf(r)
   return ((await r.json()) as { messages?: ThreadMessage[] }).messages || []
 }
 
@@ -158,13 +175,16 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true }),
     })
-    if (!r.ok) throw new Error(await errorOf(r))
+    if (!r.ok) throw await errorOf(r)
     const d = (await r.json()) as { threadId?: string; node?: string; error?: string }
     if (d.error || !d.threadId) throw new Error(d.error || "The node gave no conversation.")
     thread = { id: d.threadId, node: d.node || thread?.node, agent: agent.id }
     await answer(agent.name, before, live)
   } catch (err) {
-    if (live()) note("Not sent", err instanceof Error ? err.message : String(err))
+    if (!live()) return
+    if (err instanceof NotTaken) return note(err.note.title, err.note.text, err.note.tone)
+    o.log("orb: the message was not sent", err)
+    note("Not sent", err instanceof Error ? err.message : String(err), "error")
   }
 }
 
@@ -174,10 +194,14 @@ async function answer(name: string, before: number, live: () => boolean): Promis
     await new Promise((r) => setTimeout(r, POLL_MS))
     if (!live()) return
     const a = answerOf(await readThread(), before + 1)
-    if (a.kind === "failed") return note(`${name} could not answer`, caption(a.why))
+    // The server's plain line, whole (#2598): never the tail of it.
+    if (a.kind === "failed") return note(`${name} could not answer`, a.why, "error")
+    if (a.kind === "notice") return note(name, a.text, "notice")
     if (a.kind === "working") {
-      // The agent's words as they come, while it works.
+      // The agent's words as they come, while it works; before it starts,
+      // why it waits (room on the machine, an upgrade).
       if (a.partial) o.show({ state: "thinking", title: name, text: caption(a.partial) })
+      else if (a.notice) o.show({ state: "thinking", title: name, text: a.notice, tone: "notice" })
       continue
     }
     return speak(name, a.text, live)

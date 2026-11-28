@@ -102,9 +102,17 @@ export interface ThreadMessage {
   role?: string
   status?: string
   content?: string
+  /** A calm line from the server, not an error (#2598): why a pending turn
+   *  waits, or, on a finished one, that the answer is such a line. */
+  notice?: string | null
 }
 
-export type AnswerState = { kind: "working"; partial: string } | { kind: "done"; text: string } | { kind: "failed"; why: string }
+export type AnswerState =
+  | { kind: "working"; partial: string; notice?: string }
+  | { kind: "done"; text: string }
+  /** A calm answer that is not the agent's words: still on the last request (#2598). */
+  | { kind: "notice"; text: string }
+  | { kind: "failed"; why: string }
 
 /**
  * Where the answer to the last message stands, from a Hub thread read
@@ -116,7 +124,48 @@ export function answerOf(messages: readonly ThreadMessage[], after: number): Ans
   const last = [...mine].reverse().find((m) => m.role === "assistant")
   if (!last) return { kind: "working", partial: "" }
   const s = last.status || "done"
-  if (s === "done") return last.content ? { kind: "done", text: last.content } : { kind: "failed", why: "The agent gave no answer." }
+  if (s === "done") {
+    if (last.notice) return { kind: "notice", text: last.notice }
+    return last.content ? { kind: "done", text: last.content } : { kind: "failed", why: "The agent gave no answer." }
+  }
   if (s === "failed" || s === "error" || s === "cancelled" || s === "stopped") return { kind: "failed", why: last.content || `The run ${s}.` }
-  return { kind: "working", partial: last.content || "" }
+  return last.notice ? { kind: "working", partial: last.content || "", notice: last.notice } : { kind: "working", partial: last.content || "" }
+}
+
+/** A line for the pill that is not the agent's answer: a calm notice, or an error. */
+export interface OrbNote {
+  title: string
+  /** The whole message, never cut: the pill reads it phrase by phrase (#2597). */
+  text: string
+  tone: "notice" | "error"
+}
+
+/**
+ * What the orb says when the dashboard did not take a request (#2598):
+ * plain words for each way it can fail, never a bare "HTTP 502". `status`
+ * 0 means the dashboard did not answer at all.
+ */
+export function failureNote(status: number, body: { error?: unknown; hint?: unknown; notice?: unknown; message?: unknown } = {}): OrbNote {
+  const error = typeof body.error === "string" ? body.error.trim() : ""
+  const hint = typeof body.hint === "string" ? body.hint.trim() : ""
+  if (status === 0) {
+    return { title: "AgentX is not answering", text: "Its background service may be stopped or restarting. Try again in a minute.", tone: "error" }
+  }
+  if (status === 401) {
+    return { title: "This app is not signed in", text: "The dashboard did not accept this app. Open the Hub once, then try again.", tone: "error" }
+  }
+  // The daemon drains for an upgrade: a calm line with its time (server, #2598).
+  if (status === 503 && body.notice === true && error) return { title: "AgentX is upgrading", text: error, tone: "notice" }
+  if (status === 503) {
+    return { title: "AgentX is restarting", text: error && !/retry shortly/i.test(error) ? error : "It is back in a minute. Send your message again then.", tone: "notice" }
+  }
+  if (status === 502) {
+    // The dashboard answered but the node it asked did not.
+    if (!error || /could not reach the node/i.test(error)) {
+      return { title: "The machine did not answer", text: "AgentX on that machine is not answering. It may be restarting; try again in a minute.", tone: "error" }
+    }
+    return { title: "The machine did not answer", text: error, tone: "error" }
+  }
+  const text = [error, hint].filter(Boolean).join(" ")
+  return { title: "Not sent", text: text || `The dashboard could not take it (error ${status}). Try again.`, tone: "error" }
 }

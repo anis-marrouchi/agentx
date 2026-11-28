@@ -43,6 +43,15 @@ export function parseQueued(text: string | null | undefined): QueuedAnswer | nul
   return { mode: m[1] || "collect", pending: m[2] ? Number(m[2]) : 1 }
 }
 
+/** What the person hears when their message was queued behind a running
+ *  turn: not a failure, the agent is still on the last one. One wording
+ *  for /ask and the desktop assistant (#2598). */
+export function queuedText(pending: number): string {
+  return pending > 1
+    ? `I'm still on your last request, and ${pending} more are waiting. Give me a moment.`
+    : "I'm still working on your last request. Give me a moment."
+}
+
 /** True when `text` is the queued answer, local or wrapped by a mesh hop. */
 export function isQueued(text: string | null | undefined): boolean {
   return parseQueued(text) !== null
