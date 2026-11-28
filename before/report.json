@@ -1,0 +1,186 @@
+{
+  "target": "http://127.0.0.1:18931",
+  "checkedAt": "2026-11-28T16:25:58.034Z",
+  "results": [
+    {
+      "view": "tasks-list",
+      "size": "1440-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-list-1440-light.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-list",
+      "size": "1180-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-list-1180-light.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-list",
+      "size": "390-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-list-390-light.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-list",
+      "size": "1440-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-list-1440-dark.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-list",
+      "size": "1180-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-list-1180-dark.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-list",
+      "size": "390-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-list-390-dark.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-filter-open",
+      "size": "1440-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-filter-open-1440-light.png",
+      "problems": [
+        "not shown after act: [role=listbox] [data-count]"
+      ]
+    },
+    {
+      "view": "tasks-filter-open",
+      "size": "1180-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-filter-open-1180-light.png",
+      "problems": [
+        "not shown after act: [role=listbox] [data-count]"
+      ]
+    },
+    {
+      "view": "tasks-filter-open",
+      "size": "390-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-filter-open-390-light.png",
+      "problems": [
+        "not shown after act: [role=listbox] [data-count]"
+      ]
+    },
+    {
+      "view": "tasks-filter-open",
+      "size": "1440-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-filter-open-1440-dark.png",
+      "problems": [
+        "not shown after act: [role=listbox] [data-count]"
+      ]
+    },
+    {
+      "view": "tasks-filter-open",
+      "size": "1180-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-filter-open-1180-dark.png",
+      "problems": [
+        "not shown after act: [role=listbox] [data-count]"
+      ]
+    },
+    {
+      "view": "tasks-filter-open",
+      "size": "390-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-filter-open-390-dark.png",
+      "problems": [
+        "not shown after act: [role=listbox] [data-count]"
+      ]
+    },
+    {
+      "view": "tasks-no-project",
+      "size": "1440-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-no-project-1440-light.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-no-project",
+      "size": "1180-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-no-project-1180-light.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-no-project",
+      "size": "390-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-no-project-390-light.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-no-project",
+      "size": "1440-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-no-project-1440-dark.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-no-project",
+      "size": "1180-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-no-project-1180-dark.png",
+      "problems": []
+    },
+    {
+      "view": "tasks-no-project",
+      "size": "390-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/tasks-no-project-390-dark.png",
+      "problems": []
+    },
+    {
+      "view": "task-move-picker",
+      "size": "1440-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/task-move-picker-1440-light.png",
+      "problems": [
+        "not drawn within 20s: [data-shell=task-project]",
+        "act failed: TypeError: Cannot read properties of null (reading 'click')",
+        "not shown after act: [cmdk-root]"
+      ]
+    },
+    {
+      "view": "task-move-picker",
+      "size": "1180-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/task-move-picker-1180-light.png",
+      "problems": [
+        "not drawn within 20s: [data-shell=task-project]",
+        "act failed: TypeError: Cannot read properties of null (reading 'click')",
+        "not shown after act: [cmdk-root]"
+      ]
+    },
+    {
+      "view": "task-move-picker",
+      "size": "390-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/task-move-picker-390-light.png",
+      "problems": [
+        "not drawn within 20s: [data-shell=task-project]",
+        "act failed: TypeError: Cannot read properties of null (reading 'click')",
+        "not shown after act: [cmdk-root]"
+      ]
+    },
+    {
+      "view": "task-move-picker",
+      "size": "1440-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/task-move-picker-1440-dark.png",
+      "problems": [
+        "not drawn within 20s: [data-shell=task-project]",
+        "act failed: TypeError: Cannot read properties of null (reading 'click')",
+        "not shown after act: [cmdk-root]"
+      ]
+    },
+    {
+      "view": "task-move-picker",
+      "size": "1180-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/task-move-picker-1180-dark.png",
+      "problems": [
+        "not drawn within 20s: [data-shell=task-project]",
+        "act failed: TypeError: Cannot read properties of null (reading 'click')",
+        "not shown after act: [cmdk-root]"
+      ]
+    },
+    {
+      "view": "task-move-picker",
+      "size": "390-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/p2601-box/out/before/task-move-picker-390-dark.png",
+      "problems": [
+        "not drawn within 20s: [data-shell=task-project]",
+        "act failed: TypeError: Cannot read properties of null (reading 'click')",
+        "not shown after act: [cmdk-root]"
+      ]
+    }
+  ]
+}
