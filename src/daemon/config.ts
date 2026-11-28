@@ -1447,6 +1447,30 @@ const decisionsConfigSchema = z.object({
      *  and moves the job to the edge model when the problem needs a
      *  design change. */
     impliedWork: z.enum(["off", "shadow", "active"]).default("off"),
+    /** Job type → model (#2012). A row moves every new session of one
+     *  repeating job (a cron, a workflow, or `wake:<kind>`) to its model.
+     *  A model named on the task wins over a row; a row wins over the
+     *  triage rule and the downgrade seat. Read at each start: deleting a
+     *  row applies to the next run, with no restart. See tableModelFor in
+     *  src/agents/routing.ts. Empty: nothing changes. */
+    jobModels: z.array(z.object({
+      /** Unset: every agent. */
+      agent: z.string().optional(),
+      channel: z.string(),
+      /** The cron id, the workflow id, or `wake:<kind>`. */
+      job: z.string(),
+      model: z.string(),
+      /** The day the row was added; the rollback check compares from it. */
+      since: z.string().optional(),
+      /** The job's numbers when the row was added (#1995). */
+      before: z.object({
+        runs: z.number().optional(),
+        usd: z.number().optional(),
+        tokensPerRun: z.number().optional(),
+      }).optional(),
+      /** Set (with the reason and date) to stop applying the row. */
+      off: z.string().optional(),
+    })).default([]),
   }).default({}),
 }).default({})
 
