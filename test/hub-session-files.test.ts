@@ -111,6 +111,17 @@ describe("SessionTab", () => {
     expect(html).toMatch(/<span[^>]*data-run="t1"[^>]*>Run 1<\/span>/)
   })
 
+  it("leaves out a run whose record is still being read, and does not call it failed", () => {
+    const html = draw((qc) => {
+      qc.setQueryData(["session-runs", "http://n", "cx", "t3"], { turns: [{ id: "t2", n: 2, message: "Draft" }, { id: "t3", n: 3, message: "Fix" }] })
+      qc.setQueryData(["run-files", "http://n", "cx", "t2"], runFilesOf(write("notes/plan.md", "p"), ""))
+      // t3's record: not read yet.
+    })
+    expect(html).toContain("Reading the runs…")
+    expect(html).toContain('data-session-file="notes/plan.md"')
+    expect(html).not.toContain("could not be read")
+  })
+
   it("says when a run is still going and when the session is longer than one page", () => {
     const html = draw((qc) => {
       qc.setQueryData(["session-runs", "http://n", "cx", "t3"], { olderBefore: "t0", turns: [{ id: "t3", n: 3, message: "Now", running: true }] })

@@ -55,10 +55,16 @@ export function SessionTab({ node, agent, task, chatRuns, onPickRun }: SessionTa
   const runs = useMemo(() => (page.data ? sessionRunsOf([page.data]) : []), [page.data])
   const done = runs.filter((r) => !r.running)
   const reads = useQueries({ queries: done.map((r) => ({ ...runFilesQuery({ node, agent, task: r.task }), retry: 1 })) })
-  const pending = reads.some((r) => r.isLoading)
+  const pending = reads.some((r) => r.isPending)
+  // A run whose record is still being read is left out, not failed: only an
+  // error counts as "could not be read".
   const all = useMemo(
-    () => sessionFilesOf(done.map((run, i) => ({ run, files: reads[i]?.data ?? null }))),
-    [done.map((r) => r.task).join(","), reads.map((r) => r.dataUpdatedAt).join(",")],
+    () => sessionFilesOf(done.flatMap((run, i): Array<{ run: SessionRun; files: RunFiles | null }> => {
+      const r = reads[i]
+      if (r?.data) return [{ run, files: r.data }]
+      return r?.isError ? [{ run, files: null }] : []
+    })),
+    [done.map((r) => r.task).join(","), reads.map((r) => `${r.status}:${r.dataUpdatedAt}:${r.errorUpdatedAt}`).join(",")],
   )
   const [open, setOpen] = useState<string | null>(null)
   const [showRead, setShowRead] = useState(false)
