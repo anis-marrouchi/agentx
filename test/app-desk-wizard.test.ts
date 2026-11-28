@@ -139,3 +139,100 @@ describe("on the page", () => {
     expect(APP_DESK_SCRIPT).toContain("if (wz && wz.active()) { panel._data = data; wz.live(data.cards); return; }")
   })
 })
+
+// The client's own state, run in a vm with a fake panel and decide call:
+// a card answered somewhere else while it is on screen (DevOps review on
+// #2600) must never send, show its error under, or let a tap answer the
+// next card.
+describe("a card answered somewhere else while it is on screen", () => {
+  type Call = { body: any; resolve: () => void; reject: (e: Error) => void }
+
+  function harness(cards: WizCard[]) {
+    const calls: Call[] = []
+    const panel: any = { innerHTML: "", _click: null as any, addEventListener: (_: string, f: any) => { panel._click = f }, querySelector: () => null }
+    const ctx: Record<string, any> = {
+      document: { addEventListener() {}, removeEventListener() {} },
+      window: {
+        AXAsk: {
+          esc: (s: unknown) => String(s), ago: () => "now", advised: () => -1, open: () => false,
+          api: (_m: string, _p: string, body: any) => new Promise<void>((resolve, reject) => { calls.push({ body, resolve, reject }) }),
+        },
+      },
+    }
+    vm.createContext(ctx)
+    vm.runInContext(injectFns(FNS) + ";" + APP_DESK_WIZARD_SCRIPT, ctx)
+    const wiz = ctx.window.AXDeskWizard
+    wiz.start(panel, cards, () => {})
+    const tap = (act: string) => panel._click({ target: { closest: () => ({ disabled: false, getAttribute: (a: string) => (a === "data-wz" ? act : null) }) } })
+    const shown = () => (/<h4>([^<]*)<\/h4>/.exec(panel.innerHTML) || [])[1]
+    const flush = () => new Promise((r) => setTimeout(r, 0))
+    return { calls, panel, wiz, tap, shown, flush }
+  }
+
+  const X = card({ key: "card:x", title: "X", askedAt: iso(-2) })
+  const Y = card({ key: "card:y", title: "Y", askedAt: iso(-1) })
+
+  it("gone before the tap: sends nothing, passes over cleanly, and the next tap answers the card it shows", async () => {
+    const h = harness([X, Y])
+    expect(h.shown()).toBe("X")
+    h.wiz.live([Y]) // the 15 s read: X answered elsewhere, no redraw
+    h.tap("yes")
+    expect(h.calls).toHaveLength(0)
+    expect(h.shown()).toBe("Y")
+    expect(h.panel.innerHTML).toContain("Answered somewhere else")
+    expect(h.panel.innerHTML).not.toContain("Not sent")
+    h.tap("yes")
+    expect(h.calls.map((c) => c.body.key)).toEqual(["card:y"])
+  })
+
+  it("gone while the answer is on its way: X stays on screen, its refusal never lands under Y", async () => {
+    const h = harness([X, Y])
+    h.tap("yes")
+    expect(h.calls.map((c) => c.body.key)).toEqual(["card:x"])
+    h.wiz.live([Y])
+    expect(h.shown()).toBe("X")
+    h.tap("yes") // busy: a second tap sends nothing
+    expect(h.calls).toHaveLength(1)
+    h.calls[0].reject(new Error("already answered"))
+    await h.flush()
+    expect(h.shown()).toBe("Y")
+    expect(h.panel.innerHTML).not.toContain("Not sent")
+    expect(h.panel.innerHTML).not.toContain("already answered")
+    // Skip on Y keeps no failed send of X for the summary.
+    h.tap("skip")
+    expect(h.panel.innerHTML).not.toContain("Not sent")
+    expect(h.calls).toHaveLength(1)
+  })
+
+  it("gone while it sends and the send works: the next card is shown, not skipped", async () => {
+    const h = harness([X, Y])
+    h.tap("yes")
+    h.wiz.live([Y])
+    h.calls[0].resolve()
+    await h.flush()
+    expect(h.shown()).toBe("Y")
+  })
+
+  it("still waiting when the send fails: the error stays on X and a retry sends X again", async () => {
+    const h = harness([X, Y])
+    h.tap("yes")
+    h.calls[0].reject(new Error("offline"))
+    await h.flush()
+    expect(h.shown()).toBe("X")
+    expect(h.panel.innerHTML).toContain("Not sent: offline")
+    h.tap("yes")
+    expect(h.calls.map((c) => c.body.key)).toEqual(["card:x", "card:x"])
+  })
+
+  it("gone after a failed send: the next tap passes over without sending X or Y", async () => {
+    const h = harness([X, Y])
+    h.tap("yes")
+    h.calls[0].reject(new Error("offline"))
+    await h.flush()
+    h.wiz.live([Y])
+    h.tap("yes") // a retry on X, now answered elsewhere
+    expect(h.calls).toHaveLength(1)
+    expect(h.shown()).toBe("Y")
+    expect(h.panel.innerHTML).not.toContain("Not sent")
+  })
+})

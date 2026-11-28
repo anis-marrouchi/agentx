@@ -11,7 +11,8 @@
 //
 // While it is open the Desk's 15 s read does not redraw the panel: it hands
 // the fresh cards to live(), and a step answered somewhere else is passed
-// over.
+// over at the next tap: never while an answer is on its way, and a tap on a
+// card already answered elsewhere sends nothing.
 //
 // This string lives inside a TypeScript template literal: no backslashes,
 // no dollar-brace and no backticks in it, or the inlined script breaks.
@@ -97,18 +98,30 @@ export const APP_DESK_WIZARD_SCRIPT = `
     return h + '<div class="dk-answers">' + btn('stop', 'Back to the Desk', 'fx-primary') + '</div></article>';
   }
   function draw(slide) {
-    // Passes over what was answered somewhere else since it was read.
-    while (w.at < w.steps.length && wizGone(w.steps[w.at], w.live)) w.at++;
+    // Passes over what was answered somewhere else since it was read. Never
+    // while an answer is on its way: the step on screen is the one being
+    // answered, and its result must land on it. A step passed over takes its
+    // confirm, error and failed send with it, so none of them shows under,
+    // or is acted on for, the next card.
+    if (!w.busy) {
+      var was = w.at;
+      while (w.at < w.steps.length && wizGone(w.steps[w.at], w.live)) w.at++;
+      if (w.at !== was) {
+        w.confirm = null; w.error = ''; w.failed = null; w.progress = ''; w.pending = null;
+        w.note = 'Answered somewhere else, passed over.';
+      }
+    }
     var s = w.steps[w.at];
     var n = s ? left() : 0;
     var body = !s ? summaryHtml() : s.kind === 'one' ? oneHtml(s.card) : requestsHtml(s);
     w.panel.innerHTML = '<div class="dk-wiz"><div class="dk-wiz-head"><button type="button" class="fx-btn dk-wiz-back" data-wz="stop" aria-label="Stop and go back to the Desk">' + BACK + '</button>' +
       '<strong>' + (s ? 'Go through them' : 'Summary') + '</strong><span class="fx-muted" aria-live="polite">' + (s ? n + ' left' : '') + '</span></div>' +
       '<div class="dk-wiz-step' + (slide ? ' dk-wiz-in' : '') + '">' + body + '</div>' +
-      (w.error ? '<p class="fx-status fx-bad" role="alert">' + esc(w.error) + '</p>' : '') + '</div>';
+      (w.error ? '<p class="fx-status fx-bad" role="alert">' + esc(w.error) + '</p>' :
+        w.note ? '<p class="fx-status fx-muted" role="status">' + esc(w.note) + '</p>' : '') + '</div>';
   }
   function next() {
-    w.at++; w.confirm = null; w.error = ''; w.failed = null; w.progress = '';
+    w.at++; w.confirm = null; w.error = ''; w.failed = null; w.progress = ''; w.pending = null; w.note = '';
     draw(true);
   }
   function record(c, action, choice, error) {
@@ -118,16 +131,23 @@ export const APP_DESK_WIZARD_SCRIPT = `
     return ax.api('POST', '/api/app/approvals/decide', wizBody(c, action, choice));
   }
   function answer(c, action, choice) {
+    // Answered somewhere else while it was on screen: send nothing, pass
+    // over it (draw clears its state and says so).
+    if (wizGone({ kind: 'one', card: c }, w.live)) return draw(true);
     var cur = w;
-    w.busy = true; w.confirm = null; w.error = ''; draw(false);
+    w.busy = true; w.confirm = null; w.error = ''; w.note = ''; draw(false);
     send(c, action, choice).then(function () {
       // Stopped while it was sending: the answer went, nothing to draw.
       if (w !== cur) return;
       w.busy = false; record(c, action, choice); next();
     }).catch(function (e) {
       if (w !== cur) return;
+      w.busy = false;
+      // Answered somewhere else while this was sending: its error is not
+      // kept, and draw passes over it cleanly.
+      if (wizGone({ kind: 'one', card: c }, w.live)) return draw(true);
       // Stays on the step to try again; Skip keeps it for the summary.
-      w.busy = false; w.failed = { action: action, choice: choice, error: e.message };
+      w.failed = { action: action, choice: choice, error: e.message };
       w.error = 'Not sent: ' + e.message; draw(false);
     });
   }
@@ -152,6 +172,7 @@ export const APP_DESK_WIZARD_SCRIPT = `
     var act = b.getAttribute('data-wz');
     if (act === 'stop') return stop();
     if (w.busy) return;
+    w.note = '';
     var s = w.steps[w.at];
     if (act === 'cancel') { w.confirm = null; return draw(false); }
     if (act === 'skip') {
@@ -192,7 +213,7 @@ export const APP_DESK_WIZARD_SCRIPT = `
     live: function (cards) { if (w) w.live = wizLive(cards || []); },
     start: function (panel, cards, done) {
       if (!panel._wizBound) { panel.addEventListener('click', onClick); panel._wizBound = true; }
-      w = { panel: panel, steps: wizSteps(cards || []), at: 0, sent: [], live: wizLive(cards || []), done: done, busy: false, confirm: null, error: '', failed: null, progress: '', pending: null };
+      w = { panel: panel, steps: wizSteps(cards || []), at: 0, sent: [], live: wizLive(cards || []), done: done, busy: false, confirm: null, error: '', failed: null, progress: '', pending: null, note: '' };
       document.addEventListener('keydown', onKey);
       draw(false);
       var first = panel.querySelector('.dk-wiz-step [data-wz]');
