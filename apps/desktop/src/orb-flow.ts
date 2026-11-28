@@ -145,8 +145,11 @@ export interface OrbNote {
  * plain words for each way it can fail, never a bare "HTTP 502". `status`
  * 0 means the dashboard did not answer at all.
  */
-export function failureNote(status: number, body: { error?: unknown; hint?: unknown; notice?: unknown; message?: unknown } = {}): OrbNote {
-  const error = typeof body.error === "string" ? body.error.trim() : ""
+export function failureNote(status: number, body: { error?: unknown; hint?: unknown; notice?: unknown; restarting?: unknown; message?: unknown } = {}): OrbNote {
+  // The dashboard's own fallback when a body is not JSON is a bare
+  // "HTTP 502" (board-dashboard.ts): it says nothing, so it is no text.
+  const rawError = typeof body.error === "string" ? body.error.trim() : ""
+  const error = /^HTTP \d{3}$/i.test(rawError) ? "" : rawError
   const hint = typeof body.hint === "string" ? body.hint.trim() : ""
   if (status === 0) {
     return { title: "AgentX is not answering", text: "Its background service may be stopped or restarting. Try again in a minute.", tone: "error" }
@@ -156,7 +159,10 @@ export function failureNote(status: number, body: { error?: unknown; hint?: unkn
   }
   // The daemon drains for an upgrade: a calm line with its time (server, #2598).
   if (status === 503 && body.notice === true && error) return { title: "AgentX is upgrading", text: error, tone: "notice" }
-  if (status === 503) {
+  // Only a real drain or restart is calm; any other 503 (no SQLite, a
+  // missing service) stays an error with its own words.
+  const restarting = body.restarting === true || /retry shortly|restarting/i.test(error) || (status === 503 && !error)
+  if (status === 503 && restarting) {
     return { title: "AgentX is restarting", text: error && !/retry shortly/i.test(error) ? error : "It is back in a minute. Send your message again then.", tone: "notice" }
   }
   if (status === 502) {

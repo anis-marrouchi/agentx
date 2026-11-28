@@ -30,10 +30,12 @@ export interface AssistantOutcome {
 const RESTARTING_RE = /not started: the daemon is restarting|daemon is restarting/i
 
 /** The line for a turn that waits behind an upgrade's start hold. The
- *  message is in the thread and starts when the hold ends; if the daemon
- *  switches instead, the row reads as interrupted at the next start. */
+ *  message is in the thread and starts if the hold ends without a switch;
+ *  it is not kept across a restart (unlike /ask's widget rows): if the
+ *  daemon switches, the row reads as interrupted at the next start. The
+ *  line says both, so it never promises more than that. */
 export function upgradeHoldNotice(msLeft: number | null): string {
-  return `${upgradingWhen(msLeft)} Your message waits and starts when it is done.`
+  return `${upgradingWhen(msLeft)} If the restart stops this message, send it again then.`
 }
 
 /** The 503 line for a message sent while the daemon drains for a restart:

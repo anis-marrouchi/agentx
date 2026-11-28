@@ -118,5 +118,14 @@ test("#2598: dashboard failures are plain words, never a bare HTTP code", () => 
   assert.equal(node.title, "The machine did not answer")
   assert.doesNotMatch(node.text, /ECONNREFUSED|HTTP/)
   assert.equal(failureNote(502, { error: "That machine refused this dashboard's token." }).text, "That machine refused this dashboard's token.")
+  // Only a drain or restart is calm: a permanent 503 stays an error with its words.
+  const perm = failureNote(503, { error: "assistant requires SQLite" })
+  assert.deepEqual(perm, { title: "Not sent", text: "assistant requires SQLite", tone: "error" })
+  assert.equal(failureNote(503, { error: "busy", restarting: true }).tone, "notice")
+  // The dashboard's bare "HTTP 5xx" fallback never reaches the pill.
+  for (const s of [500, 502, 503]) {
+    const n = failureNote(s, { error: `HTTP ${s}` })
+    assert.doesNotMatch(n.title + " " + n.text, /\bHTTP \d{3}\b/)
+  }
   for (const s of [0, 400, 401, 404, 500, 502, 503]) assert.doesNotMatch(failureNote(s).text + failureNote(s).title, /^HTTP \d+$|\bHTTP \d{3}\b/)
 })

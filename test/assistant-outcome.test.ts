@@ -48,7 +48,7 @@ describe("assistantOutcome (#2598)", () => {
   it("upgrade lines share /ask's time and say what happens to the message", () => {
     expect(upgradingText(4 * 60_000)).toBe(`${upgradingWhen(4 * 60_000)} Your message is kept.`)
     expect(upgradingWhen(4 * 60_000)).toBe("AgentX is upgrading, back in about 5 minutes.")
-    expect(upgradeHoldNotice(null)).toBe("AgentX is upgrading, back once the current runs finish. Your message waits and starts when it is done.")
+    expect(upgradeHoldNotice(null)).toBe("AgentX is upgrading, back once the current runs finish. If the restart stops this message, send it again then.")
     expect(drainNotice(0)).toBe("AgentX is upgrading, back in about 1 minute. This message was not taken: send it again then.")
   })
 })
