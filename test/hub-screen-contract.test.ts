@@ -101,4 +101,14 @@ describe("one side menu", () => {
     // The old menu's rows step aside, so no page shows two menus (#2602).
     expect(read("src/daemon/ui/pages/wall.ts")).toContain("is-react-menu")
   })
+  it("on a phone the closed menu stays hidden: no id rule sets the old menu's display", () => {
+    // `.ax-wall.is-react-menu #wall-nav { display: flex }` beat the phone's
+    // `.ax-wall:not(.is-sheet) .ax-wall__nav { display: none }` and drew the
+    // menu over the Task page and the feed (#2616).
+    const css = read("src/hub/styles.css")
+    for (const rule of css.match(/[^{}]*#wall-nav\s*\{[^}]*\}/g) ?? []) {
+      expect(rule, rule.trim()).not.toMatch(/\{[^}]*(^|[;\s{])display\s*:/)
+    }
+    expect(read("src/daemon/ui/pages/hub-nav.ts")).toContain(".ax-wall:not(.is-sheet) .ax-wall__nav { display: none; }")
+  })
 })
