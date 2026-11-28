@@ -811,11 +811,13 @@ export function handleRequestsApi(
     // The project it belongs to (#2587): anyone may move a request, open
     // or closed, theirs or another agent's. "none" (or "") is No project.
     if (action === "project") {
-      if (request.state === "candidate") return { status: 404, body: { error: `no request "${id}"` } }
+      // A candidate or a job row is not a request one can file (#2587).
+      const missing = { status: 404, body: { error: `no request "${id || request.id}"` } }
+      if (request.state === "candidate") return missing
       if (!("project" in input)) return { status: 400, body: { error: 'project needs project: its key (such as group/project), or "none"' } }
       const project = normalizeProject(input.project)
       if (project && typeof project === "object") return { status: 400, body: { error: project.error } }
-      store.setProject(request.id, project)
+      if (!store.setProject(request.id, project)) return missing
       return { status: 200, body: { request: store.get(request.id) } }
     }
 

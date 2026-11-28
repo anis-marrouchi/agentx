@@ -239,7 +239,9 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
         priority: args.priority, dueSource: args.dueSource, makeRoom: args.makeRoom,
         headline: args.headline, need: args.need, needsQa: args.needsQa, verdict: args.verdict, goal: args.goal,
         number: args.number, cron: args.cron, rhythm: args.rhythm,
-        ...(action === "project" ? { project: args.project ?? null } : {}),
+        // Sent only when given: a missing project must reach the daemon's
+        // 400, not quietly move the request to No project.
+        ...(action === "project" && args.project !== undefined ? { project: args.project } : {}),
       }),
       signal: AbortSignal.timeout(action === "done" ? DONE_TIMEOUT_MS : 10_000),
     })
