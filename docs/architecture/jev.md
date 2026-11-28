@@ -284,7 +284,7 @@ Each row has these fields:
 | `job` | The cron id, the workflow id, or `wake:<kind>`. A chat cannot be named. |
 | `channel` | The channel the job runs on, for example `cron`. |
 | `model` | The model its runs use. A model that does not fit the agent's engine is ignored. |
-| `agent` | Optional. Leave it out to match every agent. |
+| `agent` | Optional. Leave it out to match every agent. A row that names the agent wins over one that does not, whatever their order. |
 | `since`, `before` | Optional. The day the row was added and the job's numbers then (`runs`, `usd`, `tokensPerRun`), to compare against later. |
 | `off` | Optional. Set it, with the reason and date, to stop using the row without deleting it. |
 
@@ -298,14 +298,14 @@ To add a row:
      "decisions": {
        "routing": {
          "jobModels": [
-           { "agent": "devops-agent", "channel": "cron", "job": "devops-pm-status-hourly", "model": "claude-sonnet-5-5", "since": "2026-11-28" }
+           { "agent": "ops", "channel": "cron", "job": "hourly-status", "model": "claude-sonnet-5-5", "since": "2026-11-28" }
          ]
        }
      }
    }
    ```
-2. Save the file. A running daemon reloads it; the next run of that job uses the row. No restart is needed, and deleting a row works the same way.
-3. In the daemon log, a run that uses a row prints one line, for example `[devops-agent] job cron devops-pm-status-hourly → claude-sonnet-5-5 (row)`.
+2. Save the file. A running daemon reloads it, and its log shows `[reload] applied: decisions.routing.jobModels(1)`. The next fresh start of that job uses the row. No restart is needed, and deleting a row works the same way. A session that is still live keeps the model it started with, so a change reaches it at its next fresh start, or at its next cold resume when the `task-tier` or `task-edge` seat is active.
+3. In the daemon log, a run that uses a row prints one line, for example `[ops] job cron hourly-status → claude-sonnet-5-5 (row)`.
 
 ## Check it worked
 

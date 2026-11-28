@@ -1484,6 +1484,12 @@ export class AgentRegistry {
     this.config = { ...this.config, people }
   }
 
+  /** Swap the routing block on a config reload (#2012): the job → model
+   *  table and the routing models are read when a run starts. */
+  setRouting(routing: DaemonConfig["decisions"]["routing"]): void {
+    this.config = { ...this.config, decisions: { ...this.config.decisions, routing } }
+  }
+
   /** People permissions (#379): the note a limited person is answered with
    *  instead of reaching `agentId`, or null when the turn may go ahead. The
    *  limit follows them through a delegation (the root's person). Every way

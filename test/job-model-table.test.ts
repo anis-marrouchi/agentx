@@ -4,12 +4,12 @@ import { jobTypeOf } from "../src/improve/cost"
 import { daemonConfigSchema } from "../src/daemon/config"
 
 // #2012 — job type → model table. A row moves one repeating job to its
-// model; no rows change nothing (C4); a deleted row applies at the next
-// start, with no restart (C3).
+// model; no rows change nothing (C4). C3 (reload) is in
+// test/job-model-reload.test.ts.
 
 const sonnet = "claude-sonnet-5-5"
-const cronJob = jobTypeOf("devops-agent", "cron", "cron:devops-pm-status-hourly", null)
-const row: JobModelRow = { agent: "devops-agent", channel: "cron", job: "devops-pm-status-hourly", model: sonnet }
+const cronJob = jobTypeOf("ops", "cron", "cron:hourly-status", null)
+const row: JobModelRow = { agent: "ops", channel: "cron", job: "hourly-status", model: sonnet }
 const base = { tier: "claude-code", jobType: cronJob, isFollowUp: false }
 const node = { id: "n", name: "N" }
 
@@ -27,29 +27,27 @@ describe("tableModelFor", () => {
     const r = tableModelFor({ ...base, rows: [row] })
     expect(r.downgraded).toBe(true)
     expect(r.model).toBe(sonnet)
-    expect(`[devops-agent] ${r.reason}`).toBe(`[devops-agent] job cron devops-pm-status-hourly → ${sonnet} (row)`)
+    expect(`[ops] ${r.reason}`).toBe(`[ops] job cron hourly-status → ${sonnet} (row)`)
   })
 
-  it("C3: a deleted row applies at the next start, with no restart", () => {
-    const config = daemonConfigSchema.parse({ node, decisions: { routing: { jobModels: [row] } } })
-    const start = () => tableModelFor({ ...base, rows: config.decisions.routing.jobModels })
-    expect(start().model).toBe(sonnet)
-    config.decisions.routing.jobModels = []
-    expect(start().downgraded).toBe(false)
+  it("a row naming the agent wins over a row for every agent, in any order", () => {
+    const anyAgent = { ...row, agent: undefined, model: "claude-haiku-5-5" }
+    expect(tableModelFor({ ...base, rows: [anyAgent, row] }).model).toBe(sonnet)
+    expect(tableModelFor({ ...base, rows: [row, anyAgent] }).model).toBe(sonnet)
   })
 
   it("matches workflows and wake kinds, not chat job types", () => {
-    const wf = jobTypeOf("pm-agent", "workflow", "workflow:x", "crm-ship-review")
-    expect(tableModelFor({ ...base, jobType: wf, rows: [{ channel: "workflow", job: "crm-ship-review", model: sonnet }] }).model).toBe(sonnet)
-    const wake = jobTypeOf("coder-agent", "requests", "prm-1", null, "job-wake")
+    const wf = jobTypeOf("review", "workflow", "workflow:x", "deploy-review")
+    expect(tableModelFor({ ...base, jobType: wf, rows: [{ channel: "workflow", job: "deploy-review", model: sonnet }] }).model).toBe(sonnet)
+    const wake = jobTypeOf("dev", "requests", "prm-1", null, "job-wake")
     expect(jobIdOf(wake)).toBe("wake:job-wake")
     expect(tableModelFor({ ...base, jobType: wake, rows: [{ channel: "requests", job: "wake:job-wake", model: sonnet }] }).model).toBe(sonnet)
-    const chat = jobTypeOf("coder-agent", "requests", "prm-1", null)
+    const chat = jobTypeOf("dev", "requests", "prm-1", null)
     expect(tableModelFor({ ...base, jobType: chat, rows: [{ channel: "requests", job: "chat", model: sonnet }] }).downgraded).toBe(false)
   })
 
   it("skips rows for another agent or channel, and rows switched off", () => {
-    expect(tableModelFor({ ...base, rows: [{ ...row, agent: "pm-agent" }] }).downgraded).toBe(false)
+    expect(tableModelFor({ ...base, rows: [{ ...row, agent: "review" }] }).downgraded).toBe(false)
     expect(tableModelFor({ ...base, rows: [{ ...row, channel: "a2a" }] }).downgraded).toBe(false)
     expect(tableModelFor({ ...base, rows: [{ ...row, off: "mismatch rose, 2026-12-05" }] }).downgraded).toBe(false)
     expect(tableModelFor({ ...base, rows: [{ ...row, agent: undefined }] }).model).toBe(sonnet)
@@ -57,7 +55,7 @@ describe("tableModelFor", () => {
 
   it("keeps a model that does not fit the engine, owner channels and warm follow-ups", () => {
     expect(tableModelFor({ ...base, tier: "codex-cli", rows: [row] }).downgraded).toBe(false)
-    const voice = jobTypeOf("devops-agent", "voice", "cron:devops-pm-status-hourly", null)
+    const voice = jobTypeOf("ops", "voice", "cron:hourly-status", null)
     expect(tableModelFor({ ...base, jobType: voice, rows: [{ ...row, channel: "voice" }] }).downgraded).toBe(false)
     expect(tableModelFor({ ...base, rows: [row], isFollowUp: true, sessionIdleMs: 60_000 }).downgraded).toBe(false)
     expect(tableModelFor({ ...base, rows: [row], isFollowUp: true, sessionIdleMs: 2 * 3_600_000 }).model).toBe(sonnet)

@@ -232,7 +232,9 @@ export function tableModelFor(opts: JobModelOptions): RouteResult {
   if (channelKeepsConfiguredModel(jt.channel)) return keep(`${jt.channel} requests retain the configured model`)
   const job = jobIdOf(jt)
   if (!job) return keep("a chat job type has no row")
-  const row = opts.rows.find((r) => !r.off && r.job === job && r.channel === jt.channel && (!r.agent || r.agent === jt.agentId))
+  // A row naming this agent wins over a row for every agent, in any order.
+  const live = opts.rows.filter((r) => !r.off && r.job === job && r.channel === jt.channel)
+  const row = live.find((r) => r.agent === jt.agentId) ?? live.find((r) => !r.agent)
   if (!row) return keep(`no row for ${jobKey(jt)}`)
   const model = cheapModelForEngine(opts.tier, { cheapModels: { [opts.tier]: row.model } })
   if (!model) return keep(`row model ${row.model} does not fit ${opts.tier}`)
