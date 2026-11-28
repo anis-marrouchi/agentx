@@ -1,6 +1,6 @@
 // --- The right column, for the chat in view (#2101 R17, tabs #2455) ---
 //
-// Three tabs, in this order (Anis, #2455):
+// Four tabs, in this order (Anis, #2455; Session #2101 R15):
 //   1. Run artifacts, always there: what the current run makes (writes,
 //      edits, sends) while it goes, from its live output (run-stream.ts),
 //      then from its record. Picking another run of the chat shows its own.
@@ -8,6 +8,8 @@
 //   2. Project: the Git repo the agent works in (GET /api/task/project,
 //      project-files-api.ts on the node). Hidden when there is none.
 //   3. Workspace: the agent's workspace, one folder at a time.
+//   4. Session: every file the session's runs made, with the run that made
+//      each (SessionTab.tsx), past the chat's last 12 runs.
 // Dot files and dot folders never show in Project or Workspace.
 //
 // Nothing is drawn twice: the lists and the file views are wall-files.ts's
@@ -23,6 +25,7 @@ import {
 } from "../../daemon/ui/pages/wall-files"
 import { AfLoader, AfStateLabel, Button, EmptyState, Icon, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "../ui"
 import { useRunStream } from "./run-stream"
+import { SessionTab, runFilesQuery } from "./SessionTab"
 
 /** GET /api/assistant/thread: the dashboard adds the node that holds it. */
 export interface ChatThreadReply {
@@ -65,14 +68,6 @@ export function chatFilesSource(t: ChatThreadReply | null | undefined): FilesSou
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString()
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** A finished run's files, from its record (GET /api/task/history). */
-async function readRunFiles(r: ChatRun): Promise<RunFiles> {
-  const rec = await apiGet<{ transcript?: string; responseText?: string; message?: string }>("/api/task/history?" + q({ node: r.node, agent: r.agent, task: r.task }))
-  const files = runFilesOf(rec.transcript || "", rec.responseText || "")
-  for (const a of [...attachedOf([rec.message || ""]), ...r.attached]) if (!files.attached.includes(a)) files.attached.push(a)
-  return files
-}
-
 /** A run's files split: what it made (changed, sent, attached) and what it only read. */
 export function splitRunFiles(r: RunFiles): { made: RunFiles; read: RunFiles } {
   return {
@@ -105,7 +100,7 @@ export function treeView(dir: string, r: { data?: TreeReply; isFetching: boolean
   }
 }
 
-type Tab = "run" | "project" | "workspace"
+type Tab = "run" | "project" | "workspace" | "session"
 /** What a tab shows: its list, or one file opened from it. */
 type Open = { kind: "list" } | { kind: "run"; list: "made" | "read"; path: string } | { kind: "tree"; tab: "project" | "workspace"; path: string }
 
@@ -139,8 +134,7 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
   const liveText = useRunStream(current?.task ? current : null, !!current?.live, reopen)
   const liveFiles = useMemo(() => (liveText ? runFilesOf(liveText, liveText) : null), [liveText])
   const rec = useQuery({
-    queryKey: ["run-files", run?.node, run?.agent, run?.task],
-    queryFn: () => readRunFiles(run!),
+    ...runFilesQuery({ node: run?.node ?? "", agent: run?.agent ?? "", task: run?.task ?? "" }, run?.attached),
     enabled: !!run?.task && !run.live,
   })
   // Until its record is read, a run that just ended keeps what it streamed.
@@ -261,6 +255,8 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
     )
   }
   const others = runs.filter((r) => r !== run && r.task).reverse()
+  // The session is read from the chat's newest run that has started.
+  const sessionTask = [...runs].reverse().find((r) => r.task)?.task ?? ""
 
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex h-full min-h-0 flex-col px-3 pb-2" data-shell="tabs">
@@ -269,6 +265,7 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
         <TabsTrigger value="run" className="px-2 text-[13px]">Run artifacts</TabsTrigger>
         {hasProject ? <TabsTrigger value="project" className="px-2 text-[13px]">Project</TabsTrigger> : null}
         <TabsTrigger value="workspace" className="px-2 text-[13px]">Workspace</TabsTrigger>
+        {sessionTask ? <TabsTrigger value="session" className="px-2 text-[13px]">Session</TabsTrigger> : null}
       </TabsList>
 
       <TabsContent value="run" className="min-h-0 flex-1 overflow-y-auto pt-2" data-shell="files">
@@ -316,6 +313,16 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
       <TabsContent value="workspace" className="min-h-0 flex-1 overflow-y-auto pt-2" data-shell="files">
         {src.ws ? markup(workspaceHtml(treeView(dirs.workspace, ws), src.key, { title: "" })) : <p className="ax-wall__empty text-[13px]">No workspace for this chat.</p>}
       </TabsContent>
+
+      {sessionTask && src.ws ? (
+        <TabsContent value="session" className="min-h-0 flex-1 overflow-y-auto pt-2">
+          <SessionTab
+            node={src.ws.node} agent={src.ws.agent} task={sessionTask}
+            chatRuns={runs.map((r) => r.task).filter(Boolean)}
+            onPickRun={(t) => { setPicked(t === current?.task ? null : t); setTab("run") }}
+          />
+        </TabsContent>
+      ) : null}
     </Tabs>
   )
 }

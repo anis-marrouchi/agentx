@@ -272,10 +272,11 @@ export const WALL_FILES_CSS = `
 .wfl > li:nth-child(2) { animation-delay: 20ms; } .wfl > li:nth-child(3) { animation-delay: 40ms; } .wfl > li:nth-child(4) { animation-delay: 60ms; } .wfl > li:nth-child(n+5) { animation-delay: 80ms; }
 @keyframes wfl-in { from { opacity: 0; transform: translateY(4px); } }
 .wfl__i { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-radius: var(--ax-radius-sm); padding: 6px 8px; font: inherit; color: var(--ax-text); transition: background-color .15s ease; }
-button.wfl__i { cursor: pointer; }
-@media (hover: hover) { button.wfl__i:hover { background: var(--ax-surface-3); } }
-button.wfl__i:focus-visible { background: var(--ax-surface-3); }
-button.wfl__i:focus-visible { box-shadow: inset var(--ax-focus-ring); }
+button.wfl__i, a.wfl__i { cursor: pointer; }
+a.wfl__i { text-decoration: none; outline: none; }
+@media (hover: hover) { button.wfl__i:hover, a.wfl__i:hover { background: var(--ax-surface-3); } }
+button.wfl__i:focus-visible, a.wfl__i:focus-visible { background: var(--ax-surface-3); }
+button.wfl__i:focus-visible, a.wfl__i:focus-visible { box-shadow: inset var(--ax-focus-ring); }
 .wfl__i b { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wfl__i small { grid-column: 2; color: var(--ax-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wfl__op { grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; border-radius: var(--ax-radius-sm); padding: 3px 7px; min-width: 66px; background: var(--ax-surface-2); color: var(--ax-muted); }
