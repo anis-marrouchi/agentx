@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement } from "react"
 import { Button, Icon, Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import {
-  ICON_CHOICES, barIds, inGroup, itemIcon, itemLabel, itemMeta, moveItem, pageNames, removeItem, renameItem, toggleBar,
+  ICON_CHOICES, barIds, iconWord, inGroup, itemIcon, itemLabel, itemMeta, moveItem, pageNames, removeItem, renameItem, toggleBar,
   type MenuDraft, type MenuItem, type MenuReply, type PageNames,
 } from "./menu-model"
 import { SettingsItem } from "./parts"
@@ -188,7 +188,7 @@ function RowMenu({ item, name, names, index, first, last, inBar, barFull, onRena
         {icons ? (
           <div className="grid grid-cols-4 gap-1 p-1">
             {ICON_CHOICES.map((n) => (
-              <button key={n} type="button" role="menuitemradio" aria-checked={itemIcon(item) === n} aria-label={n} title={n}
+              <button key={n} type="button" role="menuitemradio" aria-checked={itemIcon(item) === n} aria-label={iconWord(n)} title={iconWord(n)}
                 onClick={pick(() => onReplace({ ...item, icon: n } as MenuItem, "Icon changed"))}
                 className={cn(row, "justify-center", itemIcon(item) === n && "bg-accent")}><Icon name={n} /></button>
             ))}

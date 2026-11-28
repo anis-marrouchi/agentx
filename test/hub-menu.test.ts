@@ -84,6 +84,22 @@ describe("parseMenuInput", () => {
     expect(ok(five, five.slice(0, 4).map((i) => i.id)).ok).toBe(true)
     expect(ok([{ id: "pin_cccccc", kind: "link", label: "L", url: "https://l.example" }], ["pin_cccccc"]).ok).toBe(false)
   })
+
+  // #2373 C6: the agentx.json pins count and may not be repeated.
+  const fixed = configPins([{ label: "Grafana", url: "https://grafana.example/d/x" }, { label: "Docs", url: "https://docs.example" }])
+  const withFixed = (items: unknown[], max = 12) => parseMenuInput({ items, bar: [] }, catalog, max, fixed)
+  it("counts the agentx.json pins against app.pins.max", () => {
+    const link = (i: number) => ({ kind: "link", label: `L${i}`, url: `https://l${i}.example` })
+    expect(withFixed([link(1), link(2)], 4).ok).toBe(true)
+    expect(withFixed([link(1), link(2), link(3)], 4)).toMatchObject({ ok: false, error: expect.stringContaining("counting the 2 set in agentx.json") })
+    // Without fixed pins the same three links fit.
+    expect(parseMenuInput({ items: [link(1), link(2), link(3)], bar: [] }, catalog, 4).ok).toBe(true)
+  })
+  it("refuses a link with the address or the name of an agentx.json pin", () => {
+    expect(withFixed([{ kind: "link", label: "Dash", url: "https://grafana.example/d/x" }])).toMatchObject({ ok: false, error: expect.stringContaining("agentx.json") })
+    expect(withFixed([{ kind: "link", label: "docs", url: "https://other.example" }])).toMatchObject({ ok: false, error: expect.stringContaining("agentx.json") })
+    expect(withFixed([{ kind: "link", label: "Other", url: "https://other.example" }]).ok).toBe(true)
+  })
 })
 
 describe("MenuStore", () => {
@@ -133,6 +149,17 @@ describe("MenuStore", () => {
     expect(menu.items.filter((i) => i.kind === "link").map((i) => i.id)).toEqual([PIN_B.id])
     expect(s.menu.save({ revision: 0, items: menu.items, bar: [] }).ok).toBe(true)
     expect(s.pins.list()).toEqual(before)
+  })
+
+  it("refuses a save that copies an agentx.json pin or passes the cap with them (#2373 C6)", () => {
+    const s = setup({ pins: { pins: [PIN_B] }, fixed: [{ label: "Grafana", url: "https://grafana.example/d/x" }], max: 2 })
+    const { menu } = s.menu.read()
+    const copy = { kind: "link", label: "Dash", url: "https://grafana.example/d/x" }
+    expect(s.menu.save({ revision: 0, items: [...menu.items, copy], bar: [] })).toMatchObject({ ok: false, status: 400 })
+    const third = { kind: "link", label: "Third", url: "https://third.example" }
+    expect(s.menu.save({ revision: 0, items: [...menu.items, third], bar: [] })).toMatchObject({ ok: false, status: 400 })
+    expect(existsSync(s.menuPath)).toBe(false)
+    expect(s.menu.save({ revision: 0, items: menu.items, bar: [] }).ok).toBe(true)
   })
 
   it("keeps a pin added with the CLI while Settings was open, and 409s once the menu is saved", () => {

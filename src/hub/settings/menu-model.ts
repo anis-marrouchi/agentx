@@ -43,6 +43,31 @@ export const PAGE_ICONS: Record<string, string> = {
 /** Icons a saved view or a link may take (lucide names the kit has). */
 export const ICON_CHOICES = ["bookmark", "link", "folder", "star", "briefcase", "globe", "users", "zap"] as const
 
+/** The icon choices as the owner reads them, not lucide's names. */
+export const ICON_WORDS: Record<(typeof ICON_CHOICES)[number], string> = {
+  bookmark: "Bookmark", link: "Chain link", folder: "Folder", star: "Star",
+  briefcase: "Briefcase", globe: "Globe", users: "People", zap: "Lightning",
+}
+
+export function iconWord(name: string): string {
+  return (ICON_WORDS as Record<string, string>)[name] ?? name
+}
+
+/** Links in the menu plus the agentx.json ones: what app.pins.max caps,
+ *  as the store counts it (hub-menu.ts parseMenuInput). */
+export function linksCount(items: MenuItem[], fixedLinks: Pin[]): number {
+  return items.filter((i) => i.kind === "link").length + fixedLinks.length
+}
+
+/** Why a new link can't go in, or null: its address or name is already a
+ *  menu link or an agentx.json link (the store refuses both). */
+export function linkClash(items: MenuItem[], fixedLinks: Pin[], label: string, url: string): string | null {
+  const same = (l: { label: string; url: string }) => l.url === url || l.label.toLowerCase() === label.toLowerCase()
+  if (fixedLinks.some(same)) return `${label} or its address is already a link in agentx.json (app.pins.pages).`
+  if (items.some((i) => i.kind === "link" && same(i))) return `You already have a link called ${label} or to that page.`
+  return null
+}
+
 /** The Wall's status filter, as a saved view keeps it. */
 export const VIEW_STATUS = [
   { id: "open", label: "Open" }, { id: "closed", label: "Closed" }, { id: "blocked", label: "Blocked" }, { id: "", label: "Any" },

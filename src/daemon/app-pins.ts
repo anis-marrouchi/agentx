@@ -144,6 +144,12 @@ export class PinStore {
     return this.loadFile().pins.filter((p) => !this.shadowed(p))
   }
 
+  /** The agentx.json pins (app.pins.pages): read only, they count against
+   *  app.pins.max and a menu link may not repeat one. */
+  fixedPins(): Pin[] {
+    return this.fixed
+  }
+
   /** Does the pins file hold entries it can't read? */
   ownDamaged(): boolean {
     return this.loadFile().damaged

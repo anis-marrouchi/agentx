@@ -11,7 +11,10 @@ import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Icon,
   Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "../ui"
-import { ICON_CHOICES, MENU_API, VIEW_STATUS, addAt, inMore, newItemId, pageNames, type MenuDraft, type MenuItem, type MenuPresetId, type MenuReply } from "./menu-model"
+import {
+  ICON_CHOICES, MENU_API, VIEW_STATUS, addAt, iconWord, inMore, linkClash, linksCount, newItemId, pageNames,
+  type MenuDraft, type MenuItem, type MenuPresetId, type MenuReply,
+} from "./menu-model"
 
 type Kind = "page" | "view" | "link" | "group"
 const TITLE: Record<Kind, { title: string; sub: string; submit: string }> = {
@@ -27,7 +30,7 @@ export function AddMenu({ reply, draft, disabled, onAdd }: { reply: MenuReply; d
   const [kind, setKind] = useState<Kind | null>(null)
   const more = inMore(draft.items, reply.catalog).length
   const full = draft.items.length >= reply.limits.items
-  const links = draft.items.filter((i) => i.kind === "link").length >= reply.limits.links
+  const links = linksCount(draft.items, reply.fixedLinks) >= reply.limits.links
   const row = "flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
   const choice = (k: Kind, icon: string, label: string, sub?: string, off = false) => (
     <button type="button" role="menuitem" className={row} disabled={off} onClick={() => { setOpen(false); setKind(k) }}>
@@ -80,9 +83,11 @@ function AddDialog({ kind, reply, draft, onClose, onAdd }: { kind: Kind; reply: 
       } else {
         const url = f.url.trim()
         if (!/^https:\/\/[^\s@/]+/.test(url)) return setError({ field: "url", text: "Use an https address with no user name or password in it." })
-        if (draft.items.some((i) => i.kind === "link" && (i.url === url || i.label.toLowerCase() === label.toLowerCase()))) {
-          return setError({ field: "label", text: `You already have a link called ${label} or to that page.` })
+        if (linksCount(draft.items, reply.fixedLinks) >= reply.limits.links) {
+          return setError({ field: "url", text: `A menu holds at most ${reply.limits.links} links, counting the ones set in agentx.json.` })
         }
+        const clash = linkClash(draft.items, reply.fixedLinks, label, url)
+        if (clash) return setError({ field: "label", text: clash })
         it = { id: newItemId("link"), kind: "link", label, url, icon: f.icon }
       }
     }
@@ -129,7 +134,7 @@ function AddDialog({ kind, reply, draft, onClose, onAdd }: { kind: Kind; reply: 
             <Field label="Icon">
               <Select value={f.icon} onValueChange={(v) => set("icon", v)}>
                 <SelectTrigger className="h-9 w-full" aria-label="Icon"><SelectValue /></SelectTrigger>
-                <SelectContent>{ICON_CHOICES.map((n) => <SelectItem key={n} value={n}><span className="flex items-center gap-2"><Icon name={n} className="size-3.5" />{n}</span></SelectItem>)}</SelectContent>
+                <SelectContent>{ICON_CHOICES.map((n) => <SelectItem key={n} value={n}><span className="flex items-center gap-2"><Icon name={n} className="size-3.5" />{iconWord(n)}</span></SelectItem>)}</SelectContent>
               </Select>
             </Field>
           )}

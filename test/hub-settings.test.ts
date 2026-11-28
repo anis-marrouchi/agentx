@@ -12,7 +12,7 @@ import ApprovalsPane from "../src/hub/settings/ApprovalsPane"
 import GeneralPane from "../src/hub/settings/GeneralPane"
 import MenuPane from "../src/hub/settings/MenuPane"
 import {
-  addAt, barIds, inGroup, inMore, itemMeta, moveItem, newItemId, pageNames, removeItem, renameItem, toggleBar, type MenuItem, type MenuReply,
+  addAt, barIds, iconWord, inGroup, inMore, itemMeta, linkClash, linksCount, moveItem, newItemId, pageNames, removeItem, renameItem, toggleBar, type MenuItem, type MenuReply,
 } from "../src/hub/settings/menu-model"
 import InboxPane from "../src/hub/settings/InboxPane"
 import JobsPane from "../src/hub/settings/JobsPane"
@@ -240,6 +240,19 @@ describe("Settings › Menu: every row through its def (condition 1)", () => {
 
 describe("Settings › Menu: the steps on the list", () => {
   const names = pageNames(catalog)
+  it("counts and checks links with the agentx.json ones (#2373 C6)", () => {
+    const fixedLinks = [{ id: "pin_fixed1", label: "Grafana", url: "https://grafana.example/d/x" }]
+    const links: MenuItem[] = [{ id: "pin_aaaaaa", kind: "link", label: "Remote", url: "https://r.example" }]
+    expect(linksCount(links, fixedLinks)).toBe(2)
+    expect(linkClash(links, fixedLinks, "Dash", "https://grafana.example/d/x")).toContain("agentx.json")
+    expect(linkClash(links, fixedLinks, "grafana", "https://new.example")).toContain("agentx.json")
+    expect(linkClash(links, fixedLinks, "remote", "https://new.example")).toContain("already have a link")
+    expect(linkClash(links, fixedLinks, "New", "https://new.example")).toBeNull()
+  })
+  it("names the icon choices in words", () => {
+    expect(iconWord("users")).toBe("People")
+    expect(iconWord("zap")).toBe("Lightning")
+  })
   it("moves an item, clamped, and returns the same list when it does not move", () => {
     expect(moveItem(menuItems, "m_aaaaaa4", 0).map((i) => i.id)[0]).toBe("m_aaaaaa4")
     expect(moveItem(menuItems, "m_aaaaaa1", -3)).toBe(menuItems)
