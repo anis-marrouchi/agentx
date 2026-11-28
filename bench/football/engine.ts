@@ -102,10 +102,12 @@ export function resolveTick(
   let scored: TeamId | null = null
   let goalKickFor: TeamId | null = null
 
-  // 1. The carrier's pass or shot goes first.
+  // 1. The carrier's pass or shot goes first. Only the carrier at the start
+  // of the tick may act on the ball, so it moves at most once per tick.
+  const carrier = s.ball.owner
   for (const p of s.players) {
     const a = actions[p.id] ?? { type: "stay" }
-    if ((a.type === "pass" || a.type === "shoot") && s.ball.owner !== p.id) {
+    if ((a.type === "pass" || a.type === "shoot") && carrier !== p.id) {
       events.push({ kind: "invalid", by: p.id, action: a.type })
       continue
     }

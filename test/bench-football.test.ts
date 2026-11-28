@@ -27,6 +27,18 @@ describe("football bench engine", () => {
     expect(r.state.score).toEqual({ A: 0, B: 0 })
   })
 
+  it("lets only the carrier at the start of the tick act on the ball", () => {
+    const s = kickoff(DEFAULT_PITCH, "A")
+    const team = s.players.filter((p) => p.team === "A")
+    const [from, to] = [team[0], team[team.length - 1]]
+    s.ball = { x: from.x, y: from.y, owner: from.id }
+    for (let seed = 0; seed < 20; seed++) {
+      const r = resolveTick(s, { [from.id]: { type: "pass", to: to.id }, [to.id]: { type: "shoot" } }, seed)
+      expect(r.events.filter((e) => e.kind === "pass" || e.kind === "shot")).toHaveLength(1)
+      expect(r.events).toContainEqual({ kind: "invalid", by: to.id, action: "shoot" })
+    }
+  })
+
   it("restarts from kickoff for the other team after a goal", () => {
     const s: MatchState = kickoff(DEFAULT_PITCH, "A")
     const striker = s.players.find((p) => p.id === s.ball.owner)!
