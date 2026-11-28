@@ -936,6 +936,7 @@ export class RequestStore {
     if (closed) {
       this.typeIfMissing(id)
       this.done(id)
+      this.closedDone(id)
     }
     return closed
   }
@@ -969,6 +970,24 @@ export class RequestStore {
     if (!this.settledHooks.size) return
     const r = this.get(id)
     if (r) for (const fn of this.settledHooks) fn(r)
+  }
+
+  private closedHooks = new Set<(r: RequestRecord) => void>()
+
+  /** Called after every close: done, declined or dropped, by any path
+   *  (close, closeVerified, settle). The precedent cards (#2619) hook
+   *  here. Returns the function that removes it. */
+  onClosed(fn: (r: RequestRecord) => void): () => void {
+    this.closedHooks.add(fn)
+    return () => { this.closedHooks.delete(fn) }
+  }
+
+  private closedDone(id: string): void {
+    if (!this.closedHooks.size) return
+    const r = this.get(id)
+    if (r) for (const fn of this.closedHooks) {
+      try { fn(r) } catch { /* a hook never undoes the close */ }
+    }
   }
 
   /** The wiki fact a promise's close wrote. */
@@ -1300,6 +1319,7 @@ export class RequestStore {
     if (settled) {
       this.typeIfMissing(id)
       this.settledDone(id)
+      this.closedDone(id)
     }
     return settled
   }
@@ -1501,6 +1521,7 @@ export class RequestStore {
       this.typeIfMissing(id)
       this.done(id)
     }
+    if (closed) this.closedDone(id)
     return closed
   }
 

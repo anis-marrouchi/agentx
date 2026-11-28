@@ -152,7 +152,16 @@ export interface PullRequestReviewEventInfo {
   /** approved | changes_requested | commented | dismissed (lower case). */
   state: string
   login: string
+  /** The review's id and words (precedent cards' rule counts, #2619). */
+  id: number
+  body: string
 }
+
+/** An issue opened, edited or closed (precedent cards, #2619). */
+export interface IssueEventInfo { action: string; repo: string; number: number; title: string; body: string; url: string }
+
+/** A comment written on an issue or PR (precedent cards, #2619). */
+export interface IssueCommentEventInfo { action: string; repo: string; number: number; id: number; body: string }
 
 /** A pull_request event as the review gate sees it (#990). */
 export interface PullRequestEventInfo {
@@ -165,6 +174,8 @@ export interface PullRequestEventInfo {
   authorLogin: string
   title: string
   body: string
+  /** Set on a `closed` event when the PR was merged. */
+  merged: boolean
 }
 
 // --- GitHub event type definitions ---
@@ -211,6 +222,7 @@ interface GitHubPREvent {
     user: GitHubUser
     draft?: boolean
     updated_at?: string
+    merged?: boolean
   }
   /** Who caused the event: the person or app that labeled, assigned,
    *  closed or edited. Differs from `pull_request.user`, the author. */
@@ -343,6 +355,8 @@ export class GitHubAdapter implements ChannelAdapter {
   private handler?: (msg: IncomingMessage) => Promise<void>
   private prListener?: (event: PullRequestEventInfo) => void
   private reviewListener?: (event: PullRequestReviewEventInfo) => void
+  private issueListener?: (event: IssueEventInfo) => void
+  private commentListener?: (event: IssueCommentEventInfo) => void
   private globalToken?: string
   private botUsernames: Set<string> = new Set()
   /** Logins AgentX posts with: the App bot and the owners of its PATs.
@@ -434,6 +448,36 @@ export class GitHubAdapter implements ChannelAdapter {
    *  policy, #1047). A listener error never stops the event. */
   onPullRequestReviewEvent(listener: (event: PullRequestReviewEventInfo) => void): void {
     this.reviewListener = listener
+  }
+
+  /** Every issues event, before any routing check. A listener error never
+   *  stops the event. */
+  onIssueEvent(listener: (event: IssueEventInfo) => void): void {
+    this.issueListener = listener
+  }
+
+  /** Every issue_comment event, before any routing check. */
+  onIssueCommentEvent(listener: (event: IssueCommentEventInfo) => void): void {
+    this.commentListener = listener
+  }
+
+  private notifyIssue(event: GitHubIssueEvent): void {
+    const i = event.issue
+    if (!this.issueListener || !i?.number) return
+    try {
+      this.issueListener({ action: event.action, repo: event.repository.full_name, number: i.number, title: i.title ?? "", body: i.body ?? "", url: i.html_url })
+    } catch (e: any) {
+      this.log(`issues listener failed: ${e?.message || e}`)
+    }
+  }
+
+  private notifyIssueComment(event: GitHubIssueCommentEvent): void {
+    if (!this.commentListener || !event.comment?.id || !event.issue?.number) return
+    try {
+      this.commentListener({ action: event.action, repo: event.repository.full_name, number: event.issue.number, id: event.comment.id, body: event.comment.body ?? "" })
+    } catch (e: any) {
+      this.log(`issue_comment listener failed: ${e?.message || e}`)
+    }
   }
 
   async start(): Promise<void> {
@@ -547,6 +591,7 @@ export class GitHubAdapter implements ChannelAdapter {
 
     switch (event) {
       case "issue_comment":
+        this.notifyIssueComment(body as unknown as GitHubIssueCommentEvent)
         await this.reviewCommentSeen(body as unknown as GitHubIssueCommentEvent)
         await this.handleIssueComment(body as unknown as GitHubIssueCommentEvent)
         break
@@ -563,6 +608,7 @@ export class GitHubAdapter implements ChannelAdapter {
         await this.handlePRReviewComment(body as unknown as GitHubPRReviewCommentEvent)
         break
       case "issues":
+        this.notifyIssue(body as unknown as GitHubIssueEvent)
         await this.handleIssue(body as unknown as GitHubIssueEvent)
         break
       case "push":
@@ -856,6 +902,7 @@ export class GitHubAdapter implements ChannelAdapter {
         authorLogin: pr.user?.login ?? "",
         title: pr.title ?? "",
         body: pr.body ?? "",
+        merged: !!pr.merged,
       })
     } catch (e: any) {
       this.log(`pull_request listener failed: ${e?.message || e}`)
@@ -937,6 +984,8 @@ export class GitHubAdapter implements ChannelAdapter {
         number: event.pull_request.number,
         state: String(event.review.state ?? "").toLowerCase(),
         login: event.review.user?.login ?? "",
+        id: event.review.id,
+        body: event.review.body ?? "",
       })
     } catch (e: any) {
       this.log(`pull_request_review listener failed: ${e?.message || e}`)
