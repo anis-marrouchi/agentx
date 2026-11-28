@@ -273,6 +273,40 @@ To turn it on:
 
 The cost to know: more tasks reach the edge model, and a remark you meant only as a comment can start work. Set the value back to `off` if that happens too often.
 
+## One model per repeating job
+
+`decisions.routing.jobModels` names the model for one repeating job: a cron, a workflow, or a kind of daemon wake. Nothing is asked; the row decides. It is empty by default, and an empty list changes nothing.
+
+Each row has these fields:
+
+| Field | What it means |
+|---|---|
+| `job` | The cron id, the workflow id, or `wake:<kind>`. A chat cannot be named. |
+| `channel` | The channel the job runs on, for example `cron`. |
+| `model` | The model its runs use. A model that does not fit the agent's engine is ignored. |
+| `agent` | Optional. Leave it out to match every agent. |
+| `since`, `before` | Optional. The day the row was added and the job's numbers then (`runs`, `usd`, `tokensPerRun`), to compare against later. |
+| `off` | Optional. Set it, with the reason and date, to stop using the row without deleting it. |
+
+When a run starts, a model named on the task wins, then a row, then the triage rule, then the `task-tier` and `task-edge` seats. A row is not used on the `voice`, `desktop` or `opencode` channels, or for a follow-up while the conversation is still warm: that run keeps the conversation's model.
+
+To add a row:
+
+1. Merge this into `agentx.json`, with your own agent, cron id and model:
+   ```json
+   {
+     "decisions": {
+       "routing": {
+         "jobModels": [
+           { "agent": "devops-agent", "channel": "cron", "job": "devops-pm-status-hourly", "model": "claude-sonnet-5-5", "since": "2026-11-28" }
+         ]
+       }
+     }
+   }
+   ```
+2. Save the file. A running daemon reloads it; the next run of that job uses the row. No restart is needed, and deleting a row works the same way.
+3. In the daemon log, a run that uses a row prints one line, for example `[devops-agent] job cron devops-pm-status-hourly → claude-sonnet-5-5 (row)`.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx decisions stats --since 1d`.
