@@ -127,6 +127,7 @@ export function chEngine(tier: string): string {
   if (t === "codex-cli" || t === "codex") return "Codex"
   if (t === "gemini-cli" || t === "gemini") return "Gemini"
   if (t === "opencode") return "OpenCode"
+  if (t === "antigravity-cli" || t === "antigravity") return "Antigravity"
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""
 }
 

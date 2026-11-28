@@ -53,6 +53,11 @@ describe("live tree helpers", () => {
     expect(ltProvider("gpt-6-astra")).toBe("openai")
     expect(ltProvider("gemini-3-pro")).toBe("google")
     expect(ltProvider("")).toBe("other")
+    // The engine wins over the model family, except on Claude Code (#2614).
+    expect(ltProvider("claude-opus-5-5", "antigravity-cli")).toBe("antigravity-cli")
+    expect(ltProvider("claude-opus-5-5", "claude-code")).toBe("anthropic")
+    expect(ltProvider("gpt-5", "codex-cli")).toBe("codex-cli")
+    expect(ltProvider("claude-opus-5-5", "sdk")).toBe("anthropic")
   })
   it("finds the request a run works for", () => {
     expect(ltRequestId({ id: "x", channel: "requests", chatId: "req-Z" })).toBe("req-Z")

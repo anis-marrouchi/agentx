@@ -87,4 +87,23 @@ describe("engine icons", () => {
     // Without the map, the tree draws no brand at all.
     expect(liveTreeHtml(tree, () => "#x", {})).not.toContain("data-engine")
   })
+
+  it("shows the engine an agent runs on, not only its model (#2614)", () => {
+    expect(engineIconKey("antigravity-cli")).toBe("antigravity")
+    expect(engineIconKey("antigravity")).toBe("antigravity")
+    const svg = engineIcon("antigravity-cli", "x")
+    expect(svg).toContain('stop-color="#FC413D"')
+    expect(svg).toMatch(/fill="url\(#ax-eng-antigravity-v\) #3186FF"/)
+    expect(svg).toContain('id="ax-eng-antigravity-v"')
+    const now = Date.UTC(2026, 10, 28, 20)
+    const tree = liveTreeModel([{ name: "Mac", url: "http://m", reachable: true, agents: [
+      { id: "g", name: "G", tier: "antigravity-cli", model: "claude-opus-5-5", runningTasks: [{ id: "t1", messagePreview: "x" }] },
+      { id: "c", name: "C", tier: "claude-code", model: "claude-opus-5-5", runningTasks: [{ id: "t2", messagePreview: "y" }] },
+    ] }] as never, [], now)
+    const html = liveTreeHtml(tree, () => "#x", {}, undefined, (p) => engineIcon(p, "lt__prov"))
+    const row = (who: string) => html.split('class="lt__row').find((r) => r.includes('lt__who">' + who + "<")) || ""
+    expect(row("G")).toContain('data-engine="antigravity"')
+    expect(row("G")).not.toContain('data-engine="anthropic-model"')
+    expect(row("C")).toContain('data-engine="anthropic-model"')
+  })
 })
