@@ -29,3 +29,39 @@ describe("the old Hub's slot for the one side menu (#2593)", () => {
     }
   })
 })
+
+describe("the side menu frame's focus after a change (#2593 review)", async () => {
+  const { frameFocus, keepsSearch } = await import("../src/hub/shell/menu-frame")
+  const o = (x: Partial<{ pressed: boolean; searching: boolean; lost: boolean; wasInMenu: boolean }> = {}) =>
+    ({ pressed: false, searching: false, lost: false, wasInMenu: false, ...x })
+
+  it("the Sheet opening puts the focus on its close button, unless a rail Search opened it", () => {
+    expect(frameFocus("rail", "sheet", o())).toBe("close")
+    expect(frameFocus("wide", "sheet", o())).toBe("close")
+    expect(frameFocus("rail", "sheet", o({ searching: true }))).toBeNull()
+  })
+  it("the Sheet closing back to the rail gives the lost focus to Expand", () => {
+    expect(frameFocus("sheet", "rail", o({ lost: true }))).toBe("expand")
+    expect(frameFocus("sheet", "rail", o())).toBeNull()
+    expect(frameFocus("sheet", "wide", o({ lost: true }))).toBeNull()
+  })
+  it("a fold or expand pressed in the menu focuses the button that undoes it", () => {
+    expect(frameFocus("wide", "rail", o({ pressed: true }))).toBe("expand")
+    expect(frameFocus("rail", "wide", o({ pressed: true }))).toBe("collapse")
+    expect(frameFocus("rail", "wide", o({ pressed: true, searching: true }))).toBeNull()
+  })
+  it("⌘B with the focus in the menu counts; a resize moves no focus", () => {
+    expect(frameFocus("wide", "rail", o({ lost: true, wasInMenu: true }))).toBe("expand")
+    expect(frameFocus("wide", "rail", o({ lost: true }))).toBeNull()
+    expect(frameFocus("rail", "wide", o())).toBeNull()
+    expect(frameFocus("rail", "rail", o({ pressed: true }))).toBeNull()
+  })
+  it("a rail Search's cursor ask ends when the menu folds or the Sheet closes", () => {
+    expect(keepsSearch("rail", "sheet")).toBe(true)
+    expect(keepsSearch("rail", "wide")).toBe(true)
+    expect(keepsSearch("wide", "rail")).toBe(false)
+    expect(keepsSearch("sheet", "rail")).toBe(false)
+    expect(keepsSearch("sheet", "wide")).toBe(false)
+    expect(keepsSearch("wide", "wide")).toBe(true)
+  })
+})

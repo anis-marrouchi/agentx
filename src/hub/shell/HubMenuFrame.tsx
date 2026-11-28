@@ -12,12 +12,12 @@
 //
 // The new Settings keeps its own menu (#2101 ST1-ST5), as before.
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { apiGet } from "../api"
 import type { HubBoot } from "../boot"
 import { navigate } from "../router"
-import { MENU_SLOT } from "./menu-frame"
+import { MENU_SLOT, frameFocus, keepsSearch, type FrameFocus, type FrameState } from "./menu-frame"
 import { SHELL_PAGE, currentLayout, hubFeedHref, shellItemFor, shellNav } from "../shell"
 import { MENU_API, MENU_QUERY_KEY, type MenuReply } from "../settings/menu-model"
 import { WAITING_URL, waitingCount, type WaitingReply } from "../waiting"
@@ -27,7 +27,6 @@ import { hubAgentsUrl, idleModel, type HaModel } from "./menu"
 import { rowOpens, runHref } from "./latest"
 
 /** The old frame's state, read from `.ax-wall`'s classes (hub-panels.ts). */
-type FrameState = "wide" | "rail" | "sheet"
 function frameNow(): FrameState {
   const w = document.querySelector(".ax-wall")
   if (!w) return "wide"
@@ -50,6 +49,12 @@ function press(sel: string): void {
 const FOLD = '[data-panel-toggle="nav"]'
 const SHEET_OPEN = ".hub-rail-open"
 const SHEET_CLOSE = "#wall-nav [data-sheet-close]"
+/** The frame's own buttons, by their names (FrameButton, SideRail). */
+const FOCUS_TO: Record<Exclude<FrameFocus, null>, string> = {
+  close: 'button[aria-label="Close the menu"]',
+  expand: 'button[aria-label="Expand menu"]',
+  collapse: 'button[aria-label="Collapse menu"]',
+}
 
 function FrameButton({ label, icon, onClick }: { label: string; icon: string; onClick: () => void }) {
   return (
@@ -70,6 +75,30 @@ export function HubMenuFrame({ boot, hash }: { boot: HubBoot; hash: string }) {
   useEffect(() => { setSlot(document.getElementById(MENU_SLOT)) }, [])
   const frame = useSyncExternalStore(onFrame, frameNow, () => "wide" as FrameState)
   const [kTick, setKTick] = useState(0)
+  // The frame before this render, and whether the owner pressed fold/expand in this menu.
+  const prev = useRef<FrameState>(frame)
+  const pressed = useRef(false)
+  // Was the last focus in this menu? A swap removes the button without a focusin, so it stays true.
+  const wasInMenu = useRef(false)
+  useEffect(() => {
+    if (!slot) return
+    const on = (e: FocusEvent) => { wasInMenu.current = slot.contains(e.target as Node) }
+    document.addEventListener("focusin", on)
+    return () => document.removeEventListener("focusin", on)
+  }, [slot])
+  useEffect(() => {
+    const was = prev.current
+    prev.current = frame
+    if (!keepsSearch(was, frame)) setKTick(0)
+    const active = document.activeElement
+    const lost = !active || active === document.body || !active.isConnected
+    const to = frameFocus(was, frame, { pressed: pressed.current, searching: kTick > 0, lost, wasInMenu: wasInMenu.current })
+    pressed.current = false
+    if (to && slot) slot.querySelector<HTMLElement>(FOCUS_TO[to])?.focus()
+    // kTick is read as it was when the frame changed; a new search ask is not a frame change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frame, slot])
+  const fold = () => { pressed.current = true; press(FOLD) }
   const view = currentLayout(boot)
   // The same reads, under the same keys, as the shell (ShellPage.tsx): one cache.
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => apiGet<{ id?: string; name?: string }[]>("/api/agents") })
@@ -91,8 +120,8 @@ export function HubMenuFrame({ boot, hash }: { boot: HubBoot; hash: string }) {
   const body = frame === "rail" ? (
     <SideRail
       {...props}
-      onExpand={() => press(innerWidth <= 1180 ? SHEET_OPEN : FOLD)}
-      onSearch={() => { press(innerWidth <= 1180 ? SHEET_OPEN : FOLD); setKTick((t) => t + 1) }}
+      onExpand={() => (innerWidth <= 1180 ? press(SHEET_OPEN) : fold())}
+      onSearch={() => { setKTick((t) => t + 1); if (innerWidth <= 1180) press(SHEET_OPEN); else fold() }}
     />
   ) : (
     <SideMenu
@@ -100,7 +129,7 @@ export function HubMenuFrame({ boot, hash }: { boot: HubBoot; hash: string }) {
       onDone={frame === "sheet" ? () => press(SHEET_CLOSE) : undefined}
       action={frame === "sheet"
         ? <FrameButton label="Close the menu" icon="x" onClick={() => press(SHEET_CLOSE)} />
-        : <FrameButton label="Collapse menu (⌘B)" icon="panel-left" onClick={() => press(FOLD)} />}
+        : <FrameButton label="Collapse menu (⌘B)" icon="panel-left" onClick={fold} />}
     />
   )
   return createPortal(<div className="ax-hub h-full min-h-0" data-shell-frame={frame}>{body}</div>, slot)
