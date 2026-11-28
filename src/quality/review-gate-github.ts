@@ -10,10 +10,10 @@ import { MERGE_POLICY_CONTEXT, type MergePolicyGitHub, type PolicyReview } from 
 
 const API = "https://api.github.com"
 
-type RestCall = (repo: string, path: string, init?: RequestInit & { accept?: string }) => Promise<Response>
+export type RestCall = (repo: string, path: string, init?: RequestInit & { accept?: string }) => Promise<Response>
 
 /** One authenticated REST call; a non-2xx answer throws "GitHub <method> <path>: <status>". */
-function restCall(tokenFor: (repo: string) => Promise<string | undefined>, fetchImpl: typeof fetch): RestCall {
+export function restCall(tokenFor: (repo: string) => Promise<string | undefined>, fetchImpl: typeof fetch): RestCall {
   return async (repo, path, init = {}) => {
     const token = await tokenFor(repo)
     if (!token) throw new Error(`no GitHub token for ${repo}`)
@@ -34,7 +34,7 @@ function restCall(tokenFor: (repo: string) => Promise<string | undefined>, fetch
 }
 
 /** The PR's changed files; with `oldPaths`, a renamed file's old path too. */
-async function changedFiles(call: RestCall, repo: string, number: number, oldPaths = false): Promise<string[]> {
+export async function changedFiles(call: RestCall, repo: string, number: number, oldPaths = false): Promise<string[]> {
   const files: string[] = []
   for (let page = 1; page <= 30; page++) {
     const rows = await (await call(repo, `/repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`)).json() as any[]
