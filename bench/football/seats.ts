@@ -1,42 +1,53 @@
 // Agent seats for the football bench (#2567).
 //
-// One seat = one player = one light model call per turn, made in the name
-// of the agent that holds the seat. Not a Claude Code session: the call is
-// a bare `claude -p` (no tools, no MCP, no hooks, no session file) or a
-// mesh peer doing the same call on its own node. The answer is parsed into
-// one move or one message; an answer that cannot be used becomes "stay"
-// and is marked as a fallback in the record. No scripted move is ever
-// substituted for the agent's.
+// One seat = one player = one decision call per turn, made in the agent's
+// name with its role, view and inbox. It is not a full agent session: the
+// call is a bare `claude -p` on Haiku (no tools, no MCP, no hooks, no
+// session file), made on this node or, for a peer's team, by the peer's
+// daemon on its own machine (POST /mesh/bench/seat). The answer is parsed
+// into one move or one message; an answer that cannot be used becomes
+// "stay" and is marked as a fallback in the record. No scripted move is
+// ever substituted for the agent's.
 
-import { tmpdir } from "node:os"
-import { execa } from "execa"
-import { buildCliGenerateArgs, describeCliFailure } from "../../src/agent/providers/claude-code"
-import { claudeCliEnv } from "../../src/utils/workspace-env"
-import { goalCell, type Action } from "./engine"
+import { cliSeatCall, SEAT_MODEL, SEAT_TIMEOUT_MS, type SeatCall, type SeatReply, type SeatRequest } from "../../src/bench/seat-call"
+import { goalCell, type Action, type TeamId } from "./engine"
 import { roleOf } from "./format"
 import type { Decision, Message, PlayerView, SeatMeta, TeamPolicy } from "./referee"
 
+export { cliSeatCall, SEAT_MODEL, SEAT_TIMEOUT_MS, type SeatCall, type SeatReply, type SeatRequest }
+
 export type TalkMode = "free-talk" | "cue"
 
-export interface SeatRequest { agentId: string; system: string; prompt: string }
-export interface SeatReply { text: string; inputTokens?: number; outputTokens?: number; costUsd?: number; node: string }
-/** Runs one seat call somewhere: on this node, or on a mesh peer. */
-export type SeatCall = (req: SeatRequest) => Promise<SeatReply>
-
-export const SEAT_MODEL = "claude-haiku-4-5-20251001"
-export const SEAT_TIMEOUT_MS = 20_000
-
-/** A bare `claude -p` on this node. Reports usage and cost from the CLI's JSON. */
-export function cliSeatCall(opts: { model?: string; timeoutMs?: number } = {}): SeatCall {
+/** Seat calls made by a mesh peer's daemon (POST /mesh/bench/seat). The
+ *  peer enforces its own team budget too and answers 402 past it. */
+export function meshSeatCall(opts: {
+  url: string
+  token?: string
+  peer: string
+  matchId: string
+  team: TeamId
+  timeoutMs?: number
+  fetch?: typeof fetch
+}): SeatCall {
+  const f = opts.fetch ?? fetch
   return async (req) => {
-    const args = buildCliGenerateArgs({ model: opts.model ?? SEAT_MODEL, systemPrompt: req.system, prompt: req.prompt, bare: true })
-    const r = await execa("claude", args, {
-      // A seat picks one of a few moves: no extended thinking, it only adds time and cost.
-      env: { ...claudeCliEnv(), MAX_THINKING_TOKENS: "0" }, extendEnv: false, reject: false, stdin: "ignore", cwd: tmpdir(), timeout: opts.timeoutMs ?? SEAT_TIMEOUT_MS,
+    const r = await f(opts.url.replace(/\/+$/, "") + "/mesh/bench/seat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+      body: JSON.stringify({ matchId: opts.matchId, team: opts.team, ...req }),
+      // The peer queues calls one at a time: allow for the queue.
+      signal: AbortSignal.timeout(opts.timeoutMs ?? SEAT_TIMEOUT_MS * 4),
     })
-    if (r.exitCode !== 0) throw new Error(`claude -p failed: ${describeCliFailure(r).slice(0, 300)}`)
-    const out = JSON.parse(String(r.stdout)) as { result?: string; total_cost_usd?: number; usage?: { input_tokens?: number; output_tokens?: number } }
-    return { text: out.result ?? "", inputTokens: out.usage?.input_tokens, outputTokens: out.usage?.output_tokens, costUsd: out.total_cost_usd, node: "local" }
+    const body = await r.json().catch(() => ({})) as { error?: string; text?: string; usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; billing?: "subscription" | "key" } }
+    if (!r.ok) throw new Error(`${opts.peer} /mesh/bench/seat ${r.status}: ${String(body.error ?? "").slice(0, 200)}`)
+    return {
+      text: body.text ?? "",
+      inputTokens: body.usage?.inputTokens,
+      outputTokens: body.usage?.outputTokens,
+      costUsd: body.usage?.costUsd,
+      billing: body.usage?.billing,
+      node: opts.peer,
+    }
   }
 }
 
@@ -119,7 +130,7 @@ export function agentTeam(opts: { name: string; mode: TalkMode; call: SeatCall; 
       const meta: SeatMeta = {}
       try {
         const r = await opts.call({ agentId, system, prompt: seatPrompt(view, agentId) })
-        Object.assign(meta, { raw: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costUsd: r.costUsd, node: r.node })
+        Object.assign(meta, { raw: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costUsd: r.costUsd, node: r.node, billing: r.billing })
         const d = parseSeatAnswer(r.text, opts.mode)
         meta.ms = Date.now() - t0
         if (d) return { ...d, meta }

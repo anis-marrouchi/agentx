@@ -31,7 +31,12 @@ export interface SeatMeta {
   ms?: number
   /** Where the call ran: "local" or a mesh peer name. */
   node?: string
+  /** Who paid for the call: the shared subscription login or an API key. */
+  billing?: "subscription" | "key"
 }
+
+/** Above this share of a team's seat turns falling back, the match is invalid and is played again. */
+export const MAX_FALLBACK_SHARE = 0.1
 
 export interface Decision { action: Action; say?: Omit<Message, "from" | "tick">[]; meta?: SeatMeta }
 
@@ -78,8 +83,12 @@ export interface MatchLog {
   final: MatchState
   /** Money the seats spent, per team, in USD. */
   cost: Record<TeamId, number>
-  /** Why the match ended before its last tick. */
+  /** Why the match ended before its last tick. A stopped match is not scored. */
   stopped?: { reason: "budget"; team: TeamId; tick: number }
+  /** Agent seats only: seat turns asked and seat turns that fell back to "stay", per team. */
+  fallbacks?: Record<TeamId, { turns: number; fallbacks: number }>
+  /** Set when a team's fallbacks exceed MAX_FALLBACK_SHARE of its seat turns: play the match again. */
+  invalid?: { reason: "fallbacks"; teams: TeamId[] }
 }
 
 const TEAMS: TeamId[] = ["A", "B"]
@@ -154,7 +163,29 @@ export async function playMatch(home: TeamPolicy, away: TeamPolicy, opts: MatchO
   }
   const log: MatchLog = { version: 1, options, teams: { A: home.name, B: away.name }, ticks, final: state, cost }
   if (stopped) log.stopped = stopped
+  const fb = countFallbacks(ticks)
+  if (fb) {
+    log.fallbacks = fb
+    const over = TEAMS.filter((team) => fb[team].turns > 0 && fb[team].fallbacks / fb[team].turns > MAX_FALLBACK_SHARE)
+    if (over.length) log.invalid = { reason: "fallbacks", teams: over }
+  }
   return log
+}
+
+/** Seat turns and fallbacks per team, from the seat records. Null when no seat reported a call. */
+export function countFallbacks(ticks: TickRecord[]): Record<TeamId, { turns: number; fallbacks: number }> | null {
+  const out: Record<TeamId, { turns: number; fallbacks: number }> = { A: { turns: 0, fallbacks: 0 }, B: { turns: 0, fallbacks: 0 } }
+  let any = false
+  for (const rec of ticks) {
+    for (const [id, meta] of Object.entries(rec.seats ?? {})) {
+      const team = rec.before.players.find((p) => p.id === id)?.team
+      if (!team) continue
+      any = true
+      out[team].turns++
+      if (meta.fallback) out[team].fallbacks++
+    }
+  }
+  return any ? out : null
 }
 
 /** Re-apply the recorded moves on the recorded seed. Returns the first tick that differs, or null. */

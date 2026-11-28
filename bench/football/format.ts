@@ -10,13 +10,15 @@ export const FORMATS: Record<string, MatchFormat> = {
   /** The scripted baselines of #2568: 12x8, 4 a side, 200 ticks, say and move in one tick. */
   baseline: { pitch: DEFAULT_PITCH, ticks: 200, messageBudget: 2 },
   /** Phase 1 with agents: 15x9, keeper, defender and striker a side, 80 turns,
-   *  one move or one message per player per turn, $10 per team hard stop. */
+   *  one move or one message per player per turn, $10 per team hard stop.
+   *  Seats are asked one at a time: each call is a CLI process. */
   phase1: {
     pitch: { width: 15, height: 9, playersPerTeam: 3 },
     ticks: 80,
     messageBudget: 3,
     oneActPerTurn: true,
     teamBudgetUsd: 10,
+    concurrency: 1,
   },
 }
 

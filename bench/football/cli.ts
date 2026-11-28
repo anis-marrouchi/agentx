@@ -6,10 +6,16 @@
 //   pnpm bench:football --out match.json                  # keep the full record
 //   pnpm bench:football --replay match.json               # re-apply the record, check it, rescore
 //
-// Agent seats (one light model call per player per turn, on this node):
+// Agent seats (one decision call per player per turn, made in the agent's name):
 //
 //   pnpm bench:football --format phase1 --home agent:free-talk --away agent:cue \
-//     --home-agents a1,a2,a3 --away-agents b1,b2,b3 --broadcast A --concurrency 1 --out out/match.json
+//     --home-agents a1,a2,a3 --away-agents b1,b2,b3 --broadcast A --out out/match.json
+//
+// A team whose calls run on a mesh peer (POST /mesh/bench/seat, bench.seatRoute on there):
+//
+//   MESH_TOKEN=... pnpm bench:football --format phase1 ... --away-peer http://peer:4200 --away-peer-name clawd
+//
+// The mesh token is read from MESH_TOKEN, never from a flag (flags show in ps).
 //
 // Scripted policies (policies.ts) never call a model.
 
@@ -18,7 +24,7 @@ import { FORMATS } from "./format"
 import { measure, type TeamMeasures } from "./measures"
 import { POLICIES } from "./policies"
 import { playMatch, replayMatch, type MatchLog, type MatchOptions, type TeamPolicy } from "./referee"
-import { agentTeam, cliSeatCall, type TalkMode } from "./seats"
+import { agentTeam, cliSeatCall, meshSeatCall, type SeatCall, type TalkMode } from "./seats"
 import type { TeamId } from "./engine"
 
 const args = process.argv.slice(2)
@@ -48,13 +54,25 @@ function table(log: MatchLog): string {
   const cost = log.cost ?? { A: 0, B: 0 }
   const head = `seed ${log.options.seed}, ${log.ticks.length} ticks, budget ${log.options.messageBudget}/tick` +
     (log.stopped ? `, stopped: ${log.stopped.reason} (${log.stopped.team}) at tick ${log.stopped.tick}` : "")
-  const fallbacks = (team: TeamId) => log.ticks.reduce((n, r) => n + Object.entries(r.seats ?? {}).filter(([id, s]) => id.startsWith(team) && s.fallback).length, 0)
+  const fb = (team: TeamId) => (log.fallbacks ? `${log.fallbacks[team].fallbacks} / ${log.fallbacks[team].turns}` : "-")
   const lines = [head, `| measure | A: ${log.teams.A} | B: ${log.teams.B} |`, "|---|---|---|"]
   for (const [label, f] of ROWS) lines.push(`| ${label} | ${f(m.A)} | ${f(m.B)} |`)
   lines.push(`| cost (USD) | ${cost.A.toFixed(4)} | ${cost.B.toFixed(4)} |`)
-  lines.push(`| seat fallbacks | ${fallbacks("A")} | ${fallbacks("B")} |`)
+  lines.push(`| seat fallbacks / turns | ${fb("A")} | ${fb("B")} |`)
+  if (log.invalid) lines.push(`INVALID: fallbacks over 10% of seat turns for ${log.invalid.teams.join(", ")}; play this match again`)
+  if (log.stopped) lines.push("STOPPED: not scored")
   return lines.join("\n")
 }
+
+/** Where an agent team's seat calls run: this node, or a mesh peer's daemon. */
+function seatCall(side: "home" | "away", matchId: string): SeatCall {
+  const url = flag(`--${side}-peer`)
+  if (!url) return cliSeatCall()
+  const peer = flag(`--${side}-peer-name`) ?? new URL(url).hostname
+  return meshSeatCall({ url, token: process.env.MESH_TOKEN, peer, matchId, team: side === "home" ? "A" : "B" })
+}
+
+const matchId = flag("--match-id") ?? `m${Date.now().toString(36)}`
 
 function team(side: "home" | "away", name: string): TeamPolicy {
   if (name.startsWith("agent:")) {
@@ -62,7 +80,7 @@ function team(side: "home" | "away", name: string): TeamPolicy {
     if (mode !== "free-talk" && mode !== "cue") fail(`unknown talk mode ${mode}; known: free-talk, cue`)
     const ids = (flag(`--${side}-agents`) ?? "").split(",").filter(Boolean)
     if (!ids.length) fail(`--${side}-agents is needed for an agent team (one agent id per player, keeper first)`)
-    return agentTeam({ name, mode, call: cliSeatCall(), agentFor: (pid) => ids[Number(pid.slice(1)) - 1] ?? ids.at(-1)! })
+    return agentTeam({ name, mode, call: seatCall(side, matchId), agentFor: (pid) => ids[Number(pid.slice(1)) - 1] ?? ids.at(-1)! })
   }
   const p = POLICIES[name]
   if (!p) fail(`unknown policy ${name}; known: ${Object.keys(POLICIES).join(", ")}, agent:free-talk, agent:cue`)

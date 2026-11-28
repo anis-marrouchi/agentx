@@ -57,22 +57,41 @@ pnpm bench:football --format phase1 --seed 7 --concurrency 1 \
   --broadcast A --out out/match-b.json
 ```
 
-- One seat, one agent, one call per turn: a bare `claude -p` (no tools,
-  MCP, hooks or session, no extended thinking), Haiku by default. Not a
-  Claude Code session. `--concurrency 1` asks the seats one after another.
+- **What a seat is:** one decision call made in the agent's name, with its
+  role, view and inbox. It is not a full agent session. The call is a bare
+  `claude -p` (no tools, MCP, hooks or session, no extended thinking) on
+  `claude-haiku-5-5`, the same model for both teams. On the subscription
+  login each call is one short CLI process, so `phase1` asks the seats one
+  at a time (`concurrency: 1`).
 - The answer must be one JSON object: a move, a pass, a shot, stay, or one
   message (free text in `free-talk`, a cue such as `mine` or `open` in
   `cue`). An answer that cannot be read, or a call that fails or times out,
   makes the player stay and is marked `fallback` in the record. No scripted
   move ever stands in for the agent's.
 - `--broadcast A` gives team A the referee's ball position every turn.
-- The record keeps, per seat per turn, the raw answer, tokens, cost, time
-  and where the call ran. `cost` sums it per team; once a team reaches its
-  money budget (`--usd`, $10 in `phase1`) the match stops after that turn.
+- The record keeps, per seat per turn, the raw answer, tokens, cost, time,
+  where the call ran and who paid (`billing`: `subscription` or `key`).
+  `cost` sums it per team; once a team reaches its money budget (`--usd`,
+  $10 in `phase1`) the match stops after that turn. A stopped match is not
+  scored.
+- `fallbacks` counts seat turns and fallbacks per team. Above 10% of a
+  team's seat turns the log is marked `invalid` and the match is played
+  again.
 - Replay re-applies the recorded moves and never calls an agent, so a
   match played by agents replays exactly.
 
-## Not built yet
+## A team on another node
 
-- Seats on a second node, through the mesh: the other team's calls run on
-  its own node.
+`--away-peer <daemon url>` (or `--home-peer`) sends that team's seat calls
+to the peer's `POST /mesh/bench/seat`. The peer's daemon makes the same
+call on its own machine and login, one call at a time, and reports usage
+and billing back.
+
+- On the peer: `bench.seatRoute: true` in its config (off by default). The
+  route sits behind the mesh token.
+- The peer refuses a team (402) once that team's spend in the match reaches
+  `bench.teamBudgetUsd` ($10, never more), whatever the calling referee
+  counted.
+- `bench.billing: "api"` bills the peer's `ANTHROPIC_API_KEY` instead of its
+  subscription login; the key is read from the daemon's environment only.
+- The caller reads the mesh token from `MESH_TOKEN`, never from a flag.
