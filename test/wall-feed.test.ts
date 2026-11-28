@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import { renderWallPage, WALL_CLASSIC_LINKS, WALL_FIRST_FRAME_SCRIPT } from "../src/daemon/ui/pages/wall"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
 import { CRON_VALUE_SCRIPT } from "../src/daemon/ui/cron-value"
+import { injectFns } from "../src/daemon/ui/inject"
+import { HUB_FOLDS_FNS } from "../src/daemon/ui/pages/hub-folds"
 import { wallCapacity } from "../src/daemon/wall-capacity"
 import { buildOrgView } from "../src/business/org-view"
 
@@ -42,7 +44,8 @@ function openWall(opts: { data?: unknown; hash?: string; throughput?: unknown; f
   // chatAgent: the owner's page, with the Hub chat on that agent (#2101 R15).
   const page = renderWallPage(opts.chatAgent ? { owner: true } : undefined)
   // As on the page: the value line helpers load before the Wall script.
-  const script = CRON_VALUE_SCRIPT + "\n" + WALL_PAGE_SCRIPT
+  // As on the page (wall.ts): the fold helpers are defined before the page script.
+  const script = injectFns(HUB_FOLDS_FNS) + "\n" + CRON_VALUE_SCRIPT + "\n" + WALL_PAGE_SCRIPT
   const els = new Map<string, any>()
   const classes = () => { const s = new Set<string>(); return { toggle: (c: string, on?: boolean) => { (on ?? !s.has(c)) ? s.add(c) : s.delete(c); return s.has(c) }, contains: (c: string) => s.has(c) } }
   const el = (id: string) => {
@@ -1950,7 +1953,7 @@ describe("Needs you: answer on the Wall (#1440)", () => {
     expect(html).toMatch(/data-dtab="waiting"[^>]*>Waiting <span class="ax-af-count n" data-n="1">1<\/span>[\s\S]*data-dtab="later"[^>]*>Put off<[\s\S]*data-dtab="answered"[^>]*>Answered</)
     expect(html).toContain('data-dkind="" class="wdc__chip is-on" aria-pressed="true">All <span class="n">1</span>')
     // The chips fold from a header with the kind picked and its count (#2352).
-    expect(html).toContain('<details class="axp-fold wdc__fold" data-fold="desk.kinds" open><summary class="axp-fold__h"><span class="axp-fold__t">Kind: All</span><span class="axp-fold__n">1</span></summary><div class="wdc__chips"')
+    expect(html).toContain('<details class="axp-fold wdc__fold" data-fold="desk.kinds" open><summary class="axp-fold__h"><span class="axp-fold__t">Kind: All</span><span class="ax-af-count" data-n="1">1</span></summary><div class="wdc__chips"')
     for (const chip of ["Decisions <span class=\"n\">1", "Schedules <span class=\"n\">0", "Memory", "Wiki", "Drafts", "Requests", "Reviews <span class=\"n\">0"]) expect(html).toContain(chip)
     expect(html).toContain("Send the newsletter?")
     expect(html).toContain('<span class="wdc__badge is-card">Decision</span>')

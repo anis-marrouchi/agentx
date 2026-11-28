@@ -101,13 +101,23 @@ export function hubScrollKeep(pos: Record<string, number>, key: string, y: numbe
   return out
 }
 
-/** A section that folds: chevron, title and count in the header. `esc`
- *  escapes the title (the count is a number). Pages may also write the
- *  markup themselves; the script only needs `details[data-fold]`. */
-export function hubFoldHtml(key: string, title: string, count: number | null, body: string, start?: string, esc?: (s: unknown) => string): string {
-  const e = esc || ((s: unknown) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]))
-  return '<details class="axp-fold" data-fold="' + e(key) + '"' + (start === "closed" ? ' data-fold-start="closed"' : "") + ' open><summary class="axp-fold__h">' +
-    '<span class="axp-fold__t">' + e(title) + "</span>" + (typeof count === "number" ? '<span class="axp-fold__n">' + count + "</span>" : "") +
+/** A section that folds: chevron, title and count in the header. The count
+ *  is the shared count chip (`ax-af-count`, affect.css.ts), so a fold's count
+ *  looks like every other count in the app. `o.cls` adds classes to the
+ *  `<details>`, `o.summaryCls` to the `<summary>`; `o.countId` gives the chip
+ *  an id a script fills later (it is drawn empty, so it stays hidden until
+ *  then); `o.esc` escapes the title (the count is a number). Self-contained:
+ *  the page script gets it through injectFns(). */
+export function hubFoldHtml(key: string, title: string, count: number | null, body: string,
+  o?: { start?: string; cls?: string; summaryCls?: string; countId?: string; esc?: (s: unknown) => string }): string {
+  const opt = o || {}
+  const e = opt.esc || ((s: unknown) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]))
+  const n = typeof count === "number" ? count : null
+  const chip = n != null || opt.countId
+    ? '<span class="ax-af-count"' + (opt.countId ? ' id="' + e(opt.countId) + '"' : "") + ' data-n="' + (n == null ? 0 : n) + '">' + (n == null ? "" : n) + "</span>"
+    : ""
+  return '<details class="axp-fold' + (opt.cls ? " " + e(opt.cls) : "") + '" data-fold="' + e(key) + '"' + (opt.start === "closed" ? ' data-fold-start="closed"' : "") +
+    ' open><summary class="axp-fold__h' + (opt.summaryCls ? " " + e(opt.summaryCls) : "") + '"><span class="axp-fold__t">' + e(title) + "</span>" + chip +
     "</summary>" + body + "</details>"
 }
 
@@ -122,7 +132,8 @@ export const HUB_FOLDS_CSS = `
 .axp-fold > summary::-webkit-details-marker { display: none; }
 .axp-fold > summary::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; -webkit-mask: ${HUB_CHEVRON_MASK} center / contain no-repeat; mask: ${HUB_CHEVRON_MASK} center / contain no-repeat; transition: transform 150ms ease-out; }
 .axp-fold[open] > summary::before { transform: rotate(90deg); }
-.axp-fold__n { margin-left: auto; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+/* The count is the shared chip (ax-af-count, styled only in affect.css.ts): the title grows, so the chip sits at the end. */
+.axp-fold__t { flex: 1; min-width: 0; }
 .axp-fold > summary:focus-visible { outline: 2px solid var(--ax-ring, var(--ax-accent)); outline-offset: 1px; }
 @media (hover: hover) { .axp-fold > summary:hover { color: var(--ax-text-2); } }
 [data-cap]:not(.is-all) > :nth-child(n+${HUB_CAP + 1}) { display: none; }
@@ -175,7 +186,9 @@ export const HUB_FOLDS_SCRIPT = String.raw`
     if (!t) return;
     if (t.hasAttribute('data-hub-reset')) {
       ev.preventDefault();
-      hubLayoutReset(localStorage, KEYS);
+      // Storage can refuse (private mode, blocked site data): reload anyway,
+      // so the click never does nothing.
+      try { hubLayoutReset(localStorage, KEYS); } catch (e) { /* nothing kept to forget */ }
       location.reload();
       return;
     }

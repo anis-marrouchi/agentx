@@ -272,8 +272,9 @@ export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | 
 export function jlGroupHtml(key: string, title: string, rows: string[], o: { cap?: boolean; closed?: boolean; empty?: string }): string {
   const body = rows.length ? '<div class="wjl__list"' + (o.cap ? ' data-cap="jobs.' + key + '"' : "") + ">" + rows.join("") + "</div>"
     : '<p class="wjl__none">' + jlEsc(o.empty || "") + "</p>"
+  // Same markup as hubFoldHtml (hub-folds.ts), written out: this function is shipped through injectFns.
   return '<details class="axp-fold wjl__group" data-fold="jobs.' + key + '"' + (o.closed ? ' data-fold-start="closed"' : "") + ' open><summary class="axp-fold__h">' +
-    '<span class="axp-fold__t">' + jlEsc(title) + '</span><span class="axp-fold__n">' + rows.length + "</span></summary>" + body + "</details>"
+    '<span class="axp-fold__t">' + jlEsc(title) + '</span><span class="ax-af-count" data-n="' + rows.length + '">' + rows.length + "</span></summary>" + body + "</details>"
 }
 
 /** The whole page. On the open list the work comes first, grouped by
@@ -291,8 +292,9 @@ export function jobLedgerPageHtml(m: JobLedgerModel): string {
   }).join("")
   const doors = jlDoors().map((d) => '<option value="' + d[0] + '"' + (m.door === d[0] ? " selected" : "") + ">" + d[1] + "</option>").join("")
   // The chips fold from a header that keeps the state picked and its count (#2352, hub-folds.ts).
+  // Same markup as hubFoldHtml (hub-folds.ts), written out: this function is shipped through injectFns.
   const tools = '<div class="wjl__tools"><details class="axp-fold wjl__fold" data-fold="jobs.states" open><summary class="axp-fold__h"><span class="axp-fold__t">State' + (on ? ": " + on : "") + "</span>" +
-    (onN == null ? "" : '<span class="axp-fold__n">' + onN + "</span>") + '</summary><div class="wjl__chips" role="group" aria-label="Jobs by state">' + chips + "</div></details>" +
+    (onN == null ? "" : '<span class="ax-af-count" data-n="' + onN + '">' + onN + "</span>") + '</summary><div class="wjl__chips" role="group" aria-label="Jobs by state">' + chips + "</div></details>" +
     '<label class="wjl__by">Door <select id="jl-door">' + doors + "</select></label></div>"
   const warn = m.missed.length ? '<p class="wjl__warn" role="status">Not read: ' + m.missed.map((x) => jlEsc(x.name) + " " + jlEsc(x.why)).join("; ") + ".</p>" : ""
   if (m.error) return '<p class="ax-wall__empty" role="alert">Could not read the jobs: ' + jlEsc(m.error) + ". Select Refresh to try again.</p>" + tools

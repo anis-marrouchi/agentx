@@ -491,6 +491,8 @@ Long pages start short, and you choose what to open. The Hub remembers your choi
    - **Search**: after the search box, the filters are folded under **Filters**. The number next to it says how many filters are in use.
    - **Jobs** and **Desk**: the filter chips fold under **State** (Jobs) or **Kind** (Desk). The heading keeps the chip you picked and its number, for example **State: Open 5**.
    - **Chat**: the row of agents folds under **Agents**, with the number of agents. While it is folded, the **To** list picks the agent.
+
+   The count next to a heading is the same small round chip as every other count in the Hub. A heading with nothing under it shows no count.
 2. A long list shows its first 3 items and **Show all (N)** under them: the Desk's cards and each machine's agents. Select **Show all (N)** to see every item, and **Show fewer** to go back.
 3. **Back** (**‹** or your browser's Back) returns to the page you were on at the place you had scrolled to.
 
@@ -505,7 +507,7 @@ Fold a section, for example **Fleet** in Settings, and reload the page: it stays
 
 ### If the folds are wrong
 
-A section that will not stay folded means the browser keeps nothing for the page (a private window, or site data blocked); the Hub then starts each page as the first time. Allow site data for the Hub, or use a normal window.
+A section that will not stay folded means the browser keeps nothing for the page (a private window, or site data blocked); the Hub then starts each page as the first time. Allow site data for the Hub, or use a normal window. **Reset layout** still reloads the page there, so you see the first-time layout.
 
 ### See a run's files
 
