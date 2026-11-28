@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.322.0](https://github.com/anis-marrouchi/agentx/compare/v0.321.0...v0.322.0) (2026-11-28)
+
+
+### Features
+
+* **routing:** job type → model table, read at each start ([#2012](https://github.com/anis-marrouchi/agentx/issues/2012)) ([#2610](https://github.com/anis-marrouchi/agentx/issues/2610)) ([60ecc72](https://github.com/anis-marrouchi/agentx/commit/60ecc728358cef1d0952d8485f8db67cf281c06e))
+
+
+### Bug Fixes
+
+* **hub:** machines tree shows the agent's engine icon, add Antigravity mark ([#2615](https://github.com/anis-marrouchi/agentx/issues/2615)) ([2280879](https://github.com/anis-marrouchi/agentx/commit/2280879d5c6b8a2cc96fac92839bef56dfa4d8aa))
+* **scripts:** Chrome launchers use the headless shell on a Mac and quit with Browser.close ([#2609](https://github.com/anis-marrouchi/agentx/issues/2609)) ([26b6521](https://github.com/anis-marrouchi/agentx/commit/26b6521677e1108184d2e4ba759bd8e94c8b1c54))
+
 ## [0.321.0](https://github.com/anis-marrouchi/agentx/compare/v0.320.0...v0.321.0) (2026-11-28)
 
 
