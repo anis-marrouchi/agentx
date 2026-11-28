@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.319.0](https://github.com/anis-marrouchi/agentx/compare/v0.318.0...v0.319.0) (2026-11-28)
+
+
+### Features
+
+* **hub:** one live sidebar with need you / unread / working count ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R1) ([#2562](https://github.com/anis-marrouchi/agentx/issues/2562)) ([bedc8ff](https://github.com/anis-marrouchi/agentx/commit/bedc8ffcdd7019f87e9969f9e017135e60a9091a))
+
+
+### Bug Fixes
+
+* **antigravity:** stream agy tool steps and run lines live ([#2607](https://github.com/anis-marrouchi/agentx/issues/2607)) ([d4611dd](https://github.com/anis-marrouchi/agentx/commit/d4611dd88a7fee9c3aaaacaaf6981be0540fb1c4)), closes [#2606](https://github.com/anis-marrouchi/agentx/issues/2606)
+* **hub:** Feed takes the List's 976 px width ([#2592](https://github.com/anis-marrouchi/agentx/issues/2592)) ([#2596](https://github.com/anis-marrouchi/agentx/issues/2596)) ([f205213](https://github.com/anis-marrouchi/agentx/commit/f205213a1482967abb7d2e9a85012de39f4f2e7e))
+
 ## [0.318.0](https://github.com/anis-marrouchi/agentx/compare/v0.317.0...v0.318.0) (2026-11-28)
 
 
