@@ -2,6 +2,22 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.321.0](https://github.com/anis-marrouchi/agentx/compare/v0.320.0...v0.321.0) (2026-11-28)
+
+
+### Features
+
+* **bench:** football match bench for Harmonious Agents, tactical layer ([#2568](https://github.com/anis-marrouchi/agentx/issues/2568)) ([0553f59](https://github.com/anis-marrouchi/agentx/commit/0553f5923660ab1ed30bc1db324b593881e24cc6))
+* **hub:** one React side menu on every Hub page, with a Hub item ([#2593](https://github.com/anis-marrouchi/agentx/issues/2593)) ([#2602](https://github.com/anis-marrouchi/agentx/issues/2602)) ([9efa592](https://github.com/anis-marrouchi/agentx/commit/9efa592744375dad075f48050308f5ecbd800652))
+* **hub:** Session tab: files across the session's runs, with the run that made each ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R15) ([#2612](https://github.com/anis-marrouchi/agentx/issues/2612)) ([e022a42](https://github.com/anis-marrouchi/agentx/commit/e022a4221caf6cf6fc279d83ee289ee939228083))
+* **orb:** read the whole pill text phrase by phrase at reading speed ([#2597](https://github.com/anis-marrouchi/agentx/issues/2597)) ([#2605](https://github.com/anis-marrouchi/agentx/issues/2605)) ([11ca186](https://github.com/anis-marrouchi/agentx/commit/11ca186027cf789bf5fd2027839e9518b27d06f0))
+* **requests:** each request names its project ([#2587](https://github.com/anis-marrouchi/agentx/issues/2587) PR 1) ([#2595](https://github.com/anis-marrouchi/agentx/issues/2595)) ([4c9adfd](https://github.com/anis-marrouchi/agentx/commit/4c9adfdc3ffd5fbd9d778c8e09c66c5785d43303))
+
+
+### Bug Fixes
+
+* **hub:** fold count chip, Reset try/catch, hubFoldHtml for the new folds ([#2352](https://github.com/anis-marrouchi/agentx/issues/2352)) ([#2613](https://github.com/anis-marrouchi/agentx/issues/2613)) ([5c8ef43](https://github.com/anis-marrouchi/agentx/commit/5c8ef43762905d52ee169ff84e759acfa719dbff))
+
 ## [0.320.0](https://github.com/anis-marrouchi/agentx/compare/v0.319.0...v0.320.0) (2026-11-28)
 
 
