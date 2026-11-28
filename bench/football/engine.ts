@@ -85,7 +85,8 @@ export function kickoff(cfg: PitchConfig, team: TeamId, prev?: MatchState): Matc
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
-const step = (v: number) => clamp(Math.round(v), -1, 1)
+/** One cell of a move along an axis: -1, 0 or 1. Anything not finite is 0. */
+export const step = (v: number) => (Number.isFinite(v) ? clamp(Math.round(v), -1, 1) : 0)
 
 /** Resolve one tick. Pure: returns the next state and what happened. */
 export function resolveTick(
@@ -144,6 +145,9 @@ export function resolveTick(
   }
 
   // 2. Everyone who moved moves at once; the carrier takes the ball along.
+  // This includes a player who received a pass in step 1 and also sent a
+  // move: the pass reaches the cell it stood on, then it runs with the ball
+  // (a first touch). That is the rule, not an accident of order.
   for (const p of s.players) {
     const a = actions[p.id]
     if (a?.type !== "move") continue
