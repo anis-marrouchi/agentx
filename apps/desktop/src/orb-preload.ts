@@ -10,6 +10,8 @@ export interface OrbView {
   text?: string
   unread?: number
   level?: number
+  /** A note that is not the agent's answer: "notice" (calm) or "error" (#2598). */
+  tone?: "notice" | "error"
 }
 
 /** The answer to say: audio from the node, or text for the system's own voice. */

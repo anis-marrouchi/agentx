@@ -84,3 +84,48 @@ test("C11/S2: one speech-to-text pass at a time; a rolling one is dropped, the f
   assert.equal(stt.busy(), false, "a failed pass frees the gate")
   assert.ok(stt.tryRun(async () => 1))
 })
+
+// #2598: the server's plain lines reach the pill whole, calm apart from errors.
+test("#2598: a pending row's notice and a queued answer read as calm notices", () => {
+  const { answerOf: read } = flow
+  const q = { role: "user", content: "hi" }
+  assert.deepEqual(read([q, { role: "assistant", status: "pending", content: "", notice: "Not started yet: the machine is busy." }], 0),
+    { kind: "working", partial: "", notice: "Not started yet: the machine is busy." })
+  assert.deepEqual(read([q, { role: "assistant", status: "done", content: "I'm still working on your last request. Give me a moment.", notice: "I'm still working on your last request. Give me a moment." }], 0),
+    { kind: "notice", text: "I'm still working on your last request. Give me a moment." })
+  assert.deepEqual(read([q, { role: "assistant", status: "done", content: "Hello.", notice: null }], 0), { kind: "done", text: "Hello." })
+  assert.equal(read([q, { role: "assistant", status: "error", content: "x" }], 0).kind, "failed")
+})
+
+test("#2598: a long failure reaches the pill whole, never head-chopped", () => {
+  const long = "AgentX restarted before this could start. ".repeat(6).trim()
+  const a = flow.answerOf([{ role: "assistant", status: "error", content: long }], 0)
+  assert.equal(a.why, long)
+})
+
+test("#2598: dashboard failures are plain words, never a bare HTTP code", () => {
+  const { failureNote } = flow
+  const down = failureNote(0)
+  assert.equal(down.tone, "error")
+  assert.match(down.text, /try again/i)
+  assert.equal(failureNote(401).title, "This app is not signed in")
+  const up = failureNote(503, { error: "AgentX is upgrading, back in about 3 minutes. This message was not taken: send it again then.", notice: true })
+  assert.deepEqual(up, { title: "AgentX is upgrading", text: "AgentX is upgrading, back in about 3 minutes. This message was not taken: send it again then.", tone: "notice" })
+  const restart = failureNote(503, { error: "daemon is restarting; retry shortly" })
+  assert.equal(restart.tone, "notice")
+  assert.doesNotMatch(restart.text, /retry shortly/)
+  const node = failureNote(502, { error: "could not reach the node", message: "ECONNREFUSED" })
+  assert.equal(node.title, "The machine did not answer")
+  assert.doesNotMatch(node.text, /ECONNREFUSED|HTTP/)
+  assert.equal(failureNote(502, { error: "That machine refused this dashboard's token." }).text, "That machine refused this dashboard's token.")
+  // Only a drain or restart is calm: a permanent 503 stays an error with its words.
+  const perm = failureNote(503, { error: "assistant requires SQLite" })
+  assert.deepEqual(perm, { title: "Not sent", text: "assistant requires SQLite", tone: "error" })
+  assert.equal(failureNote(503, { error: "busy", restarting: true }).tone, "notice")
+  // The dashboard's bare "HTTP 5xx" fallback never reaches the pill.
+  for (const s of [500, 502, 503]) {
+    const n = failureNote(s, { error: `HTTP ${s}` })
+    assert.doesNotMatch(n.title + " " + n.text, /\bHTTP \d{3}\b/)
+  }
+  for (const s of [0, 400, 401, 404, 500, 502, 503]) assert.doesNotMatch(failureNote(s).text + failureNote(s).title, /^HTTP \d+$|\bHTTP \d{3}\b/)
+})

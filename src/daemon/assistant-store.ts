@@ -22,6 +22,11 @@ export interface AssistantMessage {
   /** assistant rows only: the run answering it, once it has started, so the
    *  page can stream it, stop it and link to it (#1528). */
   taskId?: string | null
+  /** assistant rows only: a calm line, not an error (#2598). On a pending
+   *  row, why it has not started yet (waiting for room, an upgrade hold);
+   *  on a done row, the answer itself is that line (queued behind the
+   *  agent's running turn). Null otherwise. */
+  notice?: string | null
 }
 export interface AssistantThread {
   id: string
@@ -46,9 +51,10 @@ export class AssistantStore {
       CREATE INDEX IF NOT EXISTS assistant_threads_agent_recent ON assistant_threads(agent_id, updated_at DESC);`)
     const cols = db.prepare("PRAGMA table_info(assistant_messages)").all() as Array<{ name: string }>
     if (!cols.some(c => c.name === "task_id")) db.exec("ALTER TABLE assistant_messages ADD COLUMN task_id TEXT")
+    if (!cols.some(c => c.name === "notice")) db.exec("ALTER TABLE assistant_messages ADD COLUMN notice TEXT")
     // A turn in flight when the daemon stopped is never coming back; leaving
     // it "pending" would spin the drawer forever.
-    db.prepare("UPDATE assistant_messages SET status='error', content=? WHERE status='pending'")
+    db.prepare("UPDATE assistant_messages SET status='error', content=?, notice=NULL WHERE status='pending'")
       .run("Interrupted — the daemon restarted while this was running.")
   }
 
@@ -82,7 +88,7 @@ export class AssistantStore {
   }
 
   messages(threadId: string): AssistantMessage[] {
-    return this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId
+    return this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice
       FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as any
   }
 
@@ -112,9 +118,17 @@ export class AssistantStore {
     this.db.prepare("UPDATE assistant_messages SET task_id=? WHERE thread_id=? AND seq=?").run(taskId, threadId, seq)
   }
 
-  resolve(threadId: string, seq: number, content: string, status: "done" | "error"): void {
-    this.db.prepare("UPDATE assistant_messages SET content=?, status=? WHERE thread_id=? AND seq=?")
-      .run(content, status, threadId, seq)
+  /** A calm line on a row (#2598): why a pending turn waits, or null once
+   *  it has started. Only a pending row takes it. */
+  setNotice(threadId: string, seq: number, notice: string | null): void {
+    this.db.prepare("UPDATE assistant_messages SET notice=? WHERE thread_id=? AND seq=? AND status='pending'")
+      .run(notice, threadId, seq)
+  }
+
+  /** `notice`: the answer is a calm line, not an error (queued, #2598). */
+  resolve(threadId: string, seq: number, content: string, status: "done" | "error", notice: string | null = null): void {
+    this.db.prepare("UPDATE assistant_messages SET content=?, status=?, notice=? WHERE thread_id=? AND seq=?")
+      .run(content, status, notice, threadId, seq)
     this.db.prepare("UPDATE assistant_threads SET updated_at=? WHERE id=?").run(Date.now(), threadId)
   }
 

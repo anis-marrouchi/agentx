@@ -24,7 +24,8 @@ import { describeJobState, jobStateFrom, needsJobState } from "@/agents/run-stat
 import { recordRunState } from "@/jobs/run-state-ledger"
 import { closeOnStatedDone } from "@/requests/stated-done"
 import { setAgentRegistry } from "@/agents/registry-instance"
-import { parseQueued } from "@/agents/queued"
+import { parseQueued, queuedText } from "@/agents/queued"
+import { assistantOutcome, assistantThrown, drainNotice, upgradeHoldNotice } from "@/daemon/assistant-outcome"
 import { activeProviderHolds, setDispatchBudget } from "@/agents/claude-code-quota"
 import { planUsageReader, planUsageSettings } from "@/agents/claude-plan-usage"
 import { setPlanPriority } from "@/agents/plan-priority"
@@ -1688,15 +1689,20 @@ export class AgentXDaemon {
     process.on("SIGTERM", () => shutdown("SIGTERM"))
   }
 
-  /** POST /ask during the drain, or during an upgrade's start hold (`hold`):
-   *  keep the widget's row, or null (#2502). */
-  private keepAskForUpgrade(body: Record<string, unknown>, hold?: StartHold): { status: number; body: unknown } | null {
-    const now = Date.now()
-    const msLeft = hold ? holdMsLeft(hold.until, now) : (this.drainEndsAt ?? now + drainLimitMs({
+  /** Time left in the restart drain, from its end or its limit. */
+  private drainMsLeft(now = Date.now()): number {
+    return (this.drainEndsAt ?? now + drainLimitMs({
       configSeconds: this.config.shutdown?.drainTimeoutSeconds,
       env: process.env,
       agentSeconds: this.registry.runningAgentDrainSeconds(),
     })) - now
+  }
+
+  /** POST /ask during the drain, or during an upgrade's start hold (`hold`):
+   *  keep the widget's row, or null (#2502). */
+  private keepAskForUpgrade(body: Record<string, unknown>, hold?: StartHold): { status: number; body: unknown } | null {
+    const now = Date.now()
+    const msLeft = hold ? holdMsLeft(hold.until, now) : this.drainMsLeft(now)
     const kept = keepAskForUpgrade({ store: this.voiceRequests, body, msLeft, now })
     if (!kept) return null
     this.log(`[upgrade-keep] kept widget request ${String(body.request)} ${hold ? `during the start hold (until ${hold.until})` : "for the next daemon"}`)
@@ -7335,6 +7341,13 @@ export class AgentXDaemon {
           }
           const message = String(body?.message || "").trim()
           if (!message) { this.json(res, 400, { error: "message required" }); return }
+          // Draining for a restart: the turn could not start, and a pending
+          // row would read "interrupted" on the next daemon. Say so now, with
+          // the same upgrade time /ask gives, before anything is written (#2598).
+          if (this.shuttingDown) {
+            res.setHeader("Retry-After", "30")
+            this.json(res, 503, { error: drainNotice(this.drainMsLeft()), notice: true, restarting: true }); return
+          }
 
           let thread = typeof body?.threadId === "string" ? store.thread(body.threadId) : undefined
           const agentId = String(body?.agentId || thread?.agentId || "").trim()
@@ -7367,6 +7380,11 @@ export class AgentXDaemon {
             (body?.spoken === true ? "They said this aloud and your answer will be read out to them: keep it short and plain, no tables or code blocks.\n\n" : "") +
             "THEIR QUESTION:\n" + message.slice(0, 4000)
 
+          // An upgrade holds new starts (#2360): the turn waits behind it, so
+          // the thread says so at once instead of "thinking" in silence (#2598).
+          const hold = this.registry.admission?.startHold
+          if (hold) store.setNotice(thread.id, seq, upgradeHoldNotice(holdMsLeft(hold.until, Date.now())))
+
           // Answer in the background. The response returns now so the drawer
           // can render the question immediately and poll for the reply.
           void (async () => {
@@ -7379,17 +7397,25 @@ export class AgentXDaemon {
                 // The owner typed in this node's dashboard: the turn is theirs (#393).
                 context: operatorContext({ channel: "dashboard", chatId: "assistant", sender: "operator" }) as any,
                 // The run's id, so the Hub's panel can stream and stop it (#1528).
-                onStart: (taskId: string) => store.setTask(thread!.id, seq, taskId),
+                onStart: (taskId: string) => {
+                  store.setTask(thread!.id, seq, taskId)
+                  store.setNotice(thread!.id, seq, null)
+                },
+                // Held by the node for a while (admission.waitNotice): the
+                // row says why, as /ask's does (#2598).
+                onHeld: (w: { blockedBy: string[] }) => store.setNotice(thread!.id, seq, heldLine(w.blockedBy)),
               },
               // A caller's onDelta is what puts the run in streaming mode and
               // feeds the run's live output, which /api/task/stream relays to
               // the panel as it is written (#2101 R13). The text itself
               // reaches the thread from resp below, so nothing is kept here.
               () => {})
-              store.resolve(thread!.id, seq, resp.error ? String(resp.error) : (resp.content ?? ""),
-                resp.error ? "error" : "done")
+              // Queued, restarting or a raw model error: the plain line (#2598).
+              const out = assistantOutcome(resp)
+              store.resolve(thread!.id, seq, out.content, out.status, out.notice)
             } catch (e: any) {
-              store.resolve(thread!.id, seq, String(e?.message || e), "error")
+              const out = assistantThrown(e)
+              store.resolve(thread!.id, seq, out.content, out.status, out.notice)
             }
           })()
 
@@ -10179,9 +10205,7 @@ export class AgentXDaemon {
             const queued = parseQueued(response.error)
             if (queued) {
               const pending = queued.pending
-              const text = pending > 1
-                ? `I'm still on your last request, and ${pending} more are waiting. Give me a moment.`
-                : "I'm still working on your last request. Give me a moment."
+              const text = queuedText(pending)
               finishThread({ content: "", error: text })
               reply(202, {
                 ...speaker,

@@ -23,10 +23,17 @@ export const WIDGET_KEEP_FILE = "widget-keep.json"
 /** The words the widget says when its message is kept. `msLeft` null: no
  *  estimate, the upgrade waits for the current runs to finish. */
 export function upgradingText(msLeft: number | null): string {
-  if (msLeft === null || !Number.isFinite(msLeft)) return "AgentX is upgrading, back once the current runs finish. Your message is kept."
+  return `${upgradingWhen(msLeft)} Your message is kept.`
+}
+
+/** "AgentX is upgrading, back in about N minutes." — the first half of
+ *  every upgrade line, so the widget and the desktop assistant (#2598)
+ *  give the same time. */
+export function upgradingWhen(msLeft: number | null): string {
+  if (msLeft === null || !Number.isFinite(msLeft)) return "AgentX is upgrading, back once the current runs finish."
   // The rest of the drain, then about a minute for the new daemon to start.
   const n = Math.max(1, Math.ceil((Math.max(0, msLeft) + 60_000) / 60_000))
-  return `AgentX is upgrading, back in about ${n} minute${n === 1 ? "" : "s"}. Your message is kept.`
+  return `AgentX is upgrading, back in about ${n} minute${n === 1 ? "" : "s"}.`
 }
 
 /** Time left in an upgrade's start hold (#2360), or null when it has no
