@@ -290,7 +290,7 @@ export const WALL_SETTINGS_SCRIPT = String.raw`
       ST_GROUPS.map(function (g) {
         // Each group folds from its header, with its count (#2352, hub-folds.ts).
         return '<details class="axp-fold wst__fold" data-fold="settings.' + esc(g[0]) + '" open><summary class="axp-fold__h wst__grp"><span class="axp-fold__t">' + esc(g[0]) + '</span>' +
-          '<span class="axp-fold__n">' + g[1].length + '</span></summary>' + g[1].map(function (s) {
+          '<span class="ax-af-count" data-n="' + g[1].length + '">' + g[1].length + '</span></summary>' + g[1].map(function (s) {
           var on = s[0] === sec, sub = s[0] === 'agents' ? n + (n === 1 ? ' agent' : ' agents') + ', their pictures, models and on/off' : s[3];
           return '<a href="' + esc(stHref(s[0])) + '" class="wst__sec' + (on ? ' is-on' : '') + (s[2] ? ' is-classic' : '') + '"' + (on ? ' aria-current="page"' : '') +
             (s[2] ? ' title="Opens its own page"' : '') + '>' +

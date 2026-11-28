@@ -50,9 +50,19 @@ describe("Hub folds: Show all (N)", () => {
 
 describe("Hub folds: the header", () => {
   it("draws chevron, title and count, and a noisy one starts closed", () => {
-    const h = hubFoldHtml("agents.Mac", "Mac <b>", 34, "<p>x</p>", "closed")
-    expect(h).toBe('<details class="axp-fold" data-fold="agents.Mac" data-fold-start="closed" open><summary class="axp-fold__h"><span class="axp-fold__t">Mac &lt;b&gt;</span><span class="axp-fold__n">34</span></summary><p>x</p></details>')
-    expect(hubFoldHtml("k", "T", null, "")).not.toContain("axp-fold__n")
+    const h = hubFoldHtml("agents.Mac", "Mac <b>", 34, "<p>x</p>", { start: "closed" })
+    expect(h).toBe('<details class="axp-fold" data-fold="agents.Mac" data-fold-start="closed" open><summary class="axp-fold__h"><span class="axp-fold__t">Mac &lt;b&gt;</span><span class="ax-af-count" data-n="34">34</span></summary><p>x</p></details>')
+    expect(hubFoldHtml("k", "T", null, "")).not.toContain("ax-af-count")
+  })
+  it("uses the shared count chip (ax-af-count), adds classes, and can leave an empty chip for a script to fill", () => {
+    const h = hubFoldHtml("chat.agents", "Agents", null, "<div></div>", { cls: "hc__sfold", summaryCls: "x__h", countId: "hc-strip-n" })
+    expect(h).toBe('<details class="axp-fold hc__sfold" data-fold="chat.agents" open><summary class="axp-fold__h x__h"><span class="axp-fold__t">Agents</span><span class="ax-af-count" id="hc-strip-n" data-n="0"></span></summary><div></div></details>')
+    expect(HUB_FOLDS_CSS).toContain(".axp-fold > summary > .ax-af-count { margin-left: auto;")
+    expect(HUB_FOLDS_CSS).not.toContain("axp-fold__n")
+  })
+  it("is self-contained, so the page script can call it after injectFns()", () => {
+    const run = new Function(injectFns({ hubFoldHtml }) + "\nreturn hubFoldHtml('desk.kinds', 'Kind: All', 3, '<i></i>', { cls: 'wdc__fold' })")
+    expect(run()).toBe(hubFoldHtml("desk.kinds", "Kind: All", 3, "<i></i>", { cls: "wdc__fold" }))
   })
   it("draws the lucide chevron in CSS and turns it over 150ms when open, still under reduced motion", () => {
     expect(HUB_FOLDS_CSS).toContain('.axp-fold > summary::before { content: ""')
@@ -101,6 +111,8 @@ describe("Hub folds: in the page", () => {
     for (const n of names) expect(Object.keys(HUB_PANELS_FNS)).not.toContain(n)
     expect(() => new Function(injectFns({ ...HUB_PANELS_FNS, ...HUB_FOLDS_FNS }) + "\n" + HUB_FOLDS_SCRIPT)).not.toThrow()
     expect(HUB_FOLDS_SCRIPT).toContain('"ax.hub.panels","ax.hub.folds","ax.hub.agentOpen"')
+    // Storage that refuses must not leave Reset layout doing nothing: it still reloads.
+    expect(HUB_FOLDS_SCRIPT).toContain("try { hubLayoutReset(localStorage, KEYS); } catch (e)")
   })
   it("puts the 10 Search filters behind one Filters button, Group by under Group and columns, and ships the folds", () => {
     const html = renderWallPage()
@@ -120,7 +132,7 @@ describe("Hub folds: in the page", () => {
 describe("Hub folds: the chat agent strip and the Jobs chips (#2352)", () => {
   it("folds the chat's agent strip from an Agents header with its count, and shows the picker while folded", () => {
     const html = wallChatPanelHtml({ owner: true, signIn: false })
-    expect(html).toContain('<details class="axp-fold hc__sfold" data-fold="chat.agents" open><summary class="axp-fold__h"><span class="axp-fold__t">Agents</span><span class="axp-fold__n" id="hc-strip-n"></span></summary><div class="hc__strip" id="hc-strip"')
+    expect(html).toContain('<details class="axp-fold hc__sfold" data-fold="chat.agents" open><summary class="axp-fold__h"><span class="axp-fold__t">Agents</span><span class="ax-af-count" id="hc-strip-n" data-n="0"></span></summary><div class="hc__strip" id="hc-strip"')
     // The To picker hides only behind an open strip; no strip yet, no header.
     expect(WALL_CHAT_CSS).toContain(".hc__to:has(.hc__sfold[open] .hc__strip:not([hidden])) #hc-agent { display: none; }")
     expect(WALL_CHAT_CSS).toContain(".hc__sfold:has(.hc__strip[hidden]) { display: none; }")
@@ -129,8 +141,8 @@ describe("Hub folds: the chat agent strip and the Jobs chips (#2352)", () => {
   it("folds the Jobs state chips from a header with the state picked and its count", () => {
     const base = { list: [], counts: { working: 2, continue: 1, waiting: 0, blocked: 1, stalled: 1, done: 7, dropped: 1 }, total: 0, state: "open", door: "", open: "", detail: null, detailErr: "", missed: [], error: "", multi: false, now: 0 }
     const html = jobLedgerPageHtml(base)
-    expect(html).toContain('<details class="axp-fold wjl__fold" data-fold="jobs.states" open><summary class="axp-fold__h"><span class="axp-fold__t">State: Open</span><span class="axp-fold__n">5</span></summary><div class="wjl__chips"')
-    expect(jobLedgerPageHtml({ ...base, state: "done" })).toContain('<span class="axp-fold__t">State: Done</span><span class="axp-fold__n">7</span>')
+    expect(html).toContain('<details class="axp-fold wjl__fold" data-fold="jobs.states" open><summary class="axp-fold__h"><span class="axp-fold__t">State: Open</span><span class="ax-af-count" data-n="5">5</span></summary><div class="wjl__chips"')
+    expect(jobLedgerPageHtml({ ...base, state: "done" })).toContain('<span class="axp-fold__t">State: Done</span><span class="ax-af-count" data-n="7">7</span>')
     // Before the counts come, the header has no number.
     expect(jobLedgerPageHtml({ ...base, counts: null, list: null })).toContain('<span class="axp-fold__t">State: Open</span></summary>')
   })

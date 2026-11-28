@@ -399,7 +399,8 @@ ${hubSwitcherHtml()}`
     body,
     css: WALL_PAGE_CSS + WALL_FEED_CSS + WALL_POST_CSS + CRON_VALUE_CSS + WALL_REVIEWS_CSS + WALL_EVENTS_CSS + WALL_DECIDE_CSS + WALL_COST_CSS + WALL_PEOPLE_CSS + WALL_ORG_CSS + WALL_WORKFLOWS_CSS + WALL_EDITOR_CSS + WALL_PAGES_CSS + WALL_LIVE_CSS + WALL_PICTURES_CSS + WALL_TASK_CSS + WALL_DIFF_CSS + WALL_CONTEXT_CSS + WALL_FILES_CSS + WALL_ACTIVITY_CSS + WALL_BUILD_CSS + WALL_NUMBERS_CSS + WALL_JOBLEDGER_CSS + WALL_AGENTS_CSS + WALL_SETTINGS_CSS + AGENT_TEMPLATES_CSS + WALL_CHAT_CSS + HUB_NAV_CSS + HUB_OPERATIONS_CSS + HUB_STATUS_CSS + HUB_USAGE_CSS + HUB_LAYOUT_CSS + HUB_PANELS_CSS + HUB_FOLDS_CSS,
     head: hubLayoutBoot(layout) + (hubHead ? "\n" + hubHead : ""),
-    scripts: token + (hubHead ? TASK_EARLY_SCRIPT : "") + settingsCfg + editorCfg + `<script>${CRON_VALUE_SCRIPT}\n${WALL_PAGE_SCRIPT}</script><script>${WALL_CHAT_SCRIPT}</script><script>${injectFns({ ...HUB_PANELS_FNS, ...HUB_FOLDS_FNS })}\n${HUB_PANELS_SCRIPT}\n${HUB_FOLDS_SCRIPT}</script>`,
+    scripts: token + (hubHead ? TASK_EARLY_SCRIPT : "") + settingsCfg + editorCfg + // The panel and fold helpers come first: the page script draws folds with hubFoldHtml (#2352).
+      `<script>${injectFns({ ...HUB_PANELS_FNS, ...HUB_FOLDS_FNS })}</script><script>${CRON_VALUE_SCRIPT}\n${WALL_PAGE_SCRIPT}</script><script>${WALL_CHAT_SCRIPT}</script><script>${HUB_PANELS_SCRIPT}\n${HUB_FOLDS_SCRIPT}</script>`,
   })
 }
 

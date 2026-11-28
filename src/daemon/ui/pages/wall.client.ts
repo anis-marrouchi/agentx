@@ -1024,7 +1024,7 @@ ${HUB_NAV_SCRIPT}
     return note + called + groups.map(function (n) {
       var key = 'agents.' + n;
       return '<details class="axp-fold wag__grp" data-fold="' + esc(key) + '" open><summary class="axp-fold__h"><span class="axp-fold__t">' + esc(n) + '</span>' +
-        '<span class="axp-fold__n">' + byNode[n].length + '</span></summary><div data-cap="' + esc(key) + '">' + byNode[n].map(agentCardHtml).join('') + '</div></details>';
+        '<span class="ax-af-count" data-n="' + byNode[n].length + '">' + byNode[n].length + '</span></summary><div data-cap="' + esc(key) + '">' + byNode[n].map(agentCardHtml).join('') + '</div></details>';
     }).join('');
   }
   function agentCardHtml(a) {

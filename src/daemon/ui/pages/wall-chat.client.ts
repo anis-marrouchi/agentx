@@ -35,6 +35,7 @@ import { cfBase, cfDuration, cfField, cfFoldHtml, cfParseLive, cfStepLine } from
 import { WALL_CHAT_INPUT_SCRIPT, wallChatInputHtml } from "./wall-chat-input.client"
 import { WALL_CHAT_HEAD_SCRIPT, wallChatHeadHtml } from "./wall-chat-head.client"
 import { followAttach, followBtnHtml } from "./wall-follow"
+import { hubFoldHtml } from "./hub-folds"
 export { WALL_CHAT_CSS } from "./wall-chat.css"
 
 const ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>'
@@ -67,7 +68,7 @@ export function wallChatPanelHtml(o: WallChatOpts): string {
     <div class="hc__head">${close}${wallChatHeadHtml()}
       <button type="button" class="hc__ib" id="hc-hist" aria-expanded="false" aria-controls="hc-hist-panel">History</button><button type="button" class="hc__ib" id="hc-new">New</button>${x}</div>
     <div class="hc__hist" id="hc-hist-panel" hidden><p class="hc__histe hc__histe--err" id="hc-hist-err" role="alert" hidden></p><p class="hc__histe" id="hc-hist-empty">No past conversations yet.</p><ul id="hc-hist-list"></ul></div>
-    <div class="hc__to"><details class="axp-fold hc__sfold" data-fold="chat.agents" open><summary class="axp-fold__h"><span class="axp-fold__t">Agents</span><span class="axp-fold__n" id="hc-strip-n"></span></summary><div class="hc__strip" id="hc-strip" role="group" aria-label="Agents" hidden></div></details><label for="hc-agent">To</label><select id="hc-agent"><option value="">Loading agents…</option></select><select id="hc-node" aria-label="Node" hidden></select></div>
+    <div class="hc__to">${hubFoldHtml("chat.agents", "Agents", null, '<div class="hc__strip" id="hc-strip" role="group" aria-label="Agents" hidden></div>', { cls: "hc__sfold", countId: "hc-strip-n" })}<label for="hc-agent">To</label><select id="hc-agent"><option value="">Loading agents…</option></select><select id="hc-node" aria-label="Node" hidden></select></div>
     <div class="hc__work" id="hc-work" aria-label="The request this agent works on" hidden></div>
     <p class="hc__conn" id="hc-conn" role="status" hidden>Connection lost. Reconnecting…</p>
     <div class="hc__log" id="hc-log" aria-live="polite"></div>
@@ -218,7 +219,7 @@ export const WALL_CHAT_SCRIPT = String.raw`
     s.innerHTML = agentIds.map(function (id) {
       return '<button type="button" class="hc__chip" data-agent="' + esc(id) + '" aria-pressed="' + (id === cur) + '">' + esc(agentNames[id] || id) + '</button>';
     }).join('');
-    if ($('hc-strip-n')) $('hc-strip-n').textContent = String(agentIds.length);
+    if ($('hc-strip-n')) { $('hc-strip-n').textContent = String(agentIds.length); $('hc-strip-n').setAttribute('data-n', String(agentIds.length)); }
     s.hidden = false;
   }
   if ($('hc-strip')) $('hc-strip').addEventListener('click', function (ev) {
