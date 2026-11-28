@@ -619,6 +619,17 @@ To turn it on by hand:
 | `requests.headlines.model` | string | `"claude-haiku-4-5-20251001"` | Model for the call. A small, fast model is enough. |
 | `requests.headlines.timeoutSeconds` | whole number (5 to 120) | `30` | Longest wait for one headline. A request whose headline could not be written keeps your words as its title and is not asked about again. |
 
+## `precedents`
+
+Precedent cards: one line per merged pull request, closed request and founding rule, added to new briefs about the same part of the product. See [Show agents what was already decided](/jobs/precedent-cards).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `precedents.enabled` | boolean | `true` | Writes cards and shows them. Request cards are written even with no repository listed. |
+| `precedents.repos` | list of strings (`owner/repo`) | `[]` | GitHub repositories whose merged pull requests, `CLAUDE.md` rules and open issues are kept. |
+| `precedents.seedDays` | whole number (1 to 365) | `30` | How far back the first sweep reads. |
+| `precedents.briefs` | boolean | `true` | Adds the matching cards to the brief of each new run (not to scheduled jobs). |
+
 ## `numbers`
 
 Tracked numbers and their readings. See [Track numbers over time](/jobs/numbers). Empty by default: nothing changes until a number exists.

@@ -44,6 +44,7 @@ import { sales } from "@/commands/sales"
 import { approvals } from "@/commands/approvals"
 import { people } from "@/commands/people"
 import { requests } from "@/commands/requests"
+import { precedents } from "@/commands/precedents"
 import { improve } from "@/commands/improve"
 import { connect } from "@/commands/connect"
 import { usage } from "@/commands/usage"
@@ -179,7 +180,7 @@ const ADVANCED = [
   // Tracked numbers and their readings
   numbers,
   // Observability + forensics
-  ledgerCmd, decisionsCmd, traceCmd, retroCmd, processCmd, signalCmd, situationCmd, reviewGateCmd, cloudSessionsCmd, watch, eventsCmd, dbCmd, quality,
+  ledgerCmd, decisionsCmd, precedents, traceCmd, retroCmd, processCmd, signalCmd, situationCmd, reviewGateCmd, cloudSessionsCmd, watch, eventsCmd, dbCmd, quality,
   // Fleet + extension
   mesh, a2a, skillCmd, pluginCmd, hook, actionsCmd, people,
   // Scheduling internals (`schedule` is the friendly front door)
