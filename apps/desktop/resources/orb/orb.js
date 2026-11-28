@@ -9,6 +9,12 @@
 // meter and the final pass writes it all down on release. The numbers are
 // LIVE_WORDS_* in src/orb-flow.ts; keep both in step.
 //
+// Long text (#2597): the app sends the whole answer or note as timed
+// phrases (orb-flow.ts readingOf, reading speed READ_WPM). The pill shows
+// one phrase at a time, fades it out, then fades the next one in, until all
+// of it was shown; the last phrase stays until the app says otherwise. A new
+// state stops the reading at once. FADE_MS is PHRASE_FADE_MS in orb-flow.ts.
+//
 // For screenshots and checks the state can also come from the address:
 // orb.html?state=thinking&title=…&text=…&level=0.6
 "use strict"
@@ -17,6 +23,7 @@
   const CAP_MS = 30000
   const EVERY_MS = 2500
   const MAX_MS = 120000
+  const FADE_MS = 220
   const bridge = window.agentxOrb || null
   const $ = (id) => document.getElementById(id)
   const stage = $("stage")
@@ -31,8 +38,9 @@
     // A calm notice or a real error (#2598); empty for the agent's own words.
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
     $("title").textContent = s.title || ""
-    $("text").textContent = s.text || ""
-    $("pill").hidden = !s.title && !s.text
+    const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
+    read(phrases.length ? phrases : null, s.text || "")
+    $("pill").hidden = !s.title && !s.text && !phrases.length
     $("actions").hidden = state !== "callback"
     const unread = Math.max(0, Math.floor(Number(s.unread) || 0))
     $("unread").hidden = unread === 0
@@ -43,6 +51,37 @@
     if (s.level !== undefined) level(s.level)
     fit()
   }
+  // --- The phrase reader (#2597) ---
+  let reading = 0 // the current reading; a newer render stops older timers
+  let readTimers = []
+  function stopReading() {
+    reading++
+    readTimers.forEach((t) => clearTimeout(t))
+    readTimers = []
+    $("text").classList.remove("fading")
+  }
+  /** Shows `text` at once, or reads `phrases` out one by one. */
+  function read(phrases, text) {
+    stopReading()
+    if (!phrases) {
+      $("text").textContent = text
+      return
+    }
+    const mine = reading
+    const at = (ms, fn) => readTimers.push(setTimeout(() => mine === reading && fn(), ms))
+    const show = (i) => {
+      $("text").textContent = phrases[i].text
+      $("text").classList.remove("fading")
+      fit()
+      if (i + 1 >= phrases.length) return // the last one stays
+      at(Math.max(0, Number(phrases[i].ms) || 0), () => {
+        $("text").classList.add("fading")
+        at(FADE_MS, () => show(i + 1))
+      })
+    }
+    show(0)
+  }
+
   function level(v) {
     document.documentElement.style.setProperty("--level", String(Math.min(1, Math.max(0, Number(v) || 0))))
   }
@@ -133,7 +172,7 @@
     if (ms > CAP_MS) {
       if (!rec.capped) {
         rec.capped = true
-        render({ state: "listening", text: rec.words ? rec.words + " …" : "Still listening…" })
+        render({ state: "listening", text: rec.words || "Still listening…" })
       }
       return
     }
@@ -196,8 +235,10 @@
 
   // --- Playing the answer ---
   let player = null // { audio?, meter?, url? }
+  let playGen = 0 // bumped by every stop; a play reports its end only while current
 
   function stopPlaying(tell) {
+    playGen++
     if (player) {
       player.audio?.pause()
       player.meter?.stop()
@@ -211,7 +252,11 @@
 
   bridge?.onPlay((p) => {
     stopPlaying(false)
+    // Only this play may report its end: cancel() on an older one fires its
+    // onend/onerror later, and that must not rest a newer turn (#2597).
+    const mine = playGen
     const done = () => {
+      if (mine !== playGen) return
       stopPlaying(false)
       bridge?.played()
     }
@@ -281,7 +326,8 @@
 
   // --- The orb: hold to talk, drag to move, tap to stop ---
   // A move of more than 4 px drags the window; a press in idle records until
-  // release; a press while the agent works or speaks stops it.
+  // release; a press while the agent works or speaks stops it; a tap in idle
+  // while the pill shows a note puts the note away.
   let press = null
   orb.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return
@@ -321,6 +367,12 @@
     if (!press) return
     clearTimeout(press.holdTimer)
     if (press.holding) stopTalk()
+    else if (!press.dragging && press.before === "idle" && !$("pill").hidden) {
+      // A tap while a note is being read (#2597): put it away and rest.
+      stopReading()
+      render({ state: "idle" })
+      bridge?.cancel()
+    }
     bridge?.dragEnd()
     press = null
   }

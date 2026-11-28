@@ -202,15 +202,17 @@ body {
 .pill p { margin: 0; }
 .pill-title { font-weight: 500; }
 .pill-title:empty, .pill-text:empty { display: none; }
-/* Live words: two lines at most; orb-flow.ts caption() keeps the newest words. */
+/* The text is never cut (#2597): long text comes as phrases of about
+   100 characters (orb-flow.ts phrasesOf) and the pill reads them one at a
+   time, fading between them (FADE_MS in orb.js). A long link still wraps. */
 .pill-text {
   color: var(--ax-text);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
   text-wrap: pretty;
+  transition: opacity 220ms var(--ease-out);
 }
+.pill-text.fading { opacity: 0; }
 /* Words not yet final (listening) and work in progress (thinking) are grey. */
 [data-state="listening"] .pill-text, [data-state="thinking"] .pill-text { color: var(--ax-muted); }
 [data-state="callback"] .pill { text-align: left; padding: 12px; }
@@ -241,6 +243,9 @@ body {
   .orb, .btn, .grip, .orb-wrap::before { transition: none; }
   [data-state="thinking"] .orb-ring, [data-state="speaking"] .icon-lines path { animation: none; }
   .pill { animation: pill-fade 120ms ease-out; }
+  /* Phrases change in place, without a fade and without a blank gap. */
+  .pill-text { transition: none; }
+  .pill-text.fading { opacity: 1; }
   [data-state] .orb-wrap::before { transform: none; }
 }
 @keyframes pill-fade { from { opacity: 0; } }
