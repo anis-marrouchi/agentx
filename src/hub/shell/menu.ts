@@ -193,8 +193,10 @@ export function saveMenuSeen(seen: MenuSeen, store: Store | null = browserStore(
 }
 
 /** `seen` with agent `id` opened at `now`. */
-export function markSeen(seen: MenuSeen, id: string, now = Date.now()): MenuSeen {
-  return { since: seen.since, at: { ...seen.at, [id]: now } }
+export function markSeen(seen: MenuSeen, id: string, now = Date.now(), rowAt = 0): MenuSeen {
+  // The row's time comes from the daemon's clock: if the browser's runs a
+  // little behind, the run just watched would still count as unread.
+  return { since: seen.since, at: { ...seen.at, [id]: Math.max(now, rowAt) } }
 }
 
 export function readMenuRail(store: Store | null = browserStore()): boolean {

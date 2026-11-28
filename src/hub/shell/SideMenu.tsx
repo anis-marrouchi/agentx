@@ -69,11 +69,12 @@ function GroupLabel({ children }: { children: ReactNode }) {
   return <p className="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-[.06em] text-muted-foreground">{children}</p>
 }
 
-/** The Agents header count (#2101 R1): need you / unread / working. */
+/** The Agents header count (#2101 R1): need you / unread / working, on its
+ *  own quiet line under Agents so two-digit counts fit the 280 px menu. */
 function AgentsHeader({ needs, unread, working }: { needs: number; unread: number; working: number }) {
   const label = needs + " need you, " + unread + " unread, " + working + " working"
   return (
-    <p data-shell="agents-count" aria-label={label} className="shrink-0 truncate px-2 pb-1.5 text-[11px] tabular-nums text-muted-foreground">
+    <p data-shell="agents-count" aria-label={label} className="-mt-1 truncate px-2 pb-1.5 text-[11px] tabular-nums text-muted-foreground">
       <span className={needs ? "text-foreground" : undefined}>{needs} need you</span>
       <span aria-hidden="true"> · </span>{unread} unread<span aria-hidden="true"> · </span>{working} working
     </p>
@@ -223,7 +224,8 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
   const viewing = pane === "chat" ? agent : undefined
   useEffect(() => {
     if (!viewing) return
-    setSeen((s) => { const n = markSeen(s, viewing); saveMenuSeen(n); return n })
+    const rowAt = model?.rows.find((r) => r.id === viewing)?.at ?? 0
+    setSeen((s) => { const n = markSeen(s, viewing, Date.now(), rowAt); saveMenuSeen(n); return n })
   }, [viewing, model])
   const head = model && !needle ? menuHeader(model, seen, needs) : null
   const pick = (id: string) => { onAgent?.(id); onDone?.() }
@@ -257,10 +259,8 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
       </label>
       <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-3">
         <section aria-label="Agents, by what they are doing" data-shell-item="agents">
-          <div className="flex items-baseline justify-between gap-2">
-            <GroupLabel>Agents</GroupLabel>
-            {head ? <AgentsHeader {...head} /> : null}
-          </div>
+          <GroupLabel>Agents</GroupLabel>
+          {head ? <AgentsHeader {...head} /> : null}
           {down ? (
             <p role="status" className="mb-2 flex gap-2 rounded-sm border border-border px-2.5 py-2 text-xs leading-[1.45] text-(--ax-text-2)">
               <Icon name="unplug" className="mt-0.5 size-3.5 text-muted-foreground" />

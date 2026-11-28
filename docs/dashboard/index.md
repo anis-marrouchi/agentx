@@ -36,7 +36,6 @@ The nav starts with **Hub** and **Waiting on you**. The other pages sit in group
 | **Work** | |
 | [Jobs](./jobs.md) | Every piece of assigned work, with one status line each |
 | [Live](./live.md) | Sessions and jobs running now, paused tasks, and each machine's card |
-| [Live](./live.md) | One card per connected machine with what it runs at this moment |
 | [Projects](./hub.md#see-every-project-at-once) | One card per project, with its open, blocked and closed work |
 | [Activity](./activity.md) | The runs your agents made, newest first, with their outcome |
 | **Automation** | |

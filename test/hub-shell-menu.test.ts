@@ -287,6 +287,11 @@ describe("the Agents header count: need you / unread / working (#2101 R1)", () =
     expect(menuHeader(ended, seen).unread).toBe(1)
     expect(menuHeader(model([row("fay", "done", { at: T + 70 })]), seen).unread).toBe(1)
   })
+  it("a run that ended on a daemon clock ahead of the browser's is read once opened", () => {
+    const seen = markSeen({ since: T, at: {} }, "fay", T + 40, T + 50)
+    expect(seen.at.fay).toBe(T + 50)
+    expect(menuHeader(ended, seen).unread).toBe(1)
+  })
   it("a first visit stamps since and keeps it, so old runs are not unread", () => {
     const st = memStore()
     const first = readMenuSeen(st, T)
@@ -298,7 +303,9 @@ describe("the Agents header count: need you / unread / working (#2101 R1)", () =
   })
   it("draws the line next to Agents, and hides it while searching or loading", () => {
     const html = menu({ model: ended, needs: 3 })
-    expect(html).toMatch(/Agents<\/p>[\s\S]*?data-shell="agents-count"/)
+    // Its own line under Agents, not squeezed beside it (#2562 B2).
+    expect(html).toMatch(/Agents<\/p><p data-shell="agents-count"/)
+    expect(html).not.toMatch(/data-shell="agents-count"[^>]*shrink-0/)
     expect(html).toContain('aria-label="3 need you, 0 unread, 1 working"')
     expect(menu({ model: undefined })).not.toContain('data-shell="agents-count"')
   })
