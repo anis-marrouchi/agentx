@@ -2,6 +2,21 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.320.0](https://github.com/anis-marrouchi/agentx/compare/v0.319.0...v0.320.0) (2026-11-28)
+
+
+### Features
+
+* **app:** go through the phone Desk one card at a time ([#2499](https://github.com/anis-marrouchi/agentx/issues/2499) part 2) ([#2600](https://github.com/anis-marrouchi/agentx/issues/2600)) ([a1cea5a](https://github.com/anis-marrouchi/agentx/commit/a1cea5aa9f46efa5d40978b42934c34b14f32860))
+* **guard:** run the agentx guard on Codex and OpenCode tool calls ([#2119](https://github.com/anis-marrouchi/agentx/issues/2119)) ([#2554](https://github.com/anis-marrouchi/agentx/issues/2554)) ([2b6598a](https://github.com/anis-marrouchi/agentx/commit/2b6598a9ad7b211d732c3c113aa695e4d82f8dc4))
+* **hub:** one agent form, Sheet, safe remove and start-then-test ([#2144](https://github.com/anis-marrouchi/agentx/issues/2144) PR 1) ([#2581](https://github.com/anis-marrouchi/agentx/issues/2581)) ([9164766](https://github.com/anis-marrouchi/agentx/commit/916476662482ae384d8bef131183fe290f4029af))
+
+
+### Bug Fixes
+
+* **hub:** an added Codex account with no login shows Signed out ([#2347](https://github.com/anis-marrouchi/agentx/issues/2347) note) ([#2561](https://github.com/anis-marrouchi/agentx/issues/2561)) ([06091d1](https://github.com/anis-marrouchi/agentx/commit/06091d19f36f8c930506d62eb284ee5c8cd1eb25))
+* **orb:** give /api/assistant and the orb the server's plain messages ([#2598](https://github.com/anis-marrouchi/agentx/issues/2598)) ([#2603](https://github.com/anis-marrouchi/agentx/issues/2603)) ([40731c0](https://github.com/anis-marrouchi/agentx/commit/40731c0ae23f36a6ced677328d6aef7e7d2d256b))
+
 ## [0.319.0](https://github.com/anis-marrouchi/agentx/compare/v0.318.0...v0.319.0) (2026-11-28)
 
 
