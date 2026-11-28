@@ -56,6 +56,8 @@ orca-design is the default skill for every Hub and app page, component and user 
 - Before you design, build or review any Hub or phone UI, read `docs/design/vision.md` (what the Hub is for, its principles, the screens that must not come back) and `docs/design/screens.md` (the current implementation and last approved PR of each screen).
 - Every UI PR body has one line: `Vision: fits` or `Vision: changes <what>`. A vision change needs the owner's yes, quoted in the PR with its date.
 - A review fails when the line is missing, or the PR rebuilds a screen listed as superseded in `vision.md`.
+- Queued UI work older than 24 hours (an issue, a review note, a follow-up): check its screen's row in `screens.md` before you build. If the screen was superseded since, say so on the issue with the row and stop until the requester confirms. Rebase UI PRs on current main before review.
+- A PR that changes a screen updates its row in `screens.md`. A frozen old page is changed only with a PR body line `Old page change: <reason, with the issue number>` (the Hub screen gate checks it).
 
 ## Documentation Rule
 

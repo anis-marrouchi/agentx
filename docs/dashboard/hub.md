@@ -696,7 +696,7 @@ The Task page shows the request's runs in place, so you do not need the run page
 
 1. **Browser:** open the request's Task page (see [Open a request's Task page](#open-a-requests-task-page)).
 2. While an agent works on it, **Live run** shows the run as a conversation: what was asked on the right, then each step the agent takes (folded to one line; select it to see its input and result), its thinking, and its reply as it is written. **Working** turns at the top right of the section, with the agent's name and when the run started. The run scrolls on its own while you are at its end; scroll up to read and it stays where you are.
-3. **Browser:** to steer it, type in the box under the run and press **Enter** (or select the arrow). Your words go in as the run's next turn. The line under the box says what happened: queued as the next turn, sent as a new run of the same chat (that run then shows here), or why it was not sent.
+3. **Browser:** to steer it, type in the box under the run and press **Enter** (or select the arrow). To speak instead, select the microphone, talk, and select it again: your words go in the box for you to check, then send them. Your words go in as the run's next turn. The line under the box says what happened: queued as the next turn, sent as a new run of the same chat (that run then shows here), or why it was not sent.
 4. **Browser:** to stop it, select the square **Stop** button next to the arrow. The turn ends now; the line under the box says **Stop asked** or why it did not stop.
 5. When the run ends, it stays in place with its state (**Done**, **Failed**, **Cancelled**), and the steer box goes away. To ask more, use the comment box at the bottom of the page.
 6. **Browser:** **Past runs** lists the request's other runs, newest first: the agent, its state, how long it took, its reply on one line and when it ran. The first three show; select **Show all** for the rest. Select a run to open it in place, read-only: what was asked, each step and the reply. Select it again to fold it. The page's address then ends in `&run=` and the run's id, so a link opens the page with that run open.
@@ -718,7 +718,7 @@ Give the agent of an open request a task in its chat, then open the request's Ta
 The box at the top of the feed gives an agent a task, as a message to it would.
 
 1. **Browser:** select **Give an agent a task. Type @ to pick who.** at the top of the feed.
-2. Type the task. To pick who gets it, put `@` and the agent's id or name in it, for example `@reviewer please check the release notes`, or pick the agent under the box (**Any agent** until you pick one). The first `@` name that is an agent wins over the picker.
+2. Type the task, or select the microphone next to the send button, say it, and select the microphone again: your words go in the box to check before you send. To pick who gets it, put `@` and the agent's id or name in it, for example `@reviewer please check the release notes`, or pick the agent under the box (**Any agent** until you pick one). The first `@` name that is an agent wins over the picker.
 3. Press **Enter**, or select the send button (the arrow). **Shift Enter** starts a new line instead. The box empties and says who has it.
 
    ![The box at the top of the feed, with the agent picker and the send button, in the isolated demo](/screenshots/wall/compose.png)
@@ -744,7 +744,7 @@ The post is the request with one line each for Done when, Project and Estimate, 
 
 Open a post on its own. Under its details there are three actions:
 
-- **Comment**: type in the box and select **Comment**. The comment reaches the agent that has the task now, as a message on any of your channels would: the task goes back to it with your words, and it picks it up within a minute. Your comment shows in the post's **Thread** as a **comment** line by **owner**, and the agent's answer follows it there. Any post takes a comment: on a post that is done, declined or dropped, the label says so, and the comment opens the post again, in progress, for its agent. It needs requests turned on on that machine.
+- **Comment**: type in the box and select **Comment**. To speak it, select the microphone next to the send button, talk, and select it again: your words go in the box to check before you send. The comment reaches the agent that has the task now, as a message on any of your channels would: the task goes back to it with your words, and it picks it up within a minute. Your comment shows in the post's **Thread** as a **comment** line by **owner**, and the agent's answer follows it there. Any post takes a comment: on a post that is done, declined or dropped, the label says so, and the comment opens the post again, in progress, for its agent. It needs requests turned on on that machine.
 - **@mentions**: put `@` and another agent's id or name in a comment, for example `@reviewer please check the wording`. A name of several words works too, such as `@Night Shift`. That agent gets a post of its own that quotes your comment and names the post, on the machine it runs on. The note under the buttons lists who was brought in. The thread marks each mention with **→ @name**.
 - **● Join live**: shown when the post's agent is working on something now. It opens that live task.
 
