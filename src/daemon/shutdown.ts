@@ -99,7 +99,7 @@ export function interruptionReason(input: { drainMs: number; request: ShutdownRe
 }
 
 const NEW_WORK_PATHS = new Set([
-  "/task", "/ask", "/mesh/task", "/mesh/inbox/send", "/workflow/event",
+  "/task", "/ask", "/mesh/task", "/mesh/inbox/send", "/mesh/bench/seat", "/workflow/event",
   "/talk", "/narration", "/teach/live", "/v1/chat/completions",
 ])
 const NEW_WORK_PREFIXES = ["/webhook/", "/routines/", "/llm/", "/api/workflows/signal/"]
