@@ -2,6 +2,21 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.325.0](https://github.com/anis-marrouchi/agentx/compare/v0.324.0...v0.325.0) (2026-11-29)
+
+
+### Features
+
+* **accounts:** a switch moves open chats to the new account ([#2113](https://github.com/anis-marrouchi/agentx/issues/2113) PR 5) ([#2630](https://github.com/anis-marrouchi/agentx/issues/2630)) ([3fa71bc](https://github.com/anis-marrouchi/agentx/commit/3fa71bc6fb72c6194a6e70b1f7799b222a85c22e))
+* **accounts:** Add account signs in to the new account in its own folder ([#2113](https://github.com/anis-marrouchi/agentx/issues/2113) PR 3) ([#2629](https://github.com/anis-marrouchi/agentx/issues/2629)) ([0e70a75](https://github.com/anis-marrouchi/agentx/commit/0e70a758e5518732c1cc894dd6b49f0c964ad9b0))
+* **accounts:** switch Claude accounts automatically when one is held ([#2351](https://github.com/anis-marrouchi/agentx/issues/2351) part 1) ([#2634](https://github.com/anis-marrouchi/agentx/issues/2634)) ([2b53a6c](https://github.com/anis-marrouchi/agentx/commit/2b53a6cd8b6d1b19a74fa72eefda34c4470f6e4f))
+* **hub:** Task page reads as a chat with panel tabs ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R18) ([#2632](https://github.com/anis-marrouchi/agentx/issues/2632)) ([8a2a520](https://github.com/anis-marrouchi/agentx/commit/8a2a520f32ea701ade8c427af9cb9d50afc26af9))
+
+
+### Bug Fixes
+
+* **hub:** count and check agentx.json pins in the menu ([#2373](https://github.com/anis-marrouchi/agentx/issues/2373) C6) ([#2620](https://github.com/anis-marrouchi/agentx/issues/2620)) ([7671ec4](https://github.com/anis-marrouchi/agentx/commit/7671ec454da41c28dc7e0724211695d220c271c2))
+
 ## [0.324.0](https://github.com/anis-marrouchi/agentx/compare/v0.323.0...v0.324.0) (2026-11-29)
 
 
