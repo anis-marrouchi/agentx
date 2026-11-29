@@ -18,6 +18,7 @@ import type Database from "better-sqlite3"
 import { spendByAgentSince, tokensByAgentSince, unpricedRunsByAgentSince } from "@/storage/traces"
 import type { DaemonConfig } from "./config"
 import { dashboardTokenForNode } from "./mesh-auth"
+import { usageEngines, type EngineUsageFacts } from "@/agents/conventions"
 
 /** How long a Claude usage reading counts (claude-plan-usage.ts READING_MAX_AGE_MS). */
 const READING_MAX_AGE_MS = 30 * 60_000
@@ -83,6 +84,8 @@ export interface HubUsage {
   windows: Array<{ window: string; utilization: number; resetsAt?: number }>
   readAt: number | null
   spend?: HubSpend | null
+  /** Every registered engine, so a new one gets its popover row unasked (#2594). */
+  registry: (EngineUsageFacts & { engine: string })[]
 }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
@@ -133,7 +136,7 @@ export function hubUsageFromPlan(plan: any, now: number = Date.now()): HubUsage 
     engines.push(withAccounts({ engine: "codex-cli", rows: cr, readAt: cr.length ? codexAt! : null, source: "session", ...(cr.length > 0 && typeof codex.plan === "string" && { plan: codex.plan }) }, codexAccounts, Infinity, now))
   }
   const windows = rows.filter((r) => r.utilization !== undefined).map((r) => ({ window: r.window, utilization: r.utilization!, ...(r.resetsAt && { resetsAt: r.resetsAt }) }))
-  return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null }
+  return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null, registry: usageEngines() }
 }
 
 /** The reader's last error kind (claude-plan-usage.ts), as the bar says it; nothing for an error the owner cannot act on. */

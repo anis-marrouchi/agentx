@@ -12,4 +12,5 @@ export const opencode = {
   addSkillCommand: skillsAdd("opencode"),
   instructionsFile: "AGENTS.md",
   cli: { command: "opencode", label: "OpenCode" },
+  usage: { limit: "api", short: "OpenCode", full: "OpenCode" },
 } satisfies RuntimeConventions

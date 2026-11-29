@@ -20,6 +20,21 @@ export interface RuntimeConventions {
   /** How the runtime's CLI is run, when it is one (#2349). Its models are in
    *  seed-models.ts, which the Hub bundle can read. */
   cli?: CliFacts
+  /** How the Hub's usage popover shows it (#2594). A tier registered here
+   *  gets its row with no popover code change. */
+  usage: EngineUsageFacts
+}
+
+export interface EngineUsageFacts {
+  /** "plan": a CLI plan with limit windows; "api": billed per token, no limit;
+   *  "tokens": a plan AgentX cannot read, shown as tokens used today (#2348). */
+  limit: "plan" | "api" | "tokens"
+  /** Its name on the bar. */
+  short: string
+  /** Its name in the popover. */
+  full: string
+  /** Why its plan usage cannot be read, when AgentX has no reader for it. */
+  unread?: string
 }
 
 export interface CliFacts {
