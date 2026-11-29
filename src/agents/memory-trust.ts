@@ -49,11 +49,37 @@ export function trustForChannel(channel: string | undefined): SourceTrust {
   return "external"
 }
 
+/** The words before a `:` or `=` that make the value after them a secret. */
+export const SECRET_KEY_WORDS = "password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token"
+
+// `word` matching any letter case. The key=value rule below cannot use the
+// `i` flag: it must tell `$OTHER_TOKEN` (code) from `$ecretPass` (a value).
+const anyCase = (word: string) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`)
+
+// `token = value`. Code is not a value, and code here has no digit (#2676):
+// - a call: `getToken()`
+// - an env reference: `$OTHER_TOKEN`, `${API_KEY}`
+// - a dotted name from a code object (`this.client.token`, `process.env.X`)
+//   or ending in a credential name (`config.secretValue`)
+// Anything else is a secret: `password=correcthorse`, `password=my.secret.pass`,
+// `password=$ecretPass`, `password=Sup3rS3cret(1)`.
+const VALUE_END = `(?![^\\s"',;])`
+const CODE_ROOT = `(?:this|self|process|config|env|options|opts|props|ctx|req|args|params|settings)`
+const CRED_NAME = `[A-Za-z_]*(?:${["token", "secret", "key", "password", "passwd", "pwd", "auth", "cred"].map(anyCase).join("|")})[A-Za-z_]*`
+const CODE_VALUE = [
+  `[A-Za-z_$][A-Za-z_$.]*\\(`,
+  `\\$(?:\\{|[A-Z_]+${VALUE_END})`,
+  `${CODE_ROOT}(?:\\.[A-Za-z_$]+)+${VALUE_END}`,
+  `[A-Za-z_$]+(?:\\.[A-Za-z_$]+)*\\.${CRED_NAME}${VALUE_END}`,
+].join("|")
+const KEY_VALUE_SECRET = new RegExp(
+  `\\b(${SECRET_KEY_WORDS.split("|").map(anyCase).join("|")})` +
+  `\\s*[:=]\\s*["']?(?!${CODE_VALUE})[^\\s"',;]{8,}`,
+)
+
 // Shapes of credentials. Deliberately specific: each pattern is a known
 // token format or an explicit assignment, so ordinary prose about "the
 // token" or "a password reset" is not caught.
-/** The words before a `:` or `=` that make the value after them a secret. */
-export const SECRET_KEY_WORDS = "password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token"
 const SECRET_PATTERNS: RegExp[] = [
   /\bglpat-[A-Za-z0-9_-]{16,}/,                        // GitLab PAT
   /\bgh[pousr]_[A-Za-z0-9]{30,}/,                     // GitHub tokens
@@ -71,10 +97,7 @@ const SECRET_PATTERNS: RegExp[] = [
   /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/,                   // Telegram bot token
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, // JWT
-  // `token = value`. Code is not a value: a call (`getToken()`) or a name
-  // with a dot or `$` and no digit (`config.token`, `$OTHER_TOKEN`) is left
-  // alone. A plain word (`password=correcthorse`) is still a secret.
-  new RegExp(`\\b(${SECRET_KEY_WORDS})\\s*[:=]\\s*["']?(?![\\w$.]+\\(|[A-Za-z_]*[.$][A-Za-z_$.]*(?![^\\s"',;]))[^\\s"',;]{8,}`, "i"),
+  KEY_VALUE_SECRET,
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s:/@]{6,}@/i,  // URL with user:password@
 ]
 

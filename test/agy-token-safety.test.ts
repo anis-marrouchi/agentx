@@ -70,6 +70,19 @@ describe("agy tokens: credential shapes", () => {
     expect(redactSecrets("password: hunter2hunter2")).toBe("[redacted]")
     expect(redactSecrets("password=correcthorsebattery")).toBe("[redacted]")
   })
+
+  it("still redacts literal values with a dot, a $ or brackets (#2676)", () => {
+    for (const t of ["password=my.secret.pass", "api_key=sk_live.abcdefghij", "password=$ecretPassWord", "password=Sup3rS3cret(1)", "PASSWORD=$ecretPassWord"]) {
+      expect(containsSecret(t)).toBe(true)
+      expect(redactSecrets(t)).toBe("[redacted]")
+    }
+  })
+
+  it("leaves more code shapes alone (#2676)", () => {
+    for (const t of ["token = process.env.API_TOKEN", "TOKEN=${API_TOKEN}", "apiKey: options.apiKey", "password = user.password", "token=this.tokenStore.current", "Token = getAccessToken(scope)"]) {
+      expect(redactSecrets(t)).toBe(t)
+    }
+  })
 })
 
 describe("agy tokens: stream", () => {
