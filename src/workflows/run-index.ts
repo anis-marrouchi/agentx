@@ -21,6 +21,15 @@ export interface RunSummary {
   workflowId: string
   status: RunStatus
   updatedAt: string
+  /** Step 2 (#2648): what GET /agents needs of a run, so the Hub's poll
+   *  never opens a run file. Entries saved before step 2 lack them; the
+   *  next build fills them in after the index is ready. */
+  id?: string
+  createdAt?: string
+  parentRunId?: string | null
+  title?: string
+  startedBy?: string
+  startedByRun?: string
 }
 
 export interface BuildOptions {
@@ -71,6 +80,7 @@ export class RunIndex {
     let files = 0
     let opened = 0
     let bytes = 0
+    const legacy: string[] = []
     for (const dir of this.dirs) {
       let names: string[]
       try { names = readdirSync(dir) } catch { continue }
@@ -82,7 +92,10 @@ export class RunIndex {
         let st: { mtimeMs: number; size: number }
         try { st = statSync(path) } catch { continue }
         const had = this.entries.get(path)
-        if (had && had.mtime === st.mtimeMs && had.size === st.size) continue
+        if (had && had.mtime === st.mtimeMs && had.size === st.size) {
+          if (had.id === undefined) legacy.push(path)
+          continue
+        }
         // Opening files is the slow part: pause after every `batch` of them
         // and after every MB read, so one pass never holds the thread long.
         opened++
@@ -97,6 +110,25 @@ export class RunIndex {
     for (const [path, s] of this.entries) if (!seen.has(path) && s.mtime < startedAt) this.entries.delete(path)
     this.ready = true
     this.save()
+    // Entries saved before step 2 lack what summaries() needs: read them
+    // now, the index already serving list() meanwhile.
+    if (legacy.length) {
+      bytes = 0
+      for (let i = 0; i < legacy.length; i++) {
+        const path = legacy[i]
+        const had = this.entries.get(path)
+        if (!had || had.id !== undefined) continue
+        let st: { mtimeMs: number; size: number }
+        try { st = statSync(path) } catch { this.entries.delete(path); continue }
+        bytes += st.size
+        if ((i + 1) % batch === 0 || bytes >= PAUSE_BYTES) { bytes = 0; await pause() }
+        const run = read(path)
+        if (run) this.entries.set(path, summary(run, st))
+        else this.entries.delete(path)
+        opened++
+      }
+      this.save()
+    }
     return { files, read: opened }
   }
 
@@ -117,6 +149,16 @@ export class RunIndex {
   }
 }
 
+/** Titles are cut to this many characters in the index. */
+const TITLE_MAX = 200
+
 function summary(run: WorkflowRun, st: { mtimeMs: number; size: number }): RunSummary {
-  return { mtime: st.mtimeMs, size: st.size, workflowId: run.workflowId, status: run.status, updatedAt: run.updatedAt }
+  const s: RunSummary = {
+    mtime: st.mtimeMs, size: st.size, workflowId: run.workflowId, status: run.status, updatedAt: run.updatedAt,
+    id: run.id, createdAt: run.createdAt, parentRunId: run.parentRunId ?? null,
+  }
+  if (run.meta?.title) s.title = run.meta.title.slice(0, TITLE_MAX)
+  if (run.meta?.startedBy) s.startedBy = run.meta.startedBy
+  if (run.meta?.startedByRun) s.startedByRun = run.meta.startedByRun
+  return s
 }
