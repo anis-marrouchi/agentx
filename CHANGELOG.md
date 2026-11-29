@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.333.0](https://github.com/anis-marrouchi/agentx/compare/v0.332.0...v0.333.0) (2026-11-29)
+
+
+### Features
+
+* **agents:** switch CLI on low limit — rule, stay, fit check ([#2351](https://github.com/anis-marrouchi/agentx/issues/2351) PR 3) ([#2694](https://github.com/anis-marrouchi/agentx/issues/2694)) ([e0a054c](https://github.com/anis-marrouchi/agentx/commit/e0a054c7badcdeb7ce7eb33e602b0b91bad4fe5b))
+
+
+### Bug Fixes
+
+* **setup:** say an unreachable account plainly and open steps for other engines ([#2143](https://github.com/anis-marrouchi/agentx/issues/2143)) ([#2690](https://github.com/anis-marrouchi/agentx/issues/2690)) ([0f8d45c](https://github.com/anis-marrouchi/agentx/commit/0f8d45c262509550ead7475be7ab5c6aed8f384b))
+
 ## [0.332.0](https://github.com/anis-marrouchi/agentx/compare/v0.331.1...v0.332.0) (2026-11-29)
 
 
