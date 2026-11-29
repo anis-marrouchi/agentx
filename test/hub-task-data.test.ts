@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
-  allAgents, closeCall, closeConfirmText, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
+  allAgents, closeCall, closeConfirmText, dueWord, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
   planCount, proofOf, shortAgo, stateWord, stepState, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
-  taskStages, taskThreadPath, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
+  statusLine, taskStages, taskTabs, taskThreadPath, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
 } from "../src/hub/task/task-data"
 
 const NOW = Date.UTC(2026, 10, 26, 12, 0, 0)
@@ -177,5 +177,26 @@ describe("actions", () => {
     expect(mentionedAgents("@scout and @night shift please, @coder", agents, "coder").map((a) => a.id)).toEqual(["scout", "qa"])
     expect(mentionedAgents("mail a@scout or @scouting", agents, "coder")).toEqual([])
     expect(mentionText("Hub", post(), "look")).toBe("The owner mentioned you in a comment on Hub post req-1 by @coder: \"Relaunch the demo shop\".\n\nTheir comment:\nlook")
+  })
+})
+
+describe("status line and panel tabs (#2101 R18)", () => {
+  const due = (at: number) => post({ loop: { dueAt: at } })
+  it("says when it is due, short, and nothing once closed", () => {
+    expect(dueWord(due(NOW + 3 * 3600_000), NOW)).toBe("due in 3h")
+    expect(dueWord(due(NOW - 2 * 3600_000), NOW)).toBe("2h late")
+    expect(dueWord(due(NOW + 10_000), NOW)).toBe("due now")
+    expect(dueWord(post(), NOW)).toBe("")
+    expect(dueWord(post({ state: "done", loop: { dueAt: NOW - 3600_000 } }), NOW)).toBe("")
+  })
+  it("one status line: state · due · owner, without the parts it lacks", () => {
+    expect(statusLine(due(NOW + 3600_000), "Coder", NOW)).toEqual(["Working", "due in 1h", "@Coder"])
+    expect(statusLine(post({ state: "done" }), "Coder", NOW)).toEqual(["Done", "@Coder"])
+  })
+  it("tabs that have something, in order; the result opens first, else the first", () => {
+    const r = (over: Partial<TaskPost> = {}, plan: TaskPlanStep[] = []) => ({ post: post(over), plan })
+    expect(taskTabs(r(), 0, 0)).toEqual({ tabs: ["facts"], first: "facts" })
+    expect(taskTabs(r({}, [step()]), 2, 1)).toEqual({ tabs: ["plan", "runs", "facts", "links"], first: "plan" })
+    expect(taskTabs(r({ result: { text: "Shipped", at: NOW, from: "reply", taskId: null, agentId: null } }, [step()]), 0, 0)).toEqual({ tabs: ["plan", "result", "facts"], first: "result" })
   })
 })

@@ -218,6 +218,38 @@ export function waitReason(p: TaskPost): string {
 
 const forgeName = (provider: string) => (provider === "github" ? "GitHub" : "GitLab")
 
+/** When it is due, short: "due in 3h", "due now", "2h late". Closed or
+ *  without a due time: "". */
+export function dueWord(p: TaskPost, now = Date.now()): string {
+  const at = p.loop?.dueAt
+  if (!at || !isOpen(p.state)) return ""
+  if (Math.abs(at - now) < 60_000) return "due now"
+  return at > now ? "due in " + shortAgo(now, at) : shortAgo(at, now) + " late"
+}
+
+/** The one status line under the title (#2101 R18): state · due · owner. */
+export function statusLine(p: TaskPost, ownerName: string, now = Date.now()): string[] {
+  return [stateWord(p.state), dueWord(p, now), "@" + ownerName].filter(Boolean)
+}
+
+// --- The side panel's tabs (#2101 R18: R17's right column, a sheet on the phone) ---
+
+export type TaskTab = "plan" | "result" | "runs" | "facts" | "links"
+
+/** The tabs that have something, in order, and the one open first: the
+ *  result once there is one, else the plan, else the runs, else the facts.
+ *  Facts is always there. */
+export function taskTabs(read: Pick<TaskRead, "post" | "plan">, pastRuns: number, links: number): { tabs: TaskTab[]; first: TaskTab } {
+  const tabs: TaskTab[] = []
+  if (read.plan.length) tabs.push("plan")
+  if (read.post.result) tabs.push("result")
+  if (pastRuns) tabs.push("runs")
+  tabs.push("facts")
+  if (links) tabs.push("links")
+  const first = tabs.includes("result") ? "result" : tabs[0]
+  return { tabs, first }
+}
+
 // --- The plan ---
 
 export type StepTone = "done" | "work" | "wait" | "todo" | "skip"

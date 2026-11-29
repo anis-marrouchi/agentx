@@ -2,7 +2,8 @@
 //
 // Fills the Task page's runs slot. RunPanel is the run going now as a
 // conversation (the ask, then the agent's steps and reply as they stream),
-// with a steer box and Stop while it runs; when it ends it stays put.
+// steered and stopped from the page's composer (TaskPage.tsx, #2101 R18);
+// when it ends it stays put.
 // PastRuns lists the other runs, newest first; each opens in place,
 // read-only, as its stored record. The data and the calls are in runs.ts,
 // the same as the old run page's. The conversation parts are the old run
@@ -11,20 +12,19 @@
 // Loaded on its own (TaskPage lazy-loads this file): Streamdown is not in
 // the Task page's first load.
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { outStamp, type OutStamp } from "../../agents/output-stamps"
 import { Conversation } from "../../web/task-conversation/elements/Conversation"
 import { Parts } from "../../web/task-conversation/elements/Parts"
 import { parseStream } from "../../web/task-conversation/parse"
 import "../../web/task-conversation/styles.css"
 import "../shell/chat-markdown.css"
-import { apiFetch, apiPost } from "../api"
+import { apiFetch } from "../api"
 import { followTaskStream, taskStreamUrl } from "../shell/chat-stream"
-import { BoxMic, appendWords } from "../shell/Mic"
-import { Button, Icon, Kbd, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { Button, Icon, Skeleton, cn } from "../ui"
 import { Ago, Rows, TaskSection } from "./parts"
 import {
-  followupNote, isRunning, recordOutput, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, runningTaskIds, stopNote,
+  isRunning, recordOutput, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, runningTaskIds,
   type RequestRun, type RunRecord, type RunState,
 } from "./runs"
 import type { LiveSnapshot, TaskNode } from "./task-data"
@@ -46,20 +46,25 @@ function Ask({ text }: { text: string }) {
   return <div className="mb-3 ml-auto w-fit max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2 text-sm">{text}</div>
 }
 
-export default function TaskRuns({ runs, taskNode, live, run, now, nameOf }: {
+/** `part`: the live run (the Task page's thread), the past runs (its Runs
+ *  tab), or both. `watched` is the run the page streamed (runView): the
+ *  page keeps it, so both parts agree and a steer that starts a new run
+ *  (the composer, TaskPage.tsx) moves the live place to it. */
+export default function TaskRuns({ runs, taskNode, live, run, now, nameOf, part = "both", watched = null, onWatch }: {
   runs: RequestRun[]; taskNode: TaskNode | null | undefined; live: LiveSnapshot | undefined; run: string | null; now: number; nameOf: (id: string) => string
+  part?: "live" | "past" | "both"; watched?: string | null; onWatch?: (taskId: string) => void
 }) {
   const node = runNodeUrl(taskNode, live)
   const running = useMemo(() => runningTaskIds(live), [live])
-  const [watched, setWatched] = useState<string | null>(null)
   const view = runView(runs, run, running, watched)
   // Once shown live, a run keeps its place when it ends.
-  useEffect(() => { if (view.live && isRunning(view.live, running)) setWatched(view.live.taskId) }, [view.live, running])
+  useEffect(() => { if (view.live && isRunning(view.live, running) && view.live.taskId !== watched) onWatch?.(view.live.taskId) }, [view.live, running, watched, onWatch])
 
   return (
     <>
-      {view.live && <RunPanel key={view.live.taskId} run={view.live} node={node} running={running} now={now} nameOf={nameOf} onNewRun={setWatched} />}
-      {view.past.length > 0 && <PastRuns runs={view.past} opened={view.opened} node={node} running={running} now={now} nameOf={nameOf} />}
+      {part !== "past" && view.live && <RunPanel key={view.live.taskId} run={view.live} node={node} running={running} now={now} nameOf={nameOf} />}
+      {part !== "live" && view.past.length > 0 && <PastRuns runs={view.past} opened={view.opened} node={node} running={running} now={now} nameOf={nameOf} />}
+      {part === "past" && !view.past.length && <p className="px-1 text-[13px] text-muted-foreground">No other runs.</p>}
     </>
   )
 }
@@ -93,8 +98,8 @@ function useLiveRun(node: string, run: RequestRun): Live {
   return out
 }
 
-function RunPanel({ run, node, running, now, nameOf, onNewRun }: {
-  run: RequestRun; node: string; running: Set<string> | null; now: number; nameOf: (id: string) => string; onNewRun: (taskId: string) => void
+function RunPanel({ run, node, running, now, nameOf }: {
+  run: RequestRun; node: string; running: Set<string> | null; now: number; nameOf: (id: string) => string
 }) {
   const out = useLiveRun(node, run)
   const going = isRunning(run, running) && !out.ended
@@ -123,68 +128,7 @@ function RunPanel({ run, node, running, now, nameOf, onNewRun }: {
           {!going && !out.raw && <p className="text-[13px] text-muted-foreground">{run.text || "No output from this run."}</p>}
         </div>
       </div>
-      {going && <Steer run={run} node={node} onNewRun={onNewRun} />}
     </TaskSection>
-  )
-}
-
-/** The steer box and Stop: the old run page's follow-up and cancel. */
-function Steer({ run, node, onNewRun }: { run: RequestRun; node: string; onNewRun: (taskId: string) => void }) {
-  const client = useQueryClient()
-  const [text, setText] = useState("")
-  const [note, setNote] = useState<{ text: string; err: boolean }>({ text: "", err: false })
-  const [busy, setBusy] = useState(false)
-
-  const send = async (e?: FormEvent) => {
-    e?.preventDefault()
-    const message = text.trim()
-    if (busy || !message) return
-    setBusy(true); setNote({ text: "Sending…", err: false })
-    try {
-      const r = await apiPost<{ error?: string; resumed?: boolean; taskId?: string; answeredBy?: string }>(runActionUrl(node, run.taskId, "followup"), { message, agent: run.agentId })
-      const n = followupNote(r)
-      setNote(n)
-      if (!n.err) setText("")
-      if (r?.resumed && r.taskId) { onNewRun(r.taskId); void client.invalidateQueries({ queryKey: ["task-thread"] }) }
-    } catch (err) { setNote({ text: "Not sent: " + (err as Error).message, err: true }) }
-    setBusy(false)
-  }
-  const stop = async () => {
-    setNote({ text: "Stopping…", err: false })
-    try { setNote(stopNote(await apiPost<{ error?: string }>(runActionUrl(node, run.taskId, "cancel"), {}))) }
-    catch (err) { setNote({ text: "Not stopped: " + (err as Error).message, err: true }) }
-  }
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <form onSubmit={send} aria-label="Steer the run" className="flex items-end gap-2 rounded-xl border border-border bg-background py-2 pl-4 pr-2 shadow-xs focus-within:border-input">
-        <textarea
-          rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }}
-          placeholder="Steer it: your words go in as its next turn" aria-label="Steer the run"
-          className="max-h-[200px] min-h-8 flex-1 resize-none self-center bg-transparent py-1 text-base leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground md:text-sm"
-        />
-        <BoxMic append={(w) => setText((t) => appendWords(t, w))} onNote={(n) => setNote({ text: n?.text ?? "", err: !!n?.err })} disabled={busy} />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button type="button" variant="outline" size="icon-sm" aria-label="Stop" onClick={() => void stop()} className="shrink-0 rounded-full">
-              <Icon name="square" className="size-3.5 fill-current" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Stop the run</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="submit" aria-label="Send" disabled={!text.trim() || busy}
-              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground">
-              <Icon name="arrow-up" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>Send <Kbd>Enter</Kbd></TooltipContent>
-        </Tooltip>
-      </form>
-      <p role="status" aria-live="polite" className={cn("min-h-4 px-1 text-xs", note.err ? "text-err-ink" : "text-muted-foreground")}>{note.text}</p>
-    </div>
   )
 }
 

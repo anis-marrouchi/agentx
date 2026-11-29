@@ -1,26 +1,27 @@
-// --- The Task page, one per request (#2101 T1) ---
+// --- The Task page, one per request (#2101 T1), as a chat (R18) ---
 //
 // Anis 2026-11-26: one page per request in place of the old post page
-// (`#post=<id>`) and the old run page (`#page=task`). From the top:
+// (`#post=<id>`) and the old run page (`#page=task`). R18 (pm-agent shape A,
+// 2026-11-27) draws it as a chat:
 //
-//   Head     Back, the request as its title, its state, what was asked.
-//   Stands   Asked, Working, Waits (only while it waits), Done; why it waits.
-//   Plan     each step with its owner, state and proof ("2 of 5").
-//   Result   the agent's answer, Markdown.
-//   Runs     the live run with its steer box and Stop, then the past runs,
-//            each opening in place (TaskRuns.tsx, T2).
-//   Facts    who asked, chat, project, goal, times, estimate.
-//   Links    home, proof, comments posted there.
-//   Thread   the timeline, then the comment box and the actions.
+//   Head     Back, the request as its title, then one status line
+//            (state · due · owner) and the amber line when it waits.
+//   Thread   the main view: what was asked, the timeline, the live run as
+//            it streams (TaskRuns.tsx, T2).
+//   Composer the Hub chat's own (shell/Composer.tsx): a comment, or while a
+//            run goes, a steer, with Stop; Call, Hand to, Done, Drop below.
+//   Panel    Plan, Result, Runs (the past runs, each opening in place),
+//            Facts, Links as R17 tabs: a right column on a computer, a
+//            sheet from "Details" below 1181 px.
 //
-// One 768 px column, as the feed. On `#page=task` (pages.ts, owner only):
+// The thread is one 768 px column, as the feed. On `#page=task` (pages.ts, owner only):
 // the old post page (`#post=<id>`), the old run page and `/tasks/<id>` open
 // here, with the run they name open (old-links.ts, T3). A run no request
 // tracks (a schedule's, a chat's) shows on its own: its head, then the run.
 // Reads and writes are the old post page's (task-data.ts), sent to the node
 // that keeps the request.
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent } from "react"
+import { Suspense, lazy, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { HUB_NAME } from "../../daemon/ui/hub-name"
 import { apiPost } from "../api"
 import { readBoot } from "../boot"
@@ -28,16 +29,19 @@ import { useLiveSnapshot } from "../live-react"
 import type { HubPageProps } from "../registry"
 import {
   Button, EmptyState, Icon, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-  Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn,
+  Sheet, SheetContent, SheetTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger, cn,
 } from "../ui"
-import { Ago, FactList, LinkRow, PlanSteps, Prose, StageStrip, TaskSection, TaskSkeleton, Thread, planLabel } from "./parts"
+import { Composer, type ComposerSend } from "../shell/Composer"
+import { Ago, FactList, LinkRow, PlanSteps, Prose, TaskSkeleton, Thread, planLabel } from "./parts"
 import {
-  allAgents, closeCall, closeConfirmText, isOpen, mentionText, mentionedAgents, nodeAgents, stateWord,
-  taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskStages, taskThreadPath, taskThreadQuery, waitReason,
-  type CloseKind, type LiveSnapshot, type TaskAddress, type TaskRead,
+  allAgents, closeCall, closeConfirmText, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
+  taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskTabs, taskThreadPath, taskThreadQuery, waitReason,
+  type CloseKind, type LiveSnapshot, type TaskAddress, type TaskLink, type TaskRead, type TaskTab,
 } from "./task-data"
-import { addressRun, requestRuns } from "./runs"
-import { BoxMic, appendWords } from "../shell/Mic"
+import {
+  addressRun, followupNote, isRunning, requestRuns, runActionUrl, runNodeUrl, runView, runningTaskIds, stopNote,
+  type RequestRun,
+} from "./runs"
 
 const TaskRuns = lazy(() => import("./TaskRuns"))
 
@@ -86,7 +90,7 @@ export default function TaskPage({ params }: HubPageProps) {
   useEffect(() => { if (read) document.title = (read.post.headline || read.post.id) + " · " + HUB_NAME }, [read?.post.headline, read?.post.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div data-slot="task-page" className="mx-auto flex w-full max-w-[768px] flex-col gap-6 px-6 pb-12 pt-6 max-sm:gap-5 max-sm:px-4 max-sm:pt-3">
+    <div data-slot="task-page" className="mx-auto flex w-full max-w-[1140px] flex-col gap-6 px-6 pb-6 pt-6 max-sm:gap-5 max-sm:px-4 max-sm:pt-3">
       {!path ? <EmptyState title="No task in this address" action={<Button variant="outline" size="sm" onClick={leave}>Back</Button>}>The address names no request.</EmptyState>
         : thread.isPending ? <TaskSkeleton />
         : thread.isError && !thread.data && taskLoadError(thread.error) === "missing" ? (
@@ -105,6 +109,17 @@ export default function TaskPage({ params }: HubPageProps) {
   )
 }
 
+/** Below this width the panel is a sheet, opened from the head (as the
+ *  shell's right column, ShellPage.tsx RAIL_Q). */
+const PANEL_Q = "(min-width: 1181px)"
+const usePanelWide = () => useSyncExternalStore(
+  (cb) => { const q = window.matchMedia?.(PANEL_Q); q?.addEventListener("change", cb); return () => q?.removeEventListener("change", cb) },
+  () => !!window.matchMedia?.(PANEL_Q).matches,
+  () => true,
+)
+
+const TAB_WORD: Record<TaskTab, string> = { plan: "Plan", result: "Result", runs: "Runs", facts: "Facts", links: "Links" }
+
 function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot | undefined; now: number; run: string | null }) {
   const { post: p, plan, events } = read
   const names = useMemo(() => Object.fromEntries(allAgents(live).map((a) => [a.id, a.name || a.id])), [live])
@@ -112,79 +127,135 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
   const st = STATE_ICON[p.state] ?? { icon: "ban", tone: "text-muted-foreground" }
   const why = waitReason(p)
   const flags = taskFlags(p)
+  const runs = useMemo(() => requestRuns(events), [events])
+  const running = useMemo(() => runningTaskIds(live), [live])
+  // The run this page streamed: it keeps the live place when it ends, in
+  // the thread and in the Runs tab alike (runView).
+  const [watched, setWatched] = useState<string | null>(null)
+  const view = runView(runs, run, running, watched)
+  const going = view.live && isRunning(view.live, running) ? view.live : null
   const links = taskLinks(p)
-  const facts = taskFacts(p)
+  const wide = usePanelWide()
+  const [sheet, setSheet] = useState(false)
+  const line = statusLine(p, nameOf(p.owner), now)
 
   return (
-    <>
-      <header data-slot="task-head" className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Back" onClick={leave} className="-ml-2 size-7 text-muted-foreground"><Icon name="arrow-left" /></Button>
-            </TooltipTrigger>
-            <TooltipContent>Back <Kbd>Esc</Kbd></TooltipContent>
-          </Tooltip>
-          <span>Task</span>
-          <span aria-hidden="true">·</span>
-          <span>@{nameOf(p.owner)}</span>
-          <span className={cn("ml-auto inline-flex items-center gap-1 font-medium", st.tone)} data-state={p.state}>
-            <Icon name={st.icon} className={cn("size-3.5", p.state === "in_progress" && "animate-spin [animation-duration:2s] motion-reduce:animate-none")} />
-            {stateWord(p.state)}
-          </span>
-        </div>
-        <h1 className="text-2xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-xl">{p.headline || p.id}</h1>
-        {p.need && p.need !== p.headline && <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{p.need}</p>}
-      </header>
+    <div data-slot="task-chat" className={cn("grid w-full gap-6", wide && "grid-cols-[minmax(0,1fr)_320px]")}>
+      <div className="mx-auto flex w-full min-w-0 max-w-[768px] flex-col gap-5 max-sm:gap-4">
+        <header data-slot="task-head" className="flex flex-col gap-1.5">
+          <div className="flex items-start gap-2">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Back" onClick={leave} className="-ml-2 mt-0.5 size-7 shrink-0 text-muted-foreground"><Icon name="arrow-left" /></Button>
+              </TooltipTrigger>
+              <TooltipContent>Back <Kbd>Esc</Kbd></TooltipContent>
+            </Tooltip>
+            <h1 className="min-w-0 flex-1 text-xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-lg">{p.headline || p.id}</h1>
+            {!wide && (
+              <Button variant="ghost" size="sm" aria-label="Details" onClick={() => setSheet(true)} className="shrink-0 text-[13px] text-muted-foreground">
+                <Icon name="panel-right" />Details
+              </Button>
+            )}
+          </div>
+          <p data-slot="task-status" role="status" className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <Icon name={st.icon} className={cn("size-3.5", st.tone, p.state === "in_progress" && "animate-spin [animation-duration:2s] motion-reduce:animate-none")} />
+            {line.map((w, i) => (
+              <span key={w} className={cn(i === 0 && cn("font-medium", st.tone), /late$/.test(w) && "text-err-ink")} data-state={i === 0 ? p.state : undefined}>
+                {i > 0 && <span aria-hidden="true" className="mr-1.5">·</span>}{w}
+              </span>
+            ))}
+          </p>
+          {why && <p className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="clock" className="mt-0.5 size-3.5 shrink-0" />{why}</p>}
+          {flags.map((f) => <p key={f} className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="triangle-alert" className="mt-0.5 size-3.5 shrink-0" />{f}</p>)}
+        </header>
 
-      <div className="flex flex-col gap-2">
-        <StageStrip stages={taskStages(p, plan, now)} />
-        {why && <p role="status" className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="clock" className="mt-0.5 size-3.5 shrink-0" />{why}</p>}
-        {flags.map((f) => <p key={f} className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="triangle-alert" className="mt-0.5 size-3.5 shrink-0" />{f}</p>)}
+        <section data-slot="task-conversation" aria-label="Thread" className="flex flex-col gap-4">
+          {p.need && p.need !== p.headline && (
+            <div data-slot="task-ask" className="ml-auto w-fit max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2 text-sm">{p.need}</div>
+          )}
+          <Thread events={events} now={now} />
+          {view.live && (
+            <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
+              <TaskRuns runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} part="live" watched={watched} onWatch={setWatched} />
+            </Suspense>
+          )}
+        </section>
+
+        <div data-slot="task-composer" className="sticky bottom-0 -mx-4 bg-background pt-1">
+          <TaskComposer read={read} live={live} nameOf={nameOf} going={going} node={runNodeUrl(p.node, live)} onNewRun={setWatched} />
+        </div>
       </div>
 
-      {plan.length > 0 && (
-        <TaskSection id="plan" title="Plan" count={planLabel(plan)}>
-          <PlanSteps plan={plan} nameOf={nameOf} />
-        </TaskSection>
+      {wide ? (
+        <aside data-slot="task-panel" aria-label="Details" className="min-w-0 border-l border-border pl-4">
+          <TaskPanel read={read} live={live} now={now} run={run} nameOf={nameOf} runs={runs} past={view.past.length} openRuns={!!view.opened} links={links} watched={watched} onWatch={setWatched} />
+        </aside>
+      ) : (
+        <Sheet open={sheet} onOpenChange={setSheet}>
+          <SheetContent side="right" closeLabel="Close details" aria-describedby={undefined}
+            onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus() }}>
+            <SheetTitle className="sr-only">Details</SheetTitle>
+            <TaskPanel read={read} live={live} now={now} run={run} nameOf={nameOf} runs={runs} past={view.past.length} openRuns={!!view.opened} links={links} watched={watched} onWatch={setWatched} inSheet />
+          </SheetContent>
+        </Sheet>
       )}
+    </div>
+  )
+}
 
-      {p.result && (
-        <TaskSection id="result" title="Result" action={<span className="text-xs text-muted-foreground">{nameOf(p.result.agentId || p.owner)} · <Ago at={p.result.at} now={now} /></span>}>
-          <Prose text={p.result.text} className="px-1" />
-        </TaskSection>
-      )}
-
-      <RunsSlot read={read} live={live} run={run} now={now} nameOf={nameOf} />
-
-      <TaskSection id="facts" title="Facts">
-        <FactList facts={facts} now={now} />
-      </TaskSection>
-
-      {links.length > 0 && (
-        <TaskSection id="links" title="Links" count={links.length}>
-          <LinkRow links={links} />
-        </TaskSection>
-      )}
-
-      <TaskSection id="thread" title="Thread" count={events.length}>
-        <Thread events={events} now={now} />
-        <Actions read={read} live={live} nameOf={nameOf} />
-      </TaskSection>
-    </>
+/** Plan, Result, Runs, Facts, Links as R17 panel tabs (FilesPanel.tsx's
+ *  look); the same panel in the phone's sheet. */
+function TaskPanel({ read, live, now, run, nameOf, runs, past, openRuns, links, watched, onWatch, inSheet = false }: {
+  read: TaskRead; live: LiveSnapshot | undefined; now: number; run: string | null; nameOf: (id: string) => string
+  runs: RequestRun[]; past: number; openRuns: boolean; links: TaskLink[]; watched: string | null; onWatch: (id: string) => void; inSheet?: boolean
+}) {
+  const { post: p, plan } = read
+  const { tabs, first } = taskTabs(read, past, links.length)
+  // The address names a past run: open the Runs tab, where it opens in place.
+  const [tab, setTab] = useState<TaskTab>(() => (openRuns ? "runs" : first))
+  const shown = tabs.includes(tab) ? tab : first
+  return (
+    <Tabs value={shown} onValueChange={(v) => setTab(v as TaskTab)} className="flex h-full min-h-0 flex-col" data-slot="task-tabs">
+      <TabsList variant="line" aria-label="Details" className={cn("shrink-0", inSheet && "pr-8")}>
+        {tabs.map((t) => (
+          <TabsTrigger key={t} value={t} className="px-2 text-[13px]">
+            {TAB_WORD[t]}
+            {t === "plan" && <span className="ml-1 text-muted-foreground tabular-nums">{planLabel(plan)}</span>}
+            {t === "runs" && <span className="ml-1 text-muted-foreground tabular-nums">{past}</span>}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <div className="min-h-0 flex-1 overflow-y-auto pt-3">
+        <TabsContent value="plan"><PlanSteps plan={plan} nameOf={nameOf} /></TabsContent>
+        {p.result && (
+          <TabsContent value="result" className="flex flex-col gap-2">
+            <p className="px-1 text-xs text-muted-foreground">{nameOf(p.result.agentId || p.owner)} · <Ago at={p.result.at} now={now} /></p>
+            <Prose text={p.result.text} className="px-1" />
+          </TabsContent>
+        )}
+        <TabsContent value="runs">
+          <Suspense fallback={<Skeleton aria-label="Loading the runs" className="h-24 w-full rounded-xl" />}>
+            <TaskRuns runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} part="past" watched={watched} onWatch={onWatch} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="facts"><FactList facts={taskFacts(p)} now={now} /></TabsContent>
+        <TabsContent value="links"><LinkRow links={links} /></TabsContent>
+      </div>
+    </Tabs>
   )
 }
 
 /** A run no request tracks (a schedule's, a chat's), by the old run page's
- *  address: the head, then the run, live with its steer box and Stop while
- *  it goes, else open as its record. */
+ *  address: the head, then the run, live with the composer to steer and
+ *  Stop it while it goes, else open as its record. */
 function RunAlone({ addr, live, now }: { addr: TaskAddress; live: LiveSnapshot | undefined; now: number }) {
   const run = useMemo(() => addressRun(addr)!, [addr.task, addr.agent]) // eslint-disable-line react-hooks/exhaustive-deps
   const names = useMemo(() => Object.fromEntries(allAgents(live).map((a) => [a.id, a.name || a.id])), [live])
   const nameOf = (id: string) => names[id] || id
+  const taskNode = addr.peer ? { peer: addr.peer, daemonUrl: addr.peer } : null
   useEffect(() => { document.title = "Run · " + HUB_NAME }, [])
   return (
-    <>
+    <div className="mx-auto flex w-full max-w-[768px] flex-col gap-6">
       <header data-slot="task-head" className="flex flex-col gap-2">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Tooltip>
@@ -201,130 +272,143 @@ function RunAlone({ addr, live, now }: { addr: TaskAddress; live: LiveSnapshot |
         <p className="text-sm leading-6 text-muted-foreground">No request tracks this run, so it shows on its own.</p>
       </header>
       <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
-        <TaskRuns runs={[run]} taskNode={addr.peer ? { peer: addr.peer, daemonUrl: addr.peer } : null} live={live} run={run.taskId} now={now} nameOf={nameOf} />
+        <TaskRuns runs={[run]} taskNode={taskNode} live={live} run={run.taskId} now={now} nameOf={nameOf} />
       </Suspense>
-    </>
+      <RunComposer run={run} node={runNodeUrl(taskNode, live)} live={live} nameOf={nameOf} />
+    </div>
   )
 }
 
-/** The live run and the past runs (TaskRuns.tsx), loaded on their own; a
- *  block shaped like the run holds the place while they load. */
-function RunsSlot({ read, live, run, now, nameOf }: { read: TaskRead; live: LiveSnapshot | undefined; run: string | null; now: number; nameOf: (id: string) => string }) {
-  const runs = useMemo(() => requestRuns(read.events), [read.events])
-  if (!runs.length) return null
-  return (
-    <Suspense fallback={<Skeleton aria-label="Loading the runs" className="h-40 w-full rounded-xl" />}>
-      <TaskRuns runs={runs} taskNode={read.post.node} live={live} run={run} now={now} nameOf={nameOf} />
-    </Suspense>
-  )
+// --- The composer: the Hub chat's own (shell/Composer.tsx), with the actions ---
+//
+// While a run goes, what you send steers it (its next turn) and Stop ends
+// it: the old run page's follow-up and cancel (runs.ts). Otherwise it is a
+// comment on the thread, as the old post page's comment box, and an @ brings
+// another agent in. Call, Hand to, Done and Drop sit under the card.
+
+const withFiles = (s: ComposerSend) => s.message + (s.attachments?.length ? "\nAttached: " + s.attachments.map((f) => f.path).join(", ") : "")
+
+/** Steer the run going now, or stop it: the same calls as before (T2). */
+function useSteer(run: RequestRun | null, node: string, onNewRun: (taskId: string) => void, say: (n: { text: string; err: boolean }) => void) {
+  const client = useQueryClient()
+  const steer = async (message: string): Promise<boolean> => {
+    if (!run) return false
+    say({ text: "Sending…", err: false })
+    try {
+      const r = await apiPost<{ error?: string; resumed?: boolean; taskId?: string; answeredBy?: string }>(runActionUrl(node, run.taskId, "followup"), { message, agent: run.agentId })
+      const n = followupNote(r)
+      say(n)
+      if (r?.resumed && r.taskId) { onNewRun(r.taskId); void client.invalidateQueries({ queryKey: ["task-thread"] }) }
+      return !n.err
+    } catch (err) { say({ text: "Not sent: " + (err as Error).message, err: true }); return false }
+  }
+  const stop = async () => {
+    if (!run) return
+    say({ text: "Stopping…", err: false })
+    try { say(stopNote(await apiPost<{ error?: string }>(runActionUrl(node, run.taskId, "cancel"), {}))) }
+    catch (err) { say({ text: "Not stopped: " + (err as Error).message, err: true }) }
+  }
+  return { steer, stop }
 }
 
-// --- The comment box and the actions (the old post page's, same calls) ---
-
-function Actions({ read, live, nameOf }: { read: TaskRead; live: LiveSnapshot | undefined; nameOf: (id: string) => string }) {
+function TaskComposer({ read, live, nameOf, going, node, onNewRun }: {
+  read: TaskRead; live: LiveSnapshot | undefined; nameOf: (id: string) => string; going: RequestRun | null; node: string; onNewRun: (taskId: string) => void
+}) {
   const p = read.post
   const peer = p.node?.peer ?? null
   const owner = readBoot().owner
   const client = useQueryClient()
-  const [text, setText] = useState("")
-  const [note, setNote] = useState("")
+  const [note, setNote] = useState<{ text: string; err: boolean }>({ text: "", err: false })
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState<{ kind: CloseKind; agentId: string } | null>(null)
   const refresh = () => void client.invalidateQueries({ queryKey: ["task-thread"] })
   const handTo = nodeAgents(live, p.node)
   const open = isOpen(p.state)
+  const { steer, stop } = useSteer(going, node, onNewRun, setNote)
+  const say = (text: string, err = false) => setNote({ text, err })
 
-  const comment = async (e?: FormEvent) => {
-    e?.preventDefault()
-    const body = text.trim()
-    if (busy) return
-    if (!body) { setNote("Write the comment first."); return }
-    setBusy(true); setNote("Sending…")
+  const comment = async (body: string): Promise<boolean> => {
+    setBusy(true); say("Sending…")
     try {
       const r = await apiPost<{ message?: string }>("/api/admin/wall/comment", { id: p.id, text: body }, peer)
-      setText("")
       const sent = r?.message || "Sent."
-      setNote(sent)
+      say(sent)
       const told: string[] = []
       for (const m of mentionedAgents(body, allAgents(live), p.owner)) {
         try { await apiPost("/api/admin/wall/post", { agent: m.id, text: mentionText(HUB_NAME, p, body) }, m.peer); told.push(m.name || m.id) } catch { /* the note lists who got it */ }
       }
-      if (told.length) setNote(sent + " Also posted to " + told.join(", ") + ".")
+      if (told.length) say(sent + " Also posted to " + told.join(", ") + ".")
       refresh()
-    } catch (err) { setNote("Not sent: " + (err as Error).message) }
-    setBusy(false)
+      return true
+    } catch (err) { say("Not sent: " + (err as Error).message, true); return false }
+    finally { setBusy(false) }
   }
+  const onSend = (s: ComposerSend) => (going ? steer(withFiles(s)) : comment(withFiles(s)))
   const call = async () => {
-    setBusy(true); setNote("Calling…")
+    setBusy(true); say("Calling…")
     try {
       const r = await apiPost<{ busy?: boolean }>("/api/admin/wall/call", { id: p.id }, peer)
-      setNote(nameOf(p.owner) + " is calling you on AgentX Voice." + (r?.busy ? " You look busy: it waits for you." : ""))
-    } catch (err) { setNote("No call: " + (err as Error).message) }
+      say(nameOf(p.owner) + " is calling you on AgentX Voice." + (r?.busy ? " You look busy: it waits for you." : ""))
+    } catch (err) { say("No call: " + (err as Error).message, true) }
     setBusy(false)
   }
   const confirm = async () => {
     if (!closing) return
-    const c = closeCall(closing.kind, p.id, closing.agentId, text.trim())
-    setBusy(true); setNote(closing.kind === "handoff" ? "Handing it over…" : "Closing…")
+    const c = closeCall(closing.kind, p.id, closing.agentId, "")
+    setBusy(true); say(closing.kind === "handoff" ? "Handing it over…" : "Closing…")
     try {
       const r = await apiPost<{ message?: string }>(c.path, c.body, peer)
-      setText(""); setClosing(null); setNote(r?.message || "Done.")
+      setClosing(null); say(r?.message || "Done.")
       refresh()
-    } catch (err) { setNote("Not changed: " + (err as Error).message) }
+    } catch (err) { say("Not changed: " + (err as Error).message, true) }
     setBusy(false)
   }
 
   return (
-    <div data-slot="task-actions" className="mt-2 flex flex-col gap-2">
-      <form onSubmit={comment} aria-label="Comment" className="flex flex-col gap-1.5 rounded-xl border border-border bg-background pb-2 pl-4 pr-3 pt-3 shadow-xs focus-within:border-input">
-        <textarea
-          rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void comment() } }}
-          placeholder={open ? "Comment, or @ another agent to bring it in" : "Comment to open it again for @" + nameOf(p.owner)}
-          aria-label="Comment"
-          className="max-h-[200px] min-h-6 w-full resize-none bg-transparent text-base leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground md:text-sm"
-        />
-        <div className="flex min-h-8 flex-wrap items-center gap-1.5">
-          {owner && (
-            <>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void call()} className="text-[13px]"><Icon name="phone" />Call {nameOf(p.owner)}</Button>
-              {open && (
-                <>
-                  <Select value="" onValueChange={(v) => setClosing({ kind: "handoff", agentId: v })}>
-                    <SelectTrigger aria-label="Hand to" disabled={busy || !handTo.length} className="h-8 w-auto gap-1.5 border-transparent bg-transparent px-3 text-[13px] font-medium shadow-none data-[placeholder]:text-foreground can-hover:hover:bg-muted">
-                      <Icon name="arrow-right" /><SelectValue placeholder="Hand to…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {handTo.map((a) => <SelectItem key={a.id} value={a.id}>{(a.name || a.id) + (a.id === p.owner ? " (has it: try again)" : "")}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setClosing({ kind: "done", agentId: "" })} className="text-[13px]"><Icon name="check" />Done</Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setClosing({ kind: "drop", agentId: "" })} className="text-[13px]"><Icon name="ban" />Drop</Button>
-                </>
-              )}
-            </>
-          )}
-          <span className="ml-auto" />
-          <BoxMic append={(w) => setText((t) => appendWords(t, w))} onNote={(n) => setNote(n?.text ?? "")} disabled={busy} />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button type="submit" aria-label="Comment" disabled={!text.trim() || busy}
-                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground">
-                <Icon name="arrow-up" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>Comment <Kbd>Enter</Kbd></TooltipContent>
-          </Tooltip>
-        </div>
-      </form>
-      {closing && (
-        <div role="alertdialog" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-[13px]">
-          <span className="min-w-0 flex-1">{closeConfirmText(closing.kind, p.headline || p.id, nameOf(closing.agentId), !!text.trim())}</span>
-          <Button variant="ghost" size="sm" onClick={() => setClosing(null)}>Back</Button>
-          <Button variant={closing.kind === "drop" ? "destructive" : "default"} size="sm" disabled={busy} onClick={() => void confirm()}>Confirm</Button>
-        </div>
-      )}
-      <p role="status" aria-live="polite" className="min-h-4 px-1 text-xs text-muted-foreground">{note}</p>
-    </div>
+    <Composer agent={{ id: p.owner, name: nameOf(p.owner) }} node={peer ?? undefined} busy={busy} onSend={onSend} onStop={going ? () => void stop() : undefined}>
+      <div data-slot="task-actions" className="mt-1.5 flex flex-col gap-1.5">
+        {owner && (
+          <div className="flex min-h-8 flex-wrap items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void call()} className="text-[13px] text-muted-foreground"><Icon name="phone" />Call {nameOf(p.owner)}</Button>
+            {open && (
+              <>
+                <Select value="" onValueChange={(v) => setClosing({ kind: "handoff", agentId: v })}>
+                  <SelectTrigger aria-label="Hand to" disabled={busy || !handTo.length} className="h-8 w-auto gap-1.5 border-transparent bg-transparent px-3 text-[13px] font-medium text-muted-foreground shadow-none data-[placeholder]:text-muted-foreground can-hover:hover:bg-muted">
+                    <Icon name="arrow-right" /><SelectValue placeholder="Hand to…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {handTo.map((a) => <SelectItem key={a.id} value={a.id}>{(a.name || a.id) + (a.id === p.owner ? " (has it: try again)" : "")}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setClosing({ kind: "done", agentId: "" })} className="text-[13px] text-muted-foreground"><Icon name="check" />Done</Button>
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setClosing({ kind: "drop", agentId: "" })} className="text-[13px] text-muted-foreground"><Icon name="ban" />Drop</Button>
+              </>
+            )}
+            {going && <span className="ml-auto px-1 text-xs text-muted-foreground">Sending steers the live run</span>}
+          </div>
+        )}
+        {closing && (
+          <div role="alertdialog" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-[13px]">
+            <span className="min-w-0 flex-1">{closeConfirmText(closing.kind, p.headline || p.id, nameOf(closing.agentId), false)}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setClosing(null)}>Back</Button>
+            <Button type="button" variant={closing.kind === "drop" ? "destructive" : "default"} size="sm" disabled={busy} onClick={() => void confirm()}>Confirm</Button>
+          </div>
+        )}
+        <p role="status" aria-live="polite" className={cn("min-h-4 px-1 text-xs", note.err ? "text-err-ink" : "text-muted-foreground")}>{note.text}</p>
+      </div>
+    </Composer>
+  )
+}
+
+/** A run alone: the composer steers and stops it while it goes. */
+function RunComposer({ run, node, live, nameOf }: { run: RequestRun; node: string; live: LiveSnapshot | undefined; nameOf: (id: string) => string }) {
+  const [note, setNote] = useState<{ text: string; err: boolean }>({ text: "", err: false })
+  const going = isRunning(run, runningTaskIds(live)) ? run : null
+  const { steer, stop } = useSteer(going, node, () => {}, setNote)
+  if (!going) return null
+  return (
+    <Composer agent={{ id: run.agentId, name: nameOf(run.agentId) }} onSend={(s) => steer(withFiles(s))} onStop={() => void stop()}>
+      <p role="status" aria-live="polite" className={cn("mt-1 min-h-4 px-1 text-xs", note.err ? "text-err-ink" : "text-muted-foreground")}>{note.text}</p>
+    </Composer>
   )
 }

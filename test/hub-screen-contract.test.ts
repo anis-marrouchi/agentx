@@ -38,13 +38,16 @@ const MIC = /<(MicButton|BoxMic)\b/
 
 describe("every box you write to an agent in has the mic", () => {
   const list = boxes()
-  it("the register lists the four boxes", () => {
+  it("the register lists the two boxes", () => {
+    // The Task page's comment and run steer are the shared composer (#2101 R18).
     expect(list.map((b) => b.file)).toEqual([
       "src/hub/shell/Composer.tsx",
-      "src/hub/task/TaskPage.tsx",
       "src/hub/feed/FeedPage.tsx",
-      "src/hub/task/TaskRuns.tsx",
     ])
+  })
+  it("the Task page writes in the shared composer, not a box of its own (#2101 R18)", () => {
+    for (const f of ["src/hub/task/TaskPage.tsx", "src/hub/task/TaskRuns.tsx"]) expect(read(f)).not.toMatch(/<textarea/)
+    expect(read("src/hub/task/TaskPage.tsx")).toMatch(/<Composer\b/)
   })
   for (const b of list) {
     it(`${b.name}: the mic is in its form`, () => {
