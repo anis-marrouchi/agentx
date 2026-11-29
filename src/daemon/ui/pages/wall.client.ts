@@ -762,14 +762,6 @@ ${HUB_NAV_SCRIPT}
   }
   /** An agent's Activity tab (#1429): its runs, newest first. */
   function activityHref(id) { return '#page=activity&a-agent=' + encodeURIComponent(id); }
-  /** An agent row's Settings link (#2144): the same target as agentPageLink in
-   *  the frozen wall-settings page, as a bare href for the row "…" menu. */
-  function agentPageHref(id) {
-    var here = false;
-    function walk(list) { (list || []).forEach(function (n) { if (n.id === id) here = true; walk(n.reports); }); }
-    if (ST && S.org) { walk(S.org.roots); walk(S.org.outside); }
-    return here ? stHref('agents', id) : '/admin/agents/' + encodeURIComponent(id);
-  }
   /** The profile's tabs: its posts on the Wall, or its runs (#1429). */
   function profileTabsHtml(id, tab) {
     var on = ' class="is-on" aria-current="page"';
