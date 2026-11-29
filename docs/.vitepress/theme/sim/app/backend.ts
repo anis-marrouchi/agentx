@@ -63,6 +63,9 @@ export class SimBackend {
   requests = new Map<string, Req>()
   /** `channels.telegram` of the made-up agentx.json (#2664). */
   telegram: SimTelegram | null
+  /** The file as last saved from the editor, kept as typed (the daemon
+   *  writes the text it gets); a form's write drops it again. */
+  private savedRaw: string | null = null
   /** First-read delay per page (seed.loadMs), and the pages read once. */
   readonly loadMs: number
   private seen = new Set<string>()
@@ -128,7 +131,7 @@ export class SimBackend {
       if (p === "/api/admin/state") return ok(this.adminState())
       if (p === "/api/admin/org") return ok({ exists: true, roots: this.agents.map((a) => ({ id: a.id, title: a.role ?? "" })), outside: [] })
       if (p === "/api/admin/tokens") return ok([])
-      if (p === "/api/admin/config/hidden") return ok({ exists: true, raw: JSON.stringify(this.configFile(), null, 2), hidden: 0 })
+      if (p === "/api/admin/config/hidden") return ok({ exists: true, raw: this.savedRaw ?? JSON.stringify(this.configFile(), null, 2), hidden: 0 })
       if (p === "/api/task/history") {
         const run = this.runs.get(q.get("task") || "")
         if (!run) return { status: 404, json: { error: "no such run" } }
@@ -204,6 +207,7 @@ export class SimBackend {
     if (tg.accounts[id]) throw new Error(`Telegram account "${id}" already exists.`)
     if (!this.agents.some((a) => a.id === agentBinding)) throw new Error(`Unknown agent "${agentBinding}".`)
     tg.accounts[id] = { token: "${" + env + "}", agentBinding }
+    this.savedRaw = null
     return { summary: `added telegram account "${id}"`, hint: `Add ${env}=<bot-token> to your .env file.` }
   }
 
@@ -212,6 +216,7 @@ export class SimBackend {
     let cfg: { channels?: { telegram?: SimTelegram } }
     try { cfg = JSON.parse(String(b?.raw ?? "")) } catch (err) { throw new Error("agentx.json is not valid JSON: " + (err as Error).message) }
     this.telegram = cfg.channels?.telegram ?? null
+    this.savedRaw = String(b.raw)
     return { summary: "agentx.json replaced", backupPath: `/home/you/agentx/agentx.json.bak.${NOW}` }
   }
 

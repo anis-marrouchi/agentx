@@ -160,6 +160,7 @@ describe("desktop simulator fake backend: Settings and Telegram (#2664)", () => 
     expect(r.status).toBe(200)
     expect((r.json as { backupPath: string }).backupPath).toMatch(/agentx\.json\.bak\.\d+$/)
     expect(b.telegram?.policy?.allowFrom).toEqual(["@you"])
+    expect((get(b, "/api/admin/config/hidden").json as { raw: string }).raw).toBe(edited)
     expect(post(b, S + "/config/raw", { raw: "{ nope" }).status).toBe(400)
   })
 
