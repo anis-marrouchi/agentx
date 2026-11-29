@@ -14,7 +14,7 @@
 //
 // State: ~/.agentx/cli-accounts.json, written only by the Hub's owner API.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { accountClis, type CliProvider } from "./conventions"
@@ -110,7 +110,13 @@ export function activeCliAccountName(provider: CliProvider, state: CliAccounts =
 }
 
 function realDir(dir: string, home: string): string {
-  const r = resolve(dir.replace(/^~(?=$|\/)/, home))
+  return resolvedCliDir(dir, process.cwd(), home)
+}
+
+/** A config folder as one path to compare: `~` expanded, a relative one
+ *  taken from `base` (the folder the CLI starts in), links followed. */
+export function resolvedCliDir(dir: string, base: string, home = homedir()): string {
+  const r = resolve(base, dir.replace(/^~(?=$|\/)/, home))
   try { return realpathSync(r) } catch { return r }
 }
 
@@ -138,6 +144,29 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
   })
 }
 
+/**
+ * Let a Claude Code profile folder use the default folder's `projects/`
+ * (#2113 C5). Claude Code keeps each chat's session and the agent's memory
+ * there, per config folder; without the link a chat that moves to the other
+ * account cannot `--resume` and the agent starts without its memory. Only
+ * a missing `projects/` is linked: one the folder already has is left as
+ * it is. Returns what it did, for the caller's log.
+ */
+export function shareClaudeProjects(dir: string, home = homedir()): "linked" | "kept" {
+  const shared = join(CLI_PROVIDERS.claude.defaultDir(home), "projects")
+  const own = join(dir, "projects")
+  if (resolvedCliDir(dir, home, home) === resolvedCliDir(CLI_PROVIDERS.claude.defaultDir(home), home, home)) return "kept"
+  if (existsSync(own) || isLink(own)) return "kept"
+  mkdirSync(shared, { recursive: true })
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  symlinkSync(shared, own, "dir")
+  return "linked"
+}
+
+function isLink(path: string): boolean {
+  try { return lstatSync(path).isSymbolicLink() } catch { return false }
+}
+
 /** One change from the owner: add a profile (its folder is made under
  *  ~/.agentx/accounts/ when none is given), remove one, or pick the active one. */
 export function changeCliAccounts(
@@ -151,7 +180,9 @@ export function changeCliAccounts(
   const state = readCliAccounts(file)
   const s: CliProviderState = state[p] ?? { profiles: [], active: DEFAULT_PROFILE }
   if (body.action === "use") {
-    if (name !== DEFAULT_PROFILE && !s.profiles.some((x) => x.name === name)) throw Object.assign(new Error(`no ${p} profile named ${name}`), { status: 404 })
+    const prof = s.profiles.find((x) => x.name === name)
+    if (name !== DEFAULT_PROFILE && !prof) throw Object.assign(new Error(`no ${p} profile named ${name}`), { status: 404 })
+    if (prof && p === "claude") shareClaudeProjects(prof.dir, home)
     s.active = name
   } else if (body.action === "add") {
     if (!NAME_RE.test(name) || name === DEFAULT_PROFILE) throw Object.assign(new Error("name: letters, digits, - and _, up to 40, not default"), { status: 400 })

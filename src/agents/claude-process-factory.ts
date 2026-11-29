@@ -19,6 +19,8 @@ import {
 import { BackgroundTasks } from "./background-tasks"
 import { readManagedHash } from "./workspace-setup"
 import { claudeBillingEnv, withWorkspaceCliAccountEnv } from "@/utils/workspace-env"
+import { CLI_PROVIDERS, resolvedCliDir } from "./cli-accounts"
+import { homedir } from "os"
 import { withOwnClaudeMd } from "./claude-md-chain"
 import { SITUATION_TOOL_ENV, SOURCES_TOOL_ENV, situationToolOn, sourcesToolEnvOn } from "@/situations/context"
 
@@ -122,6 +124,13 @@ export function persistentCallerEnv(env: NodeJS.ProcessEnv, key: ProcessKey): No
   return env
 }
 
+/** The Claude Code config folder a process with this env runs on, resolved
+ *  as the CLI started in `workspace` reads it (#2113 C5). */
+export function claudeConfigDirOf(env: NodeJS.ProcessEnv, workspace: string): string {
+  const { envVar, defaultDir } = CLI_PROVIDERS.claude
+  return resolvedCliDir(env[envVar]?.trim() || defaultDir(homedir()), workspace)
+}
+
 /** Events held between asked turns, at most. Past it the oldest go. */
 const MAX_PENDING_BETWEEN_TURNS = 200
 
@@ -173,9 +182,10 @@ class ClaudeProcessHandle implements ProcessHandle {
     const args = this.buildArgs(opts)
     const log = this.log = factoryOpts.log ?? (() => {})
 
+    const env = withOwnClaudeMd(claudeBillingEnv(withSubagentModel(persistentCallerEnv(withWorkspaceCliAccountEnv({ ...process.env }, opts.workspace), key), opts.subagentModel), opts.billing), opts.ownClaudeMd)
     this.child = spawn(binary, args, {
       cwd: opts.workspace,
-      env: withOwnClaudeMd(claudeBillingEnv(withSubagentModel(persistentCallerEnv(withWorkspaceCliAccountEnv({ ...process.env }, opts.workspace), key), opts.subagentModel), opts.billing), opts.ownClaudeMd),
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     }) as ChildProcessWithoutNullStreams
 
@@ -190,6 +200,7 @@ class ClaudeProcessHandle implements ProcessHandle {
       lastInputTokens: 0,
       pendingTaskId: null,
       claudeMdHash: readClaudeMdHashSafe(opts.workspace),
+      configDir: claudeConfigDirOf(env, opts.workspace),
     }
 
     this.child.stdout.setEncoding("utf8")

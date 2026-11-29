@@ -97,9 +97,9 @@ describe("persistent chats (review of 5ac450af)", () => {
     expect(env.CODEX_HOME).toBe("/tmp/codex-own")
   })
   it("without one, the active profile applies", () => {
-    changeCliAccounts({ provider: "claude", action: "add", name: "work", dir: "/tmp/claude-work" }, file, dir)
+    changeCliAccounts({ provider: "claude", action: "add", name: "work", dir: join(dir, "claude-work") }, file, dir)
     const state = changeCliAccounts({ provider: "claude", action: "use", name: "work" }, file, dir)
-    expect(withCliAccountEnv({ CLAUDE_CONFIG_DIR: "/tmp/parent" }, [], state).CLAUDE_CONFIG_DIR).toBe("/tmp/claude-work")
+    expect(withCliAccountEnv({ CLAUDE_CONFIG_DIR: "/tmp/parent" }, [], state).CLAUDE_CONFIG_DIR).toBe(join(dir, "claude-work"))
     expect(withCliAccountEnv({ CLAUDE_CONFIG_DIR: "/tmp/parent" }, ["CLAUDE_CONFIG_DIR"], state).CLAUDE_CONFIG_DIR).toBe("/tmp/parent")
   })
 })

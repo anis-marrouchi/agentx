@@ -414,8 +414,10 @@ If you have more than one Claude Code or Codex account, AgentX keeps each in its
 4. Select an account's button. The bar says **Accounts · Claude Code: work · Codex: default**, and every Claude Code or Codex process AgentX starts from then on uses that folder. Usage holds are kept per account, so a hold the old account left does not hold runs on the new one.
 5. **Remove** deletes an account from the list, not its folder. If it was in use, new runs go back to **default**.
 
-What stays as it was:
-- A run already going, and a chat whose Claude Code session is still open, keep the account they started with. The switch applies from their next new process.
+What happens to the chats already open:
+- A reply already being written finishes on the old account.
+- A chat whose Claude Code process is waiting between messages moves to the new account within a few seconds: AgentX stops that process, and the chat's next message starts a new one on the new account. A process still running background work is stopped once that work ends.
+- The chat carries on where it was. When you switch to a Claude Code profile, AgentX links that profile's `projects` folder to the one in `~/.claude`, where Claude Code keeps each chat's session and each agent's memory. A profile folder that already has its own `projects` folder keeps it, and its chats start fresh after the switch.
 - An agent whose workspace `.env` sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` keeps its own folder, in one-off runs and in open chats alike.
 - The usage numbers in the bar still read the daemon's own Claude Code reading, not the picked profile's.
 - Gemini is not listed yet.
