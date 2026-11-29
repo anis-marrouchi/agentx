@@ -1,0 +1,36 @@
+{
+  "id": "a-team",
+  "title": "A team of agents",
+  "blurb": "Writer drafts a post and hands the image to Designer. Both work at once.",
+  "seed": {
+    "agents": [
+      { "id": "writer", "name": "Writer", "role": "Writes posts and pages", "status": "idle" },
+      { "id": "designer", "name": "Designer", "role": "Makes images", "status": "idle" },
+      { "id": "coder", "name": "Coder", "role": "Writes and fixes code", "status": "done" }
+    ],
+    "threads": [],
+    "waiting": []
+  },
+  "steps": [
+    { "do": "caption", "text": "One ask can take a team." },
+    { "do": "app.open", "hash": "#page=home&agent=writer" },
+    { "do": "app.type", "target": "placeholder:Message", "text": "Write the spring sale post for Olive & Co and make its image." },
+    { "do": "app.click", "target": "label:Send" },
+    { "do": "wait", "ms": 1600 },
+    { "do": "caption", "text": "Writer drafts the post and hands the image to Designer." },
+    { "do": "app.push", "event": { "kind": "agent", "agent": "designer", "status": "working" } },
+    { "do": "wait", "ms": 1800 },
+    { "do": "caption", "text": "Both work at the same time. The side menu shows who is working." },
+    { "do": "app.click", "target": "text:Designer" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "app.push", "event": { "kind": "reply", "thread": "designer", "text": "The image is ready: `spring-sale.png`, 1200 × 630, in the shop's green. Sent to Writer." } },
+    { "do": "app.push", "event": { "kind": "agent", "agent": "designer", "status": "done" } },
+    { "do": "wait", "ms": 1500 },
+    { "do": "app.click", "target": "text:Writer" },
+    { "do": "wait", "ms": 900 },
+    { "do": "app.push", "event": { "kind": "reply", "thread": "writer", "text": "Here is the post, with Designer's image.\n\n**Spring is here at Olive & Co.** Everything in the shop is 20% off until Sunday: oils, soaps and gift boxes.\n\n_Image: spring-sale.png, by Designer._" } },
+    { "do": "caption", "text": "Done. One ask, two agents, one result." },
+    { "do": "wait", "ms": 3000 },
+    { "do": "caption", "text": "" }
+  ]
+}

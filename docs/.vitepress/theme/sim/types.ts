@@ -1,0 +1,110 @@
+// --- The desktop simulator's shared shapes (#2639) ---
+//
+// A scenario is plain data: what the fake backend starts with (seed) and the
+// steps the player runs, one after the other. The same file drives the docs
+// page, screenshots and clips. The scene (DesktopSim.vue) runs the steps; an
+// app.* step goes to the AgentX window through an AppBridge (bridge.ts),
+// which talks to the real Hub build running in an iframe on a fake backend.
+
+/** One example on the page. Files live in ./scenarios/<id>.json. */
+export interface Scenario {
+  id: string
+  /** Short name on the picker, a few words. */
+  title: string
+  /** One plain sentence under the picker. */
+  blurb: string
+  /** What the fake backend holds when the example starts (see SimSeed). */
+  seed: SimSeed
+  steps: Step[]
+}
+
+/** Where an app step points: a visible text in the app (`text:Send`), an
+ *  aria-label (`label:Send`), a placeholder (`placeholder:Message`) or a CSS
+ *  selector (`css:[data-slot=button]`). The first visible match wins. */
+export type Target = string
+
+export type Step =
+  /** The line at the bottom of the scene says what is happening. "" hides it. */
+  | { do: "caption"; text: string }
+  | { do: "wait"; ms: number }
+  /** Opens the Terminal window (or brings it to the front). */
+  | { do: "terminal.open"; title?: string }
+  /** Types `text` at the prompt, presses Enter, then prints `output` one line
+   *  at a time (`delayMs` between lines, default 120). */
+  | { do: "terminal.type"; text: string; output?: string[]; delayMs?: number }
+  | { do: "terminal.close" }
+  /** Starts the AgentX desktop app (dock icon, window opens) on this Hub hash,
+   *  e.g. `#page=home&agent=builder`. */
+  | { do: "app.open"; hash: string }
+  /** The app moves to another page, as a click in its menu would. */
+  | { do: "app.go"; hash: string }
+  /** The pointer moves to the target and clicks it. */
+  | { do: "app.click"; target: Target }
+  /** The pointer moves to the field, clicks it and types the text. */
+  | { do: "app.type"; target: Target; text: string }
+  /** Something happens on the backend: an agent replies, a question arrives. */
+  | { do: "app.push"; event: SimEvent }
+  /** Brings a window to the front without anything else. */
+  | { do: "focus"; window: "terminal" | "app" }
+
+/** The fake backend's starting data. Every list may be empty. */
+export interface SimSeed {
+  agents: SimAgent[]
+  /** Chat threads the shell shows, newest last. */
+  threads?: SimThread[]
+  /** Questions waiting on you (the "Waiting on you" page and the Needs card). */
+  waiting?: SimWaiting[]
+}
+
+export interface SimAgent {
+  id: string
+  name: string
+  /** One line: what this agent does. */
+  role?: string
+  model?: string
+  status?: "idle" | "working" | "done"
+}
+
+export interface SimThread {
+  id: string
+  agent: string
+  title?: string
+  messages: { role: "user" | "assistant"; text: string }[]
+}
+
+export interface SimWaiting {
+  key: string
+  agent: string
+  question: string
+  /** Shown under the question. */
+  detail?: string
+  /** Default yes / no. */
+  choices?: string[]
+}
+
+export type SimEvent =
+  /** The agent answers in a chat thread. The reply streams in word by word. */
+  | { kind: "reply"; thread: string; text: string }
+  /** A new question waits on you. */
+  | { kind: "waiting"; item: SimWaiting }
+  /** An agent starts or stops working, or has finished today's work. */
+  | { kind: "agent"; agent: string; status: "idle" | "working" | "done" }
+
+/** A box in the app window's own pixels (0,0 = top-left of the app's page). */
+export interface SimRect { x: number; y: number; w: number; h: number }
+
+/** What the scene needs from the AgentX window. bridge.ts makes one from the
+ *  iframe; a test can pass its own. Every call resolves when it is done. */
+export interface AppBridge {
+  /** Loads the app on `hash` with this seed; resolves once it has drawn. */
+  load(hash: string, seed: SimSeed): Promise<void>
+  go(hash: string): Promise<void>
+  /** The target's box, or null when it is not on screen. */
+  rect(target: Target): Promise<SimRect | null>
+  click(target: Target): Promise<void>
+  /** Types into the field, one character at a time (`perCharMs`, default 35). */
+  type(target: Target, text: string, perCharMs?: number): Promise<void>
+  push(event: SimEvent): Promise<void>
+  /** Light or dark, to follow the docs page. */
+  theme(dark: boolean): void
+}

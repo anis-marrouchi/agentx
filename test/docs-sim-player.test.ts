@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest"
+import { createGate, runScenario, type SceneApi } from "../docs/.vitepress/theme/sim/player"
+import type { AppBridge, Scenario, Step } from "../docs/.vitepress/theme/sim/types"
+
+function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | null; origin?: { x: number; y: number; scale?: number } } = {}) {
+  const log: string[] = []
+  const scene: SceneApi = {
+    caption: (t) => { log.push(`caption:${t}`) },
+    terminalOpen: async (t) => { log.push(`terminal.open:${t ?? ""}`) },
+    terminalType: async (t, out) => { log.push(`terminal.type:${t}:${out.length}`) },
+    terminalClose: async () => { log.push("terminal.close") },
+    appOpen: async () => { log.push("scene.appOpen") },
+    focus: (w) => { log.push(`focus:${w}`) },
+    moveCursorTo: async (x, y) => { log.push(`cursor:${x},${y}`) },
+    clickPulse: async () => { log.push("pulse") },
+    appOrigin: () => opts.origin ?? { x: 0, y: 0 },
+  }
+  const app: AppBridge = {
+    load: async (h) => { log.push(`load:${h}`) },
+    go: async (h) => { log.push(`go:${h}`) },
+    rect: async (t) => { log.push(`rect:${t}`); return opts.rect === undefined ? { x: 0, y: 0, w: 10, h: 10 } : opts.rect },
+    click: async (t) => { log.push(`click:${t}`) },
+    type: async (t, text) => { log.push(`type:${t}:${text}`) },
+    push: async (e) => { log.push(`push:${e.kind}`) },
+    theme: () => {},
+  }
+  return { log, scene, app }
+}
+
+const scenario = (steps: Step[]): Scenario => ({ id: "t", title: "T", blurb: "", seed: { agents: [] }, steps })
+
+describe("docs sim player", () => {
+  it("runs the steps in order", async () => {
+    const { log, scene, app } = fakes()
+    const steps: number[] = []
+    const r = await runScenario(scenario([
+      { do: "caption", text: "Hi" },
+      { do: "terminal.open", title: "zsh" },
+      { do: "terminal.type", text: "agentx up", output: ["a", "b"] },
+      { do: "app.open", hash: "#page=home" },
+      { do: "app.go", hash: "#page=tasks" },
+      { do: "app.push", event: { kind: "agent", agent: "coder", status: "working" } },
+      { do: "focus", window: "terminal" },
+      { do: "terminal.close" },
+    ]), scene, app, { signal: new AbortController().signal, onStep: (i) => steps.push(i) })
+    expect(r).toBe("done")
+    expect(steps).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+    expect(log).toEqual([
+      "caption:Hi", "terminal.open:zsh", "terminal.type:agentx up:2",
+      "scene.appOpen", "load:#page=home", "focus:app", "go:#page=tasks",
+      "push:agent", "focus:terminal", "terminal.close",
+    ])
+  })
+
+  it("moves the pointer to the target's centre in scene px, then clicks", async () => {
+    const { log, scene, app } = fakes({ rect: { x: 100, y: 40, w: 60, h: 20 }, origin: { x: 200, y: 50, scale: 0.5 } })
+    await runScenario(scenario([
+      { do: "app.click", target: "text:Send" },
+      { do: "app.type", target: "placeholder:Message", text: "hello" },
+    ]), scene, app, { signal: new AbortController().signal })
+    // x = 200 + (100 + 30) * 0.5 = 265, y = 50 + (40 + 10) * 0.5 = 75
+    expect(log).toEqual([
+      "focus:app", "rect:text:Send", "cursor:265,75", "pulse", "click:text:Send",
+      "focus:app", "rect:placeholder:Message", "cursor:265,75", "pulse", "type:placeholder:Message:hello",
+    ])
+  })
+
+  it("still clicks when the target has no rect, without moving the pointer", async () => {
+    const { log, scene, app } = fakes({ rect: null })
+    await runScenario(scenario([{ do: "app.click", target: "text:Gone" }]), scene, app, { signal: new AbortController().signal })
+    expect(log).toEqual(["focus:app", "rect:text:Gone", "click:text:Gone"])
+  })
+
+  it("stops mid-run when aborted", async () => {
+    const { log, scene, app } = fakes()
+    const ac = new AbortController()
+    const p = runScenario(scenario([
+      { do: "caption", text: "one" },
+      { do: "wait", ms: 10_000 },
+      { do: "caption", text: "two" },
+    ]), scene, app, { signal: ac.signal })
+    await new Promise((r) => setTimeout(r, 20))
+    ac.abort()
+    expect(await p).toBe("aborted")
+    expect(log).toEqual(["caption:one"])
+  })
+
+  it("does not wait on a hung bridge call after abort", async () => {
+    const { scene, app } = fakes()
+    app.load = () => new Promise(() => {})
+    const ac = new AbortController()
+    const p = runScenario(scenario([{ do: "app.open", hash: "#x" }]), scene, app, { signal: ac.signal })
+    setTimeout(() => ac.abort(), 10)
+    expect(await p).toBe("aborted")
+  })
+
+  it("holds at the gate while paused", async () => {
+    const { log, scene, app } = fakes()
+    const gate = createGate()
+    gate.pause()
+    const p = runScenario(scenario([{ do: "caption", text: "one" }]), scene, app, { signal: new AbortController().signal, gate: gate.wait })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(log).toEqual([])
+    gate.resume()
+    expect(await p).toBe("done")
+    expect(log).toEqual(["caption:one"])
+  })
+})
