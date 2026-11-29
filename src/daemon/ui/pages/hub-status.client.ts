@@ -172,7 +172,8 @@ export const HUB_STATUS_SCRIPT = String.raw`
   });
   document.addEventListener('change', function (ev) {
     var au = ev.target.closest && ev.target.closest('[data-hsa-auto]');
-    if (au) { hsAccounts({ provider: au.getAttribute('data-hsa-auto'), action: 'auto', on: au.checked }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = au.checked ? 'Automatic switch is on.' : 'Automatic switch is off.'; }); return; }
+    // A refused change puts the box back as it was (#2634 review nit).
+    if (au) { hsAccounts({ provider: au.getAttribute('data-hsa-auto'), action: 'auto', on: au.checked }).then(function (ok) { if (!ok) { au.checked = !au.checked; return; } var n = $('hsa-note'); if (n) n.textContent = au.checked ? 'Automatic switch is on.' : 'Automatic switch is off.'; }); return; }
     var r = ev.target.closest && ev.target.closest('[data-hsa-use]');
     if (r) hsAccounts({ provider: r.getAttribute('data-hsa-use'), action: 'use', name: r.value }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + r.value + '.' + (hsAcctNote ? ' ' + hsAcctNote : ''); });
   });
@@ -196,5 +197,9 @@ export const HUB_STATUS_SCRIPT = String.raw`
   });
   // Only the owner's page asks (window.AX_WALL_SETTINGS is set for the owner alone).
   if (window.AX_WALL_SETTINGS) hsAccounts();
+  // An automatic switch (#2351) moves the active account without a click:
+  // read again with the usage poll so the bar names it (#2634 review S3).
+  // Only while the picker is closed; opening it reads again anyway.
+  setInterval(function () { var pop = $('hs-acct-pop'); if (window.AX_WALL_SETTINGS && hsAcct && pop && pop.hidden) hsAccounts(); }, 60e3);
   setInterval(hsPaintVersion, 60e3);
 `

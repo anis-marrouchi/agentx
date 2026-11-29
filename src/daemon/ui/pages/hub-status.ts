@@ -22,6 +22,8 @@ export interface HubAccountsProvider {
   }>
   /** Auto switch (#2351): on, offered for this provider, and the last switch AgentX made. */
   auto?: boolean; autoAvailable?: boolean
+  /** Plan usage reading is off: the auto switch cannot tell which account has room (#2634 review S4). */
+  usageOff?: boolean
   lastSwitch?: { from: string; to: string; why: string; at: number }
 }
 
@@ -83,7 +85,8 @@ export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) =>
       '<form class="hsa__add" data-hsa-add="' + esc(p.provider) + '"><input name="name" placeholder="work" maxlength="40" aria-label="Account name" required><input name="dir" placeholder="Folder (optional, made for you)" aria-label="Config folder, optional"><button type="submit" class="ax-btn ax-btn--ghost">Add account</button></form>' +
       (p.autoAvailable ? '<label class="hsa__auto"><input type="checkbox" data-hsa-auto="' + esc(p.provider) + '"' + (p.auto ? " checked" : "") + '>' +
         '<span>Switch automatically when this account is held, to another signed-in account with room</span></label>' +
-        (hubAutoSwitchText(p) ? '<p class="hsa__hint">' + esc(hubAutoSwitchText(p)) + '</p>' : "") : "") +
+        (p.usageOff ? '<p class="hsa__note is-wait">Plan usage reading is off in Settings, so AgentX cannot tell which account has room: no automatic switch happens.</p>' : "") +
+        (hubAutoSwitchText(p) ? '<p class="hsa__note">' + esc(hubAutoSwitchText(p)) + '</p>' : "") : "") +
       '</fieldset>').join("") +
     '<p class="hsa__note" id="hsa-note" role="status"></p>'
 }

@@ -394,7 +394,10 @@ export function planWindowUse(now: number = Date.now(), account: string = active
     if (s.utilization === undefined) continue
     out.set(s.window, { window: s.window, utilization: s.utilization, ...(s.resetsAt && { resetsAt: s.resetsAt }), at: s.seenAt })
   }
-  const reading = account === activeAccount() ? planUsageReader.freshReading(now) : claudeAccountReading(account, now)
+  // The main reading counts only for the account it was read for: just
+  // after a switch it is still the old account's (#2634 review B1).
+  const main = account === activeAccount() ? planUsageReader.freshReading(now) : null
+  const reading = main && (main.account === undefined || main.account === account) ? main : claudeAccountReading(account, now)
   for (const w of reading?.windows ?? []) {
     const seen = out.get(w.window)
     if (!seen || reading!.readAt >= seen.at) out.set(w.window, { ...w, at: reading!.readAt })

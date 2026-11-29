@@ -4914,6 +4914,16 @@ export class AgentRegistry {
         let quota = preflightQuotaGate(hasWarmSession, undefined, runModel, runPriority, claudeAccount?.account)
         // Auto switch (#2351, off by default): the active account is held,
         // another Claude account has room, so this run starts there.
+        // A run that resolved its account before another run switched is
+        // judged on the account it will now run on (#2634 review B2).
+        if (quota && claudeAccount && !overage?.abort) {
+          const current = cliAccountOfWorkspace("claude", state.def.workspace, task.agentId)
+          if (current.account !== claudeAccount.account) {
+            this.log(`[${task.agentId}] claude account moved ${claudeAccount.account} -> ${current.account} since this run started`)
+            claudeAccount = current
+            quota = preflightQuotaGate(hasWarmSession, undefined, runModel, runPriority, claudeAccount.account)
+          }
+        }
         if (quota && claudeAccount && !overage?.abort) {
           const moved = autoSwitchClaudeAccount(claudeAccount.account, quota, { model: runModel, priority: runPriority }, { log: (m) => this.log(m) })
           if (moved) {

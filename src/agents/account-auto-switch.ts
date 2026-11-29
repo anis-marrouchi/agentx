@@ -17,19 +17,24 @@
 // Only the active account moves: an agent whose .env names its own folder
 // keeps it. A run already going keeps its account; only cold runs reach the
 // gate. There is no switch back by itself: the account switched to stays
-// active until it is held in turn or the owner picks another.
+// active until it is held in turn or the owner picks another, and for
+// MIN_STAY_MS after a switch the account left is not picked again, so holds
+// on different models do not bounce runs between two accounts.
 //
 // Each switch is written to cli-accounts.json (lastSwitch, names only) for
 // the Hub's bar, and the registry logs it.
 
 import { autoUseCliAccount, DEFAULT_PROFILE, readCliAccounts, type CliAccounts } from "./cli-accounts"
 import { planWindowUse, preflightQuotaGate, type QuotaGateAbort } from "./claude-code-quota"
-import { claudeAccountReading, readAccountsPlanUsage } from "./plan-usage-accounts"
+import { claudeAccountHasRoomReading, readAccountsPlanUsage } from "./plan-usage-accounts"
 import { planUsageReader } from "./claude-plan-usage"
 import type { RunPriority } from "./plan-priority"
 
 /** Gate reasons that belong to one account. The local count caps and the overage gate do not: another account does not help. */
 const ACCOUNT_REASONS = new Set<QuotaGateAbort["reason"]>(["provider_rate_limit", "plan_priority"])
+
+/** After a switch, the account left is not picked again for this long (#2634 review S2). */
+export const MIN_STAY_MS = 15 * 60_000
 
 export interface AutoSwitchResult { from: string; to: string; why: string }
 
@@ -45,6 +50,8 @@ export interface AutoSwitchDeps {
   fullest?: (account: string, now: number) => number
   /** Read the other accounts' usage in the background, for the next try. */
   refresh?: () => void
+  /** After a switch: read the new active account's usage now (tests pass a fake). */
+  afterSwitch?: () => void
   log?: (msg: string) => void
 }
 
@@ -63,10 +70,12 @@ export function autoSwitchClaudeAccount(
   const now = deps.now ?? Date.now()
   const s = (deps.state ?? readCliAccounts(deps.file)).claude
   if (!s?.auto || !s.profiles.length || s.active !== account) return null
-  const hasReading = deps.hasReading ?? ((a, t) => claudeAccountReading(a, t) !== null)
+  const hasReading = deps.hasReading ?? claudeAccountHasRoomReading
   const gate = deps.gate ?? ((a, t) => preflightQuotaGate(false, t, run.model, run.priority, a))
   const fullest = deps.fullest ?? ((a, t) => Math.max(0, ...planWindowUse(t, a).map((w) => w.utilization)))
-  const others = [DEFAULT_PROFILE, ...s.profiles.map((x) => x.name)].filter((n) => n !== account)
+  const last = s.lastSwitch
+  const justLeft = last && last.to === account && now - last.at < MIN_STAY_MS ? last.from : undefined
+  const others = [DEFAULT_PROFILE, ...s.profiles.map((x) => x.name)].filter((n) => n !== account && n !== justLeft)
   const unread = others.filter((n) => !hasReading(n, now))
   const roomy = others
     .filter((n) => !unread.includes(n) && !gate(n, now))
@@ -79,7 +88,14 @@ export function autoSwitchClaudeAccount(
   }
   const to = roomy[0]
   const why = hold.reason === "provider_rate_limit" ? "plan window used up" : "plan past the hold line for " + (run.priority ?? "this") + " runs"
-  return autoUseCliAccount("claude", account, to, why, now, deps.file) ? { from: account, to, why } : null
+  if (!autoUseCliAccount("claude", account, to, why, now, deps.file)) return null
+  // The main reading is still the old account's: read the new one now (#2634 review B1).
+  ;(deps.afterSwitch ?? readActiveNow)()
+  return { from: account, to, why }
+}
+
+function readActiveNow(): void {
+  if (planUsageReader.getState().enabled) void planUsageReader.readNow()
 }
 
 function refreshAccountReadings(log: (msg: string) => void = () => {}): void {

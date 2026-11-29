@@ -2,8 +2,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { autoSwitchClaudeAccount } from "../src/agents/account-auto-switch"
-import { clearDispatchHistory, preflightQuotaGate, recordRateLimitEvent, type QuotaGateAbort } from "../src/agents/claude-code-quota"
+import { autoSwitchClaudeAccount, MIN_STAY_MS } from "../src/agents/account-auto-switch"
+import { clearDispatchHistory, preflightQuotaGate, recordRateLimitEvent, setActiveAccountResolver, type QuotaGateAbort } from "../src/agents/claude-code-quota"
+import { PlanUsageReader, planUsageReader } from "../src/agents/claude-plan-usage"
+import { claudeAccountHasRoomReading, clearAccountsPlanUsage, readAccountsPlanUsage, ROOM_READING_MAX_MS } from "../src/agents/plan-usage-accounts"
 import { changeCliAccounts, cliAccountsView, readCliAccounts } from "../src/agents/cli-accounts"
 import { hubAccountsHtml, hubAccountsText, hubAutoSwitchText } from "../src/daemon/ui/pages/hub-status"
 
@@ -22,7 +24,19 @@ beforeEach(() => {
   changeCliAccounts({ provider: "claude", action: "add", name: "work", dir: join(dir, "claude-work") }, file, dir)
   changeCliAccounts({ provider: "claude", action: "add", name: "spare", dir: join(dir, "claude-spare") }, file, dir)
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+  vi.restoreAllMocks()
+  setActiveAccountResolver()
+  clearAccountsPlanUsage()
+})
+
+/** A reader of an added account that reads `utilization` on the five-hour window, or fails with `error`. */
+const fakeReader = (utilization: number, at: number, error?: "no-login") => () => new PlanUsageReader({
+  now: () => at,
+  readLogin: async () => (error ? { token: undefined, source: "none" } : { token: "t", source: "keychain", renewable: true }) as any,
+  fetchUsage: async () => [{ window: "five_hour", utilization, resetsAt: at + 3600_000 }],
+})
 
 const on = () => changeCliAccounts({ provider: "claude", action: "auto", on: true }, file, dir)
 const allRead = () => true
@@ -84,6 +98,58 @@ describe("the rule", () => {
     const r = autoSwitchClaudeAccount("default", hold, { priority: "work" }, { file, now: T0 + 1000, hasReading: (a) => a === "work", fullest: () => 0 })
     expect(r?.to).toBe("work")
     expect(preflightQuotaGate(false, T0 + 1000, undefined, "work", "work")).toBeNull()
+  })
+})
+
+describe("review fixes (#2634)", () => {
+  it("B1, with the real gate: after a switch the main reading (still the old account's) does not hold runs on the new one", async () => {
+    on()
+    const active = () => readCliAccounts(file).claude!.active
+    setActiveAccountResolver(active)
+    // The main reader read default at 95 %; work and spare were read at 10 % and 50 %.
+    vi.spyOn(planUsageReader, "freshReading").mockReturnValue({ windows: [{ window: "five_hour", utilization: 0.95, resetsAt: T0 + 3600_000 }], readAt: T0, source: "keychain", account: "default" })
+    const state = readCliAccounts(file)
+    await readAccountsPlanUsage({ state, env: {}, home: dir, now: T0, claudeReader: ((env: NodeJS.ProcessEnv) => fakeReader(String(env.CLAUDE_CONFIG_DIR).endsWith("work") ? 0.1 : 0.5, T0)()) as any, codex: async () => null })
+    const hold = preflightQuotaGate(false, T0 + 1000, undefined, "background", "default")!
+    expect(hold.reason).toBe("plan_priority")
+    const afterSwitch = vi.fn()
+    const r = autoSwitchClaudeAccount("default", hold, { priority: "background" }, { file, now: T0 + 1000, afterSwitch })
+    expect(r?.to).toBe("work")
+    expect(afterSwitch).toHaveBeenCalledOnce()
+    // The re-gate on work reads work's own reading, not default's 95 %.
+    expect(active()).toBe("work")
+    expect(preflightQuotaGate(false, T0 + 1000, undefined, "background", "work")).toBeNull()
+  })
+
+  it("B1: the main reading tagged with the active account still counts for it", () => {
+    setActiveAccountResolver(() => "work")
+    vi.spyOn(planUsageReader, "freshReading").mockReturnValue({ windows: [{ window: "five_hour", utilization: 0.95, resetsAt: T0 + 3600_000 }], readAt: T0, source: "keychain", account: "work" })
+    expect(preflightQuotaGate(false, T0 + 1000, undefined, "background", "work")?.reason).toBe("plan_priority")
+  })
+
+  it("S1: has room needs a reading under 10 minutes old and no signed-out or no-login error", async () => {
+    const state = readCliAccounts(file)
+    await readAccountsPlanUsage({ state, env: {}, home: dir, now: T0, claudeReader: ((env: NodeJS.ProcessEnv) => fakeReader(0.1, T0, String(env.CLAUDE_CONFIG_DIR).endsWith("spare") ? "no-login" : undefined)()) as any, codex: async () => null })
+    expect(claudeAccountHasRoomReading("work", T0 + 60_000)).toBe(true)
+    expect(claudeAccountHasRoomReading("work", T0 + ROOM_READING_MAX_MS + 1)).toBe(false)
+    expect(claudeAccountHasRoomReading("spare", T0 + 60_000)).toBe(false)
+    expect(claudeAccountHasRoomReading("nobody", T0)).toBe(false)
+  })
+
+  it("S2: the account just left is not picked again within the minimum stay", () => {
+    on()
+    expect(autoSwitchClaudeAccount("default", held(), {}, { file, now: T0, hasReading: allRead, gate: noHold, fullest: (a) => (a === "work" ? 0 : 0.5), afterSwitch: () => {} })?.to).toBe("work")
+    // work is held 5 min later on another model: default (just left) is skipped, spare is picked.
+    expect(autoSwitchClaudeAccount("work", held("plan_priority"), {}, { file, now: T0 + 5 * 60_000, hasReading: allRead, gate: noHold, fullest: (a) => (a === "default" ? 0 : 0.5), afterSwitch: () => {} })?.to).toBe("spare")
+    // Past the stay, default can be picked again.
+    expect(autoSwitchClaudeAccount("spare", held(), {}, { file, now: T0 + 5 * 60_000 + MIN_STAY_MS, hasReading: allRead, gate: noHold, fullest: (a) => (a === "default" ? 0 : 0.5), afterSwitch: () => {} })?.to).toBe("default")
+  })
+
+  it("S4: with plan usage reading off the picker says no automatic switch happens", () => {
+    on()
+    const view = cliAccountsView(readCliAccounts(file), dir).map((p) => (p.autoAvailable ? { ...p, usageOff: true } : p))
+    expect(hubAccountsHtml(view as any, esc)).toContain("Plan usage reading is off in Settings")
+    expect(hubAccountsHtml(cliAccountsView(readCliAccounts(file), dir) as any, esc)).not.toContain("Plan usage reading is off")
   })
 })
 

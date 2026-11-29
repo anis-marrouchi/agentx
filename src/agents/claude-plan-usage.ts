@@ -23,7 +23,7 @@ import { existsSync, readFileSync } from "fs"
 import os from "os"
 import path from "path"
 import { readClaudeCodeKeychainEntry } from "@/native/keyring"
-import { withCliAccountEnv } from "./cli-accounts"
+import { activeCliAccountName, withCliAccountEnv } from "./cli-accounts"
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 const KEYCHAIN_SERVICE = "Claude Code-credentials"
@@ -45,6 +45,8 @@ export interface PlanUsageReading {
   readAt: number
   /** Where the login came from (never the token itself). */
   source: LoginSource
+  /** The account (cli-accounts name) the login was read for, when the reader knows it (#2634 review B1). */
+  account?: string
 }
 
 export type LoginSource = "config-dir-keychain" | "keychain" | "credentials-file" | "none"
@@ -230,6 +232,8 @@ export interface PlanUsageReaderDeps {
   fetchUsage?: (token: string) => Promise<PlanWindowReading[]>
   now?: () => number
   log?: (msg: string) => void
+  /** The account the login is read for, tagged on each reading. */
+  account?: () => string
 }
 
 const RATE_LIMIT_BACKOFF_MS = 15 * 60_000
@@ -242,6 +246,7 @@ export class PlanUsageReader {
   private readonly fetchUsage: (token: string) => Promise<PlanWindowReading[]>
   private readonly now: () => number
   private log: (msg: string) => void
+  private readonly accountOf?: () => string
 
   constructor(deps: PlanUsageReaderDeps = {}) {
     // The login of the Claude account new runs use (the Hub's active
@@ -250,6 +255,7 @@ export class PlanUsageReader {
     this.fetchUsage = deps.fetchUsage ?? ((t) => fetchPlanUsage(t))
     this.now = deps.now ?? Date.now
     this.log = deps.log ?? (() => {})
+    this.accountOf = deps.account
   }
 
   setLog(log: (msg: string) => void): void { this.log = log }
@@ -290,6 +296,7 @@ export class PlanUsageReader {
   async readNow(): Promise<PlanUsageState> {
     let delay = this.intervalMs
     try {
+      const account = this.accountOf?.()
       const login = await this.readLogin()
       if (!login.token) throw new PlanUsageRequestError("no-login", "no stored Claude login on this node")
       const windows = await this.fetchUsage(login.token).catch((err) => {
@@ -300,7 +307,7 @@ export class PlanUsageReader {
         throw err
       })
       if (this.state.lastError) this.log(`[plan-usage] reading again (${login.source})`)
-      this.state.reading = { windows, readAt: this.now(), source: login.source }
+      this.state.reading = { windows, readAt: this.now(), source: login.source, ...(account && { account }) }
       this.state.lastError = null
     } catch (err) {
       const e = err instanceof PlanUsageRequestError ? err : new PlanUsageRequestError("failed", (err as Error).message)
@@ -319,4 +326,4 @@ export function planUsageSettings(config: { session: { planUsage?: { enabled?: b
 }
 
 /** The node's one reader. The daemon configures it from session.planUsage. */
-export const planUsageReader = new PlanUsageReader()
+export const planUsageReader = new PlanUsageReader({ account: () => activeCliAccountName("claude") })
