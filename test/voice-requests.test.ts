@@ -312,7 +312,7 @@ describe("voice requests in the phone's conversations", () => {
     expect(thread).toEqual({ conversationId: newer.id, chatId: `app:${newer.id}` })
     expect(older.id).not.toBe(newer.id)
     expect(store.get(r.id)?.conversationId).toBe(newer.id)
-    expect(store.chats.get("phone-1", newer.id)?.messages).toEqual([{ role: "user", content: "draft the summary", at: T0 + 10 }])
+    expect(store.chats.get("phone-1", newer.id)?.messages).toEqual([{ role: "user", content: "draft the summary", via: "voice", at: T0 + 10 }])
 
     finishPhoneThread(store.chats, thread!, { content: "Done, see the notes." }, T0 + 20)
     expect(store.chats.get("phone-1", newer.id)?.messages.at(-1)).toMatchObject({ role: "assistant", content: "Done, see the notes.", status: "done" })

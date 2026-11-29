@@ -465,7 +465,8 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     })
     return
   }
-  if (path === "/api/assistant" || path.startsWith("/api/assistant/")) {
+  // The Hub's Voice thread (#2108) is read the same way, from the node.
+  if (path === "/api/assistant" || path.startsWith("/api/assistant/") || (method === "GET" && path === "/api/hub/voice-thread")) {
     if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
     try {
       const targets = await resolveNodeTargets(ctx.config)

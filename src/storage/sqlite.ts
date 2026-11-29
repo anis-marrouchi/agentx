@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from "fs"
 import { dirname, resolve } from "path"
 import { ensureQueuedMessagesTable } from "./queued-messages"
 import { ensureForgeCommentsTable } from "./forge-comments"
+import { ensureVoiceSwitchesTable } from "./voice-switches"
 
 // --- SQLite storage layer ---
 //
@@ -451,6 +452,8 @@ function runMigrations(db: Database.Database): void {
   ensureQueuedMessagesTable(db)
   // Agent comment ids on GitHub and GitLab (#1184), by name too.
   ensureForgeCommentsTable(db)
+  // Voice "talk to" switches for the Hub's Voice thread (#2108), by name too.
+  ensureVoiceSwitchesTable(db)
 }
 
 /** Schema version check for tests. */
@@ -600,6 +603,7 @@ export interface PruneResult {
   routeTraces: number
   taskTraces: number
   forgeComments: number
+  voiceSwitches: number
 }
 
 /**
@@ -636,14 +640,18 @@ export function pruneSqliteTables(
   const forgeComments = (db
     .prepare(`DELETE FROM forge_comments WHERE at < ?`)
     .run(cutoffMs).changes ?? 0) as number
+  // voice_switches (#2108): kept as long as the voice turns they divide.
+  const voiceSwitches = (db
+    .prepare(`DELETE FROM voice_switches WHERE at < ?`)
+    .run(cutoffMs).changes ?? 0) as number
 
   // Reclaim the freelist pages so the file shrinks. WAL writes still
   // checkpoint independently.
-  if (taskHistory + rotations + routeTraces + taskTraces + forgeComments > 0) {
+  if (taskHistory + rotations + routeTraces + taskTraces + forgeComments + voiceSwitches > 0) {
     try { db.pragma("incremental_vacuum") } catch { /* best-effort */ }
   }
 
-  return { taskHistory, rotations, routeTraces, taskTraces, forgeComments }
+  return { taskHistory, rotations, routeTraces, taskTraces, forgeComments, voiceSwitches }
 }
 
 /** Resume after restart (#103): how to re-enter a run (JSON), its attempt
