@@ -387,8 +387,24 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     // A new engine offers its own models.
     if (k === 'tier' && AGM.open) agmRender();
   });
+  /** The controls Tab reaches in a modal box, in order: none in a closed fold. */
+  function agmFocusables(box) {
+    return Array.prototype.slice.call(box.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')).filter(function (el) {
+      if (el.disabled || el.hidden || el.getAttribute('tabindex') === '-1') return false;
+      var d = el.closest('details');
+      return !d || d.open || (el.tagName === 'SUMMARY' && el.parentNode === d);
+    });
+  }
   document.addEventListener('keydown', function (ev) {
     if (S.page !== 'agents' || !ev.target) return;
+    // The Sheet and the Remove dialog are modal: Tab stays inside (N2).
+    if (ev.key === 'Tab' && (AGM.ask || AGM.open)) {
+      var box = document.querySelector(AGM.ask ? '.agm-rm .wsd__box' : '.agm-sheet__panel');
+      var f = box ? agmFocusables(box) : [];
+      var j = agmTrapTarget(f.length, f.indexOf(document.activeElement), ev.shiftKey);
+      if (j !== null) { ev.preventDefault(); f[j].focus(); }
+      return;
+    }
     if (ev.target.id === 'agm-f-model' && (AGM.pick || ev.key === 'ArrowDown')) {
       var at = document.querySelectorAll('#agm-model-list [role=option]')[AGM.pickAt], done = true;
       if (ev.key === 'ArrowDown' && !AGM.pick) { agmPickPaint(ev.target.value); agmPickMove(1); }
@@ -413,6 +429,7 @@ export const WALL_AGENTS_CSS = `
 /* The page: a centred reading column (C3), the head right-aligned. */
 .agm-page { max-width: 784px; margin: 0 auto; padding: 16px 24px 48px; box-sizing: border-box; }
 .agm-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 32px; }
+.agm-head .ax-btn { flex: none; white-space: nowrap; } /* a long note never wraps a button (#2144 N3) */
 .agm-head .wdo__n { flex: 1 1 auto; min-width: 0; font-size: var(--ax-fs-sm); color: var(--ax-text-2); }
 .agm-head .ax-btn svg, .agm-error .ax-btn svg { width: 16px; height: 16px; }
 .agm-note { margin: 12px 0 0; font-size: 12.5px; color: var(--ax-muted); }

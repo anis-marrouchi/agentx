@@ -35,7 +35,7 @@ export const APP_AGENTS_SCOPE = "app:agents"
  *  settings writes (wall-actions.ts WALL_SETTINGS_WRITES). */
 export const APP_AGENT_WRITES = new Set([
   "POST /agents", "PATCH /agents", "DELETE /agents",
-  "POST /org/hold", "POST /org/chart", "POST /agents/test",
+  "POST /agents/access", "POST /org/hold", "POST /org/chart", "POST /agents/test",
   "POST /channels/telegram", "POST /channels/slack", "POST /channels/discord",
 ])
 

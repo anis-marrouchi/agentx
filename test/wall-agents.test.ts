@@ -539,3 +539,56 @@ describe("the Hub's Agents page (#2144)", () => {
     expect(page(w)).toContain('data-agm-act="restart"')
   })
 })
+
+describe("PR 1 review nits, done in PR 2 (#2144)", () => {
+  it("N1: a refused create removes the empty parents mkdir made, and keeps what was there", async () => {
+    const { removeMadeFolders } = await import("../src/daemon/admin-panel")
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "agentx-n1-")))
+    try {
+      const leaf = join(root, "a", "b", "c")
+      mkdirSync(leaf, { recursive: true })
+      removeMadeFolders(leaf, join(root, "a"))
+      expect(existsSync(join(root, "a"))).toBe(false)
+      expect(existsSync(root)).toBe(true)
+      // Someone wrote in a parent meanwhile: the walk stops there.
+      mkdirSync(leaf, { recursive: true })
+      writeFileSync(join(root, "a", "keep.txt"), "x")
+      removeMadeFolders(leaf, join(root, "a"))
+      expect(existsSync(join(root, "a", "b"))).toBe(false)
+      expect(existsSync(join(root, "a", "keep.txt"))).toBe(true)
+      // `first` not above the leaf: nothing is touched.
+      mkdirSync(join(root, "x"), { recursive: true })
+      removeMadeFolders(join(root, "x"), join(root, "y"))
+      expect(existsSync(join(root, "x"))).toBe(true)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+  it("N3: a button in the head never wraps", async () => {
+    const { WALL_AGENTS_CSS } = await import("../src/daemon/ui/pages/wall-agents.client")
+    expect(WALL_AGENTS_CSS).toContain(".agm-head .ax-btn { flex: none; white-space: nowrap; }")
+  })
+  it("the phone's Sheet: no Channels fold and no Settings link", () => {
+    const nw = agmFormHtml({ name: "S" }, "new", ENGINES, { phone: true })
+    expect(nw).not.toContain('data-agm-fold="channels"')
+    expect(nw).toContain('data-agm-fold="advanced"')
+    const ed = agmFormHtml({ id: "cx", name: "D", workspace: "/w" }, "edit", ENGINES, { phone: true })
+    expect(ed).not.toContain("#page=settings")
+    expect(ed).toContain("Settings in the Hub on the computer")
+  })
+})
+
+describe("N2: Tab stays inside the Sheet and the Remove dialog", () => {
+  it("wraps last → first and first → last, comes in from outside, else leaves it to the browser", async () => {
+    const { agmTrapTarget } = await import("../src/daemon/ui/pages/wall-agents")
+    expect(agmTrapTarget(4, 3, false)).toBe(0)
+    expect(agmTrapTarget(4, 0, true)).toBe(3)
+    expect(agmTrapTarget(4, -1, false)).toBe(0)
+    expect(agmTrapTarget(4, -1, true)).toBe(3)
+    expect(agmTrapTarget(4, 1, false)).toBeNull()
+    expect(agmTrapTarget(0, -1, false)).toBeNull()
+  })
+  it("is wired in the page's keydown for the Sheet and the dialog", async () => {
+    const { WALL_AGENTS_SCRIPT } = await import("../src/daemon/ui/pages/wall-agents.client")
+    expect(WALL_AGENTS_SCRIPT).toMatch(/ev\.key === 'Tab' && \(AGM\.ask \|\| AGM\.open\)/)
+    expect(WALL_AGENTS_SCRIPT).toContain("'.agm-rm .wsd__box' : '.agm-sheet__panel'")
+  })
+})

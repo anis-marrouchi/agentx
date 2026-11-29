@@ -69,6 +69,14 @@ describe("the one agent form", () => {
   })
 })
 
+describe("N4: every engine with seed models is in the picker", () => {
+  it("lists Antigravity's models (#2578) next to Claude Code's and Codex's", () => {
+    expect(agmModelGroups().map((g) => g.tier)).toEqual(["claude-code", "codex-cli", "antigravity-cli"])
+    expect(agmModelGroups().find((g) => g.tier === "antigravity-cli")!.models).toEqual(seedModels("antigravity-cli").map((m) => m.id))
+    expect(seedModels("antigravity-cli").length).toBeGreaterThan(0)
+  })
+})
+
 describe("the Sheet's markup", () => {
   const ENGINES: Array<[string, string]> = [["claude-code", "Claude Code"], ["codex-cli", "Codex"]]
   it("puts each error under its field, folds Channels and Advanced, opens a fold with an error", () => {

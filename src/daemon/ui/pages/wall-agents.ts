@@ -89,6 +89,9 @@ export interface AgmTestDrive { agent: string; msgs: Array<{ kind: string; text:
 export interface AgmSheetOpts {
   note?: string; bound?: AgmBound; errors?: AgmErrors; open?: { channels?: boolean; advanced?: boolean }
   base?: string; home?: string; enter?: boolean
+  /** The phone (#2144 PR 2): no Settings link (Settings is the computer's
+   *  Hub), and no Channels fold: bots are set up on the computer. */
+  phone?: boolean
 }
 /** The Remove confirm: which agent, its workspace folder, and the tasks it
  *  runs now (from the server's 409; 0 until then). */
@@ -184,7 +187,7 @@ export function agmFormHtml(f: AgmForm, mode: string, engines: Array<[string, st
   const workspace = isNew
     ? input("workspace", '<span id="agm-ws">' + agmWorkspaceLine(f, o.base || "", o.home || "") + "</span>")
     : '<div class="agm-fld"><span class="agm-lbl">Workspace</span><code class="agm-path">' + v("workspace") + "</code>" +
-      '<p class="agm-help">Channels, skills and files: <a href="' + settings + '">Settings</a>.</p></div>'
+      '<p class="agm-help">Channels, skills and files: ' + (o.phone ? "Settings in the Hub on the computer" : '<a href="' + settings + '">Settings</a>') + ".</p></div>"
   const title = isNew ? "New agent" : "Edit " + agmEsc(f.name || f.id)
   return '<div class="agm-sheet' + (o.enter ? " is-enter" : "") + '" role="dialog" aria-modal="true" aria-labelledby="agm-sheet-h">' +
     '<button type="button" class="agm-sheet__scrim" data-agm-act="close" aria-label="Close" tabindex="-1"></button>' +
@@ -201,7 +204,7 @@ export function agmFormHtml(f: AgmForm, mode: string, engines: Array<[string, st
       '<div class="ha-menu agm-combo__list" id="agm-model-list" role="listbox" aria-label="Models" hidden></div></span>',
       '<span id="agm-model-help">' + agmEsc(agmModelHelp(f.model)) + "</span>") +
     field("instructions", (a) => '<textarea id="agm-f-instructions" data-agm-f="instructions" rows="4" maxlength="4000" placeholder="' + agmEsc(agmField("instructions").ph) + '"' + a + ">" + v("instructions") + "</textarea>") +
-    channels + advanced + "</div>" +
+    (o.phone ? "" : channels) + advanced + "</div>" +
     '<div class="agm-sheet__foot"><span class="wdo__n" id="agm-n-form" role="status">' + agmEsc(o.note || "") + "</span>" +
     '<button type="button" class="ax-btn ax-btn--ghost" data-agm-act="close">Cancel</button>' +
     '<button type="submit" class="ax-btn ax-btn--primary">' + (isNew ? "Create agent" : "Save") + "</button></div></form></div>"
@@ -282,6 +285,17 @@ export function agmEmptyHtml(owner: boolean, loading: boolean): string {
   if (loading) return '<div class="agm-skel" aria-busy="true" aria-label="Loading agents">' + '<div class="agm-skel__row"><span></span><span></span></div>'.repeat(3) + "</div>"
   return '<div class="agm-empty"><p>' + (owner ? "No agents yet. Create one to give it work." : "No machine reports an agent yet. They show here once a machine answers.") + "</p>" +
     (owner ? '<button type="button" class="ax-btn ax-btn--sm" data-agm-act="new">' + agmIcon("plus") + "New agent</button>" : "") + "</div>"
+}
+
+/** Where Tab goes in a modal, the Sheet or the Remove dialog (C13, #2144
+ *  N2): from the last control to the first, from the first back to the
+ *  last, and in from outside. Null: the browser moves it, inside. */
+export function agmTrapTarget(n: number, at: number, back: boolean): number | null {
+  if (n <= 0) return null
+  if (at < 0) return back ? n - 1 : 0
+  if (!back && at === n - 1) return 0
+  if (back && at === 0) return n - 1
+  return null
 }
 
 /** Remove, as an alert dialog that names what goes and what stays. With
