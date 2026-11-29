@@ -18,6 +18,7 @@ import type { HaRow } from "../../daemon/ui/pages/hub-agents"
 import { engineName, orgNode, type OrgReply } from "../settings/data"
 import { EngineLogo } from "../settings/parts"
 import { runHref } from "./latest"
+import { pauseUrl } from "../task/runs"
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
@@ -41,7 +42,7 @@ export function engineActions(r: Pick<HaRow, "id" | "state" | "taskId" | "nodeUr
 
 /** Where Stop run goes: the machine that holds the run (wall-live lvAct). */
 export function stopRunUrl(nodeUrl: string): string {
-  return "/api/admin/wall/live/pause?node=" + encodeURIComponent(nodeUrl)
+  return pauseUrl(nodeUrl, "pause")
 }
 
 /** An agent's engine logo (#2374 Machines rows, #2615: the engine when it
