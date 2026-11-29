@@ -23,6 +23,23 @@ function addCss(href: string) {
   document.head.appendChild(l)
 }
 
+// The image is 4 MB, so it is fetched whole and read from memory. Static
+// hosts such as Cloudflare Pages do not answer the Range requests the
+// SDK's URL disk needs. The guest's root overlay takes all writes.
+async function memoryDisk(url: string) {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`could not download the Linux image (HTTP ${res.status})`)
+  const buf = new Uint8Array(await res.arrayBuffer())
+  return {
+    size: buf.length,
+    readOnly: true,
+    read(off: number, views: Uint8Array[]) {
+      for (const v of views) { v.set(buf.subarray(off, off + v.length)); off += v.length }
+    },
+    write() { throw new Error("read-only image") },
+  }
+}
+
 async function start() {
   if (state.value === "booting" || state.value === "running") return
   state.value = "booting"
@@ -45,7 +62,7 @@ async function start() {
     bin.writeFile("/agentx", AGENTX_DEMO_SH, { mode: 0o755 })
     // Mounting straight over /usr/local/bin stops Alpine from booting, so the
     // command is mounted aside and linked onto PATH once the guest is up.
-    vm = await uk.createKernel({ distro: withBase("/try/alpine.erofs"), mounts: { "/mnt/agentx": bin } })
+    vm = await uk.createKernel({ distro: await memoryDisk(withBase("/try/alpine.erofs")), mounts: { "/mnt/agentx": bin } })
     vm.onOutput((bytes: Uint8Array) => term.write(bytes))
     term.onData((d: string) => vm.write(d))
     vm.resize(term.cols, term.rows)
