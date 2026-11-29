@@ -5,6 +5,8 @@ on:
     branches: [main, docs-v2]
     paths:
       - "docs/**"
+      # The desktop simulator on /try runs the Hub's own build (#2639).
+      - "src/hub/**"
       - "docs-holding/**"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -12,6 +14,7 @@ on:
   pull_request:
     paths:
       - "docs/**"
+      - "src/hub/**"
       - "docs-holding/**"
       - "package.json"
       - "pnpm-lock.yaml"

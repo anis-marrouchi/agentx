@@ -1,0 +1,31 @@
+{
+  "id": "ask-an-agent",
+  "title": "Ask an agent",
+  "blurb": "Start AgentX, open the app and ask Coder to fix a bug. The answer streams back.",
+  "seed": {
+    "agents": [
+      { "id": "coder", "name": "Coder", "role": "Writes and fixes code", "status": "idle" },
+      { "id": "writer", "name": "Writer", "role": "Writes posts and pages", "status": "done" },
+      { "id": "devops", "name": "DevOps", "role": "Publishes the sites", "status": "done" }
+    ],
+    "threads": [],
+    "waiting": []
+  },
+  "steps": [
+    { "do": "caption", "text": "AgentX runs on your own computer. Start it from a terminal." },
+    { "do": "terminal.open", "title": "Terminal" },
+    { "do": "terminal.type", "text": "agentx daemon start", "output": ["Starting AgentX on this computer…", "✓ 3 agents ready: Coder, Writer, DevOps", "✓ Hub ready at http://localhost:18800/hub"] },
+    { "do": "wait", "ms": 900 },
+    { "do": "caption", "text": "Open the AgentX app." },
+    { "do": "app.open", "hash": "#page=home&agent=coder" },
+    { "do": "caption", "text": "Ask an agent in plain words." },
+    { "do": "app.type", "target": "placeholder:Message", "text": "The checkout button does nothing on the Olive & Co site. Fix it and show me." },
+    { "do": "app.click", "target": "label:Send" },
+    { "do": "caption", "text": "Coder works on your computer, with the coding agent you already use." },
+    { "do": "wait", "ms": 2200 },
+    { "do": "app.push", "event": { "kind": "reply", "thread": "coder", "text": "Fixed. The click handler was attached before the button was on the page, so clicks went nowhere.\n\n- Moved it into `checkout.js`, after the page loads\n- Ran the tests: **12 passed**\n- The fix is on the branch `fix-checkout-button`, ready for your review" } },
+    { "do": "caption", "text": "The answer comes back as it is written." },
+    { "do": "wait", "ms": 3000 },
+    { "do": "caption", "text": "" }
+  ]
+}

@@ -1,9 +1,23 @@
 ---
 title: Try AgentX in your browser
-description: A real Linux shell in this tab, with a demo agentx command. Nothing to install.
+description: Watch AgentX on a desktop in this tab, then try a real Linux shell with a demo agentx command. Nothing to install.
 ---
 
 # Try AgentX in your browser
+
+Pick an example and watch. Press **Full screen** to see it large.
+
+<ClientOnly>
+  <TryDesktop />
+</ClientOnly>
+
+- **This is the real AgentX app.** The window shows the same Hub you get when you install AgentX. Only the agents' answers are made up, and nothing leaves your device.
+- **The three examples:** ask an agent to fix a bug, say yes before an agent publishes, and two agents working on one request.
+- **Pause** stops after the step that is playing. **Restart** plays the example from the start.
+
+To run AgentX on your own computer, see [Install](/install).
+
+## Look under the hood: a real Linux shell
 
 Press **Start Linux**. A real Linux kernel ([unkernel](https://github.com/pithings/unkernel)) boots Alpine Linux in this tab, on your device. Then type `agentx demo`.
 
@@ -16,15 +30,14 @@ Press **Start Linux**. A real Linux kernel ([unkernel](https://github.com/pithin
 - **Browsers:** Chrome or Edge 137+, Firefox 153+, Safari 27+. It works best on a desktop.
 - **No internet in the shell.** `apk add` needs a network proxy this page doesn't have.
 
-To run the real AgentX on your own machine, see [Install](/install).
-
 ## Check it worked
 
-- The status line above the shell says **Running in this tab**.
-- `agentx status` lists two agents, CX and Builder, and says `model none (scripted demo replies)`.
+- The desktop example starts on its own when it comes into view. The caption at the bottom says what is happening.
+- In the shell, the status line says **Running in this tab**, and `agentx status` lists two agents, CX and Builder, with `model none (scripted demo replies)`.
 
 ## If something is wrong
 
-- **"Could not start: … JSPI …"**: the browser is too old. Use Chrome or Edge 137+, Firefox 153+ or Safari 27+.
+- **The AgentX window stays empty**: press **Restart**. If it is still empty, reload the page.
+- **"Could not start: … JSPI …"**: the browser is too old for the shell. Use Chrome or Edge 137+, Firefox 153+ or Safari 27+.
 - **The shell stopped**: press **Start again**. Each start is a fresh system, and nothing is kept.
 - **A command is missing**: the shell has no internet, so `apk add` can't install anything. Try the real AgentX with [Install](/install).
