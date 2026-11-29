@@ -257,3 +257,16 @@ export function IconButton({ icon, label, onClick, disabled }: { icon: string; l
     </Tooltip>
   )
 }
+
+/** A dialog's own Advanced fold (not a pane row, so not in search). */
+export function Disclosed({ open, onOpenChange, children }: { open: boolean; onOpenChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <div className="border-t border-border pt-1">
+      <button type="button" aria-expanded={open} onClick={() => onOpenChange(!open)} className="flex min-h-9 w-full cursor-pointer items-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Icon name="chevron-right" className={"size-3.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none" + (open ? " rotate-90" : "")} />
+        Advanced
+      </button>
+      <div hidden={!open} className="flex flex-col gap-3 pb-1 pl-5">{children}</div>
+    </div>
+  )
+}

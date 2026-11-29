@@ -48,6 +48,17 @@ Old addresses still work: `/hub#page=settings&section=<name>` opens the matching
 
 The old page stays for viewers the new Settings is not drawn for (the legacy Hub), and for the few panes the new Settings links to with `old=1`.
 
+## Add an agent
+
+1. **Browser:** in **Settings**, open **General** and select **Add agent**.
+2. Type the agent id and its name.
+3. Optional: under **Picture**, select **Choose** and pick a PNG, JPEG or WebP file of up to 1 MB. It is cut to a square.
+4. Under **Computer**, pick the machine it runs on. The list shows this computer and each linked machine the dashboard has a token for (see [Mesh](#mesh)). The agent and its workspace are made on that machine.
+5. Fill in the wake words, the AI engine and, if you want, a model, then select **Add agent**.
+6. On the machine you picked, run `agentx daemon restart --when-idle`. The agent starts after the restart.
+
+If the picture is refused after the agent is made, the agent stays and the dialog says why. Set the picture again on the agent's profile, from the Hub of the machine it runs on.
+
 ## Try an agent
 
 1. **Browser:** open the Hub and select **Settings**. **Agents** opens first.

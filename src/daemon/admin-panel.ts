@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, rmSync, rmdirSync, mkdirSync, copyFileSync, readdirSync, statSync, accessSync, constants as fsConstants } from "fs"
 import { dirname, resolve } from "path"
-import { INSTRUCTIONS_MAX, agmFieldProblem } from "@/agents/agent-form"
+import { INSTRUCTIONS_MAX, agmFieldProblem, type AgmComputer } from "@/agents/agent-form"
 import type { IncomingMessage, ServerResponse } from "http"
 import { mutateAgentxConfig } from "./config-mutate"
 import { modelAfterSwitch } from "@/agents/engine-model"
@@ -493,7 +493,25 @@ function getAdminState() {
   }))
   return { exists: true, agents, telegram, slack, discord, gitlab, whatsapp, email, whatsappTriage: whatsappTriageSettings(cfg), crons, sensors, hostJobs, webhooks, mesh, daemonUrl, nodeName: cfg.node?.name, business, boards, notifications, screen: screenSettings((cfg as any).screen), wikiNotes: wikiNotesSettings((cfg as any).wikiNotes), actions, wikiCurator: wikiCuratorSettings(cfg), hubLayout: resolveHubLayout((cfg as any).dashboard?.hub),
     // Where a new agent's workspace resolves (#2144): the daemon's folder and the home folder.
-    folders: { base: process.cwd(), home: process.env.HOME || "" } }
+    folders: { base: process.cwd(), home: process.env.HOME || "" },
+    computers: computerChoices(cfg) }
+}
+
+/** The machines the Add agent form offers (#2101 R6): this one first, then
+ *  each `dashboard.daemons` entry with a token, the ones the dashboard's
+ *  peer proxy (board-dashboard.ts findPeer) can send the create to. A mesh
+ *  peer the dashboard holds no token for is left out: the proxy would
+ *  refuse it. Names and addresses only, never the token. */
+export function computerChoices(cfg: any): AgmComputer[] {
+  const out: AgmComputer[] = [{ id: "", name: String(cfg?.node?.name || "This computer"), here: true }]
+  const seen = new Set<string>()
+  for (const d of Array.isArray(cfg?.dashboard?.daemons) ? cfg.dashboard.daemons : []) {
+    const id = String(d?.url || "").trim().replace(/\/+$/, "")
+    if (!id || seen.has(id) || !(d?.dashboardToken || d?.token)) continue
+    seen.add(id)
+    out.push({ id, name: String(d?.name || id) })
+  }
+  return out
 }
 
 // ========================================================================

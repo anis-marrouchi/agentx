@@ -21,6 +21,11 @@ export interface AgmForm {
   /** The owner said yes to moving this machine's one Slack or Discord bot
    *  away from the agent it answers as now. */
   moveSlack?: boolean; moveDiscord?: boolean
+  /** The picture's file name, once one is picked (#2101 R6). The file itself
+   *  goes up after the agent is made (agmPicturePath). */
+  picture?: string
+  /** The machine the agent is made on: an id from agmComputers, "" for this one (#2101 R6). */
+  computer?: string
 }
 export type AgmKey = keyof AgmForm
 /** Field key -> the sentence shown under that field. */
@@ -46,6 +51,8 @@ export function agmFields(): AgmFieldDef[] {
     { key: "id", label: "Agent id", help: "From the name if empty: lowercase letters, digits, - and _", ph: "sales", group: "basic", only: "new" },
     { key: "role", label: "Role", help: "Its title on the org chart", ph: "Sales lead", group: "basic" },
     { key: "workspace", label: "Workspace", help: "The folder it works in. Empty: agents/<id> in the daemon's folder", ph: "~/work/sales", group: "basic", only: "new" },
+    { key: "picture", label: "Picture", help: "PNG, JPEG or WebP, up to 1 MB. Cut to a square", ph: "", group: "basic", only: "new" },
+    { key: "computer", label: "Computer", help: "The machine it runs on. Link more in Settings › Mesh", ph: "", group: "basic", only: "new" },
     { key: "tier", label: "AI engine", help: "", ph: "", group: "basic" },
     { key: "model", label: "Model", help: "Empty: the engine's default", ph: "claude-sonnet-5-5", group: "basic" },
     { key: "instructions", label: "Instructions", help: "Up to 4,000 characters. Longer ones go in its CLAUDE.md", ph: "You answer pricing questions.", group: "basic" },
@@ -84,6 +91,38 @@ export function agmModelHelp(model: unknown): string {
   const m = String(model == null ? "" : model).trim()
   if (!m) return agmField("model").help
   return agmModelGroups().some((g) => g.models.indexOf(m) >= 0) ? "" : "Not in the list: checked on first run"
+}
+
+/** What is wrong with a picked picture file, or "": the checks the server
+ *  makes (src/pictures/pictures.ts), with its sentences, before the file is
+ *  sent. The server still reads the bytes and re-encodes them. */
+export function agmPictureProblem(file: { size: number; type: string } | null | undefined): string {
+  if (!file) return ""
+  const type = String(file.type || "").toLowerCase()
+  if (type === "image/svg+xml") return "SVG pictures are not accepted. Use a PNG, JPEG or WebP file."
+  if (["image/png", "image/jpeg", "image/webp"].indexOf(type) < 0) return "That file is not a picture. Use a PNG, JPEG or WebP file."
+  if (!file.size) return "The file is empty. Use a PNG, JPEG or WebP picture."
+  const max = 1024 * 1024
+  if (file.size > max) {
+    return "The picture is " + (file.size / max).toFixed(1) + " MB; the limit is 1 MB. Make it smaller and try again."
+  }
+  return ""
+}
+
+/** Where an agent's picture is set, as the body of a PUT (pictures-panel.ts). */
+export function agmPicturePath(id: string): string {
+  return "/api/admin/pictures/agent/" + encodeURIComponent(id)
+}
+
+/** A machine a new agent can be made on (GET /api/admin/state `computers`).
+ *  `id` "" is this machine; another is the address the dashboard's peer
+ *  proxy knows it by, sent as X-Agentx-Peer. */
+export interface AgmComputer { id: string; name: string; here?: boolean }
+
+/** The headers that send a call to the picked machine: none for this one. */
+export function agmComputerHeaders(computer: unknown): Record<string, string> {
+  const c = String(computer == null ? "" : computer).trim()
+  return c ? { "X-Agentx-Peer": c } : {}
 }
 
 /** An agent id from a name: lowercase letters, digits, - and _. */
@@ -130,7 +169,7 @@ export function agmCreateErrors(f: AgmForm, bound?: AgmBound): AgmErrors {
 
 /** The first problem, in form order, so a one-line note can say it. */
 export function agmFirstError(errors: AgmErrors): string {
-  const order: AgmKey[] = ["name", "id", "role", "workspace", "tier", "model", "instructions", "triggers", "publicApi", "telegramEnv", "discordEnv", "moveDiscord", "slackBotEnv", "slackAppEnv", "moveSlack"]
+  const order: AgmKey[] = ["name", "id", "role", "workspace", "picture", "computer", "tier", "model", "instructions", "triggers", "publicApi", "telegramEnv", "discordEnv", "moveDiscord", "slackBotEnv", "slackAppEnv", "moveSlack"]
   for (const k of order) if (errors[k]) return errors[k] as string
   return ""
 }
