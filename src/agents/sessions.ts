@@ -66,7 +66,15 @@ export interface Session {
    *  source's last user message from it while this chat has none of its
    *  own. No message is ever copied into this chat. */
   continuedFrom?: { channel: string; chatId: string }
+  /** The CLI this chat was moved to when its own was near a limit (#2351).
+   *  While set, every turn of the chat runs there and resumes that CLI's
+   *  session. A rotation keeps it; clearEngineMove (the return) and
+   *  clearSession end it. Names only. */
+  engineMove?: EngineMove
 }
+
+/** Where a moved chat runs (#2351): the CLI's tier and the model there. */
+export interface EngineMove { tier: string; model: string; why: string; at: number }
 
 /** Store the session's model, or drop one left from an earlier session:
  *  a stale model would make the next turn rotate for nothing. */
@@ -431,6 +439,9 @@ export class SessionStore {
       opencodeSessionId: prev?.opencodeSessionId,
       antigravitySessionId: prev?.antigravitySessionId,
       sessionModel: prev?.sessionModel,
+      // Carried with the ids (#2351 C1): a moved chat keeps resuming the
+      // CLI it moved to, never a Claude session that misses those turns.
+      engineMove: prev?.engineMove,
       turnCount: prev?.turnCount,
       lastTurnInputTokens: prev?.lastTurnInputTokens,
       lastTurnContextTokens: prev?.lastTurnContextTokens,
@@ -590,6 +601,24 @@ export class SessionStore {
     const from = this.peekSession(agentId, channel, chatId)?.continuedFrom
     if (!from) return null
     return priorUserMessage(this.peekSession(agentId, from.channel, from.chatId)?.messages, currentMessage)
+  }
+
+  /** The CLI this chat was moved to (#2351), if any. */
+  getEngineMove(agentId: string, channel: string, chatId: string): EngineMove | undefined {
+    return this.getSession(agentId, channel, chatId).engineMove
+  }
+
+  /**
+   * Move the chat to another CLI (#2351): the old native session ids go (a
+   * new session starts there, with today's history pushed in) and the move
+   * is stored. No rotation memo is made: on a full Claude it would spend
+   * the quota the move is for (design 7257588874, blocker 5).
+   */
+  setEngineMove(agentId: string, channel: string, chatId: string, move: EngineMove): void {
+    this.clearClaudeSessionId(agentId, channel, chatId)
+    const session = this.getSession(agentId, channel, chatId)
+    session.engineMove = move
+    this.save(session)
   }
 
   /** The model the chat's native session runs on (#2001), if stored. */
@@ -1099,6 +1128,16 @@ export class SessionStore {
     this.save(session)
   }
 
+  /** End a chat's move (#2351 "engine-return"): its next turn runs on the
+   *  agent's own CLI with a new session. No rotation memo is made. */
+  clearEngineMove(agentId: string, channel: string, chatId: string): void {
+    const session = this.getSession(agentId, channel, chatId)
+    if (!session.engineMove) return
+    this.clearClaudeSessionId(agentId, channel, chatId)
+    delete session.engineMove
+    this.save(session)
+  }
+
   /** Record the Rules Registry block hash this session got (#809). */
   setRulesHash(agentId: string, channel: string, chatId: string, hash: string): void {
     const session = this.getSession(agentId, channel, chatId)
@@ -1116,6 +1155,7 @@ export class SessionStore {
   clearSession(agentId: string, channel: string, chatId: string): void {
     const session = this.getSession(agentId, channel, chatId)
     session.messages = []
+    delete session.engineMove
     delete session.claudeSessionId
     delete session.codexSessionId
     delete session.opencodeSessionId

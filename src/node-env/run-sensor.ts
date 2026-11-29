@@ -135,6 +135,9 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
     return { ...(await use(e)), model: m?.model ?? null, ...(m && { exactModel: m.exact }) }
   }))
   const accounts: Partial<Record<CliProvider, boolean>> = {}
-  for (const [p, s] of Object.entries(state) as [CliProvider, CliAccounts[CliProvider]][]) accounts[p] = s?.auto === true
+  for (const e of engines) {
+    const p = e.cli.account?.provider as CliProvider | undefined
+    if (p && state[p]) accounts[p] = state[p]?.auto === true
+  }
   return { agent: agentId, checkedAt: iso(now), current, others: rest, switch: { accounts, cli: "off" } }
 }

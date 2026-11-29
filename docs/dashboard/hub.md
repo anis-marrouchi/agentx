@@ -442,6 +442,39 @@ What it does not do:
 - When no other account has room, the run is held as before. An account whose usage was not read lately is read then, so the run's next try can switch to it.
 - Codex accounts do not switch automatically yet.
 
+### Move an agent to another CLI when Claude Code is held
+
+When every Claude Code account is held, AgentX can run an agent's new chats on another CLI, such as Codex, with the same model or the closest one. It is off by default, and no agent may move until you allow it.
+
+The Settings page for it comes in a later release. Until then, add this to `~/.agentx/cli-accounts.json`, next to the account entries:
+
+```json
+"limitSwitch": {
+  "cli": true,
+  "mayDropModel": false,
+  "order": ["codex"],
+  "agents": { "coder-agent": { "clis": ["codex"], "accepted": [] } }
+}
+```
+
+A chat moves only when all of these hold:
+- the chat would start a new Claude Code session, and the plan gate holds it after the account switch above found no account with room;
+- the agent is listed under `agents`, and the CLI is in its `clis`;
+- that CLI is installed and signed in, its usage was read, every window is under 100%, and it has a matching model;
+- nothing the agent uses would be lost there. The check lists MCP servers in `.mcp.json` other than `agentx`, skills in `.claude/skills`, your own hooks in `.claude/settings.json` (AgentX's own guard and log hooks do not count) and enabled plugins, as `mcp:github`, `skill:gitlab`, `hook:Stop` or `plugin:name`. To allow a move anyway, put those names in `accepted`. A new skill or hook stops the move again until you add it.
+
+A moved chat keeps running on that CLI, and resumes its session there, across turns and across midnight. It comes back to Claude Code at its next new session when Claude Code has room again (not within 15 minutes of the move), when you turn `cli` off, or when the other CLI hits its own limit. A run with autonomy `report` or `propose`, or with person limits, never moves: it runs on Claude Code, beside the moved chat. A move makes no extra model call. The new CLI starts a new session with today's chat history.
+
+With `mayDropModel` on, when no CLI has room and the hold is a model's own weekly window (for example `seven_day_opus`), the run uses the next smaller model on Claude Code instead. A 5-hour or shared weekly hold never does this.
+
+The daemon log has one line for each change, for example `[coder-agent] cli switch telegram:123: moved to codex on gpt-6.2-astra (closest model): claude held (five_hour)`, and a line for each refusal giving the reason for every CLI it tried. `lastMove` in the file records each agent's last move, with names only.
+
+An agent can ask for its next new session to run on another CLI with `agentx_node` and `move: "codex"`. The request goes through the same checks, and a refusal gives the reason. An agent has at most one pending move. A new request replaces it, and it expires after an hour.
+
+The Codex usage comes from the session files Codex writes on this computer, for the last 14 days. Codex use on another computer is not seen. If Codex refuses a run for its limit, AgentX marks it full until its reset (or for an hour) and does not move to it again until then.
+
+**Rollback:** an AgentX version older than this one ignores `limitSwitch`, and its next account change deletes the key from the file. That reads as off with no agent allowed, so nothing moves. A chat that had moved starts a new Claude Code session. After you upgrade again, add the settings back.
+
 ### Check the account switch worked
 
 Pick a profile, then start a new task for a Claude Code agent and ask it to run `echo $CLAUDE_CONFIG_DIR`. It prints the profile's folder.

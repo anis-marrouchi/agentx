@@ -923,7 +923,10 @@ const TOOLS = [
       "Every section has its check time. " +
       "Call it before you state or act on any of these facts (\"is there a usage limit right now?\", \"what machine am I on?\", " +
       "\"is gh installed?\"), answer from it, and quote the check time. Never answer them from memory or earlier messages: " +
-      "notes about limits and resets go stale within hours.",
+      "notes about limits and resets go stale within hours. " +
+      "With `move` (a CLI: codex, claude): ask that your next new session runs on that CLI, when the owner allowed it for you. " +
+      "It is checked now (switch on, CLI allowed, installed, signed in, read, room, model, fit check) and refused with the reason, " +
+      "or kept as your one pending move (a new one replaces it; it expires after an hour).",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -932,6 +935,8 @@ const TOOLS = [
           enum: ["text", "json"],
           description: "\"text\" (default) is a short report; \"json\" is the full GET /api/node body.",
         },
+        move: { type: "string", description: "A CLI to move your next new session to (codex, claude)." },
+        reason: { type: "string", description: "With move: why, in a few words (logged, names only)." },
       },
     },
   },
@@ -2026,6 +2031,19 @@ async function handleToolCall(
     }
 
     case "agentx_node": {
+      if (typeof args.move === "string") {
+        if (!process.env.AGENTX_AGENT_ID) return { content: [{ type: "text", text: "move needs an agent run (AGENTX_AGENT_ID is not set)." }] }
+        const res = await daemonFetch(`${daemonUrl()}/api/node/move`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent: process.env.AGENTX_AGENT_ID, cli: args.move, reason: args.reason }),
+        })
+        const data = await res.json().catch(() => ({})) as any
+        const text = res.ok
+          ? `Pending: your next new session runs on ${data.pending?.cli} (${data.pending?.reason}). It expires in an hour if unused.`
+          : data.error ?? `The node did not answer: HTTP ${res.status}`
+        return { content: [{ type: "text", text }] }
+      }
       const json = args.format === "json"
       // The calling agent's own "This run" section (#2351): its CLI, model and plan use, and the other CLIs.
       const q = new URLSearchParams({ ...(json ? {} : { format: "text" }), ...(process.env.AGENTX_AGENT_ID && { agent: process.env.AGENTX_AGENT_ID }) }).toString()

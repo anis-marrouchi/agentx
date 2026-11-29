@@ -21,7 +21,7 @@ import {
 } from "@/decisions/seats/session-continuity"
 import { executeTask, warmProcessChat, withCallerEnv, type AgentTask, type AgentResponse, type StreamCallback, type ThinkingCallback, type AgentPeer } from "./runtime"
 import { friendlyModelError, renderFriendlyError } from "./error-map"
-import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests } from "./sessions"
+import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests, type EngineMove } from "./sessions"
 import { shouldCaptureEntry } from "@/wiki/capture-filter"
 import { CAPTURE_RUNS_FILE, recordCaptureSkip, recordCaptureWrite } from "@/wiki/capture-runs"
 import { WikiHub } from "@/wiki"
@@ -80,7 +80,8 @@ import { preflightOverageGate } from "./overage-status"
 import { getProcessRegistry } from "./process-registry-instance"
 import { getMessageRouter } from "@/channels/router-instance"
 import { autoSwitchClaudeAccount } from "./account-auto-switch"
-import { preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget } from "./claude-code-quota"
+import { effectiveEngine, guardedInMovedChat, isGuardedTask, providerOfTier } from "./engine-move"
+import { activeProviderHold, preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget } from "./claude-code-quota"
 import { priorityOfTask, setPlanPriority } from "./plan-priority"
 import { budgetConfigFrom, budgetProjectOf, preflightBudgetGate, setAgentBudgets, setBudgetProjectResolver } from "./agent-budget"
 import { holdMessage, holdsRoot } from "./holds"
@@ -122,7 +123,11 @@ import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchC
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
 import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
-import { claudeSessionInDir, DEFAULT_PROFILE } from "@/agents/cli-accounts"
+import { changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { turnEngine, type TurnEngine } from "./limit-switch-turn"
+import { fitLosses } from "./limit-switch-fit"
+import { markCliFull } from "./limit-switch"
+import { runSensor } from "@/node-env/run-sensor"
 
 /** Own limit for each preparation step, in ms. The run's pre-spawn
  *  deadline is minutes; these are seconds, and a best-effort step that
@@ -1489,6 +1494,46 @@ export class AgentRegistry {
   private slotFull(state: AgentState): boolean {
     return state.activeTasks >= state.def.maxConcurrent
       || (state.activeTasks > 0 && this.pendingTiers.has(state.id))
+  }
+
+  /** Whether a CLI command is installed, from the node's program check
+   *  (the daemon sets it; null = not known). Used by the CLI switch (#2351). */
+  private cliInstalled: (command: string) => boolean | null = () => null
+  setCliInstalled(fn: (command: string) => boolean | null): void { this.cliInstalled = fn }
+
+  /** Keep, end or make this chat's CLI move for the turn (#2351, limit-switch-turn.ts). */
+  private async turnEngineFor(def: AgentDef, task: AgentTask, channel: string, chatId: string, guarded: boolean, claudeAccount: { account: string } | undefined): Promise<TurnEngine> {
+    const agentId = task.agentId
+    const now = Date.now()
+    const runModel = task.model || def.model
+    return turnEngine({ agentId, tier: def.tier, model: runModel, channel, chatId, guarded }, {
+      now,
+      settings: () => readCliAccounts().limitSwitch,
+      getMove: () => this.sessions.getEngineMove(agentId, channel, chatId),
+      setMove: (m) => this.sessions.setEngineMove(agentId, channel, chatId, m),
+      endMove: () => this.sessions.clearEngineMove(agentId, channel, chatId),
+      // A stale session is rotated later in this turn, so it counts as none
+      // here: a cold start after idle is the common held case. Read before
+      // the turn's own message bumps the idle time.
+      resumeId: (tier) => this.sessions.isSessionStale(agentId, channel, chatId)
+        ? undefined
+        : this.resumeIdFor(agentId, tier as AgentDef["tier"], channel, chatId),
+      ownHold: () => {
+        if (def.tier !== "claude-code") return null
+        const priority = priorityOfTask(task)
+        const gate = preflightQuotaGate(false, now, runModel, priority, claudeAccount?.account)
+        if (!gate) return null
+        // Same vendor first (#2634): another Claude account with room wins over another CLI.
+        if (claudeAccount && autoSwitchClaudeAccount(claudeAccount.account, gate, { model: runModel, priority }, { log: (m) => this.log(m) })) return null
+        return { window: activeProviderHold(now, runModel, claudeAccount?.account)?.window }
+      },
+      holdWindow: () => def.tier === "claude-code" ? activeProviderHold(now, runModel, claudeAccount?.account)?.window : undefined,
+      sensor: () => runSensor(agentId, this.config.agents, { now, installed: (c) => this.cliInstalled(c) }),
+      losses: (tier) => fitLosses(def.workspace, tier),
+      record: (fn) => { changeLimitSwitch(fn) },
+      rotated: (reason) => getEventBus().emit("session:rotated", { agentId, channel, chatId, reason, at: new Date().toISOString() }),
+      log: (m) => this.log(m),
+    })
   }
 
   /** The native session a run on `tier` resumes for this chat. Each engine
@@ -3571,14 +3616,30 @@ export class AgentRegistry {
     requestGatePending.then(() => { requestGateSettled = true }, () => { requestGateSettled = true })
     const chatId = qChatId
     const senderName = task.context?.sender || "User"
-    const isCodexCli = state.def.tier === "codex-cli"
+    // The engine this turn runs on (#2351): the CLI the chat was moved to,
+    // or the agent's own. Every tier and model check of the turn reads it.
+    // A guarded turn in a moved chat runs on the agent's own claude-code,
+    // fresh, and leaves the moved session alone (review C2, C7).
+    const guardedTurn = isGuardedTask(task)
+    let engineMove: EngineMove | undefined
+    let dropModel: string | undefined
+    try {
+      ({ move: engineMove, dropModel } = await this.turnEngineFor(state.def, task, channel, chatId, guardedTurn, claudeAccount))
+    } catch (e: any) {
+      // The switch never stops a turn: it runs on the agent's own CLI.
+      this.log(`[${task.agentId}] cli switch check failed: ${e?.message ?? e}`)
+      engineMove = this.sessions.getEngineMove(task.agentId, channel, chatId)
+    }
+    const runDef = effectiveEngine(state.def, engineMove, guardedTurn)
+    const outsideMovedSession = guardedInMovedChat(engineMove, guardedTurn)
+    const isCodexCli = runDef.tier === "codex-cli"
 
     // Session profile (#615): what this channel's sessions get up front.
     // `lean` (github, a2a, workflow, cron by default) hands the landscape,
     // chat history and cross-chat context over on demand through the
     // agentx MCP tools and starts Claude Code without user-level MCP
     // servers, skills and settings. Chat channels stay `full`.
-    const sessionProfile = resolveSessionProfile(this.config.session, channel, state.def.tier)
+    const sessionProfile = resolveSessionProfile(this.config.session, channel, runDef.tier)
     const lean = leanConfig(this.config.session)
     // An isolated run (#990) gets none of the context below, pushed or on
     // demand: only its own message.
@@ -3588,7 +3649,7 @@ export class AgentRegistry {
     // (#2009), behind its own switch (off by default); its history and
     // other chats stay pushed. Only Claude Code: the full profile adds the
     // agentx tools to it.
-    const fullLandscapeOnDemand = !isolated && sessionProfile === "full" && state.def.tier === "claude-code" && this.config.session.fullContextOnDemand
+    const fullLandscapeOnDemand = !isolated && sessionProfile === "full" && runDef.tier === "claude-code" && this.config.session.fullContextOnDemand
 
     // Whether this conversation was under way before this turn (#2102 review
     // B5), read before any rotation below (fresh, stale, tier, max-turns,
@@ -3837,13 +3898,13 @@ export class AgentRegistry {
     }
 
     // Decide whether to resume or start fresh
-    let resumeSessionId = this.resumeIdFor(task.agentId, state.def.tier, channel, chatId)
+    let resumeSessionId = outsideMovedSession ? undefined : this.resumeIdFor(task.agentId, runDef.tier, channel, chatId)
 
     // After an account switch (#2630 review): a session the account's folder
     // does not have cannot --resume (a profile with its own projects/); start
     // fresh instead of failing every turn. An unreadable folder keeps it; the
     // default folder is where sessions always were, so it is not checked.
-    if (resumeSessionId && claudeAccount && claudeAccount.account !== DEFAULT_PROFILE && claudeSessionInDir(claudeAccount.dir, resumeSessionId) === false) {
+    if (resumeSessionId && runDef.tier === "claude-code" && claudeAccount && claudeAccount.account !== DEFAULT_PROFILE && claudeSessionInDir(claudeAccount.dir, resumeSessionId) === false) {
       this.log(`[${task.agentId}] session ${resumeSessionId.slice(0, 8)} is not in claude account ${claudeAccount.account} (${claudeAccount.dir}), starting fresh`)
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       resumeSessionId = undefined
@@ -3852,7 +3913,7 @@ export class AgentRegistry {
     // If session is stale (idle > staleMinutes), start fresh with full context rebuild
     if (resumeSessionId && this.sessions.isSessionStale(task.agentId, channel, chatId, priorIdleMs)) {
       this.log(`[${task.agentId}] session stale for ${channel}:${chatId}, starting fresh`)
-      if (state.def.tier === "claude-code") {
+      if (runDef.tier === "claude-code") {
         void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "stale")
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
@@ -3872,7 +3933,7 @@ export class AgentRegistry {
     if (resumeSessionId && this.sessions.shouldRotateByTierTwo(task.agentId, channel, chatId)) {
       const lastTokens = this.sessions.getLastTurnContextTokens(task.agentId, channel, chatId)
       this.log(`[${task.agentId}] tier-2 rotation for ${channel}:${chatId} (last turn context: ${lastTokens} tokens ≥ ${this.sessions.getTierTwoThresholdTokens(channel)})`)
-      if (state.def.tier === "claude-code") {
+      if (runDef.tier === "claude-code") {
         void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "tier-2")
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
@@ -3892,7 +3953,7 @@ export class AgentRegistry {
     if (resumeSessionId && this.sessions.shouldRotateByTurns(task.agentId, channel, chatId)) {
       const turns = this.sessions.getTurnCount(task.agentId, channel, chatId)
       this.log(`[${task.agentId}] max-turns rotation for ${channel}:${chatId} (${turns} turns ≥ ${this.sessions.getMaxTurnsPerSession()})`)
-      if (state.def.tier === "claude-code") {
+      if (runDef.tier === "claude-code") {
         void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "max-turns")
       }
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
@@ -3924,7 +3985,7 @@ export class AgentRegistry {
       // It is the same kind of fixed rule, so it takes triage's place.
       const jobRow = !task.model
         ? tableModelFor({
-            tier: state.def.tier,
+            tier: runDef.tier,
             jobType: jobTypeOf(task.agentId, channel, chatId, task.workflowId, wakeKindOf(task.context)),
             rows: this.config.decisions.routing.jobModels,
             isFollowUp: Boolean(resumeSessionId),
@@ -3935,7 +3996,7 @@ export class AgentRegistry {
         ? jobRow
         : !task.model
         ? triageModelFor({
-            tier: state.def.tier,
+            tier: runDef.tier,
             channel,
             eventActions: task.context?.channelMeta?.eventActions,
             triage: this.config.session.triage,
@@ -3944,7 +4005,7 @@ export class AgentRegistry {
           })
         : undefined
       if (triage?.downgraded) this.log(`[${task.agentId}] ${triage.reason}`)
-      const cheapModel = cheapModelForEngine(state.def.tier, this.config.decisions.routing)
+      const cheapModel = cheapModelForEngine(runDef.tier, this.config.decisions.routing)
       // The downgrade seat's whole answer: a cold resume needs to know
       // whether it answered or failed, not only the model (#2001).
       const routeResultPending: Promise<RouteResult | undefined> =
@@ -3983,7 +4044,7 @@ export class AgentRegistry {
       // override), a triage run and an isolated run are left alone.
       const edgeRoutePending: Promise<EdgeRouteResult | undefined> =
         !task.model && !triage?.downgraded && !isolated
-        && (state.def.tier === "claude-code" || state.def.tier === "codex-cli")
+        && (runDef.tier === "claude-code" || runDef.tier === "codex-cli")
         && edgeSeatOn()
         && (!gate.active || gate.preprocess)
           ? (async () => {
@@ -3992,11 +4053,11 @@ export class AgentRegistry {
                   message: task.message,
                   agent: task.agentId,
                   channel,
-                  tier: state.def.tier,
+                  tier: runDef.tier,
                   isFollowUp: Boolean(resumeSessionId),
                   agentPrompt: state.def.systemPrompt ?? null,
-                  edgeModel: edgeModelForEngine(state.def.tier, this.config.decisions.routing),
-                  currentModel: state.def.model ?? null,
+                  edgeModel: edgeModelForEngine(runDef.tier, this.config.decisions.routing),
+                  currentModel: runDef.model ?? null,
                   // Only a message a person wrote is read for implied work:
                   // a cron, a webhook or another agent says what it wants.
                   impliedWork: isHumanFacingTurn(task.context as any)
@@ -4035,12 +4096,18 @@ export class AgentRegistry {
       let target: string | undefined
       // The agent moved to another runtime since this session started:
       // its stored model can't run there, so it always starts anew.
-      const wrongRuntime = !modelFitsRuntime(state.def.tier, storedModel, state.def.model)
+      // A moved chat is judged on the CLI it moved to (#2351 blocker 2).
+      const wrongRuntime = !modelFitsRuntime(runDef.tier, storedModel, runDef.model)
       if (wrongRuntime) {
-        target = task.model ?? state.def.model
+        target = task.model ?? runDef.model
       } else if (task.model) {
         if (namedModelRotates(storedModel, task.model)) target = task.model
-      } else if (!warmResume || !canHoldUpgrade(storedModel, state.def.model, edgeModelForEngine(state.def.tier, this.config.decisions.routing))) {
+      } else if (dropModel) {
+        // S2 (#2351 review B2): while the model's window is full the chat
+        // stays on the smaller model; no seat, owner turn or edge upgrade
+        // takes it back up. A session on another model starts anew on it.
+        if (!sameModel(storedModel, dropModel)) target = dropModel
+      } else if (!warmResume || !canHoldUpgrade(storedModel, runDef.model, edgeModelForEngine(runDef.tier, this.config.decisions.routing))) {
         // Started now, without waiting for the request gate: its answer
         // is read only if it is already in (#2001, condition 5).
         const gate = requestGateSettled
@@ -4052,21 +4119,21 @@ export class AgentRegistry {
         if (!warmResume) {
           const choice = coldResumeChoice({
             stored: storedModel,
-            agentModel: state.def.model,
+            agentModel: runDef.model,
             triage: earlySeats.triage,
             routed,
             edge,
           })
           if (choice.rotate) target = choice.model
         } else {
-          const edgeModel = edgeModelForEngine(state.def.tier, this.config.decisions.routing)
-          target = warmEdgeRotates(storedModel, state.def.model, edgeModel, edge)
-            ?? ownerWarmReturn(storedModel, state.def.model, edgeModel, this.isOwnerTurn(task.context))
+          const edgeModel = edgeModelForEngine(runDef.tier, this.config.decisions.routing)
+          target = warmEdgeRotates(storedModel, runDef.model, edgeModel, edge)
+            ?? ownerWarmReturn(storedModel, runDef.model, edgeModel, this.isOwnerTurn(task.context))
         }
       }
       if (target || wrongRuntime) {
-        this.log(`[${task.agentId}] model changed for ${channel}:${chatId} (${storedModel} → ${target ?? `${state.def.tier} default`}${wrongRuntime ? `, not a ${state.def.tier} model` : ""}): new session`)
-        if (state.def.tier === "claude-code") {
+        this.log(`[${task.agentId}] model changed for ${channel}:${chatId} (${storedModel} → ${target ?? `${runDef.tier} default`}${wrongRuntime ? `, not a ${runDef.tier} model` : ""}): new session`)
+        if (runDef.tier === "claude-code") {
           void this.captureRotationMemoAsync(task.agentId, state.def, resumeSessionId, channel, chatId, "model")
         }
         this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
@@ -4083,7 +4150,7 @@ export class AgentRegistry {
     // Resume or start fresh (#621, step 3): a price comparison in code, not
     // a model. Like the continuity seat below it can only rotate earlier
     // than the rules above, never keep a session they dropped.
-    if (resumeSessionId && state.def.tier === "claude-code") {
+    if (resumeSessionId && runDef.tier === "claude-code") {
       // Optional chaining: hand-built configs (tests, older callers) may
       // not carry the block the schema defaults in.
       const gate = this.config.session?.resumeGate
@@ -4123,7 +4190,7 @@ export class AgentRegistry {
     // asymmetry matters — the cost of resuming is exact, the cost of
     // rotating too early is amnesia, and optimising only the measurable
     // side is how the original rotation incident happened.
-    if (resumeSessionId && state.def.tier === "claude-code") {
+    if (resumeSessionId && runDef.tier === "claude-code") {
       const sessionId = resumeSessionId
       const rotatedEarly = await budgeted("rotate", () => this.maybeRotateForContinuity(
         task, state, channel, chatId, sessionId,
@@ -4170,7 +4237,7 @@ export class AgentRegistry {
     const surgeryEnabled = process.env.AGENTX_CONTEXT_SURGERY === "1"
     const historyCap = isCodexCli
       ? { maxMessages: 8, maxChars: 2400 }
-      : (surgeryEnabled && isCodingChannelContext(channel, state.def.tier))
+      : (surgeryEnabled && isCodingChannelContext(channel, runDef.tier))
         ? { maxMessages: 6, maxChars: 1800 }
         : undefined
 
@@ -4489,7 +4556,7 @@ export class AgentRegistry {
     // Context Surgery — Fix 4: code-first operating principle for coding-tier
     // agents. Cacheable (lives in the system-prompt prefix). Empty for non-
     // coding tiers so chat/orchestrator agents are unaffected.
-    const codeFirstInstruction = codingInstructions(state.def.tier)
+    const codeFirstInstruction = codingInstructions(runDef.tier)
 
     // Rich-reply convention — only on interactive chat channels, and only when
     // the agent hasn't opted out. Rides the cacheable system prompt so it
@@ -4508,7 +4575,7 @@ export class AgentRegistry {
     // project unless a lean profile leaves it out. Appending it here as well
     // sent it twice (#615 for lean, #455 for full: about 2.5k characters on
     // every call of a session).
-    const claudeLoadsWorkspace = state.def.tier === "claude-code" && (isolated || sessionProfile !== "lean" || leanLoadsWorkspace(lean))
+    const claudeLoadsWorkspace = runDef.tier === "claude-code" &&(isolated || sessionProfile !== "lean" || leanLoadsWorkspace(lean))
     let projectClaudeMd = ""
     if (state.def.workspace && !claudeLoadsWorkspace) {
       const claudeMdPath = resolve(state.def.workspace, "CLAUDE.md")
@@ -4568,7 +4635,7 @@ export class AgentRegistry {
     // goes in the task text. The process is told not to load them itself.
     // Both are read after inTaskWorktree, from the folder the process
     // really starts in (withClaudeMdFiles).
-    const ownClaudeMd = state.def.tier === "claude-code"
+    const ownClaudeMd = runDef.tier === "claude-code"
     const claudeSources: SettingSource[] = isolated
       ? ["project", "local"]
       : sessionProfile === "lean" ? lean.settingSources : ["user", "project", "local"]
@@ -4618,7 +4685,7 @@ export class AgentRegistry {
       // agents still get the landscape — that's where peer discovery matters.
       // Lean sessions, and full Claude Code ones with the switch on (#2009),
       // fetch it with agentx_agents (landscape=true) instead.
-      landscape: (isCodexCli || leanOnDemand || fullLandscapeOnDemand || isCodingChannelContext(channel, state.def.tier))
+      landscape: (isCodexCli || leanOnDemand || fullLandscapeOnDemand || isCodingChannelContext(channel, runDef.tier))
         ? undefined
         : this.landscape?.getForAgent(task.agentId),
       channelMeta: task.context?.channelMeta,
@@ -4770,7 +4837,7 @@ export class AgentRegistry {
     // Claude Code starts are measured whole, from the first call's usage
     // (task_traces.start_tokens, start_over_budget, #2009); this count of
     // AgentX's own part stays for the other engines.
-    if (state.def.tier !== "claude-code" && agentxContextBytes > 16_000) {
+    if (runDef.tier !== "claude-code" && agentxContextBytes > 16_000) {
       this.log(`[${task.agentId}] large context for ${channel}:${chatId}: ${agentxContextBytes} bytes (history=${sizeParts.history}, sysPrompt=${sizeParts.sysPrompt}, message=${sizeParts.message})`)
     }
 
@@ -4783,7 +4850,7 @@ export class AgentRegistry {
     // server and the project's settings (#615); full ones add the agentx
     // server to what they load anyway (#668). The flags describe the
     // process, so a resumed session carries them too.
-    const claudeArgs = state.def.tier !== "claude-code"
+    const claudeArgs = runDef.tier !== "claude-code"
       ? undefined
       : isolated
         ? isolatedClaudeArgs()
@@ -4798,7 +4865,7 @@ export class AgentRegistry {
     // session would need. Asked alongside the run and never awaited here,
     // so it adds no time before the agent starts; the run's own tool calls
     // label it afterwards.
-    const toolSetPending = state.def.tier === "claude-code" && !resumeSessionId
+    const toolSetPending = runDef.tier === "claude-code" && !resumeSessionId
       ? startToolSetShadow({
           message: task.message ?? "",
           agent: task.agentId,
@@ -4821,14 +4888,16 @@ export class AgentRegistry {
       this.log(`[${task.agentId}] edge upgrade held for ${channel}:${chatId} (${warmResume ? "warm" : "cold"}, idle ${Math.round((priorIdleMs ?? 0) / 1000)}s, stored=${storedModel}, wanted=${askedEdgeRoute!.model}, task ${traceTaskId})`)
     }
     const edgeRoute = heldUpgrade ? heldEdgeRoute(askedEdgeRoute!) : askedEdgeRoute
-    const edgePlan = edgePlanFor(edgeRoute, { tier: state.def.tier, claudeArgs })
+    const edgePlan = edgePlanFor(edgeRoute, { tier: runDef.tier, claudeArgs })
     const jobModel = jobModelFor(edgeRoute, routedModel)
     // The turn always names its model, so a warm process on another model
     // is respawned (staleHandleReason) and the model is stored with the
     // session. A resume runs on the session's model (#2001, condition 1);
     // a new session on the model the check chose, else as routed.
-    const turnModel = task.model
-      ?? (resumeSessionId ? resumeModel(storedModel, jobModel, state.def.model) : modelRotatedTo ?? jobModel ?? state.def.model)
+    // S2 (#2351): a smaller model on a fresh start whose model window is
+    // full and no CLI had room; after the job table, so no upgrade undoes it.
+    const turnModel = task.model ?? dropModel
+      ?? (resumeSessionId ? resumeModel(storedModel, jobModel, runDef.model) : modelRotatedTo ?? jobModel ?? runDef.model)
     const downgradeDropped = Boolean(routedModel) && jobModel !== routedModel
     if (edgeRoute && (edgeRoute.upgraded || edgeRoute.subagents || downgradeDropped || (edgeRoute.impliedP ?? 0) >= IMPLIED_AT)) {
       this.log(`[${task.agentId}] ${edgeRouteLog(edgeRoute, routedModel)}`)
@@ -4951,7 +5020,7 @@ export class AgentRegistry {
       // a rejected plan window is exactly when the cloud is wanted. When the
       // launch then fails, the gates run before the local fallback.
       const runDispatchGates = (): AgentResponse | null => {
-        if (state.def.tier !== "claude-code") return null
+        if (runDef.tier !== "claude-code") return null
         traceStep("dispatch-gate")
         // A persistent-process handle counts as "warm" — its subprocess already
         // has the system prompt cached, so no fresh cache-create is needed even
@@ -4960,7 +5029,7 @@ export class AgentRegistry {
         const hasLiveProcess = procReg != null
           && procReg.hasLive({ agentId: task.agentId, channel, chatId })
         const hasWarmSession = Boolean(resumeSessionId) || hasLiveProcess
-        const runModel = task.model || state.def.model
+        const runModel = task.model || dropModel || runDef.model
         const runPriority = priorityOfTask(task)
         const overage = preflightOverageGate(hasWarmSession)
         let quota = preflightQuotaGate(hasWarmSession, undefined, runModel, runPriority, claudeAccount?.account)
@@ -5033,7 +5102,7 @@ export class AgentRegistry {
         return finalResponse
       }
 
-      const cloudRoute = this.planCloudSession(state.def, task)
+      const cloudRoute = this.planCloudSession(runDef, task)
       if (cloudRoute.route === "local") {
         const gated = runDispatchGates()
         if (gated) {
@@ -5054,7 +5123,7 @@ export class AgentRegistry {
       // claude-code the formatter (onEvent → pushToBuffer) is already
       // the authoritative source — wrapping there would double-print
       // every text chunk in the modal.
-      const tierUsesStreamJson = state.def.tier === "claude-code"
+      const tierUsesStreamJson = runDef.tier === "claude-code"
       const wrappedOnDelta: StreamCallback | undefined = tierUsesStreamJson
         ? onDelta
         : (text, fullText) => {
@@ -5095,7 +5164,7 @@ export class AgentRegistry {
           const gated = runDispatchGates()
           if (gated) return gated
         }
-        const local = await this.inTaskWorktree(state.def, taskWithSystemPrompt, { sessionKept: sessionBefore })
+        const local = await this.inTaskWorktree(runDef, taskWithSystemPrompt, { sessionKept: sessionBefore })
         if (local.refused) return { content: "", error: local.refused } as AgentResponse
         // Claude Code's auto-memory is not cut: it lists its newest notes
         // last, and Claude Code's own 200-line rule is kept until the hand
@@ -5159,9 +5228,9 @@ export class AgentRegistry {
       // model's list price: Claude, or another provider's API model in the
       // price table (#1290). A model with no price (local) records no cost.
       // Summed per agent, project and month (#1162).
-      const pricedModel = response.billedModel || task.model || state.def.model || undefined
+      const pricedModel = response.billedModel || task.model || runDef.model || undefined
       const costUsd = response.costUsd ?? (response.usage
-        ? this.tokenTracker.runCost(response.usage, pricedModel, state.def.tier, response.callUsage)
+        ? this.tokenTracker.runCost(response.usage, pricedModel, runDef.tier, response.callUsage)
         : undefined)
       completedEmitted = true
       getEventBus().emit("task:completed", {
@@ -5196,7 +5265,7 @@ export class AgentRegistry {
         // billed; then the per-task override (cron model); then the agent's
         // configured model so codex-cli / sdk agents don't get stamped with
         // the daemon-wide opus default. Same order as the usage tracker below.
-        billedModel: response.billedModel || task.model || state.def.model || undefined,
+        billedModel: response.billedModel || task.model || runDef.model || undefined,
         at: new Date().toISOString(),
       })
       // Token waste, ranked like failures (#1995): judged after the reply
@@ -5212,7 +5281,7 @@ export class AgentRegistry {
           startedAt: taskStartedAt,
           resumed: Boolean(resumeSessionId),
           resumeSessionId: resumeSessionId || null,
-          model: response.billedModel || task.model || state.def.model || null,
+          model: response.billedModel || task.model || runDef.model || null,
           usage: response.usage,
           calls: response.callUsage,
         }
@@ -5234,6 +5303,14 @@ export class AgentRegistry {
       if (response.error) {
         state.errors++
         this.log(`[${task.agentId}] error: ${response.error}`)
+        // C4 (#2351): the moved-to CLI hit its own limit. A 429 may write no
+        // reading, so the failure itself marks it full; the next turn ends
+        // the move and goes through the rule again. Never retried here.
+        const movedCli = engineMove && !outsideMovedSession ? providerOfTier(runDef.tier) : undefined
+        if (movedCli && response.errorKind === "rate_limit") {
+          markCliFull(movedCli, Date.now(), typeof response.retryAt === "number" ? response.retryAt : undefined)
+          this.log(`[${task.agentId}] cli switch: ${movedCli} hit its own limit, marked full`)
+        }
       } else {
         // Record agent response in session
         this.sessions.addAgentMessage(task.agentId, channel, chatId, response.content)
@@ -5242,16 +5319,20 @@ export class AgentRegistry {
         // Store native CLI session IDs for future resume, with the model
         // the turn asked for (#2001).
         const ranOn = modelToStore(taskWithSystemPrompt.model, response.billedModel)
-        if (response.claudeSessionId) {
+        // A guarded turn in a moved chat ran on claude-code beside the moved
+        // session: it stores no id, model or usage on it (#2351 C7).
+        const keep = !outsideMovedSession
+        if (outsideMovedSession) this.log(`[${task.agentId}] guarded turn in moved chat ${channel}:${chatId}: ran on ${runDef.tier}, moved session kept`)
+        if (keep && response.claudeSessionId) {
           this.sessions.setClaudeSessionId(task.agentId, channel, chatId, response.claudeSessionId, ranOn)
         }
-        if (response.codexSessionId) {
+        if (keep && response.codexSessionId) {
           this.sessions.setCodexSessionId(task.agentId, channel, chatId, response.codexSessionId, ranOn)
         }
-        if (response.opencodeSessionId) {
+        if (keep && response.opencodeSessionId) {
           this.sessions.setOpenCodeSessionId(task.agentId, channel, chatId, response.opencodeSessionId, ranOn)
         }
-        if (response.antigravitySessionId) {
+        if (keep && response.antigravitySessionId) {
           this.sessions.setAntigravitySessionId(task.agentId, channel, chatId, response.antigravitySessionId, ranOn)
         }
 
@@ -5260,7 +5341,7 @@ export class AgentRegistry {
         // per-request lastTurnContextTokens (the actual rotation metric).
         // Only meaningful when we kept a claude session — skip otherwise so the
         // counter isn't incremented for tiers that don't use --resume.
-        if ((response.claudeSessionId || response.codexSessionId || response.opencodeSessionId || response.antigravitySessionId) && response.usage) {
+        if (keep && (response.claudeSessionId || response.codexSessionId || response.opencodeSessionId || response.antigravitySessionId) && response.usage) {
           this.sessions.recordTurnUsage(task.agentId, channel, chatId, response.usage, response.contextTokens)
         }
 

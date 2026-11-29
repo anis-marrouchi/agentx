@@ -42,6 +42,7 @@ import { effectiveMcpConfig } from "./codegraph-bootstrap"
 import { resolveHttpHeaders, type McpPolicyFields } from "@/agent/mcp-policy"
 import { mcpWriteDenial } from "@/agent/mcp-confirm"
 import { autonomyBrief, isRestricted, type AutonomyLevel } from "@/guard/autonomy"
+import { isGuardedTask } from "./engine-move"
 import { autonomyClaudeArgs, autonomyUnsupported, takeAutonomyBlocks, type AutonomyBlock } from "@/guard/autonomy-enforce"
 import { clearPersonLimits, personLimitsUnsupported, registerPersonLimits, withPersonLimitHook } from "@/guard/person-limits"
 import type { PersonLimits } from "@/people/people"
@@ -2572,10 +2573,9 @@ function restrictedClaudeArgs(task: AgentTask): { args: string[] } | { error: st
   return withPersonLimitHook(autonomy.args, task.taskId, task.agentId)
 }
 
-/** True when a task must run under a per-spawn guard hook. */
-function isGuarded(task: AgentTask): boolean {
-  return isRestricted(task.autonomy) || !!task.personLimits
-}
+/** True when a task must run under a per-spawn guard hook (the registry
+ *  uses the same rule, engine-move.ts, to keep such a turn on claude-code). */
+const isGuarded = isGuardedTask
 
 /**
  * Run a task under a restricted autonomy level (report | propose), or for
