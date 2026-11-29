@@ -298,8 +298,8 @@ describe("the daemon's readings, shaped for the bar (R28g causes 1 and 3)", () =
   })
 
   it("has no engines with no readings at all", () => {
-    expect(hubUsageFromPlan({}, now)).toEqual({ engines: [], windows: [], readAt: null })
-    expect(hubUsageFromPlan(null, now)).toEqual({ engines: [], windows: [], readAt: null })
+    expect(hubUsageFromPlan({}, now)).toMatchObject({ engines: [], windows: [], readAt: null })
+    expect(hubUsageFromPlan(null, now)).toMatchObject({ engines: [], windows: [], readAt: null })
     expect(hubUsageFromPlan(plan({ codex: null, reader: {} }), now).engines).toEqual([])
   })
 

@@ -22,4 +22,5 @@ export const codexCli = {
       loginArgs: ["login"],
     },
   },
+  usage: { limit: "plan", short: "Codex", full: "Codex" },
 } satisfies RuntimeConventions

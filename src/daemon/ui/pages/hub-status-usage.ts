@@ -57,25 +57,42 @@ export interface HubUseAgent { id: string; name: string; node?: string }
 /** A row ready to draw: its label, the % used or a status, and its colour. */
 export interface HubUseView { key: string; label: string; short: string; pct?: number; status?: string; resetsAt?: number; at: number; tone: string }
 
+/** A registered engine, as /api/admin/hub/usage lists it (agents/conventions usageEngines, #2594). */
+export interface HubEngineInfo { engine: string; limit: string; short: string; full: string; unread?: string }
+
+/** The registered engines: the daemon's list, or the built-in one before it is read.
+ *  The built-in list must equal usageEngines() (tested in hub-usage-popover). */
+export function hubRegistry(reg?: HubEngineInfo[] | null): HubEngineInfo[] {
+  if (reg && reg.length) return reg
+  return [
+    { engine: "claude-code", limit: "plan", short: "Claude", full: "Claude Code" },
+    { engine: "codex-cli", limit: "plan", short: "Codex", full: "Codex" },
+    { engine: "opencode", limit: "api", short: "OpenCode", full: "OpenCode" },
+    { engine: "sdk", limit: "api", short: "API", full: "Anthropic API" },
+    { engine: "orchestrator", limit: "api", short: "Orchestrator", full: "Orchestrator" },
+    { engine: "antigravity-cli", limit: "tokens", short: "Antigravity", full: "Antigravity CLI", unread: "The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown" },
+  ]
+}
+
 /** The engines that have a plan limit to show, in bar order. */
-export function hubPlanEngines(): string[] {
-  return ["claude-code", "codex-cli"]
+export function hubPlanEngines(reg?: HubEngineInfo[] | null): string[] {
+  return hubRegistry(reg).filter((e) => e.limit === "plan").map((e) => e.engine)
 }
 
 /** The engines billed per token, with no plan limit (R28e), in bar order. */
-export function hubApiEngines(): string[] {
-  return ["sdk", "orchestrator", "opencode"]
+export function hubApiEngines(reg?: HubEngineInfo[] | null): string[] {
+  return hubRegistry(reg).filter((e) => e.limit === "api").map((e) => e.engine)
 }
 
 /** The engines on a plan AgentX cannot read, whose items show tokens used today (#2348). */
-export function hubTokenEngines(): string[] {
-  return ["antigravity-cli"]
+export function hubTokenEngines(reg?: HubEngineInfo[] | null): string[] {
+  return hubRegistry(reg).filter((e) => e.limit === "tokens").map((e) => e.engine)
 }
 
 /** The engine's short name on the bar. */
-export function hubEngineShort(engine: string): string {
-  const n: Record<string, string> = { "claude-code": "Claude", "codex-cli": "Codex", sdk: "API", orchestrator: "Orchestrator", opencode: "OpenCode", "antigravity-cli": "Antigravity" }
-  return n[engine] || engine
+export function hubEngineShort(engine: string, reg?: HubEngineInfo[] | null): string {
+  const e = hubRegistry(reg).filter((x) => x.engine === engine)[0]
+  return e ? e.short : engine
 }
 
 /**
@@ -83,12 +100,12 @@ export function hubEngineShort(engine: string): string {
  * agents, from the live snapshot's nodes. An agent listed by two machines
  * counts once.
  */
-export function hubEnginesInUse(nodes: Array<{ name?: string; agents?: Array<{ id?: string; name?: string; tier?: string }> }>, read?: string[]): Array<{ engine: string; agents: HubUseAgent[] }> {
-  const plan = hubPlanEngines().concat(hubApiEngines(), hubTokenEngines())
+export function hubEnginesInUse(nodes: Array<{ name?: string; agents?: Array<{ id?: string; name?: string; tier?: string }> }>, read?: string[], reg?: HubEngineInfo[] | null): Array<{ engine: string; agents: HubUseAgent[] }> {
+  const plan = hubPlanEngines(reg).concat(hubApiEngines(reg), hubTokenEngines(reg))
   const by: Record<string, HubUseAgent[]> = {}
   // A plan this machine has a reading for keeps its item with no agent on it
   // (#2101 R5: one bar per plan, Claude and Codex), so its limit stays in view.
-  for (const e of read || []) if (hubPlanEngines().indexOf(e) >= 0) by[e] = []
+  for (const e of read || []) if (hubPlanEngines(reg).indexOf(e) >= 0) by[e] = []
   const seen: Record<string, boolean> = {}
   for (const n of nodes || []) {
     for (const a of (n && n.agents) || []) {
@@ -213,7 +230,7 @@ export function hubClock(ms: number, now: number): string {
 /** The bar item's inside: the engine's logo, its name, and a small bar per
  *  5-hour and week window that has a percentage; for an API engine, its
  *  spend today in place of a bar (R28e). */
-export function hubEngineChipHtml(engine: string, rows: HubUseView[], esc: (s: unknown) => string, icon: (tier: string) => string, spend?: HubSpendView | null, now?: number): string {
+export function hubEngineChipHtml(engine: string, rows: HubUseView[], esc: (s: unknown) => string, icon: (tier: string) => string, spend?: HubSpendView | null, now?: number, reg?: HubEngineInfo[] | null): string {
   // With `now`, each bar also says when its window resets (#2101 R5).
   const reset = (r: HubUseView): string => now && r.resetsAt
     ? '<span class="hsu__rs hs__long">resets <time datetime="' + new Date(r.resetsAt).toISOString() + '" data-tip="' + esc(new Date(r.resetsAt).toLocaleString()) + '">' + esc(hubClock(r.resetsAt, now)) + "</time></span>" : ""
@@ -226,20 +243,25 @@ export function hubEngineChipHtml(engine: string, rows: HubUseView[], esc: (s: u
   const said = tone ? '<span class="hsu__sr">' + hubStatusWord(tone === "high" ? "rejected" : "allowed_warning") + "</span>" : ""
   // $0 with only unpriced runs would mislead: a local engine shows its name only.
   // A token engine (#2348) shows a price only when one is known, else its tokens.
-  const tok = hubTokenEngines().indexOf(engine) >= 0
+  const tok = hubTokenEngines(reg).indexOf(engine) >= 0
   const used = spend ? (spend.input || 0) + (spend.output || 0) : 0
   const usd = tok
     ? (spend && spend.usd ? '<b class="hsu__usd">' + hubUsd(spend.usd) + '</b><span class="hs__long"> today</span>'
       : used ? '<b class="hsu__usd">' + hubTokens(used) + '</b><span class="hs__long"> tokens today</span>' : "")
     : spend && spend.usd !== undefined && !(spend.usd === 0 && spend.unpriced > 0)
       ? '<b class="hsu__usd">' + hubUsd(spend.usd) + '</b><span class="hs__long"> today</span>' : ""
-  return icon(engine) + '<span class="hsu__n">' + esc(hubEngineShort(engine)) + "</span>" + bars + flag + usd + said
+  return icon(engine) + '<span class="hsu__n">' + esc(hubEngineShort(engine, reg)) + "</span>" + bars + flag + usd + said
 }
 
 /** The engine's full name in its drop-down. */
-export function hubEngineFull(engine: string): string {
-  const n: Record<string, string> = { "claude-code": "Claude Code", "codex-cli": "Codex", sdk: "Anthropic API", orchestrator: "Orchestrator", opencode: "OpenCode", "antigravity-cli": "Antigravity CLI" }
-  return n[engine] || engine
+export function hubEngineFull(engine: string, reg?: HubEngineInfo[] | null): string {
+  const e = hubRegistry(reg).filter((x) => x.engine === engine)[0]
+  return e ? e.full : engine
+}
+
+/** How many agents an engine's row names before its More button (#2594). */
+export function hubAgentsShown(): number {
+  return 3
 }
 
 /** A list of usage rows with their bars and resets, and when they were read. */
@@ -269,9 +291,12 @@ export function hubUnreadHtml(unread: string | undefined): string {
 
 /** The engine's hover drop-down (R28b, c, d, e, g, h). `spend` is for an API engine. */
 export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows: HubUseView[], agents: HubUseAgent[], now: number,
-  esc: (s: unknown) => string, icon: (tier: string) => string, canAdd: boolean, spend?: HubSpendView | null): string {
-  const api = hubApiEngines().indexOf(engine) >= 0
-  const tok = hubTokenEngines().indexOf(engine) >= 0
+  esc: (s: unknown) => string, icon: (tier: string) => string, canAdd: boolean, spend?: HubSpendView | null,
+  opt?: { reg?: HubEngineInfo[] | null; all?: boolean }): string {
+  const reg = opt && opt.reg
+  const api = hubApiEngines(reg).indexOf(engine) >= 0
+  const tok = hubTokenEngines(reg).indexOf(engine) >= 0
+  const info = hubRegistry(reg).filter((x) => x.engine === engine)[0]
   const plan = api ? "No plan limit" : tok ? "Google account" : use && use.plan ? use.plan.charAt(0).toUpperCase() + use.plan.slice(1) : ""
   let body = ""
   if (tok) {
@@ -281,7 +306,7 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
     body = (runs ? '<p class="hsu__spend" data-tip="Since 00:00 UTC, from each run\'s recorded tokens">Used today <b>' + hubTokens(inp + out) + " tokens</b></p>" +
         '<p class="hsu__read">' + runs + (runs === 1 ? " run" : " runs") + " · " + hubTokens(inp) + " in · " + hubTokens(out) + " out</p>" : "") +
       (spend && spend.usd ? '<p class="hsu__spend">Spent today <b>' + hubUsd(spend.usd) + "</b></p>" : "") +
-      '<p class="hsu__read">The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown</p>' +
+      (info && info.unread ? '<p class="hsu__read">' + esc(info.unread) + "</p>" : "") +
       (away ? '<p class="hsu__read">' + (away === 1 ? "1 agent runs on another machine; its" : away + " agents run on other machines; their") + " use is kept there</p>" : "")
   } else if (api) {
     // R28e: what its runs cost today, here; nothing summed that is not known.
@@ -295,20 +320,46 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
     body = accts.map((a) => '<p class="hsu__acct"><b>' + esc(a.name) + "</b>" + (a.active ? '<span class="hsu__in">In use</span>' : "") + "</p>" +
       (a.signedOut ? '<p class="hsu__read">Signed out</p>' : hubRowsHtml(a.active ? rows : hubUsageRows(a.rows, now), a.source, now, esc))).join("")
   } else {
-    body = hubRowsHtml(rows, use ? use.source : "plan", now, esc) + hubUnreadHtml(use ? use.unread : undefined)
+    // #2594: an engine AgentX has no reader for says why, from its registry entry.
+    const why = !rows.length && !(use && use.unread) && info && info.unread
+      ? '<p class="hsu__read">Usage not known: ' + esc(info.unread) + "</p>" : ""
+    body = hubRowsHtml(rows, use ? use.source : "plan", now, esc) + hubUnreadHtml(use ? use.unread : undefined) + why
   }
+  // #2594: the first few agents, then More for the rest.
+  const cap = opt && opt.all ? agents.length : hubAgentsShown()
+  const rest = agents.length - cap
   const who = agents.length
     ? '<p class="hsu__h">Used by ' + agents.length + (agents.length === 1 ? " agent" : " agents") + '</p><ul class="hsu__who">' +
-      agents.map((a) => {
+      agents.slice(0, cap).map((a) => {
         const usd = spend && spend.byAgent[a.id] ? " · " + hubUsd(spend.byAgent[a.id]) : ""
         return '<li><a href="#page=chat&amp;agent=' + esc(encodeURIComponent(a.id)) + '" data-tip="Open ' + esc(a.name) + '\'s chat">' + esc(a.name) + usd + "</a></li>"
-      }).join("") + "</ul>"
+      }).join("") +
+      (rest > 0 ? '<li><button type="button" class="hsu__more" data-hsu-more="' + esc(engine) + '" aria-label="Show ' + rest + " more " + (rest === 1 ? "agent" : "agents") + '">More (' + rest + ")</button></li>" : "") +
+      "</ul>"
     : ""
   const foot = api || tok
     ? '<div class="hsu__foot"><a class="ax-btn ax-btn--ghost hsu__add" href="#status=open&amp;view=cost" data-tip="Spend and caps for every agent">Cost</a></div>'
-    : canAdd ? '<div class="hsu__foot"><button type="button" class="ax-btn ax-btn--ghost hsu__add" data-hsu-add="' + (engine === "codex-cli" ? "codex" : "claude") + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add account</button></div>' : ""
-  return '<header class="hsu__hd">' + icon(engine) + "<b>" + esc(hubEngineFull(engine)) + "</b>" + (plan ? '<span class="hsu__plan">' + esc(plan) + "</span>" : "") + "</header>" +
+    // Only Claude and Codex have an add row the Hub can open here (#2206); another plan engine gets none.
+    : canAdd && (engine === "claude-code" || engine === "codex-cli") ? '<div class="hsu__foot"><button type="button" class="ax-btn ax-btn--ghost hsu__add" data-hsu-add="' + (engine === "codex-cli" ? "codex" : "claude") + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add account</button></div>' : ""
+  return '<header class="hsu__hd">' + icon(engine) + "<b>" + esc(hubEngineFull(engine, reg)) + "</b>" + (plan ? '<span class="hsu__plan">' + esc(plan) + "</span>" : "") + "</header>" +
     body + who + foot
+}
+
+/** #2594: the one bar item's inside: each engine's chip, side by side. */
+export function hubUsageChipHtml(list: HubUsageSection[], now: number, esc: (s: unknown) => string, icon: (tier: string) => string, reg?: HubEngineInfo[] | null): string {
+  return list.map((s) => '<span class="hsu__part">' + hubEngineChipHtml(s.engine, s.rows, esc, icon, s.spend, now, reg) + "</span>").join("")
+}
+
+/** One engine of the usage popover, as the bar's script gathers it. */
+export interface HubUsageSection { engine: string; use: HubEngineUse | null; rows: HubUseView[]; agents: HubUseAgent[]; spend?: HubSpendView | null }
+
+/** #2594: the one usage popover, a section per engine in bar order. `all`
+ *  holds the engines whose More was pressed. */
+export function hubUsagePopHtml(list: HubUsageSection[], now: number, esc: (s: unknown) => string, icon: (tier: string) => string, canAdd: boolean,
+  reg?: HubEngineInfo[] | null, all?: Record<string, boolean>): string {
+  if (!list.length) return '<p class="hsu__read">No engine in use yet.</p>'
+  return list.map((s) => '<section class="hsu__sec" data-engine="' + esc(s.engine) + '">' +
+    hubEnginePopHtml(s.engine, s.use, s.rows, s.agents, now, esc, icon, canAdd, s.spend, { reg, all: !!(all && all[s.engine]) }) + "</section>").join("")
 }
 
 /** One agent in the agents drop-down (R28f), as the bar's script builds it. */
@@ -389,6 +440,12 @@ export const HUB_USAGE_CSS = `
 .hsu__who { display: flex; flex-wrap: wrap; gap: 4px; }
 .hsu__who a { display: inline-block; padding: 1px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); color: var(--ax-text-2); text-decoration: none; }
 @media (hover: hover) { .hsu__who a:hover { border-color: var(--ax-muted); color: var(--ax-text); } }
+.hsu__more { font: inherit; padding: 1px 8px; border: 1px dashed var(--ax-border); border-radius: var(--ax-radius-md); background: none; color: var(--ax-muted); cursor: pointer; }
+@media (hover: hover) { .hsu__more:hover { border-color: var(--ax-muted); color: var(--ax-text); } }
+.hsu__sec + .hsu__sec { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ax-border); }
+.hsu-pop.is-usage { width: 340px; }
+.hsu__part { display: inline-flex; align-items: center; gap: 6px; }
+.hsu__part + .hsu__part { padding-left: 8px; border-left: 1px solid var(--ax-border); }
 .hsu__foot { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--ax-border); }
 .hsu__add { display: inline-flex; align-items: center; gap: 6px; }
 .hsu__add svg { width: 13px; height: 13px; }

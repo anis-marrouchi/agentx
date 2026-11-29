@@ -14,7 +14,7 @@
 // drop-down; a click pins it open (touch, keyboard), Escape or a click
 // outside closes it. A hidden tab does not poll.
 export const HUB_USAGE_SCRIPT = String.raw`
-  var HSU = { use: null, open: '', pinned: false, closeT: 0, last: '', chips: null, note: '', noteAt: 0, orgAsked: false, retryT: 0, retries: 0 };
+  var HSU = { use: null, open: '', pinned: false, closeT: 0, last: '', chips: null, note: '', noteAt: 0, orgAsked: false, retryT: 0, retries: 0, more: {} };
   function hsuIcon(k) { return engineIcon(k, 'ax-eng'); }
   function hsuLoad() {
     // A hidden tab reads nothing; it reads again when it shows (#2314 review).
@@ -46,18 +46,25 @@ export const HUB_USAGE_SCRIPT = String.raw`
   function hsuNodes() { return (S.live && S.live.nodes) || []; }
   /** An API engine's spend today (R28e), a token engine's use (#2348); null for a plan engine or when not read. */
   function hsuSpend(e) {
-    return hubApiEngines().indexOf(e.engine) >= 0 || hubTokenEngines().indexOf(e.engine) >= 0 ? hubSpendView(e.agents, HSU.use && HSU.use.spend) : null;
+    return hubApiEngines(hsuReg()).indexOf(e.engine) >= 0 || hubTokenEngines(hsuReg()).indexOf(e.engine) >= 0 ? hubSpendView(e.agents, HSU.use && HSU.use.spend) : null;
+  }
+  /** The registered engines, from the daemon (#2594); the built-in list until read. */
+  function hsuReg() { return (HSU.use && HSU.use.registry) || null; }
+  /** #2594: every engine in use, with its reading, rows, agents and spend. */
+  function hsuSections(now) {
+    return hubEnginesInUse(hsuNodes(), hsuRead(now), hsuReg()).map(function (e) {
+      var u = hsuUse(e.engine);
+      return { engine: e.engine, use: u, rows: hubUsageRows(u && u.rows, now), agents: e.agents, spend: hsuSpend(e) };
+    });
   }
   function hsuPaint() {
     var box = $('hs-engines');
     if (!box) return;
-    var now = Date.now();
-    var html = hubEnginesInUse(hsuNodes(), hsuRead(now)).map(function (e) {
-      var u = hsuUse(e.engine), rows = hubUsageRows(u && u.rows, now), tone = hubEngineTone(rows);
-      // R28i: an engine at or near its limit is marked on the bar itself.
-      return '<button type="button" class="hs__btn hsu__eng" data-hsu-pop="' + esc(e.engine) + '"' + (tone ? ' data-tone="' + tone + '"' : '') + ' aria-haspopup="true" aria-controls="hsu-pop" aria-expanded="false">' +
-        hubEngineChipHtml(e.engine, rows, esc, hsuIcon, hsuSpend(e), now) + '</button>';
-    }).join('');
+    var now = Date.now(), list = hsuSections(now);
+    // #2594: one item for every engine; R28i: the worst tone marks it.
+    var tone = hubEngineTone([].concat.apply([], list.map(function (s) { return s.rows; })));
+    var html = list.length ? '<button type="button" class="hs__btn hsu__eng" data-hsu-pop="usage"' + (tone ? ' data-tone="' + tone + '"' : '') + ' aria-haspopup="true" aria-controls="hsu-pop" aria-expanded="false" aria-label="Usage of every engine">' +
+      hubUsageChipHtml(list, now, esc, hsuIcon, hsuReg()) + '</button>' : '';
     // Repainted only on a change, so a hover or focus on an item survives.
     if (html !== HSU.chips) { box.innerHTML = HSU.chips = html; }
     document.querySelectorAll('[data-hsu-pop]').forEach(function (b) { b.setAttribute('aria-expanded', String(b.getAttribute('data-hsu-pop') === HSU.open)); });
@@ -84,13 +91,13 @@ export const HUB_USAGE_SCRIPT = String.raw`
       if (!note && HSU.lvAt && now - HSU.lvAt < 20000) note = lvState().msg || '';
       html = hubAgentsPopHtml(hsuAgents(), !!window.AX_WALL_SETTINGS, note, esc, hsuIcon);
     } else {
-      var e = hubEnginesInUse(hsuNodes(), hsuRead(now)).filter(function (x) { return x.engine === HSU.open; })[0];
-      if (!e) { hsuOpen(''); return; }
-      var u = hsuUse(e.engine);
+      var list = hsuSections(now);
+      if (!list.length) { hsuOpen(''); return; }
       // Add account opens the accounts form (#2206), which is the owner's.
-      html = hubEnginePopHtml(e.engine, u, hubUsageRows(u && u.rows, now), e.agents, now, esc, hsuIcon, !!window.AX_WALL_SETTINGS, hsuSpend(e));
+      html = hubUsagePopHtml(list, now, esc, hsuIcon, !!window.AX_WALL_SETTINGS, hsuReg(), HSU.more);
     }
     pop.classList.toggle('is-agents', HSU.open === 'agents');
+    pop.classList.toggle('is-usage', HSU.open === 'usage');
     if (html !== HSU.last) { pop.innerHTML = HSU.last = html; }
   }
   function hsuPlace(trigger) {
@@ -150,6 +157,9 @@ export const HUB_USAGE_SCRIPT = String.raw`
       return;
     }
     if (!HSU.open) return;
+    // #2594: More shows the rest of an engine's agents, and keeps the popover open.
+    var more = el.closest('[data-hsu-more]');
+    if (more) { HSU.more[more.getAttribute('data-hsu-more')] = true; HSU.pinned = true; hsuPaintPop(); return; }
     var add = el.closest('[data-hsu-add]');
     if (add) { hsuAddAccount(add.getAttribute('data-hsu-add')); return; }
     var hold = el.closest('[data-hsu-hold]');

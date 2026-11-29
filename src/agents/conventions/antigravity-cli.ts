@@ -30,4 +30,7 @@ export const antigravityCli = {
       signedInFile: (dir: string) => join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
     },
   },
+  // agy 1.5.19 has no command that prints quota or credits (#2348 spike):
+  // the Hub shows the tokens its runs used today and says why there is no bar.
+  usage: { limit: "tokens", short: "Antigravity", full: "Antigravity CLI", unread: "The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown" },
 } satisfies RuntimeConventions

@@ -5,9 +5,9 @@ import { codexCli } from "./codex-cli"
 import { opencode } from "./opencode"
 import { antigravityCli } from "./antigravity-cli"
 import { orchestrator, sdk } from "./sdk"
-import type { CliAccount, CliFacts, ConventionTier, RuntimeConventions } from "./types"
+import type { CliAccount, CliFacts, ConventionTier, EngineUsageFacts, RuntimeConventions } from "./types"
 
-export type { CliAccount, CliFacts, ConventionTier, RuntimeConventions } from "./types"
+export type { CliAccount, CliFacts, ConventionTier, EngineUsageFacts, RuntimeConventions } from "./types"
 export { parseAuthStatus } from "./claude-code"
 
 const BY_TIER = {
@@ -35,6 +35,13 @@ export type CliProvider = AccountOf<(typeof BY_TIER)[keyof typeof BY_TIER]>
 /** The CLI entries that have accounts, in catalog order. */
 export function accountClis(): (CliFacts & { account: CliAccount & { provider: CliProvider } })[] {
   return Object.values(ALL).flatMap((e) => (e.cli?.account ? [e.cli as CliFacts & { account: CliAccount & { provider: CliProvider } }] : []))
+}
+
+/** Every registered engine as the Hub's usage popover lists it (#2594):
+ *  plan engines, then API, then token engines, each group in catalog order. */
+export function usageEngines(): (EngineUsageFacts & { engine: string })[] {
+  const all = Object.values(ALL).map((e) => ({ engine: e.tier, ...e.usage }))
+  return (["plan", "api", "tokens"] as const).flatMap((k) => all.filter((e) => e.limit === k))
 }
 
 /** The CLI entry run by the binary `command`, or null. */

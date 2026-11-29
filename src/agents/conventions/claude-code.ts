@@ -28,4 +28,5 @@ export const claudeCode = {
     },
     signInStatus: { args: ["auth", "status"], parse: parseAuthStatus },
   },
+  usage: { limit: "plan", short: "Claude", full: "Claude Code" },
 } satisfies RuntimeConventions
