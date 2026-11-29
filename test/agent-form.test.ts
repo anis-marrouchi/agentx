@@ -9,7 +9,7 @@ import { seedModels } from "../src/agents/conventions/seed-models"
 import { INSTRUCTIONS_MAX as SETTINGS_MAX, MODEL_GROUPS as SETTINGS_MODELS } from "../src/hub/settings/agent-data"
 import { injectFns } from "../src/daemon/ui/inject"
 import {
-  agmActsHtml, agmEsc, agmFormHtml, agmIcon, agmRemoveHtml, agmStatus, agmWorkspaceLine,
+  agmActsHtml, agmEsc, agmFormHtml, agmIcon, agmModelListHtml, agmRemoveHtml, agmStatus, agmWorkspaceLine,
 } from "../src/daemon/ui/pages/wall-agents"
 
 // The one agent form (#2144): the fields, checks and call plans the Hub's
@@ -69,6 +69,14 @@ describe("the one agent form", () => {
   })
 })
 
+describe("N4: every engine with seed models is in the picker", () => {
+  it("lists Antigravity's models (#2578) next to Claude Code's and Codex's", () => {
+    expect(agmModelGroups().map((g) => g.tier)).toEqual(["claude-code", "codex-cli", "antigravity-cli"])
+    expect(agmModelGroups().find((g) => g.tier === "antigravity-cli")!.models).toEqual(seedModels("antigravity-cli").map((m) => m.id))
+    expect(seedModels("antigravity-cli").length).toBeGreaterThan(0)
+  })
+})
+
 describe("the Sheet's markup", () => {
   const ENGINES: Array<[string, string]> = [["claude-code", "Claude Code"], ["codex-cli", "Codex"]]
   it("puts each error under its field, folds Channels and Advanced, opens a fold with an error", () => {
@@ -82,16 +90,24 @@ describe("the Sheet's markup", () => {
     expect(html.match(/ax-btn--primary/g)).toHaveLength(1)
     expect(html).toContain('class="ax-btn ax-btn--ghost" data-agm-act="close">Cancel')
     expect(html).toContain('data-tip-key="Esc"')
-    expect(html).toContain('<option value="claude-opus-5-5">')
+    // The model is a combobox: its list is drawn on open by agmModelListHtml.
+    expect(html).toContain('role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agm-model-list"')
+    const list = agmModelListHtml("", "claude-opus-5-5", "claude-code", ENGINES)
+    expect(list).toContain('data-agm-model="claude-opus-5-5" data-agm-tier="claude-code" aria-selected="true"')
+    expect(list.indexOf(">Claude Code<")).toBeLessThan(list.indexOf(">Codex<"))
+    expect(list).toContain("The engine&#39;s default")
+    // A typed name not listed is offered as it is; a filter keeps only matches.
+    expect(agmModelListHtml("my-model", "", "claude-code", ENGINES)).toContain('data-agm-model="my-model" data-agm-tier=""')
+    expect(agmModelListHtml("opus", "", "claude-code", ENGINES)).not.toContain("sonnet")
   })
   it("draws the … menu only when open, Remove last and red", () => {
-    const st = agmStatus({ running: 0, needs: 0, hold: "", started: true })
-    expect(agmActsHtml("cx", "CX", st, "", "")).toContain('aria-expanded="false"')
-    const open = agmActsHtml("cx", "CX", st, "", "cx")
+    const row = { id: "cx", name: "CX", face: "C", status: agmStatus({ running: 0, needs: 0, hold: "", started: true }), owner: true, started: true }
+    expect(agmActsHtml(row)).toContain('aria-expanded="false"')
+    const open = agmActsHtml({ ...row, menu: "cx" })
     expect(open).toContain('aria-expanded="true"')
     expect(open.indexOf("Test drive")).toBeLessThan(open.indexOf("Remove…"))
     expect(open).toContain('class="is-danger" data-agm-act="ask"')
-    expect(agmRemoveHtml({ id: "cx", name: "CX", workspace: "/w", running: 1 })).toContain("@cx has 1 task running.")
+    expect(agmRemoveHtml({ id: "cx", name: "CX", workspace: "/w", running: 1 })).toContain("CX has 1 task running.")
   })
 })
 
@@ -109,7 +125,7 @@ describe("shipped to the page", () => {
   it("every function runs with no module scope, as injectFns ships it", () => {
     const fns = {
       agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath,
-      agmEsc, agmIcon, agmStatus, agmWorkspaceLine, agmFormHtml, agmActsHtml, agmRemoveHtml,
+      agmEsc, agmIcon, agmStatus, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRemoveHtml,
     }
     const g: Record<string, unknown> = {}
     // The page's own global scope, without the server's globals.
@@ -117,8 +133,8 @@ describe("shipped to the page", () => {
     new Function("globalThis", injectFns(fns as Record<string, Function>))(g)
     const html = (g.agmFormHtml as typeof agmFormHtml)({ name: "Sales" }, "new", [["claude-code", "Claude Code"]], { base: "/d", home: "/h" })
     expect(html).toContain("Resolves to <code>/d/agents/sales</code>")
-    expect(html).toContain('<option value="claude-sonnet-5-5">')
-    expect((g.agmActsHtml as typeof agmActsHtml)("cx", "CX", agmStatus({ running: 0, needs: 0, hold: "", started: true }), "", "cx")).toContain("<svg")
+    expect((g.agmModelListHtml as typeof agmModelListHtml)("", "", "claude-code", [["claude-code", "Claude Code"]])).toContain('data-agm-model="claude-sonnet-5-5"')
+    expect((g.agmActsHtml as typeof agmActsHtml)({ id: "cx", name: "CX", face: "C", status: agmStatus({ running: 0, needs: 0, hold: "", started: true }), owner: true, menu: "cx" })).toContain("<svg")
     expect((g.agmCreateSteps as typeof agmCreateSteps)({ name: "X", instructions: "a".repeat(4001) }).error).toMatch(/up to 4000/)
   })
 })

@@ -68,6 +68,7 @@ import Pause from "lucide-static/dist/esm/icons/pause.js"
 import PencilLine from "lucide-static/dist/esm/icons/pencil-line.js"
 import Phone from "lucide-static/dist/esm/icons/phone.js"
 import Play from "lucide-static/dist/esm/icons/play.js"
+import Plus from "lucide-static/dist/esm/icons/plus.js"
 import Radio from "lucide-static/dist/esm/icons/radio.js"
 import RefreshCw from "lucide-static/dist/esm/icons/refresh-cw.js"
 import Repeat2 from "lucide-static/dist/esm/icons/repeat-2.js"
@@ -154,6 +155,7 @@ const SVG = {
   "pencil-line": PencilLine,
   "phone": Phone,
   "play": Play,
+  "plus": Plus,
   "radio": Radio,
   "refresh-cw": RefreshCw,
   "repeat-2": Repeat2,

@@ -260,13 +260,13 @@ export function haStateIcon(state: string, ic?: Record<string, string>, cls?: st
  *  STATE_ICON) and the Mac widget (StateWords.swift, made from this by
  *  `pnpm gen:state-words`, #2101 R11) take it from here. */
 export function haStateIconName(state: string): string {
-  return ({ needs: "circle-alert", failed: "circle-x", working: "loader-circle", done: "circle-check", idle: "circle" } as Record<string, string>)[state] || "circle"
+  return ({ needs: "circle-alert", failed: "circle-x", working: "loader-circle", paused: "pause", off: "circle-dashed", done: "circle-check", idle: "circle" } as Record<string, string>)[state] || "circle"
 }
 
 /** A state in words, the same on every page (orca-design C17, C27) and in
  *  the Mac widget's request panel (StateWords.swift, #2101 R11). */
 export function haStateWord(state: string): string {
-  return ({ needs: "Waiting on you", failed: "Failed", working: "Working", done: "Done", idle: "Idle" } as Record<string, string>)[state] || "Idle"
+  return ({ needs: "Waiting on you", failed: "Failed", working: "Working", paused: "Paused", off: "Not started", done: "Done", idle: "Idle" } as Record<string, string>)[state] || "Idle"
 }
 
 /** How a list is drawn: a working row's run link, the icons by lucide name
@@ -275,7 +275,9 @@ export function haStateWord(state: string): string {
 export interface HaDraw {
   runHref?: (r: HaRow) => string
   ic?: Record<string, string>
-  acts?: boolean
+  /** The row's buttons: Stop (working) and "…"; "menu" is the "…" alone
+   *  (the phone, #2144 PR 2: Stop needs app:live there). */
+  acts?: boolean | "menu"
 }
 
 /** Where a row goes: a working row its run's Task page, `runHref(row)`
@@ -331,7 +333,7 @@ export function haRowHtml(r: HaRow, cur: string, esc: (s: unknown) => string, ag
     : ""
   const acts = d.acts
     ? '<span class="ha__acts">' +
-      (r.state === "working" && r.runs ? '<button type="button" class="ha__act" data-ha-stop="' + esc(r.id) + '" aria-label="' + esc("Stop " + (r.runs === 1 ? "the run" : r.runs + " runs") + " of " + r.name) + '"' + tip(r.runs === 1 ? "Stop the run" : "Stop " + r.runs + " runs") + ">" + (ic.square || "") + "</button>" : "") +
+      (d.acts !== "menu" && r.state === "working" && r.runs ? '<button type="button" class="ha__act" data-ha-stop="' + esc(r.id) + '" aria-label="' + esc("Stop " + (r.runs === 1 ? "the run" : r.runs + " runs") + " of " + r.name) + '"' + tip(r.runs === 1 ? "Stop the run" : "Stop " + r.runs + " runs") + ">" + (ic.square || "") + "</button>" : "") +
       '<button type="button" class="ha__act" data-ha-menu="' + esc(r.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc("More for " + r.name) + '"' + tip("More") + ">" + (ic.ellipsis || "") + "</button></span>"
     : ""
   return '<div class="ha__row is-' + r.state + (ask.count ? " is-asks" : "") + (r.id === cur ? " is-cur" : "") + '" data-key="a:' + esc(r.id) + '" data-ha-agent="' + esc(r.id) + '">' +

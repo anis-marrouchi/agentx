@@ -27,7 +27,8 @@ import { handleWizardGet, handleWizardPost, handleStartDaemonPost, wizardState }
 import { setupRedirect } from "./setup-flow"
 import { handleSetupFlowApi, SETUP_API_PREFIX } from "./setup-flow-api"
 import { setupFlowDeps } from "./setup-flow-daemon"
-import { handleAdminApi, handleAdminConfigGet } from "./admin-panel"
+import type { AppAgentsManageDeps } from "./app-agents-manage"
+import { agentFormState, handleAdminApi, handleAdminConfigGet } from "./admin-panel"
 import { readVoiceHealth } from "@/voice/voice-health"
 import { handleGraphGet, handleGraphApi } from "./graph-panel"
 import { handleApprovalsPanelApi } from "./approvals-panel"
@@ -343,7 +344,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     node: localNodeName(ctx.config), dashboardToken: ctx.token,
     posts: (days) => buildWallFleet(new URLSearchParams({ days: String(days) }), ctx) as Promise<any>,
   })) return
-  if (await handleAppRequest(req, res, path, method, { nodeName: ctx.config.node?.name, fleet: appFleetDeps(ctx.config), desk: appDeskDeps(ctx.config), push: appPushDeps(ctx.config), announce: appAnnounceDeps(ctx.config), chat: appChatDeps(ctx.config), voice: appVoiceDeps(ctx.config), camera: appCameraDeps(ctx.config), places: appPlacesDeps(ctx.config), pins: pinsDeps(ctx.config, process.cwd()), changes: { wall: () => ({ inbox: { root: process.cwd() }, daemon: wallDaemon(ctx.config), diff: wallDiffDeps(ctx.config) }), open: () => requestStoreFor({ root: process.cwd() })?.listOpen() ?? [] }, agents: { rows: (dayStart, now) => hubAgentsNow(ctx.config, dayStart, now) }, requests: { cards: appRequestCards }, reach: appReach(), assetLinks: () => assetLinks(ctx.config) })) return
+  if (await handleAppRequest(req, res, path, method, { nodeName: ctx.config.node?.name, fleet: appFleetDeps(ctx.config), desk: appDeskDeps(ctx.config), push: appPushDeps(ctx.config), announce: appAnnounceDeps(ctx.config), chat: appChatDeps(ctx.config), voice: appVoiceDeps(ctx.config), camera: appCameraDeps(ctx.config), places: appPlacesDeps(ctx.config), pins: pinsDeps(ctx.config, process.cwd()), changes: { wall: () => ({ inbox: { root: process.cwd() }, daemon: wallDaemon(ctx.config), diff: wallDiffDeps(ctx.config) }), open: () => requestStoreFor({ root: process.cwd() })?.listOpen() ?? [] }, agents: { rows: (dayStart, now) => hubAgentsNow(ctx.config, dayStart, now) }, manage: appManageDeps(ctx.config), requests: { cards: appRequestCards }, reach: appReach(), assetLinks: () => assetLinks(ctx.config) })) return
 
   // The AX symbol as favicon and touch icon. Public: browsers fetch icons
   // without credentials, and they hold no data.
@@ -4100,6 +4101,17 @@ async function buildWallFleetOnce(q: URLSearchParams, ctx: Ctx): Promise<unknown
  *  long each part took (#1252): numbers only. */
 /** The Wall's calls to this node's daemon (#1316): the dashboard's token,
  *  and the operator key, since every one of them is the owner's. */
+/** The phone's agent writes (#2144 PR 2, app-agents-manage.ts): the Hub's
+ *  own /api/admin handlers as the owner, the form's read, and Restart when
+ *  idle on this computer's daemon. */
+function appManageDeps(config: DaemonConfig): AppAgentsManageDeps {
+  return {
+    admin: (req, res, target) => handleAdminApi(req, res, target, { owner: true }),
+    state: () => agentFormState(),
+    restart: () => wallDaemon(config)("POST", "/daemon/restart"),
+  }
+}
+
 function wallDaemon(config: DaemonConfig): (method: "GET" | "POST", path: string, body?: unknown) => Promise<WallReply> {
   const url = config.dashboard.daemonUrl.replace(/\/+$/, "")
   const token = dashboardTokenForNode(config.dashboard, url)

@@ -50,6 +50,9 @@ import { appPlanHtml, appProofsHtml } from "./app-chat-plan"
 import { chEngine, chFace } from "./wall-chat-head.client"
 import { APP_CHANGES_CSS, APP_CHANGES_SCRIPT } from "./app-changes.client"
 import { APP_AGENTS_CSS, APP_AGENTS_SCRIPT } from "./app-agents.client"
+import { APP_AGENTS_MANAGE_CSS, APP_AGENTS_MANAGE_SCRIPT } from "./app-agents-manage.client"
+import { agmCreateErrors, agmCreateSteps, agmEditSteps, agmField, agmFieldProblem, agmFields, agmFirstError, agmFormOf, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmWorkspacePath } from "@/agents/agent-form"
+import { agmEsc, agmFormHtml, agmIcon, agmModelListHtml, agmRemoveHtml, agmTrapTarget, agmWorkspaceLine } from "./wall-agents"
 import { haGroups, haListHtml, haRowHref, haRowHtml, haRunsHtml, haStateIcon, haStateIconName, haStateWord } from "./hub-agents"
 import { HUB_NAV_CSS, HUB_NAV_ICON_NAMES } from "./hub-nav"
 import { hubIconMap } from "./hub-lucide"
@@ -144,7 +147,7 @@ export function renderAppPage(): string {
 
   return `<!doctype html>
 <html lang="en">
-<head>${head("AgentX")}<style>${APP_CSS}${APP_FLEET_CSS}${APP_LIVE_CSS}${APP_DESK_CSS}${APP_CHAT_CSS}${APP_CHAT_STRIP_CSS}${APP_VOICE_CSS}${CAMERA_CSS}${CAMERA_ASKS_CSS}${CALLS_CSS}${APP_SWIPE_CSS}${APP_PLACES_CSS}${APP_REDESIGN_CSS}${APP_PINS_CSS}${APP_DICTATE_CSS}${APP_CHAT_HEAD_CSS}${APP_CHANGES_CSS}${HUB_NAV_CSS}${APP_AGENTS_CSS}</style></head>
+<head>${head("AgentX")}<style>${APP_CSS}${APP_FLEET_CSS}${APP_LIVE_CSS}${APP_DESK_CSS}${APP_CHAT_CSS}${APP_CHAT_STRIP_CSS}${APP_VOICE_CSS}${CAMERA_CSS}${CAMERA_ASKS_CSS}${CALLS_CSS}${APP_SWIPE_CSS}${APP_PLACES_CSS}${APP_REDESIGN_CSS}${APP_PINS_CSS}${APP_DICTATE_CSS}${APP_CHAT_HEAD_CSS}${APP_CHANGES_CSS}${HUB_NAV_CSS}${APP_AGENTS_CSS}${APP_AGENTS_MANAGE_CSS}</style></head>
 <body>
 <header class="bar">
   <div>
@@ -176,6 +179,7 @@ ${CAMERA_BODY}
 <script>${injectFns({ dictateLabel })}${APP_DICTATE_SCRIPT}</script>
 <script>${APP_CHAT_STRIP_SCRIPT}</script>
 <script>${injectFns({ chFace, chEngine, appPlanHtml, appProofsHtml })}${APP_CHANGES_SCRIPT}${APP_CHAT_HEAD_SCRIPT}</script>
+<script>${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmRemoveHtml, agmTrapTarget })}${APP_AGENTS_MANAGE_SCRIPT}</script>
 <script>var HA_IC = ${JSON.stringify(hubIconMap(HUB_NAV_ICON_NAMES))};${injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml })}${APP_AGENTS_SCRIPT}</script>
 <script>${injectFns({ cameraConstraints, shareClock, streamLabel, talkRelease })}${CAMERA_SCRIPT}</script>
 <script>${CAMERA_ASKS_SCRIPT}</script>

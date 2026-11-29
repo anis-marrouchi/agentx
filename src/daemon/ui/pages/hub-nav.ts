@@ -222,6 +222,7 @@ details[open] > summary > .ha__chev { transform: rotate(90deg); }
 .ha__si.is-working svg { animation: ha-spin 1s linear infinite; }
 .ha__si.is-done { color: var(--ax-green-d); }
 .ha__si.is-idle { color: var(--ax-muted); opacity: .6; }
+.ha__si.is-paused, .ha__si.is-off { color: var(--ax-muted); }
 @keyframes ha-spin { to { transform: rotate(360deg); } }
 /* Stop and the row menu: on hover or focus, always on touch (C12). */
 .ha__acts { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; padding-left: 4px; background: inherit; border-radius: var(--ax-radius-sm); }

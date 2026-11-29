@@ -368,10 +368,13 @@ describe("Wall v2 pages (#1316)", () => {
     expect(a.el("wall-agents-page").hidden).toBe(false)
     expect(a.el("wall-title").textContent).toBe("Agents")
     const list = a.el("wall-agents-page").innerHTML
-    expect(list.indexOf("@cx")).toBeLessThan(list.indexOf("@reviewer"))
-    expect(list).toContain('<span class="chip state">running 1</span>')
-    expect(list).toContain("on node-a")
-    expect(list).toContain('href="/admin/agents/reviewer"')
+    expect(list.indexOf('id="agent-cx"')).toBeLessThan(list.indexOf('id="agent-reviewer"'))
+    // The row's state (#2144 rows, orca-design §9) and its machine's fold.
+    // cx runs a task and has a post waiting on the owner: Waiting on you comes first.
+    expect(list.split('id="agent-cx"')[1].split("</article>")[0]).toContain("agm-st is-needs")
+    expect(list).toContain('<span class="axp-fold__t">node-a</span>')
+    await a.click({ "data-agm-act": "menu", "data-id": "reviewer" })
+    expect(a.el("wall-agents-page").innerHTML).toMatch(/id="agm-menu"[\s\S]*>Settings</)
     a.click({ "data-agent": "reviewer" })
     expect(a.el("wall-agents-page").hidden).toBe(true)
     expect(a.el("f-owner").value).toBe("reviewer")
@@ -1544,8 +1547,11 @@ describe("Wall v2 live sessions, comments and calls (#1355)", () => {
     const html = w.el("wall-agents-page").innerHTML
     const cx = html.split('id="agent-cx"')[1].split('id="agent-')[0]
     expect(cx).toContain('data-call-agent="cx"')
-    expect(cx).toContain("● Join live</a>")
-    expect(html.split('id="agent-reviewer"')[1].split('id="agent-')[0]).not.toContain("Join live")
+    // Waiting on you comes first: Answer at rest, and its live run in the "…" menu.
+    expect(cx).toContain(">Answer</a>")
+    expect(html.split('id="agent-reviewer"')[1].split('id="agent-')[0]).not.toContain("Open run")
+    await w.click({ "data-agm-act": "menu", "data-id": "cx" })
+    expect(w.el("wall-agents-page").innerHTML.split('id="agent-cx"')[1].split('id="agent-')[0]).toMatch(/href="#page=task&amp;task=[^"]*" role="menuitem">.*Open run<\/a>/)
     w.click({ "data-call-agent": "far" })
     await w.settle()
     const call = w.calls.find((c) => c.url === "/api/admin/wall/call")!
@@ -1752,7 +1758,7 @@ describe("The org on the Wall (#1398)", () => {
     const w = openWall({ org: ORG, hash: "#page=agents" })
     await w.settle()
     const page = w.el("wall-agents-page").innerHTML
-    expect(page).toMatch(/id="agent-cx"[\s\S]*<b>Support Lead<\/b>[\s\S]*reports to <button type="button" data-agent="reviewer">Reviewer<\/button>/)
+    expect(page).toMatch(/id="agent-cx"[\s\S]*<span>Support Lead<\/span><span>reports to <button type="button" data-agent="reviewer">Reviewer<\/button>/)
   })
 
   it("only reads the org: no hold, Pause or Resume from the Wall", async () => {
@@ -2487,7 +2493,7 @@ describe("The Org page on the Wall (#1419)", () => {
     }
     const all = pages.join("")
     expect(all).not.toMatch(/orgsetup|Set up the org|Edit org|data-os=|<select|<input/)
-    expect(pages[0]).toContain('<a href="/org">Open the org chart</a>')
+    expect(pages[0]).toMatch(/<a class="ax-btn ax-btn--ghost ax-btn--sm" href="\/org">.*Org chart<\/a>/)
     expect(pages[1]).toContain('href="/org">Open the org chart</a>')
     expect(renderWallPage()).not.toContain("wall-orgsetup")
   })

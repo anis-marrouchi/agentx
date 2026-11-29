@@ -82,7 +82,7 @@ export function agmModelGroups(): Array<{ tier: string; models: string[] }> {
   return agmModelGroups.groups.map((g) => ({ tier: g.tier, models: g.models.slice() }))
 }
 /** From the seed lists (conventions/seed-models.ts), the one place models are named. */
-agmModelGroups.groups = (["claude-code", "codex-cli"] as const).map((tier) => ({ tier: tier as string, models: seedModels(tier).map((m) => m.id) }))
+agmModelGroups.groups = (["claude-code", "codex-cli", "antigravity-cli"] as const).map((tier) => ({ tier: tier as string, models: seedModels(tier).map((m) => m.id) }))
 export const MODEL_GROUPS: readonly { tier: string; models: readonly string[] }[] = agmModelGroups()
 
 /** The model field's help: a typed name that is not listed is kept, and

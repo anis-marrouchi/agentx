@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, rmSync, rmdirSync, mkdirSync, copyFileSync, readdirSync, statSync, accessSync, constants as fsConstants } from "fs"
-import { dirname, resolve } from "path"
+import { dirname, resolve, sep } from "path"
 import { INSTRUCTIONS_MAX, agmFieldProblem, type AgmComputer } from "@/agents/agent-form"
 import type { IncomingMessage, ServerResponse } from "http"
 import { mutateAgentxConfig } from "./config-mutate"
@@ -290,6 +290,42 @@ export type SecretRef = string | { literal: true }
 export function secretRef(v: unknown): SecretRef {
   if (v === undefined || v === null || v === "") return ""
   return typeof v === "string" && /^\$\{\w+\}$/.test(v) ? v : { literal: true }
+}
+
+/** What the phone's agent form reads (#2144 PR 2): the saved agents' form
+ *  fields, which agent the Slack and Discord bots answer as, the org
+ *  chart's members (their roles) and each hold (paused, waiting). No integrations, tokens or channel refs. */
+export function agentFormState() {
+  const cfg = readConfigRaw()
+  if (!cfg) return { exists: false, agents: [], slack: { agentBinding: "" }, discord: { agentBinding: "" }, members: [], holds: {} }
+  const agents = Object.entries(cfg.agents || {}).map(([id, a]: [string, any]) => ({
+    id, name: a.name, tier: a.tier, model: a.model, mentions: a.mentions || [], workspace: a.workspace,
+    access: a.access || "private", systemPrompt: a.systemPrompt || "",
+  }))
+  return {
+    exists: true, agents,
+    slack: { agentBinding: cfg.channels?.slack?.agentBinding || "" },
+    discord: { agentBinding: cfg.channels?.discord?.agentBinding || "" },
+    members: readOrgSetup(cfg).members,
+    // Where a workspace resolves, under the field (as GET /api/admin/state).
+    folders: { base: process.cwd(), home: process.env.HOME || "" },
+    // Paused or waiting for approval, per agent: Pause or Resume in its menu.
+    holds: Object.fromEntries(Object.entries(readHolds(holdsRoot())).map(([id, h]) => [id, h.kind === "approval" ? "waiting" : h.kind])),
+  }
+}
+
+/** Removes the empty folders a refused create made, from the workspace up
+ *  to `first` (the first one mkdir made). A folder someone wrote in
+ *  meanwhile is not empty: it stays, and so do its parents. */
+export function removeMadeFolders(leaf: string, first: string): void {
+  let dir = resolve(leaf)
+  const stop = resolve(first)
+  if (dir !== stop && !dir.startsWith(stop + sep)) return
+  for (;;) {
+    try { rmdirSync(dir) } catch (rmErr) { void rmErr; return }
+    if (dir === stop) return
+    dir = dirname(dir)
+  }
 }
 
 function getAdminState() {
@@ -671,8 +707,11 @@ function addAgent(body: any, owner: boolean) {
   // The folder is made before agentx.json changes (#2144 C1): if it cannot
   // be, the error goes back and nothing is saved.
   const made = scaffold && !existsSync(workspace)
+  // The first folder mkdir made (the workspace or a parent): a rollback
+  // removes up to it, so no empty parent stays behind (#2144 N1).
+  let firstMade: string | undefined
   if (made) {
-    try { mkdirSync(workspace, { recursive: true }) } catch (e: any) {
+    try { firstMade = mkdirSync(workspace, { recursive: true }) } catch (e: any) {
       throw Object.assign(new Error("The workspace cannot be made: " + (e?.code || e?.message || e) + "."), { extra: { field: "workspace" } })
     }
   }
@@ -694,7 +733,7 @@ function addAgent(body: any, owner: boolean) {
       }).summary
   } catch (e) {
     // A refused save (the id is taken, a bad org line) leaves no empty folder behind.
-    if (made) try { rmdirSync(workspace) } catch (rmErr) { void rmErr /* not empty: someone wrote in it meanwhile; it stays */ }
+    if (made) removeMadeFolders(workspace, firstMade ?? workspace)
     throw e
   }
   // The agent's CLAUDE.md, in a folder AgentX made or chose (agents/<id>).

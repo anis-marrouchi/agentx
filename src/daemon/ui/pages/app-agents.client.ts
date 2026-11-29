@@ -21,6 +21,10 @@ export const APP_AGENTS_SCRIPT = `
   // The server renders the shared loader (afLoaderHtml) as the placeholder.
   var wait = panel.querySelector('.ax-af-loader');
   if (wait) wait.replaceWith(box); else panel.appendChild(box);
+  // New agent and the restart, for a phone that may manage agents (#2144 PR 2, app-agents-manage.client.ts).
+  var head = document.createElement('div');
+  head.id = 'agm-phone-head';
+  panel.insertBefore(head, box);
   box.innerHTML = '<p class="ha__empty">Loading the agents…</p>';
   // open: the folds the reader opened (haListHtml's HaOpen); Working starts open, the rest folded.
   var S = { model: null, open: { needs: false, working: false, idle: false, work: true, done: false, needsAll: false }, loading: false };
@@ -40,7 +44,8 @@ export const APP_AGENTS_SCRIPT = `
   function paint() {
     if (!S.model) return;
     var cur = window.AXChat && window.AXChat.target() ? window.AXChat.target().agent : '';
-    box.innerHTML = haListHtml(S.model, cur || '', S.open, esc, age, { ic: HA_IC });
+    var manage = window.AXAgm && window.AXAgm.on();
+    box.innerHTML = haListHtml(S.model, cur || '', S.open, esc, age, manage ? { ic: HA_IC, acts: 'menu' } : { ic: HA_IC });
   }
   function refresh() {
     if (panel.hidden || S.loading || document.visibilityState !== 'visible') return;
@@ -55,6 +60,7 @@ export const APP_AGENTS_SCRIPT = `
       if (!m) return;
       S.model = m;
       paint();
+      if (window.AXAgm) window.AXAgm.seen(m.rows);
     }).catch(function () {
       S.loading = false;
       if (!S.model) box.innerHTML = '<p class="ha__empty">Could not reach the machines just now; trying again.</p>';
@@ -82,6 +88,10 @@ export const APP_AGENTS_SCRIPT = `
   }
 
   box.addEventListener('click', function (ev) {
+    // The row's "…" (only drawn with app:agents): its menu, not the Chat.
+    var dots = ev.target.closest('[data-ha-menu]');
+    if (dots) { ev.preventDefault(); ev.stopPropagation(); if (window.AXAgm) window.AXAgm.menu(dots.getAttribute('data-ha-menu'), dots); return; }
+    if (ev.target.closest('#agm-menu')) return;
     var more = ev.target.closest('[data-ha-more]');
     if (more) { var mk = more.getAttribute('data-ha-more') === 'needs' ? 'needsAll' : 'working'; S.open[mk] = !S.open[mk]; paint(); return; }
     var a = ev.target.closest('[data-ha-agent]');
@@ -101,6 +111,7 @@ export const APP_AGENTS_SCRIPT = `
   window.addEventListener('online', refresh);
   setInterval(refresh, 15000);
   refresh();
+  if (window.AXAgm) window.AXAgm.init({ refresh: function () { S.loading = false; refresh(); }, openChat: openChat }).then(function (on) { if (on) paint(); });
 })();
 `
 

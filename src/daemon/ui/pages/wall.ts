@@ -730,12 +730,7 @@ a.lt__wk:hover { background: var(--ax-surface-3); }
 .wa__n small { display: block; color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .wa-more { font: inherit; font-size: var(--ax-fs-sm); background: none; border: 0; padding: 6px 0 0; color: var(--ax-accent); cursor: pointer; }
 
-/* Agents as a page (#1316) */
-.wag { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--ax-border); }
-.wag__b { flex: 1; min-width: 0; }
-.wag .wpf__stats .is-err, .wag .wpf__stats .is-err b { color: var(--ax-red-ink, var(--ax-err)); }
-.wag .wpf__links .wa-more { padding: 0; }
-.wag__note { padding: 10px 16px 0; }
+/* Agents as a page (#1316): rows come from wall-agents.ts (#2144). */
 
 /* List and failures */
 .ax-wall__list { overflow-x: auto; }

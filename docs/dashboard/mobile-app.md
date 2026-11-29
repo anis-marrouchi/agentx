@@ -79,6 +79,23 @@ Removing the app from the home screen also removes its pairing.
 
 ![The phone app in the dark theme](/screenshots/mobile-app/app-dark.png)
 
+## Manage agents from the phone
+
+A phone can create, edit, pause and remove agents once you allow it. Each phone needs its own permission.
+
+1. **Terminal (computer):** from the folder that holds `agentx.json`, allow a paired phone, with the id from `agentx app devices`:
+   ```sh
+   agentx app agents tok_1a2b3c4d on
+   ```
+   To pair a new phone with this permission, use `agentx app pair --agents`. Turn it off with `agentx app agents tok_1a2b3c4d off`.
+2. **Phone:** open **Agents**. **New agent** shows at the top, and each row has a **…** with **Edit**, **Pause** or **Resume**, and **Remove**. Tapping the row still opens a chat.
+3. **Phone:** tap **New agent**, fill in the name and press **Create agent**. The form is the Hub's own form, with the same checks. Bots (Telegram, Slack, Discord) are set up in the Hub on the computer.
+4. **Phone:** a new agent starts after a daemon restart. Tap **Restart when idle**. When the agent shows in the list, its chat opens: say hello to test it.
+
+**Remove** names what goes and what stays. The workspace folder always stays. If the agent is running tasks, choose **Pause and remove when idle**, or **Remove now** to end them at the next restart.
+
+A phone without this permission shows neither **New agent** nor **…**. If it asks anyway, the computer refuses with `403` and tells you the command that turns it on.
+
 ## Manage paired phones
 
 Each phone gets its own key, so you can remove one without affecting the others.
