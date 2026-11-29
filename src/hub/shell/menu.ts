@@ -136,10 +136,13 @@ export function askWords(r: HaRow): { count: string; since: string } {
 // --- The search box: ⌘K and Enter ---
 
 /** What a key press asks of the shell: ⌘K / Ctrl K opens the search,
- *  ⌘B / Ctrl B folds the menu (as in the old Hub, hub-nav.client.ts). */
-export function shellShortcut(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): "search" | "fold" | null {
+ *  ⌘B / Ctrl B folds the menu (as in the old Hub, hub-nav.client.ts), ⌘J
+ *  folds or shows the right column (hub-panels.ts). ⌘J only, not Ctrl J:
+ *  that one is the browser's Downloads. */
+export function shellShortcut(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): "search" | "fold" | "panel" | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return null
   const k = String(e.key || "").toLowerCase()
+  if (k === "j") return e.metaKey && !e.ctrlKey ? "panel" : null
   return k === "k" ? "search" : k === "b" ? "fold" : null
 }
 
