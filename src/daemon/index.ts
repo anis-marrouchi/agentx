@@ -5032,6 +5032,8 @@ export class AgentXDaemon {
     this.workflowDispatcher = dispatcher
     this.workflowStore = store
     this.workflowRuns = runs
+    // #2648: list runs from an index, never by opening every run file.
+    void runs.startIndex(this.log)
     // #2145: read every open run for the Hub's workers now, in the
     // background, not inside the first GET /agents.
     void this.recentRuns.start()

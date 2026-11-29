@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "crypto"
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs"
-import { resolve } from "path"
+import { resolve, sep } from "path"
 import { currentRoot } from "@/events/envelope"
+import { RunIndex, type BuildOptions } from "./run-index"
 import { stripSecrets } from "./strip-secrets"
 import {
   type EntityRef,
@@ -60,8 +61,19 @@ type RunEventLine =
       joinCounters?: Record<string, string[]>;
     }
 
+/** One run index per folder in this process (#2648): the daemon and the
+ *  board dashboard each hold a RunStore on the same folder, and both must
+ *  see the other's writes. */
+const INDEXES = new Map<string, RunIndex>()
+/** How often a started index re-walks the folders, for writes made by
+ *  another process (the CLI). */
+const INDEX_REFRESH_MS = 10 * 60_000
+const indexTimers = new Set<string>()
+
 /** Open runs kept replayed in memory (#2319). */
 const READ_CACHE_MAX = 500
+/** Ended runs are kept in that cache only when their file is this small. */
+const CACHE_ENDED_MAX_BYTES = 100_000
 
 function readBytes(p: string, from: number, length: number): Buffer {
   const fd = openSync(p, "r")
@@ -119,6 +131,8 @@ export class RunStore {
   /** Task runs (#883): kept out of runsDir. */
   readonly tasksDir: string
   readonly nodeId: string
+  /** Shared with every RunStore on this folder (#2648). */
+  readonly index: RunIndex
 
   constructor(opts: RunStoreOptions) {
     this.baseDir = opts.baseDir ?? resolve(process.cwd(), ".agentx/workflows")
@@ -129,6 +143,37 @@ export class RunStore {
     mkdirSync(this.runsDir, { recursive: true })
     mkdirSync(this.indexDir, { recursive: true })
     mkdirSync(this.tasksDir, { recursive: true })
+    let index = INDEXES.get(this.baseDir)
+    if (!index) {
+      index = new RunIndex([this.runsDir, this.tasksDir], resolve(this.indexDir, ".runs.json"))
+      INDEXES.set(this.baseDir, index)
+    }
+    this.index = index
+  }
+
+  /** Builds the run index off the request path, then refreshes it every
+   *  10 minutes (#2648). Until the first build ends, list() reads the
+   *  files as before. Once per folder per process. */
+  startIndex(log?: (msg: string) => void, opts: BuildOptions = {}): Promise<void> {
+    const t0 = Date.now()
+    const first = this.buildIndex(opts).then(
+      (r) => log?.(`[workflows] run index ready: ${r.files} runs, ${r.read} read, in ${((Date.now() - t0) / 1000).toFixed(1)}s`),
+      (e: any) => log?.(`[workflows] run index build failed: ${e?.message ?? e}`),
+    )
+    if (!indexTimers.has(this.baseDir)) {
+      indexTimers.add(this.baseDir)
+      const timer = setInterval(() => {
+        this.buildIndex(opts).catch((e: any) => log?.(`[workflows] run index refresh failed: ${e?.message ?? e}`))
+      }, INDEX_REFRESH_MS)
+      timer.unref?.()
+    }
+    return first
+  }
+
+  /** One walk of the folders, in batches with pauses (#2648). */
+  buildIndex(opts: BuildOptions = {}): Promise<{ files: number; read: number }> {
+    // Not kept in the read cache: a build reads every run once.
+    return this.index.build((p) => this.readRun(p, false), opts)
   }
 
   /** Where a run's file is: its folder by workflow id when known, else
@@ -209,7 +254,7 @@ export class RunStore {
    *  are 10-20 MB: reading them whole each time froze the event loop. */
   private readCache = new Map<string, { size: number; mtimeMs: number; run: WorkflowRun | null }>()
 
-  private readRun(p: string): WorkflowRun | null {
+  private readRun(p: string, keepEnded = true): WorkflowRun | null {
     let size: number, mtimeMs: number
     try { ({ size, mtimeMs } = statSync(p)) } catch { this.readCache.delete(p); return null }
     let entry = this.readCache.get(p)
@@ -228,7 +273,9 @@ export class RunStore {
     }
     entry.mtimeMs = mtimeMs
     const run = entry.run
-    if (run && (run.status === "running" || run.status === "paused")) {
+    // Open runs, and small ended ones (#2648): a run list re-reads its page
+    // on every Hub poll, and an ended run's file no longer changes.
+    if (run && (run.status === "running" || run.status === "paused" || (keepEnded && entry.size <= CACHE_ENDED_MAX_BYTES))) {
       this.readCache.delete(p)
       this.readCache.set(p, entry)
       if (this.readCache.size > READ_CACHE_MAX) this.readCache.delete(this.readCache.keys().next().value!)
@@ -307,7 +354,10 @@ export class RunStore {
       this.writeIndex(run.entityRef, run.id)
     }
 
-    return this.get(args.runId)
+    const path = this.runPath(args.runId, run.workflowId)
+    const next = this.readRun(path)
+    this.index.note(path, next)
+    return next
   }
 
   /** Mutate status without adding a history entry — used for
@@ -354,7 +404,9 @@ export class RunStore {
     const run = this.get(runId)
     if (!run) return false
     this.clearIndex(run.entityRef)
-    try { unlinkSync(this.runPath(runId, run.workflowId)); return true } catch { return false }
+    const path = this.runPath(runId, run.workflowId)
+    this.index.forget(path)
+    try { unlinkSync(path); return true } catch { return false }
   }
 
   /** List runs, newest first. Task runs (#883) are left out unless
@@ -366,7 +418,20 @@ export class RunStore {
     const tasks = opts.tasks ?? (opts.workflowId === TASK_WORKFLOW_ID ? "only" : "exclude")
     const dirs = tasks === "only" ? [this.tasksDir] : tasks === "include" ? [this.runsDir, this.tasksDir] : [this.runsDir]
     const files: Array<{ path: string; mtime: number }> = []
-    for (const dir of dirs) {
+    if (this.index.ready) {
+      // #2648: from the index, no stat and no read; only the runs the page
+      // returns are opened below.
+      const prefixes = dirs.map((d) => d + sep)
+      for (const [path, s] of this.index.entries) {
+        if (!prefixes.some((p) => path.startsWith(p))) continue
+        if (opts.since && s.mtime < opts.since) continue
+        if (opts.workflowId && s.workflowId !== opts.workflowId) continue
+        if (tasks === "exclude" && s.workflowId === TASK_WORKFLOW_ID) continue
+        if (opts.before && !(s.updatedAt < opts.before)) continue
+        if (opts.active && s.status !== "running" && s.status !== "paused") continue
+        files.push({ path, mtime: s.mtime })
+      }
+    } else for (const dir of dirs) {
       if (!existsSync(dir)) continue
       for (const f of readdirSync(dir)) {
         if (!f.endsWith(".jsonl")) continue
@@ -401,6 +466,7 @@ export class RunStore {
   async listOpenYielding(opts: { batch?: number; pause?: () => Promise<void> } = {}): Promise<WorkflowRun[]> {
     const batch = Math.max(1, opts.batch ?? 50)
     const pause = opts.pause ?? (() => new Promise<void>((r) => setImmediate(r)))
+    if (this.index.ready) return this.list({ active: true }).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
     const names = readdirSync(this.runsDir).filter((f) => f.endsWith(".jsonl"))
     const out: WorkflowRun[] = []
     for (let i = 0; i < names.length; i++) {
@@ -443,6 +509,7 @@ export class RunStore {
       try { if (statSync(path).mtimeMs >= cutoff) continue } catch { continue }
       const run = this.readRun(path)
       if (run && (run.status === "running" || run.status === "paused")) continue
+      this.index.forget(path)
       try { unlinkSync(path); pruned++ } catch { /* ignore */ }
     }
     return pruned
@@ -462,6 +529,7 @@ export class RunStore {
       let workflowId: unknown
       try { workflowId = (JSON.parse(first) as { run?: { workflowId?: unknown } }).run?.workflowId } catch { continue }
       if (workflowId !== TASK_WORKFLOW_ID) continue
+      this.index.forget(path)
       try { renameSync(path, resolve(this.tasksDir, name)); moved++ } catch { /* left where it is: get() still finds it */ }
     }
     writeFileSync(marker, new Date().toISOString() + "\n")
@@ -490,6 +558,7 @@ export class RunStore {
       const tooOld = c.mtime < cutoff
       const tooMany = i >= policy.maxRuns
       if (tooOld || tooMany) {
+        this.index.forget(c.file)
         try { unlinkSync(c.file); pruned++ } catch { /* ignore */ }
       }
     }
@@ -498,7 +567,9 @@ export class RunStore {
 
   private appendSnapshot(run: WorkflowRun): void {
     const line: RunEventLine = { v: 2, kind: "snapshot", run }
-    appendFileSync(this.runPath(run.id, run.workflowId), JSON.stringify(stripSecrets(line)) + "\n")
+    const path = this.runPath(run.id, run.workflowId)
+    appendFileSync(path, JSON.stringify(stripSecrets(line)) + "\n")
+    this.index.note(path, run)
   }
 
   private writeIndex(entity: EntityRef, runId: string): void {
