@@ -14,7 +14,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Live sidebar (need you, unread, working) | `src/daemon/ui/pages/hub-agents.ts` (shared with React) | #2562 (bedc8ffc) | none |
 | Feed and List | `src/hub/feed/FeedPage.tsx` (`#page=feed-preview`) | #2596 (f205213a) | `wall-feed.client.ts`: frozen |
 | Tasks (by project) | `src/hub/pages/ShellTasks.tsx` | #2601 (cd41cb37) | none |
-| Task page (one per request) | `src/hub/task/TaskPage.tsx`, `src/hub/task/TaskRuns.tsx` | #2586 (5b5e8dba), runs #2478 (4656e42c), links #2532 (e6432bad) | `wall-task.client.ts`, `wall-task-ctl.ts`, `wall-task-session.ts`: frozen |
+| Task page (one per request, as a chat: thread, composer, panel tabs) | `src/hub/task/TaskPage.tsx`, `src/hub/task/TaskRuns.tsx` | #2586 (5b5e8dba), runs #2478 (4656e42c), links #2532 (e6432bad), chat R18 (this PR) | `wall-task.client.ts`, `wall-task-ctl.ts`, `wall-task-session.ts`: frozen |
 | Session tab and Files | `src/hub/shell/SessionTab.tsx`, `src/hub/shell/FilesPanel.tsx` | #2612 (e022a422) | none |
 | Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
 | Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
@@ -52,10 +52,8 @@ Every one of them has the mic, from the one recorder in `src/hub/shell/Mic.tsx`.
 
 | Box | File | Form label |
 |---|---|---|
-| Composer card (agent chat) | `src/hub/shell/Composer.tsx` | `data-shell="composer"` |
-| Task page comment | `src/hub/task/TaskPage.tsx` | `aria-label="Comment"` |
+| Composer card (agent chat, and the Task page's comment and run steer, #2101 R18) | `src/hub/shell/Composer.tsx` | `data-shell="composer"` |
 | Feed new task | `src/hub/feed/FeedPage.tsx` | `aria-label="Give an agent a task"` |
-| Run steer | `src/hub/task/TaskRuns.tsx` | `aria-label="Steer the run"` |
 
 ## Keep this page true
 

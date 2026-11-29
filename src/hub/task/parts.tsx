@@ -10,7 +10,7 @@ import { markdownToHtml } from "../../utils/markdown-html"
 import { Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import {
   EVENT_WORD, eventFailed, foldEvents, planCount, proofOf, shortAgo, stepState,
-  type Fact, type Stage, type StepTone, type TaskEvent, type TaskLink, type TaskPlanStep,
+  type Fact, type StepTone, type TaskEvent, type TaskLink, type TaskPlanStep,
 } from "./task-data"
 
 /** The full stamp a time's tooltip shows. */
@@ -42,28 +42,6 @@ export function Prose({ text, className }: { text: string; className?: string })
       )}
       dangerouslySetInnerHTML={{ __html: markdownToHtml(text) }}
     />
-  )
-}
-
-// --- Where it stands ---
-
-const BAR: Record<Stage["mark"], string> = {
-  now: "bg-primary", wait: "bg-warn", done: "bg-muted-foreground/40", end: "bg-muted-foreground/40", todo: "bg-border",
-}
-
-/** Asked, Working, Waits (only while it waits), Done: a bar over each, blue
- *  on the current one, amber while it waits. */
-export function StageStrip({ stages }: { stages: Stage[] }) {
-  return (
-    <ol data-slot="task-stages" aria-label="Where it stands" className="grid gap-2" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
-      {stages.map((s) => (
-        <li key={s.name} data-state={s.mark} aria-current={s.mark === "now" || s.mark === "wait" ? "step" : undefined} className="flex min-w-0 flex-col gap-1.5">
-          <span aria-hidden="true" className={cn("h-1 rounded-full", BAR[s.mark])} />
-          <span className={cn("text-[13px] font-medium", s.mark === "todo" && "text-muted-foreground")}>{s.name}</span>
-          <span className="truncate text-xs text-muted-foreground" title={s.detail}>{s.detail || " "}</span>
-        </li>
-      ))}
-    </ol>
   )
 }
 
