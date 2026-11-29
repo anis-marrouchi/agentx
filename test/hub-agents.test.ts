@@ -43,6 +43,11 @@ describe("hubAgentRows", () => {
     ])
     expect(m.counts).toEqual({ all: 4, working: 2, needs: 1, failed: 0, done: 1, idle: 1 })
   })
+  it("carries each agent's engine and model for its logo (#2374, #2615), and none when unknown", () => {
+    const withEngine = hubAgentRows([{ name: "Mac", url: "http://mac", reachable: true, agents: [{ id: "ag", name: "ag", tier: "antigravity-cli", model: "claude-opus-5-5" }] }], [], NOW, DAY, title, ltPlain, liveWorkCount([]))
+    expect([withEngine.rows[0].tier, withEngine.rows[0].model]).toEqual(["antigravity-cli", "claude-opus-5-5"])
+    expect("tier" in by("pm") || "model" in by("pm")).toBe(false)
+  })
   it("names the machines that do not answer, once", () => {
     expect(m.down).toEqual(["down"])
     expect(hubAgentRows(nodes.slice(0, 2), [], NOW, DAY, title, ltPlain, liveWorkCount(nodes)).down).toBeUndefined()

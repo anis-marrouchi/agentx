@@ -146,6 +146,20 @@ describe("agent faces", () => {
   })
 })
 
+describe("engine logos in the agent list (#2374, #2615)", () => {
+  it("a row with an engine shows its logo as a button that opens its details", () => {
+    const html = menu({ model: model([row("ada", "working", { tier: "codex-cli", model: "gpt-5" }), row("bea", "working")]) })
+    expect(html).toMatch(/data-slot="menu-engine"[^>]*aria-label="Ada&#x27;s engine: Codex"[^>]*aria-haspopup="dialog"/)
+    expect(html).toContain("<svg")
+    // No engine and no model in the snapshot: no logo.
+    expect(html.match(/data-slot="menu-engine"/g)).toHaveLength(1)
+  })
+  it("an Antigravity agent on an Opus model shows Antigravity, not Claude", () => {
+    const html = menu({ model: model([row("ada", "working", { tier: "antigravity-cli", model: "claude-opus-5-5" })]) })
+    expect(html).toMatch(/data-slot="menu-engine"[\s\S]*?ax-eng-antigravity-/)
+  })
+})
+
 describe("phone menu and right tabs open as a Sheet", () => {
   const draw = (p: Partial<SimpleShellProps> & { width?: "phone" | "rail" | "wide" }) =>
     wrap(createElement(SimpleShell, { view: simple, owner: true, agents: [{ id: "ada", name: "Ada" }], agent: "ada", ...p }))

@@ -26,7 +26,10 @@ import type { HubLayoutView } from "../layout"
 import { shellNav, type ShellMenu, type ShellNavItem } from "../shell"
 import { shortAgo, type ShellPane, type TasksView } from "../tasks"
 import { TasksViewSwitch } from "../pages/ShellTasks"
-import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { AfCount, AfSkeletonRows, Icon, Kbd, Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { ltModel, ltProvider } from "../../daemon/ui/pages/wall-tree"
+import { engineName } from "../settings/data"
+import { EngineLogo } from "../settings/parts"
 import {
   STATE_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
   type HaModel, type HaOpen, type HaRow, type MenuGroup, type MenuSeen,
@@ -135,6 +138,37 @@ export function AgentFace({ r, rail }: { r: HaRow; rail?: boolean }) {
   )
 }
 
+/** An agent's engine logo (#2374 Machines rows, #2615: the engine when it
+ *  runs on another CLI than Claude Code, else its model's family). A click
+ *  opens its engine, model and computer. Nothing when the snapshot has
+ *  neither engine nor model. */
+export function EngineMark({ r }: { r: HaRow }) {
+  if (!r.tier && !r.model) return null
+  const engine = engineName(r.tier)
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <button type="button" data-slot="menu-engine" aria-label={r.name + "'s engine: " + engine} className={cn("mr-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm hover:bg-(--ax-surface-2)", ring)}>
+              <EngineLogo tier={ltProvider(r.model, r.tier)} />
+            </button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{engine}</TooltipContent>
+      </Tooltip>
+      <PopoverContent side="right" className="w-60 p-3 text-xs" data-slot="menu-engine-details">
+        <p className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-foreground"><EngineLogo tier={r.tier} />{engine}</p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-muted-foreground">
+          <dt>Model</dt>
+          <dd className="min-w-0 truncate font-mono text-foreground" title={r.model || undefined}>{r.model ? ltModel(r.model) : "The engine's default"}</dd>
+          {r.node ? <><dt>Computer</dt><dd className="min-w-0 truncate text-foreground">{r.node}</dd></> : null}
+        </dl>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** One agent: its face, name, numbers and age, then the state icon and
  *  what it is doing. Selecting it opens its chat in the centre. */
 function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: () => void }) {
@@ -171,6 +205,7 @@ function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: 
         </span>
         <span className="sr-only"> ({word})</span>
       </button>
+      <EngineMark r={r} />
       {r.unread ? (
         <span className="mr-2 shrink-0" data-slot="menu-for-you">
           {ask.count
