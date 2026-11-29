@@ -374,7 +374,9 @@ export function closeCall(kind: CloseKind, id: string, agentId: string, text: st
 }
 
 export interface LiveAgent { id: string; name?: string; runningTasks?: { id: string; traceId?: string; channel?: string }[] }
-export interface LiveNode { name: string; url?: string; agents?: LiveAgent[] }
+/** A run a Pause (stop signal) stopped, with its resume plan (board-dashboard.ts stoppedTasks). */
+export interface LiveStopped { id: string; agentId?: string; state: string; resumable: boolean }
+export interface LiveNode { name: string; url?: string; agents?: LiveAgent[]; stoppedTasks?: LiveStopped[] }
 export interface LiveSnapshot { nodes?: LiveNode[] }
 
 /** The agents a request can be handed to: those on the node that keeps it

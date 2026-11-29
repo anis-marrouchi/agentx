@@ -10,6 +10,11 @@
 //   3. Workspace: the agent's workspace, one folder at a time.
 //   4. Session: every file the session's runs made, with the run that made
 //      each (SessionTab.tsx), past the chat's last 12 runs.
+//   5. Changes: the PR or MR diff of the open request the chat's agent works
+//      on, with line comments; shown only when it has one (ChangesTab.tsx,
+//      #2188, restored for #2101).
+//   6. File: one file of that diff, whole, at the PR's head; shown while
+//      one is open from Changes, with its own close.
 // Dot files and dot folders never show in Project or Workspace.
 //
 // Nothing is drawn twice: the lists and the file views are wall-files.ts's
@@ -26,6 +31,8 @@ import {
 import { AfLoader, AfStateLabel, Button, EmptyState, Icon, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "../ui"
 import { useRunStream } from "./run-stream"
 import { SessionTab, runFilesQuery } from "./SessionTab"
+import { ChangesTab, FileTab, changesRequests, type ChangesPost, type OpenFile } from "./ChangesTab"
+import { TASKS_URL } from "../tasks"
 
 /** GET /api/assistant/thread: the dashboard adds the node that holds it. */
 export interface ChatThreadReply {
@@ -100,7 +107,7 @@ export function treeView(dir: string, r: { data?: TreeReply; isFetching: boolean
   }
 }
 
-type Tab = "run" | "project" | "workspace" | "session"
+type Tab = "run" | "project" | "workspace" | "session" | "changes" | "file"
 /** What a tab shows: its list, or one file opened from it. */
 type Open = { kind: "list" } | { kind: "run"; list: "made" | "read"; path: string } | { kind: "tree"; tab: "project" | "workspace"; path: string }
 
@@ -125,7 +132,9 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
   const [showRead, setShowRead] = useState(false)
   const [dirs, setDirs] = useState({ project: "", workspace: "" })
   const [reopen, setReopen] = useState(0)
-  useEffect(() => { setPicked(null); setOpen({ kind: "list" }); setDirs({ project: "", workspace: "" }) }, [src?.key])
+  const [reqPick, setReqPick] = useState<string | null>(null)
+  const [diffFile, setDiffFile] = useState<OpenFile | null>(null)
+  useEffect(() => { setPicked(null); setOpen({ kind: "list" }); setDirs({ project: "", workspace: "" }); setReqPick(null); setDiffFile(null) }, [src?.key])
   useEffect(() => { setOpen({ kind: "list" }); setShowRead(false) }, [picked])
 
   // The run in view: the one picked, else the newest.
@@ -156,6 +165,15 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
     queryFn: () => apiGet<TreeReply>("/api/task/workspace?" + q({ node: src!.ws!.node, agent: src!.ws!.agent, path: dirs.workspace })),
     enabled: !!src?.ws,
   })
+  // Changes: the requests the agent works on, from the Tasks pane's read.
+  const tasks = useQuery({
+    queryKey: ["shell-tasks"],
+    queryFn: () => apiGet<{ posts?: ChangesPost[] }>(TASKS_URL),
+    enabled: !!src?.ws,
+  })
+  const reqs = changesRequests(tasks.data?.posts, src?.ws?.agent)
+  const req = reqs.find((p) => p.id === reqPick) ?? reqs[0] ?? null
+  useEffect(() => { if ((tab === "changes" || tab === "file") && tasks.data && !req) { setTab("run"); setDiffFile(null) } }, [tab, tasks.data, req])
   const treeFile = useQuery({
     queryKey: ["chat-tree-file", open.kind === "tree" ? open.tab : "", src?.ws?.node, src?.ws?.agent, run?.task ?? "", open.kind === "tree" ? open.path : ""],
     queryFn: () => {
@@ -266,6 +284,17 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
         {hasProject ? <TabsTrigger value="project" className="px-2 text-[13px]">Project</TabsTrigger> : null}
         <TabsTrigger value="workspace" className="px-2 text-[13px]">Workspace</TabsTrigger>
         {sessionTask ? <TabsTrigger value="session" className="px-2 text-[13px]">Session</TabsTrigger> : null}
+        {req ? <TabsTrigger value="changes" className="px-2 text-[13px]">Changes</TabsTrigger> : null}
+        {req && diffFile ? (
+          <span className="inline-flex items-center">
+            <TabsTrigger value="file" className="max-w-40 px-2 text-[13px]" title={diffFile.path}>
+              <span className="truncate">File {diffFile.path.split("/").pop()}</span>
+            </TabsTrigger>
+            <Button variant="ghost" size="icon-xs" aria-label="Close the file" title="Close the file" onClick={() => { setDiffFile(null); setTab("changes") }}>
+              <Icon name="x" className="size-3.5" />
+            </Button>
+          </span>
+        ) : null}
       </TabsList>
 
       <TabsContent value="run" className="min-h-0 flex-1 overflow-y-auto pt-2" data-shell="files">
@@ -321,6 +350,22 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
             chatRuns={runs.map((r) => r.task).filter(Boolean)}
             onPickRun={(t) => { setPicked(t === current?.task ? null : t); setTab("run") }}
           />
+        </TabsContent>
+      ) : null}
+
+      {/* Kept mounted: drafted line comments survive a look at a File. */}
+      {req ? (
+        <TabsContent value="changes" forceMount className="min-h-0 flex-1 overflow-y-auto pt-2 data-[state=inactive]:hidden">
+          <ChangesTab
+            key={req.id} post={req} list={reqs}
+            onPick={(id) => { setReqPick(id); setDiffFile(null) }}
+            onOpenFile={(f) => { setDiffFile(f); setTab("file") }}
+          />
+        </TabsContent>
+      ) : null}
+      {req && diffFile ? (
+        <TabsContent value="file" className="min-h-0 flex-1 overflow-y-auto pt-2">
+          <FileTab post={req} file={diffFile} onBack={() => setTab("changes")} />
         </TabsContent>
       ) : null}
     </Tabs>

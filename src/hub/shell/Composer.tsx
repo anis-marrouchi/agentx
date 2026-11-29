@@ -12,10 +12,15 @@
 // POST /api/assistant/voice/transcribe. The model choice and the Check
 // switch are kept per browser under the old card's keys, so both cards
 // share them.
+//
+// A run on the Task page also gets Pause and Resume (#2365, restored for
+// #2101): Pause sits beside Stop while the run goes; while the agent writes
+// its resume plan the two give way to a status line; once paused, Resume
+// takes the send arrow's place and the box rests until it is pressed.
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react"
 import { modelChoices } from "../../daemon/assistant-model"
 import { HubApiError } from "../api"
-import { Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { MicButton, appendWords, useRecorder } from "./Mic"
 
 /** Files one message may carry (assistant-upload.ts ATTACH_MAX). */
@@ -26,6 +31,8 @@ export const CHECK_KEY = "ax-hub-chat-mic-check"
 export interface ComposerAgent { id: string; name: string; model?: string; tier?: string }
 export interface Attachment { name: string; path: string }
 export interface ComposerSend { message: string; attachments?: Attachment[]; model?: string; spoken?: boolean }
+/** A run's Pause and Resume (#2365): where it stands, and the two calls. */
+export interface ComposerPause { state: "running" | "pausing" | "paused"; onPause: () => void; onResume: () => void }
 
 interface Draft { key: number; name: string; path: string }
 
@@ -81,7 +88,7 @@ export async function sayAnswer(threadId: string, node: string | undefined, text
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status)
 }
 
-export function Composer({ agent, node, busy, onSend, onStop, children }: {
+export function Composer({ agent, node, busy, onSend, onStop, pause, children }: {
   agent?: ComposerAgent
   /** The node that holds the conversation, so files go up where the agent runs. */
   node?: string
@@ -90,6 +97,8 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
   onSend: (s: ComposerSend) => Promise<boolean>
   /** Set while a reply runs: Send turns into Stop, which calls it (A3). */
   onStop?: () => void
+  /** Set for a run that can pause: Pause beside Stop, then Resume. */
+  pause?: ComposerPause
   /** Lines under the card (the machine, a send error). */
   children?: ReactNode
 }) {
@@ -103,6 +112,9 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
   const nextKey = useRef(0)
 
   const choices = modelChoices(agent?.tier)
+  // Pausing or paused: nothing goes into the run until it resumes.
+  const rests = pause?.state === "pausing" || pause?.state === "paused"
+  const off = !agent || rests
   const say = (t: string, err?: boolean) => setNote(t ? { text: t, err } : null)
 
   // Read after the first draw, so the server render matches.
@@ -128,7 +140,7 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
 
   const uploading = drafts.some((d) => !d.path)
   const ready = drafts.filter((d) => d.path).map((d) => ({ name: d.name, path: d.path }))
-  const canSend = !!agent && !busy && !uploading && (!!text.trim() || ready.length > 0)
+  const canSend = !off && !busy && !uploading && (!!text.trim() || ready.length > 0)
 
   const pickModel = (v: string) => {
     setModel(v)
@@ -174,7 +186,7 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
 
   const sendNow = async (message: string, spoken?: boolean): Promise<boolean> => {
     const words = message.trim() || (ready.length ? filesOnlyText(ready.length) : "")
-    if (!words || !agent || busy || uploading) return false
+    if (!words || !agent || rests || busy || uploading) return false
     const ok = await onSend({ message: words, attachments: ready.length ? ready : undefined, model: model || undefined, spoken: spoken || undefined })
     if (ok) { setDrafts([]); say("") }
     return ok
@@ -246,12 +258,12 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
         ) : null}
         <textarea
           ref={box} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onPaste={onPaste}
-          disabled={!agent} aria-label={agent ? `Message ${agent.name}` : "Message"}
-          placeholder={agent ? `Message ${agent.name}…` : "Pick an agent first"}
+          disabled={off} aria-label={agent ? `Message ${agent.name}` : "Message"}
+          placeholder={pause?.state === "pausing" ? "Pausing: the agent writes its plan to resume from…" : pause?.state === "paused" ? "Paused. Resume goes on from its plan." : agent ? `Message ${agent.name}…` : "Pick an agent first"}
           className="block max-h-40 min-h-[30px] w-full resize-none bg-transparent px-0.5 pb-1.5 pt-1 text-base leading-snug outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed md:text-sm"
         />
         <div className="flex items-center gap-2">
-          <button type="button" className={round} aria-label="Attach files" title="Attach files" disabled={!agent} onClick={() => fileInput.current?.click()}>
+          <button type="button" className={round} aria-label="Attach files" title="Attach files" disabled={off} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" />
           </button>
           <input ref={fileInput} type="file" multiple hidden onChange={onFiles} />
@@ -275,7 +287,7 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
           <span className="ml-auto" />
           {recorder.canRecord ? (
             <>
-              <MicButton recorder={recorder} disabled={!agent} className={round} />
+              <MicButton recorder={recorder} disabled={off} className={round} />
               <button
                 type="button" className={cn(round, checkFirst && "border-transparent bg-[var(--ax-blue-t)] text-[var(--ax-blue-d)]")}
                 aria-label="Check before sending" aria-pressed={checkFirst} onClick={toggleCheck}
@@ -290,7 +302,28 @@ export function Composer({ agent, node, busy, onSend, onStop, children }: {
               ) : null}
             </>
           ) : null}
-          {onStop ? (
+          {pause?.state === "running" && onStop ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" aria-label="Pause" disabled={busy} onClick={pause.onPause} className={round} data-shell="pause">
+                  <Icon name="pause" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Pause: stop at the next point and write a plan to resume from</TooltipContent>
+            </Tooltip>
+          ) : null}
+          {pause?.state === "pausing" ? (
+            <span role="status" className="px-1 text-xs text-muted-foreground" data-shell="pausing">Writing its plan…</span>
+          ) : pause?.state === "paused" ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button type="button" size="sm" disabled={busy} onClick={pause.onResume} data-shell="resume">
+                  <Icon name="play" />Resume
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>A new turn goes on from its resume plan, in the same chat</TooltipContent>
+            </Tooltip>
+          ) : onStop ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button type="button" aria-label="Stop" disabled={busy} onClick={onStop} className={send} data-shell="stop">

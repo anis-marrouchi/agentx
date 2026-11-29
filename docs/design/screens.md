@@ -9,13 +9,13 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Screen | Current code | Last approved PR (sha) | Old page |
 |---|---|---|---|
 | Chat (agent conversation) | `src/hub/pages/ShellPage.tsx` | #2462 (46694ca1) | `wall-chat.client.ts`: frozen |
-| Composer card (ask box) | `src/hub/shell/Composer.tsx`, recorder `src/hub/shell/Mic.tsx` | #2462 (46694ca1), mic #2267 (8b29cdcb), recorder shared in #2616 | `wall-chat-input.client.ts`: frozen |
+| Composer card (ask box; on the Task page, Pause beside Stop, then Resume) | `src/hub/shell/Composer.tsx`, recorder `src/hub/shell/Mic.tsx` | #2462 (46694ca1), mic #2267 (8b29cdcb), recorder shared in #2616, Pause and Resume of #2365 restored for #2101 (this PR) | `wall-chat-input.client.ts`: frozen |
 | Side menu | `src/hub/shell/SideMenu.tsx`, on old pages `src/hub/shell/HubMenuFrame.tsx` | #2602 (9efa5927) | old rows in `wall.ts` step aside (`.is-react-menu`) |
 | Live sidebar (need you, unread, working) | `src/daemon/ui/pages/hub-agents.ts` (shared with React) | #2562 (bedc8ffc) | none |
 | Feed and List | `src/hub/feed/FeedPage.tsx` (`#page=feed-preview`) | #2596 (f205213a) | `wall-feed.client.ts`: frozen |
 | Tasks (by project) | `src/hub/pages/ShellTasks.tsx` | #2601 (cd41cb37) | none |
-| Task page (one per request, as a chat: thread, composer, panel tabs) | `src/hub/task/TaskPage.tsx`, `src/hub/task/TaskRuns.tsx` | #2586 (5b5e8dba), runs #2478 (4656e42c), links #2532 (e6432bad), chat R18 (this PR) | `wall-task.client.ts`, `wall-task-ctl.ts`, `wall-task-session.ts`: frozen |
-| Session tab and Files | `src/hub/shell/SessionTab.tsx`, `src/hub/shell/FilesPanel.tsx` | #2612 (e022a422) | none |
+| Task page (one per request, as a chat: thread, composer with Pause, Stop and Resume, panel tabs) | `src/hub/task/TaskPage.tsx`, `src/hub/task/TaskRuns.tsx` | #2586 (5b5e8dba), runs #2478 (4656e42c), links #2532 (e6432bad), chat R18, Pause and Resume of #2365 restored for #2101 | `wall-task.client.ts`, `wall-task-ctl.ts`, `wall-task-session.ts`: frozen |
+| Session tab and Files (Run artifacts, Project, Workspace, Session, Changes, File) | `src/hub/shell/SessionTab.tsx`, `src/hub/shell/FilesPanel.tsx`, `src/hub/shell/ChangesTab.tsx` | #2612 (e022a422), Changes and File tabs of #2188 restored for #2101 (this PR) | `wall-context.client.ts`, `wall-diff.client.ts`: old right panel |
 | Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
 | Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
 | Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2581 (91647666) | current: not moved to React yet |
