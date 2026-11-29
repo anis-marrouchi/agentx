@@ -309,7 +309,8 @@ final class RequestsModel: ObservableObject {
         enum Cue: Equatable { case waiting, thinking, ready, heard, failed }
         let id: Int
         let name: String
-        /// "Thinking, 1:12", "Answer ready", "Heard", "Couldn’t answer".
+        /// The Hub side menu's words (StateWords.swift, #2101 R11):
+        /// "Working 1:12", "Waiting on you", "Done", "Failed".
         let state: String
         /// The first words of the request.
         let words: String
@@ -329,6 +330,8 @@ final class RequestsModel: ObservableObject {
         var agent: String? = nil
         /// Why it failed, in one line: shown under the row once picked.
         var reason: String? = nil
+        /// Its state as the side menu draws it: the icon before the words.
+        var hub: HubState = .idle
     }
 
     /// Where the list stands with the daemon that keeps it.
@@ -655,13 +658,11 @@ struct RequestRow: View {
                 .frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    if row.isNew {
-                        Circle().fill(Self.blue).frame(width: 8, height: 8)
-                    }
                     Text(row.name)
                         .font(.ax(size:13, weight: row.isNew ? .bold : .semibold))
                         .lineLimit(1)
-                    Text("· " + row.state)
+                    HubStateIcon(state: row.hub)
+                    Text(row.state)
                         .font(.ax(size:11.5, weight: row.cue == .ready || row.cue == .failed ? .semibold : .regular))
                         .foregroundStyle(stateColor)
                         .lineLimit(1)
@@ -709,11 +710,12 @@ struct RequestRow: View {
         }
     }
 
+    /// The words carry colour only where the side menu's icon does: waiting
+    /// on you and failed (orca-design C6).
     private var stateColor: Color {
-        switch row.cue {
-        case .ready: return Self.blue
-        case .failed: return Self.red
-        case .waiting, .thinking, .heard: return .secondary
+        switch row.hub {
+        case .needs, .failed: return HubStateIcon.color(row.hub)
+        case .working, .done, .idle: return .secondary
         }
     }
 
@@ -729,5 +731,44 @@ struct RequestRow: View {
         }
         return MiniOrbsModel.Orb(agentID: "\(row.id)", activity: activity, queued: 0,
                                  tint: row.tint, colors: row.colors, tooltip: row.voiceOver)
+    }
+}
+
+/// A state's icon, as the Hub side menu draws it (SideMenu.tsx StateIcon):
+/// the lucide icon as an SF Symbol in the state's colour, and for Working a
+/// turning arc like loader-circle, still when motion is reduced (#2101 R11).
+struct HubStateIcon: View {
+    let state: HubState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    static func color(_ state: HubState) -> Color {
+        switch state.tone {
+        case "warn": return Color(nsColor: Brand.warnInk)
+        case "err": return Color(nsColor: Brand.alertInk)
+        case "ok": return Color(nsColor: Brand.okInk)
+        case "spin": return Color(nsColor: Brand.inkSoft)
+        default: return Color.secondary.opacity(0.6)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let symbol = state.symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+            } else {
+                Circle()
+                    .trim(from: 0, to: 0.75)
+                    .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    .frame(width: 10, height: 10)
+                    .rotationEffect(.degrees(turning ? 360 : 0))
+                    .animation(reduceMotion ? nil : .linear(duration: 1).repeatForever(autoreverses: false), value: turning)
+                    .onAppear { turning = !reduceMotion }
+            }
+        }
+        .foregroundStyle(Self.color(state))
+        .frame(width: 12, height: 12)
+        .accessibilityHidden(true)
     }
 }

@@ -7,7 +7,7 @@
 //
 // Plain data and pure functions, so the tests check them without a browser.
 
-import { haAskWords, haFace, haGroups, type HaModel, type HaOpen, type HaRow, type HaState } from "../../daemon/ui/pages/hub-agents"
+import { haAskWords, haFace, haGroups, haStateIconName, type HaModel, type HaOpen, type HaRow, type HaState } from "../../daemon/ui/pages/hub-agents"
 
 import { shortAgo } from "../tasks"
 
@@ -23,9 +23,11 @@ export function hubAgentsUrl(now = new Date()): string {
   return HUB_AGENTS_URL + "?dayStart=" + d.getTime()
 }
 
-/** Each state's lucide icon (orca-design recipes §9, haStateIcon). */
+/** Each state's lucide icon (orca-design recipes §9), from hub-agents.ts
+ *  haStateIconName: the same table the Mac widget is made from (#2101 R11). */
 export const STATE_ICON: Record<HaState, string> = {
-  needs: "circle-alert", failed: "circle-x", working: "loader-circle", done: "circle-check", idle: "circle",
+  needs: haStateIconName("needs"), failed: haStateIconName("failed"), working: haStateIconName("working"),
+  done: haStateIconName("done"), idle: haStateIconName("idle"),
 }
 
 

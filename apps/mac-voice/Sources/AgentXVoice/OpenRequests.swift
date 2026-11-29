@@ -404,12 +404,19 @@ struct OpenRequests {
     }
 
     /// A group's state, after the agent's name: what most needs the owner
-    /// first. "2 new", "Thinking", "Waiting its turn", else how many.
+    /// first. "2 new", "Working", else how many. The words are the Hub
+    /// side menu's (StateWords.swift, #2101 R11).
     static func groupState(_ g: Group) -> String {
         if g.newCount > 0 { return newBadge(g.newCount) }
-        if g.requests.contains(where: { $0.phase == .thinking }) { return "Thinking" }
-        if g.requests.contains(where: { $0.phase == .waiting }) { return "Waiting its turn" }
+        if g.requests.contains(where: { $0.phase == .thinking || $0.phase == .waiting }) { return HubState.working.word }
         return requestsCount(g.requests.count)
+    }
+
+    /// A group's state as the side menu draws it: the state that most needs
+    /// the owner, in haGroups order.
+    static func groupHubState(_ g: Group) -> HubState {
+        let states = Set(g.requests.map(hubState))
+        return HubState.allCases.first(where: states.contains) ?? .idle
     }
 
     /// "1 request", "4 requests".
@@ -448,28 +455,42 @@ struct OpenRequests {
         return "\(s / 3600) h"
     }
 
-    /// The row's state, after the agent's name.
-    static func stateWords(_ r: Request, now: Date) -> String {
+    /// A request's state in the Hub side menu's terms (#2101 R11): an
+    /// answer not heard waits on the owner, a heard one is done.
+    static func hubState(_ r: Request) -> HubState {
         switch r.phase {
-        case .waiting: return "Waiting its turn"
-        case .thinking: return (r.isHeld ? "Waiting for room, " : "Thinking, ") + clock(Int(now.timeIntervalSince(r.since)))
-        case .answered: return r.heard ? "Heard" : "Answer ready"
-        case .failed: return "Couldn’t answer"
+        case .waiting, .thinking: return .working
+        case .answered: return r.heard ? .done : .needs
+        case .failed: return .failed
+        }
+    }
+
+    /// The row's state, after the agent's name: the side menu's word
+    /// (StateWords.swift), a working row's clock, and why it has not
+    /// started when it has not. "Working 1:12", "Waiting on you", "Done".
+    static func stateWords(_ r: Request, now: Date) -> String {
+        let word = hubState(r).word
+        switch r.phase {
+        case .waiting: return word + " · waits its turn"
+        case .thinking:
+            return word + " " + clock(Int(now.timeIntervalSince(r.since))) + (r.isHeld ? " · waits for room" : "")
+        case .answered, .failed: return word
         }
     }
 
     /// What VoiceOver reads for a row. The actions (Listen, Show) are the
     /// row's own and are read after it.
     static func voiceOver(name: String, _ r: Request, now: Date) -> String {
+        let word = hubState(r).word
         let state: String
         switch r.phase {
-        case .waiting: state = "Waiting its turn"
+        case .waiting: state = word + ", waiting its turn"
         case .thinking:
             let s = Int(now.timeIntervalSince(r.since))
-            let word = r.isHeld ? "Waiting for room on this computer" : "Thinking"
-            state = s < 60 ? word : "\(word), \(s / 60) minute\(s / 60 == 1 ? "" : "s")"
-        case .answered: state = r.heard ? "Heard" : "Answer ready, not heard"
-        case .failed: state = r.heard ? "Couldn’t answer" : "Couldn’t answer, not seen"
+            let held = r.isHeld ? ", waiting for room on this computer" : ""
+            state = word + (s < 60 ? "" : ", \(s / 60) minute\(s / 60 == 1 ? "" : "s")") + held
+        case .answered: state = r.heard ? word + ", heard" : word + ", answer not heard"
+        case .failed: state = r.heard ? word : word + ", not seen"
         }
         let asked = flatLower(r.question)
         let s = Int(now.timeIntervalSince(r.sentAt))

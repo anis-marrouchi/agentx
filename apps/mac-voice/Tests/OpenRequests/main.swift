@@ -98,23 +98,29 @@ check(OpenRequests.firstWords("") == "", "nothing heard: nothing shown")
 check(OpenRequests.clock(20) == "0:20" && OpenRequests.clock(72) == "1:12" && OpenRequests.clock(725) == "12:05", "the thinking clock")
 check(OpenRequests.ago(10) == "now" && OpenRequests.ago(130) == "2 min" && OpenRequests.ago(7300) == "2 h", "how long ago")
 
-check(OpenRequests.stateWords(list.request(w2)!, now: at(142)) == "Thinking, 1:12", "thinking counts from when it started")
-check(OpenRequests.stateWords(fresh.request(f)!, now: at(10)) == "Answer ready", "an answer not heard")
-check(OpenRequests.stateWords(list.request(w1)!, now: at(200)) == "Heard", "an answer heard")
-check(OpenRequests.stateWords(list.request(r1)!, now: at(200)) == "Couldn’t answer", "a failure")
+// The Hub side menu's words (StateWords.swift, #2101 R11).
+check(OpenRequests.stateWords(list.request(w2)!, now: at(142)) == "Working 1:12", "working counts from when it started")
+check(OpenRequests.stateWords(fresh.request(f)!, now: at(10)) == "Waiting on you", "an answer not heard waits on the owner")
+check(OpenRequests.stateWords(list.request(w1)!, now: at(200)) == "Done", "an answer heard is done")
+check(OpenRequests.stateWords(list.request(r1)!, now: at(200)) == "Failed", "a failure")
+check(OpenRequests.hubState(list.request(w2)!) == .working && OpenRequests.hubState(fresh.request(f)!) == .needs
+      && OpenRequests.hubState(list.request(w1)!) == .done && OpenRequests.hubState(list.request(r1)!) == .failed,
+      "each row maps to the side menu's state")
+check(HubState.working.word == "Working" && HubState.needs.word == "Waiting on you" && HubState.working.symbol == nil,
+      "the side menu's words, and a drawn spinner for Working")
 var waits = OpenRequests()
 waits.add(agentID: "ops", question: "a", at: t0)
 let second = waits.add(agentID: "ops", question: "b", at: t0)
-check(OpenRequests.stateWords(waits.request(second)!, now: t0) == "Waiting its turn", "waiting behind another")
+check(OpenRequests.stateWords(waits.request(second)!, now: t0) == "Working · waits its turn", "waiting behind another")
 
 var vo = OpenRequests()
 let v = vo.add(agentID: "ops", question: "Check last night’s backups finished?", at: t0)
 vo.answered(v, at: at(30))
 let said = OpenRequests.voiceOver(name: "Ops", vo.request(v)!, now: at(125))
-check(said == "Ops. Answer ready, not heard. You asked: check last night’s backups finished. 2 minutes ago.",
+check(said == "Ops. Waiting on you, answer not heard. You asked: check last night’s backups finished. 2 minutes ago.",
       "VoiceOver reads a row as drawn (\(said))")
 let thinkingSaid = OpenRequests.voiceOver(name: "Writer", list.request(w2)!, now: at(140))
-check(thinkingSaid == "Writer. Thinking, 1 minute. You asked: and a shorter one. 2 minutes ago.",
+check(thinkingSaid == "Writer. Working, 1 minute. You asked: and a shorter one. 2 minutes ago.",
       "VoiceOver for a thinking row (\(thinkingSaid))")
 
 check(OpenRequests.newBadge(1) == "1 new", "the pill's badge")
@@ -232,9 +238,11 @@ check(groups[1].requests.count == 4 && groups[0].requests.count == 2, "each grou
 check(groups.allSatisfy { $0.id < 0 } && Set(groups.map(\.id)).count == 2, "group ids never clash with request ids")
 check(grouping.groups(newestLast: false).map(\.agentID) == ["writer", "ops"], "newest first when the list is below")
 check(grouping.rows(newestLast: true, agentID: "ops").map(\.agentID) == ["ops", "ops"], "opening an agent shows its rows")
-check(OpenRequests.groupState(groups[1]) == "Thinking", "a group says what it is doing")
+check(OpenRequests.groupState(groups[1]) == "Working", "a group says what it is doing, in the side menu's word")
+check(OpenRequests.groupHubState(groups[1]) == .working, "and draws its state")
 grouping.answered(g6, at: at(9))
 check(OpenRequests.groupState(grouping.groups(newestLast: true)[1]) == "1 new", "new answers come first")
+check(OpenRequests.groupHubState(grouping.groups(newestLast: true)[1]) == .needs, "a group with an answer not heard waits on you")
 grouping.heard(g6)
 for r in grouping.requests where r.isOpen { grouping.answered(r.id, at: at(10)); grouping.heard(r.id) }
 check(OpenRequests.groupState(grouping.groups(newestLast: true)[0]) == "2 requests", "all heard: how many")
@@ -271,8 +279,8 @@ heldRow.held = "Not started yet: the machine that runs me is short of free memor
 let beforeHeld = roomy.requests
 roomy.sync([heldRow])
 check(roomy.request(heldID)?.isHeld == true, "a row this app runs is held when the daemon says so")
-check(OpenRequests.stateWords(roomy.request(heldID)!, now: at(125)).hasPrefix("Waiting for room, "), "a held row says it waits for room, not that it thinks")
-check(OpenRequests.voiceOver(name: "Writer", roomy.request(heldID)!, now: at(125)).contains("Waiting for room on this computer"), "VoiceOver says so too")
+check(OpenRequests.stateWords(roomy.request(heldID)!, now: at(125)).hasSuffix(" · waits for room"), "a held row says it waits for room")
+check(OpenRequests.voiceOver(name: "Writer", roomy.request(heldID)!, now: at(125)).contains("waiting for room on this computer"), "VoiceOver says so too")
 check(OpenRequests.newlyHeld(before: beforeHeld, now: roomy.requests).map(\.id) == [heldID], "it is said once, when it becomes held")
 check(OpenRequests.newlyHeld(before: roomy.requests, now: roomy.requests).isEmpty, "and not again while it stays held")
 check(roomy.request(heldID)?.phase == .thinking && roomy.request(heldID)?.isNew == false, "held is not a failure and not an answer")

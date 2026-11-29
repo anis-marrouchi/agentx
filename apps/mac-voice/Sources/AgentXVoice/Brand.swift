@@ -48,6 +48,10 @@ enum Brand {
     static let alert = pair(0xe40014, 0xff6568)
     static let alertInk = pair(0xb00010, 0xff8a8c)     // red that carries words
     static let ok = pair(0x16a34a, 0x4ade80)
+    /// The inks the Hub side menu's state icons use (text-warn-ink,
+    /// text-ok-ink, text-err-ink → --ax-amber-ink, --ax-green-d, --ax-red-ink).
+    static let warnInk = pair(0x8a5a00, 0xfbbf24)      // --ax-amber-ink
+    static let okInk = pair(0x15803d, 0x22c55e)        // --ax-green-d
 
     enum Radius {
         static let sm: CGFloat = 6

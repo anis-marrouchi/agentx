@@ -438,7 +438,7 @@ describe("the Hub page's left column", () => {
     expect(m).not.toContain('href="/app"')
   })
   it("ships the model so the browser can run it (bound under its own names)", () => {
-    const code = injectFns({ haFace: ha.haFace, hubAgentRows: ha.hubAgentRows, haChatHref: ha.haChatHref, haStateIcon: ha.haStateIcon, haStateWord: ha.haStateWord, haRowHref: ha.haRowHref, haGroups: ha.haGroups, haListHtml: ha.haListHtml, haRailHtml: ha.haRailHtml, haDownHtml: ha.haDownHtml, haRowHtml: ha.haRowHtml, haFold: ha.haFold, haSwitchHits: ha.haSwitchHits, haSwitchHtml: ha.haSwitchHtml, haChannelLabel: ha.haChannelLabel, haRunAt: ha.haRunAt, haRunStart: ha.haRunStart, haRunsHtml: ha.haRunsHtml, haRunsToday: ha.haRunsToday })
+    const code = injectFns({ haFace: ha.haFace, hubAgentRows: ha.hubAgentRows, haChatHref: ha.haChatHref, haStateIcon: ha.haStateIcon, haStateIconName: ha.haStateIconName, haStateWord: ha.haStateWord, haRowHref: ha.haRowHref, haGroups: ha.haGroups, haListHtml: ha.haListHtml, haRailHtml: ha.haRailHtml, haDownHtml: ha.haDownHtml, haRowHtml: ha.haRowHtml, haFold: ha.haFold, haSwitchHits: ha.haSwitchHits, haSwitchHtml: ha.haSwitchHtml, haChannelLabel: ha.haChannelLabel, haRunAt: ha.haRunAt, haRunStart: ha.haRunStart, haRunsHtml: ha.haRunsHtml, haRunsToday: ha.haRunsToday })
     const fn = new Function("ltTitle", "ltPlain", "ltEsc", "ltAge", "liveWorkCount", "nodes", "needs", "NOW", "DAY", code + "; return haListHtml(hubAgentRows(nodes, needs, NOW, DAY, function (t) { return ltTitle(t, null) }, ltPlain, liveWorkCount(nodes)), '', false, ltEsc, ltAge)")
     expect(fn(ltTitle, ltPlain, ltEsc, ltAge, liveWorkCount, nodes, needs, NOW, DAY)).toContain('data-ha-agent="coder"')
   })
