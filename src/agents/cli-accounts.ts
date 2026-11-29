@@ -12,12 +12,15 @@
 // process already running keeps the account it started with. An agent whose
 // workspace .env sets the variable itself keeps its own value.
 //
-// State: ~/.agentx/cli-accounts.json, written only by the Hub's owner API.
+// State: ~/.agentx/cli-accounts.json. The Hub's owner API writes it; the
+// daemon writes it for an automatic account switch and for the limit switch
+// records (changeLimitSwitch). Every writer reads the whole state first.
 
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { accountClis, type CliProvider } from "./conventions"
+import { emptyLimitSwitch, readLimitSwitch, type LimitSwitch } from "./limit-switch-store"
 import { logger } from "@/utils/logger"
 
 export type { CliProvider }
@@ -45,7 +48,8 @@ export interface CliProviderState {
   auto?: boolean
   lastSwitch?: CliAutoSwitch
 }
-export type CliAccounts = Partial<Record<CliProvider, CliProviderState>>
+/** Vendor keys, plus the "switch CLI on low limit" settings (#2351 PR 3). */
+export type CliAccounts = Partial<Record<CliProvider, CliProviderState>> & { limitSwitch?: LimitSwitch }
 
 export const CLI_ACCOUNTS_FILE = join(homedir(), ".agentx", "cli-accounts.json")
 
@@ -80,7 +84,23 @@ export function readCliAccounts(file = CLI_ACCOUNTS_FILE): CliAccounts {
       ? { from: ls.from, to: ls.to, why: ls.why, at: ls.at } : undefined
     out[p] = { profiles, active, ...(auto && { auto }), ...(lastSwitch && { lastSwitch }) }
   }
+  // Returned so every writer below keeps it (#2351 review 7258031528, blocker 1).
+  const limitSwitch = readLimitSwitch(raw?.limitSwitch, isProvider)
+  if (limitSwitch) out.limitSwitch = limitSwitch
   return out
+}
+
+/**
+ * The daemon's and the Hub's one way to change `limitSwitch`: read the file,
+ * change only that key, write it back. The vendor keys stay as they were.
+ */
+export function changeLimitSwitch(fn: (ls: LimitSwitch) => void, file = CLI_ACCOUNTS_FILE): LimitSwitch {
+  const state = readCliAccounts(file)
+  const ls = state.limitSwitch ?? emptyLimitSwitch()
+  fn(ls)
+  state.limitSwitch = readLimitSwitch(ls, isProvider) ?? emptyLimitSwitch()
+  writeCliAccounts(state, file)
+  return state.limitSwitch
 }
 
 function writeCliAccounts(state: CliAccounts, file: string): void {

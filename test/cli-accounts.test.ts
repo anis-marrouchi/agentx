@@ -103,3 +103,57 @@ describe("persistent chats (review of 5ac450af)", () => {
     expect(withCliAccountEnv({ CLAUDE_CONFIG_DIR: "/tmp/parent" }, ["CLAUDE_CONFIG_DIR"], state).CLAUDE_CONFIG_DIR).toBe("/tmp/parent")
   })
 })
+
+describe("limitSwitch survives every write (#2351 review 7258031528, blocker 1)", () => {
+  const ls = {
+    cli: true, mayDropModel: false, order: ["codex", "claude"],
+    agents: { "coder-agent": { clis: ["codex"], accepted: ["skill:gitlab"] } },
+    lastMove: { "coder-agent": { from: "claude", to: "codex", model: "gpt-5.5", why: "plan window used up", at: 1 } },
+    pending: { "pm-agent": { cli: "codex", reason: "owner asked", at: 2 } },
+  }
+  const seed = () => {
+    mkdirSync(join(dir, ".agentx"), { recursive: true })
+    writeFileSync(file, JSON.stringify({ claude: { profiles: [{ name: "work", dir: "/c/work" }], active: "default", auto: true }, limitSwitch: ls }))
+  }
+  it("reads it back cleaned, dropping bad ids and unknown CLIs", async () => {
+    mkdirSync(join(dir, ".agentx"), { recursive: true })
+    writeFileSync(file, JSON.stringify({ limitSwitch: { ...ls, order: ["codex", "nope"], agents: { "../x": { clis: ["codex"] }, ok: { clis: ["codex", "gemini"], accepted: [] } } } }))
+    const got = readCliAccounts(file).limitSwitch
+    expect(got?.order).toEqual(["codex"])
+    expect(got?.agents).toEqual({ ok: { clis: ["codex"], accepted: [] } })
+  })
+  it("an auto account switch keeps it", async () => {
+    const { autoUseCliAccount } = await import("../src/agents/cli-accounts")
+    seed()
+    expect(autoUseCliAccount("claude", "default", "work", "plan window used up", 5, file)).toBe(true)
+    expect(readCliAccounts(file).limitSwitch).toEqual(ls)
+  })
+  it.each([
+    [{ provider: "claude", action: "use", name: "work" }],
+    [{ provider: "claude", action: "auto", on: false }],
+    [{ provider: "claude", action: "auto", on: true }],
+    [{ provider: "codex", action: "add", name: "alt", dir: "/x/alt" }],
+    [{ provider: "claude", action: "remove", name: "work" }],
+  ])("Accounts action %o keeps it", (body) => {
+    seed()
+    changeCliAccounts({ ...body, dir: (body as any).dir ?? undefined }, file, dir)
+    expect(readCliAccounts(file).limitSwitch).toEqual(ls)
+  })
+  it("changeLimitSwitch changes only limitSwitch", async () => {
+    const { changeLimitSwitch } = await import("../src/agents/cli-accounts")
+    seed()
+    const before = readCliAccounts(file).claude
+    changeLimitSwitch((x) => { x.cli = false; delete x.pending }, file)
+    const after = readCliAccounts(file)
+    expect(after.claude).toEqual(before)
+    expect(after.limitSwitch?.cli).toBe(false)
+    expect(after.limitSwitch?.pending).toBeUndefined()
+    expect(after.limitSwitch?.agents).toEqual(ls.agents)
+  })
+  it("the view and the CLI environment skip it", () => {
+    seed()
+    const state = readCliAccounts(file)
+    expect(cliAccountsView(state, dir).map((p) => p.provider)).toEqual(["claude", "codex", "antigravity"])
+    expect(withCliAccountEnv({}, [], state).CLAUDE_CONFIG_DIR).toBeUndefined()
+  })
+})
