@@ -2,19 +2,25 @@ import { resolve } from "path"
 import type { IncomingMessage, ServerResponse } from "http"
 import { HUB_PATH } from "./ui/hub-name"
 import {
-  checkModel, createFirstAgent, firstAgent, plainError, saveModelKey, switchEngine,
-  SetupError, type SetupEngine, type SetupEnv,
+  checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
+  SetupError, type SetupEngine, type SetupEnv, type TestResult,
 } from "./setup-flow"
 
 // --- The guided first run, over HTTP (#2143) ---
 //
-//   GET  /api/setup/state                 → { model, agent, daemon, hubChat }
-//   POST /api/setup/model-key {key}       → saves the key to .env    → { model }
-//   POST /api/setup/engine {engine}       → first agent on that account → { model }
+//   GET  /api/setup/state                 → { model, agent, daemon, hubChat }  (no model call)
+//   POST /api/setup/test {fresh?}         → one real request on the account → { model }
+//   POST /api/setup/model-key {key}       → saves the key to .env, tests it → { model }
+//   POST /api/setup/engine {engine}       → first agent on that account, tested → { model }
 //   POST /api/setup/agent {name, workspace} → the first agent, once, and a
 //                                           daemon that has loaded it
 //   POST /api/setup/first-task {message}  → { threadId }  (the daemon's POST /api/assistant)
-//   GET  /api/setup/first-task?thread=<id> → { status, taskId?, answer?, error? }
+//   GET  /api/setup/first-task?thread=<id> → { status, taskId?, answer?, error?, reconnect? }
+//
+// The ✓ in step 1 comes only from /test: a real request that answered,
+// with the account named (CX first-run test, #2640: the old check ticked a
+// CLI that was installed but not signed in). A first task the account
+// refuses comes back with reconnect: true, and the page opens step 1 again.
 //
 // Every error is { error: <plain sentence with the next step> }. The page
 // streams the answer itself through the dashboard's /api/task/stream while
@@ -26,6 +32,9 @@ export const SETUP_API_PREFIX = "/api/setup/"
 export type DaemonState = "down" | "ours" | "other-agentx" | "other"
 
 export interface SetupApiDeps extends SetupEnv {
+  testCall: (engine: SetupEngine) => Promise<TestResult>
+  /** Forget a cached test result (after a sign-in or a failed task). */
+  forgetTests?: () => void
   readBody: (req: IncomingMessage) => Promise<any>
   daemon: {
     /** The address it answers on, for messages and the stream. */
@@ -108,24 +117,43 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
     "GET /api/setup/state": async () => ({
       model: checkModel(deps), agent: firstAgent(deps.dir), daemon: (await deps.daemon.probe()) === "ours", hubChat: `${HUB_PATH}#chat=open`,
     }),
+    "POST /api/setup/test": async () => {
+      const body = await deps.readBody(req).catch(() => ({})) || {}
+      if (body.fresh) deps.forgetTests?.()
+      return { model: await testModel(deps) }
+    },
     "POST /api/setup/model-key": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
-      saveModelKey(deps, checkModel(deps).keyVar || "ANTHROPIC_API_KEY", body.key)
+      const before = checkModel(deps)
+      saveModelKey(deps, before.keyVar || "ANTHROPIC_API_KEY", body.key)
+      // A key pasted for an agent on a CLI that is not signed in means
+      // "use this key": the agent moves to the API engine.
+      const agent = firstAgent(deps.dir)
+      if (agent && agent.engine !== "api-key" && !checkModel(deps).ready) switchEngine(deps.dir, "api-key")
+      deps.forgetTests?.()
       await applyIfRunning(deps)
-      return { model: checkModel(deps) }
+      return { model: await testModel(deps) }
     },
     "POST /api/setup/engine": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
       const engine = String(body.engine || "") as SetupEngine
       if (!engine || checkModel(deps).switchTo !== engine) throw new SetupError(409, "That model account is not ready on this computer. Press Check again.")
+      // switchTo is only offered for an account whose own test answered;
+      // this checks it again before anything is written.
+      const t = await deps.testCall(engine).catch((e): TestResult => ({ ok: false, error: String(e?.message ?? e) }))
+      if (!t.ok) throw new SetupError(409, `That account did not answer a test request: ${plainError(t.error)}`)
       switchEngine(deps.dir, engine)
       await applyIfRunning(deps)
-      return { model: checkModel(deps) }
+      return { model: await testModel(deps) }
     },
     "POST /api/setup/agent": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
       // A port taken by someone else is said before anything is written.
-      if (!firstAgent(deps.dir)) portFree(deps, await deps.daemon.probe())
+      if (!firstAgent(deps.dir)) {
+        portFree(deps, await deps.daemon.probe())
+        const m = await testModel(deps)
+        if (!m.ready) throw new SetupError(409, `Connect a model account first (step 1). ${m.message}`)
+      }
       const out = createFirstAgent(deps, { name: body.name, workspace: body.workspace })
       const daemon = await ensureDaemon(deps, { reload: out.created, agentId: out.agent.id })
       return { ...out, daemon }
@@ -150,12 +178,16 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
       if (r.status >= 400) throw new SetupError(502, plainError(r.body?.error || `HTTP ${r.status}`))
       const last = (r.body?.messages || []).filter((m: any) => m.role === "assistant").pop()
       if (!last || last.status === "pending") return { status: "pending", taskId: last?.taskId || null }
-      if (last.status === "error") return { status: "error", error: plainError(last.content) }
+      if (last.status === "error") {
+        const reconnect = isAccountError(last.content)
+        if (reconnect) deps.forgetTests?.()
+        return { status: "error", error: plainError(last.content), reconnect }
+      }
       return { status: "done", answer: String(last.content || "") }
     },
   }
   const run = routes[route]
-  if (!run) return url.pathname.startsWith(SETUP_API_PREFIX) && ["state", "model-key", "engine", "agent", "first-task"].includes(url.pathname.slice(SETUP_API_PREFIX.length))
+  if (!run) return url.pathname.startsWith(SETUP_API_PREFIX) && ["state", "test", "model-key", "engine", "agent", "first-task"].includes(url.pathname.slice(SETUP_API_PREFIX.length))
     ? send(res, 405, { error: "Method not allowed" })
     : false
   // These routes sit above the dashboard's general X-Requested-With check,

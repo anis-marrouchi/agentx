@@ -248,11 +248,24 @@ export function friendlyModelError(raw: string | undefined | null): FriendlyErro
     }
   }
 
-  // Fallback: unknown shape, keep the text short.
+  // A bare 401 from any CLI (Codex: "unexpected status 401 Unauthorized …
+  // cf-ray: …"), with no Anthropic envelope: the account refused. The Hub
+  // showed it raw (CX first-run test, #2640).
+  if (/\b401\b|\bunauthori[sz]ed\b|invalid bearer token|token (has )?expired/i.test(source)) {
+    return {
+      kind: "auth",
+      retryable: false,
+      message: "The model account refused the request: it is not signed in, or its key is wrong or expired.",
+      fix: "Sign in again (Claude Code: run `claude`; Codex: run `codex login`) or paste a new key on the Setup page (/setup), then send again.",
+      raw: source,
+    }
+  }
+
+  // Fallback: unknown shape, keep the text short; request ids are noise.
   return {
     kind: "unknown",
     retryable: false,
-    message: source.replace(/\s+/g, " ").slice(0, 220),
+    message: source.replace(/,?\s*(cf-ray|request[ _-]?id)\s*[:=]\s*\S+/gi, "").replace(/\s+/g, " ").slice(0, 220),
     raw: source,
   }
 }

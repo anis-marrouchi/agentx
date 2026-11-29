@@ -44,6 +44,7 @@ interface Fake {
 function makeDeps(f: Fake, body: () => any, over: Partial<SetupApiDeps> = {}): SetupApiDeps {
   return {
     dir, env: {}, hasBinary: (b) => b === "claude", cliLoggedIn: () => true,
+    testCall: async () => ({ ok: true }),
     readBody: async () => body(),
     daemon: {
       url: "http://127.0.0.1:18800",
@@ -250,5 +251,77 @@ describe("install leads to the wizard", () => {
     expect(html).not.toContain("Skip, open the Hub")
     expect(html).toContain("/api/setup/state")
     expect(renderSetupPage({ configExists: true, agentCount: 1, channelCount: 0 })).toContain("Skip, open the Hub")
+  })
+})
+
+describe("step 1 is tested for real before the ✓ (CX first-run test, #2640)", () => {
+  const fresh = (state: DaemonState = "down"): Fake => ({ state, loaded: [], restartRequired: [], calls: [], thread: [], startOk: true })
+
+  it("/state makes no model call; /test sends one and names the account", async () => {
+    const tested: string[] = []
+    const deps = makeDeps(fresh(), () => ({}), { testCall: async (e) => { tested.push(e); return { ok: true, account: "signed in as a@b.c, max plan" } } })
+    let r = await call(deps, "GET", "/api/setup/state")
+    expect(r.body.model.tested).toBeUndefined()
+    expect(tested).toEqual([])
+    r = await call(deps, "POST", "/api/setup/test")
+    expect(r.body.model).toMatchObject({ ready: true, tested: true, engine: "claude-code", account: "signed in as a@b.c, max plan" })
+    expect(r.body.model.message).toMatch(/Claude Code \(signed in as a@b\.c, max plan\) answered a test request/)
+    expect(tested).toEqual(["claude-code"])
+  })
+
+  it("a refused test reopens the step with sign-in and a key field, and creates no agent", async () => {
+    const deps = makeDeps(fresh(), () => ({ name: "A" }), { testCall: async () => ({ ok: false, error: "API Error: 401 Invalid bearer token" }) })
+    let r = await call(deps, "POST", "/api/setup/test")
+    expect(r.body.model).toMatchObject({ ready: false, tested: false, command: "claude", keyVar: "ANTHROPIC_API_KEY" })
+    expect(r.body.model.message).toMatch(/did not answer a test request: it is not signed in/)
+    r = await call(deps, "POST", "/api/setup/agent")
+    expect(r.status).toBe(409)
+    expect(r.body.error).toMatch(/Connect a model account first/)
+    expect(wizardState(dir).configExists).toBe(false)
+  })
+
+  it("offers another account only when its own test answers too", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    // The agent is on Claude Code, which refuses; Codex is installed.
+    const has = (b: string) => b === "claude" || b === "codex"
+    let deps = makeDeps(fresh("ours"), () => ({ engine: "codex-cli" }), { hasBinary: has, cliLoggedIn: () => null, testCall: async () => ({ ok: false, error: "401" }) })
+    let r = await call(deps, "POST", "/api/setup/test")
+    expect(r.body.model.switchTo).toBeUndefined()
+    // Codex not signed in: never offered, never switched to.
+    deps = makeDeps(fresh("ours"), () => ({ engine: "codex-cli" }), { hasBinary: has, cliLoggedIn: (b) => b === "codex" ? false : null, testCall: async () => ({ ok: false, error: "401" }) })
+    r = await call(deps, "POST", "/api/setup/engine")
+    expect(r.status).toBe(409)
+    expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.assistant.tier).toBe("claude-code")
+  })
+
+  it("a first task the account refuses comes back with reconnect, a plain sentence and no [object Object]", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    let forgot = 0
+    const deps = makeDeps(fresh("ours"), () => ({}), { forgetTests: () => { forgot++ } })
+    ;(deps as any).assistant = async () => ({ status: 200, body: { messages: [{ role: "assistant", status: "error", content: "Authentication failed talking to Anthropic. — Check ANTHROPIC_API_KEY" }] } })
+    const r = await call(deps, "GET", "/api/setup/first-task?thread=t1")
+    expect(r.body).toMatchObject({ status: "error", reconnect: true })
+    expect(r.body.error).toMatch(/Step 1 is open again/)
+    expect(r.body.error).not.toContain("object Object")
+    expect(forgot).toBe(1)
+  })
+
+  it("a key pasted for an agent on a CLI that is not signed in moves it to the key", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    const deps = makeDeps(fresh("down"), () => ({ key: "sk-ant-abc" }), { cliLoggedIn: () => false })
+    let r = await call(deps, "GET", "/api/setup/state")
+    expect(r.body.model).toMatchObject({ ready: false, keyVar: "ANTHROPIC_API_KEY", command: "claude" })
+    r = await call(deps, "POST", "/api/setup/model-key")
+    expect(r.status).toBe(200)
+    expect(r.body.model).toMatchObject({ ready: true, tested: true, engine: "api-key" })
+    expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.assistant).toMatchObject({ tier: "orchestrator", provider: "claude" })
+  })
+
+  it("the page waits for the test before the ✓ and says three steps", () => {
+    const html = renderSetupPage({ configExists: false, agentCount: 0, channelCount: 0 })
+    expect(html).toContain("/api/setup/test")
+    expect(html).toContain("Three steps")
+    expect(html).toContain("m.tested")
+    expect(html).toContain("d.reconnect")
   })
 })

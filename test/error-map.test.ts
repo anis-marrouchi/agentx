@@ -101,3 +101,26 @@ describe("friendlyModelError", () => {
     expect(rendered.length).toBeLessThan(400)
   })
 })
+
+describe("readable account errors in the Hub (CX first-run test, #2640)", () => {
+  it("a bare Codex 401 reads as a sign-in problem, without the cf-ray id", () => {
+    const f = friendlyModelError("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, cf-ray: 9a1b2c3d4e5f-MRS")
+    expect(f.kind).toBe("auth")
+    expect(f.message).toMatch(/not signed in/)
+    expect(f.fix).toMatch(/codex login/)
+    expect(renderFriendlyError(f)).not.toContain("cf-ray")
+  })
+
+  it("an unknown error drops request ids", () => {
+    expect(friendlyModelError("something odd happened, request_id: req_0123abc").message).not.toMatch(/req_0123abc/)
+  })
+})
+
+describe("eventErrorText", () => {
+  it("reads an object error instead of printing [object Object]", async () => {
+    const { eventErrorText } = await import("../src/agents/registry")
+    expect(eventErrorText({ type: "turn.failed", error: { message: "401 Unauthorized" } })).toBe("401 Unauthorized")
+    expect(eventErrorText({ type: "error", message: "boom" })).toBe("boom")
+    expect(eventErrorText({ type: "error", error: { error: { message: "deep" } } })).toBe("deep")
+  })
+})

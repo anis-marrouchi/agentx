@@ -5,6 +5,7 @@ import { existingConfigPath, pickAgent } from "@/commands/start-plan"
 import { findBinary } from "@/voice/transcribe"
 import { cliLoggedIn } from "@/utils/cli-login"
 import { readRawConfig } from "./setup-flow"
+import { codexSignedIn, setupTestCallFor } from "./setup-test-call"
 import type { DaemonState, SetupApiDeps } from "./setup-flow-api"
 
 // --- The guided first run's production wiring (#2143) ---
@@ -76,7 +77,9 @@ export function setupFlowDeps(dir: string, node: { url: string; token?: string }
   return {
     dir, env: process.env, readBody,
     hasBinary: (bin) => Boolean(findBinary(bin)),
-    cliLoggedIn,
+    // Codex has no status command in the catalog; its login is its auth.json.
+    cliLoggedIn: (bin) => bin === "codex" ? codexSignedIn() : cliLoggedIn(bin),
+    ...setupTestCallFor(dir),
     daemon: {
       url: base,
       probe,

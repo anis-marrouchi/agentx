@@ -35,6 +35,19 @@ export interface ModelCheck {
   keyVar?: string
   /** The agent's own engine is not ready, but this account is: offer to switch. */
   switchTo?: SetupEngine
+  /** A real request to the model answered (testModel). Only then the ✓. */
+  tested?: boolean
+  /** Which account answered, in words ("Claude Code, signed in as …"). */
+  account?: string
+}
+
+/** What one real request to the model said (setup-flow-daemon.ts runs it). */
+export interface TestResult {
+  ok: boolean
+  /** The raw failure, for plainError. */
+  error?: string
+  /** Who answered, when the CLI says ("you@example.com, Max plan"). */
+  account?: string
 }
 
 export interface SetupEnv {
@@ -43,6 +56,8 @@ export interface SetupEnv {
   env: Record<string, string | undefined>
   hasBinary: (bin: string) => boolean
   cliLoggedIn: (bin: string) => boolean | null
+  /** One short real request on that account. Without it nothing is tested. */
+  testCall?: (engine: SetupEngine) => Promise<TestResult>
 }
 
 /** A failure the wizard shows as it is: a plain sentence and an HTTP status. */
@@ -88,9 +103,15 @@ function hasKey(e: SetupEnv, name: string): boolean {
 export function detectAccount(e: SetupEnv): ModelCheck {
   const claude = e.hasBinary("claude")
   const signedIn = claude ? e.cliLoggedIn("claude") : null
-  if (claude && signedIn !== false) return { ready: true, engine: "claude-code", message: "Claude Code is installed and signed in." }
-  if (hasKey(e, KEY_VAR)) return { ready: true, engine: "api-key", message: "An Anthropic API key is saved on this computer." }
-  if (e.hasBinary("codex")) return { ready: true, engine: "codex-cli", message: "Codex CLI is installed." }
+  // A login state of null (an older CLI, a keyring) is not a yes: the
+  // account is only a candidate, and testModel's real request decides.
+  if (claude && signedIn !== false) {
+    return { ready: true, engine: "claude-code", message: signedIn ? "Found Claude Code, signed in." : "Found Claude Code." }
+  }
+  if (hasKey(e, KEY_VAR)) return { ready: true, engine: "api-key", message: "Found an Anthropic API key saved on this computer." }
+  if (e.hasBinary("codex") && e.cliLoggedIn("codex") !== false) {
+    return { ready: true, engine: "codex-cli", message: "Found Codex CLI." }
+  }
   if (claude) {
     return { ready: false, message: "Claude Code is installed but not signed in. Run the command below in Terminal and sign in, or paste an Anthropic API key.", command: "claude", keyVar: KEY_VAR }
   }
@@ -115,10 +136,50 @@ export function checkModel(e: SetupEnv): ModelCheck {
   if (r.need === "cli" && r.cli) {
     const fix = CLI_FIX[r.cli] || { name: r.cli, install: r.cli, login: r.cli }
     return e.hasBinary(r.cli)
-      ? { ready: false, engine, switchTo, command: fix.login, message: `${fix.name} is installed but not signed in. Run the command below in Terminal and sign in, then press Check again.` }
-      : { ready: false, engine, switchTo, command: fix.install, message: `${fix.name} is not installed on this computer. Run the command below in Terminal, then press Check again.` }
+      ? { ready: false, engine, switchTo, keyVar: KEY_VAR, command: fix.login, message: `${fix.name} is installed but not signed in. Run the command below in Terminal and sign in, then press Check again. Or paste an Anthropic API key.` }
+      : { ready: false, engine, switchTo, keyVar: KEY_VAR, command: fix.install, message: `${fix.name} is not installed on this computer. Run the command below in Terminal, then press Check again. Or paste an Anthropic API key.` }
   }
   return { ready: false, engine, switchTo, message: r.hint || "Your agent has no model account yet." }
+}
+
+const ENGINE_LABEL: Record<SetupEngine, string> = {
+  "claude-code": "Claude Code", "codex-cli": "Codex CLI", "api-key": "Your Anthropic API key", other: "Your agent's model",
+}
+const LOGIN_COMMAND: Partial<Record<SetupEngine, string>> = { "claude-code": "claude", "codex-cli": "codex login" }
+
+/** Step 1, honestly: checkModel finds an account, then one short real
+ *  request on it must answer before the wizard shows ✓ and names the
+ *  account (CX first-run test, #2640). A failed request reopens the step
+ *  with the sign-in command and the key field, and offers only another
+ *  account that answers too. */
+export async function testModel(e: SetupEnv): Promise<ModelCheck> {
+  const c = checkModel(e)
+  if (!c.ready || !c.engine || !e.testCall) return c
+  const r = await e.testCall(c.engine).catch((err): TestResult => ({ ok: false, error: String(err?.message ?? err) }))
+  const label = ENGINE_LABEL[c.engine]
+  if (r.ok) {
+    return { ...c, tested: true, account: r.account, message: `${label}${r.account ? ` (${r.account})` : ""} answered a test request. It is connected.` }
+  }
+  let switchTo: SetupEngine | undefined
+  const other = detectAccount(e)
+  if (other.ready && other.engine && other.engine !== c.engine && (await e.testCall(other.engine).catch(() => ({ ok: false }))).ok) switchTo = other.engine
+  return {
+    ready: false, tested: false, engine: c.engine, switchTo, keyVar: KEY_VAR, command: LOGIN_COMMAND[c.engine],
+    message: `${label} did not answer a test request: ${accountFailure(r.error)}`,
+  }
+}
+
+/** Why a test request failed, as the rest of a sentence with the fix. */
+function accountFailure(raw: string | undefined): string {
+  if (isAccountError(raw)) return "it is not signed in, or the key is wrong. Sign in with the command below, or paste an Anthropic API key, then press Check again."
+  return `${plainError(raw).replace(/^The agent could not answer: /, "")}`
+}
+
+/** Whether a failure means the model account refused: not signed in, a
+ *  wrong or expired key, an HTTP 401. Step 1 then opens again. */
+export function isAccountError(raw: unknown): boolean {
+  const s = String((raw as any)?.message ?? raw ?? "")
+  return /not logged in|please run \/login|log ?in again|invalid.{0,20}(api key|x-api-key|bearer)|authentication_error|authentication failed|session is logged out|\b401\b|unauthori[sz]ed|refused the request/i.test(s)
 }
 
 /** Save a pasted key to .env through the .env writer (replacing an older one). */
@@ -221,8 +282,8 @@ export function plainError(raw: unknown): string {
     return `The agent's model program is not installed. In Terminal, run: ${CLAUDE_INSTALL} — then press Try again.`
   }
   if (/credit balance/i.test(s)) return "Your API account has no credits left. Add credits at console.anthropic.com, then press Try again."
-  if (/not logged in|please run \/login|log ?in again|invalid.{0,20}(api key|x-api-key)|authentication_error|\b401\b|unauthori[sz]ed/i.test(s)) {
-    return "The model account refused the request: it is not signed in, or the key is wrong. Go back to step 1 and connect it again."
+  if (isAccountError(s)) {
+    return "The model account refused the request: it is not signed in, or the key is wrong. Step 1 is open again: sign in or paste a key there."
   }
   if (/ECONNREFUSED|fetch failed|could not reach|socket hang up|did not answer/i.test(s)) {
     return "AgentX's background service is not running. Press Try again to start it, or run agentx start in Terminal."
