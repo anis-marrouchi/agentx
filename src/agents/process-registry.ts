@@ -626,7 +626,7 @@ export class ProcessRegistry {
       if (switched) {
         this.handles.delete(ks)
         this.handleWorkspace.delete(ks)
-        void h.kill(switched)
+        h.kill(switched).catch((e: any) => this.cfg.log(`[process-registry] stop of ${ks} after account switch failed: ${e?.message ?? e}`))
         this.cfg.log(`[process-registry] stopped idle ${ks}: ${switched}`)
         continue
       }

@@ -1176,6 +1176,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   if (path === "/api/admin/hub/accounts" && (method === "GET" || method === "POST")) {
     if (!wallOwnerOk(req, ctx)) { sendJson(res, 403, { error: "Accounts are for the owner." }); return }
     try {
+      const notes: string[] = []
       if (method === "POST") {
         const body = await readJson(req)
         if (body?.action === "login" || body?.action === "code" || body?.action === "cancel") {
@@ -1188,10 +1189,10 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
         } else {
           // Holds are kept per account (#2113 C1), so a switch needs no lift:
           // the new account's runs are judged on the new account's holds.
-          changeCliAccounts(body)
+          changeCliAccounts(body, undefined, undefined, notes)
         }
       }
-      sendJson(res, 200, { providers: await withSignIn(cliAccountsView()) })
+      sendJson(res, 200, { providers: await withSignIn(cliAccountsView()), ...(notes.length ? { note: notes.join(" ") } : {}) })
     } catch (e: any) { sendJson(res, e.status || 500, { error: e.message }) }
     return
   }

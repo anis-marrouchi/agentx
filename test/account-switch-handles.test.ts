@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { changeCliAccounts, shareClaudeProjects } from "../src/agents/cli-accounts"
+import { changeCliAccounts, claudeSessionInDir, readCliAccounts, shareClaudeProjects } from "../src/agents/cli-accounts"
 import { claudeConfigDirOf } from "../src/agents/claude-process-factory"
 import {
   ProcessRegistry,
@@ -173,11 +173,39 @@ describe("chats and memory follow the switch", () => {
   it("a profile that has its own projects/ keeps it, and a second switch changes nothing", () => {
     const own = join(home, "claude-own")
     mkdirSync(join(own, "projects"), { recursive: true })
-    expect(shareClaudeProjects(own, home)).toBe("kept")
+    expect(shareClaudeProjects(own, home)).toBe("own")
     expect(lstatSync(join(own, "projects")).isSymbolicLink()).toBe(false)
     const work = join(home, "claude-work")
     expect(shareClaudeProjects(work, home)).toBe("linked")
     expect(shareClaudeProjects(work, home)).toBe("kept")
+  })
+
+  it("a switch to a profile with its own projects/ says open chats start new sessions (#2630 review)", () => {
+    const own = join(home, "claude-own")
+    mkdirSync(join(own, "projects"), { recursive: true })
+    changeCliAccounts({ provider: "claude", action: "add", name: "own", dir: own }, file, home)
+    const notes: string[] = []
+    changeCliAccounts({ provider: "claude", action: "use", name: "own" }, file, home, notes)
+    expect(notes).toEqual(["own has its own projects folder: open chats start a new session there, without their earlier turns."])
+    expect(readCliAccounts(file).claude!.active).toBe("own")
+  })
+
+  it("a link that cannot be made does not stop the switch (#2630 review)", () => {
+    const blocked = join(home, "not-a-dir")
+    writeFileSync(blocked, "a file where the folder should be")
+    changeCliAccounts({ provider: "claude", action: "add", name: "blocked", dir: blocked }, file, home)
+    const notes: string[] = []
+    expect(() => changeCliAccounts({ provider: "claude", action: "use", name: "blocked" }, file, home, notes)).not.toThrow()
+    expect(readCliAccounts(file).claude!.active).toBe("blocked")
+    expect(notes[0]).toMatch(/^Could not share the chats with blocked/)
+  })
+
+  it("a session the account's folder lacks is found missing, so the run starts fresh (#2630 review)", () => {
+    expect(claudeSessionInDir(join(home, ".claude"), "s1")).toBe(true)
+    const own = join(home, "claude-own2")
+    mkdirSync(join(own, "projects", "-ws-a"), { recursive: true })
+    expect(claudeSessionInDir(own, "s1")).toBe(false)
+    expect(claudeSessionInDir(join(home, "no-such"), "s1")).toBeNull()
   })
 
   it("the default folder and Codex profiles are not touched", () => {

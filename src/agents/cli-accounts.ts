@@ -14,10 +14,11 @@
 //
 // State: ~/.agentx/cli-accounts.json, written only by the Hub's owner API.
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { accountClis, type CliProvider } from "./conventions"
+import { logger } from "@/utils/logger"
 
 export type { CliProvider }
 
@@ -150,17 +151,31 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
  * there, per config folder; without the link a chat that moves to the other
  * account cannot `--resume` and the agent starts without its memory. Only
  * a missing `projects/` is linked: one the folder already has is left as
- * it is. Returns what it did, for the caller's log.
+ * it is. Returns what it did: linked now, kept (already shared, or the
+ * default folder), or own (the folder has its own projects/: open chats
+ * cannot resume on it and start a new session, #2630 review).
  */
-export function shareClaudeProjects(dir: string, home = homedir()): "linked" | "kept" {
+export function shareClaudeProjects(dir: string, home = homedir()): "linked" | "kept" | "own" {
   const shared = join(CLI_PROVIDERS.claude.defaultDir(home), "projects")
   const own = join(dir, "projects")
   if (resolvedCliDir(dir, home, home) === resolvedCliDir(CLI_PROVIDERS.claude.defaultDir(home), home, home)) return "kept"
-  if (existsSync(own) || isLink(own)) return "kept"
+  if (isLink(own)) return "kept"
+  if (existsSync(own)) return "own"
   mkdirSync(shared, { recursive: true })
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   symlinkSync(shared, own, "dir")
   return "linked"
+}
+
+/**
+ * Whether the Claude Code folder `dir` has the session `id` (projects/<cwd>/<id>.jsonl).
+ * Null when its projects/ cannot be read: the caller keeps the resume then.
+ */
+export function claudeSessionInDir(dir: string, id: string): boolean | null {
+  const root = join(dir, "projects")
+  let subs: string[]
+  try { subs = readdirSync(root) } catch { return null }
+  return subs.some((sub) => existsSync(join(root, sub, id + ".jsonl")))
 }
 
 function isLink(path: string): boolean {
@@ -168,11 +183,13 @@ function isLink(path: string): boolean {
 }
 
 /** One change from the owner: add a profile (its folder is made under
- *  ~/.agentx/accounts/ when none is given), remove one, or pick the active one. */
+ *  ~/.agentx/accounts/ when none is given), remove one, or pick the active one.
+ *  `notes` gets what the owner should know about it (the Hub shows it). */
 export function changeCliAccounts(
   body: { provider?: unknown; action?: unknown; name?: unknown; dir?: unknown },
   file = CLI_ACCOUNTS_FILE,
   home = homedir(),
+  notes: string[] = [],
 ): CliAccounts {
   const p = body.provider
   if (!isProvider(p)) throw Object.assign(new Error(`provider must be ${Object.keys(CLI_PROVIDERS).join(" or ")}`), { status: 400 })
@@ -182,7 +199,18 @@ export function changeCliAccounts(
   if (body.action === "use") {
     const prof = s.profiles.find((x) => x.name === name)
     if (name !== DEFAULT_PROFILE && !prof) throw Object.assign(new Error(`no ${p} profile named ${name}`), { status: 404 })
-    if (prof && p === "claude") shareClaudeProjects(prof.dir, home)
+    if (prof && p === "claude") {
+      // The switch happens even when the link cannot be made (#2630 review).
+      try {
+        if (shareClaudeProjects(prof.dir, home) === "own") {
+          logger.warn({ account: name, dir: prof.dir }, "cli accounts: profile has its own projects/, open chats start new sessions")
+          notes.push(`${name} has its own projects folder: open chats start a new session there, without their earlier turns.`)
+        }
+      } catch (e: any) {
+        logger.warn({ account: name, dir: prof.dir, error: e?.message }, "cli accounts: could not share projects/")
+        notes.push(`Could not share the chats with ${name}: open chats start a new session there.`)
+      }
+    }
     s.active = name
   } else if (body.action === "add") {
     if (!NAME_RE.test(name) || name === DEFAULT_PROFILE) throw Object.assign(new Error("name: letters, digits, - and _, up to 40, not default"), { status: 400 })
