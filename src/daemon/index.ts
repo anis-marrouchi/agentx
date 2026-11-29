@@ -332,6 +332,8 @@ import { phonePublicUrl } from "@/notify/phone-link"
 import { CallStore } from "@/calls/store"
 import { attachCallbacks, callbackBrief } from "@/calls/callback"
 import { handleVoiceHistory, isVoiceHistoryPath } from "@/daemon/voice-history-api"
+import { recordVoiceSwitch } from "@/storage/voice-switches"
+import { handleVoiceThread, isVoiceThreadPath } from "@/daemon/hub-voice-thread-api"
 import { VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath } from "@/daemon/voice-requests-api"
 import { beginPhoneThread, finishPhoneThread, VOICE_SENDER, type PhoneThread } from "@/daemon/voice-phone-thread"
 import { safeUi } from "@/daemon/app-chat-relay"
@@ -6324,6 +6326,23 @@ export class AgentXDaemon {
         this.json(res, reply.status, reply.body)
         return
       }
+      // The Hub's Voice thread (#2108): one agent's voice and typed turns,
+      // with "talk to" dividers. Gated by isMeshGatedPath before this point.
+      if (isVoiceThreadPath(path)) {
+        const reply = await handleVoiceThread({
+          db: this.db,
+          chats: this.voiceRequests?.chats ?? null,
+          nodeId: this.config.node.id,
+          isLocal: (id) => !!this.registry.getAgent(id),
+          peerOf: (id) => {
+            const peer = this.voiceMesh.voices.get(id)?.peer
+            const entry = peer ? this.mesh?.directory().find((d) => d.peer === peer) : undefined
+            return peer && entry && this.mesh ? { peer, url: entry.peerUrl, headers: this.mesh.authHeaders(peer) } : null
+          },
+        }, req.method || "GET", url.searchParams)
+        this.json(res, reply.status, reply.body)
+        return
+      }
       // AgentX Voice's open-requests list (#1455). Gated by isMeshGatedPath
       // before this point.
       if (isVoiceRequestsPath(path)) {
@@ -10174,9 +10193,16 @@ export class AgentXDaemon {
             // "talk to Atlas" points this session at another agent, local or
             // on a mesh peer, until "back to secretary". The new agent
             // answers at once with its introduction; no agent turn is run.
+            const talkingTo = this.voiceMesh.target(session, requested)
             const switched = this.voiceMesh.switchTo(session, message, requested)
             if (switched) {
               const remoteSwitch = !this.registry.getAgent(switched)
+              // Kept for the Hub's Voice thread dividers (#2108): the switch
+              // itself lives only in memory.
+              recordVoiceSwitch(this.db, {
+                session, talkingTo, switched,
+                peer: remoteSwitch ? this.voiceMesh.voices.get(switched)?.peer ?? null : null,
+              }, (m) => this.log(m))
               const voice = remoteSwitch ? this.voiceMesh.voices.voice(switched) : resolveAgentVoice(switched, this.config.agents, this.config.voice)
               const text = this.voiceIntros.needsIntro(session, switched) ? voice.intro : "I'm here."
               this.voiceIntros.spoke(session, switched)

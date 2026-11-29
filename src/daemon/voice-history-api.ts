@@ -6,7 +6,7 @@
 // (final_response), the status and how long it took. These routes read
 // those rows back.
 //
-//   GET  /voice/history?agent=&limit=&before=
+//   GET  /voice/history?agent=&chat=&limit=&before=
 //        {exchanges, next}: newest first, `limit` (default 20, at most 50)
 //        per page. Summaries only: the question and the start of the answer,
 //        each capped, never the answer itself. `next` is the id to pass as
@@ -49,6 +49,9 @@ const VOICE_ROWS = "channel = 'voice' AND chat_id LIKE 'voice:%'"
 export interface VoiceExchangeSummary {
   id: string
   agentId: string
+  /** The row's voice chat id, "voice:<agent>" or "voice:<node>" for a turn
+   *  a mesh peer's voice sent. A reader that asked for one chat checks it. */
+  chatId: string
   /** When the question was asked, ms since the epoch. */
   at: number
   /** Null while the answer is still coming. */
@@ -76,6 +79,10 @@ export interface VoiceExchange extends Omit<VoiceExchangeSummary, "answerPreview
 
 export interface HistoryQuery {
   agent?: string | null
+  /** One voice chat id ("voice:<agent>", or "voice:<node>" for the turns a
+   *  mesh peer's voice sent here). Anything not on the voice channel is
+   *  refused: this filter never widens what the route serves. */
+  chat?: string | null
   limit?: number | string | null
   before?: string | null
 }
@@ -117,6 +124,11 @@ export function listVoiceHistory(db: Database.Database, q: HistoryQuery = {}): H
   const params: unknown[] = []
   const agent = (q.agent ?? "").trim()
   if (agent) { where.push("agent_id = ?"); params.push(agent) }
+  const chat = (q.chat ?? "").trim()
+  if (chat) {
+    if (!/^voice:[^\s]+$/.test(chat)) return { ok: false, error: `chat: not a voice chat id: ${chat}` }
+    where.push("chat_id = ?"); params.push(chat)
+  }
 
   const before = (q.before ?? "").trim()
   if (/^\d+$/.test(before)) {
@@ -136,7 +148,7 @@ export function listVoiceHistory(db: Database.Database, q: HistoryQuery = {}): H
   // substr() keeps the answer body inside SQLite: the list never holds a
   // whole answer, even in memory.
   const rows = db.prepare(`
-    SELECT task_id, agent_id, status, started_at, duration_ms, error,
+    SELECT task_id, agent_id, chat_id, status, started_at, duration_ms, error,
            COALESCE(message_preview, substr(original_message, 1, ${QUESTION_PREVIEW_MAX})) AS question,
            substr(final_response, 1, ${ANSWER_PREVIEW_MAX * 3}) AS answer_head,
            COALESCE(length(final_response), 0) AS answer_chars
@@ -150,6 +162,7 @@ export function listVoiceHistory(db: Database.Database, q: HistoryQuery = {}): H
   const exchanges = rows.slice(0, limit).map((r): VoiceExchangeSummary => ({
     id: r.task_id,
     agentId: r.agent_id,
+    chatId: r.chat_id,
     at: r.started_at,
     durationMs: r.duration_ms ?? null,
     status: r.status,
@@ -163,7 +176,7 @@ export function listVoiceHistory(db: Database.Database, q: HistoryQuery = {}): H
 
 export function getVoiceExchange(db: Database.Database, id: string): VoiceExchange | null {
   const r = db.prepare(`
-    SELECT task_id, agent_id, status, started_at, duration_ms, error,
+    SELECT task_id, agent_id, chat_id, status, started_at, duration_ms, error,
            COALESCE(original_message, message_preview) AS question, final_response
       FROM task_traces WHERE task_id = ? AND ${VOICE_ROWS}
   `).get(id) as Record<string, any> | undefined
@@ -175,6 +188,7 @@ export function getVoiceExchange(db: Database.Database, id: string): VoiceExchan
   return {
     id: r.task_id,
     agentId: r.agent_id,
+    chatId: r.chat_id,
     at: r.started_at,
     durationMs: r.duration_ms ?? null,
     status: r.status,
@@ -207,7 +221,7 @@ export function handleVoiceHistory(
   if (path === "/voice/history") {
     if (method !== "GET") return { status: 405, body: { error: "GET" } }
     const page = listVoiceHistory(deps.db, {
-      agent: query.get("agent"), limit: query.get("limit"), before: query.get("before"),
+      agent: query.get("agent"), chat: query.get("chat"), limit: query.get("limit"), before: query.get("before"),
     })
     return page.ok
       ? { status: 200, body: { exchanges: page.exchanges, next: page.next } }

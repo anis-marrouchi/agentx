@@ -41,6 +41,9 @@ export function isMeshGatedPath(path: string): boolean {
     // return the conversations. The same-host dashboard reaches it over
     // loopback; one on another host sends a mesh token.
     path === "/api/assistant" || path.startsWith("/api/assistant/") ||
+    // The Hub's Voice thread (#2108): voice questions and answers, typed
+    // turns, like /voice/history.
+    path === "/api/hub/voice-thread" ||
     // A run's session (#2101 R4): every turn asked and answered in its chat.
     /^\/agents\/[^/]+\/tasks\/[^/]+\/session$/.test(path) ||
     // An agent's workspace, read only (#2101 R17): its folders and text files.

@@ -70,7 +70,7 @@ export function beginPhoneThread(
     conv = { id: made.id, deviceId: device }
   }
   requests.link(requestId, conv.id)
-  chats.append(conv.deviceId, conv.id, { role: "user", content: message, at: now })
+  chats.append(conv.deviceId, conv.id, { role: "user", content: message, via: "voice", at: now })
   return { conversationId: conv.id, chatId: `app:${conv.id}` }
 }
 
@@ -84,7 +84,7 @@ export function finishPhoneThread(
   const owner = chats.ownerOf(thread.conversationId)
   if (!owner) return
   chats.append(owner, thread.conversationId, {
-    role: "assistant", content: answer.content, status: answer.error ? "error" : "done", at: now,
+    role: "assistant", content: answer.content, status: answer.error ? "error" : "done", via: "voice", at: now,
     ...(answer.error ? { error: answer.error } : {}), ...(answer.ui ? { ui: answer.ui } : {}),
   })
 }

@@ -1211,11 +1211,12 @@ The same records are available to scripts from the daemon. Requests from the sam
 
 | Address | What it does |
 |---|---|
-| `GET /voice/history` | Past spoken questions, newest first: `{"exchanges": [...], "next"}`. Add `?agent=<id>` for one agent, `&limit=<n>` for how many (20 by default, at most 50), and `&before=<next>` for the page after this one. `next` is empty on the last page |
+| `GET /voice/history` | Past spoken questions, newest first: `{"exchanges": [...], "next"}`. Add `?agent=<id>` for one agent, `&chat=voice:<id>` for one voice conversation, `&limit=<n>` for how many (20 by default, at most 50), and `&before=<next>` for the page after this one. `next` is empty on the last page |
+| `GET /api/hub/voice-thread?agent=<id>` | One agent's spoken questions and typed chat turns together, newest first, with a divider wherever you said "talk to" another agent or "back to" this one: `{"agent", "peer", "items": [...], "next", "unreachable"}`. Each item has a `kind`: `voice` (a spoken question and the start of its answer), `chat` (a typed turn, or a spoken one from the open-requests list, marked `"via": "voice"`) or `switch` (the divider: `direction` is `to` or `from`, `other` names the other agent). Add `&before=<next>` for older items. For an agent on another computer of your mesh, its turns are read from that computer each time, and `unreachable` names it when it does not answer |
 | `GET /voice/history/<id>` | One exchange in full: the question, the written `answer`, its `ui` links and buttons, `durationMs`, and `taskPath`, the task's address on the dashboard |
 | `POST /voice/history/<id>/replay` | Say that answer again in its agent's voice, at the end of the speaking queue. Replies `202` with the queued line |
 
-Each row of the list has an `id`, the `agentId`, `at` (when you asked, in milliseconds since 1970), `durationMs`, `status` (`ok`, `error`, `in-flight`, `canceled` or `timeout`), your `question` (up to 200 characters), `answerPreview`, `answerChars` and `error`.
+Each row of the list has an `id`, the `agentId`, `chatId` (the voice conversation it belongs to), `at` (when you asked, in milliseconds since 1970), `durationMs`, `status` (`ok`, `error`, `in-flight`, `canceled` or `timeout`), your `question` (up to 200 characters), `answerPreview`, `answerChars` and `error`.
 
 ### Open requests for scripts
 

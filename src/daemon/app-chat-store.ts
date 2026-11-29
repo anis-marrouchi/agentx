@@ -63,6 +63,10 @@ export interface AppChatMessage {
   tools?: AppToolBadge[]
   /** Files the answer declared (served by /api/app/files/:id). */
   files?: AppFileRef[]
+  /** "voice" for a turn AgentX Voice put here (an open-requests row, #1455),
+   *  so the Hub's Voice thread shows it with the mic mark (#2108). Absent on
+   *  typed turns and on rows written before the field. */
+  via?: "voice"
   at: number
 }
 
@@ -121,6 +125,12 @@ export class AppChatStore {
     // Databases from before answers could declare files lack the column.
     const cols = db.prepare("PRAGMA table_info(app_chat_messages)").all() as Array<{ name: string }>
     if (!cols.some((c) => c.name === "files")) db.exec("ALTER TABLE app_chat_messages ADD COLUMN files TEXT")
+    // The voice mark (#2108). Older rows stay NULL: typed turns.
+    if (!cols.some((c) => c.name === "via")) {
+      try { db.exec("ALTER TABLE app_chat_messages ADD COLUMN via TEXT") } catch (e: any) {
+        if (!/duplicate column name/i.test(String(e?.message))) throw e
+      }
+    }
     // Read state (#265): when the phone last opened each conversation. Rows
     // from before it count as read, so an update never lights up the strip
     // with every old conversation.
@@ -142,6 +152,17 @@ export class AppChatStore {
     // are filed once per key, whatever the number of times they are seen.
     db.exec(`CREATE TABLE IF NOT EXISTS app_chat_delivered (
       key TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, at INTEGER NOT NULL)`)
+  }
+
+  /** Messages of every conversation with `agent` on `node`, any phone,
+   *  older than `before` (ms), newest first, at most `limit`. For the Hub's
+   *  Voice thread (#2108), which shows one agent's turns from all sources. */
+  messagesWith(node: string, agent: string, before: number, limit: number): Array<AppChatMessage & { id: number; conversationId: string }> {
+    const rows = this.db.prepare(`SELECT m.* FROM app_chat_messages m
+        JOIN app_chat_conversations c ON c.id = m.conversation_id
+       WHERE c.node = ? AND c.agent = ? AND m.at < ?
+       ORDER BY m.at DESC, m.id DESC LIMIT ?`).all(node, agent, before, limit) as any[]
+    return rows.map((r) => ({ ...toMessage(r), id: r.id, conversationId: r.conversation_id }))
   }
 
   /** The phone a conversation belongs to. For an answer that arrives with
@@ -268,10 +289,11 @@ export class AppChatStore {
       files.push({ id: randomBytes(16).toString("hex"), name, mime: type.mime, kind: type.kind, path })
     }
     const refs: AppFileRef[] = files.map((f) => ({ id: f.id, name: f.name, mime: f.mime, kind: f.kind }))
-    const row = this.db.prepare(`INSERT INTO app_chat_messages (conversation_id, role, content, status, error, ui, tools, files, at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const row = this.db.prepare(`INSERT INTO app_chat_messages (conversation_id, role, content, status, error, ui, tools, files, via, at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, m.role, content, m.status ?? null, m.error?.slice(0, 500) ?? null,
-        m.ui ? JSON.stringify(m.ui) : null, tools?.length ? JSON.stringify(tools) : null, refs.length ? JSON.stringify(refs) : null, m.at)
+        m.ui ? JSON.stringify(m.ui) : null, tools?.length ? JSON.stringify(tools) : null, refs.length ? JSON.stringify(refs) : null,
+        m.via === "voice" ? "voice" : null, m.at)
     const insert = this.db.prepare(`INSERT INTO app_chat_files (id, conversation_id, message_id, path, name, mime, kind, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     for (const f of files) insert.run(f.id, id, Number(row.lastInsertRowid), f.path, f.name, f.mime, f.kind, m.at)
@@ -327,6 +349,7 @@ function toMessage(r: any): AppChatMessage {
     ...(ui ? { ui } : {}),
     ...(tools ? { tools } : {}),
     ...(files ? { files } : {}),
+    ...(r.via === "voice" ? { via: "voice" as const } : {}),
   }
 }
 
