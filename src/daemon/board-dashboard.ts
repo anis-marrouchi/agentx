@@ -189,6 +189,8 @@ export function startBoardDashboard(config: DaemonConfig): void {
   const wfDir = config.workflows?.dir ? resolve(process.cwd(), config.workflows.dir) : undefined
   const workflowStore = new WorkflowStore(wfDir ? { baseDir: wfDir } : undefined)
   const workflowRuns = new RunStore(wfDir ? { baseDir: wfDir, nodeId: wfNodeId } : { nodeId: wfNodeId })
+  // #2648: shared with the daemon's store on the same folder; one build.
+  void workflowRuns.startIndex()
   const workflowLayouts = new LayoutStore(wfDir ? { baseDir: wfDir } : undefined)
 
   // Activity-graph snapshot needs agent metadata (tier, model, name) from

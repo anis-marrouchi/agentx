@@ -100,7 +100,7 @@ export async function handleFollowUpApi(
 
   if (path === "/follow-up" && m === "GET") {
     const titles = new Map(deps.store.list().map((w) => [w.id, w.title] as const))
-    return { status: 200, body: { enabled: deps.settings.enabled, groups: progressGroups(deps.runs.list({ limit: 500 }), (id) => titles.get(id)) } }
+    return { status: 200, body: { enabled: deps.settings.enabled, groups: progressGroups(deps.runs.list({ limit: 500, active: true }), (id) => titles.get(id)) } }
   }
 
   if (path === "/follow-up/match" && m === "GET") {

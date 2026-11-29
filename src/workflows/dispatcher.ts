@@ -243,6 +243,9 @@ export class WorkflowDispatcher {
     this.timers.onSweep(async () => {
       if (!this.startRecoveryDone) {
         this.startRecoveryDone = true
+        // #2648: the recovery lists open runs; built first, that list is
+        // read from the index, not from every run file on the main thread.
+        if (!this.runs.index.ready) await this.runs.buildIndex().catch((e: any) => this.log(`[workflows] run index build failed: ${e?.message ?? e}`))
         await this.recoverStuckRuns().catch((e: any) => this.log(`[workflows] start-up recovery failed: ${e?.message ?? e}`))
       }
       return this.recoverOverdueTimers()
@@ -342,7 +345,7 @@ export class WorkflowDispatcher {
   /** Callback when a signal is published. Finds paused `signalWait` runs
    *  whose filter matches and resumes them. */
   private async resumeFromSignal(emission: SignalEmission): Promise<void> {
-    const all = this.runs.list({ limit: 500 })
+    const all = this.runs.list({ active: true })
     for (const run of all) {
       if (run.status !== "paused" || !run.pausedAt || run.pausedAt.kind !== "signalWait") continue
       const waiter = {
@@ -965,7 +968,7 @@ export class WorkflowDispatcher {
   private replyWaitCandidates(msg: { channel: string; chatId: string; accountId?: string; senderId?: string }): WorkflowRun[] {
     if (!this.replyWaiters) {
       this.replyWaiters = new Map()
-      for (const r of this.runs.list({ limit: 500 })) {
+      for (const r of this.runs.list({ active: true })) {
         if (r.status === "paused" && r.pausedAt?.kind === "replyWait") this.noteReplyWaiter(r.id, r.pausedAt.channel)
       }
     }
