@@ -6,8 +6,8 @@
 //
 //   Head     Back, the request as its title, then one status line
 //            (state · due · owner) and the amber line when it waits.
-//   Thread   the main view: what was asked, the timeline, the live run as
-//            it streams (TaskRuns.tsx, T2).
+//   Thread   the main view: the timeline (what was asked first), then the
+//            live run as it streams (TaskRuns.tsx, T2).
 //   Composer the Hub chat's own (shell/Composer.tsx): a comment, or while a
 //            run goes, a steer, with Stop; Call, Hand to, Done, Drop below.
 //   Panel    Plan, Result, Runs (the past runs, each opening in place),
@@ -153,7 +153,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
             <h1 className="min-w-0 flex-1 text-xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-lg">{p.headline || p.id}</h1>
             {!wide && (
               <Button variant="ghost" size="sm" aria-label="Details" onClick={() => setSheet(true)} className="shrink-0 text-[13px] text-muted-foreground">
-                <Icon name="panel-right" />Details
+                <Icon name="panel-right" /><span className="max-sm:sr-only">Details</span>
               </Button>
             )}
           </div>
@@ -170,9 +170,6 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
         </header>
 
         <section data-slot="task-conversation" aria-label="Thread" className="flex flex-col gap-4">
-          {p.need && p.need !== p.headline && (
-            <div data-slot="task-ask" className="ml-auto w-fit max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2 text-sm">{p.need}</div>
-          )}
           <Thread events={events} now={now} />
           {view.live && (
             <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
@@ -215,8 +212,8 @@ function TaskPanel({ read, live, now, run, nameOf, runs, past, openRuns, links, 
   const [tab, setTab] = useState<TaskTab>(() => (openRuns ? "runs" : first))
   const shown = tabs.includes(tab) ? tab : first
   return (
-    <Tabs value={shown} onValueChange={(v) => setTab(v as TaskTab)} className="flex h-full min-h-0 flex-col" data-slot="task-tabs">
-      <TabsList variant="line" aria-label="Details" className={cn("shrink-0", inSheet && "pr-8")}>
+    <Tabs value={shown} onValueChange={(v) => setTab(v as TaskTab)} className={cn("flex h-full min-h-0 flex-col", inSheet && "px-3 pb-2 pt-1")} data-slot="task-tabs">
+      <TabsList variant="line" aria-label="Details" className={cn("shrink-0", inSheet && "w-[calc(100%-2rem)]")}>
         {tabs.map((t) => (
           <TabsTrigger key={t} value={t} className="px-2 text-[13px]">
             {TAB_WORD[t]}
