@@ -131,24 +131,42 @@ export const HUB_STATUS_SCRIPT = String.raw`
   }
   // CLI accounts (#2101 P9b): owner only; a 403 leaves the button hidden.
   var hsAcct = null;
-  function hsPaintAccounts() {
+  // force: the owner acted (a click, a submit). A poll leaves the picker alone
+  // while the owner types in it (hubAccountsTyping, #2629 review B1).
+  function hsPaintAccounts(force) {
     var b = $('hs-acct'), pop = $('hs-acct-pop');
     if (!b || !hsAcct) return;
     b.hidden = false;
     var said = hubAccountsText(hsAcct);
     b.setAttribute('data-tip', 'Accounts · ' + said);
     b.innerHTML = 'Accounts<span class="hs__acct-s"> · ' + esc(said) + '</span>';
-    if (!pop.hidden) pop.innerHTML = hubAccountsHtml(hsAcct, esc);
+    if (!pop.hidden && (force || !hubAccountsTyping(pop, document.activeElement))) pop.innerHTML = hubAccountsHtml(hsAcct, esc);
   }
   function hsAccounts(body) {
     return fetch('/api/admin/hub/accounts', body ? { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers()), body: JSON.stringify(body) } : { headers: headers() })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
-      .then(function (d) { hsAcct = d.providers || []; hsPaintAccounts(); return true; })
+      .then(function (d) { hsAcct = d.providers || []; hsPaintAccounts(!!body); hsLoginPoll(); return true; })
       .catch(function (e) { var n = $('hsa-note'); if (n) n.textContent = 'Not changed: ' + e.message; return false; });
   }
+  // While a CLI sign-in waits on the browser (#2113 A3), read again every 3 s
+  // so the row turns to Signed in; only while the picker is open.
+  var hsLoginT = 0;
+  function hsLoginPoll() {
+    clearTimeout(hsLoginT);
+    var pop = $('hs-acct-pop');
+    if (pop && !pop.hidden && hsAcct && hubAccountsLoginRunning(hsAcct)) hsLoginT = setTimeout(function () { hsAccounts(); }, 3000);
+  }
   document.addEventListener('click', function (ev) {
+    var li = ev.target.closest('[data-hsa-login]'), ca = ev.target.closest('[data-hsa-cancel]');
+    if (li || ca) {
+      ev.preventDefault();
+      var t = li || ca, n0 = $('hsa-note');
+      if (li && n0) n0.textContent = 'Opening the sign-in…';
+      hsAccounts({ provider: t.getAttribute('data-hsa-p'), action: li ? 'login' : 'cancel', name: t.getAttribute('data-name') }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = ''; });
+      return;
+    }
     var b = ev.target.closest('#hs-acct');
-    if (b) { var pop = $('hs-acct-pop'); pop.hidden = !pop.hidden; b.setAttribute('aria-expanded', pop.hidden ? 'false' : 'true'); hsPaintAccounts(); return; }
+    if (b) { var pop = $('hs-acct-pop'); pop.hidden = !pop.hidden; b.setAttribute('aria-expanded', pop.hidden ? 'false' : 'true'); hsPaintAccounts(true); if (!pop.hidden) hsAccounts(); return; }
     var rm = ev.target.closest('[data-hsa-rm]');
     if (rm) { ev.preventDefault(); hsAccounts({ provider: rm.getAttribute('data-hsa-rm'), action: 'remove', name: rm.getAttribute('data-name') }); }
   });
@@ -157,10 +175,22 @@ export const HUB_STATUS_SCRIPT = String.raw`
     if (r) hsAccounts({ provider: r.getAttribute('data-hsa-use'), action: 'use', name: r.value }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + r.value + '.'; });
   });
   document.addEventListener('submit', function (ev) {
+    var c = ev.target.closest && ev.target.closest('[data-hsa-code]');
+    if (c) {
+      ev.preventDefault();
+      hsAccounts({ provider: c.getAttribute('data-hsa-p'), action: 'code', name: c.getAttribute('data-name'), code: c.elements.code.value });
+      return;
+    }
     var f = ev.target.closest && ev.target.closest('[data-hsa-add]');
     if (!f) return;
     ev.preventDefault();
-    hsAccounts({ provider: f.getAttribute('data-hsa-add'), action: 'add', name: f.elements.name.value, dir: f.elements.dir.value });
+    // Add account is a real sign-in (#2113 A3): add, then start the CLI's login in the new folder.
+    var prov = f.getAttribute('data-hsa-add'), nm = f.elements.name.value.trim();
+    hsAccounts({ provider: prov, action: 'add', name: nm, dir: f.elements.dir.value }).then(function (ok) {
+      if (!ok) return;
+      var n = $('hsa-note'); if (n) n.textContent = 'Added ' + nm + '. Opening the sign-in…';
+      hsAccounts({ provider: prov, action: 'login', name: nm }).then(function (ok2) { var n2 = $('hsa-note'); if (ok2 && n2) n2.textContent = ''; });
+    });
   });
   // Only the owner's page asks (window.AX_WALL_SETTINGS is set for the owner alone).
   if (window.AX_WALL_SETTINGS) hsAccounts();

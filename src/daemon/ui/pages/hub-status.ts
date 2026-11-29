@@ -13,7 +13,13 @@ import { hubPanelResetHtml } from "./hub-panels"
 /** One provider row of the account picker (#2101 P9b): what GET /api/admin/hub/accounts returns. */
 export interface HubAccountsProvider {
   provider: string; label: string; envVar: string; signIn: string; active: string
-  profiles: Array<{ name: string; dir: string; exists: boolean }>
+  profiles: Array<{
+    name: string; dir: string; exists: boolean
+    /** #2113 A2: from the CLI, read when the picker opens (5-min cache). */
+    signIn?: "signed-in" | "signed-out" | "unknown"
+    /** #2113 A3: the CLI's sign-in under way for this account, if any. */
+    login?: { state: "running" | "done" | "failed"; url?: string; wantsCode: boolean; error?: string } | null
+  }>
 }
 
 /** The bar's short line: each provider's active profile. */
@@ -21,15 +27,49 @@ export function hubAccountsText(view: HubAccountsProvider[]): string {
   return view.map((p) => p.label + ": " + p.active).join(" · ")
 }
 
-/** The picker: per provider, one radio per profile, a remove for added ones, and an add form. */
+/** Some account's sign-in is waiting on the browser: the picker reads again soon. */
+export function hubAccountsLoginRunning(view: HubAccountsProvider[]): boolean {
+  return view.some((p) => p.profiles.some((x) => x.login?.state === "running"))
+}
+
+/** The owner is typing in the picker (a sign-in code, a new account): a read
+ *  that comes back on its own must not repaint over it (#2629 review B1). */
+export function hubAccountsTyping(pop: { contains(n: unknown): boolean; querySelectorAll(sel: string): ArrayLike<{ value?: string }> }, active: { tagName?: string; type?: string } | null): boolean {
+  if (active && active.tagName === "INPUT" && active.type !== "radio" && pop.contains(active)) return true
+  const typed = pop.querySelectorAll("[data-hsa-code] input, [data-hsa-add] input")
+  for (let i = 0; i < typed.length; i++) if (typed[i].value) return true
+  return false
+}
+
+/** The sign-in box under an account row while its CLI sign-in runs or just ended (#2113 A3). */
+export function hubAccountLoginHtml(provider: string, x: HubAccountsProvider["profiles"][number], esc: (s: string) => string): string {
+  const l = x.login
+  if (!l) return ""
+  const who = ' data-hsa-p="' + esc(provider) + '" data-name="' + esc(x.name) + '"'
+  if (l.state === "done") return '<p class="hsa__note is-ok">Signed in. Pick ' + esc(x.name) + " to use it for new runs.</p>"
+  if (l.state === "failed") return '<p class="hsa__note is-err">Not signed in: ' + esc(l.error || "the sign-in ended") + '. <button type="button" class="hsa__rm" data-hsa-login' + who + ">Try again</button></p>"
+  return '<div class="hsa__login">' +
+    '<p class="hsa__note is-wait">Waiting for you to sign in, in the browser.' + (l.url ? ' <a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">Open the sign-in page</a>' : "") + "</p>" +
+    (l.wantsCode ? '<form class="hsa__code" data-hsa-code' + who + '><input name="code" autocomplete="off" spellcheck="false" placeholder="Code from the sign-in page" aria-label="Code from the sign-in page" required><button type="submit" class="ax-btn ax-btn--ghost">Send code</button></form>' : "") +
+    '<button type="button" class="hsa__rm" data-hsa-cancel' + who + ">Cancel</button></div>"
+}
+
+/** The picker: per provider, one radio per account with its sign-in state, Sign in and Remove, and an add form. */
 export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) => string): string {
-  return '<p class="hsa__lead">New runs use the profile picked here. A run already going keeps its account. Sign in once per directory with the CLI itself; AgentX never reads the token.</p>' +
+  return '<p class="hsa__lead">New runs use the account picked here. A run already going keeps its account. Add account makes its own folder and opens the sign-in; AgentX never reads the token.</p>' +
     view.map((p) => '<fieldset class="hsa__p"><legend>' + esc(p.label) + ' <small>' + esc(p.envVar) + '</small></legend>' +
-      p.profiles.map((x) => '<label class="hsa__row"><input type="radio" name="hsa-' + esc(p.provider) + '" data-hsa-use="' + esc(p.provider) + '" value="' + esc(x.name) + '"' + (x.name === p.active ? " checked" : "") + '>' +
-        '<span><b>' + esc(x.name) + '</b> <code>' + esc(x.dir) + '</code>' + (x.exists ? "" : ' <em class="hsa__miss">folder not there yet</em>') + '</span>' +
-        (x.name === "default" ? "" : '<button type="button" class="hsa__rm" data-hsa-rm="' + esc(p.provider) + '" data-name="' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">Remove</button>') + '</label>').join("") +
-      '<form class="hsa__add" data-hsa-add="' + esc(p.provider) + '"><input name="name" placeholder="work" maxlength="40" aria-label="Profile name" required><input name="dir" placeholder="~/.' + (p.provider === "codex" ? "codex" : "claude") + '-work" aria-label="Config folder" required><button type="submit" class="ax-btn ax-btn--ghost">Add</button></form>' +
-      '<p class="hsa__hint">Sign in: <code>' + esc(p.signIn) + '</code></p></fieldset>').join("") +
+      p.profiles.map((x) => {
+        const running = x.login?.state === "running"
+        const state = x.signIn === "signed-in" ? ' <span class="hsa__in">Signed in</span>' : x.signIn === "signed-out" ? ' <em class="hsa__miss">Signed out</em>' : ""
+        return '<label class="hsa__row"><input type="radio" name="hsa-' + esc(p.provider) + '" data-hsa-use="' + esc(p.provider) + '" value="' + esc(x.name) + '"' + (x.name === p.active ? " checked" : "") + '>' +
+          '<span><b>' + esc(x.name) + '</b>' + state + ' <code>' + esc(x.dir) + '</code></span>' +
+          '<span class="hsa__acts">' +
+          (x.signIn === "signed-out" && !running ? '<button type="button" class="hsa__rm" data-hsa-login data-hsa-p="' + esc(p.provider) + '" data-name="' + esc(x.name) + '">Sign in</button>' : "") +
+          (x.name === "default" ? "" : '<button type="button" class="hsa__rm" data-hsa-rm="' + esc(p.provider) + '" data-name="' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">Remove</button>') +
+          '</span></label>' + hubAccountLoginHtml(p.provider, x, esc)
+      }).join("") +
+      '<form class="hsa__add" data-hsa-add="' + esc(p.provider) + '"><input name="name" placeholder="work" maxlength="40" aria-label="Account name" required><input name="dir" placeholder="Folder (optional, made for you)" aria-label="Config folder, optional"><button type="submit" class="ax-btn ax-btn--ghost">Add account</button></form>' +
+      '</fieldset>').join("") +
     '<p class="hsa__note" id="hsa-note" role="status"></p>'
 }
 
@@ -147,13 +187,12 @@ export const HUB_STATUS_CSS = `
    drop-downs open over the shell, under its Sheets (z 50) (#2101 R5). */
 body:has([data-shell="simple"]) .hsa, body:has([data-shell="simple"]) .hsu-pop,
 body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop { z-index: 40; }
-.hsa__lead, .hsa__hint, .hsa__note { margin: 0 0 8px; color: var(--ax-muted); font-size: var(--ax-fs-xs); }
+.hsa__lead, .hsa__note { margin: 0 0 8px; color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .hsa__note.is-ok { color: var(--ax-green-d); }
 .hsa__note.is-err { color: var(--ax-red-ink); }
 .hsa__note.is-wait { color: var(--ax-amber-ink); }
 .hsa__p { border: 0; border-top: 1px solid var(--ax-border); margin: 8px 0 0; padding: 8px 0 4px; }
 .hsa__p legend { font-weight: 600; padding: 0; }
-.hsa__hint code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); }
 .hsc__who { display: flex; align-items: center; gap: 8px; }
 .hsc__who select { flex: 1; min-width: 0; font: inherit; padding: 4px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); color: var(--ax-text); }
 .hsc__eng { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
@@ -167,8 +206,14 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 .hs__acct[aria-expanded="true"] { border-color: var(--ax-accent); color: var(--ax-text); }
 .hsa__p legend small { color: var(--ax-muted); font-weight: 400; font-family: var(--ax-mono); }
 .hsa__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 0; }
-.hsa__row code, .hsa__hint code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
+.hsa__row code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
 .hsa__miss { color: var(--ax-amber-ink); font-style: normal; }
+.hsa__in { color: var(--ax-muted); font-size: var(--ax-fs-xs); }
+.hsa__acts { display: inline-flex; gap: 8px; }
+.hsa__login { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px 24px; }
+.hsa__login .hsa__note { margin: 0; }
+.hsa__code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; flex: 1 1 100%; }
+.hsa__code input { font: inherit; font-family: var(--ax-mono); padding: 4px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); color: var(--ax-text); }
 .hsa__rm { font: inherit; font-size: var(--ax-fs-xs); background: none; border: 0; color: var(--ax-muted); cursor: pointer; text-decoration: underline; }
 .hsa__add { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 6px; margin: 6px 0; }
 .hsa__add input { font: inherit; padding: 4px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); color: var(--ax-text); }

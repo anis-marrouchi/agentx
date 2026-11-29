@@ -24,14 +24,26 @@ export type { CliProvider }
 /** Each provider's config-directory variable and its default directory,
  *  read from the CLI catalog's entries that have an account (#2349). */
 export const CLI_PROVIDERS = Object.fromEntries(
-  accountClis().map((c) => [c.account.provider, { label: c.label, envVar: c.account.envVar, defaultDir: c.account.defaultDir, signIn: c.account.signIn }]),
-) as Record<CliProvider, { label: string; envVar: string; defaultDir: (home: string) => string; signIn: string }>
+  accountClis().map((c) => [c.account.provider, {
+    label: c.label, command: c.command, envVar: c.account.envVar, defaultDir: c.account.defaultDir, signIn: c.account.signIn,
+    loginArgs: c.account.loginArgs, signInStatus: c.signInStatus,
+  }]),
+) as Record<CliProvider, {
+  label: string; command: string; envVar: string; defaultDir: (home: string) => string; signIn: string
+  loginArgs: string[]; signInStatus?: { args: string[]; parse(out: string): boolean | null }
+}>
 
 export interface CliProfile { name: string; dir: string }
 export interface CliProviderState { profiles: CliProfile[]; active: string }
 export type CliAccounts = Partial<Record<CliProvider, CliProviderState>>
 
 export const CLI_ACCOUNTS_FILE = join(homedir(), ".agentx", "cli-accounts.json")
+
+/** Where Add account keeps a new account's folder when none is given
+ *  (#2113 A3): one folder per account, apart from the CLI's own. */
+export function newAccountDir(provider: CliProvider, name: string, home = homedir()): string {
+  return join(home, ".agentx", "accounts", `${provider}-${name}`)
+}
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 /** "default" is the CLI's own directory: always there, never stored. */
@@ -126,7 +138,8 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
   })
 }
 
-/** One change from the owner: add a profile, remove one, or pick the active one. */
+/** One change from the owner: add a profile (its folder is made under
+ *  ~/.agentx/accounts/ when none is given), remove one, or pick the active one. */
 export function changeCliAccounts(
   body: { provider?: unknown; action?: unknown; name?: unknown; dir?: unknown },
   file = CLI_ACCOUNTS_FILE,
@@ -143,9 +156,10 @@ export function changeCliAccounts(
   } else if (body.action === "add") {
     if (!NAME_RE.test(name) || name === DEFAULT_PROFILE) throw Object.assign(new Error("name: letters, digits, - and _, up to 40, not default"), { status: 400 })
     if (s.profiles.some((x) => x.name === name)) throw Object.assign(new Error(`a ${p} profile named ${name} exists`), { status: 409 })
+    // No folder given: AgentX makes one for the account (#2113 A3).
     const raw = typeof body.dir === "string" ? body.dir.trim() : ""
-    if (!raw) throw Object.assign(new Error("dir is required"), { status: 400 })
-    const dir = resolve(raw.replace(/^~(?=$|\/)/, home))
+    const dir = raw ? resolve(raw.replace(/^~(?=$|\/)/, home)) : newAccountDir(p, name, home)
+    if (!raw) mkdirSync(dir, { recursive: true, mode: 0o700 })
     s.profiles.push({ name, dir })
   } else if (body.action === "remove") {
     if (!s.profiles.some((x) => x.name === name)) throw Object.assign(new Error(`no ${p} profile named ${name}`), { status: 404 })

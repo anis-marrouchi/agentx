@@ -24,6 +24,7 @@ export const claudeCode = {
       envVar: "CLAUDE_CONFIG_DIR",
       defaultDir: (h: string) => join(h, ".claude"),
       signIn: "CLAUDE_CONFIG_DIR=<dir> claude, then /login",
+      loginArgs: ["auth", "login", "--claudeai"],
     },
     signInStatus: { args: ["auth", "status"], parse: parseAuthStatus },
   },

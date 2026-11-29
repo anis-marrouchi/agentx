@@ -19,6 +19,7 @@ export const codexCli = {
       envVar: "CODEX_HOME",
       defaultDir: (h: string) => join(h, ".codex"),
       signIn: "CODEX_HOME=<dir> codex login",
+      loginArgs: ["login"],
     },
   },
 } satisfies RuntimeConventions
