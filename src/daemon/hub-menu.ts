@@ -142,8 +142,10 @@ const fileSchema = z.object({
 })
 
 /** Checks a whole list of items and a bar against the catalog, as sent by
- *  Settings. An item without an id gets one. */
-export function parseMenuInput(body: Record<string, unknown>, catalog: MenuCatalog, pinsMax: number):
+ *  Settings. An item without an id gets one. `fixed` are the agentx.json
+ *  pins: they count against pinsMax, and a link may not repeat one's
+ *  address or name (PinStore would hide it as shadowed). */
+export function parseMenuInput(body: Record<string, unknown>, catalog: MenuCatalog, pinsMax: number, fixed: Pin[] = []):
   { ok: true; value: { items: MenuItem[]; bar: string[] } } | { ok: false; error: string } {
   if (!Array.isArray(body.items)) return { ok: false, error: "Send the menu's items as a list." }
   if (body.items.length > MENU_ITEMS_MAX) return { ok: false, error: `A menu holds at most ${MENU_ITEMS_MAX} items.` }
@@ -163,9 +165,16 @@ export function parseMenuInput(body: Record<string, unknown>, catalog: MenuCatal
     if (it.kind === "link" && items.some((o) => o.kind === "link" && (o.url === it.url || o.label.toLowerCase() === it.label.toLowerCase()))) {
       return { ok: false, error: `You already have a link called ${it.label} or to that page.` }
     }
+    if (it.kind === "link" && fixed.some((p) => p.url === it.url || p.label.toLowerCase() === it.label.toLowerCase())) {
+      return { ok: false, error: `${it.label} or its address is already a link in agentx.json (app.pins.pages). Remove it from the menu.` }
+    }
     items.push(it)
   }
-  if (items.filter((i) => i.kind === "link").length > pinsMax) return { ok: false, error: `A menu holds at most ${pinsMax} links (app.pins.max).` }
+  if (items.filter((i) => i.kind === "link").length + fixed.length > pinsMax) {
+    return { ok: false, error: fixed.length
+      ? `A menu holds at most ${pinsMax} links (app.pins.max), counting the ${fixed.length} set in agentx.json.`
+      : `A menu holds at most ${pinsMax} links (app.pins.max).` }
+  }
   const bar = body.bar === undefined ? [] : body.bar
   if (!Array.isArray(bar) || bar.some((b) => typeof b !== "string")) return { ok: false, error: "Send the phone bar as a list of item ids." }
   if (bar.length > MENU_BAR_MAX) return { ok: false, error: `The phone bar holds at most ${MENU_BAR_MAX} items.` }
@@ -263,7 +272,7 @@ export class MenuStore {
     private path: string,
     private catalog: MenuCatalog,
     /** The pins file as it is before the menu file exists (PinStore). */
-    private pins: { ownPins(): Pin[]; ownDamaged(): boolean },
+    private pins: { ownPins(): Pin[]; ownDamaged(): boolean; fixedPins(): Pin[] },
     private pinsMax: number,
     private now: () => number = Date.now,
   ) {}
@@ -324,7 +333,7 @@ export class MenuStore {
 
   /** Saves the whole list (Settings → Menu). */
   save(body: Record<string, unknown>): MenuChanged {
-    const input = parseMenuInput(body, this.catalog, this.pinsMax)
+    const input = parseMenuInput(body, this.catalog, this.pinsMax, this.pins.fixedPins())
     if (!input.ok) return { ok: false, status: 400, error: input.error }
     return this.locked(() => {
       const e = this.editable(body.revision)
