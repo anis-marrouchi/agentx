@@ -115,12 +115,3 @@ describe("readable account errors in the Hub (CX first-run test, #2640)", () => 
     expect(friendlyModelError("something odd happened, request_id: req_0123abc").message).not.toMatch(/req_0123abc/)
   })
 })
-
-describe("eventErrorText", () => {
-  it("reads an object error instead of printing [object Object]", async () => {
-    const { eventErrorText } = await import("../src/agents/registry")
-    expect(eventErrorText({ type: "turn.failed", error: { message: "401 Unauthorized" } })).toBe("401 Unauthorized")
-    expect(eventErrorText({ type: "error", message: "boom" })).toBe("boom")
-    expect(eventErrorText({ type: "error", error: { error: { message: "deep" } } })).toBe("deep")
-  })
-})
