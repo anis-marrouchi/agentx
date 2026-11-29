@@ -2,8 +2,9 @@
 // One window on the simulated desktop (#2639): title bar, body slot. The
 // parent places it (class) and orders it (z). Opens with a short scale+fade.
 // `bare`: no title bar or frame, for the phone, where the app takes the screen.
-defineProps<{ title: string; open: boolean; focused?: boolean; z?: number; dark?: boolean; bare?: boolean }>()
-defineEmits<{ (e: "focus"): void }>()
+// `closable`: the first dot is a Close button (Files, Browser; #2665).
+defineProps<{ title: string; open: boolean; focused?: boolean; z?: number; dark?: boolean; bare?: boolean; closable?: boolean }>()
+defineEmits<{ (e: "focus"): void; (e: "close"): void }>()
 </script>
 
 <template>
@@ -18,7 +19,10 @@ defineEmits<{ (e: "focus"): void }>()
       @pointerdown="$emit('focus')"
     >
       <header v-if="!bare" class="sim-win-bar">
-        <span class="sim-win-dots" aria-hidden="true"><i /><i /><i /></span>
+        <span class="sim-win-dots">
+          <button v-if="closable" type="button" class="sim-win-close" :aria-label="`Close ${title}`" :title="`Close ${title}`" @click.stop="$emit('close')" />
+          <i v-else aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" />
+        </span>
         <span class="sim-win-title">{{ title }}</span>
       </header>
       <div class="sim-win-body"><slot /></div>
@@ -53,6 +57,9 @@ defineEmits<{ (e: "focus"): void }>()
 .sim-win.dark .sim-win-bar { background: #1c1c1f; border-bottom-color: #2a2a2e; }
 .sim-win.dark { background: #131315; border-color: #2a2a2e; }
 .sim-win-dots { display: flex; gap: 6px; }
+.sim-win-close { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; background: color-mix(in srgb, var(--vp-c-text-1) 30%, transparent); }
+.sim-win-close:hover { background: var(--vp-c-text-1); }
+.sim-win-close:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .sim-win-dots i { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, var(--vp-c-text-1) 18%, transparent); }
 .sim-win.focused .sim-win-dots i { background: color-mix(in srgb, var(--vp-c-text-1) 30%, transparent); }
 .sim-win.dark .sim-win-dots i { background: #3a3a3f; }

@@ -13,6 +13,10 @@ import type { SimEvent, SimRequest, SimRunLine, SimSeed, SimTelegram, SimWaiting
 const SETTINGS = "/api/admin/wall/settings"
 /** A .env variable name, as the daemon checks it. */
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
+import type { SeedCtx } from "./seed-types"
+import pkg from "../../../../../package.json"
+import { baseFeed, liveExtras, pagesRead, pagesWall, pagesWrite } from "./seed-pages"
+import { approvalsExtras, settingsRead, settingsWrite } from "./seed-settings"
 
 export const SIM_NODE = "sim"
 
@@ -36,6 +40,7 @@ interface Req {
     runs: number; runMs: number; lastRun: { taskId: string; agentId: string } | null
     result: { text: string; at: number; from: "reply"; taskId: string | null; agentId: string | null } | null
     closedAt: number | null; node: { name: string; peer: null; daemonUrl: string }
+    project?: string | null; updatedAt?: number; need?: string
   }
   events: { at: number; kind: string; who: string | null; text: string; status?: string | null; ref?: string; durationMs?: number | null }[]
   plan: { idx: number; name: string; agentId: string; state: string; doneWhen: string; evidence: null; note: null; updatedAt: number }[]
@@ -50,6 +55,9 @@ export function runLineText(l: Exclude<SimRunLine, { plan: number }>): string[] 
   const call = "→ " + l.tool + "(" + (l.input ?? "") + ")\n"
   return l.result == null ? [call] : [call, "← " + l.result.split("\n").join(LS) + "\n"]
 }
+
+/** The AgentX version this computer shows (Settings › Machines, Live): this release's. */
+const SIM_VERSION: string = pkg.version
 
 /** A fixed day, so screenshots do not change from run to run. */
 const NOW = Date.parse("2026-11-30T09:41:00Z")
@@ -75,12 +83,20 @@ export class SimBackend {
   private taskSeq = 1
   private changed = new Set<() => void>()
 
+  /** What the seed modules get: the example's agents, its fixed now, this node. */
+  readonly ctx: SeedCtx
+
   constructor(seed: SimSeed) {
     this.agents = seed.agents
-    this.waiting = [...(seed.waiting ?? [])]
+    this.ctx = { agents: seed.agents, now: NOW, node: "This computer" }
+    // The Hub opens on a computer that has been in use (#2665): past
+    // requests and runs, and one question waiting when the example brings
+    // none of its own.
+    this.waiting = seed.waiting?.length ? [...seed.waiting] : baseWaiting(seed.agents)
     this.telegram = seed.telegram ? structuredClone(seed.telegram) : null
     this.loadMs = Math.max(60, seed.loadMs ?? 60)
     for (const a of seed.agents) this.status.set(a.id, a.status ?? "idle")
+    for (const r of baseFeed(this.ctx)) this.requests.set(r.post.id, r as Req)
     for (const r of seed.requests ?? []) this.addRequest(r)
     for (const t of seed.threads ?? []) {
       this.threads.set(t.id, {
@@ -112,14 +128,17 @@ export class SimBackend {
     if (method === "GET") {
       if (p === "/api/agents") return ok(this.agents.map((a) => ({ id: a.id, name: a.name, tier: SIM_TIER, model: a.model ?? SIM_DEFAULT_MODEL })))
       if (p === "/api/admin/hub/agents") return ok(this.hubAgents())
-      if (p === "/api/admin/approvals") return ok({ desk: { count: this.waiting.length, later: 0, items: this.waiting.map((w, i) => this.deskItem(w, i)) } })
+      if (p === "/api/admin/approvals") return ok({ desk: { count: this.waiting.length, later: 0, items: this.waiting.map((w, i) => this.deskItem(w, i)) }, ...approvalsExtras() })
       if (p === "/api/assistant/threads") return ok({ threads: this.threadsOf(q.get("agent") || "").map((t) => ({ id: t.id })) })
       if (p === "/api/assistant/thread") {
         const t = this.threads.get(q.get("id") || "")
         return t ? ok({ node: SIM_NODE, thread: { id: t.id, agentId: t.agentId, node: null }, messages: t.messages }) : { status: 404, json: { error: "no such thread" } }
       }
-      if (p === "/api/live") return ok({ quick: true, nodes: [this.liveNode()] })
-      if (p === "/api/admin/wall") return ok({ owner: true, pending: false, posts: [...this.requests.values()].map((r) => r.post).reverse() })
+      if (p === "/api/live") return ok({ quick: true, nodes: [{ ...this.liveNode(), ...liveExtras(this.ctx) }] })
+      if (p === "/api/admin/wall") {
+        const posts = [...this.requests.values()].map((r) => r.post).sort((a, b) => b.lastMoveAt - a.lastMoveAt)
+        return ok({ owner: true, pending: false, posts, ...pagesWall(this.ctx) })
+      }
       if (p === "/api/admin/wall/thread") {
         const id = q.get("id") || ""
         const task = q.get("task") || ""
@@ -128,13 +147,16 @@ export class SimBackend {
       }
       // Settings (#2664): agentx.json as /api/admin/state shows it, the org
       // chart, the tokens and the file itself.
-      if (p === "/api/admin/state") return ok(this.adminState())
-      if (p === "/api/admin/org") return ok({ exists: true, roots: this.agents.map((a) => ({ id: a.id, title: a.role ?? "" })), outside: [] })
-      if (p === "/api/admin/tokens") return ok([])
-      if (p === "/api/admin/config/hidden") return ok({ exists: true, raw: this.savedRaw ?? JSON.stringify(this.configFile(), null, 2), hidden: 0 })
+      // The rest of Settings is the seed modules' (#2665); Telegram is the
+      // example's, so the connect-telegram scene's writes show.
+      if (p === "/api/admin/state") return ok({ ...(settingsRead(p, q, this.ctx) as object), telegram: this.adminState().telegram })
+      if (p === "/api/admin/config/hidden") return ok(this.configHidden(q))
       if (p === "/api/task/history") {
         const run = this.runs.get(q.get("task") || "")
-        if (!run) return { status: 404, json: { error: "no such run" } }
+        if (!run) {
+          const past = pagesRead(p, q, this.ctx)
+          return past !== undefined ? ok(past) : { status: 404, json: { error: "no such run" } }
+        }
         return ok({ message: run.ask, sender: "you", ok: true, transcript: run.text, startedAt: new Date(run.startedAt ?? NOW).toISOString(), endedAt: new Date(NOW).toISOString() })
       }
     }
@@ -149,11 +171,19 @@ export class SimBackend {
       if (p === "/api/task/action") return ok({ ok: true })
       if (p === SETTINGS + "/channels/telegram") return this.write(() => this.addTelegram(body as Record<string, unknown>))
       if (p === SETTINGS + "/config/raw") return this.write(() => this.replaceConfig(body as { raw?: string }))
+      // Workflows › Run: the daemon's /workflows/:id/run (outside /api).
+      const wf = /^\/workflows\/([^/]+)\/run$/.exec(p)
+      if (wf) return ok({ ok: true, runId: "run-" + wf[1] + "-" + this.taskSeq++ })
     }
+    // Settings, the menu and the side pages (#2665): the seed modules.
+    const seeded = method === "GET"
+      ? pagesRead(p, q, this.ctx) ?? settingsRead(p, q, this.ctx)
+      : pagesWrite(method, p, body, this.ctx) ?? settingsWrite(method, p, body, this.ctx)
+    if (seeded !== undefined) return ok(seeded)
+    // A path no module knows: kept for the checks (test/docs-sim-backend),
+    // which fail on any read the Hub makes that lands here.
     this.misses.push(method + " " + p)
-    // Menu, Settings and the other reads the shell makes but the scenes do
-    // not show: an error, so the app keeps its defaults (as with no daemon).
-    return { status: 404, json: { error: "not in this demo" } }
+    return { status: 404, json: { error: "unknown path " + p } }
   }
 
   // --- Settings (#2664) ---
@@ -173,10 +203,15 @@ export class SimBackend {
     }
   }
 
-  /** The made-up agentx.json: the agents, and Telegram once it is set up. */
-  configFile(): Record<string, unknown> {
-    const agents = Object.fromEntries(this.agents.map((a) => [a.id, { name: a.name, tier: SIM_TIER, mentions: ["@" + a.id] }]))
-    return { agents, ...(this.telegram ? { channels: { telegram: this.telegram } } : {}) }
+  /** GET /api/admin/config/hidden: the file as last saved, else the seeded
+   *  agentx.json with the example's Telegram part in it. */
+  private configHidden(q: URLSearchParams) {
+    const seeded = settingsRead("/api/admin/config/hidden", q, this.ctx) as { raw: string; hidden?: number }
+    if (this.savedRaw != null) return { ...seeded, raw: this.savedRaw }
+    if (!this.telegram) return seeded
+    const cfg = JSON.parse(seeded.raw) as { channels?: Record<string, unknown> }
+    cfg.channels = { ...cfg.channels, telegram: this.telegram }
+    return { ...seeded, raw: JSON.stringify(cfg, null, 2) }
   }
 
   /** A write: its answer, or a refusal as the daemon sends one (400). */
@@ -283,7 +318,7 @@ export class SimBackend {
     // reachable and self: this computer answers (Settings › General would
     // say "This computer does not answer" without them, #2664 list row 2).
     return {
-      url: SIM_NODE, name: "This computer", reachable: true, self: true,
+      url: SIM_NODE, name: "This computer", reachable: true, self: true, version: SIM_VERSION,
       agents: this.agents.map((a) => ({
         id: a.id, name: a.name,
         runningTasks: running.filter((r) => r.agent === a.id).map((r) => ({ id: r.taskId, channel: "requests", chatId: r.thread, messagePreview: r.ask ?? "" })),
@@ -401,6 +436,17 @@ export class SimBackend {
       this.emit()
     }
   }
+}
+
+/** The question waiting when an example brings none: the newsletter, from
+ *  the example's third agent (or its last). */
+function baseWaiting(agents: SimSeed["agents"]): SimWaiting[] {
+  const a = agents[2] ?? agents[agents.length - 1]
+  if (!a) return []
+  return [{
+    key: "send-newsletter-december", agent: a.id, question: "Send the December newsletter to 412 customers?",
+    detail: "Draft: drafts/newsletter-december.md. It goes out at 10:00 if you say yes.",
+  }]
 }
 
 function face(name: string): string {

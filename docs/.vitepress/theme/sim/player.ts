@@ -38,6 +38,9 @@ export interface SceneApi {
   chatReceive(chat: string, text: string, typingMs: number): Promise<void>
   /** Where a spot of the chat window is, in scene px; null when not shown. */
   chatPoint(spot: ChatSpot): { x: number; y: number } | null
+  /** Opens the Files or Browser window (on `page`: a file path or a tab id). */
+  windowOpen(win: "files" | "browser", page?: string): Promise<void>
+  windowClose(win: "files" | "browser"): Promise<void>
   /** Glides the pointer to (x, y) in scene px; resolves when it arrives. */
   moveCursorTo(x: number, y: number): Promise<void>
   /** Shows the click ring under the pointer. */
@@ -60,9 +63,10 @@ export interface RunOptions {
 }
 
 /** The steps that play on this screen: those with no `on` or a matching
- *  one; on a phone, never the terminal ones (the chat ones do play). */
+ *  one; on a phone, never the terminal, Files or Browser ones (a phone shows
+ *  the app alone; the chat ones do play). */
 export function stepsFor(s: Scenario, form: Form = "computer"): Step[] {
-  return s.steps.filter((st) => (!st.on || st.on === form) && !(form === "phone" && st.do.startsWith("terminal.")))
+  return s.steps.filter((st) => (!st.on || st.on === form) && !(form === "phone" && /^(terminal|window)\./.test(st.do)))
 }
 
 export type RunResult = "done" | "aborted"
@@ -145,6 +149,8 @@ export async function runScenario(s: Scenario, scene: SceneApi, app: AppBridge, 
         case "chat.send": await pointAtChat("composer"); await run(scene.chatSend(step.text, ms(TYPE_MS))); break
         case "chat.receive": await run(scene.chatReceive(step.chat, step.text, ms(step.typingMs ?? 900))); break
         case "focus": scene.focus(step.window); break
+        case "window.open": await run(scene.windowOpen(step.window, step.page)); break
+        case "window.close": await run(scene.windowClose(step.window)); break
       }
     }
     return "done"

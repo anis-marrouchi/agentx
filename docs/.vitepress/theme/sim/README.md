@@ -14,7 +14,10 @@ files.
 | Player | `player.ts` | Runs a scenario's steps in order; abortable; tested in `test/docs-sim-player.test.ts` |
 | Bridge | `bridge.ts` | The scene's line to the app window (postMessage) |
 | App page | `app/sim.ts`, `app/dom.ts` | Inside the app window: starts the Hub, finds/clicks/types on the targets |
-| Fake backend | `app/backend.ts` | Answers the Hub's `/api/...` reads and writes from the scenario's seed |
+| Fake backend | `app/backend.ts` | Answers the Hub's `/api/...` reads and writes the examples drive (chat, feed, Task page, Waiting on you) from the scenario's seed |
+| Seed modules | `app/seed-settings.ts` (+ `-state`, `-data`), `app/seed-pages.ts` (+ `-data`) | Everything else the Hub reads (Settings, side pages, the menu, the feed's past requests), made up for Olive & Co from the example's agents (`app/seed-types.ts`) |
+| Old frame | `app/frame.ts` | The old Hub frame's slot, so the feed and the Task page get the side menu (desktop column, phone sheet) |
+| Files, Browser | `SimFiles.vue`, `SimBrowser.vue`, `desktop-content.ts` | The dock's Files and Browser windows: the project folder and three browser tabs |
 | Examples | `scenarios/*.json` | One file per example (`types.ts` has the shape) |
 | Build | `docs/.scripts/build-sim-app.mjs` | Builds the Hub + app page into `docs/public/try/app/` (not committed); `docs:dev`, `docs:build` and `docs:check` run it |
 
@@ -26,6 +29,7 @@ files.
    - `{"do":"caption","text":"…"}`: the line at the bottom. `""` hides it.
    - `{"do":"wait","ms":1500}`
    - `{"do":"terminal.open"}`, `{"do":"terminal.type","text":"agentx …","output":["…"]}`, `{"do":"terminal.close"}`
+   - `{"do":"window.open","window":"files","page":"reports/sales-week-48.md"}` or `{"do":"window.open","window":"browser","page":"issue"}` (tabs `issue`, `shop`, `docs`), and `{"do":"window.close","window":"files"}`: the Files and Browser windows (their content is in `desktop-content.ts`). Computer only.
    - `{"do":"app.open","hash":"#page=home&agent=<id>"}`: opens the app on a Hub page.
    - `{"do":"app.go","hash":"#page=home&pane=waiting"}`
    - `{"do":"app.click","target":"text:Waiting on you"}`: the pointer moves there and clicks.

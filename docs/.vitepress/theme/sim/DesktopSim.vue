@@ -8,6 +8,8 @@ import DesktopWindow from "./DesktopWindow.vue"
 import SimCursor from "./SimCursor.vue"
 import SimTerminal from "./SimTerminal.vue"
 import SimChat from "./SimChat.vue"
+import SimFiles from "./SimFiles.vue"
+import SimBrowser from "./SimBrowser.vue"
 import { createGate, runScenario, type AppOrigin, type RunResult, type SceneApi } from "./player"
 import { createStubBridge } from "./stub-bridge"
 import type { AppBridge, Form, Scenario, Win } from "./types"
@@ -45,7 +47,13 @@ const appRunning = ref(false)
 const chatOn = ref(false)
 const chatTitle = ref("Telegram (simulated)")
 const focused = ref<Win | null>(null)
-const z = ref<Record<Win, number>>({ terminal: 1, app: 2, chat: 1 })
+const z = ref<Record<Win, number>>({ terminal: 1, app: 2, chat: 1, files: 1, browser: 1 })
+const files = ref<InstanceType<typeof SimFiles> | null>(null)
+const browser = ref<InstanceType<typeof SimBrowser> | null>(null)
+const filesOpen = ref(false)
+const browserOpen = ref(false)
+// The docs site's home, for the Browser's docs tab: the app page sits at <base>try/app/index.html.
+const docsSrc = computed(() => props.appSrc.replace(/try\/app\/index\.html$/, ""))
 const cursor = ref({ x: 0, y: 0, pulse: 0, shown: false })
 const reduced = ref(false)
 const isDark = ref(false)
@@ -99,6 +107,27 @@ function focus(win: Win) {
 function centre(el: Element) {
   const { r, x, y } = stagePoint(el)
   return { x: x + r.width / 2, y: y + r.height / 2 }
+}
+
+// --- Files and Browser (#2665): from a step, or a click on the dock ---
+async function windowOpen(win: "files" | "browser", page?: string) {
+  if (win === "files") { filesOpen.value = true; if (page) files.value?.choose(page) }
+  else { browserOpen.value = true; if (page) browser.value?.show(page) }
+  focus(win)
+  await pause(200)
+}
+async function windowClose(win: "files" | "browser") {
+  if (win === "files") filesOpen.value = false
+  else browserOpen.value = false
+  if (focused.value === win) focused.value = appRunning.value ? "app" : termOpen.value ? "terminal" : null
+  await pause(140)
+}
+/** A dock tile: opens its window, or brings it to the front. */
+function dockClick(win: Win) {
+  if (win === "files" || win === "browser") { void windowOpen(win); return }
+  if (win === "terminal") { termOpen.value = true; focus("terminal"); return }
+  if (win === "chat") { if (chatOn.value) focus("chat"); return }
+  if (appRunning.value) focus("app")
 }
 
 function stagePoint(el: Element) {
@@ -155,6 +184,8 @@ const scene: SceneApi = {
     await pause(200)
   },
   focus,
+  windowOpen,
+  windowClose,
   async moveCursorTo(x, y) {
     cursor.value = { ...cursor.value, x, y, shown: true }
     await pause(460)
@@ -180,6 +211,8 @@ function resetScene() {
   termOpen.value = false
   chatOn.value = false
   appRunning.value = false
+  filesOpen.value = false
+  browserOpen.value = false
   focused.value = null
   caption.value = ""
   const s = stage.value?.getBoundingClientRect()
@@ -293,7 +326,8 @@ onBeforeUnmount(() => {
 })
 
 const playLabel = computed(() => (state.value === "playing" ? "Pause" : state.value === "paused" ? "Resume" : "Play"))
-const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.value === "terminal" ? "Terminal" : focused.value === "chat" ? "Telegram" : ""))
+const WIN_NAMES: Record<Win, string> = { app: "AgentX", terminal: "Terminal", chat: "Telegram", files: "Files", browser: "Browser" }
+const topName = computed(() => (focused.value ? WIN_NAMES[focused.value] : ""))
 </script>
 
 <template>
@@ -336,7 +370,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
       <p v-if="scenario" class="dsim-blurb">{{ scenario.blurb }}</p>
     </div>
 
-    <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning, 'chat-on': chatOn }">
+    <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning, 'chat-on': chatOn, driving: state === 'playing' }">
       <div class="dsim-wall" aria-hidden="true" />
 
       <div v-if="phone" class="dsim-status" aria-hidden="true">
@@ -368,28 +402,36 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
         <SimChat ref="chat" :instant="reduced" />
       </DesktopWindow>
 
+      <DesktopWindow v-if="!phone" class="dsim-files-win" title="Files" :open="filesOpen" :focused="focused === 'files'" :z="z.files" closable @focus="focus('files')" @close="windowClose('files')">
+        <SimFiles ref="files" />
+      </DesktopWindow>
+
+      <DesktopWindow v-if="!phone" class="dsim-web-win" title="Browser" :open="browserOpen" :focused="focused === 'browser'" :z="z.browser" closable @focus="focus('browser')" @close="windowClose('browser')">
+        <SimBrowser ref="browser" :docs-src="docsSrc" />
+      </DesktopWindow>
+
       <div class="dsim-caption-wrap" aria-live="polite">
         <Transition name="dsim-cap" mode="out-in">
           <p v-if="caption" :key="caption" class="dsim-caption">{{ caption }}</p>
         </Transition>
       </div>
 
-      <div v-if="!phone" class="dsim-dock" aria-hidden="true">
-        <span class="dsim-tile t-term" :class="{ on: termOpen }" title="Terminal">
-          <svg viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 17h7" /></svg>
-        </span>
-        <span class="dsim-tile t-agentx" :class="{ on: appRunning }" title="AgentX">
-          <svg viewBox="0 0 24 24"><path d="M6.5 18 12 6l5.5 12M8.6 13.6h6.8" /></svg>
-        </span>
-        <span v-if="chatOn" class="dsim-tile t-chat on" title="Telegram (simulated)">
-          <svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3.5 21l1.4-4.8A8.5 8.5 0 1 1 21 12z" /></svg>
-        </span>
-        <span class="dsim-tile t-files" title="Files">
-          <svg viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
-        </span>
-        <span class="dsim-tile t-web" title="Browser">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5" /></svg>
-        </span>
+      <div v-if="!phone" class="dsim-dock" role="toolbar" aria-label="Dock">
+        <button type="button" class="dsim-tile t-term" :class="{ on: termOpen }" title="Terminal" aria-label="Terminal" @click="dockClick('terminal')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4M12 17h7" /></svg>
+        </button>
+        <button type="button" class="dsim-tile t-agentx" :class="{ on: appRunning }" title="AgentX" aria-label="AgentX" @click="dockClick('app')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 18 12 6l5.5 12M8.6 13.6h6.8" /></svg>
+        </button>
+        <button v-if="chatOn" type="button" class="dsim-tile t-chat on" title="Telegram (simulated)" aria-label="Telegram (simulated)" @click="dockClick('chat')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3.5 21l1.4-4.8A8.5 8.5 0 1 1 21 12z" /></svg>
+        </button>
+        <button type="button" class="dsim-tile t-files" :class="{ on: filesOpen }" title="Files" aria-label="Files" @click="dockClick('files')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
+        </button>
+        <button type="button" class="dsim-tile t-web" :class="{ on: browserOpen }" title="Browser" aria-label="Browser" @click="dockClick('browser')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5" /></svg>
+        </button>
       </div>
 
       <SimCursor :x="cursor.x" :y="cursor.y" :pulse="cursor.pulse" :instant="reduced" :hidden="!cursor.shown" :touch="phone" />
@@ -536,7 +578,12 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
 .dsim:not(.phone) .app-on.chat-on .dsim-chat-win { inset: 26px auto 0 0; width: 30%; border-radius: 0; }
 .dsim:not(.phone) .app-on.chat-on .dsim-app-win { left: 30%; }
 .dsim-dock { transition: transform 220ms ease-out, opacity 220ms ease-out; }
-.dsim:not(.phone) .app-on .dsim-dock { opacity: 0; transform: translate(-50%, 140%); pointer-events: none; }
+.dsim:not(.phone) .app-on.driving .dsim-dock { opacity: 0; transform: translate(-50%, 140%); pointer-events: none; }
+/* Between examples the dock comes back under the app, so Files and Browser
+   can be opened (#2665); while one plays the app has the whole desktop. */
+.dsim:not(.phone) .app-on:not(.driving) .dsim-app-win { bottom: 64px; }
+.dsim-files-win { left: 6%; top: calc(26px + 8%); bottom: 96px; width: 52%; }
+.dsim-web-win { right: 5%; top: calc(26px + 5%); bottom: 90px; width: 62%; }
 .dsim:not(.phone) .app-on .dsim-caption-wrap { top: 38px; bottom: auto; }
 /* Inline, the wide scene fits the browser window's height with its toolbar. */
 .dsim:not(.big):not(.record):not(.phone) .dsim-stage { aspect-ratio: auto; height: min(calc(100cqw * 10 / 16), calc(100vh - 160px)); }
@@ -590,6 +637,9 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
 }
 .dsim-tile {
   position: relative;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
   display: grid;
   place-items: center;
   width: 38px;
@@ -599,6 +649,9 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
   color: var(--vp-c-text-1);
   border: 1px solid color-mix(in srgb, var(--vp-c-text-1) 10%, transparent);
 }
+.dsim-tile:hover { transform: translateY(-2px); }
+.dsim-tile:active { transform: scale(0.96); }
+.dsim-tile:focus-visible { outline: 2px solid var(--dsim-accent); outline-offset: 2px; }
 .dsim-tile svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .dsim-tile.t-term { background: #18181b; color: #e4e4e7; border-color: #27272a; }
 .dsim-tile.t-agentx { background: var(--dsim-accent); color: #fff; border-color: transparent; }

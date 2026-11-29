@@ -11,6 +11,8 @@ function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | n
     terminalClose: async () => { log.push("terminal.close") },
     appOpen: async () => { log.push("scene.appOpen") },
     focus: (w) => { log.push(`focus:${w}`) },
+    windowOpen: async (w, page) => { log.push(`window.open:${w}:${page ?? ""}`) },
+    windowClose: async (w) => { log.push(`window.close:${w}`) },
     moveCursorTo: async (x, y) => { log.push(`cursor:${x},${y}`) },
     clickPulse: async () => { log.push("pulse") },
     appOrigin: () => opts.origin ?? { x: 0, y: 0 },
@@ -38,6 +40,19 @@ function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | n
 const scenario = (steps: Step[]): Scenario => ({ id: "t", title: "T", blurb: "", seed: { agents: [] }, steps })
 
 describe("docs sim player", () => {
+  it("opens and closes the Files and Browser windows on a computer, not on a phone (#2665)", async () => {
+    const steps: Step[] = [
+      { do: "window.open", window: "files", page: "reports/sales-week-48.md" },
+      { do: "window.open", window: "browser", page: "issue" },
+      { do: "window.close", window: "files" },
+      { do: "caption", text: "end" },
+    ]
+    const pc = fakes()
+    expect(await runScenario(scenario(steps), pc.scene, pc.app, { signal: new AbortController().signal })).toBe("done")
+    expect(pc.log).toEqual(["window.open:files:reports/sales-week-48.md", "window.open:browser:issue", "window.close:files", "caption:end"])
+    expect(stepsFor(scenario(steps), "phone").map((st) => st.do)).toEqual(["caption"])
+  })
+
   it("runs the steps in order", async () => {
     const { log, scene, app } = fakes()
     const steps: number[] = []
