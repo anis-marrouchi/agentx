@@ -156,7 +156,8 @@ defineExpose({
   border-bottom: 1px solid var(--vp-c-divider);
 }
 .schat-title { font-weight: 600; }
-.schat-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.schat-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.25; }
+.schat-who > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .schat-sub { font-size: 11.5px; color: var(--vp-c-text-2); }
 .schat-sim {
   margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;

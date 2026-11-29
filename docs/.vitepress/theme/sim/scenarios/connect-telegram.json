@@ -114,6 +114,8 @@
     { "do": "wait", "ms": 1400 },
     { "do": "focus", "window": "app", "on": "computer" },
     { "do": "app.click", "target": "text:Done", "on": "computer" },
+    { "do": "wait", "ms": 700, "on": "computer" },
+    { "do": "app.click", "target": "css:[data-slot=feed-section][data-state=closed] button[aria-expanded=false]", "on": "computer" },
     { "do": "wait", "ms": 1600, "on": "computer" },
     { "do": "caption", "text": "Set it up for real: follow the steps on the Connect Telegram page." },
     { "do": "wait", "ms": 3200 },
