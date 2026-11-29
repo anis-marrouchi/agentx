@@ -2,7 +2,7 @@ import { resolve } from "path"
 import type { IncomingMessage, ServerResponse } from "http"
 import { HUB_PATH } from "./ui/hub-name"
 import {
-  checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
+  accountCandidates, checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
   SetupError, type SetupEngine, type SetupEnv, type TestResult,
 } from "./setup-flow"
 
@@ -126,20 +126,34 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
       const body = await deps.readBody(req).catch(() => ({})) || {}
       const before = checkModel(deps)
       saveModelKey(deps, before.keyVar || "ANTHROPIC_API_KEY", body.key)
-      // A key pasted for an agent on a CLI that is not signed in means
-      // "use this key": the agent moves to the API engine.
-      const agent = firstAgent(deps.dir)
-      if (agent && agent.engine !== "api-key" && !checkModel(deps).ready) switchEngine(deps.dir, "api-key")
       deps.forgetTests?.()
+      // A key pasted while the agent's own account does not answer its
+      // test (not signed in, or signed in with an expired token, #2681 B1)
+      // means "use this key": when the key answers, the agent moves to it.
+      // Before any agent exists, testModel picks the key itself.
+      const agent = firstAgent(deps.dir)
+      if (agent && agent.engine !== "api-key") {
+        const current = await testModel(deps)
+        if (!current.tested) {
+          const key = await deps.testCall("api-key").catch((e): TestResult => ({ ok: false, error: String(e?.message ?? e) }))
+          if (!key.ok) return { model: current }
+          switchEngine(deps.dir, "api-key")
+        }
+      }
       await applyIfRunning(deps)
       return { model: await testModel(deps) }
     },
     "POST /api/setup/engine": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
       const engine = String(body.engine || "") as SetupEngine
-      if (!engine || checkModel(deps).switchTo !== engine) throw new SetupError(409, "That model account is not ready on this computer. Press Check again.")
-      // switchTo is only offered for an account whose own test answered;
-      // this checks it again before anything is written.
+      // testModel offers switchTo from the test results, not from login
+      // state (an expired login reads as signed in, #2681 B1), so any other
+      // account found on this computer may be asked for; its own test
+      // request decides before anything is written.
+      const agent = firstAgent(deps.dir)
+      if (!engine || engine === agent?.engine || !accountCandidates(deps).includes(engine)) {
+        throw new SetupError(409, "That model account is not ready on this computer. Press Check again.")
+      }
       const t = await deps.testCall(engine).catch((e): TestResult => ({ ok: false, error: String(e?.message ?? e) }))
       if (!t.ok) throw new SetupError(409, `That account did not answer a test request: ${plainError(t.error)}`)
       switchEngine(deps.dir, engine)
@@ -149,12 +163,14 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
     "POST /api/setup/agent": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
       // A port taken by someone else is said before anything is written.
+      let engine: SetupEngine | undefined
       if (!firstAgent(deps.dir)) {
         portFree(deps, await deps.daemon.probe())
         const m = await testModel(deps)
         if (!m.ready) throw new SetupError(409, `Connect a model account first (step 1). ${m.message}`)
+        engine = m.engine
       }
-      const out = createFirstAgent(deps, { name: body.name, workspace: body.workspace })
+      const out = createFirstAgent(deps, { name: body.name, workspace: body.workspace, engine })
       const daemon = await ensureDaemon(deps, { reload: out.created, agentId: out.agent.id })
       return { ...out, daemon }
     },

@@ -317,6 +317,70 @@ describe("step 1 is tested for real before the ✓ (CX first-run test, #2640)", 
     expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.assistant).toMatchObject({ tier: "orchestrator", provider: "claude" })
   })
 
+  // #2681 B1: Claude Code reads as signed in (or unknown) but its token
+  // has expired, so its test gets a 401. A pasted key must take over.
+  const expiredClaude = (tested: string[] = [], keyOk = true) => async (e: string) => {
+    tested.push(e)
+    if (e === "claude-code") return { ok: false, error: "API Error: 401 OAuth token has expired" }
+    if (e === "api-key") return keyOk ? { ok: true, account: "Anthropic API key" } : { ok: false, error: "HTTP 401 authentication_error invalid x-api-key" }
+    return { ok: false, error: "not here" }
+  }
+
+  it("expired Claude Code login, no agent yet: a pasted key answers, and step 2 creates the agent on it", async () => {
+    for (const loggedIn of [true, null]) {
+      rmSync(dir, { recursive: true, force: true }); dir = mkdtempSync(join(tmpdir(), "agentx-setup-api-"))
+      const f = fresh()
+      let body: any = {}
+      const tested: string[] = []
+      const deps = makeDeps(f, () => body, { cliLoggedIn: () => loggedIn, testCall: expiredClaude(tested) })
+      let r = await call(deps, "POST", "/api/setup/test")
+      expect(r.body.model).toMatchObject({ ready: false, tested: false, keyVar: "ANTHROPIC_API_KEY" })
+      body = { key: "sk-ant-abc" }
+      r = await call(deps, "POST", "/api/setup/model-key")
+      expect(r.status).toBe(200)
+      expect(r.body.model).toMatchObject({ ready: true, tested: true, engine: "api-key", account: "Anthropic API key" })
+      body = { name: "Helper" }
+      r = await call(deps, "POST", "/api/setup/agent")
+      expect(r.status).toBe(200)
+      expect(r.body.created).toBe(true)
+      expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.helper).toMatchObject({ tier: "orchestrator", provider: "claude" })
+    }
+  })
+
+  it("expired Claude Code login on an existing agent: a pasted key that answers moves the agent to it", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    const deps = makeDeps(fresh("down"), () => ({ key: "sk-ant-abc" }), { testCall: expiredClaude() })
+    const r = await call(deps, "POST", "/api/setup/model-key")
+    expect(r.status).toBe(200)
+    expect(r.body.model).toMatchObject({ ready: true, tested: true, engine: "api-key" })
+    expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.assistant).toMatchObject({ tier: "orchestrator", provider: "claude" })
+  })
+
+  it("a pasted key that does not answer either leaves the agent where it was", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    const deps = makeDeps(fresh("down"), () => ({ key: "sk-ant-bad" }), { testCall: expiredClaude([], false) })
+    const r = await call(deps, "POST", "/api/setup/model-key")
+    expect(r.body.model).toMatchObject({ ready: false, tested: false, engine: "claude-code" })
+    expect(r.body.model.switchTo).toBeUndefined()
+    expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.assistant.tier).toBe("claude-code")
+  })
+
+  it("the alternative search skips the engine that failed, and its offer can be taken", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    const tested: string[] = []
+    const has = (b: string) => b === "claude" || b === "codex"
+    const deps = makeDeps(fresh("down"), () => ({ engine: "codex-cli" }), {
+      hasBinary: has, cliLoggedIn: () => true,
+      testCall: async (e) => { tested.push(e); return e === "codex-cli" ? { ok: true } : { ok: false, error: "401" } },
+    })
+    let r = await call(deps, "POST", "/api/setup/test")
+    expect(r.body.model).toMatchObject({ ready: false, switchTo: "codex-cli" })
+    expect(tested).toEqual(["claude-code", "codex-cli"])
+    r = await call(deps, "POST", "/api/setup/engine")
+    expect(r.status).toBe(200)
+    expect(JSON.parse(readFileSync(join(dir, "agentx.json"), "utf-8")).agents.assistant.tier).toBe("codex-cli")
+  })
+
   it("the page waits for the test before the ✓ and says three steps", () => {
     const html = renderSetupPage({ configExists: false, agentCount: 0, channelCount: 0 })
     expect(html).toContain("/api/setup/test")

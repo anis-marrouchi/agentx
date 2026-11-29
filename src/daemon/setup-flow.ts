@@ -118,6 +118,16 @@ export function detectAccount(e: SetupEnv): ModelCheck {
   return { ready: false, message: "No AI model account was found on this computer. Install Claude Code with the command below and sign in, or paste an Anthropic API key.", command: CLAUDE_INSTALL, keyVar: KEY_VAR }
 }
 
+/** Every account this computer may have, in detectAccount's order. Each is
+ *  only a candidate until its test request answers. */
+export function accountCandidates(e: SetupEnv): SetupEngine[] {
+  const out: SetupEngine[] = []
+  if (e.hasBinary("claude") && e.cliLoggedIn("claude") !== false) out.push("claude-code")
+  if (hasKey(e, KEY_VAR)) out.push("api-key")
+  if (e.hasBinary("codex") && e.cliLoggedIn("codex") !== false) out.push("codex-cli")
+  return out
+}
+
 /** Step 1: the first agent's own model when it exists, else the computer's. */
 export function checkModel(e: SetupEnv): ModelCheck {
   const raw = readRawConfig(e.dir)
@@ -160,9 +170,24 @@ export async function testModel(e: SetupEnv): Promise<ModelCheck> {
   if (r.ok) {
     return { ...c, tested: true, account: r.account, message: `${label}${r.account ? ` (${r.account})` : ""} answered a test request. It is connected.` }
   }
-  let switchTo: SetupEngine | undefined
-  const other = detectAccount(e)
-  if (other.ready && other.engine && other.engine !== c.engine && (await e.testCall(other.engine).catch(() => ({ ok: false }))).ok) switchTo = other.engine
+  // Another account on this computer, never the one that just failed
+  // (an expired Claude Code login still reads as signed in, #2681 B1).
+  let other: { engine: SetupEngine; result: TestResult } | undefined
+  for (const engine of accountCandidates(e)) {
+    if (engine === c.engine) continue
+    const t = await e.testCall(engine).catch((err): TestResult => ({ ok: false, error: String(err?.message ?? err) }))
+    if (t.ok) { other = { engine, result: t }; break }
+  }
+  // No agent yet: nothing to switch, so the account that answered is the
+  // one step 2 creates the agent on.
+  if (other && !firstAgent(e.dir)) {
+    const l = ENGINE_LABEL[other.engine]
+    return {
+      ready: true, tested: true, engine: other.engine, account: other.result.account,
+      message: `${l}${other.result.account ? ` (${other.result.account})` : ""} answered a test request. It is connected. (${label} did not answer.)`,
+    }
+  }
+  const switchTo = other?.engine
   return {
     ready: false, tested: false, engine: c.engine, switchTo, keyVar: KEY_VAR, command: LOGIN_COMMAND[c.engine],
     message: `${label} did not answer a test request: ${accountFailure(r.error)}`,
@@ -245,10 +270,13 @@ export function ensureWritable(folder: string): void {
 /** Step 2: create the first agent, once. With an agent already there it is
  *  returned as it is (created: false), so running the wizard again never
  *  makes a second one. */
-export function createFirstAgent(e: SetupEnv, input: { name?: string; workspace?: string }, ports: { daemonPort?: number; dashboardPort?: number } = {}) {
+export function createFirstAgent(e: SetupEnv, input: { name?: string; workspace?: string; engine?: SetupEngine }, ports: { daemonPort?: number; dashboardPort?: number } = {}) {
   const existing = firstAgent(e.dir)
   if (existing) return { created: false, agent: existing }
-  const account = detectAccount(e)
+  // The engine whose test answered (testModel) wins over the first found.
+  const account: ModelCheck = input.engine && input.engine !== "other" && accountCandidates(e).includes(input.engine)
+    ? { ready: true, engine: input.engine, message: "" }
+    : detectAccount(e)
   if (!account.ready) throw new SetupError(409, "Connect a model account first (step 1), then create the agent.")
   const name = String(input.name || "").trim() || "Assistant"
   if (name.length > 60) throw new SetupError(400, "Keep the agent's name under 60 characters.")
