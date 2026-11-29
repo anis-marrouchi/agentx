@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.324.0](https://github.com/anis-marrouchi/agentx/compare/v0.323.0...v0.324.0) (2026-11-29)
+
+
+### Features
+
+* **desktop:** daemon upgrade rebuilds a stale AgentX app; app shows its build ([#2624](https://github.com/anis-marrouchi/agentx/issues/2624)) ([7f09e2a](https://github.com/anis-marrouchi/agentx/commit/7f09e2a011925a251d74e56587368bc1198f0823))
+* **docs:** Try AgentX in the browser (unkernel) ([#2631](https://github.com/anis-marrouchi/agentx/issues/2631)) ([6e02fbf](https://github.com/anis-marrouchi/agentx/commit/6e02fbf81670489274297a3219304e5acefc8b63))
+
 ## [0.323.0](https://github.com/anis-marrouchi/agentx/compare/v0.322.0...v0.323.0) (2026-11-28)
 
 
