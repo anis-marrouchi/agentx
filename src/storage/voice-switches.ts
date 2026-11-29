@@ -45,6 +45,25 @@ export function insertVoiceSwitch(db: Database.Database, s: VoiceSwitchRow): voi
   ).run(s.session.slice(0, 120), s.fromAgent.slice(0, 120), s.toAgent.slice(0, 120), s.peer?.slice(0, 120) ?? null, s.at)
 }
 
+/** What /ask writes when switchTo returned: one row when the session now
+ *  talks to someone else, none when it was already talking to `switched`
+ *  ("talk to Ops" said to Ops). A failed write loses a divider, never the
+ *  turn: the error goes to `log`. True when a row was written. */
+export function recordVoiceSwitch(
+  db: Database.Database | null | undefined,
+  s: { session: string; talkingTo: string; switched: string; peer: string | null; at?: number },
+  log: (msg: string) => void = () => {},
+): boolean {
+  if (!db || s.talkingTo === s.switched) return false
+  try {
+    insertVoiceSwitch(db, { session: s.session, fromAgent: s.talkingTo, toAgent: s.switched, peer: s.peer, at: s.at ?? Date.now() })
+    return true
+  } catch (e: any) {
+    log(`[voice] switch not recorded: ${e?.message ?? e}`)
+    return false
+  }
+}
+
 /** Switches that touch `agent` at either end, in [from, to), newest first. */
 export function voiceSwitchesOf(
   db: Database.Database,

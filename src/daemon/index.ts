@@ -332,7 +332,7 @@ import { phonePublicUrl } from "@/notify/phone-link"
 import { CallStore } from "@/calls/store"
 import { attachCallbacks, callbackBrief } from "@/calls/callback"
 import { handleVoiceHistory, isVoiceHistoryPath } from "@/daemon/voice-history-api"
-import { insertVoiceSwitch } from "@/storage/voice-switches"
+import { recordVoiceSwitch } from "@/storage/voice-switches"
 import { handleVoiceThread, isVoiceThreadPath } from "@/daemon/hub-voice-thread-api"
 import { VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath } from "@/daemon/voice-requests-api"
 import { beginPhoneThread, finishPhoneThread, VOICE_SENDER, type PhoneThread } from "@/daemon/voice-phone-thread"
@@ -10198,16 +10198,11 @@ export class AgentXDaemon {
             if (switched) {
               const remoteSwitch = !this.registry.getAgent(switched)
               // Kept for the Hub's Voice thread dividers (#2108): the switch
-              // itself lives only in memory. A failed write loses a divider,
-              // never the turn.
-              if (this.db && talkingTo !== switched) {
-                try {
-                  insertVoiceSwitch(this.db, {
-                    session, fromAgent: talkingTo, toAgent: switched,
-                    peer: remoteSwitch ? this.voiceMesh.voices.get(switched)?.peer ?? null : null, at: Date.now(),
-                  })
-                } catch (e: any) { this.log(`[voice] switch not recorded: ${e?.message ?? e}`) }
-              }
+              // itself lives only in memory.
+              recordVoiceSwitch(this.db, {
+                session, talkingTo, switched,
+                peer: remoteSwitch ? this.voiceMesh.voices.get(switched)?.peer ?? null : null,
+              }, (m) => this.log(m))
               const voice = remoteSwitch ? this.voiceMesh.voices.voice(switched) : resolveAgentVoice(switched, this.config.agents, this.config.voice)
               const text = this.voiceIntros.needsIntro(session, switched) ? voice.intro : "I'm here."
               this.voiceIntros.spoke(session, switched)

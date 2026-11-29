@@ -6,7 +6,7 @@ import BetterSqlite from "better-sqlite3"
 import type Database from "better-sqlite3"
 import { openDb, closeDb, pruneSqliteTables } from "../src/storage/sqlite"
 import { AppChatStore } from "../src/daemon/app-chat-store"
-import { insertVoiceSwitch, voiceSwitchesOf } from "../src/storage/voice-switches"
+import { insertVoiceSwitch, recordVoiceSwitch, voiceSwitchesOf } from "../src/storage/voice-switches"
 import { listVoiceHistory } from "../src/daemon/voice-history-api"
 import { readVoiceThread, isVoiceThreadPath, type VoiceThreadDeps, type VoiceThreadItem } from "../src/daemon/hub-voice-thread-api"
 import { isMeshGatedPath } from "../src/daemon/mesh-auth"
@@ -72,6 +72,19 @@ describe("voice_switches migration", () => {
     closeDb()
     expect(() => openDb({ path: p })).not.toThrow()
     db = openDb({ path: p })!
+  })
+
+  it("a switch Secretary → Ops writes one row; talking to the same agent writes none", () => {
+    const s = { session: "hub:x", talkingTo: "secretary", switched: "ops", peer: null, at: T0 }
+    expect(recordVoiceSwitch(db, s)).toBe(true)
+    expect(recordVoiceSwitch(db, { ...s, talkingTo: "ops" })).toBe(false)
+    expect(voiceSwitchesOf(db, "ops", 0, T0 + 1)).toEqual([{ session: "hub:x", fromAgent: "secretary", toAgent: "ops", peer: null, at: T0 }])
+    // A broken table loses the divider, not the turn.
+    db.exec("DROP TABLE voice_switches")
+    const logs: string[] = []
+    expect(recordVoiceSwitch(db, s, (m) => logs.push(m))).toBe(false)
+    expect(logs[0]).toMatch(/switch not recorded/)
+    db.exec("CREATE TABLE voice_switches (id INTEGER PRIMARY KEY, session TEXT, from_agent TEXT, to_agent TEXT, peer TEXT, at INTEGER)")
   })
 
   it("is pruned with task_traces, on the same cut-off", () => {
