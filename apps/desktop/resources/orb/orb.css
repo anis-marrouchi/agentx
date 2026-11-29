@@ -186,8 +186,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* --- The pill under the orb: one soft surface, one line of text --- */
+/* --- The pill under the orb: one soft surface, one line of text ---
+   Its width comes from its own text, never from the window (#2625): the
+   window starts at 88px (orb-window.ts) and fit() sizes it to the stage, so
+   a pill that shrank to the window would stay squeezed. */
 .pill {
+  width: max-content;
+  min-width: 200px;
   max-width: 280px;
   box-sizing: border-box;
   padding: 8px 12px;
