@@ -32,6 +32,15 @@ export function hubAccountsLoginRunning(view: HubAccountsProvider[]): boolean {
   return view.some((p) => p.profiles.some((x) => x.login?.state === "running"))
 }
 
+/** The owner is typing in the picker (a sign-in code, a new account): a read
+ *  that comes back on its own must not repaint over it (#2629 review B1). */
+export function hubAccountsTyping(pop: { contains(n: unknown): boolean; querySelectorAll(sel: string): ArrayLike<{ value?: string }> }, active: { tagName?: string; type?: string } | null): boolean {
+  if (active && active.tagName === "INPUT" && active.type !== "radio" && pop.contains(active)) return true
+  const typed = pop.querySelectorAll("[data-hsa-code] input, [data-hsa-add] input")
+  for (let i = 0; i < typed.length; i++) if (typed[i].value) return true
+  return false
+}
+
 /** The sign-in box under an account row while its CLI sign-in runs or just ended (#2113 A3). */
 export function hubAccountLoginHtml(provider: string, x: HubAccountsProvider["profiles"][number], esc: (s: string) => string): string {
   const l = x.login
@@ -178,13 +187,12 @@ export const HUB_STATUS_CSS = `
    drop-downs open over the shell, under its Sheets (z 50) (#2101 R5). */
 body:has([data-shell="simple"]) .hsa, body:has([data-shell="simple"]) .hsu-pop,
 body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop { z-index: 40; }
-.hsa__lead, .hsa__hint, .hsa__note { margin: 0 0 8px; color: var(--ax-muted); font-size: var(--ax-fs-xs); }
+.hsa__lead, .hsa__note { margin: 0 0 8px; color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .hsa__note.is-ok { color: var(--ax-green-d); }
 .hsa__note.is-err { color: var(--ax-red-ink); }
 .hsa__note.is-wait { color: var(--ax-amber-ink); }
 .hsa__p { border: 0; border-top: 1px solid var(--ax-border); margin: 8px 0 0; padding: 8px 0 4px; }
 .hsa__p legend { font-weight: 600; padding: 0; }
-.hsa__hint code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); }
 .hsc__who { display: flex; align-items: center; gap: 8px; }
 .hsc__who select { flex: 1; min-width: 0; font: inherit; padding: 4px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); color: var(--ax-text); }
 .hsc__eng { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
@@ -198,7 +206,7 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 .hs__acct[aria-expanded="true"] { border-color: var(--ax-accent); color: var(--ax-text); }
 .hsa__p legend small { color: var(--ax-muted); font-weight: 400; font-family: var(--ax-mono); }
 .hsa__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 0; }
-.hsa__row code, .hsa__hint code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
+.hsa__row code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
 .hsa__miss { color: var(--ax-amber-ink); font-style: normal; }
 .hsa__in { color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .hsa__acts { display: inline-flex; gap: 8px; }

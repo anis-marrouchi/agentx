@@ -31,6 +31,7 @@ import { parseQueued, queuedText } from "@/agents/queued"
 import { assistantOutcome, assistantThrown, drainNotice, upgradeHoldNotice } from "@/daemon/assistant-outcome"
 import { activeProviderHolds, setDispatchBudget } from "@/agents/claude-code-quota"
 import { planUsageReader, planUsageSettings } from "@/agents/claude-plan-usage"
+import { stopAllLogins } from "@/agents/cli-account-login"
 import { setPlanPriority } from "@/agents/plan-priority"
 import { budgetConfigFrom, budgetProjectOf, getBudgetView, monthStart, recordAgentSpend, seedMonthSpend, setAgentBudgets, setBudgetProjectResolver } from "@/agents/agent-budget"
 import { budgetProjectResolver, spendByProject } from "@/agents/budget-projects"
@@ -1762,6 +1763,7 @@ export class AgentXDaemon {
     this.shutdownAt ??= start
     this.delegations.stop()
     planUsageReader.stop()
+    stopAllLogins()
     this.voiceTalk.close()
     this.stopAllReporter?.close()
     this.screenBuffer?.stop()
