@@ -41,4 +41,8 @@ export interface CliAccount {
   defaultDir(home: string): string
   /** How to sign in to a folder, shown in the Hub. */
   signIn: string
+  /** The arguments of the CLI's own sign-in command, which AgentX runs for
+   *  the Hub's Add account with envVar set to the new folder (#2113 A3). It
+   *  prints a sign-in link; some CLIs then read a pasted code on stdin. */
+  loginArgs: string[]
 }

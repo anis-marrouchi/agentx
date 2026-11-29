@@ -52,6 +52,7 @@ import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
 import { changeCliAccounts, cliAccountsView } from "@/agents/cli-accounts"
+import { sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
 import { renderMeshPage } from "./ui/pages/mesh"
 import { fetchMeshAnalytics, fetchMeshDay, proxyNodeAnalytics, type NodeTarget } from "./mesh-analytics-api"
 import { renderWorkflowsPage } from "./ui/pages/workflows"
@@ -1169,16 +1170,28 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   // names leave here, never a credential: sign-in stays with each CLI.
   //   GET  /api/admin/hub/accounts
   //   POST /api/admin/hub/accounts {provider, action: use|add|remove, name, dir?}
+  //   POST /api/admin/hub/accounts {provider, action: login|code|cancel, name, code?}
+  // login runs the CLI's own sign-in in the account's folder (#2113 A3,
+  // agents/cli-account-login.ts); code passes the sign-in page's code to it.
   if (path === "/api/admin/hub/accounts" && (method === "GET" || method === "POST")) {
     if (!wallOwnerOk(req, ctx)) { sendJson(res, 403, { error: "Accounts are for the owner." }); return }
     try {
       if (method === "POST") {
         const body = await readJson(req)
-        // Holds are kept per account (#2113 C1), so a switch needs no lift:
-        // the new account's runs are judged on the new account's holds.
-        changeCliAccounts(body)
+        if (body?.action === "login" || body?.action === "code" || body?.action === "cancel") {
+          const p = cliAccountsView().find((x) => x.provider === body.provider)
+          const prof = p?.profiles.find((x) => x.name === body.name)
+          if (!p || !prof) { sendJson(res, 404, { error: `no ${String(body.provider)} account named ${String(body.name)}` }); return }
+          if (body.action === "login") await startLogin(p.provider, prof.name, prof.dir)
+          else if (body.action === "code") sendLoginCode(p.provider, prof.name, String(body.code ?? ""))
+          else stopLogin(p.provider, prof.name)
+        } else {
+          // Holds are kept per account (#2113 C1), so a switch needs no lift:
+          // the new account's runs are judged on the new account's holds.
+          changeCliAccounts(body)
+        }
       }
-      sendJson(res, 200, { providers: cliAccountsView() })
+      sendJson(res, 200, { providers: await withSignIn(cliAccountsView()) })
     } catch (e: any) { sendJson(res, e.status || 500, { error: e.message }) }
     return
   }

@@ -24,16 +24,22 @@ describe("profiles", () => {
     changeCliAccounts({ provider: "codex", action: "use", name: "alt" }, file, dir)
     expect(changeCliAccounts({ provider: "codex", action: "remove", name: "alt" }, file, dir).codex).toEqual({ profiles: [], active: "default" })
   })
-  it("refuses unknown providers, bad names, duplicates, default as a name, a missing dir and unknown profiles", () => {
+  it("refuses unknown providers, bad names, duplicates, default as a name and unknown profiles", () => {
     const bad = (b: any, status: number) => { try { changeCliAccounts(b, file, dir); throw new Error("no throw") } catch (e: any) { expect(e.status).toBe(status) } }
     bad({ provider: "gemini", action: "use", name: "x" }, 400)
     bad({ provider: "claude", action: "add", name: "../x", dir: "/a" }, 400)
     bad({ provider: "claude", action: "add", name: "default", dir: "/a" }, 400)
-    bad({ provider: "claude", action: "add", name: "w" }, 400)
     bad({ provider: "claude", action: "use", name: "nope" }, 404)
     changeCliAccounts({ provider: "claude", action: "add", name: "w", dir: "/a" }, file, dir)
     bad({ provider: "claude", action: "add", name: "w", dir: "/b" }, 409)
     bad({ provider: "claude", action: "wipe", name: "w" }, 400)
+  })
+  it("Add account with no folder makes one of its own under ~/.agentx/accounts (#2113 A3)", () => {
+    const s = changeCliAccounts({ provider: "claude", action: "add", name: "second" }, file, dir)
+    const made = join(dir, ".agentx", "accounts", "claude-second")
+    expect(s.claude?.profiles).toEqual([{ name: "second", dir: made }])
+    expect(statSync(made).isDirectory()).toBe(true)
+    expect(statSync(made).mode & 0o777).toBe(0o700)
   })
   it("drops what a hand-edited file gets wrong", () => {
     mkdirSync(join(dir, ".agentx"), { recursive: true })

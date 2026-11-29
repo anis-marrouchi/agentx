@@ -406,13 +406,13 @@ The page loads when you first open it, not with the Hub, because Operations chec
 
 ## Switch the Claude Code or Codex account for new runs
 
-If you have more than one Claude Code or Codex account, keep each in its own config folder and choose which one new runs use. Only the owner sees this.
+If you have more than one Claude Code or Codex account, AgentX keeps each in its own config folder and lets you choose which one new runs use. Only the owner sees this.
 
-1. **Terminal:** sign in once per folder with the CLI itself. For Claude Code: `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`. For Codex: `CODEX_HOME=~/.codex-work codex login`. AgentX never reads, copies or stores the token; it stays where the CLI put it.
-2. **Browser:** in the Hub's bottom bar, select **Accounts**. Each provider lists **default** (the CLI's own folder, `~/.claude` or `~/.codex`) and the profiles you added.
-3. To add a profile, type a name (for example `work`) and its folder, then select **Add**. A folder that does not exist yet says **folder not there yet**: sign in first (step 1).
-4. Select a profile's button. The bar says **Accounts · Claude Code: work · Codex: default**, and every Claude Code or Codex process AgentX starts from then on uses that folder. Usage holds are kept per account, so a hold the old account left does not hold runs on the new one.
-5. **Remove** deletes a profile from the list, not its folder. If it was in use, new runs go back to **default**.
+1. **Browser:** in the Hub's bottom bar, select **Accounts**. Each provider lists **default** (the CLI's own folder, `~/.claude` or `~/.codex`) and the accounts you added, each with **Signed in** or **Signed out**.
+2. To add an account, type a name (for example `work`) and select **Add account**. AgentX makes its folder, `~/.agentx/accounts/claude-work` (or `codex-work`), and starts the CLI's own sign-in in it: your browser opens the sign-in page, and the row says **Waiting for you to sign in, in the browser** with an **Open the sign-in page** link. Sign in there with the other account. If the page shows a code, paste it in the **Code from the sign-in page** box and select **Send code**. The row then says **Signed in**. To use a folder you already have, type it in the optional folder box before **Add account**.
+3. A row that says **Signed out** has **Sign in**, which starts the same sign-in again. **Cancel** stops a sign-in that is waiting.
+4. Select an account's button. The bar says **Accounts · Claude Code: work · Codex: default**, and every Claude Code or Codex process AgentX starts from then on uses that folder. Usage holds are kept per account, so a hold the old account left does not hold runs on the new one.
+5. **Remove** deletes an account from the list, not its folder. If it was in use, new runs go back to **default**.
 
 What stays as it was:
 - A run already going, and a chat whose Claude Code session is still open, keep the account they started with. The switch applies from their next new process.
@@ -420,7 +420,9 @@ What stays as it was:
 - The usage numbers in the bar still read the daemon's own Claude Code reading, not the picked profile's.
 - Gemini is not listed yet.
 
-The list is kept in `~/.agentx/cli-accounts.json` (names and folders only, readable by your user alone).
+The list is kept in `~/.agentx/cli-accounts.json` (names and folders only, readable by your user alone). AgentX never reads, copies or stores a token: the CLI writes its sign-in where it always does for that folder, and a code you paste goes straight to the CLI. **Signed in** comes from the CLI itself (`claude auth status`, or the Codex folder) and is read again at most every 5 minutes.
+
+To sign in from a terminal instead: `CLAUDE_CONFIG_DIR=<folder> claude auth login`, or `CODEX_HOME=<folder> codex login`.
 
 ### Check the account switch worked
 
@@ -428,7 +430,9 @@ Pick a profile, then start a new task for a Claude Code agent and ask it to run 
 
 ### If the account switch goes wrong
 
-- **The new run asks to sign in, or uses the wrong plan:** that folder has no sign-in yet. Run step 1 for it.
+- **The new run asks to sign in, or uses the wrong plan:** that folder has no sign-in yet. Select **Sign in** on its row.
+- **Not signed in: codex is not installed on this computer** (or claude): install that CLI on the computer the daemon runs on, then **Try again**.
+- **The browser did not open:** the daemon runs on another computer, or the browser was closed. Select **Open the sign-in page** in the row. A sign-in that waits more than 10 minutes stops by itself; select **Sign in** to start again.
 - **No Accounts button:** you are not signed in as the owner, or you are on a phone (the bar is hidden there).
 - **An agent ignores the switch:** its workspace `.env` sets the folder itself; remove that line to follow the switch.
 
