@@ -53,10 +53,45 @@ describe("desktop simulator fake backend (#2639)", () => {
     expect(get(b, "/api/assistant/threads?agent=coder").json).toEqual({ threads: [{ id: "t-coder" }] })
   })
 
-  it("a path it does not know answers 404 and is noted", () => {
+  it("a path no module knows answers 404 and is noted, never \"not in this demo\" (#2665)", () => {
     const b = new SimBackend(seed())
-    expect(get(b, "/api/admin/wall/menu").status).toBe(404)
-    expect(b.misses).toEqual(["GET /api/admin/wall/menu"])
+    const r = get(b, "/api/no/such/path")
+    expect(r.status).toBe(404)
+    expect(JSON.stringify(r.json)).not.toMatch(/demo/i)
+    expect(b.misses).toEqual(["GET /api/no/such/path"])
+  })
+
+  it("opens on a computer in use: past requests, a waiting question, the side pages (#2665)", () => {
+    const b = new SimBackend({ agents: seed().agents })
+    const wall = get(b, "/api/admin/wall").json as { posts: { id: string }[]; projects: unknown[] }
+    expect(wall.posts.length).toBeGreaterThanOrEqual(5)
+    expect(wall.projects.length).toBeGreaterThan(0)
+    expect((get(b, "/api/admin/approvals").json as { desk: { count: number } }).desk.count).toBe(1)
+    const live = get(b, "/api/live").json as { nodes: { crons: unknown[]; routines: unknown[] }[] }
+    expect(live.nodes[0].crons.length).toBeGreaterThan(0)
+    // An example's own waiting question replaces the base one.
+    expect((get(new SimBackend(seed()), "/api/admin/approvals").json as { desk: { count: number } }).desk.count).toBe(1)
+    expect(b.misses).toEqual([])
+  })
+
+  it("answers every GET the Hub makes, so no page shows an error (#2665)", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs")
+    const { join } = await import("node:path")
+    const files: string[] = []
+    const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) && !/\.test\./.test(f) && files.push(p) } }
+    walk("src/hub")
+    const paths = new Set<string>()
+    for (const f of files) for (const m of readFileSync(f, "utf8").matchAll(/["`](\/api\/[a-zA-Z0-9_/\-]+)/g)) paths.add(m[1])
+    // Streams, uploads, voice and write-only endpoints are not GET pages;
+    // wall/settings/* takes saves only; task/artifact is a file link, not a read.
+    const skip = /\/wall\/settings\/|\/task\/artifact$|stream|ticket|upload|voice|\/decide$|\/comment$|\/post$|\/call$|\/close$|\/handoff$|\/run$|\/test$|\/access$|\/hold$|\/action$|^\/api\/assistant$|\/project$|qr$|\/$/
+    const b = new SimBackend({ agents: seed().agents })
+    const failed: string[] = []
+    for (const p of [...paths].filter((x) => !skip.test(x))) {
+      const r = get(b, p + "?agent=coder&node=sim&id=coder")
+      if (r.status === 404 && b.misses.length) { failed.push(p); b.misses.length = 0 }
+    }
+    expect(failed).toEqual([])
   })
 
   it("shows a current model, from the pickers' own list (review C2)", () => {
@@ -77,7 +112,7 @@ describe("desktop simulator fake backend (#2639)", () => {
   it("a request shows on the feed, its run streams tool calls, ticks the plan and ends it Done (review C3)", async () => {
     const b = new SimBackend(seed())
     await b.push({ kind: "request", request: { id: "req-1", headline: "Fix the button", agent: "coder", plan: [{ name: "Find it" }, { name: "Fix it" }] } }, noWait)
-    expect(get(b, "/api/admin/wall?peer=fleet&days=7&quick=1").json).toMatchObject({ posts: [{ id: "req-1", state: "in_progress", owner: "coder" }] })
+    expect((get(b, "/api/admin/wall?peer=fleet&days=7&quick=1").json as { posts: unknown[] }).posts[0]).toMatchObject({ id: "req-1", state: "in_progress", owner: "coder" })
 
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
@@ -126,7 +161,8 @@ describe("desktop simulator fake backend: Settings and Telegram (#2664)", () => 
     expect(st.agents.map((a) => a.id)).toEqual(["coder", "devops"])
     expect(st.telegram).toEqual({ enabled: false, accounts: [] })
     expect(get(b, "/api/admin/org").status).toBe(200)
-    expect(get(b, "/api/admin/tokens").json).toEqual([])
+    // Tokens come from the seed modules (#2665): a computer in use has some.
+    expect((get(b, "/api/admin/tokens").json as unknown[]).length).toBeGreaterThan(0)
     expect(JSON.parse((get(b, "/api/admin/config/hidden").json as { raw: string }).raw)).toMatchObject({ agents: { coder: { name: "Coder" } } })
     expect(get(b, "/api/live?quick=1").json).toMatchObject({ nodes: [{ name: "This computer", reachable: true }] })
     expect(b.misses).toEqual([])

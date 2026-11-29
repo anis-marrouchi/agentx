@@ -12,6 +12,7 @@ import { hubReactPageIds } from "../../../../../src/hub/pages"
 import type { SimEvent, SimRect, SimSeed } from "../types"
 import { SimBackend, SIM_NODE } from "./backend"
 import { findTarget, typeInto, clickEl } from "./dom"
+import { mountFrame } from "./frame"
 
 declare global {
   interface Window { AX_HUB?: unknown; AX_HUB_HASH?: string; __sim?: SimBackend }
@@ -32,7 +33,7 @@ window.setInterval = ((fn: TimerHandler, ms?: number, ...rest: unknown[]) =>
 const realFetch = window.fetch.bind(window)
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href)
-  if (!backend || url.origin !== location.origin || !url.pathname.startsWith("/api/")) return realFetch(input, init)
+  if (!backend || url.origin !== location.origin || !/^\/(api|workflows)\//.test(url.pathname)) return realFetch(input, init)
   let body: unknown = undefined
   if (typeof init?.body === "string") { try { body = JSON.parse(init.body) } catch { body = init.body } }
   const method = (init?.method || "GET").toUpperCase()
@@ -140,6 +141,8 @@ async function load(args: { hash: string; seed: SimSeed; dark: boolean }) {
   window.AX_HUB = { pages: hubReactPageIds(true), owner: true, layout: { layout: "simple", show: {} } }
   window.AX_HUB_HASH = args.hash
   history.replaceState(null, "", args.hash)
+  // The old frame's slot, so the feed and the Task page get the side menu (#2665).
+  mountFrame()
   const entry = document.documentElement.dataset.hubEntry
   if (!entry) throw new Error("the Hub build is missing (run docs/.scripts/build-sim-app.mjs)")
   await import(/* @vite-ignore */ entry)

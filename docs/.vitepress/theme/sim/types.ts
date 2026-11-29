@@ -66,9 +66,14 @@ type StepBody =
   | { do: "chat.receive"; chat: string; text: string; typingMs?: number }
   /** Brings a window to the front without anything else. */
   | { do: "focus"; window: Win }
+  /** Opens the Files window (on a file: `page` is its path, e.g.
+   *  "reports/sales-week-48.md") or the Browser (on a tab: "issue", "shop",
+   *  "docs"). Computer only; a phone leaves these steps out. */
+  | { do: "window.open"; window: "files" | "browser"; page?: string }
+  | { do: "window.close"; window: "files" | "browser" }
 
 /** The scene's windows. */
-export type Win = "terminal" | "app" | "chat"
+export type Win = "terminal" | "app" | "chat" | "files" | "browser"
 
 /** One chat in the chat app's list. */
 export interface SimChat {
