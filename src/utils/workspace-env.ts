@@ -132,7 +132,9 @@ export function withWorkspaceCliAccountEnv(env: NodeJS.ProcessEnv, workspace: st
  * folder the run uses, for the dispatch trace line (C3).
  */
 export function cliAccountOfWorkspace(provider: CliProvider, workspace: string, agentId: string, state: CliAccounts = readCliAccounts()): { account: string; dir: string } {
-  const own = loadWorkspaceEnv(workspace)[CLI_PROVIDERS[provider].envVar]?.trim()
+  const raw = loadWorkspaceEnv(workspace)[CLI_PROVIDERS[provider].envVar]?.trim()
+  // A relative folder is the workspace's, as the CLI started there reads it (#2113 PR 1 review).
+  const own = raw && !raw.startsWith("~") ? resolve(workspace, raw) : raw
   return own
     ? { account: cliAccountForDir(provider, own, `env:${agentId}`, state), dir: own }
     : { account: activeCliAccountName(provider, state), dir: activeCliDir(provider, state) }

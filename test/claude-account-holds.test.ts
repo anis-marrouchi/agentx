@@ -105,6 +105,13 @@ describe("the account of a run (Hakim condition 1)", () => {
     expect(cliAccountOfWorkspace("claude", a, "alpha", state).account).toBe("env:alpha")
   })
 
+  it("a relative folder in an agent's .env is the workspace's, not the daemon's (#2470 review)", () => {
+    const w = ws("rel", "CLAUDE_CONFIG_DIR=claude-here")
+    changeCliAccounts({ provider: "claude", action: "add", name: "here", dir: join(w, "claude-here") }, file, dir)
+    const r = cliAccountOfWorkspace("claude", w, "agent", readCliAccounts(file))
+    expect(r).toEqual({ account: "here", dir: join(w, "claude-here") })
+  })
+
   it("the CLI's own folder is the default profile", () => {
     expect(cliAccountForDir("claude", join(dir, ".claude"), "env:x", {}, dir)).toBe("default")
   })
