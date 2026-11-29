@@ -76,6 +76,10 @@ export interface HaRow {
   asks?: HaAsk[]
   /** ms the oldest of them has waited; -1 when its time is unknown (#2505). */
   askMs?: number
+  /** Its engine (claude-code, codex-cli…) and model, for the engine logo
+   *  and its details (#2374, #2615); left out when the snapshot has none. */
+  tier?: string
+  model?: string
 }
 
 /** One question an agent has for the owner (#2505): the Needs you key
@@ -219,6 +223,7 @@ export function hubAgentRows(nodes: LtNode[], needs: HaNeed[], now: number, dayS
         taskId: t ? t.id : "", runs: runs.length, // hourlyTasks holds only finished runs (persistTaskRecord), so the runs
         // going now that started today are added: a first run shows 1 today.
         today: haRunsToday(a.hourlyTasks, now, dayStart) + runs.filter((r) => haRunStart(r) >= dayStart).length,
+        ...(a.tier ? { tier: a.tier } : {}), ...(a.model ? { model: a.model } : {}),
         ...(sorted.length > 1 ? { more: sorted.slice(1).map((r) => ({ taskId: r.id, channel: haChannelLabel(r.channel), line: title(r).slice(0, 140) })) } : {}),
         ...(q ? { asks: q.list.map((x) => ({ key: x.key, title: x.title.slice(0, 140), at: x.at })), askMs: q.at ? Math.max(0, now - q.at) : -1 } : {}),
       })

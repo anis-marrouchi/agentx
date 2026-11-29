@@ -9,8 +9,8 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Screen | Current code | Last approved PR (sha) | Old page |
 |---|---|---|---|
 | Chat (agent conversation) | `src/hub/pages/ShellPage.tsx` | #2462 (46694ca1) | `wall-chat.client.ts`: frozen |
-| Composer card (ask box; on the Task page, Pause beside Stop, then Resume) | `src/hub/shell/Composer.tsx`, recorder `src/hub/shell/Mic.tsx` | #2462 (46694ca1), mic #2267 (8b29cdcb), recorder shared in #2616, Pause and Resume of #2365 restored for #2101 (this PR) | `wall-chat-input.client.ts`: frozen |
-| Side menu | `src/hub/shell/SideMenu.tsx`, on old pages `src/hub/shell/HubMenuFrame.tsx` | #2602 (9efa5927) | old rows in `wall.ts` step aside (`.is-react-menu`) |
+| Composer card (ask box; on the Task page, Pause beside Stop, then Resume) | `src/hub/shell/Composer.tsx`, recorder `src/hub/shell/Mic.tsx` | #2462 (46694ca1), mic #2267 (8b29cdcb), recorder shared in #2616, Pause and Resume of #2365 restored for #2101 (#2682), Pause / Stop / Mute while an answer is said aloud (phone #224, 30233186) restored for #2101 (this PR) | `wall-chat-input.client.ts`: frozen |
+| Side menu | `src/hub/shell/SideMenu.tsx`, `src/hub/shell/EngineMark.tsx`, on old pages `src/hub/shell/HubMenuFrame.tsx` | #2602 (9efa5927), engine logo on each agent row with a hover popover: engine, model, computer, then Chat, Open run, Pause / Resume (owner) and Stop run with confirm, the status bar's R28f actions (Machines rows #2374 9e10233d, #2615 2280879d) restored for #2101 (this PR) | old rows in `wall.ts` step aside (`.is-react-menu`) |
 | Live sidebar (need you, unread, working) | `src/daemon/ui/pages/hub-agents.ts` (shared with React) | #2562 (bedc8ffc) | none |
 | Feed and List | `src/hub/feed/FeedPage.tsx` (`#page=feed-preview`) | #2596 (f205213a) | `wall-feed.client.ts`: frozen |
 | Tasks (by project) | `src/hub/pages/ShellTasks.tsx` | #2601 (cd41cb37) | none |

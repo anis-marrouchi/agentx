@@ -27,6 +27,7 @@ import { shellNav, type ShellMenu, type ShellNavItem } from "../shell"
 import { shortAgo, type ShellPane, type TasksView } from "../tasks"
 import { TasksViewSwitch } from "../pages/ShellTasks"
 import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { EngineMark } from "./EngineMark"
 import {
   STATE_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
   type HaModel, type HaOpen, type HaRow, type MenuGroup, type MenuSeen,
@@ -137,7 +138,7 @@ export function AgentFace({ r, rail }: { r: HaRow; rail?: boolean }) {
 
 /** One agent: its face, name, numbers and age, then the state icon and
  *  what it is doing. Selecting it opens its chat in the centre. */
-function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: () => void }) {
+function AgentRow({ r, current, owner, onPick }: { r: HaRow; current: boolean; owner: boolean; onPick: () => void }) {
   const word = haStateWord(r.state)
   // A Needs you row says its numbers in words (#2505): "4 for you" and
   // "asked 40m"; its run numbers and age are left out.
@@ -171,6 +172,7 @@ function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: 
         </span>
         <span className="sr-only"> ({word})</span>
       </button>
+      <EngineMark r={r} owner={owner} onChat={onPick} />
       {r.unread ? (
         <span className="mr-2 shrink-0" data-slot="menu-for-you">
           {ask.count
@@ -183,7 +185,7 @@ function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: 
 }
 
 /** A group: chevron, title and count, then its rows and Show all (N). */
-function AgentGroup({ g, agent, onPick, onFold, onMore }: { g: MenuGroup; agent?: string; onPick: (id: string) => void; onFold: () => void; onMore: () => void }) {
+function AgentGroup({ g, agent, owner, onPick, onFold, onMore }: { g: MenuGroup; agent?: string; owner: boolean; onPick: (id: string) => void; onFold: () => void; onMore: () => void }) {
   return (
     <section data-shell-group={g.id} aria-label={g.label}>
       <button type="button" aria-expanded={g.open} onClick={onFold} className={cn("mt-1.5 mb-0.5 flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-foreground hover:bg-(--ax-surface-2) cursor-pointer", ring)}>
@@ -193,7 +195,7 @@ function AgentGroup({ g, agent, onPick, onFold, onMore }: { g: MenuGroup; agent?
       </button>
       {g.open ? (
         <>
-          {g.rows.map((r) => <AgentRow key={r.id} r={r} current={r.id === agent} onPick={() => onPick(r.id)} />)}
+          {g.rows.map((r) => <AgentRow key={r.id} r={r} current={r.id === agent} owner={owner} onPick={() => onPick(r.id)} />)}
           {g.more ? (
             <button type="button" aria-expanded={!g.capped} onClick={onMore} className={cn("mb-1 block w-full rounded-sm py-1 pr-2 pl-[46px] text-left text-[12.5px] text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground cursor-pointer", ring)}>
               {g.capped ? `Show all (${g.total})` : "Show fewer"}
@@ -280,7 +282,7 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
           ) : null}
           {!model ? <AfSkeletonRows /> : groups.length ? groups.map((g) => (
             <AgentGroup
-              key={g.id} g={g} agent={pane === "chat" ? agent : undefined} onPick={pick}
+              key={g.id} g={g} agent={pane === "chat" ? agent : undefined} owner={owner} onPick={pick}
               onFold={() => setFold(g.fold, !g.open)} onMore={() => { if (g.more) setFold(g.more, g.capped) }}
             />
           )) : needle ? (

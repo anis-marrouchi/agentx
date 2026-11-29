@@ -5,7 +5,7 @@
 // a chat shows the same card: "To <agent>" on top, the files waiting to
 // go, the message, then a row of round buttons: attach, the model picker,
 // the mic (#2267) with Check before sending and Hear my message, and the
-// send arrow. It glows blue while the mic records.
+// send arrow. While an answer is said aloud: Pause, Stop and Mute (#224). It glows blue while the mic records.
 //
 // It talks to the same endpoints as the old card: a file goes up when it
 // is picked (POST /api/assistant/upload), a recording is written down by
@@ -17,7 +17,7 @@
 // #2101): Pause sits beside Stop while the run goes; while the agent writes
 // its resume plan the two give way to a status line; once paused, Resume
 // takes the send arrow's place and the box rests until it is pressed.
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react"
 import { modelChoices } from "../../daemon/assistant-model"
 import { HubApiError } from "../api"
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
@@ -27,6 +27,8 @@ import { MicButton, appendWords, useRecorder } from "./Mic"
 export const ATTACH_MAX = 5
 export const MODEL_KEY = "ax-hub-chat-model"
 export const CHECK_KEY = "ax-hub-chat-mic-check"
+/** Spoken answers on ("1", the default) or off ("0"), as the phone's speaker button (#224). */
+export const SPEAK_KEY = "ax-hub-chat-speak"
 
 export interface ComposerAgent { id: string; name: string; model?: string; tier?: string }
 export interface Attachment { name: string; path: string }
@@ -71,18 +73,87 @@ export function filesOnlyText(n: number): string {
 const send = "inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--ax-blue-d)] text-white transition-colors hover:bg-[var(--ax-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-45"
 const round = "inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 
+// --- The answer said aloud: Pause, Stop and Mute (#224) ---
+//
+// One answer is said at a time, on this page. The phone's voice chat
+// (app-voice.client.ts, #224) stops it with a tap and turns spoken answers
+// off with its speaker button; the composer shows the same Stop and Mute
+// while an answer is said, and Pause / Resume beside Stop.
+
+export type SpeechState = "idle" | "speaking" | "paused"
+let saying: { audio?: HTMLAudioElement } | null = null
+let speechState: SpeechState = "idle"
+const speechSubs = new Set<() => void>()
+function setSpeech(s: SpeechState) { speechState = s; speechSubs.forEach((f) => f()) }
+function synth(): SpeechSynthesis | undefined { return typeof window !== "undefined" ? window.speechSynthesis : undefined }
+
+/** Are spoken answers on in this browser (the default). */
+export function speakOn(): boolean {
+  try { return localStorage.getItem(SPEAK_KEY) !== "0" } catch { return true }
+}
+
+/** The answer being said: its state, and Pause, Resume and Stop. */
+export const speech = {
+  state: (): SpeechState => speechState,
+  subscribe(f: () => void): () => void { speechSubs.add(f); return () => { speechSubs.delete(f) } },
+  pause() {
+    if (speechState !== "speaking" || !saying) return
+    if (saying.audio) saying.audio.pause(); else synth()?.pause()
+    setSpeech("paused")
+  },
+  resume() {
+    if (speechState !== "paused" || !saying) return
+    if (saying.audio) void saying.audio.play().catch(() => speech.stop()); else synth()?.resume()
+    setSpeech("speaking")
+  },
+  stop() {
+    const was = saying
+    saying = null
+    if (was?.audio) was.audio.pause(); else if (was) synth()?.cancel()
+    if (speechState !== "idle") setSpeech("idle")
+  },
+}
+
+function useSpeech(): SpeechState {
+  return useSyncExternalStore(speech.subscribe, speech.state, speech.state)
+}
+
 /** Says an answer back in the agent's voice: the node answers with audio,
- *  or asks the browser to say it (the old card's onSpokenAnswer). */
+ *  or asks the browser to say it (the old card's onSpokenAnswer). Nothing
+ *  when spoken answers are off; a new answer stops the one being said. */
 export async function sayAnswer(threadId: string, node: string | undefined, text: string): Promise<void> {
+  if (!speakOn()) return
   const h = new Headers({ "Content-Type": "application/json" })
   const t = token()
   if (t) h.set("Authorization", "Bearer " + t)
   const r = await fetch("/api/assistant/voice/speak", { method: "POST", credentials: "same-origin", headers: h, body: JSON.stringify({ threadId, node: node || undefined, text }) })
   const type = r.headers.get("Content-Type") || ""
-  if (r.ok && type.startsWith("audio/")) { await new Audio(URL.createObjectURL(await r.blob())).play(); return }
+  if (r.ok && type.startsWith("audio/")) {
+    const audio = new Audio(URL.createObjectURL(await r.blob()))
+    if (!speakOn()) return
+    speech.stop()
+    const mine = { audio }
+    const done = () => { if (saying === mine) { saying = null; setSpeech("idle") } }
+    audio.addEventListener("ended", done)
+    audio.addEventListener("error", done)
+    saying = mine
+    setSpeech("speaking")
+    try { await audio.play() } catch (e) { done(); throw e }
+    return
+  }
   const d = (await r.json().catch(() => ({}))) as { fallback?: string; text?: string; error?: string }
-  if (d.fallback === "browser" && window.speechSynthesis && typeof window.SpeechSynthesisUtterance === "function") {
-    window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(d.text || text))
+  const s = synth()
+  if (d.fallback === "browser" && s && typeof window.SpeechSynthesisUtterance === "function") {
+    if (!speakOn()) return
+    speech.stop()
+    const mine = {}
+    const u = new window.SpeechSynthesisUtterance(d.text || text)
+    const done = () => { if (saying === mine) { saying = null; setSpeech("idle") } }
+    u.onend = done
+    u.onerror = done
+    saying = mine
+    setSpeech("speaking")
+    s.speak(u)
     return
   }
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status)
@@ -107,6 +178,8 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
   const [note, setNote] = useState<{ text: string; err?: boolean } | null>(null)
   const [model, setModel] = useState("")
   const [checkFirst, setCheckFirst] = useState(false)
+  const [speakAnswers, setSpeakAnswers] = useState(true)
+  const spoken = useSpeech()
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const nextKey = useRef(0)
@@ -121,7 +194,10 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
   useEffect(() => {
     // The old card keeps the plain "1" / "0", not JSON.
     try { setCheckFirst(localStorage.getItem(CHECK_KEY) === "1") } catch { /* private mode: off */ }
+    setSpeakAnswers(speakOn())
   }, [])
+  // Leaving the chat stops the answer being said: its controls go with it.
+  useEffect(() => () => speech.stop(), [])
   // A new agent: its kept model, no files from the last one.
   useEffect(() => {
     const kept = agent ? readStore<Record<string, string>>(MODEL_KEY, {})[agent.id] ?? "" : ""
@@ -207,6 +283,14 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
     setCheckFirst(v)
     try { localStorage.setItem(CHECK_KEY, v ? "1" : "0") } catch { /* kept for this page only */ }
     say(v ? "Recordings now wait in the box for you to send." : "Recordings now send when you stop.")
+  }
+  // Mute: the phone's speaker button (#224). Off stops the answer being said.
+  const toggleSpeak = () => {
+    const v = !speakAnswers
+    setSpeakAnswers(v)
+    try { localStorage.setItem(SPEAK_KEY, v ? "1" : "0") } catch { /* kept for this page only */ }
+    if (!v) speech.stop()
+    say(v ? "Answers to a voice message are read aloud." : "Answers are not read aloud.")
   }
   // The one recorder (Mic.tsx): its words wait in the box, or go at once.
   const recorder = useRecorder({
@@ -301,6 +385,27 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
                 </button>
               ) : null}
             </>
+          ) : null}
+          {spoken !== "idle" ? (
+            <>
+              <button
+                type="button" className={round} data-shell="speech-pause" onClick={spoken === "paused" ? speech.resume : speech.pause}
+                aria-label={spoken === "paused" ? "Resume speaking" : "Pause speaking"} title={spoken === "paused" ? "Resume speaking" : "Pause speaking"}
+              >
+                <Icon name={spoken === "paused" ? "play" : "pause"} />
+              </button>
+              <button type="button" className={round} data-shell="speech-stop" aria-label="Stop speaking" title="Stop speaking" onClick={speech.stop}>
+                <Icon name="square" />
+              </button>
+            </>
+          ) : null}
+          {spoken !== "idle" || (!speakAnswers && recorder.canRecord) ? (
+            <button
+              type="button" className={round} data-shell="speech-mute" aria-label="Read answers aloud" aria-pressed={speakAnswers} onClick={toggleSpeak}
+              title={speakAnswers ? "Answers are read aloud. Press to mute." : "Answers are muted. Press to read them aloud."}
+            >
+              <Icon name={speakAnswers ? "volume-2" : "volume-x"} />
+            </button>
           ) : null}
           {pause?.state === "running" && onStop ? (
             <Tooltip>

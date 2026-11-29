@@ -10,7 +10,7 @@ import {
   MessageCircle, MessageSquare, MessageSquareMore, Mic, Monitor, Moon, Network, OctagonX, PanelLeft, PanelRight, Pause, Pencil, PencilLine, Phone,
   Play, Plug, Plus, Radio, RefreshCw, Repeat2, RotateCcw, Rows3, Search, Send, Server, Settings, Settings2, Shapes, ShieldCheck, Smartphone, Square,
   SquareKanban, SquareTerminal, Star, SunMoon, Table, Timer, Trash2, TriangleAlert, Undo2, Unlink, Unplug, User, UserRound, UserRoundPlus, Users,
-  Webhook, Workflow, X, Zap,
+  Volume2, VolumeX, Webhook, Workflow, X, Zap,
 } from "lucide-static"
 import { cn } from "./cn"
 
@@ -34,7 +34,7 @@ const ICONS: Record<string, string> = {
   "shapes": Shapes, "shield-check": ShieldCheck, "smartphone": Smartphone, "square": Square, "square-kanban": SquareKanban,
   "square-terminal": SquareTerminal, "star": Star, "sun-moon": SunMoon, "table": Table, "timer": Timer, "trash-2": Trash2,
   "triangle-alert": TriangleAlert, "undo-2": Undo2, "unlink": Unlink, "unplug": Unplug, "user": User, "user-round": UserRound,
-  "user-round-plus": UserRoundPlus, "users": Users, "webhook": Webhook, "workflow": Workflow, "x": X, "zap": Zap,
+  "user-round-plus": UserRoundPlus, "users": Users, "volume-2": Volume2, "volume-x": VolumeX, "webhook": Webhook, "workflow": Workflow, "x": X, "zap": Zap,
 }
 
 /** The icon names the Hub has. */
