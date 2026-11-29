@@ -91,6 +91,39 @@ describe("agy tokens: stream", () => {
       expect(joined).toBe("Your token is [redacted] and header Bearer [redacted]")
     })
   }
+
+  // A generic `key: value` has no shape of its own: it is a secret only next
+  // to its key, so a cut at the space after the colon must not split them (#2659).
+  const VALUE = "plainValue" + "Q7x".repeat(6)
+  for (const [head, tail] of [
+    ["Use token: ", `${VALUE} to sign in.`],
+    ["Use token:", ` ${VALUE} to sign in.`],
+    ["Use token ", `: ${VALUE} to sign in.`],
+    ["Use TOKEN = ", `${VALUE} to sign in.`],
+    ["Use password=", `${VALUE} to sign in.`],
+  ]) {
+    it(`redacts a generic key split as ${JSON.stringify(head)} | ${JSON.stringify(tail.slice(0, 3))}`, () => {
+      const s = new AgyStream()
+      const out: unknown[] = []
+      let joined = ""
+      for (const l of [
+        step({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: head }),
+        step({ step_index: 1, state: "DONE", step_type: "agent_response", text_delta: tail }),
+        line({ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "" } }),
+      ]) {
+        const r = s.push(l)
+        if (r) out.push(r.event, r.delta ?? "")
+        joined += r?.delta ?? ""
+      }
+      joined += s.flush()
+      expect(JSON.stringify(out)).not.toContain(VALUE.slice(0, 12))
+      expect(joined).not.toContain(VALUE.slice(0, 12))
+      expect(s.text).not.toContain(VALUE.slice(0, 12))
+      expect(joined).toBe(s.shown)
+      expect(joined).toBe(redactSecrets(head + tail))
+      expect(joined).toContain("[redacted]")
+    })
+  }
 })
 
 describe("agy tokens: a real process run", () => {
