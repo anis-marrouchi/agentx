@@ -497,6 +497,7 @@ export const WALL_AGENTS_CSS = `
   .agm-page { padding: 12px 16px 40px; }
   .agm-row { grid-template-columns: 28px minmax(0, 1fr); }
   .agm-acts { grid-column: 2; margin-top: 6px; flex-wrap: wrap; }
+  .agm-acts__q { opacity: 1; } /* narrow is touch in practice: no hidden buttons holding room */
 }
 .agm-sheet { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; }
 .agm-sheet__scrim { position: absolute; inset: 0; border: 0; padding: 0; background: rgb(0 0 0 / 35%); cursor: default; }

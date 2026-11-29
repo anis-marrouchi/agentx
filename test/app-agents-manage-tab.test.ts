@@ -73,6 +73,7 @@ describe("the phone page ships it", () => {
     expect(APP_AGENTS_MANAGE_CSS).toMatch(/^\.ax-btn \{/m)
     expect(APP_AGENTS_MANAGE_CSS).toMatch(/^\.ax-btn--danger \{/m)
     expect(APP_AGENTS_MANAGE_CSS).toMatch(/^\.wsd__box \{/m)
+    expect(APP_AGENTS_MANAGE_CSS).toMatch(/^\.wsf input:not/m)
     expect(APP_AGENTS_MANAGE_CSS).toContain(".agm-sheet {")
     expect(pickCssRules("/* x */ .a { b: 1; }\n@media (x) { .a { c: 2; } }\n.b { d: 3; }", [".a"])).toBe(".a { b: 1; }")
   })

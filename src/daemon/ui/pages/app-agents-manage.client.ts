@@ -21,6 +21,7 @@ import { AX_COMPONENTS_CSS } from "../components.css"
 import { HUB_FOLDS_CSS } from "./hub-folds"
 import { WALL_AGENTS_CSS } from "./wall-agents.client"
 import { WALL_SETTINGS_AGENT_CSS } from "./wall-settings-agent.client"
+import { WALL_SETTINGS_CSS } from "./wall-settings.client"
 
 export const APP_AGENTS_MANAGE_SCRIPT = `
 window.AXAgm = (function () {
@@ -300,13 +301,18 @@ export function pickCssRules(css: string, prefixes: string[]): string {
 // the Hub defines them. Then the phone's own: the head, a 44 px "…" always
 // shown, and no page scroll under the Sheet.
 export const APP_AGENTS_MANAGE_CSS = pickCssRules(AX_COMPONENTS_CSS, [".ax-btn"]) + "\n" +
-  pickCssRules(WALL_SETTINGS_AGENT_CSS, [".wsd", ".wsf__check"]) + "\n" +
+  pickCssRules(WALL_SETTINGS_CSS, [".wsf"]) + "\n" + pickCssRules(WALL_SETTINGS_AGENT_CSS, [".wsd", ".wsf__check"]) + "\n" +
   pickCssRules(HUB_FOLDS_CSS, [".axp-fold"]) + "\n" + WALL_AGENTS_CSS + `
 #agm-phone-head .agm-head { margin: 0 0 8px; }
 #agm-phone-head .agm-restart { margin: 0 0 8px; }
-.ag .ha__acts { display: flex; }
-.ag .ha__act[data-ha-menu] { width: 44px; height: 44px; opacity: 1; }
+/* The "…" sits in the row's flow on the phone (no hover): it never covers the time. */
+.ag .ha__acts { position: static; transform: none; display: flex; flex: none; padding: 0; background: none; }
+.ag .ha__row:focus-within .ha__acts { background: none; }
+.ag .ha__act[data-ha-menu] { width: 44px; height: 44px; }
+.ag .ha__act[data-ha-menu] svg { width: 18px; height: 18px; }
 .ag .ha__row { position: relative; }
 .agm-pmenu { position: absolute; right: 8px; top: 44px; z-index: 20; min-width: 180px; }
 body.agm-locked { overflow: hidden; }
+/* 16 px in the phone's fields: iOS does not zoom in on focus. */
+.agm-sheet .agm-fld input:not([type=checkbox]):not([type=file]), .agm-sheet .agm-fld select, .agm-sheet .agm-fld textarea { font-size: 16px; }
 `
