@@ -53,7 +53,7 @@ import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
 import { changeCliAccounts, cliAccountsView } from "@/agents/cli-accounts"
 import { sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
-import { planUsageReader } from "@/agents/claude-plan-usage"
+import { markUsageOff } from "@/agents/claude-plan-usage"
 import { renderMeshPage } from "./ui/pages/mesh"
 import { fetchMeshAnalytics, fetchMeshDay, proxyNodeAnalytics, type NodeTarget } from "./mesh-analytics-api"
 import { renderWorkflowsPage } from "./ui/pages/workflows"
@@ -1194,8 +1194,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
         }
       }
       // The auto switch reads plan usage; with reading off it cannot act, and the picker says so.
-      const usageOff = !planUsageReader.getState().enabled
-      const view = cliAccountsView().map((p) => (p.autoAvailable && usageOff ? { ...p, usageOff: true } : p))
+      const view = markUsageOff(cliAccountsView(), liveConfig(ctx.config))
       sendJson(res, 200, { providers: await withSignIn(view), ...(notes.length ? { note: notes.join(" ") } : {}) })
     } catch (e: any) { sendJson(res, e.status || 500, { error: e.message }) }
     return

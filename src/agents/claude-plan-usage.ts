@@ -325,5 +325,14 @@ export function planUsageSettings(config: { session: { planUsage?: { enabled?: b
   return { enabled: config.session.planUsage?.enabled ?? true, intervalMinutes: config.session.planUsage?.intervalMinutes ?? 5 }
 }
 
+/** Marks the accounts the auto switch could serve when plan usage reading is
+ *  off in config, so the picker can say no automatic switch happens. Reads the
+ *  setting, not the reader: the Hub runs in `board serve`, whose reader is never
+ *  configured and always reads as off (#2644). */
+export function markUsageOff<T extends { autoAvailable?: boolean }>(view: T[], config: Parameters<typeof planUsageSettings>[0]): (T & { usageOff?: true })[] {
+  if (planUsageSettings(config).enabled) return view
+  return view.map((p) => (p.autoAvailable ? { ...p, usageOff: true as const } : p))
+}
+
 /** The node's one reader. The daemon configures it from session.planUsage. */
 export const planUsageReader = new PlanUsageReader({ account: () => activeCliAccountName("claude") })

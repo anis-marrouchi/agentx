@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { autoSwitchClaudeAccount, MIN_STAY_MS } from "../src/agents/account-auto-switch"
 import { clearDispatchHistory, preflightQuotaGate, recordRateLimitEvent, setActiveAccountResolver, type QuotaGateAbort } from "../src/agents/claude-code-quota"
-import { PlanUsageReader, planUsageReader } from "../src/agents/claude-plan-usage"
+import { markUsageOff, PlanUsageReader, planUsageReader } from "../src/agents/claude-plan-usage"
 import { claudeAccountHasRoomReading, clearAccountsPlanUsage, readAccountsPlanUsage, ROOM_READING_MAX_MS } from "../src/agents/plan-usage-accounts"
 import { changeCliAccounts, cliAccountsView, readCliAccounts } from "../src/agents/cli-accounts"
 import { hubAccountsHtml, hubAccountsText, hubAutoSwitchText } from "../src/daemon/ui/pages/hub-status"
@@ -147,9 +147,18 @@ describe("review fixes (#2634)", () => {
 
   it("S4: with plan usage reading off the picker says no automatic switch happens", () => {
     on()
-    const view = cliAccountsView(readCliAccounts(file), dir).map((p) => (p.autoAvailable ? { ...p, usageOff: true } : p))
+    const view = markUsageOff(cliAccountsView(readCliAccounts(file), dir), { session: { planUsage: { enabled: false } } })
     expect(hubAccountsHtml(view as any, esc)).toContain("Plan usage reading is off in Settings")
     expect(hubAccountsHtml(cliAccountsView(readCliAccounts(file), dir) as any, esc)).not.toContain("Plan usage reading is off")
+  })
+
+  it("#2644: the note follows the setting, not this process's reader (board serve never configures it)", () => {
+    on()
+    planUsageReader.configure({ enabled: false, intervalMinutes: 5 })
+    const view = (cfg: { session: { planUsage?: { enabled?: boolean } } }) => hubAccountsHtml(markUsageOff(cliAccountsView(readCliAccounts(file), dir), cfg) as any, esc)
+    expect(view({ session: {} })).not.toContain("Plan usage reading is off")
+    expect(view({ session: { planUsage: { enabled: true } } })).not.toContain("Plan usage reading is off")
+    expect(view({ session: { planUsage: { enabled: false } } })).toContain("Plan usage reading is off")
   })
 })
 
