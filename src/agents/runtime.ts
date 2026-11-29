@@ -1783,7 +1783,7 @@ export async function executeAntigravityCli(
       try { onEvent?.(read.event) } catch { /* */ }
       // Tool steps go out as claude-code events too (#2606).
       for (const e of read.toolEvents ?? []) { try { onEvent?.(e) } catch { /* */ } }
-      if (read.delta) onDelta?.(read.delta, stream.text)
+      if (read.delta) onDelta?.(read.delta, stream.shown)
     }
     proc.stdout?.on("data", (chunk: Buffer) => {
       lineBuffer += decoder.write(chunk)
@@ -1796,6 +1796,8 @@ export async function executeAntigravityCli(
     const result = await proc
     lineBuffer += decoder.end()
     if (lineBuffer.trim()) consumeLine(lineBuffer)
+    const tail = stream.flush()
+    if (tail) onDelta?.(tail, stream.shown)
     stderrText += stderrDecoder.end()
 
     if (cancelReason) {

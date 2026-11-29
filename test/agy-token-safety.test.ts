@@ -12,23 +12,26 @@ import { executeAntigravityCli } from "../src/agents/runtime"
 // An agent with tools can read that file. These tests prove the token never
 // reaches a log line, a Task page event, a reply, an error or a file in the repo (#2348).
 // The fake values are built at run time so this file holds no token shape itself.
-const ACCESS = "ya29." + "a0AfB_".repeat(40)
-const REFRESH = "1//0" + "3gXyZ-".repeat(20)
+const ACCESS = "ya29." + "a0AfB_".repeat(40) + "QtailEndOfAccess"
+const REFRESH = "1//0" + "3gXyZ-".repeat(20) + "QtailEndOfRefresh"
 const TOKEN_FILE = JSON.stringify({ token: { access_token: ACCESS, token_type: "Bearer", refresh_token: REFRESH, expires_in: 3599 } })
-const leaks = (text: string) => text.includes(ACCESS.slice(0, 30)) || text.includes(REFRESH.slice(0, 20))
+// Head and tail: a token split across deltas can lose its head and keep its tail.
+const leaks = (text: string) => [ACCESS.slice(0, 30), ACCESS.slice(-30), REFRESH.slice(0, 20), REFRESH.slice(-20)].some((part) => text.includes(part))
 
 const line = (o: unknown) => JSON.stringify(o)
 const step = (u: Record<string, unknown>) => line({ event: "step_update", step_update: { conversation_id: "c1", ...u } })
 // A run where the agent reads the token file and then echoes the token in its
-// answer, split across two text deltas.
-const LEAKY_RUN = [
+// answer, split across two text deltas at `cut` (10 leaves too little of the
+// token in the first delta to be recognised there).
+const leakyRun = (cut: number) => [
   line({ event: "init", conversation_id: "c1", init: { model: "gemini-3.8-flash-low" } }),
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "~/.gemini/antigravity-cli/antigravity-oauth-token" } } }),
   step({ step_index: 1, state: "DONE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: {}, output: TOKEN_FILE } }),
-  step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: "Your token is " + ACCESS.slice(0, 40) }),
-  step({ step_index: 2, state: "DONE", step_type: "agent_response", text_delta: ACCESS.slice(40) + " and header Bearer " + ACCESS }),
+  step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: "Your token is " + ACCESS.slice(0, cut) }),
+  step({ step_index: 2, state: "DONE", step_type: "agent_response", text_delta: ACCESS.slice(cut) + " and header Bearer " + ACCESS }),
   line({ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "" } }),
 ]
+const LEAKY_RUN = leakyRun(40)
 
 describe("agy tokens: credential shapes", () => {
   it("catches the Google access token, the refresh token and a Bearer header", () => {
@@ -46,16 +49,24 @@ describe("agy tokens: credential shapes", () => {
 })
 
 describe("agy tokens: stream", () => {
-  it("drops the token from every event and tool result it passes on", () => {
-    const s = new AgyStream()
-    const out: unknown[] = []
-    for (const l of LEAKY_RUN) {
-      const r = s.push(l)
-      if (r) out.push(r.event, ...(r.toolEvents ?? []), r.delta ?? "")
-    }
-    expect(leaks(JSON.stringify(out))).toBe(false)
-    expect(JSON.stringify(out)).toContain("[redacted]")
-  })
+  for (const cut of [10, 40, 120]) {
+    it(`drops a token split at ${cut} from every event, tool result, delta and the joined text`, () => {
+      const s = new AgyStream()
+      const out: unknown[] = []
+      let joined = ""
+      for (const l of leakyRun(cut)) {
+        const r = s.push(l)
+        if (r) out.push(r.event, ...(r.toolEvents ?? []), r.delta ?? "")
+        joined += r?.delta ?? ""
+      }
+      joined += s.flush()
+      expect(leaks(JSON.stringify(out))).toBe(false)
+      expect(leaks(joined)).toBe(false)
+      expect(leaks(s.text)).toBe(false)
+      expect(joined).toBe(s.shown)
+      expect(joined).toBe("Your token is [redacted] and header Bearer [redacted]")
+    })
+  }
 })
 
 describe("agy tokens: a real process run", () => {
