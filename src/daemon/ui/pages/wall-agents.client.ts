@@ -62,6 +62,15 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     return list;
   }
   /** Its display name (W5): the saved one, else the one the machines report. */
+  /** An agent's settings address (the row's "…" › Settings): its Hub
+   *  Settings page when this machine runs it, else the classic page, as
+   *  agentPageLink (wall-settings.client.ts) chooses. */
+  function agentPageHref(id) {
+    var here = false;
+    function walk(list) { (list || []).forEach(function (n) { if (n.id === id) here = true; walk(n.reports); }); }
+    if (ST && S.org) { walk(S.org.roots); walk(S.org.outside); }
+    return here ? stHref('agents', id) : '/admin/agents/' + encodeURIComponent(id);
+  }
   function agmName(id) { var s = agmSaved(id); return (s && s.name) || nameOf(id) || id; }
   /** A repaint this page asked for itself: it draws over the open Sheet or dialog. */
   function agmRender() { AGM.force = true; try { render(); } finally { AGM.force = false; } }

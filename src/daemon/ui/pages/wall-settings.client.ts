@@ -117,14 +117,10 @@ export const WALL_SETTINGS_SCRIPT = String.raw`
   /** An agent's settings link: its Wall Settings page for the owner when it
    *  is on this machine (this node's org view lists it), else the classic page. */
   function agentPageLink(id) {
-    var href = agentPageHref(id);
-    return '<a href="' + esc(href) + '">' + (href.charAt(0) === '#' ? 'Settings' : 'Agent page') + '</a>';
-  }
-  function agentPageHref(id) {
     var here = false;
     function walk(list) { (list || []).forEach(function (n) { if (n.id === id) here = true; walk(n.reports); }); }
     if (ST && S.org) { walk(S.org.roots); walk(S.org.outside); }
-    return here ? stHref('agents', id) : '/admin/agents/' + encodeURIComponent(id);
+    return here ? '<a href="' + esc(stHref('agents', id)) + '">Settings</a>' : '<a href="/admin/agents/' + encodeURIComponent(id) + '">Agent page</a>';
   }
   function stEngine(tier) { var e = ST_ENGINES.find(function (x) { return x[0] === tier; }); return e ? e[1] : (tier || 'Claude Code'); }
   function stAgentOf(id) { return ((S.st.data && S.st.data.agents) || []).find(function (a) { return a.id === id; }) || null; }
