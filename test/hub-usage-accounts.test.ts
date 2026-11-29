@@ -279,7 +279,7 @@ describe("today's spend for API engines (R28e, dashboard side)", () => {
     insert("ops", midnight - 1000, 9)
     insert("local", midnight + 3000, null)
     expect(hubSpendToday(db, ["ops", "local", "idle"], now)).toEqual({
-      since: midnight, byAgent: { ops: 0.75 }, unpriced: { local: 1 }, agentIds: ["idle", "local", "ops"],
+      since: midnight, byAgent: { ops: 0.75 }, unpriced: { local: 1 }, tokens: { ops: { runs: 2, input: 200, output: 200 }, local: { runs: 1, input: 100, output: 100 } }, agentIds: ["idle", "local", "ops"],
     })
   })
 

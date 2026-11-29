@@ -15,7 +15,7 @@
 // here, never a credential.
 
 import type Database from "better-sqlite3"
-import { spendByAgentSince, unpricedRunsByAgentSince } from "@/storage/traces"
+import { spendByAgentSince, tokensByAgentSince, unpricedRunsByAgentSince } from "@/storage/traces"
 import type { DaemonConfig } from "./config"
 import { dashboardTokenForNode } from "./mesh-auth"
 
@@ -71,6 +71,8 @@ export interface HubSpend {
   byAgent: Record<string, number>
   /** Agent id → runs with tokens but no price (local models). */
   unpriced: Record<string, number>
+  /** Agent id → runs and tokens since then, priced or not (agy has no price, #2348). */
+  tokens: Record<string, { runs: number; input: number; output: number }>
   /** The agents this machine runs: spend for any other is kept on its own machine. */
   agentIds: string[]
 }
@@ -174,7 +176,7 @@ function withAccounts(e: HubEngineUsage, list: unknown, maxAge: number, now: num
 
 /** How long today's spend sums are kept: the bar polls every minute from every tab. */
 export const HUB_SPEND_TTL_MS = 60_000
-let spendSums: { since: number; at: number; byAgent: Record<string, number>; unpriced: Record<string, number> } | null = null
+let spendSums: { since: number; at: number; byAgent: Record<string, number>; unpriced: Record<string, number>; tokens: HubSpend["tokens"] } | null = null
 
 /**
  * R28e: today's recorded run cost per agent on this machine, the same
@@ -185,9 +187,9 @@ export function hubSpendToday(db: Database.Database, agentIds: string[], now: nu
   const d = new Date(now)
   const since = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
   if (!spendSums || spendSums.since !== since || now - spendSums.at >= HUB_SPEND_TTL_MS) {
-    spendSums = { since, at: now, byAgent: spendByAgentSince(db, since), unpriced: unpricedRunsByAgentSince(db, since) }
+    spendSums = { since, at: now, byAgent: spendByAgentSince(db, since), unpriced: unpricedRunsByAgentSince(db, since), tokens: tokensByAgentSince(db, since) }
   }
-  return { since, byAgent: spendSums.byAgent, unpriced: spendSums.unpriced, agentIds: [...agentIds].sort() }
+  return { since, byAgent: spendSums.byAgent, unpriced: spendSums.unpriced, tokens: spendSums.tokens, agentIds: [...agentIds].sort() }
 }
 
 /** For tests. */

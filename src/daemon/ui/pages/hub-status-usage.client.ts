@@ -44,9 +44,9 @@ export const HUB_USAGE_SCRIPT = String.raw`
     return ((HSU.use && HSU.use.engines) || []).filter(function (e) { return e.engine === engine; })[0] || null;
   }
   function hsuNodes() { return (S.live && S.live.nodes) || []; }
-  /** An API engine's spend today (R28e); null for a plan engine or when not read. */
+  /** An API engine's spend today (R28e), a token engine's use (#2348); null for a plan engine or when not read. */
   function hsuSpend(e) {
-    return hubApiEngines().indexOf(e.engine) >= 0 ? hubSpendView(e.agents, HSU.use && HSU.use.spend) : null;
+    return hubApiEngines().indexOf(e.engine) >= 0 || hubTokenEngines().indexOf(e.engine) >= 0 ? hubSpendView(e.agents, HSU.use && HSU.use.spend) : null;
   }
   function hsuPaint() {
     var box = $('hs-engines');

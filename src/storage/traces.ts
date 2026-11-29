@@ -620,6 +620,19 @@ export function spendByChatSince(db: Database.Database, sinceMs: number): Array<
   return rows.filter((r) => r.usd && r.usd > 0).map((r) => ({ agentId: r.agent_id, chatId: r.chat_id, usd: r.usd as number }))
 }
 
+/** Runs and tokens per agent since `sinceMs`, priced or not: an engine
+ *  whose models have no price (agy, #2348) still shows what it used. */
+export function tokensByAgentSince(db: Database.Database, sinceMs: number): Record<string, { runs: number; input: number; output: number }> {
+  const rows = allIndexed<{ agent_id: string; n: number; i: number; o: number }>(db, `
+    SELECT agent_id, COUNT(*) AS n, SUM(COALESCE(input_tokens, 0)) AS i, SUM(COALESCE(output_tokens, 0)) AS o FROM task_traces INDEXED BY idx_traces_started_cost
+    WHERE started_at >= ? AND COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) > 0
+    GROUP BY agent_id
+  `, sinceMs)
+  const out: Record<string, { runs: number; input: number; output: number }> = {}
+  for (const r of rows) if (r.n > 0) out[r.agent_id] = { runs: r.n, input: r.i || 0, output: r.o || 0 }
+  return out
+}
+
 /** Runs per agent since `sinceMs` that used tokens but have no price
  *  (local models, #1290): a budget does not see them. */
 export function unpricedRunsByAgentSince(db: Database.Database, sinceMs: number): Record<string, number> {
