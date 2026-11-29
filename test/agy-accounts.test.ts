@@ -86,7 +86,7 @@ describe("signed in or not, and how to sign in", () => {
 
   it("shows the terminal line, not a Sign in button, on a signed-out Antigravity row", () => {
     const html = hubAccountsHtml([{
-      provider: "antigravity", label: "Antigravity", envVar: "AGENTX_AGY_HOME", signIn: "HOME=<dir> agy (in a terminal, then sign in with Google)",
+      provider: "antigravity", label: "Antigravity", envVar: "AGENTX_AGY_HOME", signIn: "HOME=<dir> agy, then sign in with Google",
       active: "default", inAppSignIn: false,
       profiles: [{ name: "default", dir: "/Users/me", exists: true, signIn: "unknown" }, { name: "work", dir: "/acc/w", exists: true, signIn: "signed-out" }],
     }], esc)

@@ -26,7 +26,7 @@ export const antigravityCli = {
       provider: "antigravity" as const,
       envVar: "AGENTX_AGY_HOME",
       defaultDir: (h: string) => h,
-      signIn: "HOME=<dir> agy (in a terminal, then sign in with Google)",
+      signIn: "HOME=<dir> agy, then sign in with Google",
       signedInFile: (dir: string) => join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
     },
   },
