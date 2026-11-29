@@ -2,13 +2,28 @@ import { Command } from "commander"
 import chalk from "chalk"
 import { spawnSync } from "child_process"
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "fs"
-import { resolve } from "path"
+import { join, resolve } from "path"
 import { launchdDomain, launchdPlistPath } from "@/daemon/restart-host"
 import { bootstrapJob, hasLaunchd, jobLoaded, jobPid, readPlistJson } from "@/native/macos/launchd"
 import { oneShotPlist, releaseDirFromArgs, upgradeJobLabel } from "@/daemon/upgrade"
 import { DEFAULT_KEEP_RELEASES } from "@/daemon/upgrade-prune"
 import { daemonBase, getJson } from "./daemon-http"
 import { releaseVersion, runUpgrade, type UpgradeRunOptions } from "./daemon-upgrade-run"
+import { appVerdict, desktopSourceHash, installedBuildInfo, readBuildInfo } from "@/desktop/app-build"
+import { installedOrbApp } from "@/desktop/app-refresh"
+import { isMacOS } from "@/native/macos/platform"
+
+/** What the upgrade would do to the installed desktop app, for --dry-run. */
+function desktopAppPlan(dir: string): string {
+  if (!isMacOS()) return "not macOS, nothing to do"
+  const hash = desktopSourceHash(join(dir, "apps/desktop"))
+  if (!hash) return "the release has no apps/desktop, nothing to do"
+  const app = installedOrbApp(process.env.HOME ?? "")
+  if (!app) return "none installed, nothing to do (agentx desktop orb installs it)"
+  const info = readBuildInfo(installedBuildInfo(app))
+  if (appVerdict(hash, info) === "current") return `${app} is already built from these sources`
+  return `${app} (${info ? `built from ${info.version} ${info.commit.slice(0, 8)}` : "built before build stamps"}) would be rebuilt, put in place and started again if it runs`
+}
 
 // --- agentx daemon upgrade <release-dir> ---
 //
@@ -35,6 +50,7 @@ export const upgradeCommand = new Command("upgrade")
   .option("--people-only", "wait only for runs a person is waiting on; the fleet's own runs (agent to agent, schedules, workflows) get the drain time and are cut")
   .option("--boot-timeout <minutes>", "how long the new daemon may take to answer", "5")
   .option("--keep-releases <n>", "release folders kept beside the new one after an ok upgrade, live and rollback included (0 keeps all)", String(DEFAULT_KEEP_RELEASES))
+  .option("--no-desktop-app", "do not rebuild the installed desktop app (AgentX.app) when the release changes apps/desktop")
   .option("--no-follow", "start the upgrade and return without showing its log")
   .option("--dry-run", "show what would change, without changing anything")
   .option("--run", "(internal) do the upgrade in this process")
@@ -49,6 +65,7 @@ export const upgradeCommand = new Command("upgrade")
       bootTimeoutMin: Number(opts.bootTimeout),
       peopleOnly: !!opts.peopleOnly,
       keepReleases: Number(opts.keepReleases),
+      desktopApp: opts.desktopApp !== false,
     }
     if (!Number.isFinite(runOpts.timeoutMin) || runOpts.timeoutMin < 0) fail("--timeout must be a number of minutes")
     if (!Number.isFinite(runOpts.bootTimeoutMin) || runOpts.bootTimeoutMin <= 0) fail("--boot-timeout must be a number of minutes")
@@ -82,6 +99,7 @@ export const upgradeCommand = new Command("upgrade")
     if (opts.dryRun) {
       console.log(chalk.dim(`  Would hold new run starts (queued runs stay queued) and wait up to ${runOpts.timeoutMin} min for ${runOpts.peopleOnly ? "runs a person is waiting on (other runs are not waited for)" : "idle"}${runOpts.force ? ", then restart anyway" : ", then give up"}, switch every loaded job naming ${oldDir},`))
       console.log(chalk.dim(`  reload them, and wait up to ${runOpts.bootTimeoutMin} min for ${version}; on failure put the old settings back.`))
+      console.log(chalk.dim(`  Desktop app: ${runOpts.desktopApp === false ? "left as it is (--no-desktop-app)" : desktopAppPlan(dir)}`))
       console.log(chalk.dim(keep ? `  When ok, delete release folders beside it past the newest ${keep} (live and ${oldDir} kept; none in use).` : "  Keep every old release folder (--keep-releases 0)."))
       console.log()
       return
@@ -100,6 +118,7 @@ export const upgradeCommand = new Command("upgrade")
       "--keep-releases", String(keep),
       ...(runOpts.force ? ["--force"] : []),
       ...(runOpts.peopleOnly ? ["--people-only"] : []),
+      ...(runOpts.desktopApp === false ? ["--no-desktop-app"] : []),
       ...(opts.expectVersion ? ["--expect-version", opts.expectVersion] : []),
       ...(opts.config ? ["-c", resolve(opts.config)] : [])]
     const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }

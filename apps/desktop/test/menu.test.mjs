@@ -88,3 +88,12 @@ test("Orb talks to: the chosen agent, picked from the node's agents", () => {
   byLabel(state({ orbAgents: agents }), "Orb talks to: Secretary").submenu[1].click()
   assert.deepEqual(calls, [{ orbAgent: "coder" }])
 })
+
+test("the build line sits above Quit, shown only when given (#2605 follow-up)", () => {
+  const items = menu.menuTemplate(state({ appBuild: "AgentX 0.322.0 · 1a2b3c4d" }), actions)
+  const at = items.findIndex((i) => i.label === "AgentX 0.322.0 · 1a2b3c4d")
+  assert.ok(at > 0)
+  assert.equal(items[at].enabled, false)
+  assert.equal(items[at + 1].label, "Quit AgentX")
+  assert.equal(menu.menuTemplate(state({}), actions).some((i) => String(i.label).startsWith("AgentX 0.")), false)
+})

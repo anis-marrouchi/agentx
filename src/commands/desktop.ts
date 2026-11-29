@@ -7,7 +7,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { loadDaemonConfig } from '@/daemon/config'
 import { type VoiceWarning, appVersion, macVoiceWarnings, startedApp } from '@/desktop/voice-checks'
 import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
-import { ORB_APP, ORB_BUILD_ARGS, ORB_BUNDLE_ID, builtOrbApp, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
+import { bundleId, buildOrbApp, quitOrbApp } from '@/desktop/app-refresh'
+import { copyAppBundle } from '@/desktop/app-build'
+import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
 
 function checkPlatform() {
   const error = desktopPlatformError(process.platform, process.arch, release())
@@ -114,7 +116,7 @@ desktop.command('install').description('build, install, and start voice and comp
       if (replacesOld) rmSync(oldApp, { recursive: true, force: true })
       mkdirSync(apps, { recursive: true })
       for (const [name, built, dest] of [['mac-voice', 'AgentX Voice.app', DESKTOP_APP], ['mac-helper', HELPER_APP, HELPER_APP]]) {
-        cpSync(join(stage, name, 'build', built), join(apps, dest), { recursive: true })
+        copyAppBundle(join(stage, name, 'build', built), join(apps, dest))
       }
       mkdirSync(dirname(keep.file), { recursive: true })
       mkdirSync(dirname(log), { recursive: true })
@@ -125,21 +127,6 @@ desktop.command('install').description('build, install, and start voice and comp
       console.log('AgentX Voice is running. Hold Option–Space to speak; Command–Option–V for smart paste.\nAllow Microphone for the app and Accessibility / Screen Recording for the helper when macOS asks.\nThe AgentX daemon and a speech transcription backend must also be available. Run agentx desktop status to inspect the login service.')
     } finally { rmSync(stage, { recursive: true, force: true }) }
   })
-/** Quits the installed orb app, matched by its full executable path so the
- *  Electron helpers and AgentX Voice are left alone, and waits until it is gone. */
-async function quitOrbApp(dest: string) {
-  const exe = join(dest, 'Contents/MacOS/AgentX')
-  try { execFileSync('pkill', ['-f', exe], { stdio: 'pipe' }) } catch { return /* not running */ }
-  for (let i = 0; i < 25; i++) {
-    try { execFileSync('pgrep', ['-f', exe], { stdio: 'pipe' }) } catch { return }
-    await sleep(200)
-  }
-  throw new Error(`${dest} did not quit. Quit AgentX from its menu, then retry.`)
-}
-function bundleId(app: string): string | null {
-  try { return execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(app, 'Contents/Info.plist')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
-  catch { return null /* no Info.plist or no id */ }
-}
 /** Other installed copies of the orb app, split into ours (to quit and move
  *  aside) and apps that only share the name (left alone). */
 function otherOrbCopies(home: string, dest: string) {
@@ -204,15 +191,9 @@ desktop.command('orb').description('switch this Mac from the AgentX Voice widget
     const copies = otherOrbCopies(home, dest)
     console.log(`Desktop app with the orb → ${dest} (starts at login, orb shown, no window)\nSettings → ${orbSettingsFile(home)}${widgets.map(w => `\nWidget login item off → ${retiredLoginItem(w.file, now)}`).join('')}${copies.ours.map(app => `\nOther copy quit and moved aside → ${retiredOrbApp(app, now, existsSync)}`).join('')}${copies.foreign.map(app => `\nLeft alone (another app with the same name) → ${app}`).join('')}\nKept: ${join(home, 'Applications', DESKTOP_APP)} and ${HELPER_APP} (undo: agentx desktop orb --undo)`)
     if (opts.dryRun) return
-    const stage = mkdtempSync(join(tmpdir(), 'agentx-orb-'))
+    // Stamped, so `agentx daemon upgrade` and /health can tell a stale app.
+    const { stage, built } = buildOrbApp(root, { version: cliVersion(root), commit: gitCommit(root) })
     try {
-      cpSync(join(root, 'apps/desktop'), stage, { recursive: true, filter: source => !/\/(node_modules|release|dist)(\/|$)/.test(source.slice(root.length)) })
-      const run = (args: string[]) => execFileSync('npx', ['--no-install', ...args], { cwd: stage, stdio: 'inherit' })
-      execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: stage, stdio: 'inherit' })
-      run(['tsc', '-p', 'tsconfig.json'])
-      run(ORB_BUILD_ARGS)
-      const built = builtOrbApp(stage)
-      if (!existsSync(built)) throw new Error(`The build left no app at ${built}.`)
       // Only one copy may run: another one would start at login too.
       for (const app of copies.ours) {
         await quitOrbApp(app)
@@ -222,7 +203,7 @@ desktop.command('orb').description('switch this Mac from the AgentX Voice widget
       await quitOrbApp(dest)
       rmSync(dest, { recursive: true, force: true })
       mkdirSync(dirname(dest), { recursive: true })
-      cpSync(built, dest, { recursive: true })
+      copyAppBundle(built, dest)
     } finally { rmSync(stage, { recursive: true, force: true }) }
     writeOrbSettings(orbSettingsFile(home), orbSettings(readOrbSettings(orbSettingsFile(home))))
     // Never both: the widget's login items go off before the app starts.

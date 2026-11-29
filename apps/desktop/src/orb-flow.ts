@@ -269,3 +269,24 @@ export function failureNote(status: number, body: { error?: unknown; hint?: unkn
   const text = [error, hint].filter(Boolean).join(" ")
   return { title: "Not sent", text: text || `The dashboard could not take it (error ${status}). Try again.`, tone: "error" }
 }
+
+/** Engines that write the recording down on this computer, not in the cloud. */
+const LOCAL_STT = new Set(["mlx-whisper", "whisper"])
+/** With no engine known yet, the pill says it may be the slower local one after this long. */
+export const SLOW_STT_MS = 8_000
+/** A final pass may take this long. The local Whisper took about 56 s on a
+ *  loaded Mac (2026-11-28), past the old 60 s limit for a long recording; the
+ *  dashboard waits 180 s for the daemon, so the app gives up a little before. */
+export const FINAL_STT_LIMIT_MS = 170_000
+/** A rolling pass gives up sooner: it only shows live words. */
+export const ROLLING_STT_LIMIT_MS = 60_000
+
+/** What the pill says while the recording is written down. `engine` is the
+ *  one the daemon used last (its reply names it): when that was this
+ *  computer's Whisper, the cloud was down or not set up, so say it will be
+ *  slower at once; when not known, say so once the wait is long. */
+export function writingNote(engine: string | null, waitedMs: number): { title?: string; text: string } {
+  if (engine && LOCAL_STT.has(engine)) return { title: "Transcribing on this Mac, slower", text: "Writing it down…" }
+  if (waitedMs >= SLOW_STT_MS) return { title: "Still writing it down…", text: "If the cloud is down, this Mac does it, slower." }
+  return { text: "Writing it down…" }
+}

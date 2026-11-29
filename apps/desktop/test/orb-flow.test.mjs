@@ -183,3 +183,18 @@ test("#2597: with Reduce Motion, phrases change in place, without a fade or a bl
   assert.match(block, /\.pill-text\.fading\s*\{\s*opacity:\s*1;\s*\}/, "the fading phrase stays visible: no blank gap")
   assert.match(block, /\.pill\s*\{\s*animation:\s*pill-fade 120ms/, "the pill only fades in, no slide")
 })
+
+test("the pill says when this Mac writes it down, slower, and never looks stuck (#2605 follow-up)", () => {
+  const { writingNote, SLOW_STT_MS, FINAL_STT_LIMIT_MS, ROLLING_STT_LIMIT_MS } = flow
+  assert.deepEqual(writingNote(null, 0), { text: "Writing it down…" })
+  assert.deepEqual(writingNote("elevenlabs", 0), { text: "Writing it down…" })
+  assert.equal(writingNote("mlx-whisper", 0).title, "Transcribing on this Mac, slower")
+  assert.equal(writingNote("whisper", 0).title, "Transcribing on this Mac, slower")
+  // Engine not known yet (or the cloud worked last time): a long wait says why.
+  assert.equal(writingNote(null, SLOW_STT_MS).title, "Still writing it down…")
+  assert.match(writingNote("elevenlabs", SLOW_STT_MS).text, /this Mac does it, slower/)
+  // The local Whisper took ~56 s on a loaded Mac: the final pass outlasts it,
+  // and gives up before the dashboard's 180 s.
+  assert.ok(FINAL_STT_LIMIT_MS > 120_000 && FINAL_STT_LIMIT_MS < 180_000)
+  assert.equal(ROLLING_STT_LIMIT_MS, 60_000)
+})

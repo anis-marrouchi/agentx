@@ -12,7 +12,7 @@
 // audio, words or token are logged.
 
 import { ipcMain, type IpcMainEvent } from "electron"
-import { answerOf, failureNote, MIN_TALK_MS, newestPhrase, oneAtATime, pageTokenOf, pickAgent, readingMs, readingOf, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
+import { answerOf, failureNote, FINAL_STT_LIMIT_MS, MIN_TALK_MS, ROLLING_STT_LIMIT_MS, SLOW_STT_MS, writingNote, newestPhrase, oneAtATime, pageTokenOf, pickAgent, readingMs, readingOf, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
 
 export interface OrbVoiceOptions {
@@ -32,11 +32,14 @@ const POLL_MS = 1_500
 const ANSWER_LIMIT_MS = 10 * 60_000
 /** After the last phrase of a note, the pill stays this long before it rests (#2597). */
 const NOTE_LINGER_MS = 1_500
-const STT_LIMIT_MS = 60_000
 
 let o: OrbVoiceOptions
 let token: string | null = null
 let thread: { id: string; node?: string; agent: string } | null = null
+// The engine the daemon wrote the last recording down with ("elevenlabs",
+// "mlx-whisper"...), null until one answered: the pill says when it is this
+// computer's slower one.
+let lastEngine: string | null = null
 // C11: one speech-to-text pass at a time, rolling or final.
 const stt = oneAtATime()
 // Each turn has a number; a newer press (or a stop) makes older work drop its result.
@@ -109,16 +112,17 @@ async function errorOf(r: Response): Promise<NotTaken> {
   return new NotTaken(failureNote(r.status, d))
 }
 
-async function transcribe(bytes: ArrayBuffer, type: string, ms: number): Promise<string> {
+async function transcribe(bytes: ArrayBuffer, type: string, ms: number, limitMs: number): Promise<string> {
   const r = await call("/api/assistant/voice/transcribe", {
     method: "POST",
     headers: { "Content-Type": type.split(";")[0] || "audio/webm", "X-Audio-Duration-Ms": String(Math.round(ms)) },
     body: Buffer.from(bytes),
     // A stuck pass must not hold the final one back for ever (one at a time, C11).
-    signal: AbortSignal.timeout(STT_LIMIT_MS),
+    signal: AbortSignal.timeout(limitMs),
   })
   if (!r.ok) throw await errorOf(r)
-  const d = (await r.json()) as { text?: string }
+  const d = (await r.json()) as { text?: string; engine?: unknown }
+  if (typeof d.engine === "string") lastEngine = d.engine
   return String(d.text || "").trim()
 }
 
@@ -183,10 +187,12 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
   const live = (): boolean => mine === turn
   clearRest()
   if (ms < MIN_TALK_MS) return note("Hold the orb while you speak, then let go.")
-  o.show({ state: "thinking", text: "Writing it down…" })
+  o.show({ state: "thinking", ...writingNote(lastEngine, 0) })
+  // A long wait never looks stuck: past SLOW_STT_MS the pill says why it may be slow.
+  const slow = setTimeout(() => { if (live()) o.show({ state: "thinking", ...writingNote(lastEngine, SLOW_STT_MS) }) }, SLOW_STT_MS)
   try {
     // Waits for a rolling pass still running, so two never run at once (C11).
-    const words = await stt.run(() => transcribe(bytes, type, ms))
+    const words = await stt.run(() => transcribe(bytes, type, ms, FINAL_STT_LIMIT_MS)).finally(() => clearTimeout(slow))
     if (!live()) return
     if (!words) return note("Nothing was heard.", "Try again a little closer to the microphone.")
     const agent = await agentNow()
@@ -279,7 +285,7 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     if (!o.isOrb(e)) return
     if (!(bytes instanceof ArrayBuffer) || typeof type !== "string" || !Number.isFinite(ms)) return o.send("orb:partial", null, id)
     const mine = turn
-    const pass = stt.tryRun(() => transcribe(bytes, type, ms as number))
+    const pass = stt.tryRun(() => transcribe(bytes, type, ms as number, ROLLING_STT_LIMIT_MS))
     if (!pass) return o.send("orb:partial", null, id)
     pass.then(
       (text) => o.send("orb:partial", mine === turn ? newestPhrase(text) : null, id),

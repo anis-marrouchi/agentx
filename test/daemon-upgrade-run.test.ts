@@ -28,6 +28,9 @@ const h = vi.hoisted(() => ({
   /** Calls to pruneReleases (#2495). */
   pruned: [] as any[],
   linksMoved: 0,
+  /** What refreshDesktopApp answers, and the calls it got. */
+  desktop: { result: "unchanged" } as any,
+  desktopCalls: [] as any[],
 }))
 
 vi.mock("child_process", async (orig) => ({
@@ -66,6 +69,9 @@ vi.mock("../src/daemon/upgrade-prune", () => ({
   moveReleaseLinks: vi.fn(() => { h.linksMoved = (h.linksMoved ?? 0) + 1; return [] }),
   pruneReleases: vi.fn((o: any) => { h.pruned.push(o); return { keep: o.keep, pruned: [{ dir: "/r/agentx-release-old", bytes: 1024 }], keptInUse: [], freedBytes: 1024 } }),
 }))
+vi.mock("../src/desktop/app-refresh", () => ({
+  refreshDesktopApp: async (o: any) => { h.desktopCalls.push({ releaseDir: o.releaseDir, version: o.version, commit: o.commit }); return h.desktop },
+}))
 vi.mock("../src/daemon/shutdown", () => ({ writeShutdownRequest: () => {} }))
 vi.mock("../src/daemon/upgrade-native", () => ({ ensureNativeModules: () => ({ ok: true, detail: "loads" }) }))
 vi.mock("../src/commands/daemon-http", () => {
@@ -97,7 +103,7 @@ vi.mock("../src/commands/daemon-http", () => {
 const html = () => new Response("<html>" + "x".repeat(4096) + "</html>", { status: 200, headers: { "content-type": "text/html" } })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 
-async function run(over: { timeoutMin?: number; keepReleases?: number } = {}) {
+async function run(over: { timeoutMin?: number; keepReleases?: number; desktopApp?: boolean } = {}) {
   vi.resetModules()
   const { runUpgrade } = await import("../src/commands/daemon-upgrade-run")
   const code = await runUpgrade({ dir: join(h.root, "new"), timeoutMin: 1, force: false, bootTimeoutMin: 1, hubWaitMs: 0, ...over })
@@ -279,5 +285,44 @@ describe("daemon upgrade run: drain the queue instead of waiting for idle (#2360
     expect(code).toBe(0)
     expect(last.drain).toBeUndefined()
     expect(h.posts).toEqual(["/daemon/upgrade/hold"])
+  })
+  it("rebuilds the desktop app after the daemon is up and says so (#2605 follow-up)", async () => {
+    h.desktopCalls = []
+    h.desktop = { result: "rebuilt", app: "/Applications/AgentX.app", restarted: true, to: { version: "0.2.0", commit: "abc12345", sourceHash: "x", builtAt: "2026-11-29T08:10:00.000Z" } }
+    h.fetch = (url) => {
+      if (url.startsWith("http://peer.test")) return json({ version: "0.2.0", commit: "abc12345" })
+      if (url.endsWith("/api/app/conversations")) return json({ error: "unpaired" }, 401)
+      return html()
+    }
+    const { code, last } = await run()
+    expect(code).toBe(0)
+    expect(h.desktopCalls).toEqual([{ releaseDir: join(h.root, "new"), version: "0.2.0", commit: "abc12345" }])
+    expect(last.desktop).toEqual(h.desktop)
+    expect(last.reason).toContain("desktop app rebuilt (built 2026-11-29 08:10Z) and restarted")
+  })
+
+  it("keeps the upgrade ok when the app rebuild fails, and names it", async () => {
+    h.desktop = { result: "failed", detail: "npm ci failed" }
+    h.fetch = (url) => {
+      if (url.startsWith("http://peer.test")) return json({ version: "0.2.0", commit: "abc12345" })
+      if (url.endsWith("/api/app/conversations")) return json({ error: "unpaired" }, 401)
+      return html()
+    }
+    const { code, last } = await run()
+    expect(code).toBe(0)
+    expect(last.result).toBe("ok")
+    expect(last.reason).toContain("desktop app NOT rebuilt, still the old build: npm ci failed")
+  })
+
+  it("leaves the desktop app alone with --no-desktop-app", async () => {
+    h.desktopCalls = []
+    h.fetch = (url) => {
+      if (url.startsWith("http://peer.test")) return json({ version: "0.2.0", commit: "abc12345" })
+      if (url.endsWith("/api/app/conversations")) return json({ error: "unpaired" }, 401)
+      return html()
+    }
+    const { last } = await run({ desktopApp: false })
+    expect(h.desktopCalls).toEqual([])
+    expect(last.desktop).toBeUndefined()
   })
 })
