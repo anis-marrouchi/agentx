@@ -6,14 +6,45 @@
 // events (an agent replies, a question arrives). The reply shapes are the
 // daemon's own (ShellPage.tsx, waiting.ts, hub-agents.ts, chat-stream.ts).
 // Nothing leaves the page.
-import type { SimEvent, SimSeed, SimWaiting } from "../types"
+import { SEED_MODELS } from "../../../../../src/agents/conventions/seed-models"
+import type { SimEvent, SimRequest, SimRunLine, SimSeed, SimWaiting } from "../types"
 
 export const SIM_NODE = "sim"
 
+/** The demo agents run on Claude Code. An agent with no `model` in the seed
+ *  gets the engine's current Sonnet from the pickers' own list, so the
+ *  composer never shows an old model name (#2639 review C2). */
+export const SIM_TIER = "claude-code"
+export const SIM_DEFAULT_MODEL =
+  SEED_MODELS[SIM_TIER].find((m) => m.choice === "sonnet")?.id ?? SEED_MODELS[SIM_TIER][0].id
+
 interface Msg { seq: number; role: "user" | "assistant"; content: string; status: "pending" | "done" | "error"; taskId: string | null }
 interface Thread { id: string; agentId: string; messages: Msg[] }
-interface Run { taskId: string; agent: string; thread: string; text: string; done: boolean; listeners: Set<RunListener> }
+interface Run { taskId: string; agent: string; thread: string; text: string; done: boolean; listeners: Set<RunListener>; ask?: string; startedAt?: number }
 interface RunListener { chunk(text: string): void; end(): void }
+
+/** A request as the feed and the Task page read it (the shapes of WallPost,
+ *  WallPlanStep and WallEvent in src/daemon/wall-api.ts, the parts drawn). */
+interface Req {
+  post: {
+    id: string; state: string; headline: string; owner: string; askedBy: string; createdAt: number; lastMoveAt: number
+    runs: number; runMs: number; lastRun: { taskId: string; agentId: string } | null
+    result: { text: string; at: number; from: "reply"; taskId: string | null; agentId: string | null } | null
+    closedAt: number | null; node: { name: string; peer: null; daemonUrl: string }
+  }
+  events: { at: number; kind: string; who: string | null; text: string; status?: string | null; ref?: string; durationMs?: number | null }[]
+  plan: { idx: number; name: string; agentId: string; state: string; doneWhen: string; evidence: null; note: null; updatedAt: number }[]
+}
+
+/** U+2028 keeps a multi-line tool result on its one stream line (parse.ts). */
+const LS = " "
+/** A run line as the daemon's stream writes it (registry.ts, parse.ts). */
+export function runLineText(l: Exclude<SimRunLine, { plan: number }>): string[] {
+  if (typeof l === "string") return [l + "\n"]
+  if ("thought" in l) return ["💭 " + l.thought.split("\n").join(LS) + "\n"]
+  const call = "→ " + l.tool + "(" + (l.input ?? "") + ")\n"
+  return l.result == null ? [call] : [call, "← " + l.result.split("\n").join(LS) + "\n"]
+}
 
 /** A fixed day, so screenshots do not change from run to run. */
 const NOW = Date.parse("2026-11-30T09:41:00Z")
@@ -24,6 +55,10 @@ export class SimBackend {
   waiting: SimWaiting[]
   runs = new Map<string, Run>()
   status = new Map<string, "idle" | "working" | "done">()
+  requests = new Map<string, Req>()
+  /** First-read delay per page (seed.loadMs), and the pages read once. */
+  readonly loadMs: number
+  private seen = new Set<string>()
   /** Paths the app asked for that this backend does not know (for checks). */
   misses: string[] = []
   private seq = 1
@@ -33,7 +68,9 @@ export class SimBackend {
   constructor(seed: SimSeed) {
     this.agents = seed.agents
     this.waiting = [...(seed.waiting ?? [])]
+    this.loadMs = Math.max(60, seed.loadMs ?? 60)
     for (const a of seed.agents) this.status.set(a.id, a.status ?? "idle")
+    for (const r of seed.requests ?? []) this.addRequest(r)
     for (const t of seed.threads ?? []) {
       this.threads.set(t.id, {
         id: t.id, agentId: t.agent,
@@ -48,12 +85,21 @@ export class SimBackend {
 
   // --- Reads ---
 
+  /** How long this read waits: seed.loadMs the first time a page (path)
+   *  is read, so the Hub's skeleton shows; 60 ms after that. */
+  delayFor(url: URL): number {
+    const key = url.pathname
+    if (this.seen.has(key)) return 60
+    this.seen.add(key)
+    return this.loadMs
+  }
+
   handle(method: string, url: URL, body: unknown): { status: number; json: unknown } {
     const p = url.pathname
     const q = url.searchParams
     const ok = (json: unknown) => ({ status: 200, json })
     if (method === "GET") {
-      if (p === "/api/agents") return ok(this.agents.map((a) => ({ id: a.id, name: a.name, model: a.model ?? "claude-sonnet-4-6" })))
+      if (p === "/api/agents") return ok(this.agents.map((a) => ({ id: a.id, name: a.name, tier: SIM_TIER, model: a.model ?? SIM_DEFAULT_MODEL })))
       if (p === "/api/admin/hub/agents") return ok(this.hubAgents())
       if (p === "/api/admin/approvals") return ok({ desk: { count: this.waiting.length, later: 0, items: this.waiting.map((w, i) => this.deskItem(w, i)) } })
       if (p === "/api/assistant/threads") return ok({ threads: this.threadsOf(q.get("agent") || "").map((t) => ({ id: t.id })) })
@@ -61,7 +107,19 @@ export class SimBackend {
         const t = this.threads.get(q.get("id") || "")
         return t ? ok({ node: SIM_NODE, thread: { id: t.id, agentId: t.agentId, node: null }, messages: t.messages }) : { status: 404, json: { error: "no such thread" } }
       }
-      if (p === "/api/live") return ok({ quick: true, nodes: [] })
+      if (p === "/api/live") return ok({ quick: true, nodes: [this.liveNode()] })
+      if (p === "/api/admin/wall") return ok({ owner: true, pending: false, posts: [...this.requests.values()].map((r) => r.post).reverse() })
+      if (p === "/api/admin/wall/thread") {
+        const id = q.get("id") || ""
+        const task = q.get("task") || ""
+        const r = this.requests.get(id) ?? [...this.requests.values()].find((x) => x.events.some((e) => e.ref === task))
+        return r ? ok({ node: SIM_NODE, post: r.post, events: r.events, plan: r.plan }) : { status: 404, json: { error: "no such request" } }
+      }
+      if (p === "/api/task/history") {
+        const run = this.runs.get(q.get("task") || "")
+        if (!run) return { status: 404, json: { error: "no such run" } }
+        return ok({ message: run.ask, sender: "you", ok: true, transcript: run.text, startedAt: new Date(run.startedAt ?? NOW).toISOString(), endedAt: new Date(NOW).toISOString() })
+      }
     }
     if (method === "POST") {
       if (p === "/api/assistant") return ok(this.send(body as { agentId?: string; threadId?: string; message?: string }))
@@ -126,11 +184,93 @@ export class SimBackend {
   }
 
   /** The run's stream, as /api/task/stream sends it. */
-  listen(taskId: string, l: RunListener): { initial: string; done: boolean; stop(): void } {
+  listen(taskId: string, l: RunListener): { initial: string; done: boolean; message?: string; stop(): void } {
     const run = this.runs.get(taskId)
     if (!run) return { initial: "", done: true, stop() {} }
     run.listeners.add(l)
-    return { initial: run.text, done: run.done, stop: () => run.listeners.delete(l) }
+    return { initial: run.text, done: run.done, message: run.ask, stop: () => run.listeners.delete(l) }
+  }
+
+  // --- Requests (the feed and the Task page) ---
+
+  /** The live snapshot: this computer, its agents, the runs going now
+   *  (the feed and the Task page tell a live run by it). */
+  private liveNode() {
+    const running = [...this.runs.values()].filter((r) => !r.done && this.requests.has(r.thread))
+    return {
+      url: SIM_NODE, name: "This computer",
+      agents: this.agents.map((a) => ({
+        id: a.id, name: a.name,
+        runningTasks: running.filter((r) => r.agent === a.id).map((r) => ({ id: r.taskId, channel: "requests", chatId: r.thread, messagePreview: r.ask ?? "" })),
+      })),
+    }
+  }
+
+  private addRequest(r: SimRequest): Req {
+    const at = NOW - 60_000
+    const req: Req = {
+      post: {
+        id: r.id, state: r.state ?? "in_progress", headline: r.headline, owner: r.agent, askedBy: "you", createdAt: at, lastMoveAt: at,
+        runs: 0, runMs: 0, lastRun: null, result: null, closedAt: null, node: { name: "This computer", peer: null, daemonUrl: SIM_NODE },
+      },
+      events: [{ at, kind: "asked", who: "you", text: r.headline }],
+      plan: (r.plan ?? []).map((s, i) => ({
+        idx: i, name: s.name, agentId: s.agent ?? r.agent, state: "pending", doneWhen: s.doneWhen ?? "", evidence: null, note: null, updatedAt: at,
+      })),
+    }
+    this.requests.set(r.id, req)
+    return req
+  }
+
+  /** A run of a request: a "run" event in its thread (in flight), its lines
+   *  streamed as the node's stream sends them, plan steps ticked on the way,
+   *  then the end (ok), and with a result the request is Done. */
+  private async runRequest(e: Extract<SimEvent, { kind: "run" }>, wait: (ms: number) => Promise<void>): Promise<void> {
+    const req = this.requests.get(e.request)
+    if (!req) throw new Error("no request " + e.request + " in this example")
+    const agent = e.agent ?? req.post.owner
+    const taskId = "sim-task-" + this.taskSeq++
+    const started = Date.now()
+    const run: Run = { taskId, agent, thread: req.post.id, text: "", done: false, listeners: new Set(), ask: req.post.headline, startedAt: started }
+    this.runs.set(taskId, run)
+    const ev = { at: started, kind: "run", who: agent, text: "", status: "in-flight" as string | null, ref: taskId, durationMs: null as number | null }
+    req.events.push(ev)
+    req.post.runs += 1
+    req.post.lastRun = { taskId, agentId: agent }
+    req.post.lastMoveAt = started
+    this.status.set(agent, "working")
+    this.emit()
+    const gap = e.lineMs ?? 900
+    const say = (t: string) => { run.text += t; for (const l of run.listeners) l.chunk(t) }
+    for (const line of e.lines) {
+      await wait(gap)
+      if (typeof line === "object" && "plan" in line) {
+        const step = req.plan[line.plan]
+        if (step) { step.state = line.state; step.updatedAt = Date.now() }
+        this.emit()
+        continue
+      }
+      const [first, second] = runLineText(line)
+      say(first)
+      if (second) { await wait(Math.round(gap / 2)); say(second) }
+    }
+    run.done = true
+    ev.status = "ok"
+    ev.durationMs = Date.now() - started
+    // The thread's run line is one plain line, as the daemon writes it;
+    // the whole result (markdown) is in the Result tab.
+    ev.text = (e.result ?? "").split("\n")[0]
+    req.post.runMs += ev.durationMs
+    if (e.result != null) {
+      const at = Date.now()
+      req.post.result = { text: e.result, at, from: "reply", taskId, agentId: agent }
+      req.post.state = "done"
+      req.post.closedAt = at
+      for (const s of req.plan) s.state = "done"
+    }
+    this.status.set(agent, "done")
+    for (const l of run.listeners) l.end()
+    this.emit()
   }
 
   // --- Events from the scenario ---
@@ -138,6 +278,15 @@ export class SimBackend {
   async push(e: SimEvent, wait: (ms: number) => Promise<void>): Promise<void> {
     if (e.kind === "waiting") { this.waiting.push(e.item); this.emit(); return }
     if (e.kind === "agent") { this.status.set(e.agent, e.status); this.emit(); return }
+    if (e.kind === "request") { this.addRequest(e.request); this.status.set(e.request.agent, "working"); this.emit(); return }
+    if (e.kind === "run") {
+      // It plays on while the next steps run (open the Plan tab while it
+      // works); `await: true` holds the steps until it ends.
+      const going = this.runRequest(e, wait)
+      if (e.await) await going
+      else going.catch((err) => console.error("[desktop sim] run", err))
+      return
+    }
     if (e.kind === "reply") {
       let t = this.threads.get(e.thread) ?? this.threadsOf(e.thread)[0]
       // An agent that speaks first, in a chat it does not have yet.

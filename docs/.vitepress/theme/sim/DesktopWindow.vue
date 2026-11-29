@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // One window on the simulated desktop (#2639): title bar, body slot. The
 // parent places it (class) and orders it (z). Opens with a short scale+fade.
-defineProps<{ title: string; open: boolean; focused?: boolean; z?: number; dark?: boolean }>()
+// `bare`: no title bar or frame, for the phone, where the app takes the screen.
+defineProps<{ title: string; open: boolean; focused?: boolean; z?: number; dark?: boolean; bare?: boolean }>()
 defineEmits<{ (e: "focus"): void }>()
 </script>
 
@@ -10,13 +11,13 @@ defineEmits<{ (e: "focus"): void }>()
     <section
       v-show="open"
       class="sim-win"
-      :class="{ focused, dark }"
+      :class="{ focused, dark, bare }"
       :style="{ zIndex: z ?? 1 }"
       :aria-label="title"
       data-slot="sim-window"
       @pointerdown="$emit('focus')"
     >
-      <header class="sim-win-bar">
+      <header v-if="!bare" class="sim-win-bar">
         <span class="sim-win-dots" aria-hidden="true"><i /><i /><i /></span>
         <span class="sim-win-title">{{ title }}</span>
       </header>
@@ -38,6 +39,7 @@ defineEmits<{ (e: "focus"): void }>()
   transform-origin: 50% 60%;
 }
 .sim-win.focused { box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 18px 44px -10px rgb(0 0 0 / 0.32); }
+.sim-win.bare, .sim-win.bare.focused { border: 0; border-radius: 0; box-shadow: none; }
 .sim-win-bar {
   position: relative;
   flex: none;

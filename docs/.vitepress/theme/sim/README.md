@@ -21,7 +21,7 @@ files.
 ## Add an example
 
 1. Copy `scenarios/ask-an-agent.json` to `scenarios/<id>.json`. Set `id`, `title` (a few words) and `blurb` (one sentence).
-2. **seed**: the agents (`status`: `idle`, `working` or `done`), any chat `threads` they already have, and the questions `waiting` on you.
+2. **seed**: the agents (`status`: `idle`, `working` or `done`; `model` optional, default the current Sonnet from `src/agents/conventions/seed-models.ts`), any chat `threads` they already have, the questions `waiting` on you, the `requests` already on the feed, and `loadMs`: how long each page's first read takes (default 60), so the Hub's own loading skeletons show.
 3. **steps**, in order. Each is one of:
    - `{"do":"caption","text":"…"}`: the line at the bottom. `""` hides it.
    - `{"do":"wait","ms":1500}`
@@ -32,16 +32,31 @@ files.
    - `{"do":"app.type","target":"placeholder:Message","text":"…"}`
    - `{"do":"app.push","event":{…}}`: something happens on the backend:
      `{"kind":"reply","thread":"<thread id or agent id>","text":"…"}` (streams word by word; markdown works),
-     `{"kind":"waiting","item":{…}}`, `{"kind":"agent","agent":"<id>","status":"working"}`.
-   - Targets: `text:<words on it>`, `label:<aria-label>`, `placeholder:<start of the placeholder>`, `css:<selector>`.
-4. Add the file to the list in `../components/TryDesktop.vue`.
+     `{"kind":"waiting","item":{…}}`, `{"kind":"agent","agent":"<id>","status":"working"}`,
+     `{"kind":"request","request":{"id":"req-…","headline":"…","agent":"<id>","plan":[{"name":"…"}]}}` (a new row on the feed, under Working),
+     `{"kind":"run","request":"req-…","lines":[…],"result":"…"}`: a run of that request. Each line streams on the Task page `lineMs` apart (default 900):
+     a string is reply text, `{"tool":"Read","input":"{…}","result":"…"}` a tool call that folds with its result, `{"thought":"…"}` a thought,
+     `{"plan":0,"state":"active"|"done"}` ticks a plan step. With `result` the request ends Done and the text (markdown) is in the Result tab.
+     The run plays on while the next steps run (open the Plan tab while it works); `"await":true` waits for its end.
+   - Add `"on":"computer"` or `"on":"phone"` to a step that is for one screen only. On a phone the terminal steps are left out.
+   - Targets: `text:<words on it>`, `label:<aria-label>`, `placeholder:<start of the placeholder>`, `css:<selector>`. A step waits up to 5 s for its target (a page may still show its skeleton).
+4. Add the file to the list in `scenarios/index.ts`.
 5. Run `pnpm docs:dev`, open `/try`, and play it. A target that is not on screen stops the example with its name in the caption.
 
 Only invented people, companies and projects in examples.
 
 ## Screenshots and clips
 
-The scene root carries `data-sim-state` (`idle`, `playing`, `paused`, `done`), `data-sim-scenario` and `data-sim-step`, so a headless browser can wait for a step and take a shot. The app window always draws the Hub at 1280 × 800 and scales it, so shots match at every size.
+The scene root carries `data-sim-state` (`idle`, `playing`, `paused`, `done`), `data-sim-scenario`, `data-sim-step`, `data-sim-form` (`computer`, `phone`) and `data-sim-stopped` (an example stopped on a missing target), so a headless browser can wait for a step and take a shot. On a computer the AgentX window opens maximised and draws the Hub 1280 px wide, scaled, so shots match at every size; on a phone the Hub draws at the phone's width, in its own phone layout.
+
+**Recording mode** is `/try/record?example=<id>[&form=phone|computer][&theme=dark][&autoplay=1]`: the scene alone, filling the browser window, no toolbar. `window.simPlay()` plays it and resolves `"done"` at the end. To make a clip (needs ffmpeg and a docs server, `pnpm docs:dev`):
+
+```sh
+node docs/.scripts/record-sim.mjs --example ask-an-agent --size 1080p   # 1920 × 1080 MP4
+node docs/.scripts/record-sim.mjs --example say-yes --size phone        # 1170 × 2532 MP4
+```
+
+If the Hub changes in a way the simulator cannot follow (its QueryClient is no longer found on the React root), the example stops at its first step with a message naming `app/sim.ts`, instead of playing on with a screen that does not update.
 
 ## Keeping it current
 

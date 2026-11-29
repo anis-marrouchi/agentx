@@ -4,7 +4,7 @@
 // windows, terminal, pointer, caption) and an AppBridge (the AgentX window).
 // Pure TS with no DOM, so a test can pass a fake scene and a fake bridge.
 
-import type { AppBridge, Scenario, SimRect, Step } from "./types"
+import type { AppBridge, Form, Scenario, SimRect, Step } from "./types"
 
 /** Where the app's page sits in the scene: its top-left corner in scene px,
  *  and how many scene px one app px takes (the app may be drawn scaled). */
@@ -40,6 +40,14 @@ export interface RunOptions {
   /** Awaited before each step; a paused player returns a promise here that
    *  resolves on resume (see createGate). */
   gate?(): Promise<void> | void
+  /** The screen it plays on (default computer). See stepsFor. */
+  form?: Form
+}
+
+/** The steps that play on this screen: those with no `on` or a matching
+ *  one; on a phone, never the terminal ones. */
+export function stepsFor(s: Scenario, form: Form = "computer"): Step[] {
+  return s.steps.filter((st) => (!st.on || st.on === form) && !(form === "phone" && st.do.startsWith("terminal.")))
 }
 
 export type RunResult = "done" | "aborted"
@@ -88,11 +96,12 @@ export async function runScenario(s: Scenario, scene: SceneApi, app: AppBridge, 
     await run(scene.clickPulse())
   }
 
+  const steps = stepsFor(s, opts.form)
   try {
-    for (let i = 0; i < s.steps.length; i++) {
+    for (let i = 0; i < steps.length; i++) {
       if (opts.gate) await run(opts.gate())
       if (signal.aborted) throw new Aborted()
-      const step = s.steps[i]
+      const step = steps[i]
       opts.onStep?.(i, step)
       switch (step.do) {
         case "caption": scene.caption(step.text); break

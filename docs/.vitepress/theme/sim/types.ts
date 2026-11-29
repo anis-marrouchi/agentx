@@ -23,7 +23,13 @@ export interface Scenario {
  *  selector (`css:[data-slot=button]`). The first visible match wins. */
 export type Target = string
 
-export type Step =
+/** Which screen a step is for. A step with no `on` plays on both. On a
+ *  phone the terminal steps are left out: a phone has no terminal. */
+export type Form = "computer" | "phone"
+
+export type Step = StepBody & { on?: Form }
+
+type StepBody =
   /** The line at the bottom of the scene says what is happening. "" hides it. */
   | { do: "caption"; text: string }
   | { do: "wait"; ms: number }
@@ -54,7 +60,34 @@ export interface SimSeed {
   threads?: SimThread[]
   /** Questions waiting on you (the "Waiting on you" page and the Needs card). */
   waiting?: SimWaiting[]
+  /** Requests already on the feed when the example starts. */
+  requests?: SimRequest[]
+  /** How long the app's first read of each page waits, in ms (default 60),
+   *  so the Hub's own loading skeletons show as they do on a real daemon
+   *  (#2639 review C3). Later reads of the same page answer at once. */
+  loadMs?: number
 }
+
+/** A request on the feed and its Task page. */
+export interface SimRequest {
+  id: string
+  /** Its title on the feed row and the Task page. */
+  headline: string
+  /** The agent that owns it. */
+  agent: string
+  /** Default in_progress. */
+  state?: "in_progress" | "waiting_owner" | "done"
+  /** The plan's steps, in order; all start "pending". */
+  plan?: { name: string; agent?: string; doneWhen?: string }[]
+}
+
+/** One line of a run's live output: plain reply text (markdown), a tool
+ *  call that folds with its result, a thought, or a tick of a plan step. */
+export type SimRunLine =
+  | string
+  | { tool: string; input?: string; result?: string }
+  | { thought: string }
+  | { plan: number; state: "active" | "done" }
 
 export interface SimAgent {
   id: string
@@ -89,6 +122,13 @@ export type SimEvent =
   | { kind: "waiting"; item: SimWaiting }
   /** An agent starts or stops working, or has finished today's work. */
   | { kind: "agent"; agent: string; status: "idle" | "working" | "done" }
+  /** A new request shows on the feed (Working). */
+  | { kind: "request"; request: SimRequest }
+  /** A run of the request goes: its lines stream on the Task page one by
+   *  one (`lineMs` apart, default 900), tool calls folded. With `result` the
+   *  run ends the request: Done, and the text in the Result tab. It plays
+   *  on while the next steps run; `await: true` waits for its end. */
+  | { kind: "run"; request: string; agent?: string; lines: SimRunLine[]; lineMs?: number; result?: string; await?: boolean }
 
 /** A box in the app window's own pixels (0,0 = top-left of the app's page). */
 export interface SimRect { x: number; y: number; w: number; h: number }
