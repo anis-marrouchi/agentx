@@ -1038,6 +1038,16 @@ Read the guardrail decision audit trail (newest first).
 | `-n, --limit <n>` | `30` | Max rows. |
 | `--json` | — | Emit JSON. |
 
+### `agentx guard figures`
+
+Count replies and talk lines that stated a figure with no source or guess label (rule `no-source-no-number`), per agent per UTC day.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--root <dir>` | — | AgentX install root (holds .agentx/db.sqlite). |
+| `--days <n>` | `7` | Days back, today included. |
+| `--json` | — | Emit JSON. |
+
 ### `agentx guard init`
 
 Scaffold .agentx/guardrails/ with a starter policy + protected-resource example.

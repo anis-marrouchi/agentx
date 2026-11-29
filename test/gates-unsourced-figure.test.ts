@@ -67,3 +67,35 @@ describe("guardrail_decisions rows and counts", () => {
     expect(() => recordUnsourcedFigure({ agentId: "a", surface: "reply", figures: ["1"] }, closed)).not.toThrow()
   })
 })
+
+describe("quality report section", () => {
+  it("reads counts from a store file and renders them in text and markdown", async () => {
+    const { mkdtempSync, rmSync } = await import("fs")
+    const { tmpdir } = await import("os")
+    const { join } = await import("path")
+    const { readUnsourcedFigureCounts } = await import("../src/gates/unsourced-figure")
+    const { buildReport, renderReport, renderMarkdown } = await import("../src/quality/report")
+    const dir = mkdtempSync(join(tmpdir(), "nsnn-"))
+    try {
+      const path = join(dir, "db.sqlite")
+      expect(readUnsourcedFigureCounts(path, 0)).toBeNull()
+      const file = new Database(path)
+      file.exec(`CREATE TABLE guardrail_decisions (
+        id TEXT PRIMARY KEY, ts INTEGER NOT NULL, agent_id TEXT, task_id TEXT, tool TEXT NOT NULL, command TEXT,
+        resolved_target TEXT, matched_rule TEXT, verdict TEXT NOT NULL, effective_action TEXT NOT NULL, mode TEXT,
+        severity TEXT, approver TEXT, ms INTEGER)`)
+      recordUnsourcedFigure({ agentId: "secretary-agent", surface: "talk", figures: ["235"] }, file)
+      file.close()
+      const rows = readUnsourcedFigureCounts(path, 0)!
+      expect(rows).toHaveLength(1)
+      const report = buildReport([], { repo: "o/r", since: "2026-11-23", until: "2026-11-29" })
+      report.unsourcedFigures = rows
+      expect(renderReport(report)).toContain(`${rows[0].day} secretary-agent: 1`)
+      expect(renderMarkdown(report)).toContain("**No source, no number")
+      report.unsourcedFigures = []
+      expect(renderReport(report)).toContain("none in this window")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

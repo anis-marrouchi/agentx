@@ -78,6 +78,10 @@ export interface QualityReport {
    *  counted in the denominator (to compare with figures that include them). */
   excluded: { releasePrs: number; fixShareWithReleases: number | null }
   comparison?: Comparison
+  /** No source, no number (#2646): replies and talk lines that stated a
+   *  figure with no tool call, named source or guess label, per agent per
+   *  UTC day. Absent when the trace store was not read. */
+  unsourcedFigures?: Array<{ day: string; agentId: string; flags: number }>
 }
 
 export interface RowDelta {
@@ -373,7 +377,14 @@ function sections(r: QualityReport) {
       lines: [d("agent PRs", c.totals.agent), d("all non-release", c.totals.all), ...c.areas.map((a) => d(a.area, a))],
     }
   }
-  return { title, intro, tables, followUp, comparison }
+  const figures = r.unsourcedFigures
+  const unsourced = figures
+    ? {
+        heading: "No source, no number: flagged replies and talk lines per agent per day (warn only)",
+        lines: figures.length ? figures.map((f) => `${f.day} ${f.agentId}: ${f.flags}`) : ["none in this window"],
+      }
+    : null
+  return { title, intro, tables, followUp, comparison, unsourced }
 }
 
 function textTable({ label, rows }: Table): string[] {
@@ -391,6 +402,7 @@ export function renderReport(r: QualityReport): string {
   if (s.followUp) out.push(`  ${s.followUp}`)
   for (const t of rest) out.push("", ...textTable(t))
   if (s.comparison) out.push("", `  ${s.comparison.heading}`, ...s.comparison.lines.map((l) => `  ${l}`))
+  if (s.unsourced) out.push("", `  ${s.unsourced.heading}`, ...s.unsourced.lines.map((l) => `  ${l}`))
   out.push("")
   return out.join("\n")
 }
@@ -412,5 +424,6 @@ export function renderMarkdown(r: QualityReport): string {
   if (s.followUp) out.push("", s.followUp)
   for (const t of rest) out.push("", ...mdTable(t))
   if (s.comparison) out.push("", `**${s.comparison.heading}**`, "", ...s.comparison.lines.map((l) => `- ${l}`))
+  if (s.unsourced) out.push("", `**${s.unsourced.heading}**`, "", ...s.unsourced.lines.map((l) => `- ${l}`))
   return out.join("\n") + "\n"
 }

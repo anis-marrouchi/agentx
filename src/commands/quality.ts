@@ -5,6 +5,7 @@ import { resolve } from "path"
 import { loadDaemonConfig } from "@/daemon/config"
 import { detectRepo, fetchCiMinutes, fetchMergedPrs } from "@/quality/github"
 import { matchCosts, readTaskCosts } from "@/quality/cost"
+import { readUnsourcedFigureCounts } from "@/gates/unsourced-figure"
 import {
   buildReport, compareReports, renderMarkdown, renderReport, toPublic, QUALITY_REPORT_SCHEMA,
   type QualityReport, type Scope,
@@ -89,6 +90,8 @@ quality
       const cost = tasks ? matchCosts(inWindow, tasks) : new Map<number, number>()
 
       let report = buildReport(all, { repo, base: opts.base, since, until, scope: opts.scope as Scope }, { ciMinutes, cost })
+      const figures = readUnsourcedFigureCounts(opts.db, from, Date.parse(`${until}T23:59:59.999Z`))
+      if (figures) report.unsourcedFigures = figures
       if (opts.saveBaseline) saveBaseline(opts.saveBaseline, report)
       if (baseline) report = compareReports(report, baseline, opts.compare)
       if (opts.public) report = toPublic(report)

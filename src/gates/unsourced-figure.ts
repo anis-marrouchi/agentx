@@ -10,6 +10,9 @@
  * or rewritten. `agentx guard figures` counts the rows per agent per day.
  */
 import type Database from "better-sqlite3"
+import { existsSync } from "fs"
+import { createRequire } from "module"
+import { resolve } from "path"
 import { openDb } from "@/storage/sqlite"
 import { insertDecision } from "@/guard/audit"
 
@@ -100,11 +103,28 @@ export interface FigureCount {
   flags: number
 }
 
-/** Flags per agent per UTC day since a time, newest day first. */
-export function unsourcedFigureCounts(db: Database.Database, since: number): FigureCount[] {
+/** The counts from a trace store file, opened read-only. Null when the file
+ *  or its guard table is missing: the report then leaves the section out. */
+export function readUnsourcedFigureCounts(dbPath: string, since: number, until?: number): FigureCount[] | null {
+  const path = resolve(process.cwd(), dbPath)
+  if (!existsSync(path)) return null
+  let db: Database.Database | undefined
+  try {
+    const Ctor = createRequire(import.meta.url)("better-sqlite3")
+    db = new Ctor(path, { readonly: true, fileMustExist: true }) as Database.Database
+    return unsourcedFigureCounts(db, since, until)
+  } catch {
+    return null // no guardrail_decisions table on this node
+  } finally {
+    db?.close()
+  }
+}
+
+/** Flags per agent per UTC day in [since, until], newest day first. */
+export function unsourcedFigureCounts(db: Database.Database, since: number, until = Number.MAX_SAFE_INTEGER): FigureCount[] {
   return db.prepare(
     `SELECT date(ts / 1000, 'unixepoch') AS day, COALESCE(agent_id, '?') AS agentId, COUNT(*) AS flags
-     FROM guardrail_decisions WHERE matched_rule = ? AND ts >= ?
+     FROM guardrail_decisions WHERE matched_rule = ? AND ts >= ? AND ts <= ?
      GROUP BY day, agentId ORDER BY day DESC, flags DESC, agentId`,
-  ).all(UNSOURCED_FIGURE_RULE, since) as FigureCount[]
+  ).all(UNSOURCED_FIGURE_RULE, since, until) as FigureCount[]
 }
