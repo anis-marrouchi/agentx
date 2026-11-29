@@ -1,4 +1,4 @@
-import { WikiStore } from "./store"
+import { WikiStore, type EntryHead } from "./store"
 import { resolve } from "path"
 import { existsSync, readdirSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "fs"
 import type { WikiEntry } from "./types"
@@ -114,7 +114,7 @@ export class WikiHub {
       .sort()
   }
 
-  listAgents(entries: WikiEntry[] = this.sharedStore.listEntries()): string[] {
+  listAgents(entries: Array<{ agentId: string }> = this.sharedStore.listEntryHeads()): string[] {
     const agents = new Set<string>()
 
     for (const e of entries) agents.add(e.agentId)
@@ -169,8 +169,8 @@ export class WikiHub {
    * agents and 10k entries, past the mesh client's 5 s timeout (#603).
    */
   summary(): AgentWikiSummary[] {
-    const entries = this.sharedStore.listEntries()
-    const byAgent = new Map<string, WikiEntry[]>()
+    const entries = this.sharedStore.listEntryHeads()
+    const byAgent = new Map<string, EntryHead[]>()
     for (const e of entries) {
       const list = byAgent.get(e.agentId)
       if (list) list.push(e)
@@ -191,7 +191,7 @@ export class WikiHub {
   }
 
   /** Split an agent's entries into cited by an article, read but not cited, and pending. */
-  private classifyEntries(agentId: string, all: WikiEntry[] = this.getAgentEntries(agentId)) {
+  private classifyEntries<E extends { id: string } = WikiEntry>(agentId: string, all: E[] = this.getAgentEntries(agentId) as unknown as E[]) {
     const articles = this.getAgentWiki(agentId).rebuildIndex().articles
 
     const citedIds = new Set<string>()
@@ -202,9 +202,9 @@ export class WikiHub {
     }
     const ledger = this.readLedger(agentId).entries
 
-    const cited: WikiEntry[] = []
-    const read: WikiEntry[] = []
-    const pending: WikiEntry[] = []
+    const cited: E[] = []
+    const read: E[] = []
+    const pending: E[] = []
     for (const e of all) {
       if (citedIds.has(e.id)) cited.push(e)
       else if (ledger[e.id]) read.push(e)
