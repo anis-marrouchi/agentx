@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.331.1](https://github.com/anis-marrouchi/agentx/compare/v0.331.0...v0.331.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **hub:** restore top bar back/forward and layout controls ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101)) ([#2684](https://github.com/anis-marrouchi/agentx/issues/2684)) ([47aacbc](https://github.com/anis-marrouchi/agentx/commit/47aacbcadb4393677ee7510582992a72a84f66a7))
+
 ## [0.331.0](https://github.com/anis-marrouchi/agentx/compare/v0.330.0...v0.331.0) (2026-11-29)
 
 
