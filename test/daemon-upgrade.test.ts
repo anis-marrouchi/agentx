@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   bootstrapWithRetry, chatRouteOk, checksSummary, countHolding, healthIsUpgraded, holdsUpgrade, hubPageOk, oneShotPlist, peerSkew,
-  plistNamesDir, releaseDirFromArgs, retargetPlist, runsToCut, upgradeJobLabel,
+  plistNamesDir, releaseDirFromArgs, retargetPlist, runHolds, runsToCut, upgradeJobLabel,
 } from "../src/daemon/upgrade"
 
 // Pure parts of `agentx daemon upgrade`. Nothing here runs launchctl.
@@ -131,6 +131,42 @@ describe("runs that hold a --people-only upgrade", () => {
       { agentId: "ops", channel: "a2a", taskId: "t1" },
       { agentId: "ops", channel: "cron", taskId: "t3" },
     ])
+  })
+
+  it("does not wait for request loops on an older daemon (#2227)", () => {
+    expect(holdsUpgrade({ channel: "requests" })).toBe(false)
+  })
+
+  it("follows the daemon's own holds mark when it gives one (#2227)", () => {
+    expect(holdsUpgrade({ channel: "telegram", holds: false })).toBe(false)
+    expect(holdsUpgrade({ channel: "a2a", holds: true })).toBe(true)
+    const running = [
+      { agentId: "desk", taskId: "t1", channel: "whatsapp", holds: true },
+      { agentId: "ops", taskId: "t2", channel: "telegram", holds: false },
+    ]
+    expect(countHolding(running)).toBe(1)
+    expect(runsToCut(running)).toEqual([{ agentId: "ops", channel: "telegram", taskId: "t2" }])
+  })
+})
+
+describe("which of its runs the daemon marks as holding (#2227)", () => {
+  it("holds for the owner's and clients' chats", () => {
+    expect(runHolds({ channel: "telegram", personRole: "owner" })).toBe(true)
+    expect(runHolds({ channel: "whatsapp", personRole: "client" })).toBe(true)
+    expect(runHolds({ channel: "dashboard", personRole: "owner" })).toBe(true)
+  })
+
+  it("does not hold for other people's chats or unknown senders", () => {
+    expect(runHolds({ channel: "telegram", personRole: "member" })).toBe(false)
+    expect(runHolds({ channel: "whatsapp", personRole: "guest" })).toBe(false)
+    expect(runHolds({ channel: "whatsapp" })).toBe(false)
+    expect(runHolds({ channel: "whatsapp", personRole: null })).toBe(false)
+  })
+
+  it("never holds for the fleet's own channels, whoever started the chain", () => {
+    for (const channel of ["a2a", "requests", "cron", "workflow", "reminder", "a2a@peer"]) {
+      expect(runHolds({ channel, personRole: "owner" })).toBe(false)
+    }
   })
 })
 

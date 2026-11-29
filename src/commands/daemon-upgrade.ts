@@ -47,7 +47,8 @@ export const upgradeCommand = new Command("upgrade")
   .option("--expect-version <version>", "refuse unless the release reports this version")
   .option("--timeout <minutes>", "how long to wait for running tasks to finish", "60")
   .option("--force", "restart even if tasks are still running when --timeout runs out")
-  .option("--people-only", "wait only for runs a person is waiting on; the fleet's own runs (agent to agent, schedules, workflows) get the drain time and are cut")
+  .option("--people-only", "(the default since #2227; kept so older commands work) wait only for the owner's and clients' runs")
+  .option("--wait-all", "wait for every run to finish, the fleet's own included (the old full-idle wait)")
   .option("--boot-timeout <minutes>", "how long the new daemon may take to answer", "5")
   .option("--keep-releases <n>", "release folders kept beside the new one after an ok upgrade, live and rollback included (0 keeps all)", String(DEFAULT_KEEP_RELEASES))
   .option("--no-desktop-app", "do not rebuild the installed desktop app (AgentX.app) when the release changes apps/desktop")
@@ -63,7 +64,8 @@ export const upgradeCommand = new Command("upgrade")
       timeoutMin: Number(opts.timeout),
       force: !!opts.force,
       bootTimeoutMin: Number(opts.bootTimeout),
-      peopleOnly: !!opts.peopleOnly,
+      // Waits only for the owner's and clients' runs unless --wait-all (#2227).
+      peopleOnly: !opts.waitAll,
       keepReleases: Number(opts.keepReleases),
       desktopApp: opts.desktopApp !== false,
     }
@@ -117,7 +119,7 @@ export const upgradeCommand = new Command("upgrade")
       "--timeout", String(runOpts.timeoutMin), "--boot-timeout", String(runOpts.bootTimeoutMin),
       "--keep-releases", String(keep),
       ...(runOpts.force ? ["--force"] : []),
-      ...(runOpts.peopleOnly ? ["--people-only"] : []),
+      ...(runOpts.peopleOnly ? [] : ["--wait-all"]),
       ...(runOpts.desktopApp === false ? ["--no-desktop-app"] : []),
       ...(opts.expectVersion ? ["--expect-version", opts.expectVersion] : []),
       ...(opts.config ? ["-c", resolve(opts.config)] : [])]

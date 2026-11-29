@@ -39,6 +39,11 @@ export interface RunningSummary {
   chatId?: string
   step?: string
   ageSeconds: number
+  /** The listed person's role, when the turn resolved to one. */
+  personRole?: string
+  /** Whether this run holds a daemon upgrade back: an owner or client
+   *  chat (#2227, daemon/upgrade.ts runHolds). */
+  holds?: boolean
 }
 
 export interface RestartApiContext {
