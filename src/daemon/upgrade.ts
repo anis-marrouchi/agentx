@@ -51,6 +51,23 @@ export function upgradeJobLabel(daemonLabel: string): string {
   return `${daemonLabel}.upgrade`
 }
 
+/** Set in the one-shot job's environment to its own label. `--run` refuses
+ *  without it (#2697): run inline from an agent's shell, the runner is a
+ *  child of the daemon, so booting the daemon out kills the runner before it
+ *  bootstraps the new one, and AgentX stays down with no RESULT. */
+export const UPGRADE_JOB_ENV = "AGENTX_UPGRADE_JOB"
+
+/** Why `--run` must not go on in this process, or null when it runs inside
+ *  the one-shot upgrade job. */
+export function inlineRunRefusal(env: Record<string, string | undefined>): string | null {
+  if (env[UPGRADE_JOB_ENV]) return null
+  return "--run is internal: it only runs inside the one-shot launchd upgrade job. Run the same command without --run."
+}
+
+/** Signals that end the runner early. Each still leaves a RESULT line and
+ *  last.json (#2697: a SIGTERM left neither). */
+export const RUNNER_STOP_SIGNALS = ["SIGTERM", "SIGHUP", "SIGINT"] as const
+
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
 export interface OneShotJob {
@@ -244,7 +261,9 @@ export function checksSummary(skew: ReadonlyArray<PeerSkew>, hub: ReadonlyArray<
 export interface UpgradeOutcome {
   /** "degraded": the daemon is up on the new version (`/health` ok) but the
    *  Hub page or chat route fails. No rollback: only a failed `/health` rolls back. */
-  result: "ok" | "degraded" | "rolled-back" | "down" | "refused"
+  /** "killed": the runner got a stop signal before it finished; the daemon
+   *  may be down. */
+  result: "ok" | "degraded" | "rolled-back" | "down" | "refused" | "killed"
   from: { dir: string; version: string | null }
   to: { dir: string; version: string }
   jobs: string[]

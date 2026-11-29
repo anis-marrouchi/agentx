@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { join, resolve } from "path"
 import { launchdDomain, launchdPlistPath } from "@/daemon/restart-host"
 import { bootstrapJob, hasLaunchd, jobLoaded, jobPid, readPlistJson } from "@/native/macos/launchd"
-import { oneShotPlist, releaseDirFromArgs, upgradeJobLabel } from "@/daemon/upgrade"
+import { inlineRunRefusal, oneShotPlist, releaseDirFromArgs, UPGRADE_JOB_ENV, upgradeJobLabel } from "@/daemon/upgrade"
 import { DEFAULT_KEEP_RELEASES } from "@/daemon/upgrade-prune"
 import { daemonBase, getJson } from "./daemon-http"
 import { releaseVersion, runUpgrade, type UpgradeRunOptions } from "./daemon-upgrade-run"
@@ -73,7 +73,11 @@ export const upgradeCommand = new Command("upgrade")
     if (!Number.isFinite(runOpts.bootTimeoutMin) || runOpts.bootTimeoutMin <= 0) fail("--boot-timeout must be a number of minutes")
     const keep = runOpts.keepReleases ?? 0
     if (!Number.isInteger(keep) || (keep !== 0 && keep < 2)) fail("--keep-releases must be 0 (keep all) or 2 or more (the live release and its rollback)")
-    if (opts.run) process.exit(await runUpgrade(runOpts))
+    if (opts.run) {
+      const refusal = inlineRunRefusal(process.env)
+      if (refusal) fail(refusal, "It moves the daemon from its own launchd job; started from a shell inside the daemon, it dies with it (#2697).")
+      process.exit(await runUpgrade(runOpts))
+    }
 
     if (!hasLaunchd()) fail("agentx daemon upgrade works with launchd (macOS) only for now.", "On Linux, point the systemd unit at the new release and run: agentx daemon restart --reload-service")
 
@@ -123,7 +127,7 @@ export const upgradeCommand = new Command("upgrade")
       ...(runOpts.desktopApp === false ? ["--no-desktop-app"] : []),
       ...(opts.expectVersion ? ["--expect-version", opts.expectVersion] : []),
       ...(opts.config ? ["-c", resolve(opts.config)] : [])]
-    const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }
+    const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "", [UPGRADE_JOB_ENV]: job.label }
     if (process.env.AGENTX_DRAIN_TIMEOUT_MS) env.AGENTX_DRAIN_TIMEOUT_MS = process.env.AGENTX_DRAIN_TIMEOUT_MS
     writeFileSync(plistPath, oneShotPlist({ label: job.label, programArguments: args, workingDirectory: cwd, logPath, environment: env }))
     writeFileSync(logPath, "")

@@ -13,7 +13,7 @@ import { readWidgetKeep } from "@/daemon/upgrade-keep"
 import { loadDaemonConfig } from "@/daemon/config"
 import {
   chatRouteOk, checksSummary, daemonNodeFromArgs, healthIsUpgraded, hubPageOk, peerSkew, releaseDirFromArgs, retargetPlist, runsToCut,
-  upgradeJobLabel, type HubProbe, type PeerSkew, type UpgradeOutcome,
+  RUNNER_STOP_SIGNALS, upgradeJobLabel, type HubProbe, type PeerSkew, type UpgradeOutcome,
 } from "@/daemon/upgrade"
 import { linkDirs, listLinks, moveReleaseLinks, pruneReleases } from "@/daemon/upgrade-prune"
 import { refreshDesktopApp } from "@/desktop/app-refresh"
@@ -160,6 +160,13 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
     writeFileSync(resolve(upDir, "last.json"), JSON.stringify(outcome, null, 2) + "\n")
     log(`RESULT ${result}${reason ? `: ${reason}` : ""}`)
     return result === "ok" ? 0 : 1
+  }
+  // A stop signal still leaves a RESULT line and last.json (#2697).
+  for (const sig of RUNNER_STOP_SIGNALS) {
+    process.once(sig, () => {
+      finish("killed", `runner got ${sig}; the daemon (${info?.service?.label ?? "?"}) may be down, check it first`)
+      process.exit(1)
+    })
   }
 
   log(`upgrade to ${o.dir} (runner PID ${process.pid})`)
