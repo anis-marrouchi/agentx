@@ -27,6 +27,7 @@ agentx-data/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
 docs/.vitepress/.temp/
+docs/public/try/alpine.erofs
 
 src/web/workflow-editor/HANDOFF.md
 
