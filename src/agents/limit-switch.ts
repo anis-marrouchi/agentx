@@ -106,6 +106,20 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
 
 function hold(why: string): MoveDecision { return { kind: "hold", why, tried: [] } }
 
+/**
+ * `agentx_node move` (S3): why a move to `cli` is refused now, or null when
+ * it may be recorded as pending. The same checks as the rule, for one CLI.
+ */
+export function checkMoveRequest(input: MoveInput, cli: CliProvider, deps: MoveDeps): string | null {
+  const ls = input.settings
+  if (!ls?.cli) return "switch CLI is off"
+  const agent = ls.agents[input.agentId]
+  if (!agent?.clis.includes(cli)) return `${cli} is not allowed for ${input.agentId}`
+  const last = ls.lastMove?.[input.agentId]
+  const justLeft = last && input.now - last.at < MIN_STAY_MS ? last.from : undefined
+  return refusal(cli, providerOfTier(input.tier), justLeft, agent.accepted, input, deps)
+}
+
 function refusal(cli: CliProvider, own: CliProvider | undefined, justLeft: CliProvider | undefined, accepted: string[], input: MoveInput, deps: MoveDeps): string | null {
   if (cli === own) return "it is the agent's own CLI"
   if (cli === "antigravity") return "Antigravity has no MCP and no usage reader yet (#2348)"

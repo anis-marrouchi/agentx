@@ -277,6 +277,8 @@ import { readCodexPlanUsageCached } from "@/agents/codex-plan-usage"
 import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
 import { NodeEnvironment } from "@/node-env"
+import { runSensor } from "@/node-env/run-sensor"
+import { requestMove } from "@/agents/limit-switch-move"
 import { formatNode } from "@/node-env/format"
 import { handleRoutineFire, ROUTINE_FIRE_PATH } from "@/daemon/routine-fire"
 import { startManualWorkflowRun } from "@/daemon/workflow-manual-run"
@@ -8493,6 +8495,17 @@ export class AgentXDaemon {
           return
         }
         this.json(res, 200, report)
+        return
+      }
+
+      // `agentx_node move` (#2351 S3): a pending move to another CLI for the
+      // agent's next new session, checked like the switch rule checks it.
+      if (req.method === "POST" && path === "/api/node/move") {
+        const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
+        const r = await requestMove(body, this.config.agents, (id) => runSensor(id, this.config.agents, { installed: (c) => this.nodeEnv.installed(c) }))
+        if (!r.ok) { this.json(res, r.status, { error: r.error }); return }
+        this.log(`[${String(body.agent)}] cli switch: pending move to ${r.pending.cli} (${r.pending.reason})`)
+        this.json(res, 200, { pending: r.pending })
         return
       }
 
