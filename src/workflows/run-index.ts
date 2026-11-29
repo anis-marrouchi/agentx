@@ -49,12 +49,16 @@ export class RunIndex {
   ready = false
   private building?: Promise<{ files: number; read: number }>
   private loaded = false
+  /** Runs noted while a walk is going: kept even if the walk missed them.
+   *  A path set, not an mtime compare: a file's mtime can lag Date.now(). */
+  private notedDuringWalk?: Set<string>
 
   constructor(private readonly dirs: string[], private readonly file: string) {}
 
   /** A run this process wrote: one stat of its own file. */
   note(path: string, run: WorkflowRun | null): void {
     if (!run) { this.entries.delete(path); return }
+    this.notedDuringWalk?.add(path)
     let st: { mtimeMs: number; size: number }
     try { st = statSync(path) } catch { this.entries.delete(path); return }
     this.entries.set(path, summary(run, st))
@@ -75,7 +79,16 @@ export class RunIndex {
     const batch = Math.max(1, opts.batch ?? 100)
     const pause = opts.pause ?? (() => new Promise<void>((r) => setImmediate(r)))
     if (!this.loaded) { this.loaded = true; this.load() }
-    const startedAt = Date.now()
+    const noted = new Set<string>()
+    this.notedDuringWalk = noted
+    try {
+      return await this.walkFolders(read, batch, pause, noted)
+    } finally {
+      this.notedDuringWalk = undefined
+    }
+  }
+
+  private async walkFolders(read: (path: string) => WorkflowRun | null, batch: number, pause: () => Promise<void>, noted: Set<string>): Promise<{ files: number; read: number }> {
     const seen = new Set<string>()
     let files = 0
     let opened = 0
@@ -107,7 +120,7 @@ export class RunIndex {
       }
     }
     // Gone from disk. A run noted while this walk was going is kept.
-    for (const [path, s] of this.entries) if (!seen.has(path) && s.mtime < startedAt) this.entries.delete(path)
+    for (const path of [...this.entries.keys()]) if (!seen.has(path) && !noted.has(path)) this.entries.delete(path)
     this.ready = true
     this.save()
     // Entries saved before step 2 lack what summaries() needs: read them
