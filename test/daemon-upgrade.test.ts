@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   bootstrapWithRetry, chatRouteOk, checksSummary, countHolding, healthIsUpgraded, holdsUpgrade, hubPageOk, oneShotPlist, peerSkew,
-  plistNamesDir, releaseDirFromArgs, retargetPlist, runHolds, runsToCut, upgradeJobLabel,
+  inlineRunRefusal, plistNamesDir, releaseDirFromArgs, retargetPlist, runHolds, runsToCut, RUNNER_STOP_SIGNALS, UPGRADE_JOB_ENV,
+  upgradeJobLabel,
 } from "../src/daemon/upgrade"
 
 // Pure parts of `agentx daemon upgrade`. Nothing here runs launchctl.
@@ -64,6 +65,20 @@ describe("the one-shot upgrade job", () => {
 
   it("escapes XML in values", () => {
     expect(text).toContain("<string>a&lt;b&amp;c</string>")
+  })
+})
+
+describe("--run outside the one-shot job (#2697)", () => {
+  it("is refused from a plain shell", () => {
+    expect(inlineRunRefusal({ PATH: "/usr/bin" })).toMatch(/without --run/)
+  })
+
+  it("goes on inside the one-shot job", () => {
+    expect(inlineRunRefusal({ [UPGRADE_JOB_ENV]: upgradeJobLabel("com.example.agentx") })).toBeNull()
+  })
+
+  it("still records a result on SIGTERM", () => {
+    expect(RUNNER_STOP_SIGNALS).toContain("SIGTERM")
   })
 })
 
