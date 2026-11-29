@@ -5,6 +5,20 @@
 // and stdout is one JSON event per line: `init`, `step_update`, `result`.
 // Nothing here starts a process; runtime.ts does.
 
+import { redactSecrets } from "./memory-trust"
+
+/** Every string in a parsed event, with credential shapes replaced. */
+export function redactDeep<T>(value: T): T {
+  if (typeof value === "string") return redactSecrets(value) as T
+  if (Array.isArray(value)) return value.map(redactDeep) as T
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) out[k] = redactDeep(v)
+    return out as T
+  }
+  return value
+}
+
 /** The binary. It installs to ~/.local/bin, which the run's PATH includes. */
 export const AGY_COMMAND = "agy"
 
@@ -70,6 +84,9 @@ export class AgyStream {
     let event: any
     try { event = JSON.parse(line) } catch { return null }
     if (!event || typeof event !== "object") return null
+    // agy keeps its Google sign-in in a file the agent can read with a tool;
+    // a token in any field never goes on to the log, the Task page or a reply (#2348).
+    event = redactDeep(event)
     const body = event.init ?? event.step_update ?? event.result ?? {}
     const id = event.conversation_id ?? body.conversation_id
     if (typeof id === "string" && id) this.sessionId = id

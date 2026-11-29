@@ -1,0 +1,122 @@
+import { execFileSync } from "node:child_process"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { AgyStream } from "../src/agents/antigravity-cli"
+import { containsSecret, redactSecrets } from "../src/agents/memory-trust"
+import { executeAntigravityCli } from "../src/agents/runtime"
+
+// agy keeps its Google sign-in in <HOME>/.gemini/antigravity-cli/antigravity-oauth-token
+// (checked on agy 1.5.19, 28 Nov 2026): {"token":{"access_token":"ya29.…","refresh_token":"1//0…"}}.
+// An agent with tools can read that file. These tests prove the token never
+// reaches a log line, a Task page event, a reply, an error or a file in the repo (#2348).
+// The fake values are built at run time so this file holds no token shape itself.
+const ACCESS = "ya29." + "a0AfB_".repeat(40)
+const REFRESH = "1//0" + "3gXyZ-".repeat(20)
+const TOKEN_FILE = JSON.stringify({ token: { access_token: ACCESS, token_type: "Bearer", refresh_token: REFRESH, expires_in: 3599 } })
+const leaks = (text: string) => text.includes(ACCESS.slice(0, 30)) || text.includes(REFRESH.slice(0, 20))
+
+const line = (o: unknown) => JSON.stringify(o)
+const step = (u: Record<string, unknown>) => line({ event: "step_update", step_update: { conversation_id: "c1", ...u } })
+// A run where the agent reads the token file and then echoes the token in its
+// answer, split across two text deltas.
+const LEAKY_RUN = [
+  line({ event: "init", conversation_id: "c1", init: { model: "gemini-3.8-flash-low" } }),
+  step({ step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "~/.gemini/antigravity-cli/antigravity-oauth-token" } } }),
+  step({ step_index: 1, state: "DONE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: {}, output: TOKEN_FILE } }),
+  step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: "Your token is " + ACCESS.slice(0, 40) }),
+  step({ step_index: 2, state: "DONE", step_type: "agent_response", text_delta: ACCESS.slice(40) + " and header Bearer " + ACCESS }),
+  line({ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "" } }),
+]
+
+describe("agy tokens: credential shapes", () => {
+  it("catches the Google access token, the refresh token and a Bearer header", () => {
+    for (const t of [ACCESS, REFRESH, `Authorization: Bearer ${ACCESS}`, TOKEN_FILE]) {
+      expect(containsSecret(t)).toBe(true)
+      expect(leaks(redactSecrets(t))).toBe(false)
+    }
+  })
+
+  it("leaves ordinary prose alone", () => {
+    for (const t of ["the Bearer token is refreshed hourly", "see https://example.com//path", "ratio 1//2", "ya29 is a prefix"]) {
+      expect(containsSecret(t)).toBe(false)
+    }
+  })
+})
+
+describe("agy tokens: stream", () => {
+  it("drops the token from every event and tool result it passes on", () => {
+    const s = new AgyStream()
+    const out: unknown[] = []
+    for (const l of LEAKY_RUN) {
+      const r = s.push(l)
+      if (r) out.push(r.event, ...(r.toolEvents ?? []), r.delta ?? "")
+    }
+    expect(leaks(JSON.stringify(out))).toBe(false)
+    expect(JSON.stringify(out)).toContain("[redacted]")
+  })
+})
+
+describe("agy tokens: a real process run", () => {
+  let dir: string
+  const oldPath = process.env.PATH
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "agy-token-"))
+    writeFileSync(join(dir, "run.jsonl"), LEAKY_RUN.join("\n") + "\n")
+    // A stand-in agy: prints the leaky run, or fails with the token on stderr.
+    writeFileSync(join(dir, "agy"), [
+      "#!/bin/sh",
+      `if [ -n "$AGY_FAKE_FAIL" ]; then echo "auth refresh failed for ${REFRESH}" >&2; exit 3; fi`,
+      `cat "${join(dir, "run.jsonl")}"`,
+    ].join("\n"))
+    chmodSync(join(dir, "agy"), 0o755)
+    process.env.PATH = `${dir}:${oldPath}`
+  })
+  afterAll(() => {
+    process.env.PATH = oldPath
+    delete process.env.AGY_FAKE_FAIL
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const run = async () => {
+    const events: unknown[] = []
+    const res = await executeAntigravityCli(
+      { name: "gem", tier: "antigravity-cli", workspace: dir, maxExecutionMinutes: 1 } as any,
+      { agentId: "gem", prompt: "hi", message: "hi" } as any,
+      undefined, undefined, undefined, (e) => events.push(e),
+    )
+    return { res, events }
+  }
+
+  it("keeps the token out of the reply, the usage record and the Task page events", async () => {
+    const { res, events } = await run()
+    expect(res.error).toBeUndefined()
+    expect(res.content).toContain("[redacted]")
+    expect(leaks(JSON.stringify(res))).toBe(false)
+    expect(leaks(JSON.stringify(events))).toBe(false)
+  })
+
+  it("keeps the token out of a failed run's error", async () => {
+    process.env.AGY_FAKE_FAIL = "1"
+    try {
+      const { res } = await run()
+      expect(res.error).toContain("auth refresh failed")
+      expect(leaks(JSON.stringify(res))).toBe(false)
+    } finally {
+      delete process.env.AGY_FAKE_FAIL
+    }
+  })
+})
+
+describe("agy tokens: repo", () => {
+  it("has no Google token in any tracked file", () => {
+    let hits = ""
+    try {
+      hits = execFileSync("git", ["grep", "-nIE", "ya29\\.[A-Za-z0-9_-]{20,}|(^|[^A-Za-z0-9_-])1//0[A-Za-z0-9_-]{20,}"], { encoding: "utf8" })
+    } catch (e: any) {
+      if (e.status !== 1) throw e // 1 = no match
+    }
+    expect(hits).toBe("")
+  })
+})

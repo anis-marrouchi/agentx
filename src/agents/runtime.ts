@@ -4,6 +4,7 @@ import { openCodeMajor, openCodeProcessPool, OpenCodeServerUnavailable } from ".
 import { execa } from "execa"
 import { codexProcessPool, CodexUnavailable } from "./codex-process"
 import { AGY_COMMAND, AgyStream, agyMissingMessage, buildAgyArgs } from "./antigravity-cli"
+import { redactSecrets } from "./memory-trust"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
 import { mkdtempSync, readFileSync, rmSync } from "fs"
@@ -1807,10 +1808,11 @@ export async function executeAntigravityCli(
       else if (stream.error) errMsg = stream.error
       else if (r.code === "ENOENT" || /ENOENT|spawn agy/i.test((r.shortMessage || "") + " " + stderrText)) errMsg = agyMissingMessage()
       else errMsg = stderrText.trim() || `Antigravity CLI exited with code ${r.exitCode ?? "unknown"}`
-      return { content: "", ...buildErrorEnvelope(errMsg), duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId() }
+      return { content: "", ...buildErrorEnvelope(redactSecrets(errMsg)), duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId() }
     }
     return {
-      content: (stream.response || stream.text).trim(),
+      // A token split across two text deltas is whole again here (#2348).
+      content: redactSecrets((stream.response || stream.text).trim()),
       duration: Date.now() - start,
       usage: stream.usage,
       billedModel: stream.model || model,
@@ -1819,7 +1821,7 @@ export async function executeAntigravityCli(
   } catch (error: any) {
     if (abortSignal?.aborted) return { content: "", error: "task cancelled by operator", errorKind: "cancelled", duration: Date.now() - start }
     const raw = /ENOENT|spawn agy/i.test(error?.message || "") ? agyMissingMessage() : error?.message
-    return { content: stream.text, ...buildErrorEnvelope(raw || "Antigravity CLI failed"), duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId() }
+    return { content: redactSecrets(stream.text), ...buildErrorEnvelope(redactSecrets(raw || "Antigravity CLI failed")), duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId() }
   } finally {
     cleanupAbort?.()
   }

@@ -114,6 +114,7 @@ A top-level `budget` with the same two keys caps all agents together: `"budget":
 - **Permissions:** `"permissionMode": "bypassPermissions"` adds `--dangerously-skip-permissions`. Without it no permission flag is sent.
 - **Skills and instructions:** agy reads skills from `<workspace>/.agents/skills` and instructions from `AGENTS.md` in the workspace.
 - **Resume:** each chat keeps its own agy conversation, so a follow-up continues it.
+- **Sign-in token:** agy keeps its Google sign-in in a file the agent can read with a tool. AgentX replaces a Google access token, refresh token or `Bearer` value with `[redacted]` in what agy sends back: the reply, the Task page, tool results, errors and logs. While a run streams, a token cut across two pieces of text can still show in the live text on the Task page; the stored reply has it replaced.
 - **In the Hub:** the agent's row in the Machines tree, the chat head and Settings show the Antigravity mark and the name **Antigravity**, whatever its `model` is (a Claude model on agy still shows the Antigravity mark).
 - **Not yet:** MCP servers (so no AgentX tools), engine pickers in the Hub and the CLI, and usage in the bottom bar. Set the tier by hand in `agentx.json`.
 
