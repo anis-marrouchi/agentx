@@ -341,6 +341,7 @@ The workflow engine. See [Workflows](/dashboard/workflows).
 | `workflows.required.agents` | object | `{}` | Per agent, by id: `true` or `false` wins over `enabled`. |
 | `workflows.required.exemptQuestions` | boolean | `true` | A plain question (no plan, only tools that change nothing) leaves no run. |
 | `workflows.required.retentionDays` | number | `30` | Task runs that ended are removed this many days after their last change, when the daemon starts and every 6 hours. `0` keeps them all. |
+| `workflows.archiveAfterDays` | integer (0–3650) | `7` | Workflow runs that ended (completed, failed or canceled) move from `_runs/` to `_archive/` this many days after their last change. This happens after the run index is built at start, then every hour. Running and paused runs stay, however old. The Hub's run lists no longer show archived runs; opening an archived run by its id still works. `0` keeps them all in `_runs/`. To check it worked, look in the daemon log for `Workflows: archived N ended run(s)`. To undo, set `0` and move the files from `_archive/` back to `_runs/`. |
 | `workflows.editor` | `"disabled"` \| `"readonly"` \| `"edit"` | `"edit"` | The dashboard's workflow editor: hidden, view only, or editable. |
 
 ## `procedures`

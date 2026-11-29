@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto"
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs"
 import { resolve, sep } from "path"
 import { currentRoot } from "@/events/envelope"
-import { RunIndex, type BuildOptions } from "./run-index"
+import { RunIndex, type BuildOptions, type RunSummary } from "./run-index"
 import { stripSecrets } from "./strip-secrets"
 import {
   type EntityRef,
@@ -111,6 +111,26 @@ function replay(run: WorkflowRun | null, text: string): WorkflowRun | null {
   return run
 }
 
+/** A run as GET /agents sees it (agents/run-workers.ts RunLike). */
+export interface RunBrief {
+  id: string
+  workflowId: string
+  status: RunStatus
+  parentRunId: string | null
+  createdAt: string
+  updatedAt: string
+  meta: { title?: string; startedBy?: string; startedByRun?: string }
+}
+
+function briefOf(s: RunSummary): RunBrief | null {
+  if (s.id === undefined || s.createdAt === undefined) return null
+  const meta: RunBrief["meta"] = {}
+  if (s.title) meta.title = s.title
+  if (s.startedBy) meta.startedBy = s.startedBy
+  if (s.startedByRun) meta.startedByRun = s.startedByRun
+  return { id: s.id, workflowId: s.workflowId, status: s.status, parentRunId: s.parentRunId ?? null, createdAt: s.createdAt, updatedAt: s.updatedAt, meta }
+}
+
 function sanitize(s: string): string {
   // Keep the set narrow so the result is always a safe single filename
   // component — `/` is replaced because otherwise it creates unintended
@@ -130,6 +150,8 @@ export class RunStore {
   readonly indexDir: string
   /** Task runs (#883): kept out of runsDir. */
   readonly tasksDir: string
+  /** Ended workflow runs past retention (#2648 step 2): not walked. */
+  readonly archiveDir: string
   readonly nodeId: string
   /** Shared with every RunStore on this folder (#2648). */
   readonly index: RunIndex
@@ -139,6 +161,7 @@ export class RunStore {
     this.runsDir = resolve(this.baseDir, "_runs")
     this.indexDir = resolve(this.baseDir, "_index")
     this.tasksDir = resolve(this.baseDir, "_tasks")
+    this.archiveDir = resolve(this.baseDir, "_archive")
     this.nodeId = opts.nodeId
     mkdirSync(this.runsDir, { recursive: true })
     mkdirSync(this.indexDir, { recursive: true })
@@ -244,7 +267,9 @@ export class RunStore {
 
   /** Read the latest snapshot of a run by replaying the jsonl log. */
   get(runId: string): WorkflowRun | null {
-    return this.readRun(this.runPath(runId))
+    const path = this.runPath(runId)
+    // Archived past retention (#2648 step 2): one more stat, on a miss only.
+    return this.readRun(path) ?? (path.startsWith(this.runsDir + sep) ? this.readRun(resolve(this.archiveDir, `${runId}.jsonl`), false) : null)
   }
 
   /** Open runs already replayed, by file (#2319). A run file only grows
@@ -456,6 +481,81 @@ export class RunStore {
       if (opts.limit && out.length >= opts.limit) break
     }
     return out
+  }
+
+  /** What GET /agents needs of each run, from the index alone: no stat and
+   *  no read (#2648 step 2). Null until the index is built, or while an
+   *  entry saved before step 2 still lacks its fields: callers fall back to
+   *  list(). Task runs left out. Same filters as list(), newest first. */
+  summaries(opts: { since?: number; active?: boolean; limit?: number } = {}): RunBrief[] | null {
+    if (!this.index.ready) return null
+    const prefix = this.runsDir + sep
+    const rows: Array<{ mtime: number; brief: RunBrief }> = []
+    for (const [path, s] of this.index.entries) {
+      if (!path.startsWith(prefix) || s.workflowId === TASK_WORKFLOW_ID) continue
+      if (opts.since && s.mtime < opts.since) continue
+      if (opts.active && s.status !== "running" && s.status !== "paused") continue
+      const brief = briefOf(s)
+      if (!brief) return null
+      rows.push({ mtime: s.mtime, brief })
+    }
+    rows.sort((a, b) => b.mtime - a.mtime)
+    const out = rows.map((r) => r.brief)
+    return opts.limit ? out.slice(0, opts.limit) : out
+  }
+
+  /** Workflow id, status and last write of the newest `limit` runs in
+   *  _runs, from the index (#2648 step 2): what the routines list and the
+   *  workflow health monitor read, which walked and stat'ed every run file
+   *  (daemon/workflow-health.ts scanRuns). Null until the index is built. */
+  runStatuses(limit = 1000): Array<{ workflowId: string; status: string; at: number }> | null {
+    if (!this.index.ready) return null
+    const prefix = this.runsDir + sep
+    const out: Array<{ workflowId: string; status: string; at: number }> = []
+    for (const [path, s] of this.index.entries) if (path.startsWith(prefix)) out.push({ workflowId: s.workflowId, status: s.status, at: s.mtime })
+    return out.sort((a, b) => b.at - a.at).slice(0, limit)
+  }
+
+  /** One run's summary from the index, by id; null when the index has no
+   *  full entry for it (callers fall back to get()). */
+  summary(runId: string): RunBrief | null {
+    if (!this.index.ready) return null
+    const s = this.index.entries.get(resolve(this.runsDir, `${runId}.jsonl`))
+    return s ? briefOf(s) : null
+  }
+
+  /** Retention for workflow runs (#2648 step 2): ended runs last written
+   *  more than `days` ago move to _archive/, out of the folders every list
+   *  and index build walks. Running and paused runs stay, however old: a
+   *  paused run may wait on a timer or on the owner. Works from the index
+   *  only, `batch` moves between pauses; does nothing until the index is
+   *  built. get() still finds an archived run. Returns how many moved. */
+  async archiveEnded(days: number, opts: BuildOptions = {}): Promise<number> {
+    if (!(days > 0) || !this.index.ready) return 0
+    const batch = Math.max(1, opts.batch ?? 200)
+    const pause = opts.pause ?? (() => new Promise<void>((r) => setImmediate(r)))
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
+    const prefix = this.runsDir + sep
+    const old: string[] = []
+    for (const [path, s] of this.index.entries) {
+      if (!path.startsWith(prefix) || s.mtime >= cutoff) continue
+      if (s.status === "running" || s.status === "paused") continue
+      old.push(path)
+    }
+    if (!old.length) return 0
+    mkdirSync(this.archiveDir, { recursive: true })
+    let moved = 0
+    for (let i = 0; i < old.length; i++) {
+      if (i > 0 && i % batch === 0) await pause()
+      const path = old[i]
+      // Written since the index saw it (reopened, or resumed): leave it.
+      try { if (statSync(path).mtimeMs >= cutoff) continue } catch { this.index.forget(path); continue }
+      try { renameSync(path, resolve(this.archiveDir, path.slice(prefix.length))) } catch { continue }
+      this.index.forget(path)
+      this.readCache.delete(path)
+      moved++
+    }
+    return moved
   }
 
   /** Every open run (running or paused; task runs left out), newest

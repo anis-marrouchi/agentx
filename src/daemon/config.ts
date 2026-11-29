@@ -3131,6 +3131,10 @@ export const daemonConfigSchema = z.object({
        *  at boot and every few hours. 0 keeps them all. */
       retentionDays: z.number().int().min(0).max(3650).default(30),
     }).default({}),
+    /** Workflow runs that ended move to _archive/ after this many days
+     *  (#2648), at boot and every hour; running and paused runs stay. The
+     *  Hub's run lists then skip them. 0 keeps them all in _runs. */
+    archiveAfterDays: z.number().int().min(0).max(3650).default(7),
     /** Controls whether the dashboard exposes the visual editor. "readonly"
      *  serves the list + run timelines but strips write controls from the
      *  page. "disabled" hides the tab entirely. */

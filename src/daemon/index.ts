@@ -445,6 +445,7 @@ export class AgentXDaemon {
   private sensors?: SensorRunner
   private callSweep?: ReturnType<typeof setInterval>
   private taskRunPrune?: ReturnType<typeof setInterval>
+  private runArchive?: ReturnType<typeof setInterval>
   private webhooks: WebhookHandler
   private github?: GitHubAdapter
   /** Pre-merge review gate (#990). Built with the GitHub channel; does
@@ -483,10 +484,12 @@ export class AgentXDaemon {
    *  file) runs once in the background, started when the store exists, in
    *  batches that yield; later reads list only the files changed since and
    *  re-read the open runs by id. */
+  //  #2648 step 2: once the run index is built, all three read it alone,
+  //  so the 2 s poll never opens a run file.
   private recentRuns = new RecentRuns(
-    (since) => this.workflowRuns?.list({ since, limit: RECENT_RUNS_CAP }) ?? [],
-    async () => (this.workflowRuns ? this.workflowRuns.listOpenYielding() : null),
-    (id) => this.workflowRuns?.get(id) ?? null,
+    (since) => this.workflowRuns?.summaries({ since, limit: RECENT_RUNS_CAP }) ?? this.workflowRuns?.list({ since, limit: RECENT_RUNS_CAP }) ?? [],
+    async () => (this.workflowRuns ? this.workflowRuns.summaries({ active: true }) ?? this.workflowRuns.listOpenYielding() : null),
+    (id) => this.workflowRuns?.summary(id) ?? this.workflowRuns?.get(id) ?? null,
   )
   private wfHealth?: { at: number; rows: ReturnType<typeof workflowHealth> }
   /** Shares the daemon's SQLite handle; absent when running without one. */
@@ -528,7 +531,8 @@ export class AgentXDaemon {
     if (this.wfHealth && Date.now() - this.wfHealth.at < 60_000) return this.wfHealth.rows
     try {
       const defs = this.workflowStore.list().map((w: { id: string; name?: string }) => ({ id: w.id, name: w.name }))
-      const rows = workflowHealth(defs, scanRuns(this.workflowRuns.runsDir))
+      // #2648 step 2: from the run index once built, not a stat of every run file.
+      const rows = workflowHealth(defs, this.workflowRuns.runStatuses() ?? scanRuns(this.workflowRuns.runsDir))
       this.wfHealth = { at: Date.now(), rows }
       return rows
     } catch { return [] }
@@ -547,7 +551,7 @@ export class AgentXDaemon {
     if (this.workflowStore && this.workflowRuns) {
       try {
         workflows = this.workflowStore.list()
-        workflowRuns = scanRuns(this.workflowRuns.runsDir)
+        workflowRuns = this.workflowRuns.runStatuses() ?? scanRuns(this.workflowRuns.runsDir)
       } catch { /* a broken workflow dir must not hide the schedules */ }
     }
     const rows = buildRoutines({ crons, cronRuns, workflows, workflowRuns })
@@ -1944,6 +1948,7 @@ export class AgentXDaemon {
     this.sensors?.stop()
     if (this.callSweep) clearInterval(this.callSweep)
     if (this.taskRunPrune) clearInterval(this.taskRunPrune)
+    if (this.runArchive) clearInterval(this.runArchive)
 
     if (this.httpServer) {
       this.httpServer.close()
@@ -5068,6 +5073,22 @@ export class AgentXDaemon {
     if (this.taskRunPrune) clearInterval(this.taskRunPrune)
     this.taskRunPrune = setInterval(pruneTaskRuns, 6 * 60 * 60 * 1000)
     this.taskRunPrune.unref?.()
+    // Retention for workflow runs (#2648 step 2): ended runs past
+    // workflows.archiveAfterDays move to _archive/, in batches that yield,
+    // after the index is built and every hour.
+    let archiving = false
+    const archiveRuns = () => {
+      if (archiving) return
+      archiving = true
+      runs.archiveEnded(this.config.workflows.archiveAfterDays ?? 7)
+        .then((n) => { if (n) this.log(`  Workflows: archived ${n} ended run(s) past workflows.archiveAfterDays`) })
+        .catch((e: any) => this.log(`  Workflows: archiving runs failed (non-fatal): ${e?.message || e}`))
+        .finally(() => { archiving = false })
+    }
+    void runs.buildIndex().then(archiveRuns, () => { /* the hourly pass retries */ })
+    if (this.runArchive) clearInterval(this.runArchive)
+    this.runArchive = setInterval(archiveRuns, 60 * 60 * 1000)
+    this.runArchive.unref?.()
     // Phase 3: webhook handler can now dispatch workflows per event-type
     // (webhooks[].triggers map). When `triggers` is unset, behavior is
     // unchanged from prior versions.
