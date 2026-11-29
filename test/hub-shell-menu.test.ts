@@ -51,7 +51,13 @@ describe("⌘K and ⌘B", () => {
     expect(shellShortcut(key("k"))).toBeNull()
     expect(shellShortcut(key("k", { metaKey: true, shiftKey: true }))).toBeNull()
     expect(shellShortcut(key("k", { ctrlKey: true, altKey: true }))).toBeNull()
-    expect(shellShortcut(key("j", { metaKey: true }))).toBeNull()
+    expect(shellShortcut(key("x", { metaKey: true }))).toBeNull()
+  })
+  it("⌘J folds or shows the right column; Ctrl J stays the browser's Downloads (#2339)", () => {
+    expect(shellShortcut(key("j", { metaKey: true }))).toBe("panel")
+    expect(shellShortcut(key("J", { metaKey: true }))).toBe("panel")
+    expect(shellShortcut(key("j", { ctrlKey: true }))).toBeNull()
+    expect(shellShortcut(key("j", { metaKey: true, shiftKey: true }))).toBeNull()
   })
 })
 

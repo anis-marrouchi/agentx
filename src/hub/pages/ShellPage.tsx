@@ -16,7 +16,7 @@
 // you (S5) open in the centre too (ShellAutomations.tsx, ShellWaiting.tsx).
 // Every other item is a link to today's page, which the old Hub draws.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react"
 import { apiGet, apiPost } from "../api"
 import { readBoot } from "../boot"
 import type { HubPageProps } from "../registry"
@@ -29,6 +29,8 @@ import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQu
 import { liveAnswer, storedAnswer, useTaskStream } from "../shell/chat-stream"
 import { hubAgentsUrl, idleModel, readMenuRail, saveMenuRail, shellShortcut, type HaAsk, type HaModel, type HaRow } from "../shell/menu"
 import { LatestConversation } from "../shell/LatestConversation"
+import { PanelGrip, useHistoryNav, useShellPanels, useViewport } from "../shell/PanelGrip"
+import { shellPanelRange, shellWidths, type HubPanelId } from "../shell/panels"
 import { callNote } from "@/calls/call-note"
 import { rowOpens, runHref } from "../shell/latest"
 import { readTasksView, saveTasksView, shellPane, type TasksView } from "../tasks"
@@ -409,15 +411,32 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
   const model = props.model ?? (props.agents ? idleModel(props.agents) : undefined)
   const menu = { ...props, model }
   const rail = width === "rail" || (width === "wide" && folded)
+  // On a computer the right column shows once the chat in view has a thread:
+  // until then it would only hold an empty state (E3). It can be folded
+  // away and shown again (#2339, shell/panels.ts).
+  const hasRight = width === "wide" && chatThread !== null
+  const viewport = useViewport()
+  const panels = useShellPanels(viewport)
+  const right = hasRight && !panels.p.cx.folded
+  const w = shellWidths(panels.p, { rail, right: hasRight, viewport })
+  const filesBtn = useRef<HTMLButtonElement>(null)
+  // A fold from the keyboard hides what had the focus: Files brings it back.
+  const foldCx = (v: boolean, focus = false) => {
+    panels.foldCx(v)
+    if (focus && v) requestAnimationFrame(() => filesBtn.current?.focus())
+  }
+  const hist = useHistoryNav()
   // ⌘B / Ctrl B folds the menu on a computer and opens it as a Sheet on
-  // the rail, as in the old Hub (hub-panels.ts). ⌘K / Ctrl K puts the
-  // cursor in the menu's search. The old Hub under the shell sees neither.
+  // the rail, as in the old Hub (hub-panels.ts). ⌘J folds or shows the
+  // right column. ⌘K / Ctrl K puts the cursor in the menu's search. The
+  // old Hub under the shell sees none of them.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const what = shellShortcut(e)
-      if (!what) return
+      if (!what || (what === "panel" && !hasRight)) return
       e.preventDefault(); e.stopPropagation()
       if (what === "search") openSearch()
+      else if (what === "panel") foldCx(!panels.p.cx.folded)
       else if (width === "wide") fold(!folded)
       else setSheet((s) => (s === "menu" || s === "search" ? null : "menu"))
     }
@@ -427,13 +446,33 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
   const bar = (
     <>
       {width === "phone" ? <PhoneButton label="Open the menu" icon="menu" onClick={() => setSheet("menu")} /> : null}
+      {width !== "phone" ? (
+        // Back and Forward walk this tab's history, as the old Hub's titlebar did (#2339).
+        <span className="flex shrink-0 items-center" data-shell="history">
+          <PhoneButton label="Back" aria="Back to the previous page" icon="chevron-left" disabled={!hist.back} onClick={() => history.back()} />
+          <PhoneButton label="Forward" icon="chevron-right" disabled={!hist.fwd} onClick={() => history.forward()} />
+        </span>
+      ) : null}
       {width !== "wide" ? <PhoneButton label="Files" icon="panel-right" className="order-last ml-auto" onClick={() => setSheet("tabs")} /> : null}
+      {hasRight ? (
+        <PhoneButton
+          label={(right ? "Hide Files" : "Show Files") + " (⌘J)"} icon="panel-right" className="order-last ml-auto"
+          expanded={right} btnRef={filesBtn} onClick={() => foldCx(right)}
+        />
+      ) : null}
     </>
   )
-  // On a computer the right column shows once the chat in view has a thread:
-  // until then it would only hold an empty state (E3).
-  const right = width === "wide" && chatThread !== null
-  const cols = width === "phone" ? "minmax(0,1fr)" : (rail ? "56px" : "280px") + " minmax(0,1fr)" + (right ? " 300px" : "")
+  const cols = width === "phone" ? "minmax(0,1fr)" : `${w.nav}px minmax(0,1fr)` + (right ? ` ${w.cx}px` : "")
+  // An edge's width, kept in its bounds next to the other column.
+  const grip = (id: HubPanelId) => {
+    const others = id === "nav" ? w.cx : w.nav
+    return {
+      id, width: w[id], ...shellPanelRange(id, viewport, others),
+      onWidth: (px: number, done: boolean) => panels.setWidth(id, px, others, done),
+      onReset: () => panels.resetWidth(id),
+      onFold: () => (id === "nav" ? fold(true) : foldCx(true, true)),
+    }
+  }
   return (
     <div
       data-shell="simple" data-layout={props.view.layout} data-width={width}
@@ -444,7 +483,8 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
       style={{ gridTemplateColumns: cols }}
     >
       {width === "phone" ? null : (
-        <aside className="min-h-0 border-r border-border bg-background">
+        <aside className="relative min-h-0 border-r border-border bg-background">
+          {width === "wide" && !rail ? <PanelGrip {...grip("nav")} /> : null}
           {rail ? (
             <SideRail {...menu} onExpand={() => (width === "wide" ? fold(false) : setSheet("menu"))} onSearch={openSearch} />
           ) : (
@@ -456,7 +496,16 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
         <Centre props={menu} bar={bar} onThread={setThreadId} />
       </main>
       {right ? (
-        <aside aria-label="Right column" className="min-h-0 border-l border-border">
+        <aside
+          aria-label="Right column" className="relative min-h-0 border-l border-border"
+          // Esc in the right column folds it (old Hub, C16), unless something in it used the Esc, or the owner is typing.
+          onKeyDown={(e) => {
+            const t = e.target as HTMLElement
+            if (e.key !== "Escape" || e.defaultPrevented || t.closest("input, textarea, select, [contenteditable=true]")) return
+            e.preventDefault(); foldCx(true, true)
+          }}
+        >
+          <PanelGrip {...grip("cx")} />
           <RightTabs threadId={chatThread} />
         </aside>
       ) : null}
@@ -475,11 +524,19 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
   )
 }
 
-function PhoneButton({ label, icon, className, onClick, slot }: { label: string; icon: string; className?: string; onClick: () => void; slot?: boolean }) {
+/** An icon button of the bars. `label` is its tooltip; the shortcut in it
+ *  is left out of the name a screen reader says, unless `aria` names it. */
+function PhoneButton({ label, aria, icon, className, onClick, slot, disabled, expanded, btnRef }: {
+  label: string; aria?: string; icon: string; className?: string; onClick: () => void; slot?: boolean
+  disabled?: boolean; expanded?: boolean; btnRef?: Ref<HTMLButtonElement>
+}) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label.replace(/ \(⌘B\)$/, "")} data-slot={slot ? "menu-action" : undefined} className={cn("size-8", className)} onClick={onClick}>
+        <Button
+          ref={btnRef} variant="ghost" size="icon" aria-label={aria ?? label.replace(/ \(⌘[A-Z]\)$/, "")} aria-expanded={expanded}
+          data-slot={slot ? "menu-action" : undefined} className={cn("size-8", className)} disabled={disabled} onClick={onClick}
+        >
           <Icon name={icon} />
         </Button>
       </TooltipTrigger>
