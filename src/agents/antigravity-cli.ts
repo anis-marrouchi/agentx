@@ -5,7 +5,13 @@
 // and stdout is one JSON event per line: `init`, `step_update`, `result`.
 // Nothing here starts a process; runtime.ts does.
 
-import { redactSecrets } from "./memory-trust"
+import { SECRET_KEY_WORDS, redactSecrets } from "./memory-trust"
+
+/** The end of the live text that waits for the next delta: the last word,
+ *  with a `Bearer ` or a secret key (`token: `, `password =`, `token ` whose
+ *  colon has not come yet) before it, so a value split from its key at a
+ *  space is still redacted (#2659). */
+const HOLD_BACK = new RegExp(`(?:\\bBearer\\s+|\\b(?:${SECRET_KEY_WORDS})\\s*(?:[:=]\\s*)?)?\\S*$`, "i")
 
 /** Every string in a parsed event, with credential shapes replaced. */
 export function redactDeep<T>(value: T): T {
@@ -119,11 +125,12 @@ export class AgyStream {
   }
 
   /** Let out the answer up to its last whitespace, redacted. The last word
-   *  (and a `Bearer ` before it) waits for the next delta: a token has no
-   *  whitespace, so it always goes out whole and redaction can see it (#2348). */
+   *  (and a `Bearer ` or `token: ` before it) waits for the next delta: a
+   *  token has no whitespace, so it always goes out whole, next to its key,
+   *  and redaction can see it (#2348, #2659). */
   private release(final: boolean): string {
     const pending = this.raw.slice(this.sentRaw)
-    const cut = final ? pending.length : pending.search(/(?:\bBearer\s+)?\S*$/)
+    const cut = final ? pending.length : pending.search(HOLD_BACK)
     if (cut <= 0) return ""
     this.sentRaw += cut
     const out = redactSecrets(pending.slice(0, cut))

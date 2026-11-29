@@ -52,6 +52,8 @@ export function trustForChannel(channel: string | undefined): SourceTrust {
 // Shapes of credentials. Deliberately specific: each pattern is a known
 // token format or an explicit assignment, so ordinary prose about "the
 // token" or "a password reset" is not caught.
+/** The words before a `:` or `=` that make the value after them a secret. */
+export const SECRET_KEY_WORDS = "password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token"
 const SECRET_PATTERNS: RegExp[] = [
   /\bglpat-[A-Za-z0-9_-]{16,}/,                        // GitLab PAT
   /\bgh[pousr]_[A-Za-z0-9]{30,}/,                     // GitHub tokens
@@ -72,7 +74,7 @@ const SECRET_PATTERNS: RegExp[] = [
   // `token = value`. Code is not a value: a call (`getToken()`) or a name
   // with a dot or `$` and no digit (`config.token`, `$OTHER_TOKEN`) is left
   // alone. A plain word (`password=correcthorse`) is still a secret.
-  /\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token)\s*[:=]\s*["']?(?![\w$.]+\(|[A-Za-z_]*[.$][A-Za-z_$.]*(?![^\s"',;]))[^\s"',;]{8,}/i,
+  new RegExp(`\\b(${SECRET_KEY_WORDS})\\s*[:=]\\s*["']?(?![\\w$.]+\\(|[A-Za-z_]*[.$][A-Za-z_$.]*(?![^\\s"',;]))[^\\s"',;]{8,}`, "i"),
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s:/@]{6,}@/i,  // URL with user:password@
 ]
 
