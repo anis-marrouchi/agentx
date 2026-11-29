@@ -13,9 +13,11 @@ The setup page takes you from nothing to a first answer in three steps, all in t
 
 1. **Terminal:** run `agentx start` (or `npx agentix-cli start`). On a first run it opens the setup page in your browser. To open it yourself, go to `/setup` on your dashboard, for example `http://127.0.0.1:4202/setup`.
 2. **Browser:** under **Connect your AI model account**, read what AgentX found on this computer:
-   - **Sending it a short test request:** AgentX found an account (Claude Code, Codex CLI or an API key) and checks that it really answers. This takes up to a minute.
+   - **Sending it a short test request:** AgentX found an account (Claude Code, Codex CLI or an API key) and checks that it really answers. This takes up to 90 seconds.
    - **… answered a test request. It is connected.** The step names the account, for example `Claude Code (signed in as you@example.com, max plan)`. Nothing to do, go on to the next step.
    - **… did not answer a test request:** the account isn't signed in, or its key is wrong. The step shows the sign-in command and the key field together.
+   - **… the account could not be reached:** the request never got an answer, because this computer is offline or the account took too long. Check the internet connection, then select **Check again**.
+   - **Setup can't test this kind of account; your first task will.** Your agent uses another kind of model than Claude Code, Codex CLI or an Anthropic key. Go on to the next step: the first task shows whether it answers.
    - **A command to run:** select **Copy**. **Terminal:** paste the command and press Return, then sign in when asked. **Browser:** select **Check again**.
    - **Or paste an Anthropic API key:** paste your key and select **Save key**. It's saved in the `.env` file next to `agentx.json`, on this computer only.
    - **Use … instead (it answered a test):** your agent's own engine isn't ready, but another account on this computer answered its own test request. Select it to switch the agent to that account. An account that isn't signed in is never offered.

@@ -2,7 +2,7 @@ import { resolve } from "path"
 import type { IncomingMessage, ServerResponse } from "http"
 import { HUB_PATH } from "./ui/hub-name"
 import {
-  accountCandidates, checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
+  accountCandidates, accountFailure, checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
   SetupError, type SetupEngine, type SetupEnv, type TestResult,
 } from "./setup-flow"
 
@@ -155,7 +155,7 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
         throw new SetupError(409, "That model account is not ready on this computer. Press Check again.")
       }
       const t = await deps.testCall(engine).catch((e): TestResult => ({ ok: false, error: String(e?.message ?? e) }))
-      if (!t.ok) throw new SetupError(409, `That account did not answer a test request: ${plainError(t.error)}`)
+      if (!t.ok) throw new SetupError(409, `That account did not answer a test request: ${accountFailure(t.error)}`)
       switchEngine(deps.dir, engine)
       await applyIfRunning(deps)
       return { model: await testModel(deps) }

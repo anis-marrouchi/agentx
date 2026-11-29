@@ -28,11 +28,13 @@ const OK_TTL_MS = 10 * 60_000
 
 function run(bin: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    execFile(bin, args, { cwd: tmpdir(), env, timeout: CLI_TIMEOUT_MS, maxBuffer: 1 << 20, encoding: "utf-8" }, (err: any, stdout, stderr) => {
+    const child = execFile(bin, args, { cwd: tmpdir(), env, timeout: CLI_TIMEOUT_MS, maxBuffer: 1 << 20, encoding: "utf-8" }, (err: any, stdout, stderr) => {
       const code = err ? (typeof err.code === "number" ? err.code : 1) : 0
       const timedOut = err?.killed ? `It did not answer within ${CLI_TIMEOUT_MS / 1000} s.` : ""
       done({ code, stdout: String(stdout || ""), stderr: timedOut || String(stderr || "") })
     })
+    // Nothing is typed into the CLI: an open stdin can keep it waiting.
+    child.stdin?.end()
   })
 }
 
