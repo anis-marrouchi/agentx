@@ -33,10 +33,27 @@ describe("WikiHub.summary", () => {
     add("alpha", 3)
     add("beta", 2)
     add("gamma", 1)
-    const spy = vi.spyOn(hub.getSharedStore(), "listEntries")
+    const full = vi.spyOn(hub.getSharedStore(), "listEntries")
+    const heads = vi.spyOn(hub.getSharedStore(), "listEntryHeads")
     const s = hub.summary()
-    expect(spy).toHaveBeenCalledTimes(1)
+    // #2648: counting needs only ids and agents, never the 30k entry texts.
+    expect(full).not.toHaveBeenCalled()
+    expect(heads).toHaveBeenCalledTimes(1)
     expect(Object.fromEntries(s.map((a) => [a.agentId, a.totalEntries]))).toEqual({ alpha: 3, beta: 2, gamma: 1 })
+  })
+
+  it("a second call rebuilds no index when no page changed (#2648)", () => {
+    const logs: string[] = []
+    const h = new WikiHub(dir, (...a: unknown[]) => { logs.push(a.join(" ")) })
+    add("alpha", 2)
+    h.getAgentWiki("alpha").writeArticle("concept/one.md", meta("alpha", ["alpha-0"]), "body", "alpha")
+    h.getAgentWiki("beta").writeArticle("concept/two.md", meta("beta", []), "body", "beta")
+    const rebuilt = () => logs.filter((l) => l.includes("Index rebuilt")).length
+    const first = h.summary()
+    const afterFirst = rebuilt()
+    expect(afterFirst).toBeGreaterThan(0)
+    for (let i = 0; i < 5; i++) expect(h.summary()).toEqual(first)
+    expect(rebuilt()).toBe(afterFirst)
   })
 
   it("splits each agent's entries into cited, read and pending as before", () => {

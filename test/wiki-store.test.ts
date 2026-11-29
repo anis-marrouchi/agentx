@@ -209,6 +209,60 @@ describe("WikiStore", () => {
       expect(index.articles[0].title).toBe("Test")
       expect(existsSync(resolve(TEST_DIR, "WIKI.md"))).toBe(true)
     })
+
+    it("rebuilds once for a burst of calls with no page changed (#2648)", () => {
+      const logs: string[] = []
+      const quiet = new WikiStore(TEST_DIR, (...a: unknown[]) => { logs.push(a.join(" ")) })
+      const meta = {
+        title: "Burst", tags: [], owner: "atlas", access: "public" as const,
+        created: "2026-04-06", lastUpdated: "2026-04-06", sources: [],
+      }
+      quiet.writeArticle("concepts/burst.md", meta, "one", "atlas")
+      const rebuilt = () => logs.filter(l => l.startsWith("Index rebuilt")).length
+
+      for (let i = 0; i < 20; i++) expect(quiet.rebuildIndex().articles).toHaveLength(1)
+      expect(rebuilt()).toBe(1)
+
+      // A changed page is indexed again.
+      quiet.writeArticle("concepts/burst.md", { ...meta, title: "Burst two" }, "two, longer", "atlas")
+      expect(quiet.rebuildIndex().articles[0].title).toBe("Burst two")
+      expect(rebuilt()).toBe(2)
+
+      // A missing index file is written again.
+      rmSync(resolve(TEST_DIR, "_index.json"))
+      quiet.rebuildIndex()
+      expect(rebuilt()).toBe(3)
+      expect(existsSync(resolve(TEST_DIR, "_index.json"))).toBe(true)
+
+      // The cached answer is a copy: a caller editing it does not change the next one.
+      quiet.rebuildIndex().articles.length = 0
+      expect(quiet.rebuildIndex().articles).toHaveLength(1)
+    })
+  })
+
+  describe("entry heads", () => {
+    it("reads each raw entry once and keeps its head in raw/_heads.json (#2648)", () => {
+      store.addEntry({ id: "h1", date: "2026-04-06", agentId: "atlas", source: "t", content: "x" })
+      store.addEntry({ id: "h2", date: "2026-04-07", agentId: "nova", source: "t", content: "y" })
+      expect(store.listEntryHeads()).toEqual([{ id: "h1", agentId: "atlas" }, { id: "h2", agentId: "nova" }])
+      expect(existsSync(resolve(TEST_DIR, "raw/_heads.json"))).toBe(true)
+
+      // A new store (a restart) answers from the saved heads without reading
+      // the file again: the edit on disk below is not seen.
+      const file = resolve(TEST_DIR, "raw/entries/2026-04-06_h1.md")
+      writeFileSync(file, readFileSync(file, "utf-8").replace("agent: atlas", "agent: other"))
+      const restarted = new WikiStore(TEST_DIR)
+      expect(restarted.listEntryHeads().map(h => h.agentId)).toEqual(["atlas", "nova"])
+
+      // New files are read, removed files dropped.
+      restarted.addEntry({ id: "h3", date: "2026-04-08", agentId: "zed", source: "t", content: "z" })
+      rmSync(resolve(TEST_DIR, "raw/entries/2026-04-07_h2.md"))
+      expect(restarted.listEntryHeads()).toEqual([{ id: "h1", agentId: "atlas" }, { id: "h3", agentId: "zed" }])
+
+      // A damaged heads file is rebuilt from the entries.
+      writeFileSync(resolve(TEST_DIR, "raw/_heads.json"), "{not json")
+      expect(new WikiStore(TEST_DIR, () => {}).listEntryHeads().map(h => h.id)).toEqual(["h1", "h3"])
+    })
   })
 
   describe("stats", () => {

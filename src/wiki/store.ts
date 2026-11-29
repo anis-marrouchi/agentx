@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, statSync, type Stats } from "fs"
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync, type Stats } from "fs"
 import { resolve, join, relative, dirname } from "path"
 import { isWikiArticleType } from "./types"
 import type { WikiArticle, WikiArticleMeta, WikiEntry, WikiIndex, WikiAccess } from "./types"
@@ -23,6 +23,12 @@ import { IMPORTANCE_LEVELS, type Importance, type WikiStatement } from "./ontolo
 export function frontmatterTitle(title: string | undefined): string {
   const t = title ?? ""
   return /["\\\r\n\u0000-\u001f]/.test(t) ? JSON.stringify(t) : `"${t}"`
+}
+
+/** What counting needs from a raw entry, without its text. */
+export interface EntryHead {
+  id: string
+  agentId: string
 }
 
 function isImportance(s: string): s is Importance {
@@ -144,6 +150,7 @@ export class WikiStore {
     frontmatter.push("---", "", entry.content)
 
     writeFileSync(filepath, frontmatter.join("\n"))
+    this.heads?.delete(filename)
     this.appendLog("ingest", `${entry.id} from ${entry.agentId} via ${entry.source}`)
     return filename
   }
@@ -185,6 +192,56 @@ export class WikiStore {
     }
 
     return entries
+  }
+
+  /** id and agent per raw entry file; null for a file that does not parse. */
+  private heads?: Map<string, EntryHead | null>
+
+  /**
+   * The id and agent of every raw entry, for counts (GET /wiki/agents).
+   * Reading all 30k entry files took 12 s on the Mac's main thread, even
+   * reading only their first KB (#2648). Raw entries are immutable, so
+   * each file is read once and its head kept in raw/_heads.json; later
+   * calls list the folder and read only files not seen before.
+   */
+  listEntryHeads(): EntryHead[] {
+    if (!existsSync(this.rawDir)) return []
+    const file = resolve(this.baseDir, "raw/_heads.json")
+    if (!this.heads) {
+      this.heads = new Map()
+      if (existsSync(file)) {
+        try {
+          const saved = JSON.parse(readFileSync(file, "utf-8")) as Record<string, EntryHead | null>
+          for (const [name, head] of Object.entries(saved)) this.heads.set(name, head)
+        } catch (err) {
+          this.log(`raw/_heads.json not read, rebuilding it: ${(err as Error).message}`)
+        }
+      }
+    }
+    const heads = this.heads
+    const files = readdirSync(this.rawDir).filter(f => f.endsWith(".md")).sort()
+    const present = new Set(files)
+    let changed = false
+    for (const name of [...heads.keys()]) {
+      if (!present.has(name)) { heads.delete(name); changed = true }
+    }
+    const out: EntryHead[] = []
+    for (const name of files) {
+      let head = heads.get(name)
+      if (head === undefined) {
+        const entry = this.parseEntry(readFileSync(resolve(this.rawDir, name), "utf-8"), name)
+        head = entry ? { id: entry.id, agentId: entry.agentId } : null
+        heads.set(name, head)
+        changed = true
+      }
+      if (head) out.push(head)
+    }
+    if (changed) {
+      const tmp = `${file}.${process.pid}.tmp`
+      writeFileSync(tmp, JSON.stringify(Object.fromEntries(heads)))
+      renameSync(tmp, file)
+    }
+    return out
   }
 
   private parseEntry(content: string, filename: string): WikiEntry | null {
@@ -744,13 +801,29 @@ export class WikiStore {
     const articles: WikiIndex["articles"] = []
     const backlinks = new Map<string, number>()
 
-    this.walkDir(this.baseDir, (filePath) => {
+    // The pages' paths, times and sizes. When none changed since the last
+    // rebuild, that index is still right: a burst of callers (GET
+    // /wiki/agents rebuilds every agent's index) gets one rebuild, not one
+    // parse and three file writes each (#2648). WIKI.md and log.md are
+    // written by the rebuild itself, so they are left out.
+    const relPaths: string[] = []
+    const sig: string[] = []
+    this.walkDir(this.baseDir, (filePath, stat) => {
       if (!filePath.endsWith(".md")) return
       const relPath = relative(this.baseDir, filePath)
       if (relPath.startsWith("raw/") || relPath.startsWith("_")) return
+      if (relPath === "WIKI.md" || relPath === "log.md") return
+      relPaths.push(relPath)
+      sig.push(`${relPath}:${stat?.mtimeMs ?? "?"}:${stat?.size ?? "?"}`)
+    })
+    const signature = sig.join("|")
+    if (this.lastIndex?.signature === signature && existsSync(resolve(this.baseDir, "_index.json"))) {
+      return { ...this.lastIndex.index, articles: this.lastIndex.index.articles.slice() }
+    }
 
+    for (const relPath of relPaths) {
       const article = this.readArticle(relPath)
-      if (!article) return
+      if (!article) continue
 
       // Count wikilinks for backlinks
       const links = article.content.match(/\[\[([^\]]+)\]\]/g) || []
@@ -780,7 +853,7 @@ export class WikiStore {
         lastUpdated: article.meta.lastUpdated,
         graphPath: article.meta.graphPath,
       })
-    })
+    }
 
     const index: WikiIndex = {
       articles,
@@ -819,8 +892,12 @@ export class WikiStore {
 
     this.log(`Index rebuilt: ${articles.length} articles`)
     this.appendLog("rebuild-index", `${articles.length} articles indexed`)
-    return index
+    this.lastIndex = { signature, index }
+    return { ...index, articles: articles.slice() }
   }
+
+  /** The last index this store built and the page signature it was built from. */
+  private lastIndex?: { signature: string; index: WikiIndex }
 
   /**
    * Write `_index.md` — the Farzapedia-style content catalog grouped by
@@ -1316,6 +1393,9 @@ We use GitLab for version control.
   private walkDir(dir: string, callback: (filePath: string, stat?: Stats) => void): void {
     if (!existsSync(dir)) return
     for (const entry of readdirSync(dir)) {
+      // Every caller drops raw/ and _ paths; not walking them saves a stat
+      // per raw entry (30k on the Mac, #2648).
+      if (dir === this.baseDir && (entry === "raw" || entry.startsWith("_"))) continue
       const full = join(dir, entry)
       const stat = statSync(full)
       if (stat.isDirectory()) {
