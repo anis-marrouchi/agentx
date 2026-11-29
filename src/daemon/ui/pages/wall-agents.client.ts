@@ -19,7 +19,7 @@
 // kept in AGM.form, so the Hub's refresh does not lose it.
 
 export const WALL_AGENTS_SCRIPT = String.raw`
-  var AGM = { state: null, at: 0, loading: false, error: '', open: '', form: {}, note: '', errors: {}, folds: {}, enter: false, flash: '', menu: '', ask: null, removeIdle: {}, test: '', td: null, draft: '', restart: '', waitFor: '', saved: null, force: false };
+  var AGM = { state: null, at: 0, loading: false, error: '', open: '', form: {}, note: '', errors: {}, folds: {}, enter: false, flash: '', menu: '', ask: null, removeIdle: {}, test: '', td: null, draft: '', restart: '', waitFor: '', saved: null, force: false, pick: false, pickAt: -1 };
   var AGM_HELLO = 'Say hello in one line.';
   function agmOwner() { return !!window.AX_WALL_SETTINGS; }
   /** Which agent this machine's Slack and Discord bots answer as now. */
@@ -61,24 +61,18 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     });
     return list;
   }
-  function agmChip(a) { return agmStatusHtml(agmStatusOf(a)); }
-  /** Under a card: the owner's buttons and "…" menu, and its test drive when open. */
-  function agmTools(a) {
-    if (!agmOwner() || !agmSaved(a.id)) return '';
-    var html = agmActsHtml(a.id, a.name || a.id, agmStatusOf(a), agmHold(a.id), AGM.menu);
-    if (AGM.test === a.id) html += agmTestHtml(a.id, a.name || a.id, AGM.td, AGM.draft);
-    return html;
-  }
+  /** Its display name (W5): the saved one, else the one the machines report. */
+  function agmName(id) { var s = agmSaved(id); return (s && s.name) || nameOf(id) || id; }
   /** A repaint this page asked for itself: it draws over the open Sheet or dialog. */
   function agmRender() { AGM.force = true; try { render(); } finally { AGM.force = false; } }
   function agmFolders() { return (AGM.state && AGM.state.folders) || { base: '', home: '' }; }
   /** The top: New agent and the restart line; the Sheet and the Remove dialog float over the page. */
   function agmTop() {
-    var top = agmHeadHtml(agmOwner(), AGM.flash, AGM.restart, AGM.error, AGM.waitFor);
+    var top = agmHeadHtml(agmOwner(), AGM.flash, AGM.restart, AGM.error, AGM.waitFor ? agmName(AGM.waitFor) : '');
     if (AGM.open) {
       top += agmFormHtml(AGM.form, AGM.open === 'new' ? 'new' : 'edit', ST_ENGINES,
         { note: AGM.note, bound: agmBound(), errors: AGM.errors, open: AGM.folds, base: agmFolders().base, home: agmFolders().home, enter: AGM.enter });
-      AGM.enter = false;
+      AGM.enter = false; AGM.pick = false;
     }
     if (AGM.ask) top += agmRemoveHtml(AGM.ask);
     return top;
@@ -95,7 +89,7 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     var a = agmMerge(allAgents()).find(function (x) { return x.id === AGM.waitFor; });
     if (!a || !(a.nodes || []).length) return false;
     AGM.test = a.id; AGM.td = null; AGM.draft = AGM_HELLO;
-    AGM.flash = '@' + a.id + ' started. Send the message below to test it.';
+    AGM.flash = agmName(a.id) + ' started. Send the message below to test it.';
     AGM.waitFor = ''; AGM.restart = '';
     return true;
   }
@@ -108,7 +102,7 @@ export const WALL_AGENTS_SCRIPT = String.raw`
       S.live = d;
       if (agmWatchStart()) { agmRender(); return; }
       if (left > 0) { setTimeout(function () { agmPollStart(left - 1); }, 5000); return; }
-      agmSay('@' + AGM.waitFor + ' has not started after 5 minutes. The daemon log says why: Settings › Diagnostics.');
+      agmSay(agmName(AGM.waitFor) + ' has not started after 5 minutes. The daemon log says why: Settings › Diagnostics.');
     }).catch(function (e) {
       if (left > 0) setTimeout(function () { agmPollStart(left - 1); }, 5000);
       else agmSay('Could not read which agents run: ' + (e.message || e) + '.');
@@ -179,7 +173,7 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     AGM.errors = {};
     var before = AGM.saved && AGM.saved.id === plan.id ? AGM.saved.done : [];
     var todo = { id: plan.id, steps: plan.steps.filter(function (s) { return before.indexOf(s.what) < 0; }), error: '' };
-    agmFormNote('Creating @' + plan.id + '…');
+    agmFormNote('Creating ' + (AGM.form.name || plan.id) + '…');
     var r = await agmRun(todo);
     var done = before.concat(r.done);
     if (!r.ok) {
@@ -193,10 +187,11 @@ export const WALL_AGENTS_SCRIPT = String.raw`
       else agmFormNote(said);
       return;
     }
+    var made = AGM.form.name || plan.id;
     AGM.open = ''; AGM.form = {}; AGM.note = ''; AGM.errors = {}; AGM.folds = {}; AGM.saved = null;
     AGM.restart = 'needed'; AGM.waitFor = plan.id;
     AGM.test = ''; AGM.td = null;
-    AGM.flash = 'Created @' + plan.id + '. Restart when idle to start it: its Test drive opens here once it runs.';
+    AGM.flash = 'Created ' + made + '. Restart when idle to start it: its Test drive opens here once it runs.';
     // Drawn now: with Enter pressed in a field, focus is still in the Sheet.
     agmRender();
     await agmReload();
@@ -210,12 +205,12 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     var r = await agmRun(plan);
     if (!r.ok) { agmFormNote(r.error); if (r.done.length) agmReload(); return; }
     AGM.open = ''; AGM.form = {}; AGM.note = ''; AGM.errors = {}; AGM.folds = {};
-    AGM.flash = 'Saved @' + id + ': ' + r.done.join(', ') + '.';
+    AGM.flash = 'Saved ' + agmName(id) + ': ' + r.done.join(', ') + '.';
     agmRender();
     await agmReload();
   }
   async function agmHoldSet(id, paused) {
-    agmSay(paused ? 'Pausing @' + id + '…' : 'Resuming @' + id + '…');
+    agmSay((paused ? 'Pausing ' : 'Resuming ') + agmName(id) + '…');
     var r = await act('POST', '/api/admin/wall/settings/org/hold', { agent: id, paused: paused });
     agmSay(r.ok ? (r.body.summary || (paused ? 'Paused.' : 'Resumed.')) : 'Not changed: ' + r.error);
     if (r.ok) await agmReload();
@@ -232,7 +227,7 @@ export const WALL_AGENTS_SCRIPT = String.raw`
   /** Removes it. Without force a busy agent comes back as 409 with its
    *  running count, and the dialog offers to pause it and remove it once idle. */
   async function agmRemove(id, force) {
-    agmSay('Removing @' + id + '…');
+    agmSay('Removing ' + agmName(id) + '…');
     var r = await act('DELETE', '/api/admin/wall/settings/agents', force ? { id: id, force: true } : { id: id });
     if (!r.ok && r.status === 409 && r.body && r.body.running) {
       var a = agmSaved(id) || { name: id, workspace: '' };
@@ -247,7 +242,7 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     if (AGM.open === 'edit:' + id) AGM.open = '';
     delete AGM.removeIdle[id];
     AGM.restart = 'needed';
-    agmSay('Removed @' + id + '. Its workspace folder stays on disk.');
+    agmSay('Removed ' + agmName(id) + '. Its workspace folder stays on disk.');
     await agmReload();
   }
   /** Remove once idle: pause it now (no new run starts), remove it when its tasks end. */
@@ -256,7 +251,7 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     var r = await act('POST', '/api/admin/wall/settings/org/hold', { agent: id, paused: true });
     if (!r.ok) { agmSay('Not paused: ' + r.error); agmRender(); return; }
     AGM.removeIdle[id] = true;
-    agmSay('Paused @' + id + '. It is removed once its tasks end, while this page stays open.');
+    agmSay('Paused ' + agmName(id) + '. It is removed once its tasks end, while this page stays open.');
     await agmReload();
   }
   async function agmRestart() {
@@ -285,6 +280,41 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     t.msgs.push({ kind: err ? 'err' : 'agent', text: r.ok ? (res && (res.content || res.error)) || '(no answer)' : r.error });
     agmPaintTest();
   }
+  // The model picker (a combobox, as Settings' ModelPicker): its list opens
+  // on focus, filters as the owner types, and arrows, Enter and Esc work.
+  function agmPickPaint(q) {
+    var l = $('agm-model-list'), box = $('agm-f-model');
+    if (!l) return;
+    l.innerHTML = agmModelListHtml(q, AGM.form.model || '', AGM.form.tier || 'claude-code', ST_ENGINES);
+    l.hidden = false; AGM.pick = true; AGM.pickAt = -1;
+    if (box) { box.setAttribute('aria-expanded', 'true'); box.removeAttribute('aria-activedescendant'); }
+  }
+  function agmPickClose() {
+    var l = $('agm-model-list'), box = $('agm-f-model');
+    AGM.pick = false;
+    if (l) l.hidden = true;
+    if (box) { box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); }
+  }
+  /** A model picked: a model of another engine moves the engine too, so the pair runs. */
+  function agmPick(model, tier) {
+    AGM.form.model = model;
+    agmPickClose();
+    var moved = !!tier && tier !== (AGM.form.tier || 'claude-code');
+    if (moved) AGM.form.tier = tier;
+    var box = $('agm-f-model'), mh = $('agm-model-help');
+    if (box) box.value = model;
+    if (mh) mh.textContent = agmModelHelp(model);
+    if (moved) { agmRender(); box = $('agm-f-model'); }
+    if (box) box.focus();
+  }
+  function agmPickMove(d) {
+    var opts = document.querySelectorAll('#agm-model-list [role=option]');
+    if (!opts.length) return;
+    AGM.pickAt = AGM.pickAt < 0 ? (d > 0 ? 0 : opts.length - 1) : (AGM.pickAt + d + opts.length) % opts.length;
+    opts.forEach(function (o, i) { o.classList.toggle('is-active', i === AGM.pickAt); });
+    opts[AGM.pickAt].scrollIntoView({ block: 'nearest' });
+    $('agm-f-model').setAttribute('aria-activedescendant', opts[AGM.pickAt].id);
+  }
   function agmPaintTest() { var log = $('agm-td-log'); if (log) log.innerHTML = agmTestLogHtml(AGM.td); }
 
   document.addEventListener('click', function (ev) {
@@ -307,11 +337,19 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     else if (k === 'remove-now') agmRemove(id, true);
     else if (k === 'remove-idle') agmRemoveWhenIdle(id);
     else if (k === 'restart') agmRestart();
+    else if (k === 'retry') agmReload();
+    else if (k === 'models') { if (AGM.pick) agmPickClose(); else { agmPickPaint(''); var mb = $('agm-f-model'); if (mb) mb.focus(); } }
+  });
+  document.addEventListener('click', function (ev) {
+    var o = S.page === 'agents' && ev.target.closest('[data-agm-model]');
+    if (o) agmPick(o.getAttribute('data-agm-model'), o.getAttribute('data-agm-tier'));
   });
   // A click anywhere but on one of this page's buttons closes the open "…" menu
   // (its own buttons set the menu themselves).
   document.addEventListener('click', function (ev) {
-    if (S.page !== 'agents' || !AGM.menu || ev.target.closest('[data-agm-act]')) return;
+    if (S.page !== 'agents') return;
+    if (AGM.pick && !ev.target.closest('[data-agm-model]') && !ev.target.closest('.agm-combo')) agmPickClose();
+    if (!AGM.menu || ev.target.closest('[data-agm-act]')) return;
     AGM.menu = ''; agmRender();
   }, true);
   // The folds keep their state across repaints.
@@ -336,6 +374,12 @@ export const WALL_AGENTS_SCRIPT = String.raw`
     if (ws) ws.innerHTML = agmWorkspaceLine(AGM.form, agmFolders().base, agmFolders().home);
     var mh = k === 'model' && $('agm-model-help');
     if (mh) mh.textContent = agmModelHelp(t.value);
+    if (k === 'model') agmPickPaint(t.value);
+  });
+  document.addEventListener('focusin', function (ev) {
+    var id = ev.target && ev.target.id;
+    if (id === 'agm-f-model' && !AGM.pick) agmPickPaint('');
+    else if (AGM.pick && id && /^agm-f-/.test(id) && id !== 'agm-f-model') agmPickClose();
   });
   document.addEventListener('change', function (ev) {
     var t = ev.target, k = t && t.getAttribute && t.getAttribute('data-agm-f');
@@ -345,6 +389,15 @@ export const WALL_AGENTS_SCRIPT = String.raw`
   });
   document.addEventListener('keydown', function (ev) {
     if (S.page !== 'agents' || !ev.target) return;
+    if (ev.target.id === 'agm-f-model' && (AGM.pick || ev.key === 'ArrowDown')) {
+      var at = document.querySelectorAll('#agm-model-list [role=option]')[AGM.pickAt], done = true;
+      if (ev.key === 'ArrowDown' && !AGM.pick) { agmPickPaint(ev.target.value); agmPickMove(1); }
+      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') agmPickMove(ev.key === 'ArrowDown' ? 1 : -1);
+      else if (ev.key === 'Enter' && at) agmPick(at.getAttribute('data-agm-model'), at.getAttribute('data-agm-tier'));
+      else if (ev.key === 'Escape') agmPickClose();
+      else done = false;
+      if (done) { ev.preventDefault(); return; }
+    }
     if (ev.target.id === 'agm-td-text' && ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); agmSend(AGM.test); }
     else if (ev.key === 'Escape' && AGM.ask) { ev.preventDefault(); AGM.ask = null; agmRender(); }
     else if (ev.key === 'Escape' && AGM.menu) { ev.preventDefault(); var id = AGM.menu; AGM.menu = ''; agmRender(); var b = document.querySelector('[data-agm-act=menu][data-id="' + id + '"]'); if (b) b.focus(); }
@@ -357,17 +410,68 @@ export const WALL_AGENTS_SCRIPT = String.raw`
 // is the Hub's .ha-menu, placed under its button; Remove reuses Settings'
 // dialog (.wsd) as an alert dialog.
 export const WALL_AGENTS_CSS = `
-.agm-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 0; }
-.agm-restart { margin: 8px 16px 0; padding: 8px 12px; border-radius: var(--ax-radius); background: var(--ax-amber-t); color: var(--ax-amber-ink); font-size: var(--ax-fs-sm); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.agm-td { margin: 12px 16px; padding: 12px 14px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius); background: var(--ax-surface); }
-.wag .agm-td { margin: 10px 0 0; }
-.agm-td h3 { margin: 0 0 6px; font-size: 15px; }
-.agm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.agm-acts .ax-btn { font-size: var(--ax-fs-xs); padding: 3px 10px; }
+/* The page: a centred reading column (C3), the head right-aligned. */
+.agm-page { max-width: 784px; margin: 0 auto; padding: 16px 24px 48px; box-sizing: border-box; }
+.agm-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 32px; }
+.agm-head .wdo__n { flex: 1 1 auto; min-width: 0; font-size: var(--ax-fs-sm); color: var(--ax-text-2); }
+.agm-head .ax-btn svg, .agm-error .ax-btn svg { width: 16px; height: 16px; }
+.agm-note { margin: 12px 0 0; font-size: 12.5px; color: var(--ax-muted); }
+.agm-error { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: var(--ax-fs-sm); color: var(--ax-red-ink); }
+.agm-restart { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--ax-radius); background: var(--ax-amber-t); color: var(--ax-amber-ink); font-size: var(--ax-fs-sm); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.agm-page .wag__grp { margin-top: 20px; }
+.agm-page .wag__grp > summary { margin: 0 0 4px; }
+.agm-page .wag__grp > .axp-more { margin: 8px 0 0; }
+/* An agent row (recipes §2): hairlines between rows, hover fill, one muted line. */
+.agm-row { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 10px 8px; margin: 0 -8px; border-radius: var(--ax-radius-md); }
+.agm-row + .agm-row::before { content: ""; position: absolute; top: 0; left: 8px; right: 8px; border-top: 1px solid var(--ax-border); }
+@media (hover: hover) { .agm-row:hover { background: var(--ax-surface-2); } .agm-row:hover::before, .agm-row:hover + .agm-row::before { border-color: transparent; } }
+.agm-av { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--ax-radius-sm); background: var(--ax-surface-3); color: var(--ax-text-2); font-size: 11px; font-weight: 600; overflow: hidden; cursor: pointer; }
+.agm-av img { width: 100%; height: 100%; object-fit: cover; }
+.agm-row__b { min-width: 0; }
+.agm-row__h { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.agm-row__name { all: unset; min-width: 0; font-size: 14px; font-weight: 500; color: var(--ax-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; border-radius: var(--ax-radius-sm); }
+.agm-row__name:focus-visible, .agm-count:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 2px; }
+.agm-st { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--ax-muted); }
+.agm-st.is-needs { color: var(--ax-amber-ink); }
+.agm-st .ha__si svg { width: 12px; height: 12px; }
+.agm-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin-top: 2px; font-size: 12.5px; color: var(--ax-muted); }
+.agm-row__meta > span + span::before { content: "·"; margin: 0 6px; color: var(--ax-border-2); }
+.agm-row__meta code { font-family: var(--ax-mono); font-size: 12px; }
+.agm-count { all: unset; color: var(--ax-text-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--ax-border-2); text-underline-offset: 3px; }
+.agm-count.is-needs { color: var(--ax-amber-ink); }
+.agm-count.is-err { color: var(--ax-red-ink); }
+@media (hover: hover) { .agm-count:hover { text-decoration-color: currentColor; } }
+/* Actions (C12): the one at rest, Edit/Pause/Call on hover or focus, always on touch. */
+.agm-acts { display: flex; align-items: center; gap: 2px; }
+.agm-acts > a.ax-btn { margin-right: 4px; text-decoration: none; }
+.agm-acts__q { display: flex; align-items: center; gap: 2px; }
+.agm-acts svg { width: 14px; height: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .agm-acts__q { opacity: 0; transition: opacity 120ms ease-out; }
+  .agm-row:hover .agm-acts__q, .agm-row:focus-within .agm-acts__q { opacity: 1; }
+}
+@media (pointer: coarse) { .agm-acts .ax-btn--xs { height: 36px; } .agm-acts .ax-btn--icon-7 { width: 36px; height: 36px; } }
 .agm-more { position: relative; display: inline-flex; }
-.agm-more .ha__act { width: 28px; height: 28px; }
-.agm-more .agm-menu { position: absolute; top: calc(100% + 4px); left: 0; right: auto; min-width: 176px; animation: agm-pop 150ms ease-out; }
+.agm-more .agm-menu { position: absolute; top: calc(100% + 4px); right: 0; left: auto; min-width: 176px; transform-origin: top right; animation: agm-pop 150ms ease-out; }
+.agm-menu a[role="menuitem"] { text-decoration: none; }
 @keyframes agm-pop { from { opacity: 0; transform: scale(.98); } }
+.agm-row__below { grid-column: 2 / -1; min-width: 0; }
+.agm-td { margin: 10px 0 2px; padding: 12px 14px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius); background: var(--ax-bg); }
+.agm-td h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+/* Empty and loading (recipes §6). */
+.agm-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 20px; padding: 48px 16px; border: 1px dashed var(--ax-border-2); border-radius: var(--ax-radius-lg); text-align: center; font-size: var(--ax-fs-sm); color: var(--ax-muted); }
+.agm-empty p { margin: 0; }
+.agm-empty .ax-btn svg { width: 16px; height: 16px; }
+.agm-skel { margin-top: 20px; }
+.agm-skel__row { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--ax-border); }
+.agm-skel__row:first-child { border-top: 0; }
+.agm-skel__row span { height: 28px; border-radius: var(--ax-radius-sm); background: var(--ax-surface-3); }
+.agm-skel__row span + span { height: 12px; width: 55%; }
+@media (max-width: 640px) {
+  .agm-page { padding: 12px 16px 40px; }
+  .agm-row { grid-template-columns: 28px minmax(0, 1fr); }
+  .agm-acts { grid-column: 2; margin-top: 6px; flex-wrap: wrap; }
+}
 .agm-sheet { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; }
 .agm-sheet__scrim { position: absolute; inset: 0; border: 0; padding: 0; background: rgb(0 0 0 / 35%); cursor: default; }
 .agm-sheet__panel { position: relative; display: flex; flex-direction: column; width: min(440px, 100%); height: 100%; margin: 0; background: var(--ax-bg); color: var(--ax-text); border-left: 1px solid var(--ax-border); box-shadow: var(--ax-shadow-lg); }
@@ -398,6 +502,22 @@ export const WALL_AGENTS_CSS = `
 .agm-rm .wsd__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .agm-rm .ax-btn--danger { background: none; color: var(--ax-red-ink); border-color: var(--ax-red-ink); }
 .agm-rm .ax-btn--danger:hover { background: var(--ax-red-t); }
+/* The engine Select and the model combobox (C13), 36 px like the inputs. */
+.agm-sel, .agm-combo { position: relative; display: block; }
+.agm-sel select { appearance: none; -webkit-appearance: none; height: 36px; padding: 0 32px 0 10px; border: 1px solid var(--ax-border-2); border-radius: var(--ax-radius-md); background: var(--ax-bg); color: var(--ax-text); box-shadow: var(--ax-shadow-xs); cursor: pointer; }
+.agm-sel > svg { position: absolute; right: 10px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: var(--ax-muted); pointer-events: none; }
+.agm-combo input { padding-right: 34px; }
+.agm-combo__btn { all: unset; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--ax-radius-sm); color: var(--ax-muted); cursor: pointer; }
+.agm-combo__btn svg { width: 14px; height: 14px; }
+.agm-combo__list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 2; max-height: 280px; overflow-y: auto; }
+.agm-opt__g { padding: 8px 8px 4px; font-size: 12px; font-weight: 500; color: var(--ax-muted); }
+.agm-opt { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--ax-radius-sm); font-size: 13px; cursor: pointer; }
+.agm-opt.agm-mono { font-size: 12.5px; }
+.agm-opt svg { width: 14px; height: 14px; color: var(--ax-muted); }
+.agm-opt__ck { margin-left: auto; display: inline-flex; }
+.agm-opt__ck.is-off { visibility: hidden; }
+.agm-opt.is-active, .agm-opt:hover { background: var(--ax-surface-2); }
+.agm-combo__list hr { margin: 4px -4px; border: 0; border-top: 1px solid var(--ax-border); }
 @media (max-width: 640px) { .agm-sheet__panel { width: 100%; border-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .agm-sheet.is-enter .agm-sheet__panel, .agm-sheet.is-enter .agm-sheet__scrim, .agm-more .agm-menu { animation: none; } }
 `

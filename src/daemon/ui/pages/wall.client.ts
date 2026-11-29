@@ -88,7 +88,7 @@ import { WALL_NUMBERS_SCRIPT } from "./wall-numbers.client"
 import { numPeriodText, numTargetText, numFmt, numCounts, numDeptCardsHtml, numDeptOf, numEsc, numFilter, numGroups, numJobHtml, numMerge, numRank, numRowHtml, numSourceText, numSparkSvg, numStatusHtml, numTagKinds, numTagsOf, numbersPageHtml, numFunnelHtml, numFunnelsPageHtml, numSwitchHtml } from "./wall-numbers"
 import { WALL_JOBLEDGER_SCRIPT } from "./wall-jobledger.client"
 import { WALL_AGENTS_SCRIPT } from "./wall-agents.client"
-import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmActsHtml, agmRemoveHtml, agmTestLogHtml, agmTestHtml, agmHeadHtml } from "./wall-agents"
+import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTestLogHtml, agmTestHtml, agmHeadHtml } from "./wall-agents"
 import { agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath } from "@/agents/agent-form"
 import { jlDetailHtml, jlDoorLabel, jlDoors, jlEsc, jlGroup, jlGroupHtml, jlHomeHtml, jlLinkHtml, jlMoves, jlName, jlPlain, jlQueueHtml, jlRowHtml, jlSpan, jlStamp, jlStates, jlTitle, jlTitleHtml, jlTone, jobLedgerPageHtml } from "./wall-jobledger"
 import { computeFunnel, formatShare, funnelGroupValues, funnelSteps } from "@/numbers/funnel"
@@ -152,7 +152,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltRequestId, ltIssueRef, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml })}
   ${injectFns({ ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltWorkersHtml })}
   ${injectFns({ mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml })}
-  ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmActsHtml, agmRemoveHtml, agmTestLogHtml, agmTestHtml, agmHeadHtml })}
+  ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTestLogHtml, agmTestHtml, agmHeadHtml })}
   ${injectFns({ jlEsc, jlSpan, jlName, jlPlain, jlGroup, jlMoves, jlStamp, jlStates, jlDoors, jlDoorLabel, jlTone, jlTitle, jlTitleHtml, jlHomeHtml, jlLinkHtml, jlDetailHtml, jlRowHtml, jlGroupHtml, jlQueueHtml, jobLedgerPageHtml })}
 ${WALL_KEEP_SCRIPT}
 ${WALL_REVIEWS_SCRIPT}
@@ -316,6 +316,16 @@ ${HUB_NAV_SCRIPT}
       n ? n + (n === 1 ? ' reports' : ' report') + ' to it' : '',
     ].filter(Boolean).map(function (x) { return '<span>' + x + '</span>'; }).join('');
     return '<div class="wp__meta wpf__org">' + bits + '<a href="#page=org">Org chart</a></div>';
+  }
+  /** An agent row's org links (#1398, #1421): reports to, dotted line to, acts for. */
+  function orgRowBits(id) {
+    var o = orgInfo()[id];
+    if (!o) return [];
+    return [
+      o.reportsTo ? 'reports to ' + orgMemberHtml(o.reportsTo) : '',
+      o.dotted.length ? 'dotted line to ' + orgMembersHtml(o.dotted) : '',
+      o.actsFor.length ? 'acts for ' + orgMembersHtml(o.actsFor) : '',
+    ].filter(Boolean);
   }
   function isAgent(id) {
     return !!agentInfo()[id] || ((S.data && S.data.posts) || []).some(function (p) { return p.owner === id; });
@@ -1006,48 +1016,49 @@ ${HUB_NAV_SCRIPT}
     });
   }
   function agentsPageHtml() {
-    // The owner's manager (#2144, wall-agents.client.ts): New agent on top,
-    // a status on each card and its buttons under it.
+    // The Agents manager (#2144, wall-agents.ts): one row per agent in a
+    // centred column (orca-design recipes §2), one fold per machine.
     var list = agmMerge(allAgents()), top = agmTop();
     var down = ((S.live && S.live.nodes) || []).filter(nodeDown);
-    var note = down.length ? '<p class="ax-wall__count wag__note">' + esc(down.map(function (n) { return n.name; }).join(', ')) + (down.length === 1 ? ' does' : ' do') + ' not answer: agents only there are missing.</p>' : '';
-    // Read-only: the org chart is edited on /org (#1420).
-    note = top + note + '<p class="ax-wall__count wag__note"><a href="/org">Open the org chart</a></p>';
-    if (!list.length) return note + '<p class="ax-wall__empty">' + (S.live ? 'No node reports an agent.' : 'Loading…') + '</p>';
-    var called = S.callNote ? '<p class="wdo__n wag__note" role="status">' + esc(S.callNote) + '</p>' : '';
+    var note = down.length ? '<p class="agm-note">' + esc(down.map(function (n) { return n.name; }).join(', ')) + (down.length === 1 ? ' does' : ' do') + ' not answer: agents only there are missing.</p>' : '';
+    var called = S.callNote ? '<p class="agm-note" role="status">' + esc(S.callNote) + '</p>' : '';
+    if (!list.length) return '<div class="agm-page">' + top + note + agmEmptyHtml(agmOwner(), !S.live) + '</div>';
     // One fold per machine, with its count; each shows 3 agents, then Show all (N) (#2352, hub-folds.ts).
     var groups = [], byNode = {};
     list.forEach(function (a) {
-      var n = a.nodes[0] || 'No machine answering';
+      var n = a.nodes[0] || 'Not started yet';
       (byNode[n] || (groups.push(n), byNode[n] = [])).push(a);
     });
-    return note + called + groups.map(function (n) {
+    return '<div class="agm-page">' + top + note + called + groups.map(function (n) {
       var key = 'agents.' + n;
       return '<details class="axp-fold wag__grp" data-fold="' + esc(key) + '" open><summary class="axp-fold__h"><span class="axp-fold__t">' + esc(n) + '</span>' +
-        '<span class="ax-af-count" data-n="' + byNode[n].length + '">' + byNode[n].length + '</span></summary><div data-cap="' + esc(key) + '">' + byNode[n].map(agentCardHtml).join('') + '</div></details>';
-    }).join('');
+        '<span class="ax-af-count" data-n="' + byNode[n].length + '">' + byNode[n].length + '</span></summary><div data-cap="' + esc(key) + '">' + byNode[n].map(agentRowHtml).join('') + '</div></details>';
+    }).join('') + '</div>';
   }
-  function agentCardHtml(a) {
-      var s = a.stats || { open: 0, owner: 0, done: 0, runs: 0, posts: 0 };
-      var meta = [
-        a.nodes.length ? 'on ' + a.nodes.map(esc).join(', ') : 'no node answering',
-        a.tier ? 'tier <b>' + esc(a.tier) + '</b>' : '',
-        a.model ? 'model <b>' + esc(a.model) + '</b>' : '',
-        a.skills != null ? a.skills + (a.skills === 1 ? ' skill' : ' skills') : '',
-        a.lastActive ? 'last active ' + when(a.lastActive) : '',
-      ].filter(Boolean).map(function (x) { return '<span>' + x + '</span>'; }).join('');
-      return '<article class="wag" id="agent-' + esc(a.id) + '">' + avatar(a.id) + '<div class="wag__b">' +
-        '<div class="wp__by"><button type="button" class="name" data-agent="' + esc(a.id) + '">' + esc(a.name) + '</button><span class="h">@' + esc(a.id) + '</span>' + agmChip(a) +
-          (a.running ? '<span class="chip state">running ' + a.running + '</span>' : '') + '</div>' +
-        orgLineHtml(a.id) + '<div class="wp__meta">' + meta + '</div>' +
-        '<div class="wpf__stats"><span><b>' + s.open + '</b> open</span><span><b>' + s.owner + '</b> waiting on the owner</span>' +
-          '<span><b>' + s.done + '</b> done in 7 days</span><span><b>' + s.runs + '</b> runs</span>' +
-          (a.errors ? '<span class="is-err"><b>' + a.errors + '</b> errors</span>' : '') + '</div>' +
-        (a.summary && a.summary.text ? '<details class="wp__ask"><summary><span class="k">Last summary</span> ' + esc(plainMarkerText(a.summary.text)) + '</summary><div class="ax-md">' + md(a.summary.text) + '</div></details>' : '') +
-        (a.nodes.length ? '<div class="wag__acts">' + agentActsHtml(a.id) + '</div>' : '') +
-        '<div class="wpf__links">' + (s.posts ? '<button type="button" class="wa-more" data-agent="' + esc(a.id) + '">' + s.posts + (s.posts === 1 ? ' post' : ' posts') + '</button>' : '<span class="ax-wall__count">No posts in 7 days</span>') +
-          agentPageLink(a.id) + '<a href="' + esc(activityHref(a.id)) + '">Activity</a></div>' +
-        agmTools(a) + '</div></article>';
+  /** What an agent's row shows (agmRowHtml): counts only when the reader can act on them. */
+  function agentRowHtml(a) {
+    var s = a.stats || { open: 0, owner: 0 };
+    var st = agmStatusOf(a), hold = agmHold(a.id), needs = agmNeeds(a);
+    var owner = agmOwner() && !!agmSaved(a.id), saved = agmSaved(a.id) || {};
+    var w = (a.running || 0) > 0 && liveTaskOf(a.id);
+    var decide = '#status=open&view=decide';
+    var run = w ? wallTaskHref(w.t, a.id, w.n.url) : '';
+    var primary = hold === 'waiting' ? { label: 'Approve', href: decide }
+      : needs > 0 ? { label: 'Answer', href: decide }
+      : run ? { label: 'Open run', href: run } : null;
+    return agmRowHtml({
+      id: a.id, name: a.name || a.id, face: initials(a.name || a.id), pic: pictureOf(a.id), status: st,
+      role: agmRole(a.id), org: orgRowBits(a.id), engine: (a.tier || saved.tier) ? stEngine(a.tier || saved.tier) : '', model: a.model || saved.model || '',
+      last: a.lastActive ? shortTime(a.lastActive) : '',
+      counts: [
+        { n: needs, label: 'waiting on you', href: decide, tone: 'needs' },
+        { n: Math.max(0, (s.open || 0) - (s.owner || 0)), label: 'open', posts: true },
+        { n: a.errors || 0, label: a.errors === 1 ? 'error' : 'errors', href: activityHref(a.id), tone: 'err' },
+      ],
+      primary: primary, run: run, owner: owner, hold: hold, started: (a.nodes || []).length > 0,
+      call: (a.nodes || []).length > 0, settings: agentPageHref(a.id), activity: activityHref(a.id),
+      menu: AGM.menu, below: owner && AGM.test === a.id ? agmTestHtml(a.id, a.name || a.id, AGM.td, AGM.draft) : '',
+    });
   }
 
   // --- The nav: which page is on, and its counts (#1316) ---

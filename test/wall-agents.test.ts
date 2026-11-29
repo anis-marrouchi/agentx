@@ -8,7 +8,8 @@ import { agentWorkspace, handleAdminApi, setRunningOfForTest, workspaceProblem }
 import { chmodSync } from "fs"
 import { wallSettingsTarget, isWallWrite } from "../src/daemon/wall-actions"
 import {
-  agmActsHtml, agmCreateSteps, agmEditSteps, agmFormHtml, agmFormOf, agmHeadHtml, agmRemoveHtml, agmSlug, agmStatus, agmStatusHtml, agmTestHtml,
+  agmActsHtml, agmCreateSteps, agmEditSteps, agmEmptyHtml, agmFormHtml, agmFormOf, agmHeadHtml, agmRemoveHtml, agmRowHtml, agmSlug, agmStatus, agmStatusHtml, agmTestHtml,
+  type AgmRow,
 } from "../src/daemon/ui/pages/wall-agents"
 import { LIVE, STATE, openWall } from "./wall-settings-harness"
 
@@ -24,14 +25,16 @@ describe("agmStatus: one status per agent", () => {
   const f = (o: Partial<Parameters<typeof agmStatus>[0]>) => agmStatus({ running: 0, needs: 0, hold: "", started: true, ...o })
   it("puts needs you first, then paused, working, not started and idle", () => {
     expect(f({ hold: "waiting", running: 2 }).key).toBe("needs")
-    expect(f({ needs: 1, hold: "paused", running: 1 })).toMatchObject({ key: "needs", label: "Needs you", title: "1 item waits on you" })
+    expect(f({ needs: 1, hold: "paused", running: 1 })).toMatchObject({ key: "needs", label: "Waiting on you", title: "1 item waits on you" })
     expect(f({ hold: "paused", running: 1 }).key).toBe("paused")
     expect(f({ running: 2 })).toMatchObject({ key: "working", label: "Working", title: "2 tasks running now" })
     expect(f({ started: false })).toMatchObject({ key: "off", label: "Not started" })
     expect(f({})).toMatchObject({ key: "idle", label: "Idle" })
   })
-  it("draws it as a chip", () => {
-    expect(agmStatusHtml(f({ running: 1 }))).toBe('<span class="ax-af-state agm-st is-working" data-state="running" title="1 task running now">Working</span>')
+  it("draws it as the side menu does: the icon, then the word", () => {
+    const h = agmStatusHtml(f({ running: 1 }))
+    expect(h).toMatch(/^<span class="agm-st is-working">.*<svg.*Working<\/span>$/s)
+    expect(agmStatusHtml(f({ hold: "paused" }))).toContain("Paused")
   })
 })
 
@@ -129,25 +132,42 @@ describe("the manager's markup escapes fleet text", () => {
     expect(edit).not.toContain('id="agm-f-workspace"')
     expect(edit).toContain('<code class="agm-path">/w/&lt;cx&gt;</code>')
     expect(agmFormHtml({ id: "a&b", name: "D" }, "edit", ENGINES, {})).toContain("agent=a%26b\"")
-    const acts = agmActsHtml("cx", evil, agmStatus({ running: 0, needs: 0, hold: "", started: true }), "", "cx")
+    const st = (hold = "") => agmStatus({ running: 0, needs: 0, hold, started: true })
+    const row = (o: Partial<AgmRow> = {}): AgmRow => ({ id: "cx", name: "D", face: "D", status: st(), owner: true, started: true, ...o })
+    const acts = agmActsHtml(row({ name: evil, menu: "cx", settings: "/s?<x>", activity: "#a" }))
     expect(acts).not.toContain("<img")
     expect(acts).toContain('data-agm-act="pause" data-id="cx"')
-    // Test drive and Remove sit in the open "…" menu, Remove last after a line.
-    expect(acts).toMatch(/data-agm-act="test" data-id="cx".*<hr>.*class="is-danger" data-agm-act="ask" data-id="cx"/s)
-    expect(agmActsHtml("cx", "D", agmStatus({ running: 0, needs: 0, hold: "", started: true }), "", "")).not.toContain('data-agm-act="ask"')
+    // Test drive, Settings and Activity sit in the open "…" menu, Remove last after a line.
+    expect(acts).toMatch(/data-agm-act="test" data-id="cx".*Settings.*Activity.*<hr>.*class="is-danger" data-agm-act="ask" data-id="cx"/s)
+    expect(agmActsHtml(row())).not.toContain('data-agm-act="ask"')
+    // Anyone but the owner: no write at all, even with the menu open.
+    const guest = agmActsHtml(row({ owner: false, menu: "cx", activity: "#a", call: true }))
+    for (const a of ["edit", "pause", "resume", "test", "ask"]) expect(guest).not.toContain(`data-agm-act="${a}"`)
+    expect(guest).toContain("data-call-agent=\"cx\"")
+    const r = agmRowHtml(row({ name: evil, role: evil, model: evil, counts: [{ n: 0, label: "open", posts: true }, { n: 2, label: "waiting on you", href: "#d", tone: "needs" }] }))
+    expect(r).not.toContain("<img")
+    expect(r).toContain('<a class="agm-count is-needs" href="#d">2 waiting on you</a>')
+    expect(r).not.toContain("0 open")
+    expect(agmEmptyHtml(true, false)).toContain('data-agm-act="new"')
+    expect(agmEmptyHtml(false, false)).not.toContain("data-agm-act")
     const rm = agmRemoveHtml({ id: "cx", name: evil, workspace: "/w/<cx>", running: 0 })
     expect(rm).not.toContain("<img")
     expect(rm).toContain('role="alertdialog"')
     expect(rm).toContain('data-agm-act="remove" data-id="cx"')
     expect(rm).toContain("<code>/w/&lt;cx&gt;</code>")
     const busy = agmRemoveHtml({ id: "cx", name: "D", workspace: "", running: 2 })
-    expect(busy).toContain("@cx has 2 tasks running.")
+    expect(busy).toContain("D has 2 tasks running.")
     expect(busy).toMatch(/id="agm-rm-go" data-agm-act="remove-idle"/)
     expect(busy).toContain('data-agm-act="remove-now"')
-    expect(agmActsHtml("cx", "D", agmStatus({ running: 0, needs: 0, hold: "paused", started: true }), "paused", "")).toContain('data-agm-act="resume"')
-    expect(agmActsHtml("cx", "D", agmStatus({ running: 0, needs: 0, hold: "waiting", started: true }), "waiting", "")).toContain("Approve in Waiting on you")
+    expect(agmActsHtml(row({ hold: "paused", status: st("paused") }))).toContain('data-agm-act="resume"')
+    // Waiting: the row's one action at rest is Approve, and no Pause.
+    const wait = agmActsHtml(row({ hold: "waiting", status: st("waiting"), primary: { label: "Approve", href: "#d" } }))
+    expect(wait).toContain('<a class="ax-btn ax-btn--xs" href="#d">Approve</a>')
+    expect(wait).not.toContain('data-agm-act="pause"')
     expect(agmTestHtml("cx", evil, { agent: "cx", msgs: [{ kind: "agent", text: evil }] })).not.toContain("<img")
-    expect(agmHeadHtml(false, "x", "needed", "")).toBe("")
+    // Anyone but the owner: the Org chart link only, no New agent and no restart.
+    expect(agmHeadHtml(false, "x", "needed", "")).not.toContain("data-agm-act")
+    expect(agmHeadHtml(false, "x", "needed", "")).toContain('href="/org"')
     expect(agmHeadHtml(true, evil, "needed", "")).not.toContain("<img")
     expect(agmHeadHtml(true, "", "needed", "")).toContain('data-agm-act="restart"')
   })
@@ -397,7 +417,8 @@ describe("the Hub's Agents page (#2144)", () => {
     const w = openWall({ hash: "#page=agents", owner: false })
     await w.settle()
     expect(card(w, "cx")).toContain("agm-st is-idle")
-    expect(page(w)).not.toContain("data-agm-act")
+    // Only the "…" menu and its links: no create, edit, pause, test drive or remove.
+    for (const a of ["new", "edit", "pause", "resume", "test", "ask", "remove", "restart"]) expect(page(w)).not.toContain(`data-agm-act="${a}"`)
     expect(page(w)).not.toContain('id="agent-new"')
     expect(w.calls.some((c) => c.url === "/api/admin/state")).toBe(false)
     expect(w.writes()).toEqual([])
@@ -429,15 +450,15 @@ describe("the Hub's Agents page (#2144)", () => {
       ["POST", P + "/agents", { id: "sales", name: "Sales", triggerWords: "@sales", tier: "claude-code", model: "model-b", role: "Sales lead", workspace: "~/work/sales" }],
       ["POST", P + "/channels/telegram", { id: "sales", agentBinding: "sales", botTokenEnv: "SALES_TG" }],
     ])
-    expect(page(w)).toContain("Created @sales.")
+    expect(page(w)).toContain("Created Sales.")
     await w.click({ "data-agm-act": "restart" })
     expect(w.writes().at(-1)).toMatchObject({ method: "POST", url: "/api/admin/wall/live/restart?node=" + encodeURIComponent(LIVE.nodes[0].url) })
     expect(page(w)).toContain("Restart asked")
-    expect(page(w)).toContain("Waiting for @sales to start")
+    expect(page(w)).toContain("Waiting for Sales to start")
     // Proof path: once /api/live reports @sales, its Test drive opens with a first message ready.
     started = true
     await w.click({ "data-agm-act": "restart" })
-    expect(page(w)).toContain("@sales started. Send the message below to test it.")
+    expect(page(w)).toContain("Sales started. Send the message below to test it.")
     expect(page(w)).toContain('id="agm-td-text"')
     expect(page(w)).toContain(">Say hello in one line.</textarea>")
     // Test drive from the "…" menu on another card.
@@ -490,7 +511,7 @@ describe("the Hub's Agents page (#2144)", () => {
       [P + "/channels/slack", { botTokenEnv: "SLACK_BOT", appTokenEnv: "SLACK_APP", agentBinding: "sales", moveBot: true }],
     ])
     expect(page(w)).not.toContain('data-agm-form="new"')
-    expect(page(w)).toContain("Created @sales.")
+    expect(page(w)).toContain("Created Sales.")
   })
 
   it("edits in the Sheet, pauses, resumes and removes (after a confirm)", async () => {
@@ -512,7 +533,7 @@ describe("the Hub's Agents page (#2144)", () => {
     await w.click({ "data-agm-act": "ask", "data-id": "ops" })
     expect(w.writes().length).toBe(before)
     expect(page(w)).toContain('role="alertdialog"')
-    expect(page(w)).toContain("Remove @ops (Night Shift)?")
+    expect(page(w)).toContain("Remove Night Shift?")
     await w.click({ "data-agm-act": "remove", "data-id": "ops" })
     expect(w.writes().at(-1)).toEqual({ method: "DELETE", url: P + "/agents", body: { id: "ops" } })
     expect(page(w)).toContain('data-agm-act="restart"')

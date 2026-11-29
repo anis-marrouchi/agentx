@@ -260,13 +260,13 @@ export function haStateIcon(state: string, ic?: Record<string, string>, cls?: st
  *  STATE_ICON) and the Mac widget (StateWords.swift, made from this by
  *  `pnpm gen:state-words`, #2101 R11) take it from here. */
 export function haStateIconName(state: string): string {
-  return ({ needs: "circle-alert", failed: "circle-x", working: "loader-circle", done: "circle-check", idle: "circle" } as Record<string, string>)[state] || "circle"
+  return ({ needs: "circle-alert", failed: "circle-x", working: "loader-circle", paused: "pause", off: "circle-dashed", done: "circle-check", idle: "circle" } as Record<string, string>)[state] || "circle"
 }
 
 /** A state in words, the same on every page (orca-design C17, C27) and in
  *  the Mac widget's request panel (StateWords.swift, #2101 R11). */
 export function haStateWord(state: string): string {
-  return ({ needs: "Waiting on you", failed: "Failed", working: "Working", done: "Done", idle: "Idle" } as Record<string, string>)[state] || "Idle"
+  return ({ needs: "Waiting on you", failed: "Failed", working: "Working", paused: "Paused", off: "Not started", done: "Done", idle: "Idle" } as Record<string, string>)[state] || "Idle"
 }
 
 /** How a list is drawn: a working row's run link, the icons by lucide name

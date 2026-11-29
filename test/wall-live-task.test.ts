@@ -155,7 +155,7 @@ describe("Wall Live: sessions and jobs running now (#1381)", () => {
     await w.settle()
     const cx = w.el("wall-agents-page").innerHTML.split('id="agent-cx"')[1].split('id="agent-')[0]
     expect(cx).toContain('href="#page=task&amp;task=t9&amp;agent=cx')
-    expect(cx).toContain("● Join live</a>")
+    expect(cx).toContain(">Open run</a>")
   })
 })
 

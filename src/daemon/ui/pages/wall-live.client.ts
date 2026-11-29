@@ -450,6 +450,6 @@ export const WALL_LIVE_CSS = `
 .wmc__who { display: inline-flex; gap: 4px; align-items: center; }
 .wmc__m { flex: 1; min-width: 0; color: var(--ax-text-2); overflow-wrap: anywhere; }
 .wls.is-lesson .wls__f .wlv__b { margin-left: 8px; }
-.wag__acts, .wpf__acts { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-.wag__acts .ax-btn, .wpf__acts .ax-btn { font-size: var(--ax-fs-xs); padding: 4px 14px; }
+.wpf__acts { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.wpf__acts .ax-btn { font-size: var(--ax-fs-xs); padding: 4px 14px; }
 `

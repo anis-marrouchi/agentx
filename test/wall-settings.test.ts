@@ -82,8 +82,9 @@ describe("Wall Settings: the shell (#1428)", () => {
     for (const owner of [true, false]) expect(renderWallPage({ owner })).not.toContain('href="/admin"')
     const w = openWall({ hash: "#page=agents" })
     await w.settle()
+    await w.click({ "data-agm-act": "menu", "data-id": "cx" })
     const html = w.el("wall-agents-page").innerHTML
-    expect(html).toContain('<a href="#page=settings&amp;section=agents&amp;agent=cx">Settings</a>')
+    expect(html).toMatch(/<a href="#page=settings&amp;section=agents&amp;agent=cx" role="menuitem">.*Settings<\/a>/)
     expect(html).not.toContain('href="/admin/agents/cx"')
   })
 
