@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.336.0](https://github.com/anis-marrouchi/agentx/compare/v0.335.1...v0.336.0) (2026-11-29)
+
+
+### Features
+
+* **hub:** Org page opens in the React shell ([#2457](https://github.com/anis-marrouchi/agentx/issues/2457)) ([#2622](https://github.com/anis-marrouchi/agentx/issues/2622)) ([4437be8](https://github.com/anis-marrouchi/agentx/commit/4437be81acfffcac824132d1c6b6396ccb8e09b8))
+* **voice:** Hub voice-thread route, voice_switches table, voice mark ([#2108](https://github.com/anis-marrouchi/agentx/issues/2108) PR A part 1) ([#2700](https://github.com/anis-marrouchi/agentx/issues/2700)) ([01a0c81](https://github.com/anis-marrouchi/agentx/commit/01a0c8176477419f03f890bafafada89cb865f73))
+
+
+### Bug Fixes
+
+* **daemon:** refuse inline `daemon upgrade --run`, record a result on SIGTERM ([#2702](https://github.com/anis-marrouchi/agentx/issues/2702)) ([784f8c6](https://github.com/anis-marrouchi/agentx/commit/784f8c60dd58cfb9cb512d2c19dcb5e8d3914a95)), closes [#2697](https://github.com/anis-marrouchi/agentx/issues/2697)
+
 ## [0.335.1](https://github.com/anis-marrouchi/agentx/compare/v0.335.0...v0.335.1) (2026-11-29)
 
 
