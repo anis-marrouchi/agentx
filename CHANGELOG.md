@@ -2,6 +2,23 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.329.0](https://github.com/anis-marrouchi/agentx/compare/v0.328.0...v0.329.0) (2026-11-29)
+
+
+### Features
+
+* **accounts:** Google accounts for Antigravity in the account picker ([#2348](https://github.com/anis-marrouchi/agentx/issues/2348) box 1) ([#2672](https://github.com/anis-marrouchi/agentx/issues/2672)) ([148457f](https://github.com/anis-marrouchi/agentx/commit/148457ff6885ea7febd22ab17ca564ff2ee41e4e))
+* **bench:** football agent seats, formats and cost meter ([#2567](https://github.com/anis-marrouchi/agentx/issues/2567) phase 1) ([#2623](https://github.com/anis-marrouchi/agentx/issues/2623)) ([f02c487](https://github.com/anis-marrouchi/agentx/commit/f02c487d882af4df6ba251d920a9e10bc3c80d52))
+* **docs:** simulated Telegram window looks like the real app ([#2664](https://github.com/anis-marrouchi/agentx/issues/2664)) ([#2673](https://github.com/anis-marrouchi/agentx/issues/2673)) ([a847e9a](https://github.com/anis-marrouchi/agentx/commit/a847e9ae71ffd64e356caf98a194545105cc3138))
+* **hub:** Antigravity item on the bottom bar with tokens used today ([#2348](https://github.com/anis-marrouchi/agentx/issues/2348) box 2) ([#2661](https://github.com/anis-marrouchi/agentx/issues/2661)) ([9cc7b92](https://github.com/anis-marrouchi/agentx/commit/9cc7b92d31d64e1b87902978b34db81918b919c7))
+
+
+### Bug Fixes
+
+* **agents:** leave code that names a token alone in agy replies ([#2348](https://github.com/anis-marrouchi/agentx/issues/2348) review of [#2656](https://github.com/anis-marrouchi/agentx/issues/2656)) ([#2671](https://github.com/anis-marrouchi/agentx/issues/2671)) ([574c434](https://github.com/anis-marrouchi/agentx/commit/574c43485ac0d709b31ca74b394db1a1d60fe243))
+* **channels:** save the Telegram bot username on add ([#2667](https://github.com/anis-marrouchi/agentx/issues/2667)) ([#2670](https://github.com/anis-marrouchi/agentx/issues/2670)) ([7f597ff](https://github.com/anis-marrouchi/agentx/commit/7f597ff9756fae99e60bd56b12103cc4d983e71f))
+* **wiki:** GET /wiki/agents no longer reads 30k entries or rebuilds every index ([#2648](https://github.com/anis-marrouchi/agentx/issues/2648)) ([#2680](https://github.com/anis-marrouchi/agentx/issues/2680)) ([d4b419b](https://github.com/anis-marrouchi/agentx/commit/d4b419bb579d255756d60d0889ab610a7de890f4))
+
 ## [0.328.0](https://github.com/anis-marrouchi/agentx/compare/v0.327.0...v0.328.0) (2026-11-29)
 
 
