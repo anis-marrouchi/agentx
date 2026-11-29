@@ -35,7 +35,15 @@ export const CLI_PROVIDERS = Object.fromEntries(
 }>
 
 export interface CliProfile { name: string; dir: string }
-export interface CliProviderState { profiles: CliProfile[]; active: string }
+/** The last time AgentX picked the active account itself (#2351). Names only. */
+export interface CliAutoSwitch { from: string; to: string; why: string; at: number }
+export interface CliProviderState {
+  profiles: CliProfile[]
+  active: string
+  /** Switch new runs to another account with room when the active one is held (#2351). Off by default. */
+  auto?: boolean
+  lastSwitch?: CliAutoSwitch
+}
 export type CliAccounts = Partial<Record<CliProvider, CliProviderState>>
 
 export const CLI_ACCOUNTS_FILE = join(homedir(), ".agentx", "cli-accounts.json")
@@ -65,7 +73,11 @@ export function readCliAccounts(file = CLI_ACCOUNTS_FILE): CliAccounts {
       .filter((x: any) => x && typeof x.name === "string" && NAME_RE.test(x.name) && x.name !== DEFAULT_PROFILE && typeof x.dir === "string" && isAbsolute(x.dir))
       .map((x: any) => ({ name: x.name, dir: x.dir }))
     const active = typeof (v as any).active === "string" && profiles.some((x: CliProfile) => x.name === (v as any).active) ? (v as any).active : DEFAULT_PROFILE
-    out[p] = { profiles, active }
+    const auto = (v as any).auto === true
+    const ls = (v as any).lastSwitch
+    const lastSwitch = ls && typeof ls.from === "string" && typeof ls.to === "string" && typeof ls.why === "string" && typeof ls.at === "number"
+      ? { from: ls.from, to: ls.to, why: ls.why, at: ls.at } : undefined
+    out[p] = { profiles, active, ...(auto && { auto }), ...(lastSwitch && { lastSwitch }) }
   }
   return out
 }
@@ -140,6 +152,8 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
     return {
       provider: p, label: CLI_PROVIDERS[p].label, envVar: CLI_PROVIDERS[p].envVar, signIn: CLI_PROVIDERS[p].signIn,
       active: s.active,
+      auto: s.auto === true, autoAvailable: p === "claude",
+      ...(s.lastSwitch && { lastSwitch: s.lastSwitch }),
       profiles: all.map((x) => ({ name: x.name, dir: x.dir, exists: existsSync(x.dir) })),
     }
   })
@@ -182,11 +196,29 @@ function isLink(path: string): boolean {
   try { return lstatSync(path).isSymbolicLink() } catch { return false }
 }
 
+/**
+ * AgentX itself makes `to` the active account (#2351): same as the owner's
+ * pick, plus a record of the switch the Hub's bar shows. Returns false when
+ * auto switch is off or the active account is no longer `from` (another run
+ * switched first).
+ */
+export function autoUseCliAccount(provider: CliProvider, from: string, to: string, why: string, now: number = Date.now(), file = CLI_ACCOUNTS_FILE): boolean {
+  const state = readCliAccounts(file)
+  const s = state[provider]
+  if (!s || !s.auto || s.active !== from || from === to) return false
+  if (to !== DEFAULT_PROFILE && !s.profiles.some((x) => x.name === to)) return false
+  s.active = to
+  s.lastSwitch = { from, to, why, at: now }
+  writeCliAccounts(state, file)
+  return true
+}
+
 /** One change from the owner: add a profile (its folder is made under
- *  ~/.agentx/accounts/ when none is given), remove one, or pick the active one.
+ *  ~/.agentx/accounts/ when none is given), remove one, pick the active one,
+ *  or turn auto switch on or off.
  *  `notes` gets what the owner should know about it (the Hub shows it). */
 export function changeCliAccounts(
-  body: { provider?: unknown; action?: unknown; name?: unknown; dir?: unknown },
+  body: { provider?: unknown; action?: unknown; name?: unknown; dir?: unknown; on?: unknown },
   file = CLI_ACCOUNTS_FILE,
   home = homedir(),
   notes: string[] = [],
@@ -212,6 +244,13 @@ export function changeCliAccounts(
       }
     }
     s.active = name
+    // The owner's pick replaces the record of an automatic one.
+    delete s.lastSwitch
+  } else if (body.action === "auto") {
+    if (p !== "claude") throw Object.assign(new Error("auto switch is for Claude Code accounts for now"), { status: 400 })
+    if (typeof body.on !== "boolean") throw Object.assign(new Error("on must be true or false"), { status: 400 })
+    if (body.on) s.auto = true
+    else delete s.auto
   } else if (body.action === "add") {
     if (!NAME_RE.test(name) || name === DEFAULT_PROFILE) throw Object.assign(new Error("name: letters, digits, - and _, up to 40, not default"), { status: 400 })
     if (s.profiles.some((x) => x.name === name)) throw Object.assign(new Error(`a ${p} profile named ${name} exists`), { status: 409 })
@@ -225,7 +264,7 @@ export function changeCliAccounts(
     s.profiles = s.profiles.filter((x) => x.name !== name)
     if (s.active === name) s.active = DEFAULT_PROFILE
   } else {
-    throw Object.assign(new Error("action must be use, add or remove"), { status: 400 })
+    throw Object.assign(new Error("action must be use, add, remove or auto"), { status: 400 })
   }
   state[p] = s
   writeCliAccounts(state, file)

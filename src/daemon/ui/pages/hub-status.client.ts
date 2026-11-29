@@ -171,6 +171,8 @@ export const HUB_STATUS_SCRIPT = String.raw`
     if (rm) { ev.preventDefault(); hsAccounts({ provider: rm.getAttribute('data-hsa-rm'), action: 'remove', name: rm.getAttribute('data-name') }); }
   });
   document.addEventListener('change', function (ev) {
+    var au = ev.target.closest && ev.target.closest('[data-hsa-auto]');
+    if (au) { hsAccounts({ provider: au.getAttribute('data-hsa-auto'), action: 'auto', on: au.checked }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = au.checked ? 'Automatic switch is on.' : 'Automatic switch is off.'; }); return; }
     var r = ev.target.closest && ev.target.closest('[data-hsa-use]');
     if (r) hsAccounts({ provider: r.getAttribute('data-hsa-use'), action: 'use', name: r.value }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + r.value + '.' + (hsAcctNote ? ' ' + hsAcctNote : ''); });
   });

@@ -79,6 +79,7 @@ import type { LandscapeBuilder } from "./landscape"
 import { preflightOverageGate } from "./overage-status"
 import { getProcessRegistry } from "./process-registry-instance"
 import { getMessageRouter } from "@/channels/router-instance"
+import { autoSwitchClaudeAccount } from "./account-auto-switch"
 import { preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget } from "./claude-code-quota"
 import { priorityOfTask, setPlanPriority } from "./plan-priority"
 import { budgetConfigFrom, budgetProjectOf, preflightBudgetGate, setAgentBudgets, setBudgetProjectResolver } from "./agent-budget"
@@ -3169,7 +3170,8 @@ export class AgentRegistry {
     if (abortEntry) abortEntry.traceId = traceTaskId
     // The Claude account this run uses (#2113 C1): its plan signals and
     // holds are kept under that account's name.
-    const claudeAccount = state.def.tier === "claude-code"
+    // `let`: an auto switch at the gate (#2351) moves the run to another account.
+    let claudeAccount = state.def.tier === "claude-code"
       ? cliAccountOfWorkspace("claude", state.def.workspace, task.agentId)
       : undefined
 
@@ -4906,10 +4908,21 @@ export class AgentRegistry {
         const hasLiveProcess = procReg != null
           && procReg.hasLive({ agentId: task.agentId, channel, chatId })
         const hasWarmSession = Boolean(resumeSessionId) || hasLiveProcess
-        const gates = [
-          preflightOverageGate(hasWarmSession),
-          preflightQuotaGate(hasWarmSession, undefined, task.model || state.def.model, priorityOfTask(task), claudeAccount?.account),
-        ]
+        const runModel = task.model || state.def.model
+        const runPriority = priorityOfTask(task)
+        const overage = preflightOverageGate(hasWarmSession)
+        let quota = preflightQuotaGate(hasWarmSession, undefined, runModel, runPriority, claudeAccount?.account)
+        // Auto switch (#2351, off by default): the active account is held,
+        // another Claude account has room, so this run starts there.
+        if (quota && claudeAccount && !overage?.abort) {
+          const moved = autoSwitchClaudeAccount(claudeAccount.account, quota, { model: runModel, priority: runPriority }, { log: (m) => this.log(m) })
+          if (moved) {
+            this.log(`[${task.agentId}] claude auto switch ${moved.from} -> ${moved.to}: ${moved.why}`)
+            claudeAccount = cliAccountOfWorkspace("claude", state.def.workspace, task.agentId)
+            quota = preflightQuotaGate(hasWarmSession, undefined, runModel, runPriority, claudeAccount.account)
+          }
+        }
+        const gates = [overage, quota]
         const abort = gates.find((g) => g && g.abort)
         if (abort) {
           this.log(`[${task.agentId}] skipping cold dispatch — ${abort.reason}`)
