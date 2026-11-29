@@ -782,10 +782,15 @@ async function deleteAgent(body: any) {
   return { summary }
 }
 
+/** A bot username as typed, saved without spaces or a leading "@" (#2667). */
+function cleanBotUsername(v: unknown): string {
+  return String(v ?? "").trim().replace(/^@+/, "")
+}
+
 function addTelegramAccount(body: any) {
   const id = String(body?.id || "").trim()
   const agentBinding = String(body?.agentBinding || "").trim()
-  const botUsername = String(body?.botUsername || "").trim()
+  const botUsername = cleanBotUsername(body?.botUsername)
   const botTokenEnv = String(body?.botTokenEnv || "").trim()
   if (!id) throw new Error("Account id is required.")
   if (!agentBinding) throw new Error("Choose an agent to bind this account to.")
@@ -797,16 +802,12 @@ function addTelegramAccount(body: any) {
     cfg.channels.telegram.accounts = cfg.channels.telegram.accounts || {}
     if (cfg.channels.telegram.accounts[id]) throw new Error(`Telegram account "${id}" already exists.`)
     if (!cfg.agents?.[agentBinding]) throw new Error(`Unknown agent "${agentBinding}".`)
-    // Schema (telegramAccountSchema) keys are `token` + `agentBinding`. Zod
-    // silently strips unknown fields, so writing `botToken` produced configs
-    // that failed to validate with `token: Required` even after the operator
-    // added the env var. `botUsername` is not in the schema; passing it does
-    // nothing (kept here only because the form collects it — drop once the
-    // form is updated to omit it).
-    void botUsername
+    // Keys must match telegramAccountSchema (`token`, not `botToken`): Zod
+    // silently strips unknown fields.
     cfg.channels.telegram.accounts[id] = {
       token: "${" + botTokenEnv + "}",
       agentBinding,
+      ...(botUsername ? { botUsername } : {}),
     }
     return `added telegram account "${id}"`
   })
@@ -824,7 +825,11 @@ function editTelegramAccount(body: any) {
       if (!cfg.agents?.[patch.agentBinding]) throw new Error(`Unknown agent "${patch.agentBinding}".`)
       acc.agentBinding = patch.agentBinding.trim()
     }
-    if (typeof patch.botUsername === "string") acc.botUsername = patch.botUsername.trim()
+    if (typeof patch.botUsername === "string") {
+      const u = cleanBotUsername(patch.botUsername)
+      if (u) acc.botUsername = u
+      else delete acc.botUsername
+    }
     if (typeof patch.botTokenEnv === "string" && patch.botTokenEnv.trim()) {
       acc.token = "${" + patch.botTokenEnv.trim() + "}"
     }

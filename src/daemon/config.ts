@@ -532,6 +532,9 @@ const agentConfigSchema = z.object({
 const telegramAccountSchema = z.object({
   token: z.string(),
   agentBinding: z.string(),
+  /** The bot's Telegram username, without "@" (#2667). Shown on the
+   *  Channels row; the bot answers whatever Telegram says it is. */
+  botUsername: z.string().optional(),
   /** Per-account sender allowlist. When set, OVERRIDES the global
    *  `policy.allowFrom`. Entries accept:
    *    - numeric user id  ("1816212449")         — matches sender (from.id)
