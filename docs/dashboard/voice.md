@@ -103,7 +103,7 @@ You don't wait for an answer any more. As soon as your words are sent, the pill 
 3. When an answer is ready, you hear one soft sound, and for a few seconds the pill says **Ops answered · hover or ⌘⌥O to hear it**. A blue **1 new** stays on the pill. Nothing plays by itself.
 4. **Mac:** pick the answer in the [open-requests list](#open-requests) to hear it.
 
-Each agent gets one request at a time from the assistant. A second request to an agent that is still thinking waits its turn, then goes as soon as the first answer is back. The list shows it as **Waiting its turn**, the menu as **thinking (+1 asked)**, and its small orb in the pill carries a **1**.
+Each agent gets one request at a time from the assistant. A second request to an agent that is still thinking waits its turn, then goes as soon as the first answer is back. The list shows it as **Working · waits its turn**, the menu as **thinking (+1 asked)**, and its small orb in the pill carries a **1**.
 
 Say "stop" to silence every voice without sending anything. During a [call](./calls.md), the call works as before: the agent answers out loud and the microphone opens again after each answer.
 
@@ -121,12 +121,14 @@ Open it one of three ways:
 
 | A row says | What it means | Pick it to |
 |---|---|---|
-| **Thinking, 1:12** | The agent is working on it, for 1 minute 12 seconds so far | Nothing yet |
-| **Waiting its turn** | Another request to the same agent goes first | Nothing yet |
-| **Waiting for room, 3:40** | The computer has no room to start the agent yet (it is short of free memory or disk). The request is in [the session queue](/jobs/session-queue) and starts on its own | Nothing yet |
-| A blue dot and **Answer ready** | The answer is back and you haven't heard it | Hear it. The answer plays and its text shows in the pill |
-| **Heard** | You have heard it | See its text again. **Listen again** in the pill plays it |
-| **Couldn't answer** | The agent could not answer | See why, under the row, with **Ask again** |
+| **Working 1:12** | The agent is working on it, for 1 minute 12 seconds so far | Nothing yet |
+| **Working · waits its turn** | Another request to the same agent goes first | Nothing yet |
+| **Working 3:40 · waits for room** | The computer has no room to start the agent yet (it is short of free memory or disk). The request is in [the session queue](/jobs/session-queue) and starts on its own | Nothing yet |
+| **Waiting on you** | The answer is back and you haven't heard it | Hear it. The answer plays and its text shows in the pill |
+| **Done** | You have heard it | See its text again. **Listen again** in the pill plays it |
+| **Failed** | The agent could not answer | See why, under the row, with **Ask again** |
+
+These are the same words, icons and colours as the [Hub](./hub.md) side menu, so a state reads the same on the Mac and in the browser: a turning circle for **Working**, an amber **!** for **Waiting on you**, a green tick for **Done** and a red **×** for **Failed**. The turning circle stands still when **Reduce motion** is on in macOS.
 
 Picking a row also makes its agent the one you talk to next: see [Continue a conversation](#continue-a-conversation).
 
@@ -140,9 +142,9 @@ Pick a row with a click, or with the keyboard:
 | **Command–Delete** | Close the row you are on (see [Close a request](#close-a-request)) |
 | **Escape** | Close the list |
 
-- VoiceOver reads each row in full, for example "Ops. Answer ready, not heard. You asked: check last night's backups finished. 2 minutes ago.", then offers **Listen**, **Show the answer** or **See why**.
+- VoiceOver reads each row in full, for example "Ops. Waiting on you, answer not heard. You asked: check last night's backups finished. 2 minutes ago.", then offers **Listen**, **Show the answer** or **See why**.
 - Heard rows stay in the list until you close them. The eight most recent heard rows are kept; older ones leave by themselves.
-- The list is kept by the AgentX daemon, not the app. Quitting the app or restarting the daemon keeps it. A request that was still thinking when the daemon stopped says **Couldn't answer**, with the reason "AgentX restarted before the answer came back. Ask again."
+- The list is kept by the AgentX daemon, not the app. Quitting the app or restarting the daemon keeps it. A request that was still thinking when the daemon stopped says **Failed**, with the reason "AgentX restarted before the answer came back. Ask again."
 - Heard is the same everywhere: a row you heard on this Mac is read on the phone, and an answer you open on the phone turns to **Heard** on the Mac (see [The same requests on the phone](#the-same-requests-on-the-phone)). Any other app that reads the list from the daemon sees the same (see [Open requests for scripts](#open-requests-for-scripts)).
 - **Couldn't answer:** pick the row and it opens in place, with why in one line, for example "The calendar didn't answer in time.", and **Ask again**. **Ask again** asks the same words again in the same row.
 
@@ -152,7 +154,7 @@ Pick a row with a click, or with the keyboard:
 - **AgentX not answering:** while the daemon doesn't answer, the list says **Can't reach AgentX on this Mac**: your requests are kept by AgentX and come back when it answers. The app tries again every few seconds; **Try now** tries at once, and **Open the dashboard** opens it in your browser. The moment the daemon stops answering, the pill says **AgentX isn't answering** for a few seconds.
 
   ![The list while the daemon doesn't answer: Can't reach AgentX on this Mac, with Try now and Open the dashboard, and Writer's thinking row kept below](/screenshots/voice/requests-unreachable-light.png)
-- **AgentX upgrading:** a request you send while AgentX is upgrading is kept. While the old daemon finishes its running work, you hear at once "AgentX is upgrading, back in about N minutes. Your message is kept." The row stays thinking and says **Kept during an AgentX upgrade**. If no daemon is running at all, you hear "AgentX is restarting. Your message is kept and goes as soon as it is back." Either way, the new daemon sends each kept request once, in the order you said them, and the answer comes back to the row as usual. A kept request more than 30 minutes old is not sent: its row says **Couldn't answer**, "Kept during an AgentX upgrade, too old to send. Ask again." After an upgrade, `.agentx/upgrade/last.json` counts them under `drain.widgetKept` and `drain.widgetReplayed`.
+- **AgentX upgrading:** a request you send while AgentX is upgrading is kept. While the old daemon finishes its running work, you hear at once "AgentX is upgrading, back in about N minutes. Your message is kept." The row stays thinking and says **Kept during an AgentX upgrade**. If no daemon is running at all, you hear "AgentX is restarting. Your message is kept and goes as soon as it is back." Either way, the new daemon sends each kept request once, in the order you said them, and the answer comes back to the row as usual. A kept request more than 30 minutes old is not sent: its row says **Failed**, "Kept during an AgentX upgrade, too old to send. Ask again." After an upgrade, `.agentx/upgrade/last.json` counts them under `drain.widgetKept` and `drain.widgetReplayed`.
 - **Loading:** if the daemon takes more than half a second to send the list when it opens, two grey rows show until it does.
 
   ![The list loading: two grey placeholder rows under Open requests](/screenshots/voice/requests-loading-light.png)
@@ -161,7 +163,7 @@ Pick a row with a click, or with the keyboard:
 
 #### One row per agent
 
-With five requests or fewer, the list shows each request on its own row. From six, it shows one row per agent instead: the agent's name, what most needs you (for example **2 new**, **Thinking**, or **3 requests** when all are heard), how many requests it has, and the first words of the latest one.
+With five requests or fewer, the list shows each request on its own row. From six, it shows one row per agent instead: the agent's name, what most needs you (for example **2 new**, **Working**, or **3 requests** when all are heard), how many requests it has, and the first words of the latest one.
 
 ![The open-requests list grouped by agent in light mode, made-up data: Ops with 3 requests all heard, Writer thinking with 2 requests, and Researcher with 1 new, the keyboard on it](/screenshots/voice/requests-grouped-light.png)
 
@@ -197,15 +199,15 @@ The agent takes one turn at a time in a conversation. A question from the Mac wa
 
 | On the Mac | On the phone |
 |---|---|
-| **Thinking** | Your question shows in the conversation. No chip until the answer is back |
-| A blue dot and **Answer ready** | A chip with **New** |
-| **Couldn't answer**, not seen | A chip with **New**; the conversation says why |
-| **Heard**, and no other answer from that agent waits | No chip: the conversation is read |
+| **Working** | Your question shows in the conversation. No chip until the answer is back |
+| **Waiting on you** | A chip with **New** |
+| **Failed**, not seen | A chip with **New**; the conversation says why |
+| **Done**, and no other answer from that agent waits | No chip: the conversation is read |
 | Closed before you heard it, and no other answer from that agent waits | No chip: the conversation is read |
 
-Open the conversation on the phone and the Mac row turns to **Heard** within five seconds. The phone shows the whole conversation at once, so every answer from that agent in it turns to **Heard**.
+Open the conversation on the phone and the Mac row turns to **Done** within five seconds. The phone shows the whole conversation at once, so every answer from that agent in it turns to **Done**.
 
-On the Mac, each answer is heard on its own. If you asked the same agent two things, hearing one leaves the other with its blue dot, and the phone keeps its **New** chip until you have heard both. When the chip goes, the phone reads the whole conversation, so an answer to a question you typed on the phone in that conversation is no longer marked **New** either.
+On the Mac, each answer is heard on its own. If you asked the same agent two things, hearing one leaves the other on **Waiting on you**, and the phone keeps its **New** chip until you have heard both. When the chip goes, the phone reads the whole conversation, so an answer to a question you typed on the phone in that conversation is no longer marked **New** either.
 
 If the agent could not answer, or was still busy, the conversation on the phone says so under your question.
 
@@ -1575,8 +1577,8 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **A daemon on another machine refuses it:** the widget can't send a mesh token yet. Use a daemon on the same Mac.
 - **A question you started with a name went to the ticked agent:** the name matched no agent, or more than one. Check the ids and `mentions` with `agentx agent list`, or try it with the curl in [Check it worked](#check-it-worked). For an agent on another computer, run `agentx mesh list`: that computer must say `healthy`. If two computers have an agent with that name, say its id.
 - **No small orbs while two agents work:** the row counts only questions asked from this Mac's assistant, and answers waiting in its speaking queue. A task an agent runs for someone else doesn't show.
-- **A second question to the same agent waits a long time:** it waits until that agent has finished answering the request before it. The assistant waits for as long as AgentX may hold the request (an hour in the queue by default, then the agent's own time limit). If AgentX gives up, the row says **Couldn't answer**. Pick it to see why.
-- **A request says Waiting for room:** the computer is short of free memory, so the agent has not started. The pill says so once. The answer still comes; to get it sooner, close programs you are not using.
+- **A second question to the same agent waits a long time:** it waits until that agent has finished answering the request before it. The assistant waits for as long as AgentX may hold the request (an hour in the queue by default, then the agent's own time limit). If AgentX gives up, the row says **Failed**. Pick it to see why.
+- **A request says waits for room:** the computer is short of free memory, so the agent has not started. The pill says so once. The answer still comes; to get it sooner, close programs you are not using.
 - **An answer is never spoken:** answers wait until you pick them in the [open-requests list](#open-requests). Point at the pill or press **Command–Option–O**, then pick the row with the blue dot. To hear answers as soon as they are back, tick **Play answers at once** in the menu.
 - **No soft sound when an answer is ready:** **Hold notifications** is ticked, or someone holds [the floor](#one-speaker-at-a-time-the-floor). The blue dot and **1 new** still show.
 - **The open-requests list is empty after a restart:** the app reads the list from the daemon every few seconds. **Terminal:** run `curl -s http://127.0.0.1:18800/voice/requests`. An empty `requests` means every row was closed; your questions and answers are in **History…**. An error means the daemon is older than the list or not running: run `agentx daemon status`.

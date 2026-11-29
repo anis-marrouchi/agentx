@@ -282,12 +282,14 @@ Each row in the list shows the agent, what it is doing, the first words of your 
 
 | A row says | What it means |
 |---|---|
-| **Thinking, 1:12** | The agent is still working on it |
-| **Waiting its turn** | You asked that agent again; this one goes when the first is answered |
-| **Waiting for room, 3:40** | The computer is short of free memory, so the agent has not started yet. Nothing is lost: it starts on its own and the answer comes. See [the session queue](/jobs/session-queue) |
-| A blue dot and **Answer ready** | The answer is back and you haven't heard it. Pick it to hear it |
-| **Heard** | You have heard it. Pick it to read it again; **Listen again** plays it |
-| **Couldn't answer** | Something went wrong. Pick it to see why, and choose **Ask again** to send the same words once more |
+| **Working 1:12** | The agent is still working on it |
+| **Working · waits its turn** | You asked that agent again; this one goes when the first is answered |
+| **Working 3:40 · waits for room** | The computer is short of free memory, so the agent has not started yet. Nothing is lost: it starts on its own and the answer comes. See [the session queue](/jobs/session-queue) |
+| **Waiting on you** | The answer is back and you haven't heard it. Pick it to hear it |
+| **Done** | You have heard it. Pick it to read it again; **Listen again** plays it |
+| **Failed** | Something went wrong. Pick it to see why, and choose **Ask again** to send the same words once more |
+
+The words, icons and colours are the same as in the Hub's side menu, so a state reads the same on the Mac and in the browser.
 
 With the list open from the keyboard, hold **Option–Space** to talk to the agent of the row you are on. Press **Escape** to close the list. Moving the pointer away closes a list you opened by pointing, until you click in it: from your first click the list stays open, so you can pick an agent and its rows without chasing it. It then closes when you press **Escape** or click somewhere else.
 
@@ -303,7 +305,7 @@ With the list open from the keyboard, hold **Option–Space** to talk to the age
 - A row that is still thinking asks first. **Close, let it finish** (press **Return**) lets the agent finish; its answer goes to History with no sound. **Stop Writer** (press **Tab**, then **Return**) stops the agent; it is never the default. **Keep** (press **Escape**) changes nothing.
 - **Close heard**, at the bottom of the list, closes every heard and failed row at once.
 
-The list is kept by AgentX itself, so it is still there after you quit the app or restart AgentX. A request that was still thinking when AgentX restarted says **Couldn't answer**: ask it again. While AgentX doesn't answer, the list says **Can't reach AgentX on this Mac**, with **Try now**; your requests come back when it answers.
+The list is kept by AgentX itself, so it is still there after you quit the app or restart AgentX. A request that was still thinking when AgentX restarted says **Failed**: ask it again. While AgentX doesn't answer, the list says **Can't reach AgentX on this Mac**, with **Try now**; your requests come back when it answers.
 
 While agents are working, or answers wait for you, a row of small orbs appears in the pill, one per agent in its colours. The big orb on the left keeps following the agent that is listening or speaking.
 
@@ -511,7 +513,7 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 3. **Mac:** hold **Option–Space**, say "What can you do?", then let go.
 4. **Mac:** the pill shows **Listening**, then **Sent. Ask the next one**. When you hear the soft sound, point at the pill and click the row with the blue dot: the answer is spoken aloud.
 5. **Mac:** hold **Option–Space** again and say another agent's name before a question. The pill names that agent while it answers, and the ticked agent stays ticked in the menu.
-6. **Mac:** ask one agent something long, then at once ask a second agent by name. The pill shows two small orbs. Press **Command–Option–O**: the list shows both requests, each **Thinking**.
+6. **Mac:** ask one agent something long, then at once ask a second agent by name. The pill shows two small orbs. Press **Command–Option–O**: the list shows both requests, each **Working**.
 7. **Mac (with a mesh):** ask an agent on another computer by name. While it thinks, the menu lists it with that computer's name in brackets.
 8. **Mac:** while an answer plays, press **Command–Option–.**. The voice stops at once.
 9. **Mac:** open **History…** from the menu. Your questions are listed under **Today**.
