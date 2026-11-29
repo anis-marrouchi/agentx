@@ -27,11 +27,12 @@ export type { CliProvider }
 export const CLI_PROVIDERS = Object.fromEntries(
   accountClis().map((c) => [c.account.provider, {
     label: c.label, command: c.command, envVar: c.account.envVar, defaultDir: c.account.defaultDir, signIn: c.account.signIn,
-    loginArgs: c.account.loginArgs, signInStatus: c.signInStatus,
+    loginArgs: c.account.loginArgs, signedInFile: c.account.signedInFile, signInStatus: c.signInStatus,
   }]),
 ) as Record<CliProvider, {
   label: string; command: string; envVar: string; defaultDir: (home: string) => string; signIn: string
-  loginArgs: string[]; signInStatus?: { args: string[]; parse(out: string): boolean | null }
+  loginArgs?: string[]; signedInFile?: (dir: string) => string
+  signInStatus?: { args: string[]; parse(out: string): boolean | null }
 }>
 
 export interface CliProfile { name: string; dir: string }
@@ -151,6 +152,8 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
     const all = [{ name: DEFAULT_PROFILE, dir: CLI_PROVIDERS[p].defaultDir(home) }, ...s.profiles]
     return {
       provider: p, label: CLI_PROVIDERS[p].label, envVar: CLI_PROVIDERS[p].envVar, signIn: CLI_PROVIDERS[p].signIn,
+      // False: the CLI signs in only in a terminal; the Hub shows signIn instead of a button.
+      inAppSignIn: !!CLI_PROVIDERS[p].loginArgs,
       active: s.active,
       auto: s.auto === true, autoAvailable: p === "claude",
       ...(s.lastSwitch && { lastSwitch: s.lastSwitch }),

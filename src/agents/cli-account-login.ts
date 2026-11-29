@@ -17,6 +17,7 @@
 // because Claude Code keys its keychain entry on CLAUDE_CONFIG_DIR being set.
 
 import { spawn, execFile, type ChildProcess } from "node:child_process"
+import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { resolve } from "node:path"
 import { CLI_PROVIDERS, DEFAULT_PROFILE, type CliProvider } from "./cli-accounts"
@@ -79,6 +80,10 @@ export async function accountSignIn(provider: CliProvider, name: string, dir: st
   let state: SignInState = "unknown"
   if (provider === "codex") {
     state = await (deps.codexLogin ?? readCodexLoginState)(dir)
+  } else if (CLI_PROVIDERS[provider].signedInFile) {
+    // Only whether the file is there; it is never opened (#2348 box 1).
+    if (existsSync(CLI_PROVIDERS[provider].signedInFile!(dir))) state = "signed-in"
+    else if (name !== DEFAULT_PROFILE) state = "signed-out"
   } else {
     const check = CLI_PROVIDERS[provider].signInStatus
     const bin = check && (deps.bin ?? findBinary)(CLI_PROVIDERS[provider].command)
@@ -149,8 +154,10 @@ export function startLogin(provider: CliProvider, name: string, dir: string, dep
   // Codex signs in through a fixed local port: two at once cannot both work (#2629 review S6).
   const other = provider === "codex" ? [...sessions.values()].find((x) => x.view.provider === "codex" && x.view.state === "running") : undefined
   if (other) return Promise.resolve({ ...view, state: "failed", error: `a Codex sign-in for ${other.view.name} is already running; finish or cancel it first` })
+  const args = CLI_PROVIDERS[provider].loginArgs
+  if (!args) return Promise.resolve({ ...view, state: "failed", error: `${CLI_PROVIDERS[provider].label} signs in only in a terminal: ${CLI_PROVIDERS[provider].signIn.replace("<dir>", dir)}` })
   if (!bin) return Promise.resolve({ ...view, state: "failed", error: `${CLI_PROVIDERS[provider].command} is not installed on this computer` })
-  const child = (deps.spawn ?? ((b, a, env) => spawn(b, a, { env, stdio: ["pipe", "pipe", "pipe"] })))(bin, CLI_PROVIDERS[provider].loginArgs, accountEnv(provider, name, dir))
+  const child = (deps.spawn ?? ((b, a, env) => spawn(b, a, { env, stdio: ["pipe", "pipe", "pipe"] })))(bin, args, accountEnv(provider, name, dir))
   const s: Session = { view, child, out: "", timer: setTimeout(() => { if (view.state === "running") { view.state = "failed"; view.error = "sign-in took over 10 minutes" } endChild(child) }, LOGIN_LIMIT_MS) }
   s.timer.unref?.()
   sessions.set(k, s)

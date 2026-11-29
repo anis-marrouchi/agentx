@@ -28,7 +28,7 @@ describe("the CLI catalog", () => {
 
   it("builds CLI_PROVIDERS from the entries that have an account (C7)", () => {
     expect(Object.keys(CLI_PROVIDERS)).toEqual(accountClis().map((c) => c.account.provider))
-    expect(Object.keys(CLI_PROVIDERS)).toEqual(["claude", "codex"])
+    expect(Object.keys(CLI_PROVIDERS)).toEqual(["claude", "codex", "antigravity"])
     expect(CLI_PROVIDERS.claude).toMatchObject({ label: "Claude Code", envVar: "CLAUDE_CONFIG_DIR" })
     expect(CLI_PROVIDERS.codex.defaultDir("/h")).toBe("/h/.codex")
   })

@@ -61,7 +61,7 @@ describe("the environment of a new CLI process", () => {
   })
   it("never puts a credential in the view: names, folders and whether they exist", () => {
     const v = cliAccountsView(state, dir)
-    expect(v.map((p) => p.provider)).toEqual(["claude", "codex"])
+    expect(v.map((p) => p.provider)).toEqual(["claude", "codex", "antigravity"])
     expect(v[0].profiles[0]).toEqual({ name: "default", dir: join(dir, ".claude"), exists: false })
     expect(JSON.stringify(v)).not.toMatch(/token|key|secret/i)
   })
@@ -71,7 +71,7 @@ describe("the Hub's picker", () => {
   const view = cliAccountsView({ claude: { profiles: [{ name: "work", dir: "/c/<w>" }], active: "work" } }, "/home/x")
   const esc = (s: string) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
   it("says each provider's active profile", () => {
-    expect(hubAccountsText(view)).toBe("Claude Code: work · Codex: default")
+    expect(hubAccountsText(view)).toBe("Claude Code: work · Codex: default · Antigravity: default")
   })
   it("draws a checked radio for the active one, Remove only for added ones, escaped", () => {
     const h = hubAccountsHtml(view, esc)

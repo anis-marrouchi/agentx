@@ -191,7 +191,11 @@ export const HUB_STATUS_SCRIPT = String.raw`
     var prov = f.getAttribute('data-hsa-add'), nm = f.elements.name.value.trim();
     hsAccounts({ provider: prov, action: 'add', name: nm, dir: f.elements.dir.value }).then(function (ok) {
       if (!ok) return;
-      var n = $('hsa-note'); if (n) n.textContent = 'Added ' + nm + '. Opening the sign-in…';
+      var n = $('hsa-note');
+      // A CLI that signs in only in a terminal (Antigravity, #2348): its row says how.
+      var pv = (hsAcct || []).find(function (x) { return x.provider === prov; });
+      if (pv && pv.inAppSignIn === false) { if (n) n.textContent = 'Added ' + nm + '. Sign in from a terminal, as its row shows.'; return; }
+      if (n) n.textContent = 'Added ' + nm + '. Opening the sign-in…';
       hsAccounts({ provider: prov, action: 'login', name: nm }).then(function (ok2) { var n2 = $('hsa-note'); if (ok2 && n2) n2.textContent = ''; });
     });
   });

@@ -150,6 +150,8 @@ export async function readAccountsPlanUsage(deps: AccountsReadDeps = {}): Promis
         dirByName.set(name, dir)
         return { name, active: false, ...(await readClaudeAccount(dir, withCliAccountEnv({ ...env }, [], as), now, make)) }
       }
+      // Antigravity has no plan reading (#2348 box 2: its bar item counts tokens).
+      if (p !== "codex") return { name, active: false }
       const [r, login] = await Promise.all([
         codex(dir).catch((e) => { log(`[plan-usage] Codex account "${name}" not read: ${e?.message ?? e}`); return null }),
         codexLogin(dir).catch((): CodexLoginState => "unknown"),
