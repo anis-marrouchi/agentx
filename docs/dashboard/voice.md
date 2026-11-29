@@ -295,6 +295,8 @@ The pill is the small floating bar that shows what the assistant is doing. It ap
 
 ![The same four states in dark mode](/screenshots/voice/pill-states-dark.png)
 
+The pill is as wide as its words, between 200 and 280 pixels. A short label such as **Hold to talk** sits on one line. A longer phrase or a link fills the full width and wraps onto a few lines, never a few letters per line.
+
 ### Read the answer in the pill
 
 When an answer has a link, a picture, or more text than was read aloud, the pill grows to show it. There is no separate window: the orb and the words stay where they were, and the answer opens above them when the pill sits low on the screen, or below them when it sits high.
