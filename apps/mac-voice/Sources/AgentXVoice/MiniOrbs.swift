@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Each is a small glassy dot in the agent's colours with a cue for its
 /// state: a ring going round while it thinks, a steady ring while its
-/// answer waits to be spoken, a steady ring and a blue dot while its
+/// answer waits to be spoken, a steady ring and an amber dot while its
 /// answer waits to be heard (#1455), a red ring when it couldn't answer, a
 /// gentle pulse while it speaks, and a count when more questions wait for
 /// it. It moves only while shown on screen with something busy; Reduce
@@ -86,9 +86,10 @@ struct MiniOrb: View {
                 .opacity(orb.activity == .queued ? 0.7 : 1)
             cue
             if orb.activity == .ready && orb.queued == 0 {
-                // Not heard yet: the same blue as the list's dot.
+                // Not heard yet: the side menu's "Waiting on you" amber
+                // (HubStateIcon, #2101 R11), not AgentX blue.
                 Circle()
-                    .fill(RequestRow.blue)
+                    .fill(HubStateIcon.color(.needs))
                     .frame(width: 7, height: 7)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
                     .offset(x: 5, y: -6)

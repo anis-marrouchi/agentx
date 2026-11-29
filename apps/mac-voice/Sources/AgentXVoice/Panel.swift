@@ -352,12 +352,13 @@ final class Panel: NSPanel {
         row.addSubview(closeButton)
         miniOrbs.isHidden = true
         row.addSubview(miniOrbs)
-        newBadge.font = .systemFont(ofSize: 11, weight: .bold)
-        newBadge.textColor = .white
+        // The side menu's unread count (AfCount tone="warn"): amber at 16%
+        // behind ink-coloured numbers, not AgentX blue (#2101 R11).
+        newBadge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        newBadge.textColor = Brand.ink
         newBadge.alignment = .center
         newBadge.wantsLayer = true
         newBadge.drawsBackground = false
-        newBadge.layer?.backgroundColor = Brand.primaryBright.cgColor
         newBadge.layer?.cornerRadius = 8
         newBadge.isHidden = true
         newBadge.toolTip = "Open requests (⌘⌥O)"
@@ -401,6 +402,9 @@ final class Panel: NSPanel {
         miniOrbs.frame = NSRect(x: bounds.width - 28 - miniWidth, y: (h - 24) / 2, width: miniWidth, height: 24)
         // "1 new" sits just before the mini orbs, and takes its room from the words.
         if newCount > 0 {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                newBadge.layer?.backgroundColor = Brand.warn.withAlphaComponent(0.16).cgColor
+            }
             let badge = Self.badgeWidth(newBadge.stringValue)
             newBadge.frame = NSRect(x: miniOrbs.frame.minX - (miniWidth > 0 ? 4 : 0) - badge, y: (h - 16) / 2, width: badge, height: 16)
             miniWidth += badge + (miniWidth > 0 ? 4 : 0)
@@ -779,7 +783,7 @@ final class Panel: NSPanel {
 
     /// The badge's width for its words: the text and room either side.
     private static func badgeWidth(_ text: String) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold)]).width) + 14
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)]).width) + 14
     }
 
     /// "Nadia · Listening": who is listening or answering. Errors are the

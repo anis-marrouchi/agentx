@@ -58,9 +58,9 @@ Developers building from a source checkout can also run `apps/mac-voice/install.
 1. **Mac:** hold **Option–Space**. The floating pill appears in the bottom-right corner and says **Listening**.
 2. Say "What can you do?" while you keep holding the keys.
 3. Let go. The pill says **Sent. Ask the next one**. The agent works on it in the background.
-4. When the answer is ready, you hear a soft sound and the pill shows a blue **1 new**.
+4. When the answer is ready, you hear a soft sound and the pill shows an amber **1 new**.
 5. Point at the pill for half a second. A list of your requests opens above it.
-6. Click the row with the blue dot. The agent says its answer out loud, and the pill shows its text.
+6. Click the row that says **Waiting on you**. The agent says its answer out loud, and the pill shows its text.
 
 That's it. From now on, hold **Option–Space** from any app to ask again.
 
@@ -213,7 +213,7 @@ To try a voice before keeping it:
 | **Smart paste** | Reshapes what you copied for the app you are typing in, then pastes it. Default **Command–Option–V** |
 | **Open the menu** | **Command–Option–A**. Fixed; shown so you don't reuse it |
 | **Open requests** | **Command–Option–O**. Opens the list of your requests. Fixed; shown so you don't reuse it |
-| **When an answer is ready** | **Wait until I pick it** (a soft sound and a blue dot, the default) or **Play it at once**, as before |
+| **When an answer is ready** | **Wait until I pick it** (a soft sound and an amber dot, the default) or **Play it at once**, as before |
 | **Soft sound** | The Mac sound played once when an answer waits for you. Default **Pop**; picking one plays it |
 | **Open the list on hover** | Pointing at the pill for half a second opens the list of your requests. Default on |
 | **Keep the answer open** | How long an [answer in the pill](#read-the-answer-in-the-pill) stays open after it has been spoken: from 10 seconds to 5 minutes, or **Until I close it**. Default 30 seconds |
@@ -274,9 +274,9 @@ You don't wait for an answer before asking the next thing.
 
 1. **Mac:** ask one agent something that takes a while, and let go. The pill says **Sent. Ask the next one**.
 2. **Mac:** hold **Option–Space** again at once and ask another agent by name ("Researcher, compare the two plans"). Both agents work at the same time.
-3. When an answer is ready, you hear one soft sound and the pill shows a blue **1 new**. Nothing plays by itself.
+3. When an answer is ready, you hear one soft sound and the pill shows an amber **1 new**. Nothing plays by itself.
 4. **Mac:** point at the pill for half a second, or press **Command–Option–O**. The open-requests list opens beside the pill.
-5. **Mac:** click the row with the blue dot, or move to it with the arrow keys and press **Return**. The answer plays and its text shows in the pill.
+5. **Mac:** click the row that says **Waiting on you**, or move to it with the arrow keys and press **Return**. The answer plays and its text shows in the pill.
 
 Each row in the list shows the agent, what it is doing, the first words of your request, and how long ago you sent it:
 
@@ -297,7 +297,7 @@ With the list open from the keyboard, hold **Option–Space** to talk to the age
 
 **Many requests.** From six requests, the list shows one row per agent. Pick an agent to see its requests, and **History** at the top for its earlier conversations. **Left** arrow or **Escape** goes back.
 
-**The same on your phone.** With the [phone app](../dashboard/mobile-chat.md) paired, what you ask an agent on the Mac goes into your last conversation with that agent on the phone, in the same session. Its answer shows there with a **New** chip. Hear it on the Mac and the chip goes; open it on the phone and the Mac row says **Heard**. See [The same requests on the phone](../dashboard/voice.md#the-same-requests-on-the-phone).
+**The same on your phone.** With the [phone app](../dashboard/mobile-chat.md) paired, what you ask an agent on the Mac goes into your last conversation with that agent on the phone, in the same session. Its answer shows there with a **New** chip. Hear it on the Mac and the chip goes; open it on the phone and the Mac row says **Done**. See [The same requests on the phone](../dashboard/voice.md#the-same-requests-on-the-phone).
 
 **Close a row.** Point at a row and click its **×**, or press **Command–Delete** on it:
 
@@ -316,7 +316,7 @@ While agents are working, or answers wait for you, a row of small orbs appears i
 | Small orb | What it means |
 |---|---|
 | A ring goes round it | The agent is thinking on your request |
-| A steady ring and a blue dot | Its answer is ready and you haven't heard it |
+| A steady ring and an amber dot | Its answer is ready and you haven't heard it |
 | A red ring | It couldn't answer |
 | It pulses | Its answer is being spoken |
 | A number on it | More requests wait for that agent |
@@ -416,7 +416,7 @@ The settings window writes most of these for you. You can also edit `agentx.json
 | `voice.look` | `"orb"` | What shows the assistant's state: the `"orb"` in the pill, or the `"character"`, a small creature above the bottom edge of the screen. See [The character](../dashboard/voice.md#the-character) |
 | `voice.startReduced` | `true` | Starts the app with the pill [reduced to its orb](../dashboard/voice.md#reduce-the-pill-to-its-orb): a small circle you can drag anywhere. With the character, as the [character alone](../dashboard/voice.md#reduce-the-character), without its speech bubble. `false` starts with the full pill |
 | `voice.stroll` | `false` | `true` lets the [character](../dashboard/voice.md#the-character) take a [slow stroll](../dashboard/voice.md#let-the-character-stroll) when the assistant has nothing to do |
-| `voice.answers` | `"wait"` | When an answer is ready: `"wait"` keeps it in the [open-requests list](#ask-several-agents-at-once) with a soft sound and a blue dot until you pick it; `"play"` plays it at once, as before. Same as **Play answers at once** in the menu |
+| `voice.answers` | `"wait"` | When an answer is ready: `"wait"` keeps it in the [open-requests list](#ask-several-agents-at-once) with a soft sound and an amber dot until you pick it; `"play"` plays it at once, as before. Same as **Play answers at once** in the menu |
 | `voice.readySound` | `"Pop"` | The Mac alert sound played once when an answer waits: `"Pop"`, `"Tink"`, `"Glass"`, `"Ping"`, `"Purr"`, `"Bottle"`, `"Blow"`, `"Frog"`, `"Funk"`, `"Hero"`, `"Morse"`, `"Submarine"`, `"Basso"` or `"Sosumi"` |
 | `voice.listOnHover` | `true` | `false`: pointing at the pill no longer opens the open-requests list; a click or **Command–Option–O** still does |
 | `voice.animations` | `"sometimes"` | How often the character plays a [small animation by itself](../dashboard/voice.md#let-the-character-play-by-itself) when idle: `"off"`, `"rarely"`, `"sometimes"` or `"often"` |
@@ -511,7 +511,7 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 1. **Terminal:** run `agentx desktop status`. It shows the app's login service running, not `Not installed`, then `AgentX Voice <version> → <the app>` with no `Warning:` line after it.
 2. **Mac:** click the AgentX icon in the menu bar. Your agents are listed and one is ticked.
 3. **Mac:** hold **Option–Space**, say "What can you do?", then let go.
-4. **Mac:** the pill shows **Listening**, then **Sent. Ask the next one**. When you hear the soft sound, point at the pill and click the row with the blue dot: the answer is spoken aloud.
+4. **Mac:** the pill shows **Listening**, then **Sent. Ask the next one**. When you hear the soft sound, point at the pill and click the row that says **Waiting on you**: the answer is spoken aloud.
 5. **Mac:** hold **Option–Space** again and say another agent's name before a question. The pill names that agent while it answers, and the ticked agent stays ticked in the menu.
 6. **Mac:** ask one agent something long, then at once ask a second agent by name. The pill shows two small orbs. Press **Command–Option–O**: the list shows both requests, each **Working**.
 7. **Mac (with a mesh):** ask an agent on another computer by name. While it thinks, the menu lists it with that computer's name in brackets.
@@ -531,7 +531,7 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 - **Nothing is heard, or "Sorry, I didn't hear that":** check **System Settings › Privacy & Security › Microphone** allows **AgentX Voice**, and keep holding the keys while you speak. If it still fails, speech to text isn't working: check your ElevenLabs key, or run `agentx doctor` to check Whisper and `ffmpeg` on this Mac. After installing `ffmpeg`, run `agentx desktop install` again.
 - **The pill says "Too short — hold while speaking":** you let go before saying anything. Keep holding **Option–Space** until you have finished.
 - **Parakeet is picked but answers are still slow:** it is still downloading (483 MB) or loading for the first time; Whisper answers meanwhile. Parakeet has no Arabic: for Arabic, set **On-this-Mac engine** back to Whisper. See [Switch to Parakeet](../dashboard/voice.md#switch-to-parakeet).
-- **An answer is never spoken:** answers wait until you pick them. Point at the pill, or press **Command–Option–O**, and pick the row with the blue dot. To hear them as soon as they are back, tick **Play answers at once** in the menu.
+- **An answer is never spoken:** answers wait until you pick them. Point at the pill, or press **Command–Option–O**, and pick the row that says **Waiting on you**. To hear them as soon as they are back, tick **Play answers at once** in the menu.
 - **The list of requests is empty after the app restarts:** the app keeps the list for now, not the daemon. Your questions and answers are in [History](#history).
 - **No sound from the answer:** check the Mac's volume and output device. Then check an agent isn't waiting behind another: **Terminal:** run `curl -s http://127.0.0.1:18800/voice/queue`. If `paused` is `true` and you are not speaking, run `curl -s -X POST http://127.0.0.1:18800/voice/queue/resume`. An ElevenLabs agent without a key uses a Mac voice, or stays silent when `voice.fallback` is `"none"`.
 - **An answer stops before the end:** a long answer is read aloud only up to `voice.spokenMaxChars` and then says "The rest is on screen": read the rest in the pill. If it stopped without that phrase, the daemon's log says why. **Terminal:** run `agentx daemon logs` and look for the lines that start with `[voice] answer`. Each one names how the line ended: `finished`, `paused` (you spoke or pressed the talk shortcut), `skipped`, `stopped`, `watchdog` (it ran far past its length) or `failed`.

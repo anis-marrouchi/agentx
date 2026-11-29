@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { IncomingMessage, ServerResponse } from "http"
 import { renderAppPage } from "../src/daemon/ui/pages/app"
 import { APP_AGENTS_SCRIPT } from "../src/daemon/ui/pages/app-agents.client"
-import { haGroups, haListHtml, haRowHref, haRowHtml, haRunsHtml, haStateIcon, haStateWord, type HaModel, type HaRow } from "../src/daemon/ui/pages/hub-agents"
+import { haGroups, haListHtml, haRowHref, haRowHtml, haRunsHtml, haStateIcon, haStateIconName, haStateWord, type HaModel, type HaRow } from "../src/daemon/ui/pages/hub-agents"
 import { APP_AGENTS_PATH, handleAppAgents, hubDayStart } from "../src/daemon/hub-agents-api"
 import { injectFns } from "../src/daemon/ui/inject"
 
@@ -40,7 +40,7 @@ describe("the bottom tabs (#2101 C1a)", () => {
   })
 
   it("ship the Agents script with every list function it calls, and it parses", () => {
-    const script = injectFns({ haStateIcon, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml }) + APP_AGENTS_SCRIPT
+    const script = injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml }) + APP_AGENTS_SCRIPT
     expect(html).toContain(script)
     // With the Hub's lucide icons, so the folds and states draw the same.
     expect(html).toMatch(/<script>var HA_IC = \{"circle-alert":"<svg /)

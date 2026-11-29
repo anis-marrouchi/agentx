@@ -658,9 +658,6 @@ struct RequestRow: View {
                 .frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    if row.isNew {
-                        Circle().fill(Self.blue).frame(width: 8, height: 8)
-                    }
                     Text(row.name)
                         .font(.ax(size:13, weight: row.isNew ? .bold : .semibold))
                         .lineLimit(1)
@@ -717,8 +714,7 @@ struct RequestRow: View {
     /// on you and failed (orca-design C6).
     private var stateColor: Color {
         switch row.hub {
-        case .needs: return HubStateIcon.color(.needs)
-        case .failed: return Self.red
+        case .needs, .failed: return HubStateIcon.color(row.hub)
         case .working, .done, .idle: return .secondary
         }
     }
@@ -748,9 +744,9 @@ struct HubStateIcon: View {
 
     static func color(_ state: HubState) -> Color {
         switch state.tone {
-        case "warn": return Color(nsColor: Brand.warn)
+        case "warn": return Color(nsColor: Brand.warnInk)
         case "err": return Color(nsColor: Brand.alertInk)
-        case "ok": return Color(nsColor: Brand.ok)
+        case "ok": return Color(nsColor: Brand.okInk)
         case "spin": return Color(nsColor: Brand.inkSoft)
         default: return Color.secondary.opacity(0.6)
         }

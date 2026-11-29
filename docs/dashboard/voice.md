@@ -100,7 +100,7 @@ You don't wait for an answer any more. As soon as your words are sent, the pill 
 
 1. **Mac:** hold **Option–Space**, ask the ticked agent something, and let go. The pill says **Writer · Sent. Ask the next one**.
 2. **Mac:** hold **Option–Space** again at once and ask another agent by name ("Researcher, compare the two plans"), or hold that agent's own shortcut (set in [Settings › Agents](#agents-tab)). Both agents work at the same time.
-3. When an answer is ready, you hear one soft sound, and for a few seconds the pill says **Ops answered · hover or ⌘⌥O to hear it**. A blue **1 new** stays on the pill. Nothing plays by itself.
+3. When an answer is ready, you hear one soft sound, and for a few seconds the pill says **Ops answered · hover or ⌘⌥O to hear it**. An amber **1 new** stays on the pill. Nothing plays by itself.
 4. **Mac:** pick the answer in the [open-requests list](#open-requests) to hear it.
 
 Each agent gets one request at a time from the assistant. A second request to an agent that is still thinking waits its turn, then goes as soon as the first answer is back. The list shows it as **Working · waits its turn**, the menu as **thinking (+1 asked)**, and its small orb in the pill carries a **1**.
@@ -143,10 +143,10 @@ Pick a row with a click, or with the keyboard:
 | **Escape** | Close the list |
 
 - VoiceOver reads each row in full, for example "Ops. Waiting on you, answer not heard. You asked: check last night's backups finished. 2 minutes ago.", then offers **Listen**, **Show the answer** or **See why**.
-- Heard rows stay in the list until you close them. The eight most recent heard rows are kept; older ones leave by themselves.
+- **Done** rows (answers you heard) stay in the list until you close them. The eight most recent are kept; older ones leave by themselves.
 - The list is kept by the AgentX daemon, not the app. Quitting the app or restarting the daemon keeps it. A request that was still thinking when the daemon stopped says **Failed**, with the reason "AgentX restarted before the answer came back. Ask again."
-- Heard is the same everywhere: a row you heard on this Mac is read on the phone, and an answer you open on the phone turns to **Heard** on the Mac (see [The same requests on the phone](#the-same-requests-on-the-phone)). Any other app that reads the list from the daemon sees the same (see [Open requests for scripts](#open-requests-for-scripts)).
-- **Couldn't answer:** pick the row and it opens in place, with why in one line, for example "The calendar didn't answer in time.", and **Ask again**. **Ask again** asks the same words again in the same row.
+- Heard is the same everywhere: a row you heard on this Mac is read on the phone, and an answer you open on the phone turns to **Done** on the Mac (see [The same requests on the phone](#the-same-requests-on-the-phone)). Any other app that reads the list from the daemon sees the same (see [Open requests for scripts](#open-requests-for-scripts)).
+- **Failed:** pick the row and it opens in place, with why in one line, for example "The calendar didn't answer in time.", and **Ask again**. **Ask again** asks the same words again in the same row.
 
   ![The open-requests list, made-up data: Writer thinking, Ops with an answer ready, and Planner's failed row picked, saying The calendar didn't answer in time, with Ask again under it](/screenshots/voice/requests-ask-again-light.png)
 
@@ -183,7 +183,7 @@ Each agent has one ongoing conversation, the same as on your phone: a request to
 
 1. **Mac:** open the list and pick the row. Its agent becomes the ticked agent, and the pill says, for example, **Ops · Hold ⌥Space to continue it**.
 2. **Mac:** hold **Option–Space** and say your follow-up, for example "and the night before?".
-3. The follow-up goes to that agent, which still has your earlier question and its answer in mind. The pill says **Ops · Added to the same request**. No new row is added: the picked row shows your follow-up and thinks again, and its new answer waits with a blue dot.
+3. The follow-up goes to that agent, which still has your earlier question and its answer in mind. The pill says **Ops · Added to the same request**. No new row is added: the picked row shows your follow-up and thinks again, and its new answer waits with an amber dot and **Waiting on you**.
 
 - The row stays picked for every follow-up, until you close it or talk to another agent (for example "Writer, …"). Then a new row starts.
 - Picking a row that is still thinking keeps your follow-up for when that answer is back, then asks it in the same row. The answer you talked over is not played; it stays in [History](#history-of-what-you-asked). If AgentX set aside the first words (for example, it took them as a sound while another agent held the floor), your follow-up is still asked in that row.
@@ -221,7 +221,7 @@ Agents on another computer in your mesh keep a conversation of their own with th
 
 Each row has a **×** that shows when you point at it, or when the keyboard is on it. Closing takes the row out of the list. The question and its answer stay in [History](#history-of-what-you-asked).
 
-![The open-requests list in light mode, made-up data: Ops heard, Researcher with an answer ready and a blue dot, Writer thinking for 1:12, and Close heard at the bottom](/screenshots/voice/requests-close-light.png)
+![The open-requests list in light mode, made-up data: Ops heard, Researcher with an answer ready and a blue dot, Writer thinking for 1:12, and Close heard at the bottom (an older picture: rows now say Done, Waiting on you, Working and Failed, with an amber dot)](/screenshots/voice/requests-close-light.png)
 
 ![The same list in dark mode, with the keyboard on the Ops row and its close button showing](/screenshots/voice/requests-close-dark.png)
 
@@ -251,7 +251,7 @@ While agents are working, or answers wait to be heard, the [pill](#the-pill-and-
 | Small orb | What it means |
 |---|---|
 | A ring goes round it | Thinking on your request |
-| A steady ring and a blue dot | Its answer is ready and you haven't heard it |
+| A steady ring and an amber dot | Its answer is ready and you haven't heard it |
 | A red ring | It couldn't answer, and you haven't seen why |
 | A steady ring | Its answer is back and waits in the [speaking queue](#one-queue-for-everything-spoken) |
 | It pulses | Its answer is being spoken |
@@ -812,7 +812,7 @@ To hear a voice before you keep it:
 | **Smart paste** | Reshapes the clipboard, then pastes. Default **Command–Option–V** | `voice.hotkeys.paste` |
 | **Open the menu** | **Command–Option–A**. Fixed; shown so you don't reuse it | not saved |
 | **Open requests** | **Command–Option–O**. Opens the [open-requests list](#open-requests). Fixed; shown so you don't reuse it | not saved |
-| **When an answer is ready** | **Wait until I pick it** (a soft sound and a blue dot, the default) or **Play it at once**, as before. Same as **Play answers at once** in the menu | `voice.answers`: `"wait"` or `"play"` |
+| **When an answer is ready** | **Wait until I pick it** (a soft sound and an amber dot, the default) or **Play it at once**, as before. Same as **Play answers at once** in the menu | `voice.answers`: `"wait"` or `"play"` |
 | **Soft sound** | The Mac sound played once when an answer is ready and waits for you: **Pop** (the default), **Tink**, **Glass** and the rest of the Mac's alert sounds. Picking one plays it. Only with **Wait until I pick it** | `voice.readySound` |
 | **Open the list on hover** | Half a second's pointing at the pill opens the [open-requests list](#open-requests). Off: only a click or **Command–Option–O** opens it. Default on | `voice.listOnHover` |
 | **Shown as** | The **Orb** in the pill, or the [**Character**](#the-character) above the bottom edge of the screen, with the pill as its speech bubble. Default **Orb** | `voice.look` |
@@ -1515,7 +1515,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 1. **Terminal:** run `agentx desktop status`. It prints the login service's details. `Installed, but not running` or `Not installed` means it isn't running.
 2. **Mac:** click the AgentX icon in the menu bar. Your agents are listed and one is ticked.
 3. Hold **Option–Space**, ask "What can you do?", then release. The pill says **Sent. Ask the next one**.
-4. When the answer is ready, you hear a soft sound and the pill shows **1 new**. Point at the pill, then click the row with the blue dot: the answer is spoken aloud and its text shows in the pill.
+4. When the answer is ready, you hear a soft sound and the pill shows **1 new**. Point at the pill, then click the row that says **Waiting on you**: the answer is spoken aloud and its text shows in the pill.
 5. **Browser:** the question shows on the dashboard's [Live](./live.md) tab under your agent.
 6. **Terminal:** to check talk mode, run `agentx talk <first-agent-id> <second-agent-id> "say hello"`. Both agents speak, and the terminal prints their lines.
 7. **Terminal:** to check address by name, run `curl -s -X POST http://127.0.0.1:18800/voice/address -H 'Content-Type: application/json' -d '{"text": "<agent-name>, hello", "target": "<ticked-agent-id>"}'`. It prints the named agent's `agentId`, `name`, `color` and `node`. With a mesh, try the name of an agent on another computer: `node` is that computer's name and `remote` is `true`.
@@ -1523,7 +1523,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 9. **Mac:** while it thinks, hold **Option–Space** and say another agent's name followed by a question, for example "Researcher, what time is it?".
 10. **Mac:** open the AgentX menu. Both agents show **thinking**, and the ticked agent is still ticked. The pill shows a small orb for each of the two agents. When both have answered, the pill shows **2 new** and nothing is spoken.
 11. **Mac:** during an upgrade (`agentx daemon upgrade`), ask something. You hear "AgentX is upgrading…" within a couple of seconds, and the answer arrives after the switch. Then **Terminal:** run `grep widget .agentx/upgrade/last.json`: `widgetKept` and `widgetReplayed` are 1.
-11. **Mac:** press **Command–Option–O**. The open-requests list opens with both answers marked with a blue dot. The keyboard is on the first one. Press **Return**: that answer is spoken, and its row says **Heard** when you open the list again. The pill says that agent's name and **Hold ⌥Space to continue it**.
+11. **Mac:** press **Command–Option–O**. The open-requests list opens with both answers marked **Waiting on you**. The keyboard is on the first one. Press **Return**: that answer is spoken, and its row says **Done** when you open the list again. The pill says that agent's name and **Hold ⌥Space to continue it**.
 12. **Terminal:** run `curl -s http://127.0.0.1:18800/voice/requests`. Both rows are listed, and the one you heard has `"heard": true`.
 13. **Mac:** quit AgentX Voice from its menu and start it again, then press **Command–Option–O**. Both rows are still there, one heard and one not.
 14. **Mac:** move to the heard row and press **Command–Delete**. It leaves the list, and **Closed …'s request** with **Undo** shows for five seconds.
@@ -1551,12 +1551,12 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
-1. **Mac:** ask that agent something, and wait for the blue dot.
+1. **Mac:** ask that agent something, and wait until its row says **Waiting on you**.
 2. **Phone:** open Chat. The question is in your last conversation with that agent, its answer under it, and a chip says **New**.
-3. **Phone:** tap the chip. Within five seconds, the Mac row says **Heard**.
+3. **Phone:** tap the chip. Within five seconds, the Mac row says **Done**.
 4. **Mac:** ask the same agent "what did I just ask you?". It answers with the question from step 1: one session for both.
 5. **Mac:** ask it something else and pick the answer in the list when it is ready. On the phone, the **New** chip goes at the next look.
-6. **Mac:** ask that agent two things, and wait until both rows have a blue dot. Pick one. The other keeps its blue dot, and the phone still shows **New**.
+6. **Mac:** ask that agent two things, and wait until both rows say **Waiting on you**. Pick one. The other still says **Waiting on you**, and the phone still shows **New**.
 7. **Terminal:** stop the daemon, then press **Command–Option–O** on the Mac. The list says **Can't reach AgentX on this Mac**. Start the daemon and choose **Try now**: the rows come back.
 8. **Mac:** in **Settings › General**, pick another **Soft sound**. It plays once; the next answer that waits plays it.
 
@@ -1579,8 +1579,8 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 - **No small orbs while two agents work:** the row counts only questions asked from this Mac's assistant, and answers waiting in its speaking queue. A task an agent runs for someone else doesn't show.
 - **A second question to the same agent waits a long time:** it waits until that agent has finished answering the request before it. The assistant waits for as long as AgentX may hold the request (an hour in the queue by default, then the agent's own time limit). If AgentX gives up, the row says **Failed**. Pick it to see why.
 - **A request says waits for room:** the computer is short of free memory, so the agent has not started. The pill says so once. The answer still comes; to get it sooner, close programs you are not using.
-- **An answer is never spoken:** answers wait until you pick them in the [open-requests list](#open-requests). Point at the pill or press **Command–Option–O**, then pick the row with the blue dot. To hear answers as soon as they are back, tick **Play answers at once** in the menu.
-- **No soft sound when an answer is ready:** **Hold notifications** is ticked, or someone holds [the floor](#one-speaker-at-a-time-the-floor). The blue dot and **1 new** still show.
+- **An answer is never spoken:** answers wait until you pick them in the [open-requests list](#open-requests). Point at the pill or press **Command–Option–O**, then pick the row that says **Waiting on you**. To hear answers as soon as they are back, tick **Play answers at once** in the menu.
+- **No soft sound when an answer is ready:** **Hold notifications** is ticked, or someone holds [the floor](#one-speaker-at-a-time-the-floor). The amber dot and **1 new** still show.
 - **The open-requests list is empty after a restart:** the app reads the list from the daemon every few seconds. **Terminal:** run `curl -s http://127.0.0.1:18800/voice/requests`. An empty `requests` means every row was closed; your questions and answers are in **History…**. An error means the daemon is older than the list or not running: run `agentx daemon status`.
 - **A row says "AgentX restarted before the answer came back":** the daemon stopped while the agent was thinking, so that answer is lost. Ask again.
 - **Closing a thinking row didn't stop the agent:** stopping is never the default. Close it again and choose **Stop …** in the confirm.

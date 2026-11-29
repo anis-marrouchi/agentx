@@ -251,7 +251,7 @@ export function haChatHref(r: HaRow): string {
 
 /** A state's lucide icon, word and order (orca-design recipes §9). */
 export function haStateIcon(state: string, ic?: Record<string, string>, cls?: string): string {
-  const name = ({ needs: "circle-alert", failed: "circle-x", working: "loader-circle", done: "circle-check", idle: "circle" } as Record<string, string>)[state] || "circle"
+  const name = haStateIconName(state)
   const svg = (ic && ic[name]) || ""
   return svg ? '<span class="ha__si is-' + state + (cls ? " " + cls : "") + '" aria-hidden="true">' + svg + "</span>" : ""
 }

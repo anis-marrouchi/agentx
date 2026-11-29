@@ -410,7 +410,7 @@ private struct GeneralTab: View {
                     } header: {
                         Text("Answers")
                     } footer: {
-                        Text("Waiting: a soft sound and a blue dot, and the answer plays when you pick it in the open-requests list (⌘⌥O). Off for hover: only a click or ⌘⌥O opens the list.")
+                        Text("Waiting: a soft sound and an amber dot, and the answer plays when you pick it in the open-requests list (⌘⌥O). Off for hover: only a click or ⌘⌥O opens the list.")
                             .font(.axCaption).foregroundStyle(.secondary)
                     }
                 }
