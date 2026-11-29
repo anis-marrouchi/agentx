@@ -37,6 +37,7 @@ The app is still in preview. Each change to it is built for all three systems by
 | **Orb talks to** | The agent the orb sends your words to. |
 | **Talk: …** | Says how the talk key works now: off, hold to talk, or press twice, with the reason. |
 | **Global talk key** | Turns on ⌥Space (Alt+Space on Windows and Ubuntu) from any app. Off by default. |
+| **Orb sounds** | Turns the orb's sound cues on or off (see [The orb](#the-orb)). On by default. |
 | **Daemon: running** / **stopped** | Whether the daemon answers. Checked every 5 seconds. |
 | **Start** | Runs `agentx daemon start --detach` in the folder of `AGENTX_CONFIG`. Off, with the reason in brackets, while a launchd job or systemd unit for the daemon is loaded (**Start (kept by launchd tn.noqta.agentx)**): the service starts it, and a second daemon would run next to it. Once the app has seen the daemon run under launchd or systemd, Start stays off while it is down (for example during an upgrade), until the app restarts. Also off when `AGENTX_CONFIG` is not set (**Start (set AGENTX_CONFIG)**). |
 | **Stop** | Stops the daemon. It finishes its running tasks first. Only for a daemon you started from a terminal: a daemon kept running by launchd or systemd would start again at once, so the menu says so and leaves Stop off. Use **Restart** for it. Stop is also off for a daemon on another machine (`AGENTX_DAEMON_URL` not on 127.0.0.1, ::1 or localhost), and it refuses when the process the daemon names is not an `agentx` process on this computer (a port forwarded from another machine). |
@@ -64,10 +65,11 @@ A small round orb floats above your other windows, on every desktop, also over f
 - Live words come from the node's own speech to text, one pass at a time, on the first 30 seconds of a recording only. Past 30 seconds the orb shows your voice level, and the whole recording is written down when you let go. A recording stops by itself after two minutes. The last writing-down waits for a live pass that is still running, so the two never run at once. A pass that takes more than 60 seconds is stopped.
 - The first time, the system asks for the microphone for AgentX. If you let go before the microphone opens (for example while that question is on screen), the orb goes back to rest and sends nothing. If the recording cannot be read when you let go, the orb says so.
 - It shows five states: idle, listening, thinking, speaking, and call-back. Call-back is not fed yet.
+- Sound cues ([#2626](https://github.com/anis-marrouchi/agentx/issues/2626)), short and quiet: two rising notes when the microphone is open (start speaking then), two falling notes when you let go and the words are sent, a soft note every 1.6 seconds while the answer is on its way (it stops when the answer starts), and two low notes when something fails. Turn them off with **Orb sounds** in the icon's menu.
 - **Global talk key**: on macOS the system asks you to allow AgentX under **Privacy & Security › Accessibility** the first time you turn it on. AgentX looks at that one key only. It does not keep or send any other key. Until you allow it, and on Ubuntu with Wayland, the key works as press once to start and press again to send. The menu says which.
 - On Ubuntu with Wayland, the app runs through XWayland so the orb can stay on top.
 
-The orb, the talk key and the last three choices are kept in `settings.json` in the app's data folder and survive a restart.
+The orb, the talk key, the orb sounds and the last three choices are kept in `settings.json` in the app's data folder and survive a restart.
 
 Links to other websites open in your usual browser, not in the app. The app lets only the dashboard's own pages use the microphone. It never lets any page use the camera.
 
