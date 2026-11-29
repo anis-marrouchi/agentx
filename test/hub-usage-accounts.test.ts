@@ -301,7 +301,7 @@ describe("status bar: API and local engines (R28e, R28h)", () => {
 
   it("lists the API engines an agent uses, after the plan engines", () => {
     const e = hubEnginesInUse(nodes)
-    expect(e.map((x) => x.engine)).toEqual(["claude-code", "sdk", "orchestrator", "opencode"])
+    expect(e.map((x) => x.engine)).toEqual(["claude-code", "opencode", "sdk", "orchestrator"])
     expect(e.find((x) => x.engine === "orchestrator")?.agents.map((a) => a.id)).toEqual(["l", "o"])
     expect(hubEngineShort("sdk")).toBe("API")
     expect(hubEngineShort("orchestrator")).toBe("Orchestrator")
