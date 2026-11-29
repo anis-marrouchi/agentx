@@ -21,9 +21,11 @@ export interface AppSettings {
   globalKey: boolean
   /** The agent the orb talks to; "" for the node's first agent (#2265 PR 3). */
   orbAgent: string
+  /** The orb's sound cues: ready, sent, waiting, error (#2626). */
+  orbSounds: boolean
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "" }
+export const DEFAULT_SETTINGS: AppSettings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true }
 
 export const SETTINGS_FILE = "settings.json"
 
@@ -41,6 +43,7 @@ export function parseSettings(raw: unknown): AppSettings {
     orbVisible: typeof o.orbVisible === "boolean" ? o.orbVisible : DEFAULT_SETTINGS.orbVisible,
     globalKey: typeof o.globalKey === "boolean" ? o.globalKey : DEFAULT_SETTINGS.globalKey,
     orbAgent: typeof o.orbAgent === "string" ? o.orbAgent.slice(0, 200) : DEFAULT_SETTINGS.orbAgent,
+    orbSounds: typeof o.orbSounds === "boolean" ? o.orbSounds : DEFAULT_SETTINGS.orbSounds,
   }
 }
 

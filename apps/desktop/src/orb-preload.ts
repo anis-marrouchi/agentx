@@ -49,4 +49,9 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   onPlay: (cb: (play: OrbPlay) => void) => {
     ipcRenderer.on("orb:play", (_e, play: OrbPlay) => cb(play))
   },
+  /** The "Orb sounds" setting (#2626): asked once, then sent on every change. */
+  sounds: (): Promise<boolean> => ipcRenderer.invoke("orb:sounds"),
+  onSounds: (cb: (on: boolean) => void) => {
+    ipcRenderer.on("orb:sounds", (_e, on: boolean) => cb(on === true))
+  },
 })

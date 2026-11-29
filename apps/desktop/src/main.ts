@@ -5,7 +5,7 @@
 // token. The Hub's own voice controls work here because the window may use
 // the microphone, for the dashboard's pages only.
 
-import { app, BrowserWindow, dialog, Menu, session, shell, systemPreferences, type Rectangle } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, systemPreferences, type Rectangle } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { allowsMedia, dashboardUrl, hubUrl, isDashboardOrigin, opensOutside } from "./hub.js"
@@ -209,6 +209,7 @@ function applySetting(change: Partial<AppSettings>): void {
   settings = { ...settings, ...change }
   if ("orbVisible" in change) (settings.orbVisible ? showOrb : hideOrb)()
   if ("globalKey" in change) applyTalkKey()
+  if ("orbSounds" in change) sendToOrb("orb:sounds", settings.orbSounds)
   if ("openAtLogin" in change && !applyLoginItem()) {
     // The system kept its own value: show that, not the wish.
     settings.openAtLogin = !settings.openAtLogin
@@ -393,6 +394,7 @@ if (!app.requestSingleInstanceLock()) {
         send: sendToOrb,
         log,
       })
+      ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
       void refreshAgents()
       setInterval(() => void refreshAgents(), 60_000)
       if (settings.orbVisible) showOrb()

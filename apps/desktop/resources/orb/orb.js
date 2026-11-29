@@ -17,6 +17,9 @@
 //
 // For screenshots and checks the state can also come from the address:
 // orb.html?state=thinking&title=…&text=…&level=0.6
+//
+// Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
+// release, waiting while "thinking", error on a failure.
 "use strict"
 ;(() => {
   const STATES = ["idle", "listening", "thinking", "speaking", "callback"]
@@ -25,6 +28,7 @@
   const MAX_MS = 120000
   const FADE_MS = 220
   const bridge = window.agentxOrb || null
+  const cues = window.agentxOrbCues || null
   const $ = (id) => document.getElementById(id)
   const stage = $("stage")
   const orb = $("orb")
@@ -32,8 +36,11 @@
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string}} s */
   function render(s) {
+    const before = shown
     shown = s
     const state = STATES.includes(s.state) ? s.state : "idle"
+    cues?.wait(state === "thinking")
+    if (s.tone === "error" && (before.tone !== "error" || before.title !== s.title)) cues?.play("error")
     stage.dataset.state = state
     // A calm notice or a real error (#2598); empty for the agent's own words.
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
@@ -142,6 +149,7 @@
       wanted = false
       const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
       render({ state: "idle", title: denied ? "The microphone is blocked" : "Could not open the microphone", text: denied ? "Allow AgentX in the system's privacy settings." : "" })
+      cues?.play("error")
       setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
       return
     }
@@ -159,6 +167,7 @@
     rec = { mr, stream, chunks: [], t0: Date.now(), lastPass: Date.now(), busy: 0, meter: null, timer: 0, words: "" }
     mr.ondataavailable = (e) => e.data && e.data.size && rec && rec.chunks.push(e.data)
     mr.start(500)
+    cues?.play("ready")
     rec.meter = meterOf(stream, (v) => {
       level(v)
       if (rec) maybePass()
@@ -226,10 +235,12 @@
         .catch(() => {
           // N6: the take could not be read (nothing went to the app): say so.
           render({ state: "idle", title: "Could not read the recording", text: "Try again." })
+          cues?.play("error")
           setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
         })
     }
     r.mr.stop()
+    cues?.play("sent")
     render({ state: "thinking", text: r.words || "Writing it down…" })
   }
 
@@ -401,4 +412,7 @@
   const q = new URLSearchParams(location.search)
   render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "" })
   bridge?.onState(render)
+  // The tray's "Orb sounds" (#2626): asked once, then told on every change.
+  bridge?.onSounds?.((yes) => cues?.enable(yes))
+  bridge?.sounds?.().then((yes) => cues?.enable(yes), () => {})
 })()

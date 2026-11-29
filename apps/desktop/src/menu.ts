@@ -87,6 +87,12 @@ export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorO
       checked: s.settings.globalKey,
       click: (item) => a.onSetting({ globalKey: item.checked }),
     },
+    {
+      label: "Orb sounds",
+      type: "checkbox",
+      checked: s.settings.orbSounds,
+      click: (item) => a.onSetting({ orbSounds: item.checked }),
+    },
     { type: "separator" },
     { label: daemonLine(s), enabled: false },
     // Never a second daemon next to one launchd/systemd runs, nor one started in a guessed folder.

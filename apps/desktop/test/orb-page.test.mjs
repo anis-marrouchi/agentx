@@ -46,7 +46,11 @@ function page() {
   for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds"]) bridge[k] = (cb) => (on[k] = cb)
+  bridge.sounds = () => Promise.resolve(true)
+  // The sound cues (#2626): what the page asked for, in order.
+  const cues = []
+  const cueStub = { play: (n) => cues.push(n), wait: (y) => y && cues.at(-1) !== "wait" && cues.push("wait"), enable: (y) => cues.push(y ? "on" : "off") }
   const mic = { requests: [], stopped: 0 }
   const frames = []
   const recorders = []
@@ -66,7 +70,7 @@ function page() {
     }
   }
   const ctx = {
-    window: { agentxOrb: bridge },
+    window: { agentxOrb: bridge, agentxOrbCues: cueStub },
     document: {
       getElementById: (id) => (els[id] ||= el()),
       documentElement: { style: { setProperty() {} } },
@@ -114,6 +118,7 @@ function page() {
   return {
     els,
     ctx,
+    cues,
     state: () => els.stage.dataset.state,
     text: () => els.text.textContent,
     calls,
@@ -371,4 +376,48 @@ test("#2597: a late end of an older play does not report played", () => {
   assert.equal(named(p, "played").length, 1)
   spoken[1].onerror() // a second end of the same play
   assert.equal(named(p, "played").length, 1, "reported once")
+})
+
+// #2626: sound cues at the right moments.
+test("#2626: ready only once the microphone is open, sent on release, waiting while thinking", async () => {
+  const p = page()
+  await settle()
+  assert.deepEqual(p.cues, ["on"], "the setting is asked at load")
+  p.on.onTalk("start")
+  assert.ok(!p.cues.includes("ready"), "no ready cue while the microphone still opens")
+  p.mic.requests[0].grant()
+  await settle()
+  assert.equal(p.cues.at(-1), "ready")
+  p.on.onTalk("stop")
+  assert.deepEqual(p.cues.slice(-2), ["sent", "wait"])
+  assert.equal(p.state(), "thinking")
+})
+
+test("#2626: a release before the microphone opened plays no cue", async () => {
+  const p = page()
+  p.on.onTalk("start")
+  p.on.onTalk("stop")
+  p.mic.requests[0].grant()
+  await settle()
+  assert.deepEqual(p.cues.filter((c) => c !== "on"), [])
+})
+
+test("#2626: an error note plays the error cue once; a blocked microphone too", async () => {
+  const p = page()
+  p.on.onState({ state: "idle", title: "The agent is offline", tone: "error" })
+  p.on.onState({ state: "idle", title: "The agent is offline", tone: "error" })
+  assert.equal(p.cues.filter((c) => c === "error").length, 1)
+  p.on.onState({ state: "idle", title: "Calm", tone: "notice" })
+  assert.equal(p.cues.filter((c) => c === "error").length, 1, "a notice is not an error")
+  const q = page()
+  q.on.onTalk("start")
+  q.mic.requests[0].deny("NotAllowedError")
+  await settle()
+  assert.ok(q.cues.includes("error"))
+})
+
+test("#2626: the tray setting reaches the cues", () => {
+  const p = page()
+  p.on.onSounds(false)
+  assert.equal(p.cues.at(-1), "off")
 })
