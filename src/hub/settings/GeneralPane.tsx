@@ -6,10 +6,10 @@
 // Advanced. Every change saves at once through the old Settings' endpoints,
 // so there is no Save button on this pane.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useState } from "react"
 import { apiFetch, apiGet } from "../api"
 import {
-  Badge, badgeVariants, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Icon,
+  Badge, badgeVariants, Button, Icon,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Tooltip, TooltipContent, TooltipTrigger,
 } from "../ui"
 import { agentHash, settingsHash } from "./address"
@@ -17,13 +17,13 @@ import {
   ENGINE_CHOICES, activeTokens, channelSummary, engineName, initials, needsYou, nodeChecking, nodeDown, orgNode, restartWaiting,
   type AdminState, type LiveNode, type LiveReply, type OrgReply, type StateAgent, type TokenRow,
 } from "./data"
-import { Ago, Disclosure, EngineLogo, ErrorLine, PaneHeader, SettingsGroup, SettingsItem, SettingsRow, SkeletonRows, ToneDot } from "./parts"
+import { Ago, Disclosed, Disclosure, EngineLogo, ErrorLine, PaneHeader, SettingsGroup, SettingsItem, SettingsRow, SkeletonRows, ToneDot } from "./parts"
+import { AddAgentDialog } from "./AddAgentDialog"
 import { paneDef } from "./panes"
 import { waitingHref } from "../waiting"
-import { INSTRUCTIONS_MAX, agmField, agmFieldProblem } from "../../agents/agent-form"
+import type { AgmComputer } from "../../agents/agent-form"
 
 const PANE = "general"
-const RESTART = "agentx daemon restart --when-idle"
 const OWNER_AGENT = "__owner"
 
 /** A write; apiFetch throws with the server's error text when it fails. */
@@ -32,6 +32,13 @@ export async function save(method: string, path: string, body: unknown): Promise
 }
 
 export { EngineLogo }
+
+/** The machines the Add agent form offers, from GET /api/admin/state (#2101 R6):
+ *  this one alone when the daemon is older and does not send them. */
+export function computersOf(state?: AdminState): AgmComputer[] {
+  const list = Array.isArray(state?.computers) ? (state!.computers as AgmComputer[]) : []
+  return list.length ? list : [{ id: "", name: typeof state?.nodeName === "string" && state.nodeName ? state.nodeName : "This computer", here: true }]
+}
 
 export function useGeneralData() {
   const state = useQuery({ queryKey: ["settings", "state"], queryFn: () => apiGet<AdminState>("/api/admin/state") })
@@ -71,7 +78,7 @@ export default function GeneralPane() {
           </Disclosure>
         </section>
       </div>
-      <AddAgentDialog open={adding} onOpenChange={setAdding} taken={agents.map((a) => a.id)} />
+      <AddAgentDialog open={adding} onOpenChange={setAdding} taken={agents.map((a) => a.id)} computers={computersOf(state.data)} />
     </>
   )
 }
@@ -217,116 +224,5 @@ function CuratorRows({ state }: { state?: AdminState }) {
   )
 }
 
-interface AddForm { id: string; name: string; triggerWords: string; tier: string; model: string; personality: string; public: boolean }
-const EMPTY: AddForm = { id: "", name: "", triggerWords: "", tier: "claude-code", model: "", personality: "", public: false }
-
-function AddAgentDialog({ open, onOpenChange, taken }: { open: boolean; onOpenChange: (v: boolean) => void; taken: string[] }) {
-  const client = useQueryClient()
-  const [f, setF] = useState<AddForm>(EMPTY)
-  const [more, setMore] = useState(false)
-  const [error, setError] = useState<{ field?: keyof AddForm; text: string } | null>(null)
-  const [done, setDone] = useState("")
-  const add = useMutation({
-    mutationFn: async (v: AddForm) => {
-      await save("POST", "/api/admin/wall/settings/agents", {
-        id: v.id, name: v.name || undefined, triggerWords: v.triggerWords, tier: v.tier,
-        model: v.model || undefined, personality: v.personality || undefined, access: v.public ? "public" : "private",
-      })
-      if (v.public) await save("POST", "/api/admin/wall/settings/agents/access", { id: v.id, access: "public" })
-    },
-    onSuccess: (_r, v) => {
-      setDone(`Added @${v.id}. It starts after ${RESTART}.`)
-      setF(EMPTY)
-      return client.invalidateQueries({ queryKey: ["settings"] })
-    },
-    onError: (e) => setError({ text: "Not added: " + (e as Error).message }),
-  })
-  const set = <K extends keyof AddForm>(k: K, v: AddForm[K]) => { setF((x) => ({ ...x, [k]: v })); setError(null) }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    const id = f.id.trim()
-    // The one agent form's checks (#2144), the same sentences the Hub's Agents page and the server use.
-    if (!id) return setError({ field: "id", text: "Give the agent an id." })
-    const bad = agmFieldProblem("id", id)
-    if (bad) return setError({ field: "id", text: bad })
-    if (taken.includes(id)) return setError({ field: "id", text: `@${id} already exists.` })
-    const long = agmFieldProblem("instructions", f.personality)
-    if (long) return setError({ field: "personality", text: long })
-    add.mutate({ ...f, id, name: f.name.trim(), triggerWords: f.triggerWords.trim(), model: f.model.trim(), personality: f.personality.trim() })
-  }
-  const close = (v: boolean) => { onOpenChange(v); if (!v) { setDone(""); setError(null); setMore(false) } }
-  const input = "h-9 w-full rounded-md border border-input bg-background px-3 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-  return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Add agent</DialogTitle>
-          <DialogDescription>An agent is a role with its own wake words and workspace.</DialogDescription>
-        </DialogHeader>
-        {done ? (
-          <>
-            <p role="status" className="text-sm">{done}</p>
-            <DialogFooter><Button onClick={() => close(false)}>Done</Button></DialogFooter>
-          </>
-        ) : (
-          <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-sm">Agent id
-                <input autoFocus className={input + " font-mono"} value={f.id} onChange={(e) => set("id", e.target.value)} placeholder="sales" autoComplete="off" aria-invalid={error?.field === "id"} />
-                <span className="text-xs text-muted-foreground">{agmField("id").help.replace(/^From the name if empty: /, "")}</span>
-              </label>
-              <label className="flex flex-col gap-1 text-sm">Name
-                <input className={input} value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Sales Desk" />
-              </label>
-            </div>
-            <label className="flex flex-col gap-1 text-sm">Wake words
-              <input className={input} value={f.triggerWords} onChange={(e) => set("triggerWords", e.target.value)} placeholder="@sales, sales" />
-              <span className="text-xs text-muted-foreground">Comma or space separated.</span>
-            </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1 text-sm">AI engine
-                <Select value={f.tier} onValueChange={(v) => set("tier", v)}>
-                  <SelectTrigger className="h-9 w-full" aria-label="AI engine"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {ENGINE_CHOICES.map((t) => <SelectItem key={t} value={t}><span className="flex items-center gap-2"><EngineLogo tier={t} />{engineName(t)}</span></SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <label className="flex flex-col gap-1 text-sm">Model
-                <input className={input + " font-mono"} value={f.model} onChange={(e) => set("model", e.target.value)} placeholder="The engine's default" />
-              </label>
-            </div>
-            <Disclosed open={more} onOpenChange={setMore}>
-              <label className="flex flex-col gap-1 text-sm">Instructions
-                <textarea rows={3} maxLength={INSTRUCTIONS_MAX} className={input + " h-auto py-2"} value={f.personality} onChange={(e) => set("personality", e.target.value)} placeholder="You answer pricing questions and pass support questions to @cx." />
-              </label>
-              <div className="flex items-center justify-between gap-4 text-sm">
-                <span className="flex flex-col gap-0.5">Answer on the public API<span className="text-xs text-muted-foreground">A token with agent:&lt;id&gt; scope can reach it.</span></span>
-                <Switch checked={f.public} onCheckedChange={(v) => set("public", v)} aria-label="Answer on the public API" />
-              </div>
-            </Disclosed>
-            {error && <p role="alert" className="text-xs text-destructive">{error.text}</p>}
-            <DialogFooter className="items-center">
-              <span className="mr-auto text-xs text-muted-foreground">Starts after a daemon restart</span>
-              <Button type="button" variant="ghost" onClick={() => close(false)}>Cancel</Button>
-              <Button type="submit" disabled={add.isPending}>{add.isPending ? "Adding…" : "Add agent"}</Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** The dialog's own Advanced fold (not a pane row, so not in search). */
-export function Disclosed({ open, onOpenChange, children }: { open: boolean; onOpenChange: (v: boolean) => void; children: ReactNode }) {
-  return (
-    <div className="border-t border-border pt-1">
-      <button type="button" aria-expanded={open} onClick={() => onOpenChange(!open)} className="flex min-h-9 w-full cursor-pointer items-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <Icon name="chevron-right" className={"size-3.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none" + (open ? " rotate-90" : "")} />
-        Advanced
-      </button>
-      <div hidden={!open} className="flex flex-col gap-3 pb-1 pl-5">{children}</div>
-    </div>
-  )
-}
+// The Add agent dialog moved to AddAgentDialog.tsx (#2101 R6); its fold lives in parts.tsx.
+export { Disclosed }
