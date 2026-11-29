@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.328.0](https://github.com/anis-marrouchi/agentx/compare/v0.327.0...v0.328.0) (2026-11-29)
+
+
+### Features
+
+* **docs:** Connect Telegram live demo with a simulated Telegram window ([#2664](https://github.com/anis-marrouchi/agentx/issues/2664)) ([#2668](https://github.com/anis-marrouchi/agentx/issues/2668)) ([c7075ee](https://github.com/anis-marrouchi/agentx/commit/c7075ee47263e7559bbd658e4c40051374b1f587))
+
+
+### Bug Fixes
+
+* **workflows:** Hub run poll reads the index only; archive ended runs after 7 days ([#2648](https://github.com/anis-marrouchi/agentx/issues/2648) step 2) ([#2666](https://github.com/anis-marrouchi/agentx/issues/2666)) ([b2d3965](https://github.com/anis-marrouchi/agentx/commit/b2d3965af326a9bb1fa56532bc9c1d92d04ab2c1))
+
 ## [0.327.0](https://github.com/anis-marrouchi/agentx/compare/v0.326.0...v0.327.0) (2026-11-29)
 
 
