@@ -61,6 +61,7 @@
     "hub:budget": "node scripts/hub-budget.mjs",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
+    "gen:state-words": "tsx scripts/gen-state-words.ts",
     "bench:context": "tsx bench/context-size.ts",
     "bench:profiles": "tsx bench/context-profiles.ts",
     "bench:compare": "tsx bench/compare-claude-code.ts",

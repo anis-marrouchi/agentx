@@ -256,7 +256,15 @@ export function haStateIcon(state: string, ic?: Record<string, string>, cls?: st
   return svg ? '<span class="ha__si is-' + state + (cls ? " " + cls : "") + '" aria-hidden="true">' + svg + "</span>" : ""
 }
 
-/** A state in words, the same on every page (orca-design C17, C27). */
+/** A state's lucide icon name alone: the React side menu (menu.ts
+ *  STATE_ICON) and the Mac widget (StateWords.swift, made from this by
+ *  `pnpm gen:state-words`, #2101 R11) take it from here. */
+export function haStateIconName(state: string): string {
+  return ({ needs: "circle-alert", failed: "circle-x", working: "loader-circle", done: "circle-check", idle: "circle" } as Record<string, string>)[state] || "circle"
+}
+
+/** A state in words, the same on every page (orca-design C17, C27) and in
+ *  the Mac widget's request panel (StateWords.swift, #2101 R11). */
 export function haStateWord(state: string): string {
   return ({ needs: "Waiting on you", failed: "Failed", working: "Working", done: "Done", idle: "Idle" } as Record<string, string>)[state] || "Idle"
 }

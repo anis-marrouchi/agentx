@@ -1235,7 +1235,8 @@ final class App: NSObject, NSApplicationDelegate {
                     ago: OpenRequests.ago(Int(now.timeIntervalSince(g.latest.sentAt))),
                     cue: cue, isNew: g.newCount > 0,
                     tint: statusMenu.color(of: g.agentID), colors: statusMenu.palette(of: g.agentID),
-                    voiceOver: OpenRequests.groupVoiceOver(name: name, g), action: "Open", agent: g.agentID)
+                    voiceOver: OpenRequests.groupVoiceOver(name: name, g), action: "Open", agent: g.agentID,
+                    hub: OpenRequests.groupHubState(g))
             }
         }
         return requests.rows(newestLast: newestLast, agentID: opened).map { r in
@@ -1256,7 +1257,8 @@ final class App: NSObject, NSApplicationDelegate {
                 ago: OpenRequests.ago(Int(now.timeIntervalSince(r.sentAt))),
                 cue: cue, isNew: r.isNew,
                 tint: statusMenu.color(of: r.agentID), colors: statusMenu.palette(of: r.agentID),
-                voiceOver: OpenRequests.voiceOver(name: name, r, now: now), action: action, reason: reason)
+                voiceOver: OpenRequests.voiceOver(name: name, r, now: now), action: action, reason: reason,
+                hub: OpenRequests.hubState(r))
         }
     }
 
