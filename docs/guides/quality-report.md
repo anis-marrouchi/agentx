@@ -47,6 +47,8 @@ These definitions are exact: the numbers are counted this way, and two reports a
 
 Model cost only covers tasks recorded on the machine where you run the report. Point `--db` at another copy of `.agentx/db.sqlite` to read a different machine's records.
 
+Under the tables, **No source, no number** lists, per agent and UTC day in the report window, how many answers to the owner and talk lines stated a figure with no tool call, no named source and no guess label (rule `no-source-no-number`, see [Config: operations](../reference/config-operations.md)). The JSON carries the same rows as `unsourcedFigures`. The section is left out when `--db` has no guard records. `agentx guard figures` shows the same count for the last days.
+
 ## Compare with a baseline
 
 A baseline is a saved report you compare later reports with. It is kept in `.agentx/quality/baselines/` on your machine, which git ignores.

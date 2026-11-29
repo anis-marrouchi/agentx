@@ -14,6 +14,8 @@ import {
   type Verdict,
 } from "@/guard"
 import { SEED_FILES } from "@/guard/seeds"
+import { openDb } from "@/storage/sqlite"
+import { UNSOURCED_FIGURE_RULE, unsourcedFigureCounts } from "@/gates/unsourced-figure"
 
 // --- agentx guard ---
 //
@@ -141,6 +143,36 @@ guard
       )
       if (r.resolved_target) console.log(chalk.dim(`             target: ${r.resolved_target}`))
     }
+  })
+
+// ---------------------------------------------------------------------------
+// agentx guard figures   (no source, no number flags per agent per day, #2646)
+// ---------------------------------------------------------------------------
+guard
+  .command("figures")
+  .description("count replies and talk lines that stated a figure with no source or guess label, per agent per day")
+  .option("--root <dir>", "AgentX install root (holds .agentx/db.sqlite)")
+  .option("--days <n>", "days back, today included", "7")
+  .option("--json", "emit JSON")
+  .action((opts) => {
+    const db = openDb({ path: join(rootOf(opts), ".agentx", "db.sqlite"), quiet: true })
+    if (!db) {
+      console.error("  no db at this root")
+      process.exitCode = 1
+      return
+    }
+    const days = Math.max(1, parseInt(opts.days, 10) || 7)
+    const since = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - (days - 1))
+    const rows = unsourcedFigureCounts(db, since)
+    if (opts.json) {
+      console.log(JSON.stringify({ rule: UNSOURCED_FIGURE_RULE, since: new Date(since).toISOString(), rows }, null, 2))
+      return
+    }
+    if (rows.length === 0) {
+      console.log(chalk.dim(`  (no ${UNSOURCED_FIGURE_RULE} flags since ${new Date(since).toISOString().slice(0, 10)})`))
+      return
+    }
+    for (const r of rows) console.log(`  ${r.day}  ${chalk.cyan(r.agentId.padEnd(20))} ${r.flags}`)
   })
 
 // ---------------------------------------------------------------------------

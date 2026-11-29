@@ -42,6 +42,7 @@ import { PresenceHost, type PresenceHostDeps } from "@/daemon/voice-presence"
 
 export { talkSpeaker }
 import { NARRATOR_SYSTEM } from "@/voice/narrator"
+import { judgeFigures, recordUnsourcedFigure, refsIn } from "@/gates/unsourced-figure"
 
 type Agents = DaemonConfig["agents"]
 export type Reply = { status: number; body: unknown }
@@ -310,8 +311,18 @@ export class VoiceTalkService {
       listener: this.settings().listener,
       model: (_s, system) => this.model(system),
     })
+    // #2646: numbers named as an issue or PR anywhere in the talk are refs.
+    const refs = new Set(refsIn(`${topic} ${body.context ?? ""}`))
     talk.on((e) => {
-      if (e.type === "line") { this.intros.spoke(session, e.agentId); this.log(`[talk] ${e.name}: ${e.text}`) }
+      if (e.type === "line") {
+        this.intros.spoke(session, e.agentId)
+        this.log(`[talk] ${e.name}: ${e.text}`)
+        // #2646: talk agents have no tools, so every figure needs a named source or a guess label.
+        const figures = judgeFigures(e.text, 0, refs)
+        for (const r of refsIn(e.text)) refs.add(r)
+        if (figures.flag) recordUnsourcedFigure({ agentId: e.agentId, surface: "talk", where: talk.id, figures: figures.figures })
+      }
+      else if (e.type === "door") for (const r of refsIn(e.text)) refs.add(r)
       else if (e.type === "gap") this.log(`[talk] gap ${e.ms} ms`)
       else if (e.type === "error") this.log(`[talk] error: ${e.error}`)
       else if (e.type === "end") this.log(`[talk] ended (${e.reason})`)

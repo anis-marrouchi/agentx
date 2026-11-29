@@ -96,6 +96,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { resolve } from "path"
 import { WorkflowStore, matchWorkflow } from "@/workflows"
 import { workflowHintText } from "@/workflows/follow-up"
+import { judgeFigures, recordUnsourcedFigure } from "@/gates/unsourced-figure"
 import { continuedRun, endedWithoutFailing, finishWrap, isReadOnlyToolUse, liveStep, requiredFor, shouldWrap, startWrap, TASK_WORKFLOW_ID, toolUsesOf, wrapHintText } from "@/workflows/required"
 import type { RunStore as WorkflowRunStore } from "@/workflows/run-store"
 import { randomUUID } from "crypto"
@@ -2497,6 +2498,7 @@ export class AgentRegistry {
     }
     if (!task.jobStateAsk) response = await this.checkJobState(task, response)
     if (!task.jobStateAsk) response = await this.checkStatusClaim(task, response)
+    if (!task.jobStateAsk) this.checkUnsourcedFigures(task, response)
     if (!task.jobStateAsk) this.checkDueTime(task, response, startedAt)
     if (!task.jobStateAsk) this.checkWaitingStep(task, response, startedAt)
     if (task.intentRef) {
@@ -2597,6 +2599,24 @@ export class AgentRegistry {
     if (!onAnswer) return { ...response, jobState: { state: "stalled" } }
     const line = stalledLine(task.agentId)
     return { ...response, content: response.content ? `${response.content}\n\n${line}` : line, jobState: { state: "stalled" } }
+  }
+
+  /**
+   * No source, no number (#2646): a reply to the owner with a figure, no
+   * tool call this run, no named source and no guess label writes a warn
+   * row to guardrail_decisions. Week 1: warn only, the reply is unchanged.
+   */
+  private checkUnsourcedFigures(task: AgentTask, response: AgentResponse): void {
+    const reply = response.content?.trim()
+    if (!reply || response.error || response.viaMesh) return
+    if (!this.isOwnerTurn(task.context)) return
+    const runIds = [task.taskId, task.runningTaskId].filter((id): id is string => !!id)
+    let calls = 0
+    try { calls = runIds.reduce((n, id) => n + (this.traceToolCalls?.(id)?.length ?? 0), 0) } catch { /* no calls read: counted as none */ }
+    const verdict = judgeFigures(reply, calls)
+    if (!verdict.flag) return
+    recordUnsourcedFigure({ agentId: task.agentId, surface: "reply", taskId: task.taskId, where: task.context?.channel, figures: verdict.figures })
+    this.log(`[unsourced-figure] ${task.agentId} ${task.context?.channel ?? "-"} ${task.taskId ?? "-"}: ${verdict.figures.length} figure(s), no tool call, no source, no guess label (warn)`)
   }
 
   /**
