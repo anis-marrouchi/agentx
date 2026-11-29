@@ -12,6 +12,7 @@
 // listener first. "stop" ends the talk.
 
 import { SentenceCutter, speakable } from "./sentences"
+import { UNSOURCED_FIGURE_PROMPT } from "@/gates/unsourced-figure"
 import type { LineModel } from "./talk-model"
 import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
@@ -89,6 +90,9 @@ export function talkSystemPrompt(s: TalkSpeaker, listener: string): string {
       "if something should be done, say who will do it after the talk. Never invent status, numbers or facts " +
       `you were not told; say you would have to check. When ${listener} speaks, answer ${listener} first and ` +
       "follow that lead. When the topic is settled, say one short closing line and end with the word DONE.",
+    "",
+    // #2646: talks have no tools, so a figure here carries its source or is a guess.
+    UNSOURCED_FIGURE_PROMPT,
   ].join("\n")
 }
 

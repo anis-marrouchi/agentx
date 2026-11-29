@@ -1,4 +1,5 @@
 import { resolve, join } from "path"
+import type Database from "better-sqlite3"
 import { openDb } from "@/storage/sqlite"
 import { newEventId } from "@/intent/ulid"
 import type { GuardInput, Verdict } from "./types"
@@ -37,16 +38,8 @@ export function recordDecision(a: AuditInput): string | null {
     } catch {
       /* pragma best-effort */
     }
-    const id = newEventId()
     const cmd = a.input.command ? a.input.command.slice(0, COMMAND_CAP) : a.input.filePath ?? null
-    db.prepare(
-      `INSERT INTO guardrail_decisions
-        (id, ts, agent_id, task_id, tool, command, resolved_target, matched_rule,
-         verdict, effective_action, mode, severity, approver, ms)
-       VALUES (@id, @ts, @agent_id, @task_id, @tool, @command, @resolved_target, @matched_rule,
-         @verdict, @effective_action, @mode, @severity, @approver, @ms)`,
-    ).run({
-      id,
+    return insertDecision(db, {
       ts: Date.now(),
       agent_id: a.input.agentId ?? null,
       task_id: a.taskId ?? null,
@@ -61,11 +54,25 @@ export function recordDecision(a: AuditInput): string | null {
       approver: a.approver ?? null,
       ms: a.ms ?? null,
     })
-    return id
   } catch (e: any) {
     process.stderr.write(`[agentx-guard] audit write failed: ${e?.message}\n`)
     return null
   }
+}
+
+/** Insert one row into an open db and return its id. Throws on a failed
+ *  write: callers decide whether that matters. Also used by the reply
+ *  checks (gates/unsourced-figure.ts, #2646). */
+export function insertDecision(db: Database.Database, row: Omit<DecisionRow, "id">): string {
+  const id = newEventId()
+  db.prepare(
+    `INSERT INTO guardrail_decisions
+      (id, ts, agent_id, task_id, tool, command, resolved_target, matched_rule,
+       verdict, effective_action, mode, severity, approver, ms)
+     VALUES (@id, @ts, @agent_id, @task_id, @tool, @command, @resolved_target, @matched_rule,
+       @verdict, @effective_action, @mode, @severity, @approver, @ms)`,
+  ).run({ id, ...row })
+  return id
 }
 
 export interface DecisionRow {

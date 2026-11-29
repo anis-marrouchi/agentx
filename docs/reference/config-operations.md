@@ -457,6 +457,14 @@ The `status-claim` seat is a switch, not a model call. It checks an answer to th
 - `active`: the run is asked once, in the same session, to check and correct its answer. The corrected answer goes out instead. With no answer, the claim is marked "Not checked in this run". A streamed answer (Telegram, the phone app) stops showing at the first claim word and shows the checked text when the run ends.
 - A claim with no PR, MR, issue, version or commit in it is logged as `untied` and not asked. A claim already sent mid-run with `agentx_channel_reply` is logged as `not-fixed`.
 
+### No source, no number (`no-source-no-number`)
+
+Every figure an agent states (counts, dates, budgets, %, versions, progress) must come from a tool call or DB read in the same turn, with the source named in short ("from the requests table", "from gh #2467"), or be labelled a guess ("~ estimate, not checked"). A number another agent gave counts as unsourced unless its source came with it. Every agent's rules block and every talk prompt carry this line.
+
+No setting turns it on or off. It only warns for now (week 1): an answer to the owner, or a talk line, that states a figure with no tool call in the run, no named source and no guess label writes one `warn` row to `guardrail_decisions` with `matched_rule = no-source-no-number`. The answer goes out unchanged. Issue and MR refs, ids such as `HA-011` or `C7`, commit shas, links, code and list numbers are not counted as figures. Talk agents have no tools, so a talk line needs a named source or a guess label.
+
+**Check it worked.** **Terminal:** `agentx guard figures` lists flags per agent per UTC day for the last 7 days (`--days 14`, `--json` for the report).
+
 ### Rules checked in code
 
 Some Rules Registry rules are checked by AgentX itself. While a rule's check is on for an agent, that agent's rules block sends it as one line, `- <id>: <title> (checked by AgentX)`, instead of its full text. When the check is off, in `shadow` or `warn`, or the node runs an older version, the full text stays.

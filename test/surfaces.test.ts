@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { buildAgentContext, type ContextInput } from "../src/agents/context"
 import { pickSurface, surfaceForTurn, surfaceHints, surfaceLine, surfacesConfigSchema } from "../src/situations/surfaces"
 import { situationsConfigSchema } from "../src/situations/config"
+import { UNSOURCED_FIGURE_PROMPT } from "../src/gates/unsourced-figure"
 import { upstreamRequest } from "../src/daemon/app-chat-relay"
 
 const base: ContextInput = { channel: "telegram", agentId: "a", agentName: "A", sender: "Alex", message: "hi" }
@@ -37,9 +38,9 @@ describe("surface profiles: defaults are today's rules", () => {
       expect(ctx).toContain(["[Rules]", ...rules.map((r) => `- ${r}`)].join("\n"))
     })
   }
-  it("app, a2a and webhook channels get no new rules", () => {
-    expect(buildAgentContext({ ...base, channel: "app" })).not.toContain("[Rules]")
-    expect(buildAgentContext({ ...base, channel: "a2a" })).not.toContain("[Rules]")
+  it("app, a2a and webhook channels get no new rules beyond no-source-no-number (#2646)", () => {
+    expect(buildAgentContext({ ...base, channel: "app" })).toContain(["[Rules]", `- ${UNSOURCED_FIGURE_PROMPT}`].join("\n"))
+    expect(buildAgentContext({ ...base, channel: "a2a" })).toContain(["[Rules]", `- ${UNSOURCED_FIGURE_PROMPT}`].join("\n"))
     expect(buildAgentContext({ ...base, channel: "webhook:x" })).toContain("- This is an automated event — respond with actionable steps")
   })
 })
