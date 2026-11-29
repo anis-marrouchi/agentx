@@ -46,6 +46,29 @@ describe("agy tokens: credential shapes", () => {
       expect(containsSecret(t)).toBe(false)
     }
   })
+
+  it("catches an access token with a dot after its prefix part", () => {
+    const dotted = "ya29." + "c.b0Aaek".repeat(6) + "QdotTail"
+    expect(containsSecret(dotted)).toBe(true)
+    expect(redactSecrets(`token ${dotted} end`)).toBe("token [redacted] end")
+  })
+
+  it("leaves a Bearer placeholder from docs alone, still catches a real value", () => {
+    expect(redactSecrets("Authorization: Bearer YOUR_ACCESS_TOKEN_HERE")).toBe("Authorization: Bearer YOUR_ACCESS_TOKEN_HERE")
+    expect(redactSecrets(`Authorization: Bearer ${ACCESS}`)).toBe("Authorization: Bearer [redacted]")
+  })
+
+  it("leaves code that names a token alone in an agy reply", () => {
+    const code = "const token = getToken()\nconst secret = config.secretValue\nheaders.token = this.client.token\nexport TOKEN=$OTHER_TOKEN_NAME"
+    expect(redactSecrets(code)).toBe(code)
+    const s = new AgyStream()
+    s.push(step({ step_index: 1, state: "DONE", step_type: "agent_response", text_delta: code }))
+    expect(s.text).toBe(code)
+    expect(s.shown + s.flush()).toBe(code)
+    // A literal value next to the same key is still a secret.
+    expect(redactSecrets("const token = 'abc123def456ghi'")).toBe("const [redacted]'")
+    expect(redactSecrets("password: hunter2hunter2")).toBe("[redacted]")
+  })
 })
 
 describe("agy tokens: stream", () => {
