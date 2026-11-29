@@ -298,8 +298,10 @@ export interface AgentXEvents {
     agentId: string
     channel: string
     chatId: string
-    /** "model": the turn needs another model than the session runs on (#2001). */
-    reason: "stale" | "max-turns" | "tier-2" | "continuity" | "cost" | "model"
+    /** "model": the turn needs another model than the session runs on (#2001).
+     *  "engine-move" / "engine-return": the chat moved to another CLI near a
+     *  limit, or came back (#2351); neither makes a rotation memo. */
+    reason: "stale" | "max-turns" | "tier-2" | "continuity" | "cost" | "model" | "engine-move" | "engine-return"
     lastTurnInputTokens?: number
     at: string
   }

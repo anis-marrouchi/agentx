@@ -711,6 +711,8 @@ export class AgentXDaemon {
       build: buildInfo,
       log: this.log,
     })
+    // The CLI switch (#2351) skips a CLI the program check found missing.
+    this.registry.setCliInstalled((c) => this.nodeEnv.installed(c))
 
     // Initialize heartbeat manager
     this.heartbeat = new HeartbeatManager(this.registry, this.log)

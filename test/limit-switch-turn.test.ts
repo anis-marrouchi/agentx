@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { roomOf, turnEngine, type TurnEngineDeps } from "../src/agents/limit-switch-turn"
+import { markCliFull, resetFullMarks } from "../src/agents/limit-switch"
+import { MIN_STAY_MS } from "../src/agents/account-auto-switch"
+import type { LimitSwitch } from "../src/agents/limit-switch-store"
+import type { EngineMove } from "../src/agents/sessions"
+
+// #2351 PR 3: keep, end or make a chat's CLI move once per turn.
+const NOW = 1_800_000_000_000
+const args = { agentId: "ops", tier: "claude-code", model: "claude-opus-5-5", channel: "telegram", chatId: "c1", guarded: false }
+const codexUse = { engine: "codex-cli", label: "Codex", account: "default", installed: true, signedIn: true, reading: "ok" as const, windows: [{ window: "primary", usedPercent: 20, resetsAt: null }], readAt: null, model: "gpt-6.2-astra" }
+const on: LimitSwitch = { cli: true, mayDropModel: false, order: ["codex"], agents: { ops: { clis: ["codex"], accepted: [] } } }
+
+function deps(over: Partial<TurnEngineDeps> = {}, state: { move?: EngineMove; ls?: LimitSwitch } = {}) {
+  const s = { move: state.move, ls: structuredClone(state.ls ?? on), log: [] as string[], rotated: [] as string[] }
+  const sensor = vi.fn(async () => ({ agent: "ops", checkedAt: "", current: {} as any, others: [codexUse], switch: { accounts: {}, cli: "off" as const } }))
+  const d: TurnEngineDeps = {
+    now: NOW,
+    settings: () => s.ls,
+    getMove: () => s.move,
+    setMove: (m) => { s.move = m },
+    endMove: () => { s.move = undefined },
+    resumeId: () => undefined,
+    ownHold: () => ({ window: "five_hour" }),
+    sensor,
+    losses: () => [],
+    record: (fn) => fn(s.ls),
+    rotated: (r) => { s.rotated.push(r) },
+    log: (m) => { s.log.push(m) },
+    ...over,
+  }
+  return { d, s, sensor }
+}
+
+describe("turnEngine", () => {
+  beforeEach(() => resetFullMarks())
+
+  it("a held cold start moves to Codex, records the last move per agent, no token or folder in it", async () => {
+    const { d, s } = deps()
+    const r = await turnEngine(args, d)
+    expect(r.move).toMatchObject({ tier: "codex-cli", model: "gpt-6.2-astra", at: NOW })
+    expect(s.move).toEqual(r.move)
+    expect(s.rotated).toEqual(["engine-move"])
+    expect(s.ls.lastMove?.ops).toMatchObject({ from: "claude", to: "codex", at: NOW })
+    expect(JSON.stringify([s.ls, s.log])).not.toMatch(/token|\/Users|\/home/i)
+  })
+
+  it("costs nothing when the switch is off or the agent is not ticked: no gate, no sensor", async () => {
+    for (const ls of [{ ...on, cli: false }, { ...on, agents: {} }]) {
+      const ownHold = vi.fn(() => ({}))
+      const { d, sensor } = deps({ ownHold }, { ls })
+      expect(await turnEngine(args, d)).toEqual({})
+      expect(ownHold).not.toHaveBeenCalled()
+      expect(sensor).not.toHaveBeenCalled()
+    }
+  })
+
+  it("a resumable Claude session or a gate that passes does not move", async () => {
+    expect((await turnEngine(args, deps({ resumeId: () => "claude-1" }).d)).move).toBeUndefined()
+    expect((await turnEngine(args, deps({ ownHold: () => null }).d)).move).toBeUndefined()
+  })
+
+  it("a moved chat stays while it resumes its CLI, or within the stay", async () => {
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "x", at: NOW - 60_000 }
+    expect((await turnEngine(args, deps({ resumeId: () => "codex-1" }, { move }).d)).move).toEqual(move)
+    expect((await turnEngine(args, deps({ ownHold: () => null }, { move }).d)).move).toEqual(move)
+  })
+
+  it("returns to Claude on a new session after the stay when Claude has room (engine-return)", async () => {
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "x", at: NOW - MIN_STAY_MS }
+    const { d, s } = deps({ ownHold: () => null }, { move })
+    expect(await turnEngine(args, d)).toEqual({})
+    expect(s.move).toBeUndefined()
+    expect(s.rotated).toEqual(["engine-return"])
+  })
+
+  it("a moved-to CLI marked full by a rate_limit ends the move and the rule runs again (C4, S4)", async () => {
+    markCliFull("codex", NOW)
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "x", at: NOW - 60_000 }
+    const { d, s } = deps({ resumeId: (t) => (t === "codex-cli" ? "codex-1" : undefined) }, { move })
+    const r = await turnEngine(args, d)
+    expect(r.move).toBeUndefined()
+    expect(s.rotated).toEqual(["engine-return"])
+    expect(s.log.some((l) => l.includes("codex: hit its own limit lately"))).toBe(true)
+  })
+
+  it("switch turned off: back at the next new session, kept while it resumes", async () => {
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "x", at: NOW - 60_000 }
+    const off = { ...on, cli: false }
+    expect((await turnEngine(args, deps({ resumeId: (t) => (t === "codex-cli" ? "codex-1" : undefined) }, { move, ls: off }).d)).move).toEqual(move)
+    const { d, s } = deps({}, { move, ls: off })
+    expect(await turnEngine(args, d)).toEqual({})
+    expect(s.rotated).toEqual(["engine-return"])
+  })
+
+  it("a guarded turn changes nothing", async () => {
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "x", at: NOW - MIN_STAY_MS * 2 }
+    const { d, s } = deps({ ownHold: () => null }, { move })
+    expect((await turnEngine({ ...args, guarded: true }, d)).move).toEqual(move)
+    expect(s.move).toEqual(move)
+    expect(s.rotated).toEqual([])
+  })
+
+  it("a used pending move is cleared; S2 drop comes back when no CLI has room", async () => {
+    const withPending = { ...on, pending: { ops: { cli: "codex" as const, reason: "owner", at: NOW - 1000 } } }
+    const a = deps({}, { ls: withPending })
+    await turnEngine(args, a.d)
+    expect(a.s.ls.pending?.ops).toBeUndefined()
+    const full = { ...codexUse, windows: [{ window: "primary", usedPercent: 100, resetsAt: null }] }
+    const b = deps({ ownHold: () => ({ window: "seven_day_opus" }), sensor: async () => ({ others: [full] } as any) }, { ls: { ...on, mayDropModel: true } })
+    expect(await turnEngine(args, b.d)).toEqual({ dropModel: "claude-sonnet-5-5" })
+  })
+})
+
+describe("roomOf", () => {
+  it("room only with a reading and every window under 100%", () => {
+    expect(roomOf(codexUse as any).room).toBe(true)
+    expect(roomOf({ ...codexUse, windows: [{ window: "w", usedPercent: 100, resetsAt: null }] } as any).room).toBe(false)
+    expect(roomOf({ ...codexUse, reading: "none" } as any).room).toBe(false)
+    expect(roomOf(undefined).reading).toBe("unread")
+  })
+})

@@ -21,7 +21,7 @@ import {
 } from "@/decisions/seats/session-continuity"
 import { executeTask, warmProcessChat, withCallerEnv, type AgentTask, type AgentResponse, type StreamCallback, type ThinkingCallback, type AgentPeer } from "./runtime"
 import { friendlyModelError, renderFriendlyError } from "./error-map"
-import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests } from "./sessions"
+import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests, type EngineMove } from "./sessions"
 import { shouldCaptureEntry } from "@/wiki/capture-filter"
 import { CAPTURE_RUNS_FILE, recordCaptureSkip, recordCaptureWrite } from "@/wiki/capture-runs"
 import { WikiHub } from "@/wiki"
@@ -80,8 +80,8 @@ import { preflightOverageGate } from "./overage-status"
 import { getProcessRegistry } from "./process-registry-instance"
 import { getMessageRouter } from "@/channels/router-instance"
 import { autoSwitchClaudeAccount } from "./account-auto-switch"
-import { effectiveEngine, guardedInMovedChat, isGuardedTask } from "./engine-move"
-import { preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget } from "./claude-code-quota"
+import { effectiveEngine, guardedInMovedChat, isGuardedTask, providerOfTier } from "./engine-move"
+import { activeProviderHold, preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget } from "./claude-code-quota"
 import { priorityOfTask, setPlanPriority } from "./plan-priority"
 import { budgetConfigFrom, budgetProjectOf, preflightBudgetGate, setAgentBudgets, setBudgetProjectResolver } from "./agent-budget"
 import { holdMessage, holdsRoot } from "./holds"
@@ -123,7 +123,11 @@ import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchC
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
 import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
-import { claudeSessionInDir, DEFAULT_PROFILE } from "@/agents/cli-accounts"
+import { changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { turnEngine, type TurnEngine } from "./limit-switch-turn"
+import { fitLosses } from "./limit-switch-fit"
+import { markCliFull } from "./limit-switch"
+import { runSensor } from "@/node-env/run-sensor"
 
 /** Own limit for each preparation step, in ms. The run's pre-spawn
  *  deadline is minutes; these are seconds, and a best-effort step that
@@ -1490,6 +1494,40 @@ export class AgentRegistry {
   private slotFull(state: AgentState): boolean {
     return state.activeTasks >= state.def.maxConcurrent
       || (state.activeTasks > 0 && this.pendingTiers.has(state.id))
+  }
+
+  /** Whether a CLI command is installed, from the node's program check
+   *  (the daemon sets it; null = not known). Used by the CLI switch (#2351). */
+  private cliInstalled: (command: string) => boolean | null = () => null
+  setCliInstalled(fn: (command: string) => boolean | null): void { this.cliInstalled = fn }
+
+  /** Keep, end or make this chat's CLI move for the turn (#2351, limit-switch-turn.ts). */
+  private async turnEngineFor(def: AgentDef, task: AgentTask, channel: string, chatId: string, guarded: boolean, claudeAccount: { account: string } | undefined): Promise<TurnEngine> {
+    const agentId = task.agentId
+    const now = Date.now()
+    const runModel = task.model || def.model
+    return turnEngine({ agentId, tier: def.tier, model: runModel, channel, chatId, guarded }, {
+      now,
+      settings: () => readCliAccounts().limitSwitch,
+      getMove: () => this.sessions.getEngineMove(agentId, channel, chatId),
+      setMove: (m) => this.sessions.setEngineMove(agentId, channel, chatId, m),
+      endMove: () => this.sessions.clearEngineMove(agentId, channel, chatId),
+      resumeId: (tier) => this.resumeIdFor(agentId, tier as AgentDef["tier"], channel, chatId),
+      ownHold: () => {
+        if (def.tier !== "claude-code") return null
+        const priority = priorityOfTask(task)
+        const gate = preflightQuotaGate(false, now, runModel, priority, claudeAccount?.account)
+        if (!gate) return null
+        // Same vendor first (#2634): another Claude account with room wins over another CLI.
+        if (claudeAccount && autoSwitchClaudeAccount(claudeAccount.account, gate, { model: runModel, priority }, { log: (m) => this.log(m) })) return null
+        return { window: activeProviderHold(now, runModel, claudeAccount?.account)?.window }
+      },
+      sensor: () => runSensor(agentId, this.config.agents, { now, installed: (c) => this.cliInstalled(c) }),
+      losses: (tier) => fitLosses(def.workspace, tier),
+      record: (fn) => { changeLimitSwitch(fn) },
+      rotated: (reason) => getEventBus().emit("session:rotated", { agentId, channel, chatId, reason, at: new Date().toISOString() }),
+      log: (m) => this.log(m),
+    })
   }
 
   /** The native session a run on `tier` resumes for this chat. Each engine
@@ -3576,8 +3614,16 @@ export class AgentRegistry {
     // or the agent's own. Every tier and model check of the turn reads it.
     // A guarded turn in a moved chat runs on the agent's own claude-code,
     // fresh, and leaves the moved session alone (review C2, C7).
-    const engineMove = this.sessions.getEngineMove(task.agentId, channel, chatId)
     const guardedTurn = isGuardedTask(task)
+    let engineMove: EngineMove | undefined
+    let dropModel: string | undefined
+    try {
+      ({ move: engineMove, dropModel } = await this.turnEngineFor(state.def, task, channel, chatId, guardedTurn, claudeAccount))
+    } catch (e: any) {
+      // The switch never stops a turn: it runs on the agent's own CLI.
+      this.log(`[${task.agentId}] cli switch check failed: ${e?.message ?? e}`)
+      engineMove = this.sessions.getEngineMove(task.agentId, channel, chatId)
+    }
     const runDef = effectiveEngine(state.def, engineMove, guardedTurn)
     const outsideMovedSession = guardedInMovedChat(engineMove, guardedTurn)
     const isCodexCli = runDef.tier === "codex-cli"
@@ -4837,7 +4883,9 @@ export class AgentRegistry {
     // is respawned (staleHandleReason) and the model is stored with the
     // session. A resume runs on the session's model (#2001, condition 1);
     // a new session on the model the check chose, else as routed.
-    const turnModel = task.model
+    // S2 (#2351): a smaller model on a fresh start whose model window is
+    // full and no CLI had room; after the job table, so no upgrade undoes it.
+    const turnModel = task.model ?? dropModel
       ?? (resumeSessionId ? resumeModel(storedModel, jobModel, runDef.model) : modelRotatedTo ?? jobModel ?? runDef.model)
     const downgradeDropped = Boolean(routedModel) && jobModel !== routedModel
     if (edgeRoute && (edgeRoute.upgraded || edgeRoute.subagents || downgradeDropped || (edgeRoute.impliedP ?? 0) >= IMPLIED_AT)) {
@@ -4970,7 +5018,7 @@ export class AgentRegistry {
         const hasLiveProcess = procReg != null
           && procReg.hasLive({ agentId: task.agentId, channel, chatId })
         const hasWarmSession = Boolean(resumeSessionId) || hasLiveProcess
-        const runModel = task.model || runDef.model
+        const runModel = task.model || dropModel || runDef.model
         const runPriority = priorityOfTask(task)
         const overage = preflightOverageGate(hasWarmSession)
         let quota = preflightQuotaGate(hasWarmSession, undefined, runModel, runPriority, claudeAccount?.account)
@@ -5244,6 +5292,14 @@ export class AgentRegistry {
       if (response.error) {
         state.errors++
         this.log(`[${task.agentId}] error: ${response.error}`)
+        // C4 (#2351): the moved-to CLI hit its own limit. A 429 may write no
+        // reading, so the failure itself marks it full; the next turn ends
+        // the move and goes through the rule again. Never retried here.
+        const movedCli = engineMove && !outsideMovedSession ? providerOfTier(runDef.tier) : undefined
+        if (movedCli && response.errorKind === "rate_limit") {
+          markCliFull(movedCli, Date.now(), typeof response.retryAt === "number" ? response.retryAt : undefined)
+          this.log(`[${task.agentId}] cli switch: ${movedCli} hit its own limit, marked full`)
+        }
       } else {
         // Record agent response in session
         this.sessions.addAgentMessage(task.agentId, channel, chatId, response.content)
