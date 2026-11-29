@@ -103,6 +103,11 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
       const out = s.lastError && (s.lastError.kind === "signed-out" || s.lastError.kind === "no-login")
       const signedIn = out ? false : s.reading ? true : null
       if (!s.reading) return { ...base, signedIn, reading: "none", windows: [], readAt: null, why: s.lastError?.message ?? (s.enabled ? "not read yet" : "plan reading is off (session.planUsage)") }
+      // Right after an account switch the reading is still the old account's
+      // (the reader refreshes on its own timer): never show it under the new name.
+      if (s.reading.account && base.account && s.reading.account !== base.account) {
+        return { ...base, signedIn: null, reading: "none", windows: [], readAt: null, why: `the reading is for account ${s.reading.account}; ${base.account} is not read yet` }
+      }
       return { ...base, signedIn, reading: "ok", windows: sensorWindows(s.reading.windows, now), readAt: iso(s.reading.readAt) }
     }
     if (e.tier === "codex-cli") {

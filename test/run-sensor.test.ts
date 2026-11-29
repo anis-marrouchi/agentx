@@ -90,6 +90,17 @@ describe("usage sensor: This run", () => {
     expect(out!.others.find((e) => e.engine === "codex-cli")).toMatchObject({ reading: "none", signedIn: false })
   })
 
+  it("does not show the old account's reading under the new one after a switch", async () => {
+    const old = claudeState()
+    const out = await runSensor("coder", agents, deps({
+      accounts: () => ({ claude: { profiles: [{ name: "work", dir: "/tmp/claude-work" }], active: "work" } }),
+      claude: () => ({ ...old, reading: { ...old.reading!, account: "default" } }),
+    }))
+    expect(out!.current).toMatchObject({ account: "work", reading: "none", windows: [], readAt: null, why: "the reading is for account default; work is not read yet" })
+    const same = await runSensor("coder", agents, deps({ claude: () => ({ ...old, reading: { ...old.reading!, account: "default" } }) }))
+    expect(same!.current).toMatchObject({ account: "default", reading: "ok" })
+  })
+
   it("works from a Codex agent too, and returns null for an unknown agent", async () => {
     const r = (await runSensor("writer", agents, deps()))!
     expect(r.current).toMatchObject({ engine: "codex-cli", model: "gpt-6.2-sol" })
