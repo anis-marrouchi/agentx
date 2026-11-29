@@ -504,6 +504,18 @@ export class RunStore {
     return opts.limit ? out.slice(0, opts.limit) : out
   }
 
+  /** Workflow id, status and last write of the newest `limit` runs in
+   *  _runs, from the index (#2648 step 2): what the routines list and the
+   *  workflow health monitor read, which walked and stat'ed every run file
+   *  (daemon/workflow-health.ts scanRuns). Null until the index is built. */
+  runStatuses(limit = 1000): Array<{ workflowId: string; status: string; at: number }> | null {
+    if (!this.index.ready) return null
+    const prefix = this.runsDir + sep
+    const out: Array<{ workflowId: string; status: string; at: number }> = []
+    for (const [path, s] of this.index.entries) if (path.startsWith(prefix)) out.push({ workflowId: s.workflowId, status: s.status, at: s.mtime })
+    return out.sort((a, b) => b.at - a.at).slice(0, limit)
+  }
+
   /** One run's summary from the index, by id; null when the index has no
    *  full entry for it (callers fall back to get()). */
   summary(runId: string): RunBrief | null {

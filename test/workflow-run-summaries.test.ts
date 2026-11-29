@@ -4,6 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { RunStore } from "../src/workflows"
 import { RunIndex } from "../src/workflows/run-index"
+import { scanRuns } from "../src/daemon/workflow-health"
 
 // #2648 step 2: GET /agents polls the runs every few seconds. Once the index
 // is built it answers from the index alone, and ended runs past retention
@@ -64,6 +65,18 @@ describe("RunStore.summaries (#2648 step 2)", () => {
     expect(read).toHaveBeenCalledTimes(1)
     expect(r.read).toBe(1)
     expect([...fresh.entries.values()][0]).toMatchObject({ id, status: "completed" })
+  })
+})
+
+describe("RunStore.runStatuses (#2648 step 2)", () => {
+  it("gives the routines list and health monitor what scanRuns read, without the walk", async () => {
+    const store = new RunStore({ baseDir: dir, nodeId: "mac" })
+    for (let i = 0; i < 5; i++) { const id = make(store, `s${i}`, i % 2 ? "failed" : "completed"); age(id, i) }
+    expect(store.runStatuses()).toBeNull()
+    await store.buildIndex()
+    const reads = vi.spyOn(store as any, "readRun")
+    expect(store.runStatuses(3)).toEqual(scanRuns(join(dir, "_runs"), 3))
+    expect(reads).not.toHaveBeenCalled()
   })
 })
 

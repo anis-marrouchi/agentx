@@ -531,7 +531,8 @@ export class AgentXDaemon {
     if (this.wfHealth && Date.now() - this.wfHealth.at < 60_000) return this.wfHealth.rows
     try {
       const defs = this.workflowStore.list().map((w: { id: string; name?: string }) => ({ id: w.id, name: w.name }))
-      const rows = workflowHealth(defs, scanRuns(this.workflowRuns.runsDir))
+      // #2648 step 2: from the run index once built, not a stat of every run file.
+      const rows = workflowHealth(defs, this.workflowRuns.runStatuses() ?? scanRuns(this.workflowRuns.runsDir))
       this.wfHealth = { at: Date.now(), rows }
       return rows
     } catch { return [] }
@@ -550,7 +551,7 @@ export class AgentXDaemon {
     if (this.workflowStore && this.workflowRuns) {
       try {
         workflows = this.workflowStore.list()
-        workflowRuns = scanRuns(this.workflowRuns.runsDir)
+        workflowRuns = this.workflowRuns.runStatuses() ?? scanRuns(this.workflowRuns.runsDir)
       } catch { /* a broken workflow dir must not hide the schedules */ }
     }
     const rows = buildRoutines({ crons, cronRuns, workflows, workflowRuns })
