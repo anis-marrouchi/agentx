@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.332.0](https://github.com/anis-marrouchi/agentx/compare/v0.331.1...v0.332.0) (2026-11-29)
+
+
+### Features
+
+* **hub:** picture and computer on Settings Add agent ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R6) ([#2692](https://github.com/anis-marrouchi/agentx/issues/2692)) ([4586dc8](https://github.com/anis-marrouchi/agentx/commit/4586dc8f8cbe66d6313e7df7a8ee93a2590bddc0))
+* **node:** usage sensor, This run section in agentx_node ([#2351](https://github.com/anis-marrouchi/agentx/issues/2351) PR 2) ([23889d1](https://github.com/anis-marrouchi/agentx/commit/23889d18e250a46e417f82513dac1998de13835a))
+
+
+### Bug Fixes
+
+* **agents:** hold a generic secret key back with its value in agy live text ([#2659](https://github.com/anis-marrouchi/agentx/issues/2659)) ([#2660](https://github.com/anis-marrouchi/agentx/issues/2660)) ([2d00ffa](https://github.com/anis-marrouchi/agentx/commit/2d00ffa1d1773a75c1a03945daaf4fb1f326bc95))
+* **node:** no old account's Claude reading under the new name ([#2351](https://github.com/anis-marrouchi/agentx/issues/2351)) ([419009c](https://github.com/anis-marrouchi/agentx/commit/419009c8742ab5557ca33a55dc875956a9ddded7))
+
 ## [0.331.1](https://github.com/anis-marrouchi/agentx/compare/v0.331.0...v0.331.1) (2026-11-29)
 
 
