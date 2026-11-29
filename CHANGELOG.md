@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.326.0](https://github.com/anis-marrouchi/agentx/compare/v0.325.0...v0.326.0) (2026-11-29)
+
+
+### Features
+
+* **docs:** desktop simulator on /try runs the real Hub on a fake backend ([#2639](https://github.com/anis-marrouchi/agentx/issues/2639) phase 1) ([#2645](https://github.com/anis-marrouchi/agentx/issues/2645)) ([b920ed6](https://github.com/anis-marrouchi/agentx/commit/b920ed6f05bdc78e76acecc18a0e3e625d140e97))
+* **guard:** no source, no number — rule, warn-only check, daily flag counts ([#2646](https://github.com/anis-marrouchi/agentx/issues/2646)) ([#2653](https://github.com/anis-marrouchi/agentx/issues/2653)) ([c0aa75f](https://github.com/anis-marrouchi/agentx/commit/c0aa75f184ea0a21f9d59995787cf539c92ae7c6))
+
 ## [0.325.0](https://github.com/anis-marrouchi/agentx/compare/v0.324.0...v0.325.0) (2026-11-29)
 
 
