@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import Database from "better-sqlite3"
 import {
-  UNSOURCED_FIGURE_PROMPT, UNSOURCED_FIGURE_RULE, figuresIn, judgeFigures, recordUnsourcedFigure, unsourcedFigureCounts,
+  UNSOURCED_FIGURE_PROMPT, UNSOURCED_FIGURE_RULE, figuresIn, judgeFigures, recordUnsourcedFigure, refsIn, unsourcedFigureCounts,
 } from "../src/gates/unsourced-figure"
 import { talkSystemPrompt } from "../src/voice/talk"
 
@@ -31,6 +31,14 @@ describe("judgeFigures", () => {
     expect(judgeFigures("3 requests are open, from the requests table.", 0).flag).toBe(false)
     expect(judgeFigures("5 of 9 boxes are ticked, from gh #2467.", 0).flag).toBe(false)
     expect(judgeFigures("~ 40 dollars spent, estimate, not checked.", 0).flag).toBe(false)
+  })
+  it("treats a spoken issue number as a ref, in the same line or named earlier in the talk", () => {
+    // From the 29 Nov replay: speech drops the "#".
+    expect(refsIn("Harmony issue 2467 and PR 40, ticket number 12, #9")).toEqual(["2467", "40", "12", "9"])
+    expect(judgeFigures("Issue 2467: I'd have to check where 2467 sits.", 0).flag).toBe(false)
+    expect(judgeFigures("I'd have to check where 2467 sits.", 0).flag).toBe(true)
+    expect(judgeFigures("I'd have to check where 2467 sits.", 0, new Set(["2467"])).flag).toBe(false)
+    expect(judgeFigures("2467 is 70% done.", 0, new Set(["2467"]))).toEqual({ flag: true, figures: ["70%"] })
   })
   it("passes text with no figure", () => {
     expect(judgeFigures("Issue #2467 waits on Hakim's review.", 0)).toEqual({ flag: false, figures: [] })

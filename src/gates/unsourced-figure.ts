@@ -55,10 +55,21 @@ export interface FigureVerdict {
   figures: string[]
 }
 
+const REF = /(?:[#!]|\b(?:issues?|PRs?|MRs?|pull requests?|merge requests?|tickets?)\s+(?:number\s+)?#?)(\d+)\b/gi
+
+/** Numbers named as an issue, PR or MR ("#2467", "issue 2467"). Speech
+ *  drops the "#", so a talk passes these on: a later bare "2467" in the
+ *  same talk is the same ref, not a figure. */
+export function refsIn(text: string): string[] {
+  return [...text.matchAll(REF)].map((m) => m[1])
+}
+
 /** Flag a text that states a figure with no tool call in the turn, no named
- *  source and no guess label. */
-export function judgeFigures(text: string, toolCalls: number): FigureVerdict {
-  const figures = figuresIn(text)
+ *  source and no guess label. `refs`: numbers already named as an issue or
+ *  PR earlier (in a talk), not counted as figures. */
+export function judgeFigures(text: string, toolCalls: number, refs: ReadonlySet<string> = new Set()): FigureVerdict {
+  const own = new Set(refsIn(text))
+  const figures = figuresIn(text).filter((f) => !refs.has(f) && !own.has(f))
   if (!figures.length || toolCalls > 0 || GUESS.test(text) || SOURCE.test(text)) return { flag: false, figures }
   return { flag: true, figures }
 }
