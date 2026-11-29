@@ -173,6 +173,15 @@ describe("SessionStore — day-rollover continuity", () => {
     expect(store.isSessionStale("atlas", "telegram", "g1")).toBe(true)
   })
 
+  it("carries a chat's CLI move over midnight with the ids (#2351 C1)", () => {
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "claude plan window used up", at: 1 }
+    seedYesterday(new Date(Date.now() - 3600_000).toISOString(), { claudeSessionId: undefined, codexSessionId: "codex-1", engineMove: move })
+    const s = store.getSession("atlas", "telegram", "g1")
+    expect(s.engineMove).toEqual(move)
+    expect(s.codexSessionId).toBe("codex-1")
+    expect(s.claudeSessionId).toBeUndefined()
+  })
+
   it("creates a plain fresh session when yesterday has nothing", () => {
     const s = store.getSession("atlas", "telegram", "g1")
     expect(s.claudeSessionId).toBeUndefined()
@@ -294,5 +303,33 @@ describe("SessionStore — tier-2 rotation metric (context vs cumulative)", () =
     expect(s.lastTurnContextTokens).toBeUndefined()
     expect(s.turnCount).toBeUndefined()
     expect(store.shouldRotateByTierTwo("atlas", "telegram", "g1")).toBe(false)
+  })
+})
+
+describe("SessionStore — a chat moved to another CLI (#2351)", () => {
+  let store: SessionStore
+  const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "claude plan window used up", at: 1 }
+  beforeEach(() => { rmSync(TEST_DIR, { recursive: true, force: true }); store = new SessionStore(TEST_DIR) })
+  afterEach(() => rmSync(TEST_DIR, { recursive: true, force: true }))
+
+  it("a move drops the old ids and is stored", () => {
+    store.setClaudeSessionId("atlas", "telegram", "g1", "claude-1", "claude-opus-5-5")
+    store.setEngineMove("atlas", "telegram", "g1", move)
+    expect(store.getClaudeSessionId("atlas", "telegram", "g1")).toBeUndefined()
+    expect(store.getSessionModel("atlas", "telegram", "g1")).toBeUndefined()
+    expect(store.getEngineMove("atlas", "telegram", "g1")).toEqual(move)
+  })
+  it("a rotation keeps the move; the return and a full reset end it", () => {
+    store.setEngineMove("atlas", "telegram", "g1", move)
+    store.setCodexSessionId("atlas", "telegram", "g1", "codex-1", "gpt-6.2-astra")
+    store.clearClaudeSessionId("atlas", "telegram", "g1")
+    expect(store.getEngineMove("atlas", "telegram", "g1")).toEqual(move)
+    store.setCodexSessionId("atlas", "telegram", "g1", "codex-2", "gpt-6.2-astra")
+    store.clearEngineMove("atlas", "telegram", "g1")
+    expect(store.getEngineMove("atlas", "telegram", "g1")).toBeUndefined()
+    expect(store.getCodexSessionId("atlas", "telegram", "g1")).toBeUndefined()
+    store.setEngineMove("atlas", "telegram", "g1", move)
+    store.clearSession("atlas", "telegram", "g1")
+    expect(store.getEngineMove("atlas", "telegram", "g1")).toBeUndefined()
   })
 })
