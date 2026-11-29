@@ -43,6 +43,7 @@ import { ProjectsPane } from "./ShellProjects"
 import { ActivityPane } from "./ShellActivity"
 import { MobilePane } from "./ShellMobile"
 import { WorkflowsPane } from "./ShellWorkflows"
+import { OrgPane } from "./ShellOrg"
 import {
   AfSkeletonRows, Button, EmptyState, Icon, Sheet, SheetContent, SheetTitle,
   Tooltip, TooltipContent, TooltipTrigger, cn,
@@ -353,6 +354,7 @@ function Centre({ props, bar, onThread }: { props: SimpleShellProps; bar: ReactN
     case "activity": return <ActivityPane phoneBar={bar} />
     case "mobile": return <MobilePane phoneBar={bar} />
     case "workflows": return <WorkflowsPane owner={props.owner} open={props.openTask ?? null} phoneBar={bar} />
+    case "org": return <OrgPane phoneBar={bar} />
     default: return <AgentPane key={current?.id} agent={current} row={row} phoneBar={bar} onThread={onThread} />
   }
 }

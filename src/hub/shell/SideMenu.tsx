@@ -34,7 +34,7 @@ import {
 } from "./menu"
 
 /** The menu item each centre pane belongs to. */
-const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows" }
+const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org" }
 
 /** Is this item the one in view: the page's item outside the shell, else the pane's. */
 function isOn(id: string, pane: ShellPane, current?: string): boolean {
