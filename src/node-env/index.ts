@@ -22,6 +22,7 @@ import type { DaemonConfig } from "@/daemon/config"
 import { detectHost, type HostInfo } from "@/native/host-info"
 import type { ResourceSample } from "@/native/resources"
 import { readToolVersion, type ToolVersion } from "@/native/tool-version"
+import { runSensor, type RunSensor, type RunSensorDeps } from "./run-sensor"
 
 export type EnvironmentSettings = DaemonConfig["environment"]
 
@@ -70,6 +71,8 @@ export interface NodeReport {
     dispatches: { lastHour: number; last5h: number; maxPerHour: number | null; maxPer5h: number | null; checkedAt: string }
   }
   work: AdmissionSnapshot | null
+  /** "This run" (#2351): only when the report is asked for one agent (?agent=). */
+  run?: RunSensor | null
 }
 
 export interface NodeEnvironmentDeps {
@@ -80,6 +83,8 @@ export interface NodeEnvironmentDeps {
   now?: () => number
   detectHost?: (now: number) => Promise<HostInfo>
   readTool?: (command: string, args: string[]) => Promise<ToolVersion>
+  /** Readers for the "This run" section (tests pass fakes). */
+  sensor?: Omit<RunSensorDeps, "now" | "installed">
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -151,8 +156,15 @@ export class NodeEnvironment {
     return this.toolsPending
   }
 
-  /** The whole report. Reads live resources; never re-reads the tools. */
-  async report(): Promise<NodeReport> {
+  /** Whether `command` is installed, from the last program check; null when it is not checked. */
+  installed(command: string): boolean | null {
+    const t = this.tools.find((x) => x.name === command || x.command.split(" ")[0] === command)
+    return t ? t.found : null
+  }
+
+  /** The whole report. Reads live resources; never re-reads the tools.
+   *  With `agent`, it adds that agent's "This run" section (#2351). */
+  async report(opts: { agent?: string } = {}): Promise<NodeReport> {
     if (this.deps.admission) await this.deps.admission.refresh().catch(() => {})
     const work = this.deps.admission?.snapshot() ?? null
     const now = this.now()
@@ -171,6 +183,7 @@ export class NodeEnvironment {
       },
       account: accountReport(cfg.agents, now),
       work,
+      ...(opts.agent && { run: await runSensor(opts.agent, cfg.agents, { ...this.deps.sensor, now, installed: (c) => this.installed(c) }) }),
     }
   }
 }

@@ -44,6 +44,11 @@ export function usageEngines(): (EngineUsageFacts & { engine: string })[] {
   return (["plan", "api", "tokens"] as const).flatMap((k) => all.filter((e) => e.limit === k))
 }
 
+/** Every engine that runs as a CLI, in catalog order (#2351 usage sensor). */
+export function cliEngines(): (RuntimeConventions & { cli: CliFacts })[] {
+  return Object.values(ALL).filter((e): e is RuntimeConventions & { cli: CliFacts } => !!e.cli)
+}
+
 /** The CLI entry run by the binary `command`, or null. */
 export function cliByCommand(command: string): CliFacts | null {
   return Object.values(ALL).find((e) => e.cli?.command === command)?.cli ?? null

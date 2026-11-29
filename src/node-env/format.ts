@@ -4,6 +4,7 @@
 // each section names when it was checked, so an answer can quote it.
 
 import type { NodeReport } from "./index"
+import type { EngineUse, RunSensor } from "./run-sensor"
 
 function ago(fromIso: string | null, now: number): string {
   if (!fromIso) return "never"
@@ -87,6 +88,9 @@ export function formatNode(r: NodeReport, now = Date.now()): string {
   const d = a.dispatches
   out.push(`  started  ${d.lastHour} new session(s) in the last hour, ${d.last5h} in 5 h${d.maxPerHour || d.maxPer5h ? ` (local caps ${d.maxPerHour ?? "-"}/h, ${d.maxPer5h ?? "-"}/5h)` : ""}`)
 
+  if (r.run) formatRun(r.run, out, now)
+  else if (r.run === null) out.push("", "This run — no such agent on this node")
+
   out.push("")
   const w = r.work
   if (!w) out.push("Work — not available")
@@ -97,4 +101,31 @@ export function formatNode(r: NodeReport, now = Date.now()): string {
     out.push(`  waiting  ${w.waiting.length}${w.next ? `, next ${w.next.agentId} (${w.next.priority})` : ""}`)
   }
   return out.join("\n")
+}
+
+function engineLine(e: EngineUse, now: number): string {
+  const facts = [
+    e.account ? `account ${e.account}` : "",
+    e.installed === false ? "not installed" : e.installed === true ? "installed" : "",
+    e.signedIn === false ? "signed out" : e.signedIn === true ? "signed in" : "",
+  ].filter(Boolean)
+  const use = e.reading === "ok"
+    ? e.windows.map((w) => `${w.window.replace(/_/g, " ")} ${w.usedPercent}% used${w.resetSinceReading ? " (reset since the reading)" : w.resetsAt ? `, ${until(w.resetsAt, now)}` : ""}`).join("; ") +
+      ` — read ${at(e.readAt, now)}`
+    : `no reading: ${e.why ?? "unknown"}`
+  return `${e.label}${facts.length ? ` (${facts.join(", ")})` : ""}: ${use}`
+}
+
+/** "This run" (#2351): the agent's CLI and the others, numbers and names only. */
+function formatRun(run: RunSensor, out: string[], now: number): void {
+  out.push("")
+  out.push(`This run — ${run.agent}, checked ${run.checkedAt}`)
+  out.push(`  on       ${engineLine(run.current, now)}`)
+  out.push(`  model    ${run.current.model ?? "the CLI's default"}`)
+  for (const e of run.others) {
+    out.push(`  other    ${engineLine(e, now)}`)
+    out.push(`           model there: ${e.model ? `${e.model}${e.exactModel ? " (same model)" : " (closest of its class)"}` : "no match known"}`)
+  }
+  const acc = Object.entries(run.switch.accounts).map(([p, on]) => `${p} ${on ? "on" : "off"}`).join(", ")
+  out.push(`  switch   accounts: ${acc || "no accounts added"}; CLI: ${run.switch.cli}`)
 }
