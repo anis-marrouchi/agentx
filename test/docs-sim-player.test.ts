@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createGate, runScenario, type SceneApi } from "../docs/.vitepress/theme/sim/player"
+import { createGate, runScenario, stepsFor, type SceneApi } from "../docs/.vitepress/theme/sim/player"
 import type { AppBridge, Scenario, Step } from "../docs/.vitepress/theme/sim/types"
 
 function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | null; origin?: { x: number; y: number; scale?: number } } = {}) {
@@ -104,5 +104,18 @@ describe("docs sim player", () => {
     gate.resume()
     expect(await p).toBe("done")
     expect(log).toEqual(["caption:one"])
+  })
+
+  it("plays the steps for this screen: `on` matches, and no terminal on a phone", () => {
+    const s = { id: "x", title: "x", blurb: "x", seed: { agents: [] }, steps: [
+      { do: "caption", text: "both" },
+      { do: "caption", text: "pc", on: "computer" },
+      { do: "caption", text: "ph", on: "phone" },
+      { do: "terminal.open" },
+    ] } as Scenario
+    const words = (form: "computer" | "phone") => stepsFor(s, form).map((st) => (st.do === "caption" ? st.text : st.do))
+    expect(words("computer")).toEqual(["both", "pc", "terminal.open"])
+    expect(words("phone")).toEqual(["both", "ph"])
+    expect(stepsFor(s)).toEqual(stepsFor(s, "computer"))
   })
 })

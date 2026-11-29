@@ -1,6 +1,8 @@
 ---
 title: Try AgentX in your browser
 description: Watch AgentX on a desktop in this tab, then try a real Linux shell with a demo agentx command. Nothing to install.
+aside: false
+sidebar: false
 ---
 
 # Try AgentX in your browser
@@ -12,7 +14,8 @@ Pick an example and watch. Press **Full screen** to see it large.
 </ClientOnly>
 
 - **This is the real AgentX app.** The window shows the same Hub you get when you install AgentX. Only the agents' answers are made up, and nothing leaves your device.
-- **The three examples:** ask an agent to fix a bug, say yes before an agent publishes, and two agents working on one request.
+- **The three examples:** ask an agent to fix a bug and watch the request run step by step until it is done, say yes before an agent publishes, and two agents working on one request.
+- **On a phone** the app shows its phone layout, as on your own phone.
 - **Pause** stops after the step that is playing. **Restart** plays the example from the start.
 
 To run AgentX on your own computer, see [Install](/install).
@@ -32,7 +35,7 @@ Press **Start Linux**. A real Linux kernel ([unkernel](https://github.com/pithin
 
 ## Check it worked
 
-- The desktop example starts on its own when it comes into view. The caption at the bottom says what is happening.
+- The desktop example starts on its own when it comes into view. The caption says what is happening, and the AgentX window fills the desktop when it opens.
 - In the shell, the status line says **Running in this tab**, and `agentx status` lists two agents, CX and Builder, with `model none (scripted demo replies)`.
 
 ## If something is wrong

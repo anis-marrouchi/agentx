@@ -3,13 +3,13 @@
 // Terminal and the AgentX app window open and a scenario plays. The steps
 // run in player.ts; the AgentX window is a real Hub build in an iframe,
 // driven through an AppBridge made by `bridgeFactory`.
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import DesktopWindow from "./DesktopWindow.vue"
 import SimCursor from "./SimCursor.vue"
 import SimTerminal from "./SimTerminal.vue"
-import { createGate, runScenario, type AppOrigin, type SceneApi } from "./player"
+import { createGate, runScenario, type AppOrigin, type RunResult, type SceneApi } from "./player"
 import { createStubBridge } from "./stub-bridge"
-import type { AppBridge, Scenario } from "./types"
+import type { AppBridge, Form, Scenario } from "./types"
 
 const props = defineProps<{
   scenarios: Scenario[]
@@ -17,6 +17,11 @@ const props = defineProps<{
   appSrc: string
   /** Makes the bridge for the app iframe. Without it a stand-in is used. */
   bridgeFactory?: (iframe: HTMLIFrameElement) => AppBridge
+  /** Recording mode (/try/record): no toolbar, the scene fills the browser
+   *  window, nothing plays until play() is called. */
+  record?: boolean
+  /** Phone or computer. Default: phone when the scene is 640 px wide or less. */
+  form?: Form
 }>()
 
 type Win = "terminal" | "app"
@@ -43,23 +48,25 @@ const isDark = ref(false)
 const fullscreen = ref(false)
 const expanded = ref(false)
 const body = ref({ w: 0, h: 0 })
+/** The last example stopped on a missing target (data-sim-stopped). */
+const stopped = ref(false)
+
+const rootW = ref(0)
 
 const scenario = computed(() => props.scenarios[current.value])
 const big = computed(() => fullscreen.value || expanded.value)
+const form = computed<Form>(() => props.form ?? (rootW.value && rootW.value <= 640 ? "phone" : "computer"))
+const phone = computed(() => form.value === "phone")
 
-// The Hub is always drawn 1280 px wide and scaled into the window, so every
-// size shows the computer layout with the full side menu (above 1180 px,
-// src/hub/pages/ShellPage.tsx) and the examples' targets are on screen.
-// The phone's own layout is phase 2 (#2639).
+// On a computer the Hub is drawn 1280 px wide and scaled into the window, so
+// it always shows the full side menu (above 1180 px, src/hub/pages/ShellPage.tsx)
+// and the examples' targets are on screen. On a phone it is drawn at the
+// phone's own width, so the Hub shows its phone layout (menu in a sheet).
 const APP_W = 1280
-const appScale = computed(() => {
-  const { w } = body.value
-  return w ? w / APP_W : 1
-})
 const iframeStyle = computed(() => {
-  const k = appScale.value
   const { w, h } = body.value
-  if (!w) return { width: "100%", height: "100%" }
+  if (!w || phone.value) return { width: "100%", height: "100%" }
+  const k = w / APP_W
   return { width: `${APP_W}px`, height: `${h / k}px`, transform: `scale(${k})` }
 })
 
@@ -142,27 +149,34 @@ function resetScene() {
   cursor.value = { x: s ? s.width * 0.55 : 0, y: s ? s.height * 0.55 : 0, pulse: 0, shown: false }
 }
 
-async function play(i = current.value) {
+/** Plays example `i` (or the one with this id); resolves when it ends. */
+async function play(i: number | string = current.value): Promise<RunResult | "stopped"> {
+  if (typeof i === "string") i = Math.max(0, props.scenarios.findIndex((s) => s.id === i))
   ac?.abort()
   gate.resume()
   resetScene()
   current.value = i
   step.value = 0
+  stopped.value = false
   const s = props.scenarios[i]
-  if (!s) return
+  if (!s) return "stopped"
   const app = ensureBridge()
   const mine = (ac = new AbortController())
   state.value = "playing"
   try {
-    const r = await runScenario(s, scene, app, { signal: mine.signal, gate: gate.wait, onStep: (n) => (step.value = n) })
+    const r = await runScenario(s, scene, app, { signal: mine.signal, gate: gate.wait, form: form.value, onStep: (n) => (step.value = n) })
     if (ac === mine && r === "done") state.value = "done"
+    return r
   } catch (err) {
-    if (ac !== mine) return
+    if (ac !== mine) return "aborted"
     console.warn("[desktop sim] the example stopped:", err)
-    caption.value = "This example stopped. Press Restart to run it again."
+    caption.value = props.record ? "" : "This example stopped. Press Restart to run it again."
     state.value = "done"
+    stopped.value = true
+    return "stopped"
   }
 }
+defineExpose({ play })
 
 function togglePlay() {
   if (state.value === "playing") { gate.pause(); state.value = "paused" }
@@ -206,10 +220,17 @@ onMounted(() => {
   })
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
 
-  ro = new ResizeObserver(([e]) => { body.value = { w: e.contentRect.width, h: e.contentRect.height } })
+  ro = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      if (e.target === root.value) rootW.value = e.contentRect.width
+      else body.value = { w: e.contentRect.width, h: e.contentRect.height }
+    }
+  })
   if (appBody.value) ro.observe(appBody.value)
+  if (root.value) ro.observe(root.value)
 
   resetScene()
+  if (props.record) return
   io = new IntersectionObserver((entries) => {
     if (!entries.some((e) => e.isIntersecting)) return
     io?.disconnect(); io = null
@@ -220,6 +241,10 @@ onMounted(() => {
   document.addEventListener("fullscreenchange", onFullscreenChange)
   window.addEventListener("keydown", onKey)
 })
+
+// Turning a phone or resizing across 640 px changes the screen: the example
+// plays again from the start in the other layout.
+watch(form, () => { if (state.value !== "idle" && !props.record) void play() })
 
 onBeforeUnmount(() => {
   ac?.abort()
@@ -238,13 +263,15 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
   <div
     ref="root"
     class="dsim"
-    :class="{ big, expanded, 'is-dark': isDark }"
+    :class="{ big, expanded, record, phone, 'is-dark': isDark }"
     :data-sim-state="state"
+    :data-sim-form="form"
+    :data-sim-stopped="stopped ? 'true' : null"
     :data-sim-step="step"
     :data-sim-scenario="scenario?.id"
     data-slot="desktop-sim"
   >
-    <div class="dsim-bar">
+    <div v-if="!record" class="dsim-bar">
       <div class="dsim-picker" role="group" aria-label="Examples">
         <button
           v-for="(s, i) in scenarios"
@@ -275,7 +302,14 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
     <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning }">
       <div class="dsim-wall" aria-hidden="true" />
 
-      <div class="dsim-top">
+      <div v-if="phone" class="dsim-status" aria-hidden="true">
+        <span class="dsim-status-time">9:41</span>
+        <span class="dsim-status-icons">
+          <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" /><rect x="5" y="5.5" width="3" height="6.5" rx="1" /><rect x="10" y="3" width="3" height="9" rx="1" /><rect x="15" y="0" width="3" height="12" rx="1" /></svg>
+          <svg viewBox="0 0 26 12"><rect x="0.5" y="0.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" opacity="0.4" /><rect x="2.5" y="2.5" width="16" height="7" rx="1.5" /><rect x="24" y="4" width="1.6" height="4" rx="0.8" opacity="0.4" /></svg>
+        </span>
+      </div>
+      <div v-else class="dsim-top">
         <span class="dsim-top-app">
           <svg class="dsim-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 18 12 6l5.5 12M8.6 13.6h6.8" /></svg>
           <span v-if="topName">{{ topName }}</span>
@@ -287,7 +321,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
         <SimTerminal ref="term" :instant="reduced" />
       </DesktopWindow>
 
-      <DesktopWindow class="dsim-app-win" title="AgentX" :open="appRunning" :focused="focused === 'app'" :z="z.app" @focus="focus('app')">
+      <DesktopWindow class="dsim-app-win" title="AgentX" :bare="phone" :open="appRunning" :focused="focused === 'app'" :z="z.app" @focus="focus('app')">
         <div ref="appBody" class="dsim-app-body" :class="{ driven: state === 'playing' }">
           <iframe ref="iframe" class="dsim-iframe" :style="iframeStyle" title="AgentX app (simulated)" />
         </div>
@@ -299,7 +333,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
         </Transition>
       </div>
 
-      <div class="dsim-dock" aria-hidden="true">
+      <div v-if="!phone" class="dsim-dock" aria-hidden="true">
         <span class="dsim-tile t-term" :class="{ on: termOpen }" title="Terminal">
           <svg viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 17h7" /></svg>
         </span>
@@ -314,7 +348,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
         </span>
       </div>
 
-      <SimCursor :x="cursor.x" :y="cursor.y" :pulse="cursor.pulse" :instant="reduced" :hidden="!cursor.shown" />
+      <SimCursor :x="cursor.x" :y="cursor.y" :pulse="cursor.pulse" :instant="reduced" :hidden="!cursor.shown" :touch="phone" />
     </div>
   </div>
 </template>
@@ -447,6 +481,17 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
 /* both end above the caption line and the dock (106px) */
 .dsim-term-win { left: 3%; top: calc(26px + 26%); bottom: 106px; width: 40%; }
 .dsim-app-win { right: 3%; top: calc(26px + 3%); bottom: 106px; width: 74%; }
+/* The AgentX window opens maximised (#2639 review C1): it takes the whole
+   desktop under the top bar and the dock slides away, so the Hub is drawn
+   as large as the scene allows and can be read without Full screen. The
+   caption moves to the top, clear of the app's message box. */
+.dsim:not(.phone) .app-on .dsim-app-win { inset: 26px 0 0 0; width: auto; border-radius: 0; }
+.dsim-dock { transition: transform 220ms ease-out, opacity 220ms ease-out; }
+.dsim:not(.phone) .app-on .dsim-dock { opacity: 0; transform: translate(-50%, 140%); pointer-events: none; }
+.dsim:not(.phone) .app-on .dsim-caption-wrap { top: 38px; bottom: auto; }
+/* Inline, the wide scene fits the browser window's height with its toolbar. */
+.dsim:not(.big):not(.record):not(.phone) .dsim-stage { aspect-ratio: auto; height: min(calc(100cqw * 10 / 16), calc(100vh - 160px)); }
+@media (prefers-reduced-motion: reduce) { .dsim-dock { transition: none; } }
 .dsim-app-body { position: absolute; inset: 0; overflow: hidden; background: var(--vp-c-bg); }
 .dsim-app-body.driven { pointer-events: none; }
 .dsim-iframe { display: block; border: 0; transform-origin: 0 0; background: var(--vp-c-bg); }
@@ -527,16 +572,49 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
 .dsim.expanded { position: fixed; inset: 0; z-index: 200; height: 100dvh; }
 .dsim.big .dsim-stage { flex: 1; aspect-ratio: auto; min-height: 0; }
 
-/* phone width: windows stack, the app takes the whole desktop */
+/* recording (/try/record): the scene is the whole browser window */
+.dsim.record { position: fixed; inset: 0; display: flex; margin: 0; border: 0; border-radius: 0; }
+.dsim.record .dsim-stage { flex: 1; aspect-ratio: auto; min-height: 0; }
+
+/* phone: the AgentX app takes the screen under a status bar, in the Hub's
+   own phone layout; the caption has its own line under the app */
 @container dsim (max-width: 640px) {
   .dsim-picker { flex: 1 1 100%; }
   .dsim-seg { flex: 1 1 auto; padding: 0 6px; font-size: 12px; }
-  .dsim-stage { aspect-ratio: 3 / 4; }
-  .dsim-term-win { left: 8px; right: 8px; width: auto; top: 34px; bottom: auto; height: 46%; }
-  .dsim-app-win { left: 8px; right: 8px; width: auto; top: 34px; bottom: 66px; height: auto; }
-  /* the caption sits over the window's title bar, clear of the app's composer */
-  .dsim-caption-wrap { top: 32px; bottom: auto; max-width: 92%; }
-  .dsim-caption { font-size: 12px; padding: 4px 12px; border-radius: 12px; }
-  .dsim-tile { width: 34px; height: 34px; }
 }
+.dsim.phone .dsim-stage { aspect-ratio: 9 / 18; max-height: 86vh; }
+.dsim.phone.big .dsim-stage, .dsim.phone.record .dsim-stage { aspect-ratio: auto; max-height: none; }
+.dsim.phone .dsim-wall { background: var(--vp-c-bg); }
+.dsim.phone .dsim-term-win { display: none; }
+.dsim.phone .dsim-app-win { inset: 28px 0 44px 0; width: auto; }
+.dsim-status {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 22px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--vp-c-text-1);
+}
+.dsim-status-icons { display: flex; gap: 6px; align-items: center; }
+.dsim-status-icons svg { height: 11px; width: auto; fill: currentColor; }
+.dsim.phone .dsim-caption-wrap {
+  inset: auto 0 0 0;
+  transform: none;
+  width: auto;
+  max-width: none;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+.dsim.phone .dsim-caption { font-size: 12px; padding: 0; background: none; box-shadow: none; color: var(--vp-c-text-1); backdrop-filter: none; }
+.dsim.phone.is-dark .dsim-caption { background: none; color: var(--vp-c-text-1); }
 </style>

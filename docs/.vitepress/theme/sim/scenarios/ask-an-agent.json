@@ -1,31 +1,249 @@
 {
   "id": "ask-an-agent",
   "title": "Ask an agent",
-  "blurb": "Start AgentX, open the app and ask Coder to fix a bug. The answer streams back.",
+  "blurb": "Start AgentX, ask Coder to fix a bug, then watch the request run step by step until it is done.",
   "seed": {
     "agents": [
-      { "id": "coder", "name": "Coder", "role": "Writes and fixes code", "status": "idle" },
-      { "id": "writer", "name": "Writer", "role": "Writes posts and pages", "status": "done" },
-      { "id": "devops", "name": "DevOps", "role": "Publishes the sites", "status": "done" }
+      {
+        "id": "coder",
+        "name": "Coder",
+        "role": "Writes and fixes code",
+        "status": "idle"
+      },
+      {
+        "id": "writer",
+        "name": "Writer",
+        "role": "Writes posts and pages",
+        "status": "done"
+      },
+      {
+        "id": "devops",
+        "name": "DevOps",
+        "role": "Publishes the sites",
+        "status": "done"
+      }
     ],
     "threads": [],
-    "waiting": []
+    "waiting": [],
+    "requests": [],
+    "loadMs": 700
   },
   "steps": [
-    { "do": "caption", "text": "AgentX runs on your own computer. Start it from a terminal." },
-    { "do": "terminal.open", "title": "Terminal" },
-    { "do": "terminal.type", "text": "agentx daemon start", "output": ["Starting AgentX on this computer…", "✓ 3 agents ready: Coder, Writer, DevOps", "✓ Hub ready at http://localhost:18800/hub"] },
-    { "do": "wait", "ms": 900 },
-    { "do": "caption", "text": "Open the AgentX app." },
-    { "do": "app.open", "hash": "#page=home&agent=coder" },
-    { "do": "caption", "text": "Ask an agent in plain words." },
-    { "do": "app.type", "target": "placeholder:Message", "text": "The checkout button does nothing on the Olive & Co site. Fix it and show me." },
-    { "do": "app.click", "target": "label:Send" },
-    { "do": "caption", "text": "Coder works on your computer, with the coding agent you already use." },
-    { "do": "wait", "ms": 2200 },
-    { "do": "app.push", "event": { "kind": "reply", "thread": "coder", "text": "Fixed. The click handler was attached before the button was on the page, so clicks went nowhere.\n\n- Moved it into `checkout.js`, after the page loads\n- Ran the tests: **12 passed**\n- The fix is on the branch `fix-checkout-button`, ready for your review" } },
-    { "do": "caption", "text": "The answer comes back as it is written." },
-    { "do": "wait", "ms": 3000 },
-    { "do": "caption", "text": "" }
+    {
+      "do": "caption",
+      "text": "AgentX runs on your own computer. Start it from a terminal.",
+      "on": "computer"
+    },
+    {
+      "do": "caption",
+      "text": "AgentX runs on your own computer. Your phone opens its Hub.",
+      "on": "phone"
+    },
+    {
+      "do": "terminal.open",
+      "title": "Terminal"
+    },
+    {
+      "do": "terminal.type",
+      "text": "agentx daemon start",
+      "output": [
+        "Starting AgentX on this computer…",
+        "✓ 3 agents ready: Coder, Writer, DevOps",
+        "✓ Hub ready at http://localhost:18800/hub"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "caption",
+      "text": "Open the AgentX app.",
+      "on": "computer"
+    },
+    {
+      "do": "app.open",
+      "hash": "#page=home&agent=coder"
+    },
+    {
+      "do": "caption",
+      "text": "Ask an agent in plain words."
+    },
+    {
+      "do": "app.type",
+      "target": "placeholder:Message",
+      "text": "The checkout button does nothing on the Olive & Co site. Fix it and show me."
+    },
+    {
+      "do": "app.click",
+      "target": "label:Send"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "app.push",
+      "event": {
+        "kind": "reply",
+        "thread": "coder",
+        "text": "On it. I'll reply here when it's fixed, with the proof."
+      }
+    },
+    {
+      "do": "app.push",
+      "event": {
+        "kind": "request",
+        "request": {
+          "id": "req-olive-checkout",
+          "headline": "Fix the checkout button on the Olive & Co site",
+          "agent": "coder",
+          "plan": [
+            {
+              "name": "Find why the button does nothing",
+              "doneWhen": "The cause is named"
+            },
+            {
+              "name": "Fix it and run the tests",
+              "doneWhen": "Tests pass"
+            },
+            {
+              "name": "Show the proof",
+              "doneWhen": "Before and after shots"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "do": "app.push",
+      "event": {
+        "kind": "run",
+        "request": "req-olive-checkout",
+        "lineMs": 1100,
+        "lines": [
+          {
+            "plan": 0,
+            "state": "active"
+          },
+          {
+            "tool": "Read",
+            "input": "{\"file_path\":\"site/checkout.js\"}",
+            "result": "142 lines"
+          },
+          {
+            "thought": "The click handler is bound before the button is on the page."
+          },
+          {
+            "tool": "Grep",
+            "input": "{\"pattern\":\"#checkout-btn\"}",
+            "result": "site/checkout.js:12"
+          },
+          {
+            "plan": 0,
+            "state": "done"
+          },
+          {
+            "plan": 1,
+            "state": "active"
+          },
+          {
+            "tool": "Edit",
+            "input": "{\"file_path\":\"site/checkout.js\"}",
+            "result": "3 lines changed"
+          },
+          {
+            "tool": "Bash",
+            "input": "{\"command\":\"npm test\"}",
+            "result": "12 passed, 0 failed"
+          },
+          {
+            "plan": 1,
+            "state": "done"
+          },
+          {
+            "plan": 2,
+            "state": "active"
+          },
+          {
+            "tool": "Bash",
+            "input": "{\"command\":\"npm run shots -- checkout\"}",
+            "result": "before.png, after.png"
+          },
+          "Fixed. The click handler was attached before the button was on the page, so clicks went nowhere."
+        ],
+        "result": "The checkout button works again.\n\n- **Cause:** the click handler was bound before the button was on the page.\n- **Fix:** `site/checkout.js` binds it after the page loads (3 lines).\n- **Tests:** 12 passed.\n- **Proof:** `before.png` and `after.png`, the button now opens the payment step."
+      }
+    },
+    {
+      "do": "caption",
+      "text": "Your ask is now a request on the feed, under Working."
+    },
+    {
+      "do": "app.go",
+      "hash": "#page=feed-preview"
+    },
+    {
+      "do": "wait",
+      "ms": 1400
+    },
+    {
+      "do": "caption",
+      "text": "Open the request to watch it work."
+    },
+    {
+      "do": "app.click",
+      "target": "text:Fix the checkout button on the Olive & Co site"
+    },
+    {
+      "do": "wait",
+      "ms": 2400
+    },
+    {
+      "do": "caption",
+      "text": "Each step shows as it happens: what Coder read, changed and ran."
+    },
+    {
+      "do": "wait",
+      "ms": 2600
+    },
+    {
+      "do": "caption",
+      "text": "The Plan tab ticks the steps off."
+    },
+    {
+      "do": "app.click",
+      "target": "label:Details",
+      "on": "phone"
+    },
+    {
+      "do": "wait",
+      "ms": 600,
+      "on": "phone"
+    },
+    {
+      "do": "app.click",
+      "target": "text:Plan"
+    },
+    {
+      "do": "wait",
+      "ms": 9500
+    },
+    {
+      "do": "caption",
+      "text": "Done. The Result tab has the proof."
+    },
+    {
+      "do": "app.click",
+      "target": "text:Result"
+    },
+    {
+      "do": "wait",
+      "ms": 3500
+    },
+    {
+      "do": "caption",
+      "text": ""
+    }
   ]
 }
