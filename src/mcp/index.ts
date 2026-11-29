@@ -918,7 +918,9 @@ const TOOLS = [
     description:
       "What this node knows about its own environment, live: the machine (OS, version, CPU, memory, disk, swap, load), " +
       "installed programs and their versions, the Claude account (which credential, plan windows with reset times, " +
-      "usage-limit holds and holds lifted recently) and the work running or waiting now. Every section has its check time. " +
+      "usage-limit holds and holds lifted recently), the work running or waiting now, and \"This run\": the CLI, account and model you run on, " +
+      "its plan use with reset times, and for each other CLI whether it is installed and signed in, its use and the model you would use there. " +
+      "Every section has its check time. " +
       "Call it before you state or act on any of these facts (\"is there a usage limit right now?\", \"what machine am I on?\", " +
       "\"is gh installed?\"), answer from it, and quote the check time. Never answer them from memory or earlier messages: " +
       "notes about limits and resets go stale within hours.",
@@ -2025,7 +2027,9 @@ async function handleToolCall(
 
     case "agentx_node": {
       const json = args.format === "json"
-      const res = await daemonFetch(`${daemonUrl()}/api/node${json ? "" : "?format=text"}`)
+      // The calling agent's own "This run" section (#2351): its CLI, model and plan use, and the other CLIs.
+      const q = new URLSearchParams({ ...(json ? {} : { format: "text" }), ...(process.env.AGENTX_AGENT_ID && { agent: process.env.AGENTX_AGENT_ID }) }).toString()
+      const res = await daemonFetch(`${daemonUrl()}/api/node${q ? `?${q}` : ""}`)
       if (!res.ok) {
         return { content: [{ type: "text", text: `The node did not answer: HTTP ${res.status}${res.status === 404 ? " (the daemon is older than this tool; ask the owner to update AgentX)" : ""}` }] }
       }

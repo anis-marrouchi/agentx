@@ -8483,7 +8483,8 @@ export class AgentXDaemon {
       // account and running work, each with its check time. `?format=text`
       // is what `agentx node` and agentx_node print.
       if (req.method === "GET" && path === "/api/node") {
-        const report = await this.nodeEnv.report()
+        // ?agent=<id> adds that agent's "This run" usage section (#2351).
+        const report = await this.nodeEnv.report({ agent: url.searchParams.get("agent") || undefined })
         if (url.searchParams.get("format") === "text") {
           res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
           res.end(formatNode(report) + "\n")

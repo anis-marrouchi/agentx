@@ -53,6 +53,7 @@ A plain name runs `<name> --version`. Use the longer form for a program that pri
 2. Read the output. It shows the machine, the programs and their versions, the Claude account and the work running now. Each part says when it was checked.
 3. For the same data as JSON, run `agentx node --json`, or open `/api/node` on the daemon (by default `http://localhost:18800/api/node`).
 4. **Chat:** ask one of your agents "What machine are you on?". It answers with the system name and the time it checked.
+5. **One agent's usage:** open `/api/node?agent=<agent id>&format=text`. A **This run** section shows the CLI, account and model that agent runs on, how much of its plan is used and when it resets. It also lists every other CLI: installed or not, signed in or not, its use and how old that reading is, and the model the agent would use there. When an agent calls `agentx_node`, it gets its own **This run** section. A CLI with no usage reader says "no reading" and why.
 
 ## If something is wrong
 
