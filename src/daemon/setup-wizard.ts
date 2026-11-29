@@ -246,10 +246,11 @@ function telegramAccountBlock(payload: WizardPayload, tokenRef: string) {
   // Zod silently strips unknown keys, so writing "botToken" produced
   // configs that failed validation with `token: Required` even when the
   // operator had TG_<AGENT>_BOT_TOKEN set in .env.
-  void payload.telegram?.botUsername  // collected by the form but not in the schema; intentional drop.
+  const botUsername = String(payload.telegram?.botUsername ?? "").trim().replace(/^@+/, "")
   return {
     token: "${" + tokenRef + "}",
     agentBinding: payload.agent.id,
+    ...(botUsername ? { botUsername } : {}),
   }
 }
 

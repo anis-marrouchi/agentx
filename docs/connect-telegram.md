@@ -53,7 +53,7 @@ If you prefer a terminal, `agentx connect telegram` asks for the token, writes t
 3. Under **Accounts**, select **Add account**. The **Add a Telegram account** form opens.
 4. Enter an **Account name**: a short label of your choice, such as `support`.
 5. In **Agent**, choose the agent that should answer.
-6. Optionally enter the **Bot username**.
+6. Optionally enter the **Bot username**, such as `support_bot`. It shows as `@support_bot` on the account row.
 7. In **Bot token, as a .env variable name**, enter the name you used in `.env`, such as `TG_SUPPORT_BOT_TOKEN`. Enter the name, not the token itself.
 8. Select **Add account**.
 
