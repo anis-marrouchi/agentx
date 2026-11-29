@@ -130,7 +130,7 @@ export const HUB_STATUS_SCRIPT = String.raw`
     el.parentNode.setAttribute('data-tip', 'v' + buildLast.version + (buildLast.commit ? ' · ' + buildLast.commit : '') + (buildLast.startedAt ? ' · since ' + buildWhen(new Date(buildLast.startedAt)) : '') + asOf + '. ' + buildTitle(buildLast));
   }
   // CLI accounts (#2101 P9b): owner only; a 403 leaves the button hidden.
-  var hsAcct = null;
+  var hsAcct = null, hsAcctNote = '';
   // force: the owner acted (a click, a submit). A poll leaves the picker alone
   // while the owner types in it (hubAccountsTyping, #2629 review B1).
   function hsPaintAccounts(force) {
@@ -145,7 +145,7 @@ export const HUB_STATUS_SCRIPT = String.raw`
   function hsAccounts(body) {
     return fetch('/api/admin/hub/accounts', body ? { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers()), body: JSON.stringify(body) } : { headers: headers() })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
-      .then(function (d) { hsAcct = d.providers || []; hsPaintAccounts(!!body); hsLoginPoll(); return true; })
+      .then(function (d) { hsAcct = d.providers || []; hsAcctNote = d.note || ''; hsPaintAccounts(!!body); hsLoginPoll(); return true; })
       .catch(function (e) { var n = $('hsa-note'); if (n) n.textContent = 'Not changed: ' + e.message; return false; });
   }
   // While a CLI sign-in waits on the browser (#2113 A3), read again every 3 s
@@ -172,7 +172,7 @@ export const HUB_STATUS_SCRIPT = String.raw`
   });
   document.addEventListener('change', function (ev) {
     var r = ev.target.closest && ev.target.closest('[data-hsa-use]');
-    if (r) hsAccounts({ provider: r.getAttribute('data-hsa-use'), action: 'use', name: r.value }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + r.value + '.'; });
+    if (r) hsAccounts({ provider: r.getAttribute('data-hsa-use'), action: 'use', name: r.value }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + r.value + '.' + (hsAcctNote ? ' ' + hsAcctNote : ''); });
   });
   document.addEventListener('submit', function (ev) {
     var c = ev.target.closest && ev.target.closest('[data-hsa-code]');

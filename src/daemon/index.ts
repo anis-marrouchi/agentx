@@ -232,7 +232,8 @@ import { UPLOAD_PATH, acceptAttachments, attachedLine, handleAssistantUpload, wi
 import { assistantModel } from "./assistant-model"
 import { assistantRuns } from "./assistant-runs"
 import { ProcessRegistry } from "@/agents/process-registry"
-import { ClaudeProcessFactory, readClaudeMdHashSafe } from "@/agents/claude-process-factory"
+import { ClaudeProcessFactory, claudeConfigDirOf, readClaudeMdHashSafe } from "@/agents/claude-process-factory"
+import { withWorkspaceCliAccountEnv } from "@/utils/workspace-env"
 import { setProcessRegistry } from "@/agents/process-registry-instance"
 import { loadPlugins, type LoadedPlugin } from "@/plugins"
 import { getLedgerMode } from "@/intent/mode"
@@ -1265,6 +1266,9 @@ export class AgentXDaemon {
           // sweeper kills the idle handle so the next dispatch picks
           // up the new file. Mid-turn handles get checked next idle.
           currentWorkspaceHash: (_key, workspace) => readClaudeMdHashSafe(workspace),
+          // Account switch (#2113 C5): a warm process on the old account's
+          // folder is stopped once idle; the next message starts on the new one.
+          currentConfigDir: (_key, workspace) => claudeConfigDirOf(withWorkspaceCliAccountEnv({ ...process.env }, workspace), workspace),
         })
         // Background work belongs to its job (#1861): the closing reply of
         // a turn nobody asked for wakes the job of that chat.

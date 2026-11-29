@@ -84,6 +84,9 @@ export interface ProcessSnapshot {
   backgroundTasks?: number
   /** A turn nobody asked for (e.g. a background task's notification) is running. */
   unaskedTurn?: boolean
+  /** The CLI config folder the process started with, resolved (#2113 C5):
+   *  the account it runs on. Unset: unknown, never judged. */
+  configDir?: string
 }
 
 /** The env variable Claude Code reads for the model of its sub-agents. */
@@ -270,6 +273,12 @@ export interface ProcessRegistryConfig {
    *  decoupled from the marker format itself. When unset, drift
    *  detection is disabled (default for tests). */
   currentWorkspaceHash?: (key: ProcessKey, workspace: string) => string | null
+  /** The config folder (resolved) a new process for this key would use
+   *  (#2113 C5). After an account switch it differs from the folder a warm
+   *  process started with: an idle one is stopped at the next sweep, a busy
+   *  one once its turn ends, so the next message starts on the new account.
+   *  Unset: not checked. */
+  currentConfigDir?: (key: ProcessKey, workspace: string) => string | null
 }
 
 /** What `closeIdle` may close. Busy processes and open work are always spared. */
@@ -300,11 +309,12 @@ export class ProcessRegistry {
   private spawns = 0
   private evictions = 0
   private personEvictions = 0
-  private readonly cfg: Required<Omit<ProcessRegistryConfig, "factory" | "log" | "currentWorkspaceHash" | "keepBackground">> & {
+  private readonly cfg: Required<Omit<ProcessRegistryConfig, "factory" | "log" | "currentWorkspaceHash" | "currentConfigDir" | "keepBackground">> & {
     keepBackground?: () => boolean
     factory: ProcessFactory
     log: (msg: string) => void
     currentWorkspaceHash?: (key: ProcessKey, workspace: string) => string | null
+    currentConfigDir?: (key: ProcessKey, workspace: string) => string | null
   }
 
   constructor(cfg: ProcessRegistryConfig) {
@@ -319,6 +329,7 @@ export class ProcessRegistry {
       keepBackground: cfg.keepBackground,
       log: cfg.log ?? (() => {}),
       currentWorkspaceHash: cfg.currentWorkspaceHash,
+      currentConfigDir: cfg.currentConfigDir,
     }
   }
 
@@ -367,7 +378,7 @@ export class ProcessRegistry {
     const ks = processKeyToString(key)
     const existing = this.handles.get(ks)
     if (existing && existing.state() !== "dead") {
-      const stale = staleHandleReason(existing, opts)
+      const stale = staleHandleReason(existing, opts) ?? this.accountChanged(existing, opts.workspace)
       if (!stale) {
         existing.claim?.()
         return existing
@@ -501,6 +512,27 @@ export class ProcessRegistry {
 
   // ---------- internals ----------
 
+  /**
+   * Why a handle that is not busy runs on another account than new runs
+   * would (#2113 C5), or null. A busy handle finishes its turn first; a
+   * handle with no recorded folder, or a failed read, is left alone.
+   */
+  private accountChanged(handle: ProcessHandle, workspace: string): string | null {
+    if (!this.cfg.currentConfigDir || handle.state() === "busy") return null
+    const snap = handle.snapshot()
+    // Open background work keeps the process: a message that comes first is
+    // served on the old account, and the sweep stops it once the work ends.
+    if ((snap.backgroundTasks ?? 0) > 0 || snap.unaskedTurn) return null
+    const was = snap.configDir
+    if (!was) return null
+    let now: string | null = null
+    try { now = this.cfg.currentConfigDir(handle.key, workspace) } catch (e: any) {
+      this.cfg.log(`[process-registry] account check failed for ${processKeyToString(handle.key)}: ${e?.message || e}`)
+      return null
+    }
+    return now && now !== was ? `account changed (${was} -> ${now})` : null
+  }
+
   private countForAgent(agentId: string): number {
     let n = 0
     for (const h of this.handles.values()) {
@@ -585,6 +617,17 @@ export class ProcessRegistry {
         this.handleWorkspace.delete(ks)
         void h.kill(`idle (${Math.round(quietFor / 1000)}s)`)
         this.cfg.log(`[process-registry] killed idle ${ks}`)
+        continue
+      }
+
+      // Account switch (#2113 C5): the next message starts on the new account.
+      const workspaceOfHandle = this.handleWorkspace.get(ks)
+      const switched = workspaceOfHandle ? this.accountChanged(h, workspaceOfHandle) : null
+      if (switched) {
+        this.handles.delete(ks)
+        this.handleWorkspace.delete(ks)
+        h.kill(switched).catch((e: any) => this.cfg.log(`[process-registry] stop of ${ks} after account switch failed: ${e?.message ?? e}`))
+        this.cfg.log(`[process-registry] stopped idle ${ks}: ${switched}`)
         continue
       }
 

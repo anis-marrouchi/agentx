@@ -120,6 +120,7 @@ import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchC
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
 import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
+import { claudeSessionInDir, DEFAULT_PROFILE } from "@/agents/cli-accounts"
 
 /** Own limit for each preparation step, in ms. The run's pre-spawn
  *  deadline is minutes; these are seconds, and a best-effort step that
@@ -3783,6 +3784,16 @@ export class AgentRegistry {
 
     // Decide whether to resume or start fresh
     let resumeSessionId = this.resumeIdFor(task.agentId, state.def.tier, channel, chatId)
+
+    // After an account switch (#2630 review): a session the account's folder
+    // does not have cannot --resume (a profile with its own projects/); start
+    // fresh instead of failing every turn. An unreadable folder keeps it; the
+    // default folder is where sessions always were, so it is not checked.
+    if (resumeSessionId && claudeAccount && claudeAccount.account !== DEFAULT_PROFILE && claudeSessionInDir(claudeAccount.dir, resumeSessionId) === false) {
+      this.log(`[${task.agentId}] session ${resumeSessionId.slice(0, 8)} is not in claude account ${claudeAccount.account} (${claudeAccount.dir}), starting fresh`)
+      this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
+      resumeSessionId = undefined
+    }
 
     // If session is stale (idle > staleMinutes), start fresh with full context rebuild
     if (resumeSessionId && this.sessions.isSessionStale(task.agentId, channel, chatId, priorIdleMs)) {

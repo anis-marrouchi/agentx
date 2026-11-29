@@ -126,7 +126,7 @@ describe("the account of a run (Hakim condition 1)", () => {
 
 describe("per-vendor default (A1)", () => {
   it("switching Claude leaves Codex's active profile and CODEX_HOME as they were, and the other way", () => {
-    changeCliAccounts({ provider: "claude", action: "add", name: "cw", dir: "/tmp/claude-cw" }, file, dir)
+    changeCliAccounts({ provider: "claude", action: "add", name: "cw", dir: join(dir, "claude-cw") }, file, dir)
     changeCliAccounts({ provider: "codex", action: "add", name: "xw", dir: "/tmp/codex-xw" }, file, dir)
     changeCliAccounts({ provider: "codex", action: "use", name: "xw" }, file, dir)
 
@@ -138,7 +138,7 @@ describe("per-vendor default (A1)", () => {
     changeCliAccounts({ provider: "codex", action: "use", name: "default" }, file, dir)
     s = readCliAccounts(file)
     expect(s.claude?.active).toBe("cw")
-    expect(withCliAccountEnv({}, [], s).CLAUDE_CONFIG_DIR).toBe("/tmp/claude-cw")
+    expect(withCliAccountEnv({}, [], s).CLAUDE_CONFIG_DIR).toBe(join(dir, "claude-cw"))
     expect(withCliAccountEnv({}, [], s).CODEX_HOME).toBeUndefined()
   })
 })
