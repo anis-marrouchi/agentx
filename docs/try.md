@@ -17,3 +17,14 @@ Press **Start Linux**. A real Linux kernel ([unkernel](https://github.com/pithin
 - **No internet in the shell.** `apk add` needs a network proxy this page doesn't have.
 
 To run the real AgentX on your own machine, see [Install](/install).
+
+## Check it worked
+
+- The status line above the shell says **Running in this tab**.
+- `agentx status` lists two agents, CX and Builder, and says `model none (scripted demo replies)`.
+
+## If something is wrong
+
+- **"Could not start: … JSPI …"**: the browser is too old. Use Chrome or Edge 137+, Firefox 153+ or Safari 27+.
+- **The shell stopped**: press **Start again**. Each start is a fresh system, and nothing is kept.
+- **A command is missing**: the shell has no internet, so `apk add` can't install anything. Try the real AgentX with [Install](/install).
