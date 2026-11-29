@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  hubEnginesInUse, hubPlanEngines, hubUsageChipHtml, hubUsagePopHtml, hubUsageRows, type HubEngineInfo, type HubUsageSection,
+  hubEnginesInUse, hubPlanEngines, hubRegistry, hubUsageChipHtml, hubUsagePopHtml, hubUsageRows, type HubEngineInfo, type HubUsageSection,
 } from "../src/daemon/ui/pages/hub-status-usage"
 import { HUB_USAGE_SCRIPT } from "../src/daemon/ui/pages/hub-status-usage.client"
 import { hubUsageFromPlan } from "../src/daemon/hub-usage-api"
@@ -22,6 +22,10 @@ describe("engine registry (#2594)", () => {
 
   it("the usage API sends the registry with the readings", () => {
     expect(hubUsageFromPlan({}, now).registry).toEqual(reg)
+  })
+
+  it("the Hub's built-in list before the first read is the same registry, in the same order", () => {
+    expect(hubRegistry(null)).toEqual(reg)
   })
 })
 

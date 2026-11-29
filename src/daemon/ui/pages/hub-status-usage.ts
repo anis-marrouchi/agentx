@@ -60,15 +60,16 @@ export interface HubUseView { key: string; label: string; short: string; pct?: n
 /** A registered engine, as /api/admin/hub/usage lists it (agents/conventions usageEngines, #2594). */
 export interface HubEngineInfo { engine: string; limit: string; short: string; full: string; unread?: string }
 
-/** The registered engines: the daemon's list, or the built-in one before it is read. */
+/** The registered engines: the daemon's list, or the built-in one before it is read.
+ *  The built-in list must equal usageEngines() (tested in hub-usage-popover). */
 export function hubRegistry(reg?: HubEngineInfo[] | null): HubEngineInfo[] {
   if (reg && reg.length) return reg
   return [
     { engine: "claude-code", limit: "plan", short: "Claude", full: "Claude Code" },
     { engine: "codex-cli", limit: "plan", short: "Codex", full: "Codex" },
+    { engine: "opencode", limit: "api", short: "OpenCode", full: "OpenCode" },
     { engine: "sdk", limit: "api", short: "API", full: "Anthropic API" },
     { engine: "orchestrator", limit: "api", short: "Orchestrator", full: "Orchestrator" },
-    { engine: "opencode", limit: "api", short: "OpenCode", full: "OpenCode" },
     { engine: "antigravity-cli", limit: "tokens", short: "Antigravity", full: "Antigravity CLI", unread: "The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown" },
   ]
 }
