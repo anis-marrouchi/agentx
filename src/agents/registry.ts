@@ -340,6 +340,20 @@ function clip(s: string, max = 800): string {
   return s.slice(0, max) + ` …[+${s.length - max} chars]`
 }
 
+/** The words of a CLI error event, whether its error is a string or an
+ *  object ({message}, {error: {message}}); the event as JSON otherwise. */
+export function eventErrorText(event: any): string {
+  for (const v of [event?.message, event?.error, event?.reason]) {
+    if (typeof v === "string" && v.trim()) return v
+    if (v && typeof v === "object") {
+      const inner = typeof v.message === "string" ? v.message : typeof v.error?.message === "string" ? v.error.message : typeof v.error === "string" ? v.error : ""
+      if (inner.trim()) return inner
+      return JSON.stringify(v)
+    }
+  }
+  return JSON.stringify(event)
+}
+
 /**
  * Phase 3 wiki layer — compact pointer to the `agentx wiki query` tool.
  * The wiki is the cross-agent institutional-knowledge source of truth.
@@ -814,8 +828,9 @@ export function makeStreamEventFormatter(atLineStart?: () => boolean): (event: a
       return line(`< codex ${label}${name ? ` ${name}` : ""}${summary ? `: ${clip(redactSourcesRead(String(summary)), 800)}` : ""}\n`)
     }
     if (t === "error" || t === "turn.failed") {
-      const msg = event.message || event.error || event.reason || JSON.stringify(event)
-      return line(`[error] ${clip(String(msg), 800)}\n`)
+      // Codex's turn.failed carries error as an object ({message}); String()
+      // of it printed "[object Object]" (CX first-run test, #2640).
+      return line(`[error] ${clip(eventErrorText(event), 800)}\n`)
     }
     if (t === "system" && event.subtype === "init") {
       const m = event.model ? ` model=${event.model}` : ""

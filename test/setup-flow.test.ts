@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import {
   checkModel, createFirstAgent, detectAccount, ensureWritable, firstAgent, plainError, saveModelKey, setupRedirect,
-  switchEngine, workspacePath, CLAUDE_INSTALL, SetupError, type SetupEnv,
+  switchEngine, testModel, isAccountError, workspacePath, CLAUDE_INSTALL, SetupError, type SetupEnv,
 } from "../src/daemon/setup-flow"
 import { runWizard } from "../src/daemon/setup-wizard"
 import { firstAgentPayload } from "../src/commands/start-plan"
@@ -181,5 +181,37 @@ describe("errors as one plain sentence with the next step", () => {
     const s = plainError(e)
     expect(s).toContain("boom happened")
     expect(s).not.toContain("x.js")
+  })
+})
+
+describe("honest account check (CX first-run test, #2640)", () => {
+  it("says only what it knows: 'signed in' only when the CLI says so", () => {
+    expect(detectAccount(env(claudeIn)).message).toBe("Found Claude Code, signed in.")
+    expect(detectAccount(env({ hasBinary: (b) => b === "claude", cliLoggedIn: () => null })).message).toBe("Found Claude Code.")
+  })
+
+  it("never finds a Codex that is known to be signed out", () => {
+    expect(detectAccount(env({ hasBinary: (b) => b === "codex", cliLoggedIn: () => false })).ready).toBe(false)
+  })
+
+  it("offers the key field next to the sign-in command for a CLI agent", () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    expect(checkModel(env({ hasBinary: (b) => b === "claude", cliLoggedIn: () => false }))).toMatchObject({ command: "claude", keyVar: "ANTHROPIC_API_KEY" })
+  })
+
+  it("testModel: ✓ only after a real request; a thrown tester is a failure, not a crash", async () => {
+    expect(await testModel(env(claudeIn))).toMatchObject({ ready: true })
+    expect((await testModel(env(claudeIn))).tested).toBeUndefined()
+    expect(await testModel(env({ ...claudeIn, testCall: async () => ({ ok: true }) }))).toMatchObject({ ready: true, tested: true })
+    const thrown = await testModel(env({ ...claudeIn, testCall: async () => { throw new Error("spawn claude ENOENT") } }))
+    expect(thrown).toMatchObject({ ready: false, tested: false })
+    expect(thrown.message).toMatch(/not installed/)
+  })
+
+  it("knows an account error when it sees one", () => {
+    for (const s of ["API Error: 401", "Not logged in · Please run /login", "Authentication failed talking to Anthropic.", "unexpected status 401 Unauthorized", "Invalid bearer token"]) {
+      expect(isAccountError(s)).toBe(true)
+    }
+    expect(isAccountError("Credit balance is too low")).toBe(false)
   })
 })

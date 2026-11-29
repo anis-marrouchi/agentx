@@ -79,7 +79,7 @@ export function renderSetupPage(state: WizardState, localToken?: string): string
 
   const body = `<div class="ax-wizard">
   <h1 class="ax-wizard__h1">Get your first agent answering</h1>
-  <p class="ax-wizard__lead">Four steps, all on this page. Nothing to edit by hand.</p>
+  <p class="ax-wizard__lead">Three steps, all on this page. Nothing to edit by hand.</p>
   <div class="sw-step" id="s1">${step1}</div>
   <div class="sw-step is-locked" id="s2">${step2}</div>
   <div class="sw-step is-locked" id="s3">${step3}</div>
@@ -151,16 +151,33 @@ const SETUP_SCRIPT = `
   function unlock(n, on) { $('s' + n).classList.toggle('is-locked', !on); }
   function status(id, text, ok) { var el = $(id); el.textContent = text; el.classList.toggle('is-ok', !!ok); }
 
+  // The ✓ and the next steps wait for a real test request (m.tested), not
+  // for a CLI that is only installed (CX first-run test, #2640).
+  function connected(m) { return !!(m && m.ready && m.tested); }
   function paintModel(m) {
     model = m;
-    status('m-status', m.message, m.ready);
-    $('m-cmd').hidden = m.ready || !m.command;
+    var ok = connected(m);
+    status('m-status', m.message, ok);
+    $('m-cmd').hidden = ok || !m.command;
     $('m-cmd-text').textContent = m.command || '';
-    $('m-key').hidden = m.ready || !m.keyVar;
-    $('m-switch').hidden = m.ready || !m.switchTo;
-    $('m-check').hidden = m.ready;
-    unlock(2, m.ready);
-    unlock(3, m.ready && !!agent);
+    $('m-key').hidden = ok || !m.keyVar;
+    $('m-switch').hidden = ok || !m.switchTo;
+    if (m.switchTo) $('m-switch').textContent = 'Use ' + ({ 'claude-code': 'Claude Code', 'codex-cli': 'Codex CLI', 'api-key': 'the saved API key' }[m.switchTo] || 'this account') + ' instead (it answered a test)';
+    $('m-check').hidden = ok;
+    unlock(2, ok);
+    unlock(3, ok && !!agent);
+  }
+  function test(fresh) {
+    status('m-status', 'Found an account. Sending it a short test request… (up to a minute)');
+    $('m-check').hidden = true; unlock(2, false); unlock(3, false);
+    return api('POST', '/api/setup/test', fresh ? { fresh: true } : {}).then(function (d) { paintModel(d.model); })
+      .catch(function (e) { status('m-status', ''); $('m-check').hidden = false; err('m-err', e); });
+  }
+  // A first task the account refused: step 1 opens again with sign-in and
+  // the key field, instead of pointing back at a step with no way to reconnect.
+  function reopenModel() {
+    $('s1').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return test(true);
   }
   function paintAgent(a, created) {
     agent = a;
@@ -172,8 +189,10 @@ const SETUP_SCRIPT = `
   }
   function load() {
     err('m-err');
-    return api('GET', '/api/setup/state').then(function (d) { paintAgent(d.agent); paintModel(d.model); })
-      .catch(function (e) { status('m-status', ''); err('m-err', e); });
+    return api('GET', '/api/setup/state').then(function (d) {
+      paintAgent(d.agent); paintModel(d.model);
+      if (d.model.ready && !d.model.tested) return test(false);
+    }).catch(function (e) { status('m-status', ''); err('m-err', e); });
   }
   $('m-check').addEventListener('click', function () { busy('m-check', true, 'Checking…'); load().then(function () { busy('m-check', false, 'Check again'); }); });
   $('m-copy').addEventListener('click', function () {
@@ -218,7 +237,7 @@ const SETUP_SCRIPT = `
     api('GET', '/api/setup/first-task?thread=' + encodeURIComponent(threadId)).then(function (d) {
       if (d.status === 'pending') { stream(d.taskId); if (!live) paintAnswer('', true); poll = setTimeout(check, es ? 4000 : 1500); return; }
       closeStream();
-      if (d.status === 'error') { $('t-answer').hidden = !live; err('t-err', new Error(d.error)); finish(false); return; }
+      if (d.status === 'error') { $('t-answer').hidden = !live; err('t-err', new Error(d.error)); finish(false); if (d.reconnect) reopenModel(); return; }
       paintAnswer(d.answer, false); finish(true);
       $('s4').hidden = false; unlock(4, true);
       try { localStorage.setItem('ax-assistant-thread', threadId); localStorage.setItem('ax-hub-chat-node', node); } catch (e) { /* private mode */ }
