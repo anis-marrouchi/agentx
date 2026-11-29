@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.335.0](https://github.com/anis-marrouchi/agentx/compare/v0.334.0...v0.335.0) (2026-11-29)
+
+
+### Features
+
+* **app:** manage agents from the phone, Orca agent rows, PR 1 nits ([#2144](https://github.com/anis-marrouchi/agentx/issues/2144) PR 2) ([#2698](https://github.com/anis-marrouchi/agentx/issues/2698)) ([14aae47](https://github.com/anis-marrouchi/agentx/commit/14aae479737095ea54e5224f432009eb96141ebb))
+
 ## [0.334.0](https://github.com/anis-marrouchi/agentx/compare/v0.333.0...v0.334.0) (2026-11-29)
 
 
