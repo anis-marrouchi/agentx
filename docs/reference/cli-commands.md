@@ -254,7 +254,8 @@ Move this node (launchd) to a built release folder: holds new runs and waits for
 | `--expect-version <version>` | — | Refuse unless the release reports this version. |
 | `--timeout <minutes>` | `60` | How long to wait for running tasks to finish. |
 | `--force` | — | Restart even if tasks are still running when --timeout runs out. |
-| `--people-only` | — | Wait only for runs a person is waiting on; the fleet's own runs (agent to agent, schedules, workflows) get the drain time and are cut. |
+| `--people-only` | — | (the default since #2227; kept so older commands work) wait only for the owner's and clients' runs |
+| `--wait-all` | — | wait for every run to finish, the fleet's own included (the old full-idle wait) |
 | `--boot-timeout <minutes>` | `5` | How long the new daemon may take to answer. |
 | `--no-desktop-app` | — | Do not rebuild the installed desktop app (AgentX.app) when the release changes apps/desktop. |
 | `--no-follow` | — | Start the upgrade and return without showing its log. |

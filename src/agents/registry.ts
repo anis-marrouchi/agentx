@@ -216,6 +216,10 @@ export interface RunningTask {
   chatId?: string
   /** Sender id/name (user, agent id, "cron:<id>", "mesh:<peer>", …). */
   sender?: string
+  /** The listed person's role when this node resolved the turn to one
+   *  (people/personOfTurn). An upgrade waits only for owner and client
+   *  runs (#2227). */
+  personRole?: string
   /** Wall-clock start. */
   startedAt: Date
   /** The issues or merge requests the run is about (#1100), in the form
@@ -413,6 +417,18 @@ export function buildEventDigest(agentId: string, subs: SubscriptionInput[] | un
 }
 
 /** Where an agent posts a wiki note (#825), when notes are on. */
+/** `{ personRole }` for a run whose turn this node resolved to a listed
+ *  person with a role, else nothing (#2227). Never throws: a run is
+ *  tracked even when its context is odd. */
+export function runPersonRole(people: Parameters<typeof personOfTurn>[0], ctx: unknown): { personRole?: string } {
+  try {
+    const role = personOfTurn(people, ctx as any)?.role
+    return role ? { personRole: role } : {}
+  } catch {
+    return {}
+  }
+}
+
 function wikiNotesHint(config: DaemonConfig): { inbox: string; daemonUrl: string } | undefined {
   const n = config.wikiNotes
   if (!n?.enabled || !n.inbox) return undefined
@@ -3091,6 +3107,7 @@ export class AgentRegistry {
       channel: task.context?.channel || "api",
       chatId: task.context?.chatId || task.context?.group,
       sender: task.context?.sender,
+      ...runPersonRole(this.config.people ?? [], task.context),
       startedAt: new Date(),
       ...(task.autonomy ? { autonomy: task.autonomy } : {}),
       ...(task.workflowRunId ? { workflow: { runId: task.workflowRunId } } : {}),

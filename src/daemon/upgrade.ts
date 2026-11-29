@@ -130,7 +130,23 @@ export async function bootstrapWithRetry(d: BootstrapDeps, attempts = 10, delayM
 export const OWN_WORK_CHANNELS: ReadonlySet<string> = new Set([
   "a2a", "cron", "workflow", "reminder", "github", "gitlab", "subagent",
   "events", "sensor", "selftest", "mcp", "none", "signals",
+  // Request loops (agentx_request): the fleet following up its own asks.
+  "requests",
 ])
+
+/** People roles whose runs hold an upgrade back: the owner's own chats and
+ *  clients' chats. Other people's chats with the fleet do not (#2227, PM
+ *  ruling 2026-11-29). */
+export const HOLDING_ROLES: ReadonlySet<string> = new Set(["owner", "client"])
+
+const channelBase = (channel: string | null | undefined) => (channel ?? "").toLowerCase().split("@")[0].trim()
+
+/** The daemon's answer for one of its runs: holds when the turn resolved to
+ *  the owner or a client, and it is not on one of the fleet's own channels. */
+export function runHolds(run: { channel?: string | null; personRole?: string | null }): boolean {
+  if (OWN_WORK_CHANNELS.has(channelBase(run.channel))) return false
+  return !!run.personRole && HOLDING_ROLES.has(run.personRole)
+}
 
 /** A run as GET /daemon/restart lists it. */
 export interface RunningRun {
@@ -138,17 +154,22 @@ export interface RunningRun {
   taskId?: string
   channel?: string | null
   chatId?: string
+  personRole?: string
+  /** Set by daemons from #2227 on: the daemon's own answer (runHolds). */
+  holds?: boolean
 }
 
-/** Whether a run holds a `--people-only` upgrade back: a person is waiting
- *  on it. A run with no channel, or one we don't know, holds it. */
-export function holdsUpgrade(run: { channel?: string | null }): boolean {
-  const ch = (run.channel ?? "").toLowerCase().split("@")[0].trim()
+/** Whether a run holds a `--people-only` upgrade back. The daemon's own
+ *  `holds` mark wins. An older daemon gives none: then every run off the
+ *  fleet's own channels holds, a run with no channel or an unknown one too. */
+export function holdsUpgrade(run: { channel?: string | null; holds?: boolean }): boolean {
+  if (typeof run.holds === "boolean") return run.holds
+  const ch = channelBase(run.channel)
   return !ch || !OWN_WORK_CHANNELS.has(ch)
 }
 
 /** How many of these runs hold a `--people-only` upgrade back. */
-export function countHolding(running: ReadonlyArray<{ channel?: string | null }>): number {
+export function countHolding(running: ReadonlyArray<{ channel?: string | null; holds?: boolean }>): number {
   return running.filter(holdsUpgrade).length
 }
 

@@ -266,6 +266,7 @@ import { INTERRUPT_SETTLE_MS, describeShutdown, drainLimitMs, interruptionReason
 import { IdleRestartScheduler, planSelfRestart, type SelfRestartPlan, type ServiceInfo } from "@/daemon/restart"
 import { detectService, readRespawn } from "@/daemon/restart-host"
 import { handleRestartApi, RESTART_API_PATHS, type RunningSummary } from "@/daemon/restart-api"
+import { runHolds } from "@/daemon/upgrade"
 import { writeQueueAtClose } from "@/daemon/upgrade-queue-record"
 import { drainAsk, holdMsLeft, keepAskForUpgrade, postKeptAsk, replayKept, writeWidgetKeep } from "@/daemon/upgrade-keep"
 import { UPGRADE_KEEP_MS } from "@/daemon/voice-requests-api"
@@ -2096,6 +2097,8 @@ export class AgentXDaemon {
           chatId: r.chatId,
           step: r.step,
           ageSeconds: Math.max(0, Math.round((now - r.startedAt.getTime()) / 1000)),
+          ...(r.personRole ? { personRole: r.personRole } : {}),
+          holds: runHolds({ channel: r.channel, personRole: r.personRole }),
         })
       }
     }

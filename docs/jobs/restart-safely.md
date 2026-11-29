@@ -98,7 +98,9 @@ Options:
 | `--expect-version <version>` | Refuse to start unless the release folder reports this version. |
 | `--timeout <minutes>` | How long to wait for running tasks to finish, with new run starts held. The default is 60. When the wait runs out, nothing is changed and new runs start again. |
 | `--force` | When `--timeout` runs out, upgrade anyway. Running tasks still get the usual time to finish. |
-| `--people-only` | Wait only for runs a person is waiting on, such as a chat, an email or a call. Runs that are the agents' own work (one agent asking another, schedules, workflow steps, GitHub and GitLab events) are not waited for. They get the usual time to finish, then they are stopped. The log names each one, and so does `cut` in `.agentx/upgrade/last.json`. |
+| (default) | The upgrade waits only for runs in the owner's own chats and in clients' chats: people listed in `people` with the role `owner` or `client`. Other people's chats and the agents' own work (one agent asking another, request loops, schedules, workflow steps, GitHub and GitLab events) are not waited for. They get the usual time to finish, then they are stopped. The log names each one, and so does `cut` in `.agentx/upgrade/last.json`. With none of these runs going, the switch starts at once. A daemon older than this rule marks no runs, so then every run off the agents' own channels is waited for. |
+| `--wait-all` | Wait for every run to finish, the agents' own work included: the full-idle wait used before. |
+| `--people-only` | The default now; kept so older commands still work. |
 | `--boot-timeout <minutes>` | How long the new daemon may take to answer before rolling back. The default is 5. |
 | `--keep-releases <n>` | Release folders kept after an ok upgrade, the new one and the one switched from included. The default is 2; `0` keeps every folder. |
 | `--no-desktop-app` | Do not rebuild the installed desktop app, even when the release changes it. |
