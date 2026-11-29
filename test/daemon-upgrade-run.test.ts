@@ -288,7 +288,7 @@ describe("daemon upgrade run: drain the queue instead of waiting for idle (#2360
   })
   it("rebuilds the desktop app after the daemon is up and says so (#2605 follow-up)", async () => {
     h.desktopCalls = []
-    h.desktop = { result: "rebuilt", app: "/Applications/AgentX.app", restarted: true }
+    h.desktop = { result: "rebuilt", app: "/Applications/AgentX.app", restarted: true, to: { version: "0.2.0", commit: "abc12345", sourceHash: "x", builtAt: "2026-11-29T08:10:00.000Z" } }
     h.fetch = (url) => {
       if (url.startsWith("http://peer.test")) return json({ version: "0.2.0", commit: "abc12345" })
       if (url.endsWith("/api/app/conversations")) return json({ error: "unpaired" }, 401)
@@ -298,7 +298,7 @@ describe("daemon upgrade run: drain the queue instead of waiting for idle (#2360
     expect(code).toBe(0)
     expect(h.desktopCalls).toEqual([{ releaseDir: join(h.root, "new"), version: "0.2.0", commit: "abc12345" }])
     expect(last.desktop).toEqual(h.desktop)
-    expect(last.reason).toContain("desktop app rebuilt and restarted")
+    expect(last.reason).toContain("desktop app rebuilt (built 2026-11-29 08:10Z) and restarted")
   })
 
   it("keeps the upgrade ok when the app rebuild fails, and names it", async () => {

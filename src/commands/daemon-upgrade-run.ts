@@ -309,7 +309,7 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
       const desktop = await refreshDesktopApp({ releaseDir: o.dir, version, commit: checks.self.commit, log })
       outcome.desktop = desktop
       log(`desktop app: ${desktop.result}${desktop.detail ? ` (${desktop.detail})` : ""}`)
-      if (desktop.result === "rebuilt") reasons.push(`desktop app rebuilt${desktop.restarted ? " and restarted" : ""}`)
+      if (desktop.result === "rebuilt") reasons.push(`desktop app rebuilt${desktop.to?.builtAt ? ` (built ${desktop.to.builtAt.slice(0, 16).replace("T", " ")}Z)` : ""}${desktop.restarted ? " and restarted" : ""}`)
       if (desktop.result === "failed") reasons.push(`desktop app NOT rebuilt, still the old build: ${desktop.detail}`)
     } else log("desktop app: left as it is (--no-desktop-app)")
     return finish(hubBroken ? "degraded" : "ok", reasons.length ? `daemon upgraded; ${reasons.join("; ")}` : undefined)

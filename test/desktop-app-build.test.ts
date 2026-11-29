@@ -1,8 +1,8 @@
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "fs"
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { appVerdict, desktopAppHealth, desktopSourceHash, installedBuildInfo, parseBuildInfo } from "../src/desktop/app-build"
+import { appVerdict, copyAppBundle, desktopAppHealth, desktopSourceHash, installedBuildInfo, parseBuildInfo } from "../src/desktop/app-build"
 
 // The desktop app's build stamp and the stale check (#2605 follow-up).
 
@@ -72,10 +72,37 @@ describe("desktopAppHealth", () => {
     const hash = desktopSourceHash(src)!
     writeFileSync(installedBuildInfo(app), JSON.stringify({ version: "0.322.0", commit: "abc", builtAt: "t", sourceHash: hash }))
     const places = [app]
-    expect(desktopAppHealth(() => root, home, 1_000, places)).toEqual({ app, version: "0.322.0", commit: "abc", builtAt: "t", stale: false })
+    const ours = () => true
+    expect(desktopAppHealth(() => root, home, 1_000, places, ours)).toEqual({ app, version: "0.322.0", commit: "abc", builtAt: "t", stale: false })
     // A newer release: the stamp no longer matches, seen once the cache ends.
     writeFileSync(installedBuildInfo(app), JSON.stringify({ version: "0.321.0", commit: "old", builtAt: "t", sourceHash: "other" }))
-    expect(desktopAppHealth(() => root, home, 30_000, places)?.stale).toBe(false)
-    expect(desktopAppHealth(() => root, home, 70_000, places)).toMatchObject({ version: "0.321.0", stale: true })
+    expect(desktopAppHealth(() => root, home, 30_000, places, ours)?.stale).toBe(false)
+    expect(desktopAppHealth(() => root, home, 70_000, places, ours)).toMatchObject({ version: "0.321.0", stale: true })
+  })
+  it("ignores an AgentX.app that is not ours (other bundle id)", () => {
+    const home = mkdtempSync(join(tmpdir(), "desk-home3-"))
+    const app = join(home, "Applications/AgentX.app")
+    mkdirSync(join(app, "Contents"), { recursive: true })
+    expect(desktopAppHealth(() => null, home, 1, [app], () => false)).toBeNull()
+  })
+})
+
+describe("copyAppBundle", () => {
+  it("keeps the Electron framework's symlinks relative, so the copy runs after the build folder is gone (#2624 review)", () => {
+    const stage = mkdtempSync(join(tmpdir(), "copy-stage-"))
+    const fw = join(stage, "AgentX.app/Contents/Frameworks/Electron Framework.framework")
+    mkdirSync(join(fw, "Versions/A"), { recursive: true })
+    writeFileSync(join(fw, "Versions/A/Electron Framework"), "bin")
+    symlinkSync("A", join(fw, "Versions/Current"))
+    symlinkSync("Versions/Current/Electron Framework", join(fw, "Electron Framework"))
+    const dest = join(mkdtempSync(join(tmpdir(), "copy-dest-")), "AgentX.app")
+    copyAppBundle(join(stage, "AgentX.app"), dest)
+    rmSync(stage, { recursive: true, force: true })
+    const out = join(dest, "Contents/Frameworks/Electron Framework.framework")
+    expect(lstatSync(join(out, "Versions/Current")).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(join(out, "Versions/Current"))).toBe("A")
+    expect(readlinkSync(join(out, "Electron Framework"))).toBe("Versions/Current/Electron Framework")
+    expect(existsSync(join(out, "Electron Framework"))).toBe(true)
+    expect(readFileSync(join(out, "Electron Framework"), "utf8")).toBe("bin")
   })
 })

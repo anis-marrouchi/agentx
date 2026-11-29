@@ -3,9 +3,11 @@ import { cpSync, existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } fr
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { appVerdict, desktopSourceHash, installedBuildInfo, orbAppPlaces, readBuildInfo, stagedBuildInfo, type DesktopBuildInfo } from './app-build'
+import { appVerdict, bundleId, copyAppBundle, desktopSourceHash, isOurOrbApp, installedBuildInfo, orbAppPlaces, readBuildInfo, stagedBuildInfo, type DesktopBuildInfo } from './app-build'
 import { isMacOS } from '@/native/macos/platform'
-import { ORB_BUILD_ARGS, ORB_BUNDLE_ID, builtOrbApp } from './orb-switch'
+import { ORB_BUILD_ARGS, builtOrbApp } from './orb-switch'
+
+export { bundleId }
 
 // Building the desktop app with the orb and putting a new build in place of
 // an installed one. `agentx desktop orb` builds and installs it the first
@@ -55,13 +57,8 @@ export async function quitOrbApp(dest: string) {
   throw new Error(`${dest} did not quit. Quit AgentX from its menu, then retry.`)
 }
 
-export function bundleId(app: string): string | null {
-  try { return execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(app, 'Contents/Info.plist')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
-  catch { return null /* no Info.plist or no id */ }
-}
-
 /** The installed orb app (ours, by bundle id), or null. */
-export function installedOrbApp(home: string, isOurs: (app: string) => boolean = app => bundleId(app) === ORB_BUNDLE_ID): string | null {
+export function installedOrbApp(home: string, isOurs: (app: string) => boolean = isOurOrbApp): string | null {
   return orbAppPlaces(home).find(app => existsSync(app) && isOurs(app)) ?? null
 }
 
@@ -73,7 +70,7 @@ export interface DesktopRefresh {
   result: 'rebuilt' | 'unchanged' | 'not-installed' | 'skipped' | 'failed'
   app?: string
   from?: DesktopBuildInfo | null
-  to?: { version: string; commit: string; sourceHash: string }
+  to?: { version: string; commit: string; sourceHash: string; builtAt?: string }
   restarted?: boolean
   detail?: string
 }
@@ -113,7 +110,7 @@ export async function refreshDesktopApp(o: { releaseDir: string; version: string
   const app = d.findApp(d.home)
   if (!app) return { result: 'not-installed', detail: 'no AgentX.app on this Mac (agentx desktop orb installs it)' }
   const from = readBuildInfo(installedBuildInfo(app))
-  const to = { version: o.version, commit: o.commit ?? '', sourceHash }
+  const to: NonNullable<DesktopRefresh['to']> = { version: o.version, commit: o.commit ?? '', sourceHash }
   if (appVerdict(sourceHash, from) === 'current') return { result: 'unchanged', app, from, to }
   d.log(`desktop app ${app} was built ${from ? `from ${from.version} ${from.commit.slice(0, 8)}` : 'before build stamps'}; rebuilding it from ${o.version}`)
   let stage: string | null = null
@@ -125,7 +122,7 @@ export async function refreshDesktopApp(o: { releaseDir: string; version: string
     if (wasRunning) await d.quit(app)
     rmSync(aside, { recursive: true, force: true })
     renameSync(app, aside)
-    try { cpSync(b.built, app, { recursive: true }) }
+    try { copyAppBundle(b.built, app) }
     catch (e) {
       rmSync(app, { recursive: true, force: true })
       renameSync(aside, app)
@@ -133,6 +130,8 @@ export async function refreshDesktopApp(o: { releaseDir: string; version: string
       throw e
     }
     rmSync(aside, { recursive: true, force: true })
+    const builtAt = readBuildInfo(installedBuildInfo(app))?.builtAt
+    if (builtAt) to.builtAt = builtAt
     if (wasRunning) d.open(app)
     d.log(`desktop app rebuilt from ${o.version}${wasRunning ? ' and started again' : ' (it was not running; not started)'}`)
     return { result: 'rebuilt', app, from, to, restarted: wasRunning }

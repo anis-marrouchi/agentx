@@ -8,6 +8,7 @@ import { loadDaemonConfig } from '@/daemon/config'
 import { type VoiceWarning, appVersion, macVoiceWarnings, startedApp } from '@/desktop/voice-checks'
 import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
 import { bundleId, buildOrbApp, quitOrbApp } from '@/desktop/app-refresh'
+import { copyAppBundle } from '@/desktop/app-build'
 import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
 
 function checkPlatform() {
@@ -115,7 +116,7 @@ desktop.command('install').description('build, install, and start voice and comp
       if (replacesOld) rmSync(oldApp, { recursive: true, force: true })
       mkdirSync(apps, { recursive: true })
       for (const [name, built, dest] of [['mac-voice', 'AgentX Voice.app', DESKTOP_APP], ['mac-helper', HELPER_APP, HELPER_APP]]) {
-        cpSync(join(stage, name, 'build', built), join(apps, dest), { recursive: true })
+        copyAppBundle(join(stage, name, 'build', built), join(apps, dest))
       }
       mkdirSync(dirname(keep.file), { recursive: true })
       mkdirSync(dirname(log), { recursive: true })
@@ -202,7 +203,7 @@ desktop.command('orb').description('switch this Mac from the AgentX Voice widget
       await quitOrbApp(dest)
       rmSync(dest, { recursive: true, force: true })
       mkdirSync(dirname(dest), { recursive: true })
-      cpSync(built, dest, { recursive: true })
+      copyAppBundle(built, dest)
     } finally { rmSync(stage, { recursive: true, force: true }) }
     writeOrbSettings(orbSettingsFile(home), orbSettings(readOrbSettings(orbSettingsFile(home))))
     // Never both: the widget's login items go off before the app starts.

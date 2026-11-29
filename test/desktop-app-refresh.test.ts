@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
@@ -35,6 +35,9 @@ function deps(home: string, over: Partial<RefreshDeps> = {}) {
       const built = join(stage, "AgentX.app")
       mkdirSync(join(built, "Contents"), { recursive: true })
       writeFileSync(join(built, "Contents/marker"), "new")
+      mkdirSync(join(built, "Contents/Resources/resources"), { recursive: true })
+      writeFileSync(installedBuildInfo(built), JSON.stringify({ version: "0.322.0", commit: "new12345", builtAt: "2026-11-29T08:10:00.000Z", sourceHash: "x" }))
+      symlinkSync("marker", join(built, "Contents/link"))
       return { stage, built }
     },
     running: () => true,
@@ -74,9 +77,12 @@ describe("refreshDesktopApp", () => {
     const app = installed(home, "older-sources")
     const { d, calls } = deps(home)
     const r = await refreshDesktopApp(opts(release()), d)
-    expect(r).toMatchObject({ result: "rebuilt", app, restarted: true, from: { version: "0.321.0" }, to: { version: "0.322.0", commit: "new12345" } })
+    expect(r).toMatchObject({ result: "rebuilt", app, restarted: true, from: { version: "0.321.0" }, to: { version: "0.322.0", commit: "new12345", builtAt: "2026-11-29T08:10:00.000Z" } })
     expect(calls).toEqual(["build", "quit", "open"])
     expect(readFileSync(join(app, "Contents/marker"), "utf8")).toBe("new")
+    // The stage is gone; the link still points inside the app.
+    expect(readlinkSync(join(app, "Contents/link"))).toBe("marker")
+    expect(readFileSync(join(app, "Contents/link"), "utf8")).toBe("new")
     expect(existsSync(`${app}.upgrading`)).toBe(false)
   })
 

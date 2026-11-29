@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { ORB_APP } from './orb-switch'
+import { ORB_APP, ORB_BUNDLE_ID } from './orb-switch'
 
 // Which build of the desktop app (apps/desktop) is installed, and whether a
 // release carries another one. Every build stamps build-info.json into the
@@ -73,6 +74,22 @@ export function readBuildInfo(file: string): DesktopBuildInfo | null {
   try { return parseBuildInfo(readFileSync(file, 'utf8')) } catch { return null }
 }
 
+/** Copies a built .app bundle. Symlinks stay as they are (verbatimSymlinks):
+ *  Node otherwise rewrites the Electron framework's relative links into
+ *  absolute paths into the build folder, which is deleted, so the copied
+ *  app would not start (#2624 review). */
+export function copyAppBundle(from: string, to: string) {
+  cpSync(from, to, { recursive: true, verbatimSymlinks: true })
+}
+
+export function bundleId(app: string): string | null {
+  try { return execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(app, 'Contents/Info.plist')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
+  catch { return null /* no Info.plist or no id */ }
+}
+
+/** Whether `app` is our orb app, by its bundle id. */
+export const isOurOrbApp = (app: string) => bundleId(app) === ORB_BUNDLE_ID
+
 /** Where the app may be installed, in the order looked at. The orb switch
  *  puts it in ~/Applications; a hand install puts it in /Applications. */
 export function orbAppPlaces(home: string): string[] {
@@ -101,12 +118,13 @@ const releaseHashes = new Map<string, string | null>()
 let healthCache: { at: number; key: string; value: DesktopAppHealth | null } | null = null
 
 /** The installed app's build next to this release's sources; null when no
- *  app is installed. Hashing the sources runs once per release; the app's
+ *  app of ours is installed. Hashing the sources runs once per release; the app's
  *  stamp is read at most once a minute. */
-export function desktopAppHealth(rootOf: () => string | null, home: string, now = Date.now(), places = orbAppPlaces(home)): DesktopAppHealth | null {
+export function desktopAppHealth(rootOf: () => string | null, home: string, now = Date.now(), places = orbAppPlaces(home), isOurs: (app: string) => boolean = isOurOrbApp): DesktopAppHealth | null {
   if (healthCache && healthCache.key === home && now - healthCache.at < HEALTH_CACHE_MS) return healthCache.value
   const root = rootOf()
-  const app = places.find(p => existsSync(p)) ?? null
+  // Only our app (bundle id): another app named AgentX.app says nothing.
+  const app = places.find(p => existsSync(p) && isOurs(p)) ?? null
   let value: DesktopAppHealth | null = null
   if (app) {
     if (root && !releaseHashes.has(root)) releaseHashes.set(root, desktopSourceHash(join(root, 'apps/desktop')))
