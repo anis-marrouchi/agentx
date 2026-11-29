@@ -13,10 +13,13 @@
 //   GET  /api/task/history?node=&agent=&task=    the stored record
 //   POST /api/task/action?node=&task=&kind=followup|cancel
 //        → the node's /api/tasks/:taskId/{followup|cancel}
+//   POST /api/admin/wall/live/pause?node=<url>  { taskId }   Pause (#2365)
+//   POST /api/admin/wall/live/resume?node=<url> { id }       Resume
+//        → the node's stop signal and resume (#857, #1439)
 //
 // Pure: no DOM, no React, so test/hub-task-runs.test.ts runs it in Node.
 import { outStamp, type OutStamp } from "../../agents/output-stamps"
-import type { LiveSnapshot, TaskEvent, TaskNode } from "./task-data"
+import type { LiveSnapshot, LiveStopped, TaskEvent, TaskNode } from "./task-data"
 
 /** One run of a request. */
 export interface RequestRun {
@@ -185,6 +188,34 @@ export function followupNote(r: { error?: string; resumed?: boolean; taskId?: st
   if (r?.resumed && r.answeredBy) return { text: "Delivered and answered: no new run on this node.", err: false }
   if (r?.resumed) return { text: "The agent is busy: queued as the next turn in this chat.", err: false }
   return { text: "Queued: it goes in as the next turn.", err: false }
+}
+
+// --- Pause and Resume (#2365, wall-task-ctl.ts) ---
+//
+// Pause is the stop signal: the run stops at the next point it can, the
+// agent writes a resume plan, then the run ends. It is not a freeze.
+// Resume takes the id of that paused record and starts a new turn in the
+// same chat from the plan. Stop only cancels the turn, with no plan.
+
+export const pauseUrl = (node: string, kind: "pause" | "resume") => "/api/admin/wall/live/" + kind + "?" + q({ node })
+
+/** The paused record of a run in the live snapshot, on any node. */
+export function stoppedOf(live: LiveSnapshot | null | undefined, id: string): LiveStopped | null {
+  if (!id) return null
+  for (const n of live?.nodes ?? []) for (const t of n.stoppedTasks ?? []) if (t?.id === id) return t
+  return null
+}
+
+/** Where the run's controls stand: running (Pause beside Stop), pausing
+ *  (the agent writes its plan), paused (Resume), or none. `asked`: what
+ *  this page did last; the snapshot may not show a pause or a resume yet. */
+export type PauseState = "running" | "pausing" | "paused" | null
+export function pauseState(o: { running: boolean; record: LiveStopped | null; asked: "" | "pausing" | "resumed" }): PauseState {
+  if (o.asked === "resumed") return null
+  if (o.record?.state === "winding-down") return "pausing"
+  if (o.record?.state === "stopped") return o.record.resumable ? "paused" : null
+  if (o.asked === "pausing") return "pausing"
+  return o.running ? "running" : null
 }
 
 /** What Stop said back. */

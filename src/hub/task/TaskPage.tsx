@@ -31,7 +31,7 @@ import {
   Button, EmptyState, Icon, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger, cn,
 } from "../ui"
-import { Composer, type ComposerSend } from "../shell/Composer"
+import { Composer, type ComposerPause, type ComposerSend } from "../shell/Composer"
 import { Ago, FactList, LinkRow, PlanSteps, Prose, TaskSkeleton, Thread, planLabel } from "./parts"
 import {
   allAgents, closeCall, closeConfirmText, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
@@ -39,7 +39,7 @@ import {
   type CloseKind, type LiveSnapshot, type TaskAddress, type TaskLink, type TaskRead, type TaskTab,
 } from "./task-data"
 import {
-  addressRun, followupNote, isRunning, requestRuns, runActionUrl, runNodeUrl, runView, runningTaskIds, stopNote,
+  addressRun, followupNote, isRunning, pauseState, pauseUrl, requestRuns, runActionUrl, runNodeUrl, runView, runningTaskIds, stopNote, stoppedOf,
   type RequestRun,
 } from "./runs"
 
@@ -179,7 +179,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
         </section>
 
         <div data-slot="task-composer" className="sticky bottom-0 -mx-4 bg-background pt-1">
-          <TaskComposer read={read} live={live} nameOf={nameOf} going={going} node={runNodeUrl(p.node, live)} onNewRun={setWatched} />
+          <TaskComposer read={read} live={live} nameOf={nameOf} going={going} last={view.live ?? runs[runs.length - 1] ?? null} node={runNodeUrl(p.node, live)} onNewRun={setWatched} />
         </div>
       </div>
 
@@ -308,8 +308,45 @@ function useSteer(run: RequestRun | null, node: string, onNewRun: (taskId: strin
   return { steer, stop }
 }
 
-function TaskComposer({ read, live, nameOf, going, node, onNewRun }: {
-  read: TaskRead; live: LiveSnapshot | undefined; nameOf: (id: string) => string; going: RequestRun | null; node: string; onNewRun: (taskId: string) => void
+/** Pause and Resume for the run on the page (#2365, wall-task-ctl.ts):
+ *  Pause is the stop signal (the agent writes a resume plan, then the run
+ *  ends); Resume sends the paused record's id and a new turn goes on from
+ *  the plan. The live snapshot says where the run stands; until it shows
+ *  a pause or a resume, what this page asked does. */
+function usePause(going: RequestRun | null, last: RequestRun | null, node: string, live: LiveSnapshot | undefined, nameOf: (id: string) => string, say: (n: { text: string; err: boolean }) => void): ComposerPause | undefined {
+  const client = useQueryClient()
+  const [asked, setAsked] = useState<{ task: string; id: string; kind: "pausing" | "resumed" } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const run = going ?? last
+  const mine = asked && run && asked.task === run.taskId ? asked : null
+  const record = run ? stoppedOf(live, mine?.id || run.taskId) : null
+  const state = run && node ? pauseState({ running: !!going, record, asked: mine?.kind ?? "" }) : null
+  if (!run || !state) return undefined
+  const call = async (kind: "pause" | "resume") => {
+    if (busy) return
+    setBusy(true)
+    say({ text: kind === "pause" ? "Pausing…" : "Resuming…", err: false })
+    try {
+      const r = await apiPost<{ id?: string }>(pauseUrl(node, kind), kind === "pause" ? { taskId: run.taskId } : { id: record?.id || mine?.id || run.taskId })
+      if (kind === "pause") {
+        setAsked({ task: run.taskId, id: r?.id || run.taskId, kind: "pausing" })
+        say({ text: nameOf(run.agentId) + " stops at the next point and writes a plan to resume from. Resume shows here once the plan is saved.", err: false })
+      } else {
+        setAsked({ task: run.taskId, id: mine?.id || run.taskId, kind: "resumed" })
+        say({ text: "Resumed: a new turn goes on from the plan. It shows here once it starts.", err: false })
+        void client.invalidateQueries({ queryKey: ["task-thread"] })
+      }
+    } catch (err) { say({ text: (kind === "pause" ? "Not paused: " : "Not resumed: ") + (err as Error).message, err: true }) }
+    setBusy(false)
+  }
+  return { state, onPause: () => void call("pause"), onResume: () => void call("resume") }
+}
+
+function TaskComposer({ read, live, nameOf, going, last, node, onNewRun }: {
+  read: TaskRead; live: LiveSnapshot | undefined; nameOf: (id: string) => string; going: RequestRun | null
+  /** The run on top (going, or the one last watched): a paused one shows Resume. */
+  last: RequestRun | null
+  node: string; onNewRun: (taskId: string) => void
 }) {
   const p = read.post
   const peer = p.node?.peer ?? null
@@ -322,6 +359,7 @@ function TaskComposer({ read, live, nameOf, going, node, onNewRun }: {
   const handTo = nodeAgents(live, p.node)
   const open = isOpen(p.state)
   const { steer, stop } = useSteer(going, node, onNewRun, setNote)
+  const pause = usePause(going, last, node, live, nameOf, setNote)
   const say = (text: string, err = false) => setNote({ text, err })
 
   const comment = async (body: string): Promise<boolean> => {
@@ -362,7 +400,7 @@ function TaskComposer({ read, live, nameOf, going, node, onNewRun }: {
   }
 
   return (
-    <Composer agent={{ id: p.owner, name: nameOf(p.owner) }} node={peer ?? undefined} busy={busy} onSend={onSend} onStop={going ? () => void stop() : undefined}>
+    <Composer agent={{ id: p.owner, name: nameOf(p.owner) }} node={peer ?? undefined} busy={busy} onSend={onSend} onStop={going ? () => void stop() : undefined} pause={pause}>
       <div data-slot="task-actions" className="mt-1.5 flex flex-col gap-1.5">
         {owner && (
           <div className="flex min-h-8 flex-wrap items-center gap-1">
@@ -402,9 +440,10 @@ function RunComposer({ run, node, live, nameOf }: { run: RequestRun; node: strin
   const [note, setNote] = useState<{ text: string; err: boolean }>({ text: "", err: false })
   const going = isRunning(run, runningTaskIds(live)) ? run : null
   const { steer, stop } = useSteer(going, node, () => {}, setNote)
-  if (!going) return null
+  const pause = usePause(going, run, node, live, nameOf, setNote)
+  if (!going && !pause) return null
   return (
-    <Composer agent={{ id: run.agentId, name: nameOf(run.agentId) }} onSend={(s) => steer(withFiles(s))} onStop={() => void stop()}>
+    <Composer agent={{ id: run.agentId, name: nameOf(run.agentId) }} onSend={(s) => steer(withFiles(s))} onStop={going ? () => void stop() : undefined} pause={pause}>
       <p role="status" aria-live="polite" className={cn("mt-1 min-h-4 px-1 text-xs", note.err ? "text-err-ink" : "text-muted-foreground")}>{note.text}</p>
     </Composer>
   )
