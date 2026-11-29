@@ -123,7 +123,11 @@ jobs:
         run: pnpm typecheck
       - if: ${{ steps.tested.outputs.tested != 'true' }}
         run: pnpm test
+      # The docs build still gates the release, but the Try page image is not
+      # part of the package: docs.yml fetches and checks it on deploy (#2635).
       - run: pnpm docs:check
+        env:
+          AGENTX_DOCS_SKIP_UNKERNEL: "1"
       - run: pnpm build
       - name: Check packed files
         run: node scripts/check-package.mjs

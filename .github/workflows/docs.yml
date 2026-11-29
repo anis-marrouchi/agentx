@@ -48,6 +48,14 @@ jobs:
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # The Try page image (#2546) comes from another project's release. A
+      # cache hit keeps one outside outage from stopping a deploy; the
+      # fetch script still checks its sha256 either way (#2635).
+      - name: Cache unkernel image
+        uses: actions/cache@v4
+        with:
+          path: docs/public/try/alpine.erofs
+          key: unkernel-${{ hashFiles('docs/.scripts/fetch-unkernel.mjs') }}
       - run: pnpm docs:check
       # Classic dashboard screenshots, tabs and addresses still in the docs
       # (#1448): a report with warnings until #1447 turns on --strict.
