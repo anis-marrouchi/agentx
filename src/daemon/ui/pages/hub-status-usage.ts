@@ -27,6 +27,9 @@
 //   agents run elsewhere, or only on unpriced (local) models, shows its
 //   name only: no guessed sum.
 // R28i: an item whose account in use is at or near a limit is marked.
+// #2348: Antigravity (agy, a Google plan) has no plan reading to take and
+//   no price for its models: its item shows the tokens its agents' runs
+//   used today, from the same run records, and a price only when one is known.
 //
 // Functions, not consts, so they ship to the browser with injectFns. The
 // numbers come from GET /api/admin/hub/usage (daemon/hub-usage-api.ts).
@@ -41,12 +44,12 @@ export interface HubAccountUse { name: string; active: boolean; rows: HubUseRow[
 export interface HubEngineUse { engine: string; rows: HubUseRow[]; readAt: number | null; source: string; plan?: string; accounts?: HubAccountUse[]; unread?: string }
 
 /** Today's run cost on this machine (R28e), as /api/admin/hub/usage gives it. */
-export interface HubSpendUse { since: number; byAgent: Record<string, number>; unpriced: Record<string, number>; agentIds: string[] }
+export interface HubSpendUse { since: number; byAgent: Record<string, number>; unpriced: Record<string, number>; tokens?: Record<string, { runs: number; input: number; output: number }>; agentIds: string[] }
 
 /** An API engine's spend today: the sum over its agents that run here
  *  (none when no agent of it runs here), unpriced runs, and how many of its
  *  agents run on another machine. */
-export interface HubSpendView { usd?: number; unpriced: number; byAgent: Record<string, number>; elsewhere: number }
+export interface HubSpendView { usd?: number; unpriced: number; byAgent: Record<string, number>; elsewhere: number; runs?: number; input?: number; output?: number }
 
 /** An agent that runs on an engine. */
 export interface HubUseAgent { id: string; name: string; node?: string }
@@ -64,9 +67,14 @@ export function hubApiEngines(): string[] {
   return ["sdk", "orchestrator", "opencode"]
 }
 
+/** The engines on a plan AgentX cannot read, whose items show tokens used today (#2348). */
+export function hubTokenEngines(): string[] {
+  return ["antigravity-cli"]
+}
+
 /** The engine's short name on the bar. */
 export function hubEngineShort(engine: string): string {
-  const n: Record<string, string> = { "claude-code": "Claude", "codex-cli": "Codex", sdk: "API", orchestrator: "Orchestrator", opencode: "OpenCode" }
+  const n: Record<string, string> = { "claude-code": "Claude", "codex-cli": "Codex", sdk: "API", orchestrator: "Orchestrator", opencode: "OpenCode", "antigravity-cli": "Antigravity" }
   return n[engine] || engine
 }
 
@@ -76,7 +84,7 @@ export function hubEngineShort(engine: string): string {
  * counts once.
  */
 export function hubEnginesInUse(nodes: Array<{ name?: string; agents?: Array<{ id?: string; name?: string; tier?: string }> }>, read?: string[]): Array<{ engine: string; agents: HubUseAgent[] }> {
-  const plan = hubPlanEngines().concat(hubApiEngines())
+  const plan = hubPlanEngines().concat(hubApiEngines(), hubTokenEngines())
   const by: Record<string, HubUseAgent[]> = {}
   // A plan this machine has a reading for keeps its item with no agent on it
   // (#2101 R5: one bar per plan, Claude and Codex), so its limit stays in view.
@@ -139,6 +147,12 @@ export function hubSpendView(agents: HubUseAgent[], spend: HubSpendUse | null | 
     out.byAgent[a.id] = v
     usd += v
     out.unpriced += Number((spend.unpriced || {})[a.id]) || 0
+    const t = (spend.tokens || {})[a.id]
+    if (t) {
+      out.runs = (out.runs || 0) + (Number(t.runs) || 0)
+      out.input = (out.input || 0) + (Number(t.input) || 0)
+      out.output = (out.output || 0) + (Number(t.output) || 0)
+    }
   }
   if (here) out.usd = usd
   return out
@@ -151,6 +165,14 @@ export function hubUsd(v: number): string {
   if (n === 0) return "$0"
   if (Math.abs(n) < 0.01) return "$" + n.toFixed(4)
   return "$" + n.toFixed(2)
+}
+
+/** A token count, short: "850", "12.3K", "1.2M". */
+export function hubTokens(n: number): string {
+  const v = isFinite(n) ? Math.max(0, n) : 0
+  if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
+  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, "") + "K"
+  return String(Math.round(v))
 }
 
 /** A window's length in words: "1 hour", "5 hours", "2 days". */
@@ -203,14 +225,20 @@ export function hubEngineChipHtml(engine: string, rows: HubUseView[], esc: (s: u
   // R28i: the item's colour says it; a screen reader hears it.
   const said = tone ? '<span class="hsu__sr">' + hubStatusWord(tone === "high" ? "rejected" : "allowed_warning") + "</span>" : ""
   // $0 with only unpriced runs would mislead: a local engine shows its name only.
-  const usd = spend && spend.usd !== undefined && !(spend.usd === 0 && spend.unpriced > 0)
-    ? '<b class="hsu__usd">' + hubUsd(spend.usd) + '</b><span class="hs__long"> today</span>' : ""
+  // A token engine (#2348) shows a price only when one is known, else its tokens.
+  const tok = hubTokenEngines().indexOf(engine) >= 0
+  const used = spend ? (spend.input || 0) + (spend.output || 0) : 0
+  const usd = tok
+    ? (spend && spend.usd ? '<b class="hsu__usd">' + hubUsd(spend.usd) + '</b><span class="hs__long"> today</span>'
+      : used ? '<b class="hsu__usd">' + hubTokens(used) + '</b><span class="hs__long"> tokens today</span>' : "")
+    : spend && spend.usd !== undefined && !(spend.usd === 0 && spend.unpriced > 0)
+      ? '<b class="hsu__usd">' + hubUsd(spend.usd) + '</b><span class="hs__long"> today</span>' : ""
   return icon(engine) + '<span class="hsu__n">' + esc(hubEngineShort(engine)) + "</span>" + bars + flag + usd + said
 }
 
 /** The engine's full name in its drop-down. */
 export function hubEngineFull(engine: string): string {
-  const n: Record<string, string> = { "claude-code": "Claude Code", "codex-cli": "Codex", sdk: "Anthropic API", orchestrator: "Orchestrator", opencode: "OpenCode" }
+  const n: Record<string, string> = { "claude-code": "Claude Code", "codex-cli": "Codex", sdk: "Anthropic API", orchestrator: "Orchestrator", opencode: "OpenCode", "antigravity-cli": "Antigravity CLI" }
   return n[engine] || engine
 }
 
@@ -243,9 +271,19 @@ export function hubUnreadHtml(unread: string | undefined): string {
 export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows: HubUseView[], agents: HubUseAgent[], now: number,
   esc: (s: unknown) => string, icon: (tier: string) => string, canAdd: boolean, spend?: HubSpendView | null): string {
   const api = hubApiEngines().indexOf(engine) >= 0
-  const plan = api ? "No plan limit" : use && use.plan ? use.plan.charAt(0).toUpperCase() + use.plan.slice(1) : ""
+  const tok = hubTokenEngines().indexOf(engine) >= 0
+  const plan = api ? "No plan limit" : tok ? "Google account" : use && use.plan ? use.plan.charAt(0).toUpperCase() + use.plan.slice(1) : ""
   let body = ""
-  if (api) {
+  if (tok) {
+    // #2348: what its runs used today, here; its plan limit cannot be read.
+    const runs = spend ? spend.runs || 0 : 0, away = spend ? spend.elsewhere : 0
+    const inp = spend ? spend.input || 0 : 0, out = spend ? spend.output || 0 : 0
+    body = (runs ? '<p class="hsu__spend" data-tip="Since 00:00 UTC, from each run\'s recorded tokens">Used today <b>' + hubTokens(inp + out) + " tokens</b></p>" +
+        '<p class="hsu__read">' + runs + (runs === 1 ? " run" : " runs") + " · " + hubTokens(inp) + " in · " + hubTokens(out) + " out</p>" : "") +
+      (spend && spend.usd ? '<p class="hsu__spend">Spent today <b>' + hubUsd(spend.usd) + "</b></p>" : "") +
+      '<p class="hsu__read">The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown</p>' +
+      (away ? '<p class="hsu__read">' + (away === 1 ? "1 agent runs on another machine; its" : away + " agents run on other machines; their") + " use is kept there</p>" : "")
+  } else if (api) {
     // R28e: what its runs cost today, here; nothing summed that is not known.
     const n = spend ? spend.unpriced : 0, away = spend ? spend.elsewhere : 0
     body = (spend && spend.usd !== undefined ? '<p class="hsu__spend" data-tip="Since 00:00 UTC, from each run\'s recorded cost">Spent today <b>' + hubUsd(spend.usd) + "</b></p>" : "") +
@@ -266,7 +304,7 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
         return '<li><a href="#page=chat&amp;agent=' + esc(encodeURIComponent(a.id)) + '" data-tip="Open ' + esc(a.name) + '\'s chat">' + esc(a.name) + usd + "</a></li>"
       }).join("") + "</ul>"
     : ""
-  const foot = api
+  const foot = api || tok
     ? '<div class="hsu__foot"><a class="ax-btn ax-btn--ghost hsu__add" href="#status=open&amp;view=cost" data-tip="Spend and caps for every agent">Cost</a></div>'
     : canAdd ? '<div class="hsu__foot"><button type="button" class="ax-btn ax-btn--ghost hsu__add" data-hsu-add="' + (engine === "codex-cli" ? "codex" : "claude") + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add account</button></div>' : ""
   return '<header class="hsu__hd">' + icon(engine) + "<b>" + esc(hubEngineFull(engine)) + "</b>" + (plan ? '<span class="hsu__plan">' + esc(plan) + "</span>" : "") + "</header>" +

@@ -37,10 +37,10 @@ describe("month cost sums (#2322)", () => {
     expect(row?.sql).toContain("started_at, agent_id, chat_id, cost_usd, input_tokens, output_tokens")
   })
 
-  it("all three queries read only the covering index", () => {
+  it("all four queries read only the covering index", () => {
     const src = readFileSync(join(__dirname, "../src/storage/traces.ts"), "utf8")
     const sqls = [...src.matchAll(/(SELECT [^`]*?FROM task_traces INDEXED BY idx_traces_started_cost[^`]*)`/g)].map((m) => m[1])
-    expect(sqls).toHaveLength(3)
+    expect(sqls).toHaveLength(4)
     for (const sql of sqls) {
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(SINCE) as Array<{ detail: string }>).map((r) => r.detail).join(" | ")
       expect(plan).toMatch(/USING COVERING INDEX idx_traces_started_cost/)
