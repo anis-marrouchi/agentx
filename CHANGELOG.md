@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.331.0](https://github.com/anis-marrouchi/agentx/compare/v0.330.0...v0.331.0) (2026-11-29)
+
+
+### Features
+
+* **setup:** honest model-account step and readable errors ([#2143](https://github.com/anis-marrouchi/agentx/issues/2143)) ([#2681](https://github.com/anis-marrouchi/agentx/issues/2681)) ([0b1b43e](https://github.com/anis-marrouchi/agentx/commit/0b1b43e8b2a69575401f83f53e212698e6b64724))
+
+
+### Bug Fixes
+
+* **hub:** restore Files Changes/File tabs and composer Pause/Resume ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101)) ([#2682](https://github.com/anis-marrouchi/agentx/issues/2682)) ([196d973](https://github.com/anis-marrouchi/agentx/commit/196d973e2a27525e711ff4445fdf4ea933849e94))
+* **hub:** restore voice Pause/Stop/Mute and side menu engine icons ([#2683](https://github.com/anis-marrouchi/agentx/issues/2683)) ([0177a8c](https://github.com/anis-marrouchi/agentx/commit/0177a8c84c3c842b016ae2ae1a67809d7bc6257e))
+
 ## [0.330.0](https://github.com/anis-marrouchi/agentx/compare/v0.329.0...v0.330.0) (2026-11-29)
 
 
