@@ -165,6 +165,12 @@ const LOGIN_COMMAND: Partial<Record<SetupEngine, string>> = { "claude-code": "cl
 export async function testModel(e: SetupEnv): Promise<ModelCheck> {
   const c = checkModel(e)
   if (!c.ready || !c.engine || !e.testCall) return c
+  // An agent on another kind of model (not Claude Code, Codex or an
+  // Anthropic key) has no test setup can send: say so and let steps 2 and
+  // 3 open, rather than a test that can only fail (#2681 review B2).
+  if (c.engine === "other") {
+    return { ...c, tested: true, message: "Setup can't test this kind of account; your first task will." }
+  }
   const r = await e.testCall(c.engine).catch((err): TestResult => ({ ok: false, error: String(err?.message ?? err) }))
   const label = ENGINE_LABEL[c.engine]
   if (r.ok) {
@@ -194,10 +200,26 @@ export async function testModel(e: SetupEnv): Promise<ModelCheck> {
   }
 }
 
-/** Why a test request failed, as the rest of a sentence with the fix. */
-function accountFailure(raw: string | undefined): string {
+/** Why a test request failed, as the rest of a sentence with the fix.
+ *  The request went to the model account, not to AgentX's background
+ *  service, so a network failure or a slow answer is said as the account
+ *  not being reached (#2681 review B1), never as the service being down. */
+export function accountFailure(raw: string | undefined): string {
   if (isAccountError(raw)) return "it is not signed in, or the key is wrong. Sign in with the command below, or paste an Anthropic API key, then press Check again."
+  if (isSlowAnswer(raw)) return "the account could not be reached: it did not answer in time. Check this computer's internet connection, then press Check again."
+  if (isUnreachable(raw)) return "the account could not be reached. Check this computer's internet connection, then press Check again."
   return `${plainError(raw).replace(/^The agent could not answer: /, "")}`
+}
+
+/** A test request that ran out of time (the CLI was killed after its limit). */
+function isSlowAnswer(raw: unknown): boolean {
+  return /did not answer within|timed? ?out|ETIMEDOUT|TimeoutError/i.test(String((raw as any)?.message ?? raw ?? ""))
+}
+
+/** A test request that never reached the model's servers: no network, DNS,
+ *  a refused or reset connection (as the API test or a CLI reports it). */
+function isUnreachable(raw: unknown): boolean {
+  return /could not reach|fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|socket hang up|connection error|network error|unable to connect|error sending request|stream disconnected/i.test(String((raw as any)?.message ?? raw ?? ""))
 }
 
 /** Whether a failure means the model account refused: not signed in, a

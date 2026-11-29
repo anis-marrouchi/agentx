@@ -168,7 +168,7 @@ const SETUP_SCRIPT = `
     unlock(3, ok && !!agent);
   }
   function test(fresh) {
-    status('m-status', 'Found an account. Sending it a short test request… (up to a minute)');
+    status('m-status', 'Found an account. Sending it a short test request… (up to 90 seconds)');
     $('m-check').hidden = true; unlock(2, false); unlock(3, false);
     return api('POST', '/api/setup/test', fresh ? { fresh: true } : {}).then(function (d) { paintModel(d.model); })
       .catch(function (e) { status('m-status', ''); $('m-check').hidden = false; err('m-err', e); });

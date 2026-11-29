@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "os"
 import { join } from "path"
 import {
-  checkModel, createFirstAgent, detectAccount, ensureWritable, firstAgent, plainError, saveModelKey, setupRedirect,
+  accountFailure, checkModel, createFirstAgent, detectAccount, ensureWritable, firstAgent, plainError, saveModelKey, setupRedirect,
   switchEngine, testModel, isAccountError, workspacePath, CLAUDE_INSTALL, SetupError, type SetupEnv,
 } from "../src/daemon/setup-flow"
 import { runWizard } from "../src/daemon/setup-wizard"
@@ -206,6 +206,36 @@ describe("honest account check (CX first-run test, #2640)", () => {
     const thrown = await testModel(env({ ...claudeIn, testCall: async () => { throw new Error("spawn claude ENOENT") } }))
     expect(thrown).toMatchObject({ ready: false, tested: false })
     expect(thrown.message).toMatch(/not installed/)
+  })
+
+  it("a network failure or a slow CLI says the account was not reached, never that the service is down (#2681 B1)", async () => {
+    const down = await testModel(env({ ...claudeIn, testCall: async () => ({ ok: false, error: "could not reach api.anthropic.com (fetch failed)" }) }))
+    expect(down).toMatchObject({ ready: false, tested: false })
+    expect(down.message).toMatch(/could not be reached/)
+    expect(down.message).toMatch(/internet connection/)
+    expect(down.message).not.toMatch(/background service/)
+    const slow = await testModel(env({ ...claudeIn, testCall: async () => ({ ok: false, error: "It did not answer within 90 s." }) }))
+    expect(slow).toMatchObject({ ready: false, tested: false })
+    expect(slow.message).toMatch(/could not be reached: it did not answer in time/)
+    expect(slow.message).not.toMatch(/background service/)
+    // A sign-in failure still says sign in, before any network wording.
+    expect(accountFailure("Not logged in · Please run /login")).toMatch(/not signed in/)
+    expect(accountFailure("API Error: Connection error.")).toMatch(/could not be reached/)
+  })
+
+  it("an agent on another kind of model is not tested, and steps 2 and 3 open (#2681 B2)", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    const cfg = raw()
+    const id = Object.keys(cfg.agents)[0]
+    cfg.agents[id] = { ...cfg.agents[id], tier: "orchestrator", provider: "openai" }
+    writeFileSync(join(dir, "agentx.json"), JSON.stringify(cfg))
+    let calls = 0
+    const ready = { hasBinary: () => true, cliLoggedIn: () => true, env: { OPENAI_API_KEY: "sk-x" } }
+    expect(checkModel(env(ready))).toMatchObject({ ready: true, engine: "other" })
+    const m = await testModel(env({ ...ready, testCall: async () => { calls++; return { ok: false, error: "This engine cannot be tested from setup." } } }))
+    expect(m).toMatchObject({ ready: true, tested: true, engine: "other" })
+    expect(m.message).toBe("Setup can't test this kind of account; your first task will.")
+    expect(calls).toBe(0)
   })
 
   it("knows an account error when it sees one", () => {
