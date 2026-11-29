@@ -3,7 +3,7 @@ import { TURN_SECRET_ENV, taskSecret } from "./turn-secret"
 import { openCodeMajor, openCodeProcessPool, OpenCodeServerUnavailable } from "./opencode-process"
 import { execa } from "execa"
 import { codexProcessPool, CodexUnavailable } from "./codex-process"
-import { AGY_COMMAND, AgyStream, agyMissingMessage, buildAgyArgs } from "./antigravity-cli"
+import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, buildAgyArgs } from "./antigravity-cli"
 import { redactSecrets } from "./memory-trust"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
@@ -1757,7 +1757,8 @@ export async function executeAntigravityCli(
       cwd: task.cwd ?? agent.workspace,
       timeout: timeoutMs,
       reject: false,
-      env: buildRuntimeEnv(agent, task),
+      // The picked Google account's folder is agy's HOME (#2348 box 1).
+      env: agyAccountEnv(buildRuntimeEnv(agent, task)),
       extendEnv: false,
       buffer: false,
       stdin: "ignore",

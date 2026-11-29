@@ -43,6 +43,11 @@ export interface CliAccount {
   signIn: string
   /** The arguments of the CLI's own sign-in command, which AgentX runs for
    *  the Hub's Add account with envVar set to the new folder (#2113 A3). It
-   *  prints a sign-in link; some CLIs then read a pasted code on stdin. */
-  loginArgs: string[]
+   *  prints a sign-in link; some CLIs then read a pasted code on stdin.
+   *  Absent: the CLI signs in only in a terminal, and the Hub says how. */
+  loginArgs?: string[]
+  /** A file that is there once the folder is signed in. Only its presence is
+   *  checked, never its content. Its absence on the default folder says
+   *  nothing (the CLI may keep that sign-in in the keychain). */
+  signedInFile?(dir: string): string
 }

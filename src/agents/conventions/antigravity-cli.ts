@@ -3,13 +3,31 @@ import type { RuntimeConventions } from "./types"
 
 // Antigravity CLI (`agy`) reads project skills from .agents/skills/<name>/
 // SKILL.md and follows AGENTS.md at the workspace root (both checked with a
-// headless run of agy 1.5.19, 28 Nov 2026, #2348). No account entry yet: its
-// sign-in does not move with a config folder, so AgentX cannot switch it.
+// headless run of agy 1.5.19, 28 Nov 2026, #2348).
+//
+// Accounts (#2348 box 1): agy keeps its Google sign-in under HOME, not in a
+// config folder it can be pointed at (--gemini_dir and ANTIGRAVITY_GEMINI_DIR
+// leave it where it is; checked with agy 1.5.20, 29 Nov 2026). On the default
+// HOME the sign-in is in the macOS keychain; under another HOME agy writes it
+// to <HOME>/.gemini/antigravity-cli/antigravity-oauth-token. So an account is
+// a folder agy runs with as its HOME. AgentX passes it as AGENTX_AGY_HOME and
+// sets HOME from it on agy's process only (agyAccountEnv in antigravity-cli.ts).
+// agy signs in only in a terminal: run without -p it asks for the sign-in.
 export const antigravityCli = {
   tier: "antigravity-cli",
   skillDirs: (ws: string) => [join(ws, ".agents", "skills")],
   // skills.sh has no agent name checked for agy; nothing is offered until one is.
   addSkillCommand: () => null,
   instructionsFile: "AGENTS.md",
-  cli: { command: "agy", label: "Antigravity" },
+  cli: {
+    command: "agy",
+    label: "Antigravity",
+    account: {
+      provider: "antigravity" as const,
+      envVar: "AGENTX_AGY_HOME",
+      defaultDir: (h: string) => h,
+      signIn: "HOME=<dir> agy (in a terminal, then sign in with Google)",
+      signedInFile: (dir: string) => join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+    },
+  },
 } satisfies RuntimeConventions

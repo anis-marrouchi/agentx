@@ -13,6 +13,8 @@ import { hubPanelResetHtml } from "./hub-panels"
 /** One provider row of the account picker (#2101 P9b): what GET /api/admin/hub/accounts returns. */
 export interface HubAccountsProvider {
   provider: string; label: string; envVar: string; signIn: string; active: string
+  /** False: the CLI signs in only in a terminal (Antigravity, #2348); the row shows how. */
+  inAppSignIn?: boolean
   profiles: Array<{
     name: string; dir: string; exists: boolean
     /** #2113 A2: from the CLI, read when the picker opens (5-min cache). */
@@ -78,9 +80,10 @@ export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) =>
         return '<label class="hsa__row"><input type="radio" name="hsa-' + esc(p.provider) + '" data-hsa-use="' + esc(p.provider) + '" value="' + esc(x.name) + '"' + (x.name === p.active ? " checked" : "") + '>' +
           '<span><b>' + esc(x.name) + '</b>' + state + ' <code>' + esc(x.dir) + '</code></span>' +
           '<span class="hsa__acts">' +
-          (x.signIn === "signed-out" && !running ? '<button type="button" class="hsa__rm" data-hsa-login data-hsa-p="' + esc(p.provider) + '" data-name="' + esc(x.name) + '">Sign in</button>' : "") +
+          (x.signIn === "signed-out" && !running && p.inAppSignIn !== false ? '<button type="button" class="hsa__rm" data-hsa-login data-hsa-p="' + esc(p.provider) + '" data-name="' + esc(x.name) + '">Sign in</button>' : "") +
           (x.name === "default" ? "" : '<button type="button" class="hsa__rm" data-hsa-rm="' + esc(p.provider) + '" data-name="' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">Remove</button>') +
-          '</span></label>' + hubAccountLoginHtml(p.provider, x, esc)
+          '</span></label>' + hubAccountLoginHtml(p.provider, x, esc) +
+          (x.signIn === "signed-out" && p.inAppSignIn === false ? '<p class="hsa__note">Sign in from a terminal: <code>' + esc(p.signIn.replace("<dir>", x.dir)) + '</code></p>' : "")
       }).join("") +
       '<form class="hsa__add" data-hsa-add="' + esc(p.provider) + '"><input name="name" placeholder="work" maxlength="40" aria-label="Account name" required><input name="dir" placeholder="Folder (optional, made for you)" aria-label="Config folder, optional"><button type="submit" class="ax-btn ax-btn--ghost">Add account</button></form>' +
       (p.autoAvailable ? '<label class="hsa__auto"><input type="checkbox" data-hsa-auto="' + esc(p.provider) + '"' + (p.auto ? " checked" : "") + '>' +

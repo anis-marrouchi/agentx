@@ -19,6 +19,28 @@ export function redactDeep<T>(value: T): T {
   return value
 }
 
+/** The variable that carries the picked Google account's folder (conventions/antigravity-cli.ts). */
+export const AGY_HOME_VAR = "AGENTX_AGY_HOME"
+
+/**
+ * agy's env for the picked Google account (#2348 box 1): its folder becomes
+ * HOME, on agy's process only, since agy keeps its sign-in under HOME. git
+ * and the CLIs that read ~/.config keep the owner's real files. Without the
+ * variable (the default account) the env is left as it is.
+ */
+export function agyAccountEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const dir = env[AGY_HOME_VAR]?.trim()
+  delete env[AGY_HOME_VAR]
+  const real = env.HOME
+  if (!dir || dir === real) return env
+  if (real) {
+    env.GIT_CONFIG_GLOBAL ??= `${real}/.gitconfig`
+    env.XDG_CONFIG_HOME ??= `${real}/.config`
+  }
+  env.HOME = dir
+  return env
+}
+
 /** The binary. It installs to ~/.local/bin, which the run's PATH includes. */
 export const AGY_COMMAND = "agy"
 
