@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.334.0](https://github.com/anis-marrouchi/agentx/compare/v0.333.0...v0.334.0) (2026-11-29)
+
+
+### Features
+
+* **mac-voice:** widget request panel uses the Hub side menu's state words ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R11) ([#2695](https://github.com/anis-marrouchi/agentx/issues/2695)) ([346b0ff](https://github.com/anis-marrouchi/agentx/commit/346b0ffff4e79d5fd448a38c21ba99d8a047b5a7))
+
 ## [0.333.0](https://github.com/anis-marrouchi/agentx/compare/v0.332.0...v0.333.0) (2026-11-29)
 
 
