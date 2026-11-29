@@ -1,10 +1,15 @@
 <script setup lang="ts">
 // The chat app window of the desktop simulator (#2664): a simulated
-// Telegram, drawn in our own quiet style (no Telegram logo, colours or
-// artwork), with "simulated" in its header. One pane at a time: the list of
-// chats, or one open chat with a back arrow, the same on a computer and a
-// phone. The scene (DesktopSim.vue) drives it through the exposed calls.
+// Telegram that looks like the real app, so people know it at a glance
+// (light theme: chat list with round colour avatars, a header with "bot"
+// under a bot's name, the patterned green wallpaper, white and light-green
+// bubbles with time and ticks, the input bar with Menu, paperclip and send).
+// All drawn here in HTML/CSS: no Telegram logo, image or font. "simulated"
+// stays in its header. One pane at a time: the list of chats, or one open
+// chat with a back arrow, the same on a computer and a phone. The scene
+// (DesktopSim.vue) drives it through the exposed calls.
 import { computed, nextTick, ref } from "vue"
+import { chatHue, chatParts } from "./chat-text"
 import type { ChatSpot } from "./player"
 import type { SimChat } from "./types"
 
@@ -32,10 +37,13 @@ let minute = 41
 const clock = () => `09:${String(Math.min(59, minute++)).padStart(2, "0")}`
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, props.instant ? 0 : ms))
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("")
+const lastMsg = (id: string) => msgs.value[id]?.at(-1)
 const last = (id: string) => {
-  const m = msgs.value[id]
-  return m?.length ? (m[m.length - 1]!.me ? "You: " : "") + m[m.length - 1]!.text.split("\n")[0] : chats.value.find((c) => c.id === id)?.line ?? ""
+  const m = lastMsg(id)
+  return m ? (m.me ? "You: " : "") + m.text.split("\n")[0] : chats.value.find((c) => c.id === id)?.line ?? ""
 }
+const hue = chatHue
+const parts = chatParts
 
 async function scrollDown() {
   await nextTick()
@@ -99,110 +107,66 @@ defineExpose({
 </script>
 
 <template>
-  <div class="schat" data-slot="sim-chat">
+  <div class="tg" data-slot="sim-chat">
     <!-- the list -->
-    <div v-if="!open" class="schat-pane">
-      <header class="schat-head">
-        <span class="schat-title">Chats</span>
-        <span class="schat-sim">Telegram · simulated</span>
+    <div v-if="!open" class="tg-pane tg-list-pane">
+      <header class="tg-head">
+        <svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        <span class="tg-title">Telegram</span>
+        <span class="tg-sim">simulated</span>
+        <svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
       </header>
-      <ul ref="listEl" class="schat-list">
-        <li v-for="c in chats" :key="c.id" :data-chat="c.id" class="schat-row">
-          <span class="schat-face" aria-hidden="true">{{ initials(c.name) }}</span>
-          <span class="schat-row-text">
-            <span class="schat-row-name">{{ c.name }}</span>
-            <span class="schat-row-line">{{ typing[c.id] ? "typing…" : last(c.id) }}</span>
+      <ul ref="listEl" class="tg-list">
+        <li v-for="c in chats" :key="c.id" :data-chat="c.id" class="tg-row">
+          <span class="tg-face" :class="hue(c.id)" aria-hidden="true">{{ initials(c.name) }}</span>
+          <span class="tg-row-text">
+            <span class="tg-row-top">
+              <span class="tg-row-name">{{ c.name }}</span>
+              <span v-if="lastMsg(c.id)?.me" class="tg-ticks sm" aria-hidden="true"><svg viewBox="0 0 18 12"><path d="m1 6.5 3.2 3.2L10 3.8M7.4 9.2l.5.5L13.8 3.8" /></svg></span>
+              <span class="tg-row-at">{{ lastMsg(c.id)?.at ?? "" }}</span>
+            </span>
+            <span class="tg-row-line" :class="{ typing: typing[c.id] }">{{ typing[c.id] ? "typing…" : last(c.id) }}</span>
           </span>
         </li>
       </ul>
     </div>
 
     <!-- one chat -->
-    <div v-else class="schat-pane">
-      <header class="schat-head">
-        <span ref="backEl" class="schat-back-wrap"><svg class="schat-back" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></span>
-        <span class="schat-face sm" aria-hidden="true">{{ initials(open.name) }}</span>
-        <span class="schat-who">
-          <span class="schat-title">{{ open.name }}</span>
-          <span class="schat-sub">{{ typing[open.id] ? "typing…" : open.bot ? "bot" : "online" }}</span>
+    <div v-else class="tg-pane">
+      <header class="tg-head">
+        <span ref="backEl" class="tg-back"><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg></span>
+        <span class="tg-face sm" :class="hue(open.id)" aria-hidden="true">{{ initials(open.name) }}</span>
+        <span class="tg-who">
+          <span class="tg-name">{{ open.name }}</span>
+          <span class="tg-sub" :class="{ typing: typing[open.id] }">{{ typing[open.id] ? "typing…" : open.bot ? "bot" : "online" }}</span>
         </span>
-        <span class="schat-sim">simulated</span>
+        <span class="tg-sim">simulated</span>
+        <svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="12" cy="18.5" r="1.3" /></svg>
       </header>
-      <div ref="feedEl" class="schat-feed">
-        <p v-if="showStart" class="schat-empty">{{ open.line || "Send /start to begin." }}</p>
-        <div v-for="(m, i) in openMsgs" :key="i" class="schat-msg" :class="{ me: m.me }">
-          <p class="schat-bubble">{{ m.text }}<span class="schat-at">{{ m.at }}</span></p>
+      <div ref="feedEl" class="tg-feed">
+        <div v-if="showStart" class="tg-intro">
+          <b>What can this bot do?</b>
+          <span>{{ open.line || "Send /start to begin." }}</span>
         </div>
-        <div v-if="typing[open.id]" class="schat-msg"><p class="schat-bubble schat-dots" aria-label="typing"><i /><i /><i /></p></div>
+        <span v-else class="tg-day">Today</span>
+        <div v-for="(m, i) in openMsgs" :key="i" class="tg-msg" :class="{ me: m.me, tail: openMsgs[i + 1]?.me !== m.me }">
+          <p class="tg-bubble"><template v-for="(p, j) in parts(m.text)" :key="j"><span v-if="p.link" class="tg-link">{{ p.t }}</span><template v-else>{{ p.t }}</template></template><span class="tg-meta">{{ m.at }}<span v-if="m.me" class="tg-ticks" aria-label="read"><svg viewBox="0 0 18 12"><path d="m1 6.5 3.2 3.2L10 3.8M7.4 9.2l.5.5L13.8 3.8" /></svg></span></span></p>
+        </div>
+        <div v-if="typing[open.id]" class="tg-msg tail"><p class="tg-bubble tg-dots" aria-label="typing"><i /><i /><i /></p></div>
       </div>
-      <footer class="schat-foot">
-        <span v-if="showStart" ref="startEl" class="schat-start">Start</span>
+      <footer class="tg-foot">
+        <span v-if="showStart" ref="startEl" class="tg-start">START</span>
         <template v-else>
-          <span ref="boxEl" class="schat-box" :class="{ empty: !draft }">{{ draft || "Message" }}</span>
-          <span class="schat-send" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-          </span>
+          <span v-if="open.bot" class="tg-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg>Menu</span>
+          <svg v-else class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9.5 10h.01M14.5 10h.01" /></svg>
+          <span ref="boxEl" class="tg-box" :class="{ empty: !draft }">{{ draft || "Message" }}</span>
+          <svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" /></svg>
+          <span v-if="draft" class="tg-send" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-3 16-5-6-8-2z" /></svg></span>
+          <svg v-else class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
         </template>
       </footer>
     </div>
   </div>
 </template>
 
-<style scoped>
-.schat { position: absolute; inset: 0; display: flex; font-size: 13px; color: var(--vp-c-text-1); background: var(--vp-c-bg); }
-.schat-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.schat-head {
-  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px;
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-.schat-title { font-weight: 600; }
-.schat-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.25; }
-.schat-who > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.schat-sub { font-size: 11.5px; color: var(--vp-c-text-2); }
-.schat-sim {
-  margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;
-  color: var(--vp-c-text-2); border: 1px solid var(--vp-c-divider);
-}
-.schat-back-wrap { display: grid; place-items: center; width: 22px; height: 28px; margin-left: -4px; }
-.schat-back { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--vp-c-text-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.schat-face {
-  display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%;
-  font-size: 12px; font-weight: 600; color: var(--vp-c-text-1);
-  background: color-mix(in srgb, var(--vp-c-text-1) 9%, transparent);
-}
-.schat-face.sm { width: 28px; height: 28px; font-size: 11px; }
-.schat-list { margin: 0; padding: 4px 0; list-style: none; overflow: hidden; }
-.schat-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
-.schat-row-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
-.schat-row-name { font-weight: 500; }
-.schat-row-line { font-size: 12px; color: var(--vp-c-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.schat-feed { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; scrollbar-width: none; }
-.schat-empty { margin: auto; max-width: 80%; text-align: center; font-size: 12px; color: var(--vp-c-text-2); }
-.schat-msg { display: flex; }
-.schat-msg.me { justify-content: flex-end; }
-.schat-bubble {
-  margin: 0; max-width: 84%; padding: 6px 10px 5px; border-radius: 12px; line-height: 1.4;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-  background: var(--vp-c-bg-soft); border: 1px solid var(--vp-c-divider);
-}
-.schat-msg.me .schat-bubble { background: var(--vp-c-text-1); color: var(--vp-c-bg); border-color: transparent; }
-.schat-at { float: right; margin: 4px 0 0 8px; font-size: 10.5px; font-variant-numeric: tabular-nums; opacity: 0.55; }
-.schat-dots { display: flex; gap: 3px; padding: 9px 11px; }
-.schat-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--vp-c-text-2); animation: schat-dot 1s ease-in-out infinite; }
-.schat-dots i:nth-child(2) { animation-delay: 0.15s; }
-.schat-dots i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes schat-dot { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .schat-dots i { animation: none; } }
-.schat-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--vp-c-divider); }
-.schat-start {
-  flex: 1; display: grid; place-items: center; height: 34px; border-radius: 8px; font-weight: 500;
-  background: var(--vp-c-text-1); color: var(--vp-c-bg);
-}
-.schat-box {
-  flex: 1; min-width: 0; height: 34px; padding: 0 12px; display: flex; align-items: center; border-radius: 8px;
-  border: 1px solid var(--vp-c-divider); white-space: nowrap; overflow: hidden;
-}
-.schat-box.empty { color: var(--vp-c-text-3); }
-.schat-send { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--vp-c-text-1); }
-.schat-send svg { width: 16px; height: 16px; fill: none; stroke: var(--vp-c-bg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-</style>
+<style scoped src="./sim-chat.css"></style>

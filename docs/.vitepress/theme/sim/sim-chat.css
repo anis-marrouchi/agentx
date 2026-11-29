@@ -1,0 +1,131 @@
+/* The simulated Telegram window (SimChat.vue, #2664): the light look of the
+   real app, drawn in our own CSS. Night colours follow the docs' dark mode. */
+.tg {
+  --tg-accent: #3390ec;
+  --tg-bg: #fff;
+  --tg-text: #000;
+  --tg-muted: #707579;
+  --tg-line: #dadce0;
+  --tg-in: #fff;
+  --tg-out: #e3fee0;
+  --tg-meta-in: #a2acb4;
+  --tg-meta-out: #4fae4e;
+  --tg-wall: linear-gradient(160deg, #dbddbb 0%, #d5d88d 30%, #88b884 65%, #6ba587 100%);
+  --tg-dots: rgb(0 0 0 / 0.11);
+  position: absolute; inset: 0; display: flex;
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--tg-text); background: var(--tg-bg);
+}
+:global(.dark) .tg {
+  --tg-bg: #212121; --tg-text: #fff; --tg-muted: #aaa; --tg-line: #303030;
+  --tg-in: #212121; --tg-out: #2b5278; --tg-meta-in: #8d8d8d; --tg-meta-out: #6ab3f3;
+  --tg-wall: linear-gradient(160deg, #1b2a35 0%, #17212b 50%, #0e1621 100%);
+  --tg-dots: rgb(255 255 255 / 0.05);
+}
+.tg-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+/* Header: the list's (menu, title, search) and a chat's (back, face, name, bot). */
+.tg-head {
+  flex: none; display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px;
+  background: var(--tg-bg); box-shadow: 0 1px 0 var(--tg-line), 0 2px 4px rgb(0 0 0 / 0.04); position: relative; z-index: 1;
+}
+.tg-ico { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--tg-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tg-title { flex: 1; font-size: 17px; font-weight: 600; }
+.tg-back { display: grid; place-items: center; width: 28px; height: 32px; margin-left: -4px; }
+.tg-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.25; }
+.tg-who > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-name { font-size: 15px; font-weight: 600; }
+.tg-sub { font-size: 13px; color: var(--tg-muted); }
+.tg-sub.typing { color: var(--tg-accent); }
+.tg-sim {
+  flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+  color: var(--tg-muted); border: 1px solid var(--tg-line);
+}
+
+/* Round avatars with initials, one gradient per chat. */
+.tg-face {
+  display: grid; place-items: center; flex: none; width: 50px; height: 50px; border-radius: 50%;
+  font-size: 18px; font-weight: 600; color: #fff; background: linear-gradient(#72d5fd, #2a9ef1);
+}
+.tg-face.sm { width: 40px; height: 40px; font-size: 15px; }
+.tg-face.red { background: linear-gradient(#ff885e, #ff516a); }
+.tg-face.orange { background: linear-gradient(#ffcd6a, #ffa85c); }
+.tg-face.violet { background: linear-gradient(#82b1ff, #665fff); }
+.tg-face.green { background: linear-gradient(#a0de7e, #54cb68); }
+.tg-face.cyan { background: linear-gradient(#53edd6, #28c9b7); }
+.tg-face.blue { background: linear-gradient(#72d5fd, #2a9ef1); }
+.tg-face.pink { background: linear-gradient(#e0a2f3, #d669ed); }
+
+/* The chat list. */
+.tg-list { margin: 0; padding: 4px 6px; list-style: none; overflow: hidden; }
+.tg-row { display: flex; align-items: center; gap: 12px; padding: 8px 8px; border-radius: 10px; }
+.tg-row:first-child { background: color-mix(in srgb, var(--tg-text) 4%, transparent); }
+.tg-row-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.tg-row-top { display: flex; align-items: center; gap: 4px; }
+.tg-row-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-row-at { font-size: 12px; color: var(--tg-muted); font-variant-numeric: tabular-nums; }
+.tg-row-line { font-size: 14px; color: var(--tg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-row-line.typing { color: var(--tg-accent); }
+
+/* The open chat: wallpaper with a light doodle pattern. */
+.tg-feed {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 3px; scrollbar-width: none;
+  background:
+    radial-gradient(circle at 20% 30%, var(--tg-dots) 0 2px, transparent 2.5px) 0 0 / 46px 46px,
+    radial-gradient(circle at 70% 75%, var(--tg-dots) 0 3px, transparent 3.5px) 0 0 / 46px 46px,
+    radial-gradient(circle at 50% 50%, transparent 0 5px, var(--tg-dots) 5.5px 6.5px, transparent 7px) 23px 23px / 92px 92px,
+    var(--tg-wall);
+}
+.tg-day, .tg-intro {
+  align-self: center; margin: 4px 0 8px; padding: 2px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; color: #fff; background: rgb(0 0 0 / 0.22);
+}
+.tg-intro { margin: auto; max-width: 78%; display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-radius: 14px; text-align: center; font-weight: 400; }
+.tg-msg { display: flex; padding: 0 6px; }
+.tg-msg.me { justify-content: flex-end; }
+.tg-msg.tail { margin-bottom: 5px; }
+.tg-bubble {
+  position: relative; margin: 0; max-width: 82%; padding: 6px 9px 6px 10px; border-radius: 14px;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tg-in); color: var(--tg-text);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.12);
+}
+.tg-msg.me .tg-bubble { background: var(--tg-out); }
+.tg-msg.tail .tg-bubble { border-bottom-left-radius: 4px; }
+.tg-msg.me.tail .tg-bubble { border-bottom-left-radius: 14px; border-bottom-right-radius: 4px; }
+/* The little tail under the last bubble of a run. */
+.tg-msg.tail .tg-bubble::before {
+  content: ""; position: absolute; bottom: 0; left: -7px; width: 9px; height: 14px;
+  background: inherit; clip-path: path("M9 0 L9 14 L0 14 C4 12 8 8 9 0 Z");
+}
+.tg-msg.me.tail .tg-bubble::before { left: auto; right: -7px; transform: scaleX(-1); }
+.tg-link { color: var(--tg-accent); }
+.tg-meta {
+  float: right; display: inline-flex; align-items: center; gap: 3px; margin: 7px 0 -4px 10px;
+  font-size: 11.5px; line-height: 1; color: var(--tg-meta-in); font-variant-numeric: tabular-nums;
+}
+.tg-msg.me .tg-meta { color: var(--tg-meta-out); }
+.tg-ticks { display: inline-flex; }
+.tg-ticks svg { width: 17px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tg-ticks.sm { color: #4fae4e; }
+.tg-dots { display: flex; gap: 4px; padding: 11px 13px; }
+.tg-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--tg-meta-in); animation: tg-dot 1s ease-in-out infinite; }
+.tg-dots i:nth-child(2) { animation-delay: 0.15s; }
+.tg-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes tg-dot { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tg-dots i { animation: none; } }
+
+/* The input bar: a bot's Menu button, the box, paperclip, mic or send. */
+.tg-foot { flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; background: var(--tg-bg); box-shadow: 0 -1px 0 var(--tg-line); }
+.tg-start {
+  flex: 1; display: grid; place-items: center; align-self: stretch; margin: -6px -12px;
+  font-size: 15px; font-weight: 600; letter-spacing: 0.04em; color: var(--tg-accent);
+}
+.tg-menu {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px 0 8px; border-radius: 999px;
+  font-size: 14px; font-weight: 500; color: #fff; background: var(--tg-accent);
+}
+.tg-menu svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; }
+.tg-box { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; font-size: 15px; white-space: nowrap; overflow: hidden; }
+.tg-box.empty { color: var(--tg-muted); }
+.tg-send { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: 0 -4px 0 -2px; border-radius: 50%; background: var(--tg-accent); }
+.tg-send svg { width: 18px; height: 18px; fill: #fff; stroke: none; }
