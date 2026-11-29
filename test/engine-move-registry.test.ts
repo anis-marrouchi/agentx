@@ -32,6 +32,32 @@ vi.mock("../src/agents/edge-routing", async (importOriginal) => {
 vi.mock("../src/agents/rotation-memo", () => ({
   extractRotationMemo: async () => ({ memo: undefined, reason: "test", durationMs: 0 }),
 }))
+// The switch is on for ops; the Claude gate holds while `held.on`.
+const held = vi.hoisted(() => ({ on: false }))
+vi.mock("../src/agents/cli-accounts", async (importOriginal) => {
+  const real: any = await importOriginal()
+  return {
+    ...real,
+    readCliAccounts: () => ({ limitSwitch: { cli: true, mayDropModel: false, order: ["codex"], agents: { ops: { clis: ["codex"], accepted: [] } } } }),
+    changeLimitSwitch: () => ({}),
+  }
+})
+vi.mock("../src/agents/claude-code-quota", async (importOriginal) => {
+  const real: any = await importOriginal()
+  return {
+    ...real,
+    preflightQuotaGate: (...a: any[]) => held.on
+      ? { abort: true, reason: "provider_rate_limit", message: "held", usage: {} }
+      : real.preflightQuotaGate(...a),
+  }
+})
+vi.mock("../src/node-env/run-sensor", async (importOriginal) => {
+  const real: any = await importOriginal()
+  return {
+    ...real,
+    runSensor: async () => ({ others: [{ engine: "codex-cli", installed: true, signedIn: true, reading: "ok", windows: [{ window: "primary", usedPercent: 5, resetsAt: null }] }] }),
+  }
+})
 
 import { AgentRegistry } from "../src/agents/registry"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -51,6 +77,7 @@ beforeEach(() => {
   process.chdir(dir)
   calls.length = 0
   rotations = []
+  held.on = false
   getEventBus().on("session:rotated", listen)
 })
 afterEach(() => {
@@ -113,5 +140,31 @@ describe("a chat moved to another CLI (#2351)", () => {
     await turn(r)
     expect(calls[1]).toMatchObject({ tier: "codex-cli", resume: "codex-1" })
     expect(rotations.filter((p) => p.reason === "model")).toHaveLength(0)
+  })
+})
+
+describe("the move itself (#2351)", () => {
+  it("a held Claude start after idle moves the chat to Codex, with no memo and no model rotation", async () => {
+    held.on = true
+    const r = registry()
+    const sessions = (r as any).sessions
+    sessions.addUserMessage("ops", "telegram", "chat-1", "Sam", "earlier question")
+    sessions.setClaudeSessionId("ops", "telegram", "chat-1", "claude-1", "claude-opus-5-5")
+    sessions.getSession("ops", "telegram", "chat-1").updatedAt = new Date(Date.now() - 24 * 60 * MIN).toISOString()
+    await turn(r)
+    expect(calls[0]).toMatchObject({ tier: "codex-cli", resume: undefined, model: CODEX })
+    expect(sessions.getEngineMove("ops", "telegram", "chat-1")).toMatchObject({ tier: "codex-cli", model: CODEX })
+    expect(rotations.map((p) => p.reason)).toContain("engine-move")
+    expect(rotations.filter((p) => p.reason === "model")).toHaveLength(0)
+    // The next turn resumes the Codex session it started.
+    await turn(r)
+    expect(calls[1]).toMatchObject({ tier: "codex-cli", resume: "codex-new-1" })
+  })
+
+  it("a gate that passes keeps the chat on Claude", async () => {
+    const r = registry()
+    await turn(r)
+    expect(calls[0].tier).toBe("claude-code")
+    expect((r as any).sessions.getEngineMove("ops", "telegram", "chat-1")).toBeUndefined()
   })
 })

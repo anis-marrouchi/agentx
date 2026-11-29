@@ -1512,7 +1512,12 @@ export class AgentRegistry {
       getMove: () => this.sessions.getEngineMove(agentId, channel, chatId),
       setMove: (m) => this.sessions.setEngineMove(agentId, channel, chatId, m),
       endMove: () => this.sessions.clearEngineMove(agentId, channel, chatId),
-      resumeId: (tier) => this.resumeIdFor(agentId, tier as AgentDef["tier"], channel, chatId),
+      // A stale session is rotated later in this turn, so it counts as none
+      // here: a cold start after idle is the common held case. Read before
+      // the turn's own message bumps the idle time.
+      resumeId: (tier) => this.sessions.isSessionStale(agentId, channel, chatId)
+        ? undefined
+        : this.resumeIdFor(agentId, tier as AgentDef["tier"], channel, chatId),
       ownHold: () => {
         if (def.tier !== "claude-code") return null
         const priority = priorityOfTask(task)
