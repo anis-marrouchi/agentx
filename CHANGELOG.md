@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.335.1](https://github.com/anis-marrouchi/agentx/compare/v0.335.0...v0.335.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **agents:** redact real passwords with dots, $ or brackets in agy replies ([#2676](https://github.com/anis-marrouchi/agentx/issues/2676)) ([#2677](https://github.com/anis-marrouchi/agentx/issues/2677)) ([5780f6d](https://github.com/anis-marrouchi/agentx/commit/5780f6de8009854eb8e220869912bc1ffbafde4f))
+
 ## [0.335.0](https://github.com/anis-marrouchi/agentx/compare/v0.334.0...v0.335.0) (2026-11-29)
 
 
