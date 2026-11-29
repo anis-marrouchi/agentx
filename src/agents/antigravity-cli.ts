@@ -5,6 +5,20 @@
 // and stdout is one JSON event per line: `init`, `step_update`, `result`.
 // Nothing here starts a process; runtime.ts does.
 
+import { redactSecrets } from "./memory-trust"
+
+/** Every string in a parsed event, with credential shapes replaced. */
+export function redactDeep<T>(value: T): T {
+  if (typeof value === "string") return redactSecrets(value) as T
+  if (Array.isArray(value)) return value.map(redactDeep) as T
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) out[k] = redactDeep(v)
+    return out as T
+  }
+  return value
+}
+
 /** The binary. It installs to ~/.local/bin, which the run's PATH includes. */
 export const AGY_COMMAND = "agy"
 
@@ -45,7 +59,11 @@ function toUsage(u: any): AgyUsage {
 
 /** What one agy run said so far. Feed it stdout line by line. */
 export class AgyStream {
-  text = ""
+  /** The answer as agy sent it. Never leaves this class unredacted (#2348). */
+  private raw = ""
+  /** How much of `raw` has gone out as deltas, and what went out. */
+  private sentRaw = 0
+  private sent = ""
   /** The CLI's own final answer, from the `result` event. */
   response?: string
   sessionId?: string
@@ -62,6 +80,35 @@ export class AgyStream {
     return this.steps ?? this.total
   }
 
+  /** The whole answer so far, redacted after the deltas are joined, so a
+   *  token split across two deltas is still caught (#2348). */
+  get text(): string {
+    return redactSecrets(this.raw)
+  }
+
+  /** What has gone out as deltas so far. */
+  get shown(): string {
+    return this.sent
+  }
+
+  /** The held-back end of the answer, once the run is over. */
+  flush(): string {
+    return this.release(true)
+  }
+
+  /** Let out the answer up to its last whitespace, redacted. The last word
+   *  (and a `Bearer ` before it) waits for the next delta: a token has no
+   *  whitespace, so it always goes out whole and redaction can see it (#2348). */
+  private release(final: boolean): string {
+    const pending = this.raw.slice(this.sentRaw)
+    const cut = final ? pending.length : pending.search(/(?:\bBearer\s+)?\S*$/)
+    if (cut <= 0) return ""
+    this.sentRaw += cut
+    const out = redactSecrets(pending.slice(0, cut))
+    this.sent += out
+    return out
+  }
+
   /** Read one line. Returns the event when the line is one, the text it
    *  added to the answer, if any, and its tool step as claude-code events
    *  (#2606). A line that is not JSON returns null. */
@@ -70,6 +117,11 @@ export class AgyStream {
     let event: any
     try { event = JSON.parse(line) } catch { return null }
     if (!event || typeof event !== "object") return null
+    const rawDelta = event.event === "step_update" && event.step_update?.step_type === "agent_response" && typeof event.step_update.text_delta === "string"
+      ? event.step_update.text_delta : ""
+    // agy keeps its Google sign-in in a file the agent can read with a tool;
+    // a token in any field never goes on to the log, the Task page or a reply (#2348).
+    event = redactDeep(event)
     const body = event.init ?? event.step_update ?? event.result ?? {}
     const id = event.conversation_id ?? body.conversation_id
     if (typeof id === "string" && id) this.sessionId = id
@@ -85,9 +137,13 @@ export class AgyStream {
           cacheCreateTokens: 0,
         }
       }
-      if (body.step_type === "agent_response" && typeof body.text_delta === "string" && body.text_delta) {
-        this.text += body.text_delta
-        return { event, delta: body.text_delta }
+      if (rawDelta) {
+        // Join the raw deltas, then redact what goes out: redacting each
+        // delta alone lets the tail of a split token through (#2348).
+        this.raw += rawDelta
+        const delta = this.release(false)
+        body.text_delta = delta
+        return delta ? { event, delta } : { event }
       }
       if (body.step_type === "tool") {
         const toolEvents = this.toolEvents(body)

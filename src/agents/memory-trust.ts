@@ -61,6 +61,9 @@ const SECRET_PATTERNS: RegExp[] = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/,                   // Slack
   /\bAKIA[0-9A-Z]{16}\b/,                             // AWS access key
   /\bAIza[0-9A-Za-z_-]{35}\b/,                        // Google API key
+  /\bya29\.[A-Za-z0-9_-]{20,}/,                       // Google OAuth access token (agy sign-in, #2348)
+  /(?<![A-Za-z0-9_-])1\/\/0[A-Za-z0-9_-]{20,}/,       // Google OAuth refresh token
+  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/,              // Authorization header value
   /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/,                   // Telegram bot token
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, // JWT

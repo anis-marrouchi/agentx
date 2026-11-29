@@ -41,7 +41,8 @@ describe("antigravity-cli: stream parse", () => {
   it("reads the text, the conversation id, the model and the tokens of a real run", () => {
     const s = new AgyStream()
     const deltas = RUN.map((l) => s.push(l)?.delta).filter(Boolean)
-    expect(deltas).toEqual(["plum", "\n"])
+    // The last word waits for whitespace, so a token always goes out whole (#2348).
+    expect(deltas).toEqual(["plum\n"])
     expect(s.text).toBe("plum\n")
     expect(s.response).toBe("plum\n")
     expect(s.sessionId).toBe("ad7c9688")
