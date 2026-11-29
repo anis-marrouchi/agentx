@@ -6,6 +6,7 @@ const groups = [
     { text: "What it is", link: "/what-it-is" },
     { text: "Your data", link: "/your-data" },
     { text: "See it first", link: "/see-it-first" },
+    { text: "Try it in your browser", link: "/try" },
     { text: "Visual walkthrough", link: "/tutorials/first-workflow" },
     { text: "Before you start", link: "/requirements" },
     { text: "Install", link: "/install" },
