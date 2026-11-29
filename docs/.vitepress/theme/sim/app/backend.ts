@@ -7,7 +7,12 @@
 // daemon's own (ShellPage.tsx, waiting.ts, hub-agents.ts, chat-stream.ts).
 // Nothing leaves the page.
 import { SEED_MODELS } from "../../../../../src/agents/conventions/seed-models"
-import type { SimEvent, SimRequest, SimRunLine, SimSeed, SimWaiting } from "../types"
+import type { SimEvent, SimRequest, SimRunLine, SimSeed, SimTelegram, SimWaiting } from "../types"
+
+/** Where Settings writes (src/daemon/wall-actions.ts WALL_SETTINGS_PREFIX). */
+const SETTINGS = "/api/admin/wall/settings"
+/** A .env variable name, as the daemon checks it. */
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
 
 export const SIM_NODE = "sim"
 
@@ -27,7 +32,7 @@ interface RunListener { chunk(text: string): void; end(): void }
  *  WallPlanStep and WallEvent in src/daemon/wall-api.ts, the parts drawn). */
 interface Req {
   post: {
-    id: string; state: string; headline: string; owner: string; askedBy: string; createdAt: number; lastMoveAt: number
+    id: string; state: string; headline: string; owner: string; askedBy: string; group: { channel: string; chatId: string } | null; createdAt: number; lastMoveAt: number
     runs: number; runMs: number; lastRun: { taskId: string; agentId: string } | null
     result: { text: string; at: number; from: "reply"; taskId: string | null; agentId: string | null } | null
     closedAt: number | null; node: { name: string; peer: null; daemonUrl: string }
@@ -56,6 +61,11 @@ export class SimBackend {
   runs = new Map<string, Run>()
   status = new Map<string, "idle" | "working" | "done">()
   requests = new Map<string, Req>()
+  /** `channels.telegram` of the made-up agentx.json (#2664). */
+  telegram: SimTelegram | null
+  /** The file as last saved from the editor, kept as typed (the daemon
+   *  writes the text it gets); a form's write drops it again. */
+  private savedRaw: string | null = null
   /** First-read delay per page (seed.loadMs), and the pages read once. */
   readonly loadMs: number
   private seen = new Set<string>()
@@ -68,6 +78,7 @@ export class SimBackend {
   constructor(seed: SimSeed) {
     this.agents = seed.agents
     this.waiting = [...(seed.waiting ?? [])]
+    this.telegram = seed.telegram ? structuredClone(seed.telegram) : null
     this.loadMs = Math.max(60, seed.loadMs ?? 60)
     for (const a of seed.agents) this.status.set(a.id, a.status ?? "idle")
     for (const r of seed.requests ?? []) this.addRequest(r)
@@ -115,6 +126,12 @@ export class SimBackend {
         const r = this.requests.get(id) ?? [...this.requests.values()].find((x) => x.events.some((e) => e.ref === task))
         return r ? ok({ node: SIM_NODE, post: r.post, events: r.events, plan: r.plan }) : { status: 404, json: { error: "no such request" } }
       }
+      // Settings (#2664): agentx.json as /api/admin/state shows it, the org
+      // chart, the tokens and the file itself.
+      if (p === "/api/admin/state") return ok(this.adminState())
+      if (p === "/api/admin/org") return ok({ exists: true, roots: this.agents.map((a) => ({ id: a.id, title: a.role ?? "" })), outside: [] })
+      if (p === "/api/admin/tokens") return ok([])
+      if (p === "/api/admin/config/hidden") return ok({ exists: true, raw: this.savedRaw ?? JSON.stringify(this.configFile(), null, 2), hidden: 0 })
       if (p === "/api/task/history") {
         const run = this.runs.get(q.get("task") || "")
         if (!run) return { status: 404, json: { error: "no such run" } }
@@ -130,11 +147,77 @@ export class SimBackend {
         return ok({ ok: true })
       }
       if (p === "/api/task/action") return ok({ ok: true })
+      if (p === SETTINGS + "/channels/telegram") return this.write(() => this.addTelegram(body as Record<string, unknown>))
+      if (p === SETTINGS + "/config/raw") return this.write(() => this.replaceConfig(body as { raw?: string }))
     }
     this.misses.push(method + " " + p)
     // Menu, Settings and the other reads the shell makes but the scenes do
     // not show: an error, so the app keeps its defaults (as with no daemon).
     return { status: 404, json: { error: "not in this demo" } }
+  }
+
+  // --- Settings (#2664) ---
+
+  /** GET /api/admin/state, the parts Settings draws (admin-panel.ts): the
+   *  agents, and Telegram with its accounts as a list, tokens as refs. */
+  private adminState() {
+    const tg = this.telegram
+    return {
+      exists: true,
+      agents: this.agents.map((a) => ({ id: a.id, name: a.name, tier: SIM_TIER, model: a.model ?? SIM_DEFAULT_MODEL })),
+      telegram: {
+        enabled: !!tg?.enabled,
+        accounts: Object.entries(tg?.accounts ?? {}).map(([id, a]) => ({ id, agentBinding: a.agentBinding, botTokenRef: a.token })),
+      },
+      email: { enabled: false, accounts: [] },
+    }
+  }
+
+  /** The made-up agentx.json: the agents, and Telegram once it is set up. */
+  configFile(): Record<string, unknown> {
+    const agents = Object.fromEntries(this.agents.map((a) => [a.id, { name: a.name, tier: SIM_TIER, mentions: ["@" + a.id] }]))
+    return { agents, ...(this.telegram ? { channels: { telegram: this.telegram } } : {}) }
+  }
+
+  /** A write: its answer, or a refusal as the daemon sends one (400). */
+  private write(fn: () => unknown): { status: number; json: unknown } {
+    try {
+      const json = fn()
+      this.emit()
+      return { status: 200, json }
+    } catch (err) {
+      return { status: 400, json: { error: err instanceof Error ? err.message : String(err) } }
+    }
+  }
+
+  /** POST …/channels/telegram, as addTelegramAccount (admin-panel.ts) does
+   *  it: the connector turns on, the token is a ref to the .env name, and
+   *  the bot username is not kept. */
+  private addTelegram(b: Record<string, unknown>) {
+    const id = String(b?.id ?? "").trim()
+    const agentBinding = String(b?.agentBinding ?? "").trim()
+    const env = String(b?.botTokenEnv ?? "").trim()
+    if (!id) throw new Error("Account id is required.")
+    if (!agentBinding) throw new Error("Choose an agent to bind this account to.")
+    if (!env) throw new Error("Bot token env-var name is required (e.g. TG_SUPPORT_BOT_TOKEN).")
+    if (!ENV_NAME.test(env)) throw new Error("Type the variable name, such as TG_SUPPORT_BOT_TOKEN, not the token.")
+    const tg = (this.telegram ??= { enabled: true, accounts: {}, policy: { dm: "pair", group: "mention-required" } })
+    tg.enabled = true
+    tg.accounts ??= {}
+    if (tg.accounts[id]) throw new Error(`Telegram account "${id}" already exists.`)
+    if (!this.agents.some((a) => a.id === agentBinding)) throw new Error(`Unknown agent "${agentBinding}".`)
+    tg.accounts[id] = { token: "${" + env + "}", agentBinding }
+    this.savedRaw = null
+    return { summary: `added telegram account "${id}"`, hint: `Add ${env}=<bot-token> to your .env file.` }
+  }
+
+  /** POST …/config/raw: the whole file. Its Telegram part is kept. */
+  private replaceConfig(b: { raw?: string }) {
+    let cfg: { channels?: { telegram?: SimTelegram } }
+    try { cfg = JSON.parse(String(b?.raw ?? "")) } catch (err) { throw new Error("agentx.json is not valid JSON: " + (err as Error).message) }
+    this.telegram = cfg.channels?.telegram ?? null
+    this.savedRaw = String(b.raw)
+    return { summary: "agentx.json replaced", backupPath: `/home/you/agentx/agentx.json.bak.${NOW}` }
   }
 
   private threadsOf(agent: string): Thread[] {
@@ -197,8 +280,10 @@ export class SimBackend {
    *  (the feed and the Task page tell a live run by it). */
   private liveNode() {
     const running = [...this.runs.values()].filter((r) => !r.done && this.requests.has(r.thread))
+    // reachable and self: this computer answers (Settings › General would
+    // say "This computer does not answer" without them, #2664 list row 2).
     return {
-      url: SIM_NODE, name: "This computer",
+      url: SIM_NODE, name: "This computer", reachable: true, self: true,
       agents: this.agents.map((a) => ({
         id: a.id, name: a.name,
         runningTasks: running.filter((r) => r.agent === a.id).map((r) => ({ id: r.taskId, channel: "requests", chatId: r.thread, messagePreview: r.ask ?? "" })),
@@ -210,10 +295,10 @@ export class SimBackend {
     const at = NOW - 60_000
     const req: Req = {
       post: {
-        id: r.id, state: r.state ?? "in_progress", headline: r.headline, owner: r.agent, askedBy: "you", createdAt: at, lastMoveAt: at,
+        id: r.id, state: r.state ?? "in_progress", headline: r.headline, owner: r.agent, askedBy: r.askedBy ?? "you", group: r.chat ?? null, createdAt: at, lastMoveAt: at,
         runs: 0, runMs: 0, lastRun: null, result: null, closedAt: null, node: { name: "This computer", peer: null, daemonUrl: SIM_NODE },
       },
-      events: [{ at, kind: "asked", who: "you", text: r.headline }],
+      events: [{ at, kind: "asked", who: r.askedBy ?? "you", text: r.headline }],
       plan: (r.plan ?? []).map((s, i) => ({
         idx: i, name: s.name, agentId: s.agent ?? r.agent, state: "pending", doneWhen: s.doneWhen ?? "", evidence: null, note: null, updatedAt: at,
       })),

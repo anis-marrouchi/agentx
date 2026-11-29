@@ -10,6 +10,16 @@ You need:
 
 Treat the bot token like a password. Never put it in an issue, a screenshot or a shared config example.
 
+## Watch it first
+
+The whole setup, played in a simulated Telegram and the real Hub: make the bot, add it in Settings, say who may use it, then message it and watch the agent answer. Press **Full screen** to see it large. Nothing leaves your browser, and the token in it is made up.
+
+<ClientOnly>
+  <DocDemo example="connect-telegram" />
+</ClientOnly>
+
+You can also play it on [Try AgentX](/try), with the other examples.
+
 ## 1. Create the bot
 
 1. **Telegram app:** open a chat with **@BotFather**, Telegram's official bot for creating bots.
@@ -34,20 +44,20 @@ Use the `.env` file next to `docker-compose.yml` instead. That is the file Docke
    TG_SUPPORT_BOT_TOKEN=123456:ABC…
    ```
 
-If you connect Telegram from the setup page instead (**Connect Telegram now** on `/setup`), you paste the token into **Bot token** there and AgentX writes this line for you. Then continue with step 4.
+If you prefer a terminal, `agentx connect telegram` asks for the token, writes this line and adds the bot for you. Then continue with step 4.
 
 ## 3. Add the bot in the dashboard
 
 1. **Browser:** open the Hub and select **Settings**.
 2. Select **Channels**. **Telegram** opens first.
-3. Open **Add a Telegram account**.
+3. Under **Accounts**, select **Add account**. The **Add a Telegram account** form opens.
 4. Enter an **Account name**: a short label of your choice, such as `support`.
 5. In **Agent**, choose the agent that should answer.
 6. Optionally enter the **Bot username**.
-7. In **Bot token, as an environment variable name**, enter the name you used in `.env`, such as `TG_SUPPORT_BOT_TOKEN`. Enter the name, not the token itself.
+7. In **Bot token, as a .env variable name**, enter the name you used in `.env`, such as `TG_SUPPORT_BOT_TOKEN`. Enter the name, not the token itself.
 8. Select **Add account**.
 
-AgentX saves the change and the running daemon picks it up.
+AgentX saves the change and turns the Telegram connector on. If this is your first Telegram bot, restart the daemon once so it starts Telegram. **Terminal:** `agentx daemon restart --when-idle`. Later bots are picked up without a restart.
 
 ![Settings › Channels with Telegram](/screenshots/settings-channels.png)
 
@@ -57,8 +67,8 @@ A new bot ignores everyone until you list who may use it. This stops strangers w
 
 The dashboard has no form for this list yet. You add it to the settings file, `agentx.json`, from the dashboard's text editor. The file is written in **JSON**, a text format where each setting is a name in quotes, a colon, and a value.
 
-1. **Browser:** in **Settings**, open the **Advanced** tab.
-2. Select **Edit**. The whole settings file opens as text.
+1. **Browser:** in **Settings**, select **Machine**.
+2. Under **agentx.json**, select **Edit file**. The whole settings file opens as text.
 3. Find the `"telegram"` block inside `"channels"`. It already has a `"policy"` block that setup wrote for you.
 4. Add an `"allowFrom"` line with your own Telegram username, so the block looks like this. Keep the commas exactly as shown:
    ```json
@@ -91,8 +101,8 @@ To give one bot its own list, add `"allowFrom"` to that account instead, next to
 
 For a bot that answers customers or the public, use the single entry `"*"`. It means "everyone".
 
-1. **Browser:** in **Settings**, open the **Advanced** tab.
-2. Select **Edit**.
+1. **Browser:** in **Settings**, select **Machine**.
+2. Under **agentx.json**, select **Edit file**.
 3. Find the account of the public bot under `"channels"` › `"telegram"` › `"accounts"`, and add `"allowFrom": ["*"]` next to its `"token"`:
    ```json
    "support": {
@@ -119,6 +129,6 @@ Put `"*"` on the public bot's account, not in `"policy"`, so your other bots sta
 - **The bot doesn't reply at all:** check that the daemon runs. **Terminal:** `agentx daemon status` must say `Status: running`. The dashboard alone doesn't receive Telegram messages.
 - **The log says `not in allowlist`:** **Terminal:** run `agentx daemon logs`. A line like `dropped message from 123456789 (@your_username) … not in allowlist` means you're not in `allowFrom`. Copy the number or `@username` from that line into `allowFrom`, as in step 4.
 - **A public bot still ignores strangers:** the entry must be exactly `"*"`, on the bot's own account or in `"policy"`. A bot with its own `"allowFrom"` ignores the list in `"policy"`, so a `"*"` in `"policy"` doesn't open a bot that has its own list.
-- **The daemon complains about the token, or the bot never connects:** the name in **Bot token env-var** must match the name in `.env` exactly. After fixing `.env`, restart the daemon. **Terminal:** run `agentx daemon restart` (with Docker: `docker compose up -d --force-recreate`).
+- **The daemon complains about the token, or the bot never connects:** the name in **Bot token, as a .env variable name** must match the name in `.env` exactly. After fixing `.env`, restart the daemon. **Terminal:** run `agentx daemon restart` (with Docker: `docker compose up -d --force-recreate`).
 - **The bot answers in a private chat but not in a group:** start the message with the agent's `@` name, such as `@helper`, and add the group's chat id to `allowFrom`.
 - **Still nothing:** run `agentx doctor`, then follow [It's not answering](./help/its-not-answering.md).

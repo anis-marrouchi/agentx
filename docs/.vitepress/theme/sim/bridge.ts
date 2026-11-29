@@ -49,7 +49,7 @@ export function createAppBridge(iframe: HTMLIFrameElement, isDark: () => boolean
     go: (hash) => call<void>("go", { hash }),
     rect: (target) => call<SimRect | null>("rect", { target }),
     click: (target) => call<void>("click", { target }),
-    type: (target, text, perCharMs) => call<void>("type", { target, text, perCharMs }),
+    type: (target, text, perCharMs, after) => call<void>("type", { target, text, perCharMs, after }),
     push: (event: SimEvent) => call<void>("push", { event }),
     theme: (dark) => { void call<void>("theme", { dark }).catch(() => {}) },
   }

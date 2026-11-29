@@ -14,7 +14,7 @@ Pick an example and watch. Press **Full screen** to see it large.
 </ClientOnly>
 
 - **This is the real AgentX app.** The window shows the same Hub you get when you install AgentX. Only the agents' answers are made up, and nothing leaves your device.
-- **The three examples:** ask an agent to fix a bug and watch the request run step by step until it is done, say yes before an agent publishes, and two agents working on one request.
+- **The four examples:** ask an agent to fix a bug and watch the request run step by step until it is done, say yes before an agent publishes, two agents working on one request, and connect Telegram, with a simulated Telegram window beside the Hub (the same steps as [Connect Telegram](/connect-telegram)).
 - **On a phone** the app shows its phone layout, as on your own phone.
 - **Pause** stops after the step that is playing. **Restart** plays the example from the start.
 
