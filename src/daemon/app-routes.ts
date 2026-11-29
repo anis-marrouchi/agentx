@@ -7,6 +7,7 @@ import { handleAppFleet, type AppFleetDeps } from "./app-fleet"
 import { handleAppDesk, type AppDeskDeps } from "./app-desk"
 import { handleAppChanges, type AppChangesDeps } from "./app-changes"
 import { handleAppAgents, type AppAgentsDeps } from "./hub-agents-api"
+import { APP_AGENTS_SCOPE, handleAppAgentsManage, type AppAgentsManageDeps } from "./app-agents-manage"
 import { handleAppRequests, type AppRequestsDeps } from "./app-requests"
 import type { AppReachDeps } from "./app-reach"
 import { handleAppPush, type AppPushDeps } from "./app-push"
@@ -69,6 +70,8 @@ export interface AppRouteCtx {
   changes?: AppChangesDeps
   /** The Agents tab (#2101 C1a): the Hub's agent rows for the phone. */
   agents?: AppAgentsDeps
+  /** Create, edit, pause and remove agents (#2144 PR 2), with the scope `app:agents`. */
+  manage?: AppAgentsManageDeps
   /** Chat's Plan and Proofs tabs (#2101 phone C1): the agent's open requests. */
   requests?: AppRequestsDeps
   /** Presence and read marks (#1138 step B). */
@@ -164,12 +167,15 @@ export async function handleAppRequest(
     return send(res, 200, "text/html; charset=utf-8", renderAppPage())
   }
   if (method === "GET" && path === "/api/app/me") {
-    return sendJson(res, 200, { id: rec.id, device: rec.name, node: ctx.nodeName ?? null, live: rec.scopes.includes("app:live") })
+    return sendJson(res, 200, { id: rec.id, device: rec.name, node: ctx.nodeName ?? null, live: rec.scopes.includes("app:live"), agents: rec.scopes.includes(APP_AGENTS_SCOPE) })
   }
   // A paired call is the owner on the phone app (#1138 step B).
   ctx.reach?.touch("phone")
   // `app:live` is matched exactly: only phones the owner allowed follow,
   // Stop or send to a running task (#2103).
+  // `app:agents` is matched exactly too: only phones the owner allowed
+  // create, edit, pause or remove an agent (#2144 PR 2); others get 403.
+  if (ctx.manage && await handleAppAgentsManage(req, res, path, method, rec, ctx.manage)) return true
   if (ctx.fleet && await handleAppFleet(req, res, path, method, rec.name, ctx.fleet, rec.scopes.includes("app:live"))) return true
   if (ctx.desk && await handleAppDesk(req, res, path, method, ctx.reach ? deskWithReach(ctx.desk, ctx.reach) : ctx.desk)) return true
   if (ctx.push && await handleAppPush(req, res, path, method, rec, ctx.push)) return true

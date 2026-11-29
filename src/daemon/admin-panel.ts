@@ -292,6 +292,24 @@ export function secretRef(v: unknown): SecretRef {
   return typeof v === "string" && /^\$\{\w+\}$/.test(v) ? v : { literal: true }
 }
 
+/** What the phone's agent form reads (#2144 PR 2): the saved agents' form
+ *  fields, which agent the Slack and Discord bots answer as, and the org
+ *  chart's members (their roles). No integrations, tokens or channel refs. */
+export function agentFormState() {
+  const cfg = readConfigRaw()
+  if (!cfg) return { exists: false, agents: [], slack: { agentBinding: "" }, discord: { agentBinding: "" }, members: [] }
+  const agents = Object.entries(cfg.agents || {}).map(([id, a]: [string, any]) => ({
+    id, name: a.name, tier: a.tier, model: a.model, mentions: a.mentions || [], workspace: a.workspace,
+    access: a.access || "private", systemPrompt: a.systemPrompt || "",
+  }))
+  return {
+    exists: true, agents,
+    slack: { agentBinding: cfg.channels?.slack?.agentBinding || "" },
+    discord: { agentBinding: cfg.channels?.discord?.agentBinding || "" },
+    members: readOrgSetup(cfg).members,
+  }
+}
+
 function getAdminState() {
   const cfg = readConfigRaw()
   if (!cfg) return { exists: false }

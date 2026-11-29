@@ -25,6 +25,11 @@ import { resolve, dirname } from "path"
 //                      cancel,followup}). Never logs in on its own. Turned
 //                      on with `agentx app pair --live` or
 //                      `agentx app live <device> on` (#2103)
+//   app:agents       — next to `app`: this phone may create, edit, pause,
+//                      test drive and remove agents (/api/app/agents/manage,
+//                      the Hub's own handlers). Never logs in on its own.
+//                      Turned on with `agentx app pair --agents` or
+//                      `agentx app agents <device> on` (#2144)
 //   member:<person>  — one teammate's own work page (/member, /api/member/*)
 //                      and nothing else; minted per machine by
 //                      `agentx people invite` (#385)
@@ -198,6 +203,7 @@ function isValidScope(s: string): boolean {
     s === "mesh:peer" ||
     s === "app" ||
     s === "app:live" ||
+    s === "app:agents" ||
     s === "wall:portfolio" ||
     /^member:[a-z0-9][a-z0-9_-]{0,39}$/.test(s) ||
     /^guest:g-[a-z0-9]+-[a-z0-9]+$/.test(s)
