@@ -79,7 +79,7 @@ describe("functions shipped with injectFns carry their icons", () => {
 
   it("wflIcon and filesTabHtml work once stringified, and no string closes the script", () => {
     const code = injectFns({ wflIcon, filesTabHtml })
-    const data = code.match(/Object\.assign\(wflIcon,(.*?)\);const filesTabHtml/)![1]
+    const data = code.match(/Object\.assign\(__f0,(.*?)\);var __f1/)![1]
     expect(data).not.toContain("<")
     const run = new Function(code + "return [wflIcon('read'), filesTabHtml(arguments[0], { key: 'k' })]")
     const r = { files: [{ path: "a/b.ts", op: "edited", n: 1, changes: [] }], artifacts: [], attached: [] }
