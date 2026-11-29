@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.330.0](https://github.com/anis-marrouchi/agentx/compare/v0.329.0...v0.330.0) (2026-11-29)
+
+
+### Features
+
+* **docs:** simulator Files, Browser, filled Hub, side menu and Settings pages ([#2665](https://github.com/anis-marrouchi/agentx/issues/2665)) ([#2678](https://github.com/anis-marrouchi/agentx/issues/2678)) ([caea1d4](https://github.com/anis-marrouchi/agentx/commit/caea1d4531a59321ea5e68ef1661c51a878c7419))
+* **hub:** one usage popover for every registered engine ([#2675](https://github.com/anis-marrouchi/agentx/issues/2675)) ([8d49d11](https://github.com/anis-marrouchi/agentx/commit/8d49d11310ad11f7551f1985f8334f3be4e9fbb2))
+
+
+### Bug Fixes
+
+* **workflows:** keep runs noted during an index build by path, not mtime ([#2679](https://github.com/anis-marrouchi/agentx/issues/2679)) ([9199918](https://github.com/anis-marrouchi/agentx/commit/91999189f626ce10eb704e58655a0748230ab258))
+
 ## [0.329.0](https://github.com/anis-marrouchi/agentx/compare/v0.328.0...v0.329.0) (2026-11-29)
 
 
