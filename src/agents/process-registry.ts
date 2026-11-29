@@ -519,7 +519,11 @@ export class ProcessRegistry {
    */
   private accountChanged(handle: ProcessHandle, workspace: string): string | null {
     if (!this.cfg.currentConfigDir || handle.state() === "busy") return null
-    const was = handle.snapshot().configDir
+    const snap = handle.snapshot()
+    // Open background work keeps the process: a message that comes first is
+    // served on the old account, and the sweep stops it once the work ends.
+    if ((snap.backgroundTasks ?? 0) > 0 || snap.unaskedTurn) return null
+    const was = snap.configDir
     if (!was) return null
     let now: string | null = null
     try { now = this.cfg.currentConfigDir(handle.key, workspace) } catch (e: any) {

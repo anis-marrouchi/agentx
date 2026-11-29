@@ -120,6 +120,14 @@ describe("a manual switch and the warm processes (C5)", () => {
     expect(h.killReasons[0]).toMatch(/account changed/)
   })
 
+  it("a message that comes during open background work is served by the same process", () => {
+    const h = reg.acquire(key("a"), opts("a", "/ws/a")) as FakeHandle
+    h.openBackground(1)
+    active = "/acc/work"
+    expect(reg.acquire(key("a"), opts("a", "/ws/a"))).toBe(h)
+    expect(h.killReasons).toEqual([])
+  })
+
   it("a process with no recorded folder, or a failed read, is left alone", () => {
     const f = new FakeFactory(() => undefined)
     const r = new ProcessRegistry({ factory: f, idleTimeoutMs: 60_000, currentConfigDir: () => { throw new Error("boom") } })
