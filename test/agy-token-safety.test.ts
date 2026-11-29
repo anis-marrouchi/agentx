@@ -68,6 +68,7 @@ describe("agy tokens: credential shapes", () => {
     // A literal value next to the same key is still a secret.
     expect(redactSecrets("const token = 'abc123def456ghi'")).toBe("const [redacted]'")
     expect(redactSecrets("password: hunter2hunter2")).toBe("[redacted]")
+    expect(redactSecrets("password=correcthorsebattery")).toBe("[redacted]")
   })
 })
 

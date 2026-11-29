@@ -69,9 +69,10 @@ const SECRET_PATTERNS: RegExp[] = [
   /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/,                   // Telegram bot token
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, // JWT
-  // `token = value`. Code is not a value: a call (`getToken()`) or a plain
-  // name with no digit (`config.token`, `YOUR_TOKEN`) is left alone.
-  /\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token)\s*[:=]\s*["']?(?![\w$.]+\(|[A-Za-z_$.]+(?![^\s"',;]))[^\s"',;]{8,}/i,
+  // `token = value`. Code is not a value: a call (`getToken()`) or a name
+  // with a dot or `$` and no digit (`config.token`, `$OTHER_TOKEN`) is left
+  // alone. A plain word (`password=correcthorse`) is still a secret.
+  /\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token)\s*[:=]\s*["']?(?![\w$.]+\(|[A-Za-z_]*[.$][A-Za-z_$.]*(?![^\s"',;]))[^\s"',;]{8,}/i,
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s:/@]{6,}@/i,  // URL with user:password@
 ]
 
