@@ -26,10 +26,8 @@ import type { HubLayoutView } from "../layout"
 import { shellNav, type ShellMenu, type ShellNavItem } from "../shell"
 import { shortAgo, type ShellPane, type TasksView } from "../tasks"
 import { TasksViewSwitch } from "../pages/ShellTasks"
-import { AfCount, AfSkeletonRows, Icon, Kbd, Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
-import { ltModel, ltProvider } from "../../daemon/ui/pages/wall-tree"
-import { engineName } from "../settings/data"
-import { EngineLogo } from "../settings/parts"
+import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { EngineMark } from "./EngineMark"
 import {
   STATE_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
   type HaModel, type HaOpen, type HaRow, type MenuGroup, type MenuSeen,
@@ -138,40 +136,9 @@ export function AgentFace({ r, rail }: { r: HaRow; rail?: boolean }) {
   )
 }
 
-/** An agent's engine logo (#2374 Machines rows, #2615: the engine when it
- *  runs on another CLI than Claude Code, else its model's family). A click
- *  opens its engine, model and computer. Nothing when the snapshot has
- *  neither engine nor model. */
-export function EngineMark({ r }: { r: HaRow }) {
-  if (!r.tier && !r.model) return null
-  const engine = engineName(r.tier)
-  return (
-    <Popover>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <button type="button" data-slot="menu-engine" aria-label={r.name + "'s engine: " + engine} className={cn("mr-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm hover:bg-(--ax-surface-2)", ring)}>
-              <EngineLogo tier={ltProvider(r.model, r.tier)} />
-            </button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent>{engine}</TooltipContent>
-      </Tooltip>
-      <PopoverContent side="right" className="w-60 p-3 text-xs" data-slot="menu-engine-details">
-        <p className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-foreground"><EngineLogo tier={r.tier} />{engine}</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-muted-foreground">
-          <dt>Model</dt>
-          <dd className="min-w-0 truncate font-mono text-foreground" title={r.model || undefined}>{r.model ? ltModel(r.model) : "The engine's default"}</dd>
-          {r.node ? <><dt>Computer</dt><dd className="min-w-0 truncate text-foreground">{r.node}</dd></> : null}
-        </dl>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 /** One agent: its face, name, numbers and age, then the state icon and
  *  what it is doing. Selecting it opens its chat in the centre. */
-function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: () => void }) {
+function AgentRow({ r, current, owner, onPick }: { r: HaRow; current: boolean; owner: boolean; onPick: () => void }) {
   const word = haStateWord(r.state)
   // A Needs you row says its numbers in words (#2505): "4 for you" and
   // "asked 40m"; its run numbers and age are left out.
@@ -205,7 +172,7 @@ function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: 
         </span>
         <span className="sr-only"> ({word})</span>
       </button>
-      <EngineMark r={r} />
+      <EngineMark r={r} owner={owner} onChat={onPick} />
       {r.unread ? (
         <span className="mr-2 shrink-0" data-slot="menu-for-you">
           {ask.count
@@ -218,7 +185,7 @@ function AgentRow({ r, current, onPick }: { r: HaRow; current: boolean; onPick: 
 }
 
 /** A group: chevron, title and count, then its rows and Show all (N). */
-function AgentGroup({ g, agent, onPick, onFold, onMore }: { g: MenuGroup; agent?: string; onPick: (id: string) => void; onFold: () => void; onMore: () => void }) {
+function AgentGroup({ g, agent, owner, onPick, onFold, onMore }: { g: MenuGroup; agent?: string; owner: boolean; onPick: (id: string) => void; onFold: () => void; onMore: () => void }) {
   return (
     <section data-shell-group={g.id} aria-label={g.label}>
       <button type="button" aria-expanded={g.open} onClick={onFold} className={cn("mt-1.5 mb-0.5 flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-foreground hover:bg-(--ax-surface-2) cursor-pointer", ring)}>
@@ -228,7 +195,7 @@ function AgentGroup({ g, agent, onPick, onFold, onMore }: { g: MenuGroup; agent?
       </button>
       {g.open ? (
         <>
-          {g.rows.map((r) => <AgentRow key={r.id} r={r} current={r.id === agent} onPick={() => onPick(r.id)} />)}
+          {g.rows.map((r) => <AgentRow key={r.id} r={r} current={r.id === agent} owner={owner} onPick={() => onPick(r.id)} />)}
           {g.more ? (
             <button type="button" aria-expanded={!g.capped} onClick={onMore} className={cn("mb-1 block w-full rounded-sm py-1 pr-2 pl-[46px] text-left text-[12.5px] text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground cursor-pointer", ring)}>
               {g.capped ? `Show all (${g.total})` : "Show fewer"}
@@ -315,7 +282,7 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
           ) : null}
           {!model ? <AfSkeletonRows /> : groups.length ? groups.map((g) => (
             <AgentGroup
-              key={g.id} g={g} agent={pane === "chat" ? agent : undefined} onPick={pick}
+              key={g.id} g={g} agent={pane === "chat" ? agent : undefined} owner={owner} onPick={pick}
               onFold={() => setFold(g.fold, !g.open)} onMore={() => { if (g.more) setFold(g.more, g.capped) }}
             />
           )) : needle ? (
