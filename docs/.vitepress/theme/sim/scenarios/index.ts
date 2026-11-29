@@ -4,5 +4,13 @@ import type { Scenario } from "../types"
 import askAnAgent from "./ask-an-agent.json"
 import sayYes from "./say-yes.json"
 import aTeam from "./a-team.json"
+import connectTelegram from "./connect-telegram.json"
 
-export const scenarios = [askAnAgent, sayYes, aTeam] as Scenario[]
+export const scenarios = [askAnAgent, sayYes, aTeam, connectTelegram] as Scenario[]
+
+/** One example by id (a docs page that shows only that one, #2664). */
+export const scenario = (id: string): Scenario => {
+  const s = scenarios.find((x) => x.id === id)
+  if (!s) throw new Error("no example " + id + " in docs/.vitepress/theme/sim/scenarios")
+  return s
+}

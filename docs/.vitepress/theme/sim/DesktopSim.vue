@@ -7,9 +7,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import DesktopWindow from "./DesktopWindow.vue"
 import SimCursor from "./SimCursor.vue"
 import SimTerminal from "./SimTerminal.vue"
+import SimChat from "./SimChat.vue"
 import { createGate, runScenario, type AppOrigin, type RunResult, type SceneApi } from "./player"
 import { createStubBridge } from "./stub-bridge"
-import type { AppBridge, Form, Scenario } from "./types"
+import type { AppBridge, Form, Scenario, Win } from "./types"
 
 const props = defineProps<{
   scenarios: Scenario[]
@@ -24,7 +25,6 @@ const props = defineProps<{
   form?: Form
 }>()
 
-type Win = "terminal" | "app"
 type PlayState = "idle" | "playing" | "paused" | "done"
 
 const root = ref<HTMLElement | null>(null)
@@ -32,6 +32,7 @@ const stage = ref<HTMLElement | null>(null)
 const iframe = ref<HTMLIFrameElement | null>(null)
 const appBody = ref<HTMLElement | null>(null)
 const term = ref<InstanceType<typeof SimTerminal> | null>(null)
+const chat = ref<InstanceType<typeof SimChat> | null>(null)
 
 const current = ref(0)
 const state = ref<PlayState>("idle")
@@ -40,8 +41,11 @@ const caption = ref("")
 const termOpen = ref(false)
 const termTitle = ref("Terminal")
 const appRunning = ref(false)
+/** The chat app window (a simulated Telegram, #2664). */
+const chatOn = ref(false)
+const chatTitle = ref("Telegram (simulated)")
 const focused = ref<Win | null>(null)
-const z = ref<Record<Win, number>>({ terminal: 1, app: 2 })
+const z = ref<Record<Win, number>>({ terminal: 1, app: 2, chat: 1 })
 const cursor = ref({ x: 0, y: 0, pulse: 0, shown: false })
 const reduced = ref(false)
 const isDark = ref(false)
@@ -86,8 +90,15 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, reduced.val
 
 function focus(win: Win) {
   focused.value = win
-  const top = Math.max(z.value.terminal, z.value.app)
-  if (z.value[win] !== top || z.value.terminal === z.value.app) z.value = { ...z.value, [win]: top + 1 }
+  const others = (Object.keys(z.value) as Win[]).filter((w) => w !== win).map((w) => z.value[w])
+  const top = Math.max(...others)
+  if (z.value[win] <= top) z.value = { ...z.value, [win]: top + 1 }
+}
+
+/** An element's centre in scene px. */
+function centre(el: Element) {
+  const { r, x, y } = stagePoint(el)
+  return { x: x + r.width / 2, y: y + r.height / 2 }
 }
 
 function stagePoint(el: Element) {
@@ -111,8 +122,32 @@ const scene: SceneApi = {
   },
   async terminalClose() {
     termOpen.value = false
-    focused.value = appRunning.value ? "app" : null
+    focused.value = appRunning.value ? "app" : chatOn.value ? "chat" : null
     await pause(140)
+  },
+  async chatOpen(chats, title) {
+    chatTitle.value = title || "Telegram (simulated)"
+    chat.value?.setChats(chats)
+    chatOn.value = true
+    focus("chat")
+    await pause(240)
+  },
+  async chatSelect(id) {
+    const c = chat.value!
+    // Another chat is open: the pointer is on its back arrow (chatPoint);
+    // back to the list, then over to the chat.
+    if (c.isOpen()) {
+      await c.back()
+      const row = c.el({ chat: id })
+      if (row) { const p = centre(row); await scene.moveCursorTo(p.x, p.y); await scene.clickPulse() }
+    }
+    await c.select(id)
+  },
+  async chatSend(text, perCharMs) { focus("chat"); await chat.value!.send(text, perCharMs) },
+  async chatReceive(id, text, typingMs) { await chat.value!.receive(id, text, typingMs) },
+  chatPoint(spot) {
+    const el = chat.value?.el(spot)
+    return el ? centre(el) : null
   },
   async appOpen() {
     appRunning.value = true
@@ -141,7 +176,9 @@ let ac: AbortController | null = null
 
 function resetScene() {
   term.value?.reset()
+  chat.value?.reset()
   termOpen.value = false
+  chatOn.value = false
   appRunning.value = false
   focused.value = null
   caption.value = ""
@@ -256,7 +293,7 @@ onBeforeUnmount(() => {
 })
 
 const playLabel = computed(() => (state.value === "playing" ? "Pause" : state.value === "paused" ? "Resume" : "Play"))
-const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.value === "terminal" ? "Terminal" : ""))
+const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.value === "terminal" ? "Terminal" : focused.value === "chat" ? "Telegram" : ""))
 </script>
 
 <template>
@@ -272,7 +309,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
     data-slot="desktop-sim"
   >
     <div v-if="!record" class="dsim-bar">
-      <div class="dsim-picker" role="group" aria-label="Examples">
+      <div v-if="scenarios.length > 1" class="dsim-picker" role="group" aria-label="Examples">
         <button
           v-for="(s, i) in scenarios"
           :key="s.id"
@@ -299,7 +336,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
       <p v-if="scenario" class="dsim-blurb">{{ scenario.blurb }}</p>
     </div>
 
-    <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning }">
+    <div ref="stage" class="dsim-stage" :class="{ 'app-on': appRunning, 'chat-on': chatOn }">
       <div class="dsim-wall" aria-hidden="true" />
 
       <div v-if="phone" class="dsim-status" aria-hidden="true">
@@ -327,6 +364,10 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
         </div>
       </DesktopWindow>
 
+      <DesktopWindow class="dsim-chat-win" :title="chatTitle" :bare="phone" :open="chatOn" :focused="focused === 'chat'" :z="z.chat" @focus="focus('chat')">
+        <SimChat ref="chat" :instant="reduced" />
+      </DesktopWindow>
+
       <div class="dsim-caption-wrap" aria-live="polite">
         <Transition name="dsim-cap" mode="out-in">
           <p v-if="caption" :key="caption" class="dsim-caption">{{ caption }}</p>
@@ -339,6 +380,9 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
         </span>
         <span class="dsim-tile t-agentx" :class="{ on: appRunning }" title="AgentX">
           <svg viewBox="0 0 24 24"><path d="M6.5 18 12 6l5.5 12M8.6 13.6h6.8" /></svg>
+        </span>
+        <span v-if="chatOn" class="dsim-tile t-chat on" title="Telegram (simulated)">
+          <svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3.5 21l1.4-4.8A8.5 8.5 0 1 1 21 12z" /></svg>
         </span>
         <span class="dsim-tile t-files" title="Files">
           <svg viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
@@ -486,6 +530,11 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
    as large as the scene allows and can be read without Full screen. The
    caption moves to the top, clear of the app's message box. */
 .dsim:not(.phone) .app-on .dsim-app-win { inset: 26px 0 0 0; width: auto; border-radius: 0; }
+/* The chat app (#2664): a narrow window on the left; with the AgentX window
+   open, the two share the desktop side by side, chat 30 %, Hub the rest. */
+.dsim-chat-win { left: 3%; top: calc(26px + 3%); bottom: 106px; width: 30%; }
+.dsim:not(.phone) .app-on.chat-on .dsim-chat-win { inset: 26px auto 0 0; width: 30%; border-radius: 0; }
+.dsim:not(.phone) .app-on.chat-on .dsim-app-win { left: 30%; }
 .dsim-dock { transition: transform 220ms ease-out, opacity 220ms ease-out; }
 .dsim:not(.phone) .app-on .dsim-dock { opacity: 0; transform: translate(-50%, 140%); pointer-events: none; }
 .dsim:not(.phone) .app-on .dsim-caption-wrap { top: 38px; bottom: auto; }
@@ -586,7 +635,7 @@ const topName = computed(() => (focused.value === "app" ? "AgentX" : focused.val
 .dsim.phone.big .dsim-stage, .dsim.phone.record .dsim-stage { aspect-ratio: auto; max-height: none; }
 .dsim.phone .dsim-wall { background: var(--vp-c-bg); }
 .dsim.phone .dsim-term-win { display: none; }
-.dsim.phone .dsim-app-win { inset: 28px 0 44px 0; width: auto; }
+.dsim.phone .dsim-app-win, .dsim.phone .dsim-chat-win { inset: 28px 0 44px 0; width: auto; }
 .dsim-status {
   position: absolute;
   inset: 0 0 auto 0;

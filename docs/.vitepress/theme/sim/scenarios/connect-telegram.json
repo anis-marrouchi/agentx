@@ -1,0 +1,117 @@
+{
+  "id": "connect-telegram",
+  "title": "Connect Telegram",
+  "blurb": "Make a Telegram bot, add it in Settings, say who may use it, then message it and watch the agent answer.",
+  "seed": {
+    "agents": [
+      { "id": "cx", "name": "CX", "role": "Answers customers", "status": "idle" },
+      { "id": "coder", "name": "Coder", "role": "Writes and fixes code", "status": "done" },
+      { "id": "writer", "name": "Writer", "role": "Writes posts and pages", "status": "done" }
+    ],
+    "threads": [],
+    "waiting": [],
+    "requests": [],
+    "loadMs": 500
+  },
+  "steps": [
+    { "do": "caption", "text": "Connect Telegram, so you can message an agent from your phone." },
+    { "do": "app.open", "hash": "#page=home&agent=cx" },
+    { "do": "wait", "ms": 900 },
+
+    { "do": "caption", "text": "First make a bot. In Telegram, open BotFather, the official bot for creating bots." },
+    { "do": "chat.open", "chats": [
+      { "id": "botfather", "name": "BotFather", "line": "Creates and manages Telegram bots", "bot": true }
+    ] },
+    { "do": "chat.select", "chat": "botfather" },
+    { "do": "chat.start" },
+    { "do": "chat.receive", "chat": "botfather", "text": "I can help you create and manage Telegram bots.\n\n/newbot - create a new bot\n/mybots - edit your bots" },
+    { "do": "chat.send", "text": "/newbot" },
+    { "do": "chat.receive", "chat": "botfather", "text": "Alright, a new bot. What should it be called? Send me a name." },
+    { "do": "chat.send", "text": "Olive Support" },
+    { "do": "chat.receive", "chat": "botfather", "text": "Good. Now choose a username for your bot. It must end in bot, like example_support_bot." },
+    { "do": "chat.send", "text": "olive_support_bot" },
+    { "do": "chat.receive", "chat": "botfather", "text": "Done! Your new bot is t.me/olive_support_bot.\n\nUse this token to access the HTTP API:\n123456:DEMO-not-a-real-token\n\nKeep your token secure: anyone who has it can control your bot." },
+    { "do": "caption", "text": "BotFather gives you the bot's token. Treat it like a password." },
+    { "do": "wait", "ms": 2400 },
+
+    { "do": "caption", "text": "The token goes in the .env file next to agentx.json, never in the Hub.", "on": "computer" },
+    { "do": "terminal.open" },
+    { "do": "terminal.type", "text": "echo 'TG_SUPPORT_BOT_TOKEN=123456:DEMO-not-a-real-token' >> .env" },
+    { "do": "wait", "ms": 1400, "on": "computer" },
+    { "do": "terminal.close" },
+    { "do": "caption", "text": "On your computer, put the token in the .env file next to agentx.json: TG_SUPPORT_BOT_TOKEN=…", "on": "phone" },
+    { "do": "wait", "ms": 3000, "on": "phone" },
+
+    { "do": "caption", "text": "In the Hub, open Settings, then Channels. Telegram opens first." },
+    { "do": "focus", "window": "app" },
+    { "do": "app.click", "target": "label:Open the menu", "on": "phone" },
+    { "do": "wait", "ms": 500, "on": "phone" },
+    { "do": "app.click", "target": "text:Settings" },
+    { "do": "wait", "ms": 900 },
+    { "do": "app.click", "target": "text:Channels" },
+    { "do": "wait", "ms": 1200 },
+
+    { "do": "caption", "text": "Add the bot: a name for the account, the agent that answers, and the token's .env name." },
+    { "do": "app.click", "target": "text:Add account" },
+    { "do": "wait", "ms": 600 },
+    { "do": "app.type", "target": "placeholder:support", "text": "support" },
+    { "do": "app.type", "target": "placeholder:my_bot", "text": "olive_support_bot" },
+    { "do": "app.type", "target": "placeholder:TG_SUPPORT_BOT_TOKEN", "text": "TG_SUPPORT_BOT_TOKEN" },
+    { "do": "wait", "ms": 700 },
+    { "do": "app.click", "target": "css:[role=dialog] button[type=submit]" },
+    { "do": "wait", "ms": 900 },
+    { "do": "caption", "text": "The account is added: it answers as CX, and the Telegram connector is on." },
+    { "do": "wait", "ms": 2600 },
+
+    { "do": "caption", "text": "It is your first bot, so restart the daemon once.", "on": "computer" },
+    { "do": "terminal.open" },
+    { "do": "terminal.type", "text": "agentx daemon restart --when-idle", "output": ["  No tasks running.", "  Restarting...", "  Daemon is back (PID 4242) after 3s."], "delayMs": 700 },
+    { "do": "wait", "ms": 1200, "on": "computer" },
+    { "do": "terminal.close" },
+    { "do": "caption", "text": "It is your first bot, so restart the daemon once: agentx daemon restart --when-idle, on your computer.", "on": "phone" },
+    { "do": "wait", "ms": 3000, "on": "phone" },
+
+    { "do": "caption", "text": "Say who may use the bot: your Telegram @username or user id. This list covers every bot that has no list of its own." },
+    { "do": "app.click", "target": "text:Machine" },
+    { "do": "wait", "ms": 900 },
+    { "do": "app.click", "target": "text:Edit file" },
+    { "do": "wait", "ms": 600 },
+    { "do": "app.type", "target": "label:agentx.json", "after": "\"group\": \"mention-required\"", "text": ",\n        \"allowFrom\": [\"@you\"]" },
+    { "do": "wait", "ms": 900 },
+    { "do": "app.click", "target": "text:Save" },
+    { "do": "wait", "ms": 1800 },
+
+    { "do": "caption", "text": "Now try it: message your bot in Telegram." },
+    { "do": "chat.open", "chats": [
+      { "id": "olive", "name": "Olive Support", "line": "Your new bot", "bot": true }
+    ] },
+    { "do": "chat.select", "chat": "olive" },
+    { "do": "chat.start" },
+    { "do": "chat.send", "text": "Is the checkout on the Olive & Co site fixed?" },
+    { "do": "wait", "ms": 500 },
+
+    { "do": "caption", "text": "The message lands in AgentX as a task, like any other." },
+    { "do": "focus", "window": "app" },
+    { "do": "app.go", "hash": "#page=feed-preview" },
+    { "do": "app.push", "event": { "kind": "request", "request": {
+      "id": "req-telegram-checkout", "headline": "Is the checkout on the Olive & Co site fixed?", "agent": "cx",
+      "askedBy": "@you", "chat": { "channel": "telegram", "chatId": "5550001" }
+    } } },
+    { "do": "wait", "ms": 900 },
+    { "do": "app.push", "event": { "kind": "run", "request": "req-telegram-checkout", "lineMs": 800, "await": true, "lines": [
+      { "thought": "Check what Coder did on the checkout today." },
+      { "tool": "Read", "input": "{\"file\":\"site/checkout.js\"}", "result": "the click handler is bound again (line 42)" },
+      { "tool": "Bash", "input": "npm test -- checkout", "result": "checkout: 6 passed" },
+      "Yes. Coder fixed it this morning: the checkout button works again, and the checkout test passes."
+    ], "result": "Yes. Coder fixed it this morning: the checkout button works again, and the checkout test passes." } },
+
+    { "do": "wait", "ms": 1200 },
+    { "do": "caption", "text": "The answer comes back in the same Telegram chat." },
+    { "do": "focus", "window": "chat" },
+    { "do": "chat.receive", "chat": "olive", "text": "Yes. Coder fixed it this morning: the checkout button works again, and the checkout test passes.", "typingMs": 700 },
+    { "do": "wait", "ms": 2600 },
+    { "do": "caption", "text": "Set it up for real: follow the steps on the Connect Telegram page." },
+    { "do": "wait", "ms": 3200 },
+    { "do": "caption", "text": "" }
+  ]
+}

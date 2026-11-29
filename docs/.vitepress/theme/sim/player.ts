@@ -4,7 +4,11 @@
 // windows, terminal, pointer, caption) and an AppBridge (the AgentX window).
 // Pure TS with no DOM, so a test can pass a fake scene and a fake bridge.
 
-import type { AppBridge, Form, Scenario, SimRect, Step } from "./types"
+import type { AppBridge, Form, Scenario, SimChat, SimRect, Step, Win } from "./types"
+
+/** A spot in the chat app window the pointer can go to: a chat in the
+ *  list, the open chat's Start button, or its message box. */
+export type ChatSpot = { chat: string } | "start" | "composer"
 
 /** Where the app's page sits in the scene: its top-left corner in scene px,
  *  and how many scene px one app px takes (the app may be drawn scaled). */
@@ -22,7 +26,18 @@ export interface SceneApi {
   terminalClose(): Promise<void>
   /** Shows the AgentX window with its opening animation. */
   appOpen(): Promise<void>
-  focus(win: "terminal" | "app"): void
+  focus(win: Win): void
+  /** Opens the chat app window with these chats, or brings it to the front. */
+  chatOpen(chats: SimChat[], title?: string): Promise<void>
+  /** Opens a chat of the list. */
+  chatSelect(chat: string): Promise<void>
+  /** Types the text in the open chat's message box (`perCharMs` per
+   *  character) and sends it. */
+  chatSend(text: string, perCharMs: number): Promise<void>
+  /** A message arrives in a chat after `typingMs` of "typing…". */
+  chatReceive(chat: string, text: string, typingMs: number): Promise<void>
+  /** Where a spot of the chat window is, in scene px; null when not shown. */
+  chatPoint(spot: ChatSpot): { x: number; y: number } | null
   /** Glides the pointer to (x, y) in scene px; resolves when it arrives. */
   moveCursorTo(x: number, y: number): Promise<void>
   /** Shows the click ring under the pointer. */
@@ -45,7 +60,7 @@ export interface RunOptions {
 }
 
 /** The steps that play on this screen: those with no `on` or a matching
- *  one; on a phone, never the terminal ones. */
+ *  one; on a phone, never the terminal ones (the chat ones do play). */
 export function stepsFor(s: Scenario, form: Form = "computer"): Step[] {
   return s.steps.filter((st) => (!st.on || st.on === form) && !(form === "phone" && st.do.startsWith("terminal.")))
 }
@@ -96,6 +111,14 @@ export async function runScenario(s: Scenario, scene: SceneApi, app: AppBridge, 
     await run(scene.clickPulse())
   }
 
+  async function pointAtChat(spot: ChatSpot) {
+    scene.focus("chat")
+    const p = scene.chatPoint(spot)
+    if (!p) throw new Error(`not in the chat window: ${typeof spot === "string" ? spot : "chat " + spot.chat}`)
+    await run(scene.moveCursorTo(p.x, p.y))
+    await run(scene.clickPulse())
+  }
+
   const steps = stepsFor(s, opts.form)
   try {
     for (let i = 0; i < steps.length; i++) {
@@ -114,8 +137,13 @@ export async function runScenario(s: Scenario, scene: SceneApi, app: AppBridge, 
         case "app.open": await run(Promise.all([scene.appOpen(), app.load(step.hash, s.seed)])); break
         case "app.go": scene.focus("app"); await run(app.go(step.hash)); break
         case "app.click": await pointAt(step.target); await run(app.click(step.target)); break
-        case "app.type": await pointAt(step.target); await run(app.type(step.target, step.text, ms(TYPE_MS))); break
+        case "app.type": await pointAt(step.target); await run(app.type(step.target, step.text, ms(TYPE_MS), step.after)); break
         case "app.push": await run(app.push(step.event)); break
+        case "chat.open": await run(scene.chatOpen(step.chats, step.title)); break
+        case "chat.select": await pointAtChat({ chat: step.chat }); await run(scene.chatSelect(step.chat)); break
+        case "chat.start": await pointAtChat("start"); await run(scene.chatSend("/start", 0)); break
+        case "chat.send": await pointAtChat("composer"); await run(scene.chatSend(step.text, ms(TYPE_MS))); break
+        case "chat.receive": await run(scene.chatReceive(step.chat, step.text, ms(step.typingMs ?? 900))); break
         case "focus": scene.focus(step.window); break
       }
     }

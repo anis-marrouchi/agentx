@@ -179,10 +179,10 @@ const ops: Record<string, (args: any) => unknown> = {
     clickEl(el)
     await sleep(250)
   },
-  type: async (a: { target: string; text: string; perCharMs?: number }) => {
+  type: async (a: { target: string; text: string; perCharMs?: number; after?: string }) => {
     const el = await waitTarget(a.target)
     if (!el) throw new Error("not on screen: " + a.target)
-    await typeInto(el, a.text, a.perCharMs ?? 35)
+    await typeInto(el, a.text, a.perCharMs ?? 35, a.after)
   },
   push: async (a: { event: SimEvent }) => { await backend?.push(a.event, sleep) },
   theme: (a: { dark: boolean }) => theme(a.dark),

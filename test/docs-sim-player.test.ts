@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { createGate, runScenario, stepsFor, type SceneApi } from "../docs/.vitepress/theme/sim/player"
 import type { AppBridge, Scenario, Step } from "../docs/.vitepress/theme/sim/types"
 
-function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | null; origin?: { x: number; y: number; scale?: number } } = {}) {
+function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | null; origin?: { x: number; y: number; scale?: number }; chatPoint?: { x: number; y: number } | null } = {}) {
   const log: string[] = []
   const scene: SceneApi = {
     caption: (t) => { log.push(`caption:${t}`) },
@@ -14,6 +14,14 @@ function fakes(opts: { rect?: { x: number; y: number; w: number; h: number } | n
     moveCursorTo: async (x, y) => { log.push(`cursor:${x},${y}`) },
     clickPulse: async () => { log.push("pulse") },
     appOrigin: () => opts.origin ?? { x: 0, y: 0 },
+    chatOpen: async (chats) => { log.push(`chat.open:${chats.map((c) => c.id).join(",")}`) },
+    chatSelect: async (id) => { log.push(`chat.select:${id}`) },
+    chatSend: async (t) => { log.push(`chat.send:${t}`) },
+    chatReceive: async (id, t) => { log.push(`chat.receive:${id}:${t}`) },
+    chatPoint: (spot) => {
+      log.push(`chat.point:${typeof spot === "string" ? spot : spot.chat}`)
+      return opts.chatPoint === undefined ? { x: 5, y: 6 } : opts.chatPoint
+    },
   }
   const app: AppBridge = {
     load: async (h) => { log.push(`load:${h}`) },
@@ -117,5 +125,45 @@ describe("docs sim player", () => {
     expect(words("computer")).toEqual(["both", "pc", "terminal.open"])
     expect(words("phone")).toEqual(["both", "ph"])
     expect(stepsFor(s)).toEqual(stepsFor(s, "computer"))
+  })
+
+  it("drives the chat window: the pointer goes to the chat, Start or the box, then it acts (#2664)", async () => {
+    const { log, scene, app } = fakes()
+    const r = await runScenario(scenario([
+      { do: "chat.open", chats: [{ id: "bf", name: "BotFather", bot: true }] },
+      { do: "chat.select", chat: "bf" },
+      { do: "chat.start" },
+      { do: "chat.send", text: "/newbot" },
+      { do: "chat.receive", chat: "bf", text: "A name?" },
+      { do: "focus", window: "chat" },
+    ]), scene, app, { signal: new AbortController().signal })
+    expect(r).toBe("done")
+    expect(log).toEqual([
+      "chat.open:bf",
+      "focus:chat", "chat.point:bf", "cursor:5,6", "pulse", "chat.select:bf",
+      "focus:chat", "chat.point:start", "cursor:5,6", "pulse", "chat.send:/start",
+      "focus:chat", "chat.point:composer", "cursor:5,6", "pulse", "chat.send:/newbot",
+      "chat.receive:bf:A name?",
+      "focus:chat",
+    ])
+  })
+
+  it("stops with the spot's name when it is not in the chat window", async () => {
+    const { scene, app } = fakes({ chatPoint: null })
+    await expect(runScenario(scenario([{ do: "chat.start" }]), scene, app, { signal: new AbortController().signal }))
+      .rejects.toThrow("not in the chat window: start")
+  })
+
+  it("passes `after` on to the app, to type inside a file", async () => {
+    const { scene, app } = fakes()
+    const seen: unknown[] = []
+    app.type = async (t, text, _ms, after) => { seen.push([t, text, after]) }
+    await runScenario(scenario([{ do: "app.type", target: "label:agentx.json", text: ",x", after: "\"group\": \"all\"" }]), scene, app, { signal: new AbortController().signal })
+    expect(seen).toEqual([["label:agentx.json", ",x", "\"group\": \"all\""]])
+  })
+
+  it("plays the chat steps on a phone too", () => {
+    const s = scenario([{ do: "chat.open", chats: [] }, { do: "terminal.open" }, { do: "chat.send", text: "hi" }])
+    expect(stepsFor(s, "phone").map((st) => st.do)).toEqual(["chat.open", "chat.send"])
   })
 })

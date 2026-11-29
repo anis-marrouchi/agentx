@@ -46,17 +46,32 @@ export function clickEl(el: HTMLElement): void {
   el.click()
 }
 
-/** Types into a text field one character at a time, as React sees typing. */
-export async function typeInto(el: HTMLElement, text: string, perCharMs: number): Promise<void> {
+/** Types into a text field one character at a time, as React sees typing.
+ *  At the end of what it holds, or, with `after`, right after the first
+ *  place that text is found (an edit inside a file, #2664); a textarea
+ *  scrolls so the typing shows. */
+export async function typeInto(el: HTMLElement, text: string, perCharMs: number, after?: string): Promise<void> {
   const field = (el.matches("textarea, input") ? el : el.querySelector("textarea, input")) as HTMLTextAreaElement | HTMLInputElement | null
   if (!field) throw new Error("not a text field")
   field.focus()
   const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
   const set = Object.getOwnPropertyDescriptor(proto, "value")!.set!
-  let v = field.value
+  let at = field.value.length
+  if (after != null) {
+    const i = field.value.indexOf(after)
+    if (i < 0) throw new Error("not in the field: " + after)
+    at = i + after.length
+  }
+  if (field instanceof HTMLTextAreaElement) {
+    const line = field.value.slice(0, at).split("\n").length - 1
+    const lh = parseFloat(getComputedStyle(field).lineHeight) || 18
+    field.scrollTop = Math.max(0, line * lh - field.clientHeight / 3)
+  }
   for (const ch of text) {
-    v += ch
-    set.call(field, v)
+    const v = field.value
+    set.call(field, v.slice(0, at) + ch + v.slice(at))
+    at += ch.length
+    field.setSelectionRange?.(at, at)
     field.dispatchEvent(new Event("input", { bubbles: true }))
     await new Promise((r) => setTimeout(r, perCharMs))
   }

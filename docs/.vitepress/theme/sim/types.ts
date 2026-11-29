@@ -46,12 +46,40 @@ type StepBody =
   | { do: "app.go"; hash: string }
   /** The pointer moves to the target and clicks it. */
   | { do: "app.click"; target: Target }
-  /** The pointer moves to the field, clicks it and types the text. */
-  | { do: "app.type"; target: Target; text: string }
+  /** The pointer moves to the field, clicks it and types the text: at the
+   *  end of what the field holds, or right after the first `after` in it
+   *  (an edit inside a file, such as agentx.json). */
+  | { do: "app.type"; target: Target; text: string; after?: string }
   /** Something happens on the backend: an agent replies, a question arrives. */
   | { do: "app.push"; event: SimEvent }
+  /** Opens the chat app window (a simulated Telegram, #2664) with these
+   *  chats in its list, or brings it to the front. */
+  | { do: "chat.open"; chats: SimChat[]; title?: string }
+  /** The pointer clicks a chat in the list; it opens. */
+  | { do: "chat.select"; chat: string }
+  /** The pointer taps the open chat's Start button: it sends `/start`. */
+  | { do: "chat.start" }
+  /** The pointer clicks the message box, types the text and sends it. */
+  | { do: "chat.send"; text: string }
+  /** A message arrives in that chat, after a short "typing…" (`typingMs`,
+   *  default 900). Markdown is not drawn: plain text, line breaks kept. */
+  | { do: "chat.receive"; chat: string; text: string; typingMs?: number }
   /** Brings a window to the front without anything else. */
-  | { do: "focus"; window: "terminal" | "app" }
+  | { do: "focus"; window: Win }
+
+/** The scene's windows. */
+export type Win = "terminal" | "app" | "chat"
+
+/** One chat in the chat app's list. */
+export interface SimChat {
+  id: string
+  /** Its name in the list and the chat's header. */
+  name: string
+  /** One line under the name in the list. */
+  line?: string
+  /** A bot: its header says "bot", and an empty chat shows a Start button. */
+  bot?: boolean
+}
 
 /** The fake backend's starting data. Every list may be empty. */
 export interface SimSeed {
@@ -62,10 +90,22 @@ export interface SimSeed {
   waiting?: SimWaiting[]
   /** Requests already on the feed when the example starts. */
   requests?: SimRequest[]
+  /** The Telegram part of agentx.json (`channels.telegram`) when the example
+   *  starts, as the daemon keeps it: Settings › Channels and Settings ›
+   *  Machine › agentx.json read and change it (#2664). Default: none. */
+  telegram?: SimTelegram
   /** How long the app's first read of each page waits, in ms (default 60),
    *  so the Hub's own loading skeletons show as they do on a real daemon
    *  (#2639 review C3). Later reads of the same page answer at once. */
   loadMs?: number
+}
+
+/** `channels.telegram` in agentx.json (src/daemon/config.ts). A token is a
+ *  `${NAME}` reference to a .env variable. */
+export interface SimTelegram {
+  enabled?: boolean
+  accounts?: Record<string, { token: string; agentBinding: string; allowFrom?: string[] }>
+  policy?: { dm?: string; group?: string; allowFrom?: string[] }
 }
 
 /** A request on the feed and its Task page. */
@@ -75,6 +115,11 @@ export interface SimRequest {
   headline: string
   /** The agent that owns it. */
   agent: string
+  /** Who asked (the Task page's Facts). Default "you". */
+  askedBy?: string
+  /** The chat it came from (the Task page's Facts: "Chat"), e.g.
+   *  `{ "channel": "telegram", "chatId": "5550001" }`. */
+  chat?: { channel: string; chatId: string }
   /** Default in_progress. */
   state?: "in_progress" | "waiting_owner" | "done"
   /** The plan's steps, in order; all start "pending". */
@@ -142,8 +187,9 @@ export interface AppBridge {
   /** The target's box, or null when it is not on screen. */
   rect(target: Target): Promise<SimRect | null>
   click(target: Target): Promise<void>
-  /** Types into the field, one character at a time (`perCharMs`, default 35). */
-  type(target: Target, text: string, perCharMs?: number): Promise<void>
+  /** Types into the field, one character at a time (`perCharMs`, default 35),
+   *  at its end or right after the text `after`. */
+  type(target: Target, text: string, perCharMs?: number, after?: string): Promise<void>
   push(event: SimEvent): Promise<void>
   /** Light or dark, to follow the docs page. */
   theme(dark: boolean): void

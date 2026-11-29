@@ -115,3 +115,59 @@ describe("desktop simulator fake backend (#2639)", () => {
     expect(runLineText({ tool: "Bash", input: "{\"command\":\"ls\"}" })).toEqual(["→ Bash({\"command\":\"ls\"})\n"])
   })
 })
+
+describe("desktop simulator fake backend: Settings and Telegram (#2664)", () => {
+  const S = "/api/admin/wall/settings"
+  type State = { agents: { id: string }[]; telegram: { enabled: boolean; accounts: { id: string; agentBinding: string; botTokenRef: string }[] } }
+
+  it("Settings reads answer: state, org, tokens, the file, and this computer answers", () => {
+    const b = new SimBackend(seed())
+    const st = get(b, "/api/admin/state").json as State
+    expect(st.agents.map((a) => a.id)).toEqual(["coder", "devops"])
+    expect(st.telegram).toEqual({ enabled: false, accounts: [] })
+    expect(get(b, "/api/admin/org").status).toBe(200)
+    expect(get(b, "/api/admin/tokens").json).toEqual([])
+    expect(JSON.parse((get(b, "/api/admin/config/hidden").json as { raw: string }).raw)).toMatchObject({ agents: { coder: { name: "Coder" } } })
+    expect(get(b, "/api/live?quick=1").json).toMatchObject({ nodes: [{ name: "This computer", reachable: true }] })
+    expect(b.misses).toEqual([])
+  })
+
+  it("adding a Telegram account works as the daemon's: connector on, token as a ref, no bot username kept", () => {
+    const b = new SimBackend(seed())
+    const r = post(b, S + "/channels/telegram", { id: "support", agentBinding: "coder", botUsername: "olive_support_bot", botTokenEnv: "TG_SUPPORT_BOT_TOKEN" })
+    expect(r).toEqual({ status: 200, json: { summary: 'added telegram account "support"', hint: "Add TG_SUPPORT_BOT_TOKEN=<bot-token> to your .env file." } })
+    expect((get(b, "/api/admin/state").json as State).telegram).toEqual({ enabled: true, accounts: [{ id: "support", agentBinding: "coder", botTokenRef: "${TG_SUPPORT_BOT_TOKEN}" }] })
+    const file = JSON.parse((get(b, "/api/admin/config/hidden").json as { raw: string }).raw)
+    expect(file.channels.telegram).toEqual({ enabled: true, accounts: { support: { token: "${TG_SUPPORT_BOT_TOKEN}", agentBinding: "coder" } }, policy: { dm: "pair", group: "mention-required" } })
+  })
+
+  it("refuses what the daemon refuses", () => {
+    const b = new SimBackend(seed())
+    expect(post(b, S + "/channels/telegram", { id: "", agentBinding: "coder", botTokenEnv: "X" }).status).toBe(400)
+    expect(post(b, S + "/channels/telegram", { id: "s", agentBinding: "nobody", botTokenEnv: "TG_X" }).json).toEqual({ error: 'Unknown agent "nobody".' })
+    expect(post(b, S + "/channels/telegram", { id: "s", agentBinding: "coder", botTokenEnv: "123:abc" }).status).toBe(400)
+    post(b, S + "/channels/telegram", { id: "s", agentBinding: "coder", botTokenEnv: "TG_X" })
+    expect(post(b, S + "/channels/telegram", { id: "s", agentBinding: "coder", botTokenEnv: "TG_X" }).json).toEqual({ error: 'Telegram account "s" already exists.' })
+  })
+
+  it("saving agentx.json keeps its allow list, with a backup path", () => {
+    const b = new SimBackend(seed())
+    post(b, S + "/channels/telegram", { id: "support", agentBinding: "coder", botTokenEnv: "TG_SUPPORT_BOT_TOKEN" })
+    const raw = (get(b, "/api/admin/config/hidden").json as { raw: string }).raw
+    const edited = raw.replace('"group": "mention-required"', '"group": "mention-required",\n        "allowFrom": ["@you"]')
+    expect(edited).not.toBe(raw)
+    const r = post(b, S + "/config/raw", { raw: edited })
+    expect(r.status).toBe(200)
+    expect((r.json as { backupPath: string }).backupPath).toMatch(/agentx\.json\.bak\.\d+$/)
+    expect(b.telegram?.policy?.allowFrom).toEqual(["@you"])
+    expect(post(b, S + "/config/raw", { raw: "{ nope" }).status).toBe(400)
+  })
+
+  it("a request from a chat says who asked and which chat", async () => {
+    const b = new SimBackend(seed())
+    await b.push({ kind: "request", request: { id: "req-tg", headline: "Fixed?", agent: "coder", askedBy: "@you", chat: { channel: "telegram", chatId: "5550001" } } }, noWait)
+    const t = get(b, "/api/admin/wall/thread?id=req-tg").json as { post: { askedBy: string; group: unknown }; events: { who: string }[] }
+    expect(t.post).toMatchObject({ askedBy: "@you", group: { channel: "telegram", chatId: "5550001" } })
+    expect(t.events[0].who).toBe("@you")
+  })
+})
