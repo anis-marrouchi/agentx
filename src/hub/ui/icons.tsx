@@ -8,7 +8,7 @@ import {
   FileText, Folder, FolderGit2, Gauge, GitBranch, GitMerge, GitPullRequest, Globe, GripVertical, Hash, Heading, History, Hourglass, House, Inbox,
   Info, Kanban, KeyRound, LayoutDashboard, LayoutList, Link, List, ListChecks, ListFilter, ListTodo, LoaderCircle, Mail, Megaphone, Menu,
   MessageCircle, MessageSquare, MessageSquareMore, Mic, Monitor, Moon, Network, OctagonX, PanelLeft, PanelRight, Pause, Pencil, PencilLine, Phone,
-  Play, Plug, Plus, Radio, RefreshCw, Repeat2, RotateCcw, Rows3, Search, Send, Server, Settings, Settings2, Shapes, ShieldCheck, Smartphone, Square,
+  Play, Plug, Plus, Radio, RefreshCw, Repeat2, RotateCcw, Rows3, Search, Send, Server, Settings, Settings2, Shapes, ShieldCheck, SlidersHorizontal, Smartphone, Square,
   SquareKanban, SquareTerminal, Star, SunMoon, Table, Timer, Trash2, TriangleAlert, Undo2, Unlink, Unplug, User, UserRound, UserRoundPlus, Users,
   Webhook, Workflow, X, Zap,
 } from "lucide-static"
@@ -31,7 +31,7 @@ const ICONS: Record<string, string> = {
   "moon": Moon, "network": Network, "octagon-x": OctagonX, "panel-left": PanelLeft, "panel-right": PanelRight, "pause": Pause, "pencil": Pencil,
   "pencil-line": PencilLine, "phone": Phone, "play": Play, "plug": Plug, "plus": Plus, "radio": Radio, "refresh-cw": RefreshCw, "repeat-2": Repeat2,
   "rotate-ccw": RotateCcw, "rows-3": Rows3, "search": Search, "send": Send, "server": Server, "settings": Settings, "settings-2": Settings2,
-  "shapes": Shapes, "shield-check": ShieldCheck, "smartphone": Smartphone, "square": Square, "square-kanban": SquareKanban,
+  "shapes": Shapes, "shield-check": ShieldCheck, "sliders-horizontal": SlidersHorizontal, "smartphone": Smartphone, "square": Square, "square-kanban": SquareKanban,
   "square-terminal": SquareTerminal, "star": Star, "sun-moon": SunMoon, "table": Table, "timer": Timer, "trash-2": Trash2,
   "triangle-alert": TriangleAlert, "undo-2": Undo2, "unlink": Unlink, "unplug": Unplug, "user": User, "user-round": UserRound,
   "user-round-plus": UserRoundPlus, "users": Users, "webhook": Webhook, "workflow": Workflow, "x": X, "zap": Zap,

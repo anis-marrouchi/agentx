@@ -27,6 +27,7 @@
 //          open menu stay. A test DOM without real nodes gets the markup.
 
 import { hubIconMap } from "./hub-lucide"
+import { FD_COLS_KEY, FD_LIST_CAP } from "./wall-feed-model"
 
 /** The icons this file draws, as strings for the browser. */
 const FD_ICONS = [
@@ -34,11 +35,6 @@ const FD_ICONS = [
   "rotate-ccw", "message-circle", "repeat-2", "timer", "folder", "link", "check", "ellipsis",
   "square", "triangle-alert", "arrow-up", "arrow-down", "chevron-down", "hourglass",
 ]
-
-/** Where "Group and columns" is kept in this browser (C21). */
-export const FD_COLS_KEY = "ax.hub.listCols"
-/** Rows the List view shows before "Show all (N)": about one screen. */
-export const FD_LIST_CAP = 10
 
 export const WALL_FEED_SCRIPT = String.raw`
   // --- The feed and the List view (#2101, wall-feed.client.ts) ---

@@ -8,13 +8,15 @@
 //
 // Plain data and pure functions, so the tests check them without a browser.
 import type { WallOwnerCard, WallPost } from "../../daemon/wall-api"
-import { fdCounts, fdGroupPosts, fdInTab, fdState, fdStates } from "../../daemon/ui/pages/wall-feed-model"
+import { fdCounts, fdGroupPosts, fdInTab, fdSortBy, fdState, fdStates } from "../../daemon/ui/pages/wall-feed-model"
 import { wsFold } from "../../daemon/ui/pages/wall-sidebar"
-import { ltRequestId, type LtTask } from "../../daemon/ui/pages/wall-tree"
+import { ltIssueRef, ltRequestId, type LtTask } from "../../daemon/ui/pages/wall-tree"
 import { buildHash } from "../router"
 
 /** The review id (pages.ts); the old feed stays on `#status=open`. */
 export const FEED_PAGE = "feed-preview"
+/** The List view's review id; the old List stays on `#view=list`. */
+export const LIST_PAGE = "list-preview"
 /** Every node's posts, quick (what is cached now), as the old feed reads them. */
 export const FEED_URL = "/api/admin/wall?peer=fleet&days=7&quick=1"
 /** After this long without a good read, "Synced" turns into "Not synced since". */
@@ -30,7 +32,7 @@ export type FeedPost = Pick<WallPost,
   node?: { name?: string; peer?: string | null } | null
   /** Open copies folded into this one (wsFold). */
   copies?: string[]
-}
+} & Partial<Pick<WallPost, "home" | "group" | "blockedBy" | "estimateMinutes" | "failedRuns" | "forgeState" | "concurrent" | "awaitingQa">>
 export interface FeedReply { posts?: FeedPost[]; pending?: boolean; owner?: boolean }
 
 /** The live snapshot's part the feed reads: who runs what, on which node. */
@@ -76,20 +78,32 @@ export function feedMatches(p: FeedPost, q: string): boolean {
   return words.every((w) => hay.includes(w))
 }
 
-export interface FeedFilters { status: string; q: string; owner: string; project: string }
+/** The filters in the address. `grp` is the List's Group by (the feed has none). */
+export interface FeedFilters { status: string; q: string; owner: string; project: string; grp: string }
 
-/** The filters from the address; the feed opens on Open. */
+/** The filters from the address; both views open on Open. */
 export function feedFilters(params: URLSearchParams): FeedFilters {
-  return { status: params.has("status") ? params.get("status") || "" : "open", q: params.get("q") || "", owner: params.get("owner") || "", project: params.get("project") || "" }
+  return {
+    status: params.has("status") ? params.get("status") || "" : "open", q: params.get("q") || "", owner: params.get("owner") || "", project: params.get("project") || "",
+    grp: params.get("grp") || "",
+  }
 }
 
-/** The address for these filters, on the review id. */
-export function feedHash(f: Partial<FeedFilters>): string {
-  return buildHash({ page: FEED_PAGE, status: f.status === undefined ? "open" : f.status || "all", q: f.q, owner: f.owner, project: f.project })
+/** The address for these filters, on a review id (the feed's unless named). */
+export function feedHash(f: Partial<FeedFilters>, page = FEED_PAGE): string {
+  return buildHash({ page, status: f.status === undefined ? "open" : f.status || "all", q: f.q, owner: f.owner, project: f.project, grp: page === LIST_PAGE ? f.grp : "" })
+}
+
+/** Feed | List: the other view with the same filters, on its review id when
+ *  this viewer has it (`pages`, the boot's), else on the old Hub's address. */
+export function viewHash(view: "feed" | "list", f: Partial<FeedFilters>, pages: readonly string[]): string {
+  const page = view === "list" ? LIST_PAGE : FEED_PAGE
+  if (pages.includes(page)) return feedHash(f, page)
+  return buildHash({ status: f.status === undefined ? "open" : f.status, view: view === "list" ? "list" : "", q: f.q, owner: f.owner, project: f.project, grp: view === "list" ? f.grp : "" })
 }
 
 /** What the feed shows: one post per item (wsFold), the filters other than
- *  status applied, then the groups for the status tab, and each tab's count
+ *  status applied, then the tab's posts and their groups, and each tab's count
  *  over the same posts (so a count never says more than its tab shows). */
 export function feedView(posts: FeedPost[], f: FeedFilters, live: FeedLive | null | undefined) {
   const rest = wsFold(posts, isOpen).filter((p) => (!f.owner || p.owner === f.owner) && (!f.project || p.project === f.project) && feedMatches(p, f.q))
@@ -98,6 +112,7 @@ export function feedView(posts: FeedPost[], f: FeedFilters, live: FeedLive | nul
   const status = f.status === "all" ? "" : f.status
   const shown = rest.filter((p) => fdInTab(stateOf(p), status))
   return {
+    posts: shown,
     groups: fdGroupPosts(shown, stateOf),
     counts: fdCounts([...states.values()], FEED_TABS.map((t) => t[0])),
     stateOf,
@@ -148,3 +163,119 @@ export function waitLine(p: FeedPost, now = Date.now()): string {
 
 /** The old Hub's address of a post (it opens there until the Task page moves). */
 export const postHash = (id: string) => buildHash({ status: "open", post: id })
+
+// --- The List view (#2101 R3): the same posts as a table ---
+//
+// The old List's columns, sort, Group by and cap (wall-feed.client.ts), as
+// data, so the React table and its tests read one set of rules.
+
+/** Status, Task, Owner, Project, Idle, Waits on, Time; then the ones a reader adds. */
+export const LIST_COLS: ReadonlyArray<readonly [string, string]> = [
+  ["state", "Status"], ["post", "Task"], ["owner", "Owner"], ["project", "Project"], ["idle", "Idle"], ["blocked", "Waits on"], ["time", "Time"],
+]
+export const LIST_MORE: ReadonlyArray<readonly [string, string]> = [["node", "Node"], ["runs", "Runs"], ["group", "Group"]]
+/** Columns of numbers: right-aligned, tabular. */
+export const LIST_NUM: ReadonlySet<string> = new Set(["idle", "time", "runs"])
+/** Group by, as the old List offers it. */
+export const LIST_GROUP_BY: ReadonlyArray<readonly [string, string]> = [["", "Nothing"], ["owner", "Owner"], ["project", "Project"], ["blocked", "Blocked by"]]
+/** An open task this many days still is amber in Idle. */
+export const LIST_OLD_DAYS = 3
+
+/** The extra columns kept in this browser (the old List's key), known ones only. */
+export function listExtraRead(raw: string | null): string[] {
+  let v: unknown = []
+  try { v = JSON.parse(raw || "[]") } catch { v = [] }
+  return Array.isArray(v) ? v.filter((k): k is string => LIST_MORE.some((c) => c[0] === k)) : []
+}
+export function listColumns(extra: readonly string[]): Array<readonly [string, string]> {
+  return [...LIST_COLS, ...LIST_MORE.filter((c) => extra.includes(c[0]))]
+}
+
+/** "2 d", "1 h", "38 m": how long it has not moved. */
+export function idleText(lastMoveAt: number, now = Date.now()): string {
+  const m = Math.max(0, Math.floor((now - lastMoveAt) / 60000))
+  return m < 60 ? m + " m" : m < 1440 ? Math.floor(m / 60) + " h" : Math.floor(m / 1440) + " d"
+}
+
+/** The chat a post came from, "channel · chat". */
+export const groupKey = (p: FeedPost) => (p.group ? p.group.channel + " · " + p.group.chatId : "")
+
+/** "#2258" from the post's issue or PR home, or "". */
+export function issueRef(p: FeedPost): string {
+  const r = p.home ? ltIssueRef(p.home.link) : ""
+  const m = r ? /[#!]\d+$/.exec(r) : null
+  return m ? m[0] : ""
+}
+
+/** Spent minutes over the estimate. */
+export const overEstimate = (p: FeedPost) => !!p.estimateMinutes && mins(p.runMs) > p.estimateMinutes
+
+/** The words under a row's state: the forge disagrees, runs overlap, QA waits. */
+export function listFlags(p: FeedPost): string[] {
+  const out: string[] = []
+  const forge = p.forgeState ? (p.forgeState.provider === "github" ? "GitHub" : "GitLab") : ""
+  if (p.forgeState?.mismatch === "forge-closed") out.push("Closed on " + forge)
+  if (p.forgeState?.mismatch === "forge-open") out.push("Open on " + forge)
+  if (p.concurrent?.length) out.push((p.concurrent[0].runs || []).length + " runs going")
+  if (p.awaitingQa) out.push("Awaiting QA")
+  return out
+}
+
+/** Who a row waits on: you for a card, else the blocker, else nobody (""). */
+export const waitsOn = (p: FeedPost, state: string) => (state === "needs" ? "You" : p.blocked ? p.blocked.who : "")
+
+export interface ListSort { key: string; dir: 1 | -1 }
+/** The List opens on Idle, the longest still first. */
+export const LIST_SORT: ListSort = { key: "idle", dir: -1 }
+/** A header click: a new column falls first, the same one turns round. */
+export const nextSort = (s: ListSort, key: string): ListSort => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : -1 })
+
+/** The value a column sorts by: the state in its order, idle as age. */
+export function listSortVal(p: FeedPost, key: string, state: string): string | number {
+  switch (key) {
+    case "state": return stateInfo(state).order
+    case "idle": return -p.lastMoveAt
+    case "runs": return p.runs
+    case "time": return p.runMs
+    case "owner": return p.owner
+    case "project": return p.project || ""
+    case "node": return p.node?.name || ""
+    case "blocked": return p.blocked?.who || ""
+    case "group": return groupKey(p)
+    default: return p.headline
+  }
+}
+
+/** The posts in the column's order; ties keep their order (no shuffle on refresh). */
+export function listSorted(posts: FeedPost[], sort: ListSort, stateOf: (p: FeedPost) => string): FeedPost[] {
+  return fdSortBy(posts, (p) => listSortVal(p, sort.key, stateOf(p)), sort.dir)
+}
+
+/** The group a row goes under for Group by `by`, as the old List names it. */
+export function listGroupOf(p: FeedPost, by: string, nameOf: (id: string) => string): { key: string; label: string } {
+  if (by === "owner") return { key: p.owner, label: nameOf(p.owner) }
+  if (by === "project") return p.project ? { key: p.project, label: p.project } : { key: "~", label: "Other" }
+  const b = p.blockedBy
+  if (!b) return { key: "~none", label: "No blocker recorded" }
+  if (b.kind === "owner") return { key: "~owner", label: "The owner" }
+  if (b.kind === "person") return { key: "person:" + b.who, label: b.who + " (outside person)" }
+  return { key: "agent:" + b.who, label: "@" + b.who }
+}
+
+/** Sorted rows in groups, in the order each group first shows; one group with no label when not grouped. */
+export function listGroups(rows: FeedPost[], by: string, nameOf: (id: string) => string): Array<{ key: string; label: string; posts: FeedPost[] }> {
+  if (!by) return [{ key: "", label: "", posts: rows }]
+  const out: Array<{ key: string; label: string; posts: FeedPost[] }> = []
+  const at = new Map<string, number>()
+  for (const p of rows) {
+    const g = listGroupOf(p, by, nameOf)
+    if (!at.has(g.key)) { at.set(g.key, out.length); out.push({ ...g, posts: [] }) }
+    out[at.get(g.key)!].posts.push(p)
+  }
+  return out
+}
+
+/** The line under the table. */
+export function listFoot(shown: number, total: number, open: boolean): string {
+  return `${shown} of ${total}${open ? " open tasks" : " tasks"}. Time in minutes, spent / estimate.`
+}

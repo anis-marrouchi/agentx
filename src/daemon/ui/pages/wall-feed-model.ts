@@ -14,6 +14,12 @@
 //     rows that changed, keeps focus where it was and leaves a row with an
 //     open menu alone, so nothing re-animates and nothing jumps.
 
+/** Where the List's extra columns are kept in this browser (C21); the
+ *  React List reads the same key. */
+export const FD_COLS_KEY = "ax.hub.listCols"
+/** Rows the List view shows before "Show all (N)": about one screen. */
+export const FD_LIST_CAP = 10
+
 export interface FdPostLike {
   state: string
   runs?: number
