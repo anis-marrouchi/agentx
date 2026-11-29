@@ -80,7 +80,7 @@ export function OrgCard({ org, d, b, inChart, head, home, folded, onFold, classN
       className={cn("relative flex min-w-0 flex-col gap-1.5 rounded-lg border bg-background p-2.5",
         person ? "rounded-2xl border-l-4 border-(--ax-person-ink) bg-(--ax-person-t)" : "border-border",
         b.remote && "border-dashed", b.remote && b.remote.seen !== "up" && "opacity-60 grayscale",
-        home &&"border-dashed bg-transparent", className)}>
+        home && "border-dashed bg-transparent", className)}>
       <KindTag kind={b.kind} />
       {href ? <a href={href} className={cn("min-w-0 rounded-sm hover:underline", ring)} title={`${b.name}: open its chat`}>{name}</a> : name}
       {chips.length > 0 && (

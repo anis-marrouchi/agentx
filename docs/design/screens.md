@@ -23,6 +23,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Settings | `src/hub/settings/` (ST1 to ST5) | #2580 (9da50467), one menu #2481 (b38b435b) | `wall-settings*.client.ts`: frozen |
 | Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |
 | Activity | `src/hub/pages/ShellActivity.tsx` | #2491 (d63a0e79) | `wall-activity.client.ts`: frozen |
+| Org | `src/hub/pages/ShellOrg.tsx` | #2622 | `wall-org.client.ts`: frozen |
 | Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4) | none |
 | Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa) | none |
@@ -44,6 +45,7 @@ The **Hub screen gate** check (`scripts/hub-screen-gate.mjs`) reads this table f
 | `src/daemon/ui/pages/wall-settings*.client.ts` | frozen | `src/hub/settings/` |
 | `src/daemon/ui/pages/wall-workflows.client.ts` | frozen | `ShellWorkflows.tsx` |
 | `src/daemon/ui/pages/wall-activity.client.ts` | frozen | `ShellActivity.tsx` |
+| `src/daemon/ui/pages/wall-org.client.ts` | frozen | `ShellOrg.tsx` |
 
 Files the React Hub still imports (`hub-agents.ts`, `hub-folds.ts`, `wall-feed-model.ts`, `wall-files.ts`, `wall-sidebar.ts`, `wall-tree.ts`) are shared code, not frozen.
 
