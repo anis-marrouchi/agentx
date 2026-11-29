@@ -53,6 +53,7 @@ import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
 import { changeCliAccounts, cliAccountsView } from "@/agents/cli-accounts"
 import { sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
+import { planUsageReader } from "@/agents/claude-plan-usage"
 import { renderMeshPage } from "./ui/pages/mesh"
 import { fetchMeshAnalytics, fetchMeshDay, proxyNodeAnalytics, type NodeTarget } from "./mesh-analytics-api"
 import { renderWorkflowsPage } from "./ui/pages/workflows"
@@ -1169,7 +1170,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   // Code / Codex config directory new runs use. Owner only. Directories and
   // names leave here, never a credential: sign-in stays with each CLI.
   //   GET  /api/admin/hub/accounts
-  //   POST /api/admin/hub/accounts {provider, action: use|add|remove, name, dir?}
+  //   POST /api/admin/hub/accounts {provider, action: use|add|remove|auto, name, dir?, on?}
   //   POST /api/admin/hub/accounts {provider, action: login|code|cancel, name, code?}
   // login runs the CLI's own sign-in in the account's folder (#2113 A3,
   // agents/cli-account-login.ts); code passes the sign-in page's code to it.
@@ -1192,7 +1193,10 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
           changeCliAccounts(body, undefined, undefined, notes)
         }
       }
-      sendJson(res, 200, { providers: await withSignIn(cliAccountsView()), ...(notes.length ? { note: notes.join(" ") } : {}) })
+      // The auto switch reads plan usage; with reading off it cannot act, and the picker says so.
+      const usageOff = !planUsageReader.getState().enabled
+      const view = cliAccountsView().map((p) => (p.autoAvailable && usageOff ? { ...p, usageOff: true } : p))
+      sendJson(res, 200, { providers: await withSignIn(view), ...(notes.length ? { note: notes.join(" ") } : {}) })
     } catch (e: any) { sendJson(res, e.status || 500, { error: e.message }) }
     return
   }

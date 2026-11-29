@@ -75,6 +75,21 @@ export function claudeAccountReading(name: string, now: number = Date.now()): Pl
   return (dir && claudeReaders.get(dir)?.reader.freshReading(now)) || null
 }
 
+/** How old a reading may be for the auto switch to move runs on it (#2634 review S1). */
+export const ROOM_READING_MAX_MS = 10 * 60_000
+
+/**
+ * Whether an added Claude account not in use has a reading the auto switch
+ * can trust (#2351, #2634 review S1): read in the last 10 minutes, and its
+ * last read did not find it signed out or without a login.
+ */
+export function claudeAccountHasRoomReading(name: string, now: number = Date.now()): boolean {
+  const dir = claudeDirByName.get(name)
+  const s = dir ? claudeReaders.get(dir)?.reader.getState() : undefined
+  if (!s?.reading || now - s.reading.readAt > ROOM_READING_MAX_MS) return false
+  return !(s.lastError && (s.lastError.kind === "signed-out" || s.lastError.kind === "no-login"))
+}
+
 /** Drops the readers of folders no longer read: removed accounts, the one now in use, or all when reading is off. */
 function dropClaudeReaders(keep: Set<string>): void {
   for (const [dir, e] of claudeReaders) {

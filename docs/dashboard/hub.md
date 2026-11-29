@@ -426,6 +426,21 @@ The list is kept in `~/.agentx/cli-accounts.json` (names and folders only, reada
 
 To sign in from a terminal instead: `CLAUDE_CONFIG_DIR=<folder> claude auth login`, or `CODEX_HOME=<folder> codex login`.
 
+### Switch Claude Code accounts automatically
+
+With two or more Claude Code accounts, AgentX can move new runs to another account when the one in use reaches its limit. It is off by default.
+
+1. In the bottom bar, select **Accounts**.
+2. Under Claude Code, tick **Switch automatically when this account is held, to another signed-in account with room**. The bar then reads **Claude Code: default (auto)**.
+
+When a new run would be held on the account in use (its plan window is used up, or the run is past its class's hold line under `session.planPriority`), AgentX checks the other Claude Code accounts. An account counts as having room when its usage was read in the last few minutes and the same run would not be held on it. The least used one becomes the account in use, and the run starts there. The Accounts drop-down then says, for example, **Switched default → work at Sun 09:12: plan window used up.** The daemon log has one line per switch: `claude auto switch default -> work: plan window used up`.
+
+What it does not do:
+- It does not switch back by itself. The new account stays in use until it is held in turn, or until you pick an account yourself. Your pick clears the **Switched** line.
+- It does not move an agent whose `.env` sets its own `CLAUDE_CONFIG_DIR`, or a run already going.
+- When no other account has room, the run is held as before. An account whose usage was not read lately is read then, so the run's next try can switch to it.
+- Codex accounts do not switch automatically yet.
+
 ### Check the account switch worked
 
 Pick a profile, then start a new task for a Claude Code agent and ask it to run `echo $CLAUDE_CONFIG_DIR`. It prints the profile's folder.
