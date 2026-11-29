@@ -275,7 +275,9 @@ export function haStateWord(state: string): string {
 export interface HaDraw {
   runHref?: (r: HaRow) => string
   ic?: Record<string, string>
-  acts?: boolean
+  /** The row's buttons: Stop (working) and "…"; "menu" is the "…" alone
+   *  (the phone, #2144 PR 2: Stop needs app:live there). */
+  acts?: boolean | "menu"
 }
 
 /** Where a row goes: a working row its run's Task page, `runHref(row)`
@@ -331,7 +333,7 @@ export function haRowHtml(r: HaRow, cur: string, esc: (s: unknown) => string, ag
     : ""
   const acts = d.acts
     ? '<span class="ha__acts">' +
-      (r.state === "working" && r.runs ? '<button type="button" class="ha__act" data-ha-stop="' + esc(r.id) + '" aria-label="' + esc("Stop " + (r.runs === 1 ? "the run" : r.runs + " runs") + " of " + r.name) + '"' + tip(r.runs === 1 ? "Stop the run" : "Stop " + r.runs + " runs") + ">" + (ic.square || "") + "</button>" : "") +
+      (d.acts !== "menu" && r.state === "working" && r.runs ? '<button type="button" class="ha__act" data-ha-stop="' + esc(r.id) + '" aria-label="' + esc("Stop " + (r.runs === 1 ? "the run" : r.runs + " runs") + " of " + r.name) + '"' + tip(r.runs === 1 ? "Stop the run" : "Stop " + r.runs + " runs") + ">" + (ic.square || "") + "</button>" : "") +
       '<button type="button" class="ha__act" data-ha-menu="' + esc(r.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc("More for " + r.name) + '"' + tip("More") + ">" + (ic.ellipsis || "") + "</button></span>"
     : ""
   return '<div class="ha__row is-' + r.state + (ask.count ? " is-asks" : "") + (r.id === cur ? " is-cur" : "") + '" data-key="a:' + esc(r.id) + '" data-ha-agent="' + esc(r.id) + '">' +

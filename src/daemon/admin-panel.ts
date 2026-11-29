@@ -307,6 +307,8 @@ export function agentFormState() {
     slack: { agentBinding: cfg.channels?.slack?.agentBinding || "" },
     discord: { agentBinding: cfg.channels?.discord?.agentBinding || "" },
     members: readOrgSetup(cfg).members,
+    // Where a workspace resolves, under the field (as GET /api/admin/state).
+    folders: { base: process.cwd(), home: process.env.HOME || "" },
     // Paused or waiting for approval, per agent: Pause or Resume in its menu.
     holds: Object.fromEntries(Object.entries(readHolds(holdsRoot())).map(([id, h]) => [id, h.kind === "approval" ? "waiting" : h.kind])),
   }
