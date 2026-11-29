@@ -2,6 +2,22 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.327.0](https://github.com/anis-marrouchi/agentx/compare/v0.326.0...v0.327.0) (2026-11-29)
+
+
+### Features
+
+* **docs:** simulator phase 2: recording mode, phone layout, live runs ([#2639](https://github.com/anis-marrouchi/agentx/issues/2639)) ([#2662](https://github.com/anis-marrouchi/agentx/issues/2662)) ([194c7e2](https://github.com/anis-marrouchi/agentx/commit/194c7e20f9a69fe90c5d2e78f1d00ea6f64c0570))
+* **upgrade:** wait only for the owner's and clients' runs by default ([#2227](https://github.com/anis-marrouchi/agentx/issues/2227)) ([#2652](https://github.com/anis-marrouchi/agentx/issues/2652)) ([1e870e9](https://github.com/anis-marrouchi/agentx/commit/1e870e98d48c48995f7188910b8957de9b3510b0))
+
+
+### Bug Fixes
+
+* **agents:** keep agy's Google sign-in token out of replies, events and logs ([#2348](https://github.com/anis-marrouchi/agentx/issues/2348) box 3) ([#2656](https://github.com/anis-marrouchi/agentx/issues/2656)) ([16c7642](https://github.com/anis-marrouchi/agentx/commit/16c76425bd422c872e58f8a327795cfe82bc58b0))
+* **desktop:** orb pill sizes to its text, not the start window ([#2627](https://github.com/anis-marrouchi/agentx/issues/2627)) ([dec8e85](https://github.com/anis-marrouchi/agentx/commit/dec8e85a8186af953a1b12515fe36316c0774d37))
+* **hub:** accounts note reads plan usage setting, not board process reader ([#2644](https://github.com/anis-marrouchi/agentx/issues/2644)) ([#2647](https://github.com/anis-marrouchi/agentx/issues/2647)) ([435d13d](https://github.com/anis-marrouchi/agentx/commit/435d13d0180b2eabe54cc309a5b9cf89c3a03b09))
+* **workflows:** list runs from an index, not by opening every run file ([#2648](https://github.com/anis-marrouchi/agentx/issues/2648) step 1) ([#2658](https://github.com/anis-marrouchi/agentx/issues/2658)) ([dea9616](https://github.com/anis-marrouchi/agentx/commit/dea96160bfc8ef6188c74e1b8fb203409ddb0b9b))
+
 ## [0.326.0](https://github.com/anis-marrouchi/agentx/compare/v0.325.0...v0.326.0) (2026-11-29)
 
 
