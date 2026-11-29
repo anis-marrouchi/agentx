@@ -2,7 +2,9 @@
 //
 // Design 7257588874, blocker answers 7258081586, PASS 7258088165 (C1–C7).
 // It runs only when a turn would start a new session on the agent's own CLI
-// and that CLI is held after the same-vendor account switch found no room.
+// and that CLI is held after the same-vendor account switch found no room,
+// or a pending `agentx_node move` waits (then only that CLI is tried, and
+// nothing is dropped: review B1).
 // In order:
 //   1. Switch CLI is off, the turn is guarded, or the agent is not ticked:
 //      no move (the run holds, as today).
@@ -44,6 +46,8 @@ export interface MoveInput {
   guarded: boolean
   /** The plan window the hold came from (e.g. "seven_day_opus"), when known. */
   holdWindow?: string
+  /** False: the agent's own CLI has room; only a pending move may be used (S3, review B1). Default true. */
+  held?: boolean
   settings: LimitSwitch | undefined
   now: number
 }
@@ -82,7 +86,9 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
   const justLeft = last && input.now - last.at < MIN_STAY_MS ? last.from : undefined
   const allowed = ls.order.filter((c) => agent.clis.includes(c))
   for (const c of agent.clis) if (!allowed.includes(c)) allowed.push(c)
-  const order = pending ? [pending.cli, ...allowed.filter((c) => c !== pending!.cli)] : allowed
+  const held = input.held !== false
+  if (!held && !pending) return hold("not held and no pending move")
+  const order = !held ? [pending!.cli] : pending ? [pending.cli, ...allowed.filter((c) => c !== pending!.cli)] : allowed
 
   const tried: { cli: CliProvider; why: string }[] = []
   for (const cli of order) {
@@ -93,12 +99,13 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
       continue
     }
     const m = matchModel(input.model, input.tier, PROVIDER_TIER[cli])!
-    const why2 = `${own ?? input.tier} held${input.holdWindow ? ` (${input.holdWindow})` : ""}`
+    const why2 = !held ? `agentx_node move: ${pending!.reason}` : `${own ?? input.tier} held${input.holdWindow ? ` (${input.holdWindow})` : ""}`
     const usedPending = pending && cli === pending.cli
     if (usedPending) onPending({ agentId: input.agentId, outcome: "used", why: `pending move to ${cli} used` })
     return { kind: "move", cli, exact: m.exact, move: { tier: PROVIDER_TIER[cli], model: m.model, why: why2, at: input.now }, ...(usedPending && { pending: "used" as const }) }
   }
 
+  if (!held) return { kind: "hold", why: "pending move refused", tried }
   const drop = ls.mayDropModel ? smallerModel(input.tier, input.model, input.holdWindow) : null
   if (drop) return { kind: "drop", model: drop, why: `no CLI with room; ${input.holdWindow} is full, so a smaller model runs` }
   return { kind: "hold", why: tried.length ? "no allowed CLI has room" : "no other CLI is allowed", tried }

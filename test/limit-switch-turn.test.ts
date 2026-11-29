@@ -22,6 +22,7 @@ function deps(over: Partial<TurnEngineDeps> = {}, state: { move?: EngineMove; ls
     endMove: () => { s.move = undefined },
     resumeId: () => undefined,
     ownHold: () => ({ window: "five_hour" }),
+    holdWindow: () => undefined,
     sensor,
     losses: () => [],
     record: (fn) => fn(s.ls),
@@ -109,6 +110,54 @@ describe("turnEngine", () => {
     const full = { ...codexUse, windows: [{ window: "primary", usedPercent: 100, resetsAt: null }] }
     const b = deps({ ownHold: () => ({ window: "seven_day_opus" }), sensor: async () => ({ others: [full] } as any) }, { ls: { ...on, mayDropModel: true } })
     expect(await turnEngine(args, b.d)).toEqual({ dropModel: "claude-sonnet-5-5" })
+  })
+})
+
+describe("pending agentx_node move without a hold (#2351 review B1)", () => {
+  beforeEach(() => resetFullMarks())
+  const pendingAt = (at: number) => ({ ...on, mayDropModel: true, pending: { ops: { cli: "codex" as const, reason: "owner asked", at } } })
+
+  it("the next new run uses it up even when Claude has room", async () => {
+    const { d, s } = deps({ ownHold: () => null }, { ls: pendingAt(NOW - 1000) })
+    const r = await turnEngine(args, d)
+    expect(r.move).toMatchObject({ tier: "codex-cli", why: "agentx_node move: owner asked" })
+    expect(s.ls.pending?.ops).toBeUndefined()
+    expect(s.rotated).toEqual(["engine-move"])
+  })
+
+  it("an expired one is cleared on a new run that is not held, with a log line", async () => {
+    const { d, s } = deps({ ownHold: () => null }, { ls: pendingAt(NOW - 61 * 60_000) })
+    expect(await turnEngine(args, d)).toEqual({})
+    expect(s.ls.pending?.ops).toBeUndefined()
+    expect(s.log.join("\n")).toMatch(/expired/)
+  })
+
+  it("refused without a hold: no move to another CLI and no model drop", async () => {
+    const full = { ...codexUse, windows: [{ window: "primary", usedPercent: 100, resetsAt: null }] }
+    const { d, s } = deps({ ownHold: () => null, sensor: async () => ({ others: [full] } as any) }, { ls: pendingAt(NOW - 1000) })
+    expect(await turnEngine(args, d)).toEqual({})
+    expect(s.ls.pending?.ops).toBeUndefined()
+    expect(s.log.join("\n")).toMatch(/refused/)
+  })
+
+  it("a resumed run leaves a pending move for the next new run", async () => {
+    const { d, s } = deps({ ownHold: () => null, resumeId: () => "claude-1" }, { ls: pendingAt(NOW - 1000) })
+    expect(await turnEngine(args, d)).toEqual({})
+    expect(s.ls.pending?.ops).toBeDefined()
+  })
+})
+
+describe("S2 drop on resumed turns (#2351 review B2)", () => {
+  it("kept while the model's own window is held, gone when it ends; read only, no gate", async () => {
+    const ownHold = vi.fn(() => null)
+    const ls = { ...on, mayDropModel: true }
+    const a = deps({ resumeId: () => "claude-1", ownHold, holdWindow: () => "seven_day_opus" }, { ls })
+    expect(await turnEngine(args, a.d)).toEqual({ dropModel: "claude-sonnet-5-5" })
+    const b = deps({ resumeId: () => "claude-1", ownHold, holdWindow: () => undefined }, { ls })
+    expect(await turnEngine(args, b.d)).toEqual({})
+    const c = deps({ resumeId: () => "claude-1", ownHold, holdWindow: () => "five_hour" }, { ls })
+    expect(await turnEngine(args, c.d)).toEqual({})
+    expect(ownHold).not.toHaveBeenCalled()
   })
 })
 

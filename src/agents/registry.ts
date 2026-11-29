@@ -1527,6 +1527,7 @@ export class AgentRegistry {
         if (claudeAccount && autoSwitchClaudeAccount(claudeAccount.account, gate, { model: runModel, priority }, { log: (m) => this.log(m) })) return null
         return { window: activeProviderHold(now, runModel, claudeAccount?.account)?.window }
       },
+      holdWindow: () => def.tier === "claude-code" ? activeProviderHold(now, runModel, claudeAccount?.account)?.window : undefined,
       sensor: () => runSensor(agentId, this.config.agents, { now, installed: (c) => this.cliInstalled(c) }),
       losses: (tier) => fitLosses(def.workspace, tier),
       record: (fn) => { changeLimitSwitch(fn) },
@@ -4101,6 +4102,11 @@ export class AgentRegistry {
         target = task.model ?? runDef.model
       } else if (task.model) {
         if (namedModelRotates(storedModel, task.model)) target = task.model
+      } else if (dropModel) {
+        // S2 (#2351 review B2): while the model's window is full the chat
+        // stays on the smaller model; no seat, owner turn or edge upgrade
+        // takes it back up. A session on another model starts anew on it.
+        if (!sameModel(storedModel, dropModel)) target = dropModel
       } else if (!warmResume || !canHoldUpgrade(storedModel, runDef.model, edgeModelForEngine(runDef.tier, this.config.decisions.routing))) {
         // Started now, without waiting for the request gate: its answer
         // is read only if it is already in (#2001, condition 5).

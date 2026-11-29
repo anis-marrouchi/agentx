@@ -22,23 +22,27 @@ vi.mock("../src/agents/runtime", async (importOriginal) => {
     },
   }
 })
+const edge = vi.hoisted(() => ({ up: false }))
 vi.mock("../src/agents/edge-routing", async (importOriginal) => {
   const real: any = await importOriginal()
   return {
     ...real, edgeSeatOn: () => true,
-    routeTaskEdge: async () => ({ upgraded: false, subagents: false, needsEdge: 0.1, subagentsHelp: 0.1, reason: "keep", seat: "answered" }),
+    routeTaskEdge: async () => edge.up
+      ? { upgraded: true, model: "claude-opus-5-5", subagents: false, needsEdge: 0.9, subagentsHelp: 0.1, reason: "hard", seat: "answered" }
+      : { upgraded: false, subagents: false, needsEdge: 0.1, subagentsHelp: 0.1, reason: "keep", seat: "answered" },
   }
 })
 vi.mock("../src/agents/rotation-memo", () => ({
   extractRotationMemo: async () => ({ memo: undefined, reason: "test", durationMs: 0 }),
 }))
 // The switch is on for ops; the Claude gate holds while `held.on`.
-const held = vi.hoisted(() => ({ on: false }))
+// `held.opus`: only Opus is held (seven_day_opus), Codex is full, may drop model (S2).
+const held = vi.hoisted(() => ({ on: false, opus: false }))
 vi.mock("../src/agents/cli-accounts", async (importOriginal) => {
   const real: any = await importOriginal()
   return {
     ...real,
-    readCliAccounts: () => ({ limitSwitch: { cli: true, mayDropModel: false, order: ["codex"], agents: { ops: { clis: ["codex"], accepted: [] } } } }),
+    readCliAccounts: () => ({ limitSwitch: { cli: true, mayDropModel: held.opus, order: ["codex"], agents: { ops: { clis: ["codex"], accepted: [] } } } }),
     changeLimitSwitch: () => ({}),
   }
 })
@@ -46,16 +50,19 @@ vi.mock("../src/agents/claude-code-quota", async (importOriginal) => {
   const real: any = await importOriginal()
   return {
     ...real,
-    preflightQuotaGate: (...a: any[]) => held.on
+    preflightQuotaGate: (...a: any[]) => held.on || (held.opus && /opus/.test(String(a[2])))
       ? { abort: true, reason: "provider_rate_limit", message: "held", usage: {} }
       : real.preflightQuotaGate(...a),
+    activeProviderHold: (...a: any[]) => held.opus && /opus/.test(String(a[1]))
+      ? { window: "seven_day_opus" }
+      : real.activeProviderHold(...a),
   }
 })
 vi.mock("../src/node-env/run-sensor", async (importOriginal) => {
   const real: any = await importOriginal()
   return {
     ...real,
-    runSensor: async () => ({ others: [{ engine: "codex-cli", installed: true, signedIn: true, reading: "ok", windows: [{ window: "primary", usedPercent: 5, resetsAt: null }] }] }),
+    runSensor: async () => ({ others: [{ engine: "codex-cli", installed: true, signedIn: true, reading: "ok", windows: [{ window: "primary", usedPercent: held.opus ? 100 : 5, resetsAt: null }] }] }),
   }
 })
 
@@ -78,6 +85,8 @@ beforeEach(() => {
   calls.length = 0
   rotations = []
   held.on = false
+  held.opus = false
+  edge.up = false
   getEventBus().on("session:rotated", listen)
 })
 afterEach(() => {
@@ -166,5 +175,27 @@ describe("the move itself (#2351)", () => {
     await turn(r)
     expect(calls[0].tier).toBe("claude-code")
     expect((r as any).sessions.getEngineMove("ops", "telegram", "chat-1")).toBeUndefined()
+  })
+})
+
+describe("S2 drop lasts while the hold lasts (#2351 review B2)", () => {
+  it("warm and cold turns stay on the smaller model, an edge upgrade does not override the drop; back up when the hold ends", async () => {
+    held.opus = true
+    const r = registry()
+    const sessions = (r as any).sessions
+    await turn(r)
+    expect(calls[0]).toMatchObject({ tier: "claude-code", model: "claude-sonnet-5-5", resume: undefined })
+    edge.up = true
+    await turn(r)
+    sessions.getSession("ops", "telegram", "chat-1").updatedAt = new Date(Date.now() - 90 * MIN).toISOString()
+    await turn(r)
+    expect(calls.slice(1).map((c) => [c.model, c.resume])).toEqual([["claude-sonnet-5-5", "claude-new-1"], ["claude-sonnet-5-5", "claude-new-1"]])
+    expect(rotations.filter((p) => p.reason === "model")).toHaveLength(0)
+    // The hold ends: the next cold turn goes back to the agent's model.
+    held.opus = false
+    edge.up = false
+    sessions.getSession("ops", "telegram", "chat-1").updatedAt = new Date(Date.now() - 90 * MIN).toISOString()
+    await turn(r)
+    expect(calls[3]).toMatchObject({ tier: "claude-code", model: "claude-opus-5-5", resume: undefined })
   })
 })

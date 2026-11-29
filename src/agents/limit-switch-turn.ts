@@ -12,12 +12,15 @@
 //       the agent's own CLI is not held: the move ends ("engine-return");
 //     - otherwise it stays.
 //   Not moved, a cold start on claude-code that the plan gate holds (after
-//   the same-vendor account switch): decideMove (limit-switch.ts).
+//   the same-vendor account switch), or that has a pending `agentx_node
+//   move`: decideMove (limit-switch.ts).
+//   Not moved, a resumed turn: the S2 drop is kept while the model's own
+//   window is held (review B2).
 // No rotation memo on either change (design blocker 5).
 
 import { MIN_STAY_MS } from "./account-auto-switch"
 import { PROVIDER_TIER, providerOfTier } from "./engine-move"
-import { cliMarkedFull, decideMove, type CliRoom, type PendingOutcome } from "./limit-switch"
+import { cliMarkedFull, decideMove, smallerModel, type CliRoom, type PendingOutcome } from "./limit-switch"
 import type { LimitSwitch } from "./limit-switch-store"
 import type { EngineMove } from "./sessions"
 import type { CliProvider } from "./conventions"
@@ -42,6 +45,8 @@ export interface TurnEngineDeps {
   resumeId: (tier: string) => string | undefined
   /** The plan gate for a cold run on the agent's own CLI, after the account switch. Null: not held. */
   ownHold: () => { window?: string } | null
+  /** The window of the agent's own active plan hold, read only (no account switch). */
+  holdWindow: () => string | undefined
   sensor: () => Promise<RunSensor | null>
   losses: (tier: string) => string[]
   /** Write to limitSwitch (changeLimitSwitch). */
@@ -84,15 +89,24 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
 
   const ls = d.settings()
   if (a.tier !== "claude-code" || !ls?.cli || !ls.agents[a.agentId]) return {}
-  if (d.resumeId(a.tier)) return {}
+  if (d.resumeId(a.tier)) {
+    // S2 lasts while the model's own window is full (review B2): every
+    // resumed turn keeps the smaller model, so no seat or owner turn rotates
+    // the chat back up into the hold. Read only: no account switch here.
+    const drop = ls.mayDropModel ? smallerModel(a.tier, a.model, d.holdWindow()) : null
+    return drop ? { dropModel: drop } : {}
+  }
+  // A pending `agentx_node move` is used by the next new run, held or not,
+  // and an expired one is cleared on every new run (S3, C6, review B1).
+  const hasPending = Boolean(ls.pending?.[a.agentId])
   const hold = d.ownHold()
-  if (!hold) return {}
+  if (!hold && !hasPending) return {}
 
   const sensor = await d.sensor().catch(() => null)
   const uses = new Map<string, EngineUse>((sensor?.others ?? []).map((u) => [u.engine, u]))
   const pending: PendingOutcome[] = []
   const decision = decideMove(
-    { agentId: a.agentId, tier: a.tier, model: a.model, guarded: false, holdWindow: hold.window, settings: ls, now: d.now },
+    { agentId: a.agentId, tier: a.tier, model: a.model, guarded: false, holdWindow: hold?.window, held: Boolean(hold), settings: ls, now: d.now },
     { room: (cli: CliProvider) => roomOf(uses.get(tierOf(cli))), losses: (cli) => d.losses(tierOf(cli)), full: cliMarkedFull },
     (p) => pending.push(p),
   )
