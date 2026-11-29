@@ -8,7 +8,10 @@
 //               players first reacts: steps toward the ball or back toward
 //               its own goal (Tuning)
 
-import { dist, goalCell, other, type MatchState, type TeamId } from "./engine"
+import { dist, goalCell, other, step, type Action, type Cell, type MatchState, type TeamId } from "./engine"
+
+/** Where a move takes a player, read exactly as the engine reads it. */
+const after = (p: Cell, a: Extract<Action, { type: "move" }>): Cell => ({ x: p.x + step(a.dx), y: p.y + step(a.dy) })
 import type { MatchLog } from "./referee"
 
 export interface TeamMeasures {
@@ -64,8 +67,7 @@ function chasers(before: MatchState, actions: MatchLog["ticks"][number]["actions
   for (const p of before.players) {
     const a = actions[p.id]
     if (p.team !== team || a?.type !== "move") continue
-    const next = { x: p.x + Math.sign(a.dx), y: p.y + Math.sign(a.dy) }
-    if (dist(next, before.ball) < dist(p, before.ball)) n++
+    if (dist(after(p, a), before.ball) < dist(p, before.ball)) n++
   }
   return n
 }
@@ -76,20 +78,27 @@ function awareness(log: MatchLog, team: TeamId): { turnovers: number; samples: n
   log.ticks.forEach((rec, i) => {
     const lost = rec.events.some((e) => e.kind === "possession" && e.from === team && e.to === other(team))
     const goalAgainst = rec.events.some((e) => e.kind === "kickoff")
-    if (!lost || goalAgainst) return
+    // A missed shot gives the other side a goal kick: a restart, not a ball lost in play.
+    const missedShot = rec.events.some((e) => e.kind === "shot" && !e.goal && e.by.startsWith(team))
+    if (!lost || goalAgainst || missedShot) return
     turnovers++
     const own = goalCell(other(team), log.options.pitch)
+    const end = Math.min(log.ticks.length, i + 1 + AWARENESS_WINDOW)
+    const fullWindow = end === i + 1 + AWARENESS_WINDOW
     for (const p0 of rec.before.players.filter((p) => p.team === team)) {
-      let lag = AWARENESS_WINDOW
-      for (let j = i + 1; j < Math.min(log.ticks.length, i + 1 + AWARENESS_WINDOW); j++) {
+      let lag: number | null = null
+      for (let j = i + 1; j < end; j++) {
         const r = log.ticks[j]
         const p = r.before.players.find((q) => q.id === p0.id)!
         const a = r.actions[p.id]
         if (a?.type !== "move") continue
-        const next = { x: p.x + Math.sign(a.dx), y: p.y + Math.sign(a.dy) }
+        const next = after(p, a)
         if (dist(next, r.before.ball) < dist(p, r.before.ball) || dist(next, own) < dist(p, own)) { lag = j - i; break }
       }
-      samples.push(lag)
+      // No reaction: counts as the full window, but only if the match lasted
+      // that long. Near the end the player may simply have run out of ticks.
+      if (lag !== null) samples.push(lag)
+      else if (fullWindow) samples.push(AWARENESS_WINDOW)
     }
   })
   return { turnovers, samples }

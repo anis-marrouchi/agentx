@@ -477,6 +477,16 @@ Some Rules Registry rules are checked by AgentX itself. While a rule's check is 
 
 A check whose rule id has no Registry row never shortens anything; the daemon logs it once.
 
+## bench
+
+The football bench (`bench/football/`) can play a team's seats on another AgentX machine. That machine answers `POST /mesh/bench/seat` only when this is on. The route sits behind the mesh token and makes one seat call at a time. How a match runs: `bench/football/README.md`.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `bench.seatRoute` | boolean | `false` | Lets a mesh peer have this machine make seat calls. Off: the route answers 404. |
+| `bench.teamBudgetUsd` | number (above 0, up to 10) | `10` | What one team may spend in one match on this machine, queued calls included. Past it the route answers 402 and the seat falls back to its default move. |
+| `bench.billing` | `"subscription"` \| `"api"` | `"subscription"` | `subscription` uses the Claude Code login. `api` bills `ANTHROPIC_API_KEY` from the daemon's environment. Each seat record says which one paid. |
+
 ## demo
 
 How long `agentx demo` waits while it starts. The demo reads this from the `agentx.json` in the folder you run it from. It needs no config file, so this is only for machines where it starts slowly.

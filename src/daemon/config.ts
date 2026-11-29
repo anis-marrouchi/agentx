@@ -3075,6 +3075,15 @@ export const daemonConfigSchema = z.object({
   }).default({}),
   graph: graphConfigSchema,
   decisions: decisionsConfigSchema,
+  /** Football bench (#2567). `seatRoute` lets a mesh peer have this node
+   *  make seat calls (POST /mesh/bench/seat); off by default. A team that
+   *  spent `teamBudgetUsd` in a match is refused. `billing` "api" bills
+   *  ANTHROPIC_API_KEY instead of the subscription login. */
+  bench: z.object({
+    seatRoute: z.boolean().default(false),
+    teamBudgetUsd: z.number().positive().max(10).default(10),
+    billing: z.enum(["subscription", "api"]).default("subscription"),
+  }).default({}),
   /** The courtesy-close gate (#1892): stops two agents, or an agent and a
    *  bot, thanking each other forever after a talk ended. Shadow by
    *  default: it logs what it would drop and changes nothing. */

@@ -17,7 +17,7 @@ import { writeFileSync, existsSync, unlinkSync, mkdirSync, readFileSync, type FS
 import { watchConfigFile } from "./config-watch"
 import { resolve, dirname, extname, normalize } from "path"
 import { randomBytes } from "crypto"
-import { homedir } from "os"
+import { homedir, hostname } from "os"
 import { desktopAppHealth } from "@/desktop/app-build"
 import { isMacOS } from "@/native/macos/platform"
 import { packageRoot } from "@/desktop/install"
@@ -226,6 +226,8 @@ import {
   listPublishedInboxes, validateRelayRequest, renderRelayMessage,
   relayChatId, relayRateLimiter, unresolvableInboxes, RELAY_CHANNEL,
 } from "@/daemon/mesh-inbox"
+import { createSeatRoute } from "@/bench/seat-route"
+import { cliSeatCall } from "@/bench/seat-call"
 import { buildMeshAnalytics } from "@/storage/mesh-analytics"
 import { listThreadRuns, listJobRuns, getRunShape, getDayActivity, getConversationSummary, latestThread } from "@/storage/mesh-drill"
 import { UPLOAD_PATH, acceptAttachments, attachedLine, handleAssistantUpload, withAttachedFiles } from "./assistant-upload"
@@ -6060,6 +6062,14 @@ export class AgentXDaemon {
     res.end(CALL_PAGE_HTML)
   }
 
+  /** Football bench seat calls for mesh peers (#2567). One call at a time;
+   *  the team budget ledger lives as long as the daemon. */
+  private readonly benchSeat = createSeatRoute({
+    settings: () => this.config.bench,
+    call: (req) => cliSeatCall({ billing: this.config.bench.billing, node: hostname() })(req),
+    log: (line) => this.log(line),
+  })
+
   /** POST endpoints that mesh peers call across the network. Everything
    *  else on this server is either read-only, loopback-operated (CLI,
    *  same-host dashboard), or carries its own secret (chat routes). */
@@ -6068,6 +6078,8 @@ export class AgentXDaemon {
     "/ask",
     "/mesh/task",
     "/mesh/inbox/send",
+    // A peer's football bench seat call (#2567); also off unless bench.seatRoute.
+    "/mesh/bench/seat",
     "/workflow/event",
     "/workflow/transition",
     "/channel/send",
@@ -7047,6 +7059,15 @@ export class AgentXDaemon {
       // a published set rather than a session listing.
       if (req.method === "GET" && path === "/mesh/inboxes") {
         this.json(res, 200, { inboxes: listPublishedInboxes(this.config) })
+        return
+      }
+
+      // POST /mesh/bench/seat — one football bench seat call for a peer's
+      // match (#2567). Mesh-token checked above; off unless bench.seatRoute.
+      if (req.method === "POST" && path === "/mesh/bench/seat") {
+        const body = await readBody(req).catch(() => null)
+        const r = await this.benchSeat.handle(body)
+        this.json(res, r.status, r.body)
         return
       }
 
