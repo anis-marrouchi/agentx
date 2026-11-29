@@ -145,6 +145,10 @@ export class SimBackend {
         const r = this.requests.get(id) ?? [...this.requests.values()].find((x) => x.events.some((e) => e.ref === task))
         return r ? ok({ node: SIM_NODE, post: r.post, events: r.events, plan: r.plan }) : { status: 404, json: { error: "no such request" } }
       }
+      // Files › Changes and File (#2101, ChangesTab.tsx): the simulator's
+      // requests have no pull request, so the diff reads are empty.
+      if (p === "/api/admin/wall/diff") return ok({ prs: [], ref: null, headSha: null, files: [], truncated: false })
+      if (p === "/api/admin/wall/diff-file") return ok({ ref: q.get("pr") || "", headSha: null, path: q.get("path") || "", status: "modified", lines: [], truncated: false, changed: [] })
       // Settings (#2664): agentx.json as /api/admin/state shows it, the org
       // chart, the tokens and the file itself.
       // The rest of Settings is the seed modules' (#2665); Telegram is the
