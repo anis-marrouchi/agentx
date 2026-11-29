@@ -5,7 +5,7 @@ import { SentenceCutter, speakable } from "../src/voice/sentences"
 import { speakLimitMs, type Play, type Synth } from "../src/voice/speaker"
 import { SpeechOut } from "../src/voice/speaking-queue"
 import { Channel, type LineModel } from "../src/voice/talk-model"
-import { Talk, type TalkEvent, type TalkSpeaker } from "../src/voice/talk"
+import { TALK_FIGURE_REMINDER, Talk, type TalkEvent, type TalkSpeaker } from "../src/voice/talk"
 
 const ref = (elevenlabs: string) => ({ provider: "system" as const, elevenlabs, system: null, fallback: true })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -120,6 +120,9 @@ describe("Talk", () => {
     ])
     await talk.run()
     expect(talk.transcript.map((l) => l.name)).toEqual(["Secretary", "Nadia", "Secretary"])
+    // #2646: both topic preambles carry the no source, no number reminder.
+    expect(models[0].messages[0]).toContain(TALK_FIGURE_REMINDER)
+    expect(models[1].messages[0]).toContain(TALK_FIGURE_REMINDER)
     expect(log.filter((l) => l.startsWith("play"))).toEqual([
       "play Launch is Monday.", "play Nadia, copy ready?", "play Copy is ready.", "play Visuals too.", "play Great, we're set.",
     ])

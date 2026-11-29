@@ -13,6 +13,10 @@
 
 import { SentenceCutter, speakable } from "./sentences"
 import { UNSOURCED_FIGURE_PROMPT } from "@/gates/unsourced-figure"
+
+/** #2646: the topic preamble repeats the rule where the talk starts. */
+export const TALK_FIGURE_REMINDER =
+  "Any figure you say (count, date, budget, %, version, progress) names where it comes from, or you say it is a guess, not checked."
 import type { LineModel } from "./talk-model"
 import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
@@ -128,6 +132,7 @@ export class Talk {
       return [
         `You are talking out loud with ${other} while ${this.listener} listens. Topic: ${opts.topic}`,
         opts.context ? `Context: ${opts.context}` : "",
+        TALK_FIGURE_REMINDER,
         opts.speakers[i].introLine ?? "",
       ].filter(Boolean).join("\n")
     }
