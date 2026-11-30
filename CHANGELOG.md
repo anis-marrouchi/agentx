@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.341.0](https://github.com/anis-marrouchi/agentx/compare/v0.340.0...v0.341.0) (2026-11-30)
+
+
+### Features
+
+* **desktop:** ring agent calls on the orb like the old widget ([#2523](https://github.com/anis-marrouchi/agentx/issues/2523) item 0) ([#2715](https://github.com/anis-marrouchi/agentx/issues/2715)) ([e557c38](https://github.com/anis-marrouchi/agentx/commit/e557c38510e58e919f37811c3f735608e86127ac))
+
 ## [0.340.0](https://github.com/anis-marrouchi/agentx/compare/v0.339.0...v0.340.0) (2026-11-30)
 
 
