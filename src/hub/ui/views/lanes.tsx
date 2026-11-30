@@ -38,7 +38,14 @@ export function lanesSummary(steps: LaneStepPart[], now: number): { text: string
   return { text: "Step " + i + " of " + c.total + ", held by " + open.owner + held }
 }
 
-export function RequestLanes({ steps, now, title = "Who holds the work", className }: { steps: LaneStepPart[]; now: number; title?: string; className?: string }) {
+/** Narrowest block, in % of the time axis: wide enough for its number at 390 px. */
+export const MIN_BLOCK = 9
+
+/** Each step's block, in % of the time axis. A block is at least MIN_BLOCK
+ *  wide; one that would cover the block before it in the same lane starts
+ *  where that block is drawn to end, so short steps one after the other all
+ *  show (#2775 B1). */
+export function laneBlocks(steps: LaneStepPart[], now: number) {
   const owners = [...new Set(steps.map((s) => s.owner))]
   const starts = steps.map((s) => s.startAt).filter((t): t is number => t !== null)
   const t0 = starts.length ? Math.min(...starts) : now
@@ -51,11 +58,21 @@ export function RequestLanes({ steps, now, title = "Who holds the work", classNa
   // Steps not started yet sit after now, one after the other, dashed.
   const slot = tail / Math.max(1, steps.length - starts.length)
   let queued = 0
-  const placed = steps.map((s) => {
+  const laneEnd = new Map<number, number>()
+  const blocks = steps.map((s) => {
     const from = s.startAt ?? lastAt + slot * queued++
     const to = s.startAt !== null ? (s.endAt ?? now) : from + slot
-    return { s, lane: owners.indexOf(s.owner), left: x(from), width: Math.max(0.8, x(to) - x(from)) }
+    const lane = owners.indexOf(s.owner)
+    const left = Math.max(x(from), laneEnd.get(lane) ?? -Infinity)
+    const width = Math.max(MIN_BLOCK, x(to) - left)
+    laneEnd.set(lane, left + width)
+    return { s, lane, left, width }
   })
+  return { owners, t0, x, blocks }
+}
+
+export function RequestLanes({ steps, now, title = "Who holds the work", className }: { steps: LaneStepPart[]; now: number; title?: string; className?: string }) {
+  const { owners, t0, x, blocks: placed } = laneBlocks(steps, now)
   const sum = lanesSummary(steps, now)
   const table = {
     columns: ["Step", "Who", "State", "Started", "Took"],
@@ -84,7 +101,7 @@ export function RequestLanes({ steps, now, title = "Who holds the work", classNa
               <div key={s.id} role="img" aria-label={label} title={label + (s.startAt !== null ? " (from " + stamp(s.startAt) + ")" : "")}
                 data-slot="request-lanes-step" data-state={s.state}
                 className={cn("absolute flex items-center gap-1 overflow-hidden rounded-md border text-[11px] leading-none tabular-nums", short ? "justify-center px-0.5" : "px-1.5", BLOCK[s.state] ?? BLOCK.pending)}
-                style={{ left: left + "%", width: width + "%", top: lane * ROW + 7, height: ROW - 14, minWidth: 18 }}>
+                style={{ left: left + "%", width: width + "%", top: lane * ROW + 7, height: ROW - 14 }}>
                 {!short && s.state === "waiting" && <Icon name="clock" className="size-3 shrink-0" />}
                 <span className="truncate">{short ? steps.indexOf(s) + 1 : steps.indexOf(s) + 1 + ". " + s.title}</span>
                 {s.state === "running" && <span aria-hidden className="absolute inset-y-0 right-0 w-0.5 animate-pulse bg-primary motion-reduce:animate-none" />}

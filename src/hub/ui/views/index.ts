@@ -3,7 +3,7 @@
 // types.ts; adapt.ts turns daemon records into them.
 export type { LaneStepPart, WaterfallStepPart, UsageWindowPart, DayTokensPart, AgentSharePart } from "./types"
 export { DataView, type ViewTable } from "./frame"
-export { RequestLanes, lanesSummary } from "./lanes"
+export { RequestLanes, lanesSummary, laneBlocks, MIN_BLOCK } from "./lanes"
 export { RunWaterfall, waterfallSummary } from "./waterfall"
 export { UsageMeter, usageForecast } from "./usage"
 export { DailyTokens, daySentence } from "./days"

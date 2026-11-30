@@ -5,7 +5,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import {
-  DailyTokens, RequestLanes, RunWaterfall, TooltipProvider, UsageMeter, dayParts, lanesSummary, laneParts, runStepState,
+  DailyTokens, MIN_BLOCK, RequestLanes, laneBlocks, RunWaterfall, TooltipProvider, UsageMeter, dayParts, lanesSummary, laneParts, runStepState,
   span, tokens, usageForecast, usageParts, waterfallParts, waterfallSummary,
 } from "../src/hub/ui"
 
@@ -40,9 +40,9 @@ describe("adapters", () => {
     ], (id) => "the " + id)
     expect(parts.map((p) => [p.title, p.state, p.durationMs, !!p.wait])).toEqual([
       ["the read", "done", 1000, false],
-      ["Waiting for the check", "done", 20000, true],
+      ["Wait: the check", "done", 20000, true],
       ["the send", "failed", 1000, false],
-      ["Waiting for the ask", "waiting", 1, true],
+      ["Wait: the ask", "waiting", 1, true],
     ])
     expect(waterfallSummary(parts)).toEqual({ text: "Failed at the send: 403 from the mail server", tone: "err" })
   })
@@ -92,6 +92,24 @@ describe("views", () => {
     expect(lanesSummary([{ ...steps[1], state: "waiting" }], 0)).toEqual({ text: "Step 1 waits on Hakim: Review", tone: "warn" })
   })
 
+  it("lanes: short steps 1 s apart in one lane both show, side by side (#2775 B1)", () => {
+    const steps = laneParts([
+      { idx: 1, name: "Post", agentId: "Coder", state: "done", dispatchedAt: 0, updatedAt: 20_000 },
+      { idx: 2, name: "Write", agentId: "Coder", state: "done", dispatchedAt: 21_000, updatedAt: 60_000 },
+      { idx: 3, name: "Review", agentId: "Hakim", state: "done", dispatchedAt: 2 * H, updatedAt: 3 * H },
+    ], (id) => id)
+    const [a, b] = laneBlocks(steps, 3 * H).blocks
+    expect(a.width).toBeGreaterThanOrEqual(MIN_BLOCK)
+    expect(b.width).toBeGreaterThanOrEqual(MIN_BLOCK)
+    expect(b.left).toBeGreaterThanOrEqual(a.left + a.width)
+    const out = html(createElement(RequestLanes, { steps, now: 3 * H }))
+    const lefts = [...out.matchAll(/data-slot="request-lanes-step"[^>]*style="left:([\d.]+)%;width:([\d.]+)%/g)].map((m) => [Number(m[1]), Number(m[2])])
+    expect(lefts).toHaveLength(3)
+    expect(lefts[1][0]).toBeGreaterThanOrEqual(lefts[0][0] + lefts[0][1] - 1e-9)
+    expect(out).toMatch(/>1<\/span>/)
+    expect(out).toMatch(/>2<\/span>/)
+  })
+
   it("waterfall: marks the slowest row in words and offers Retry on a failed step", () => {
     const steps = waterfallParts([
       { nodeId: "a", status: "ok", startedAt: "2026-01-01T00:00:00.000Z", at: "2026-01-01T00:00:01.000Z", durationMs: 1000 },
@@ -101,6 +119,18 @@ describe("views", () => {
     expect(out).toContain("Slowest")
     expect(out).toContain('aria-label="b, failed, 4.0 s, the slowest"')
     expect(out).toContain("Retry")
+  })
+
+  it("waterfall: Slowest marks the slowest work step, not a longer wait (#2775 N1)", () => {
+    const steps = waterfallParts([
+      { nodeId: "read", status: "ok", startedAt: "2026-01-01T00:00:00.000Z", at: "2026-01-01T00:00:05.000Z", durationMs: 5000 },
+      { nodeId: "check", status: "paused", startedAt: "2026-01-01T00:00:05.000Z", at: "2026-01-01T00:00:05.001Z" },
+      { nodeId: "check", status: "resumed", at: "2026-01-01T00:00:25.000Z" },
+      { nodeId: "send", status: "ok", startedAt: "2026-01-01T00:00:25.000Z", at: "2026-01-01T00:00:26.000Z", durationMs: 1000 },
+    ])
+    const out = html(createElement(RunWaterfall, { steps }))
+    expect(out).toContain('aria-label="read, done, 5.0 s, the slowest"')
+    expect(out).toContain('aria-label="Wait: check, done, 20 s"')
   })
 
   it("usage: warns and offers the switch when the pace fills a window before its reset", () => {
@@ -122,6 +152,11 @@ describe("views", () => {
     expect(out).toContain('data-today="true"')
     expect(out).toContain("3 tasks, 100 tokens, 80% from cache, 10 written")
     expect(out).toContain("125 tokens in 2 days, 80% read from cache")
-    expect(out).toContain("75%")
+    // Shares are of all 125 tokens, not of the two agents listed (#2775 S2).
+    expect(out).toContain("Top 2 agents, share of all tokens")
+    expect(out).toContain(">60%<")
+    expect(out).toContain(">20%<")
+    expect(out).toContain('data-slot="daily-tokens-cache" aria-pressed="false"')
+    expect(html(createElement(DailyTokens, { days, agents: [{ name: "Coder", tokens: 75 }], agentsTotal: 300 }))).toContain(">25%<")
   })
 })
