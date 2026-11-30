@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.353.2](https://github.com/anis-marrouchi/agentx/compare/v0.353.1...v0.353.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live uses 3.1 realtime-flash with server VAD ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2812](https://github.com/anis-marrouchi/agentx/issues/2812)) ([7ac73e5](https://github.com/anis-marrouchi/agentx/commit/7ac73e5d4b6071468abeb10d0e77f18639849e1d))
+
 ## [0.353.1](https://github.com/anis-marrouchi/agentx/compare/v0.353.0...v0.353.1) (2026-11-30)
 
 
