@@ -144,6 +144,50 @@ export interface HaModel {
   down?: string[]
 }
 
+/** A last answer as one line of plain words, for a row's preview (#2452 C1).
+ *  Some agents (graph-agent) answer {"answer":"…"}; the daemon keeps only
+ *  the first 140 characters, so the wrapper may be cut: its string is read
+ *  as far as it goes, as the chat does (chat-stream.ts unwrapAnswer). Then
+ *  markdown is dropped (headings, list and quote marks, table pipes and
+ *  rules, bold, code, links) and the lines are joined with spaces. */
+export function haPreview(text: unknown): string {
+  let s = String(text == null ? "" : text)
+  const open = /^\s*\{\s*"answer"\s*:\s*"/.exec(s)
+  if (open) {
+    const esc: Record<string, string> = { n: "\n", t: " ", r: "", b: "", f: "", "/": "/", "\\": "\\", '"': '"' }
+    let out = ""
+    for (let i = open[0].length; i < s.length; i++) {
+      const c = s[i]
+      if (c === '"') break
+      if (c !== "\\") { out += c; continue }
+      const n = s[i + 1]
+      if (n === undefined) break
+      if (n === "u") {
+        const hex = s.slice(i + 2, i + 6)
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) break
+        out += String.fromCharCode(parseInt(hex, 16))
+        i += 5
+        continue
+      }
+      out += esc[n] !== undefined ? esc[n] : n
+      i++
+    }
+    s = out
+  }
+  const words: string[] = []
+  for (const raw of s.split(/\r?\n/)) {
+    let l = raw.trim()
+    if (!l || /^[|:\-\s]+$/.test(l) && /-/.test(l) || /^(?:[-*_]\s*){3,}$/.test(l) || /^```/.test(l)) continue
+    l = l.replace(/^#{1,6}\s+/, "").replace(/^>\s*/, "").replace(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "")
+    if (/^\|.*\|$/.test(l)) l = l.slice(1, -1).split("|").map((c) => c.trim()).filter(Boolean).join(" · ")
+    l = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|~~)(.+?)\1/g, "$2").replace(/`+([^`]*)`+/g, "$1")
+      .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s).,;:!?])/g, "$1$2").replace(/\*\*|__|`/g, "")
+    l = l.trim()
+    if (l) words.push(l)
+  }
+  return words.join(" ").replace(/\s+/g, " ").trim()
+}
+
 /** The face: the first letter of the name's first two words, upper case
  *  ("Dev Session" DS, "graph-agent" GA, "Hakim" H). */
 export function haFace(name: unknown): string {
@@ -213,9 +257,10 @@ export function hubAgentRows(nodes: LtNode[], needs: HaNeed[], now: number, dayS
       else if (sumAt && sumAt >= dayStart) {
         const failed = !!a.lastSummary && a.lastSummary.ok === false
         state = failed ? "failed" : "done"
-        line = (failed ? "Run failed: " : "") + plain(a.lastSummary && a.lastSummary.text)
+        line = (failed ? "Run failed: " : "") + plain(haPreview(a.lastSummary && a.lastSummary.text))
       }
-      else line = a.lastSummary ? plain(a.lastSummary.text) : ""
+      // The last answer, unwrapped and as plain words on one line (#2452 C1).
+      else line = a.lastSummary ? plain(haPreview(a.lastSummary.text)) : ""
       rows.push({
         id: a.id, name: a.name || a.id, node: n.name || n.url || "", nodeUrl: n.url || "",
         color: a.color || null, face: haFace(a.name || a.id), state, line: line.slice(0, 140),
