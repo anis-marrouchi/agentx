@@ -223,7 +223,7 @@ What you asked agents for that is not finished: [Keep track of what you asked fo
 | `agentx requests list [--json] [--stalled] [--project <key>\|--projects]` | Open requests, oldest first; `--stalled` for the stalled ones, grouped by what they wait on; `--project` for one project's (`none`: no project), `--projects` for the count per project |
 | `agentx requests project <id> <project>` | Move a request to a project, or to No project with `none` |
 | `agentx requests show <id>` | One request and the runs, delegations and cards linked to it; its plan, step by step, and the plan's log |
-| `agentx requests step <id> <step> --retry\|--skip\|--done [--note]` | Move a step of a request's plan on: hand it over again, skip it, or mark it done |
+| `agentx requests step <id> <step> --retry\|--skip\|--done\|--agent <id> [--note]` | Move a step of a request's plan on: hand it over again, skip it, mark it done, or give it to another agent (`--agent` needs `--note`) |
 | `agentx requests done <id> --evidence <link>\|--reason <text>` | Close a request as finished, with a link to the proof, or by hand with the reason |
 | `agentx requests drop <id> [--reason]` | Drop a request you no longer want |
 | `agentx requests close-job <jobId> --proof <text> [--drop]` | Close a job whose chat is gone, as its requester or assignee |
