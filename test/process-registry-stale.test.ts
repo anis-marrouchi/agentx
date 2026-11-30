@@ -100,6 +100,19 @@ describe("staleHandleReason", () => {
     expect(staleHandleReason(h, opts({ model: "haiku" }))).toMatch(/model changed/)
   })
 
+  // #2734 review B2: the process keeps the system prompt it started with,
+  // so a call's voice rules would reach a later Siri turn or typed chat.
+  it("flags a change of the caller's system append, in both directions", () => {
+    const call = new FakeHandle(KEY, opts({ callerAppend: "[VOICE MODE]\n[VOICE FIRST LINE]" }))
+    call.finishTurn("sid-1")
+    expect(staleHandleReason(call, opts({ resumeSessionId: "sid-1", callerAppend: "[VOICE MODE]" }))).toMatch(/caller's system append changed/)
+    expect(staleHandleReason(call, opts({ resumeSessionId: "sid-1" }))).toMatch(/caller's system append changed/)
+    expect(staleHandleReason(call, opts({ resumeSessionId: "sid-1", callerAppend: "[VOICE MODE]\n[VOICE FIRST LINE]" }))).toBeNull()
+    const typed = new FakeHandle(KEY, opts())
+    expect(staleHandleReason(typed, opts({ callerAppend: "[VOICE MODE]" }))).toMatch(/caller's system append changed/)
+    expect(staleHandleReason(typed, opts({ callerAppend: "" }))).toBeNull()
+  })
+
   it("never interrupts a busy process", () => {
     const h = new FakeHandle(KEY, opts({ model: "opus" }))
     h.finishTurn("sid-1")
@@ -122,5 +135,19 @@ describe("ProcessRegistry.acquire respawns a stale handle", () => {
     expect(first.killReasons).toEqual(["session rotated"])
     expect(factory.spawned).toHaveLength(2)
     expect(reg.list()).toHaveLength(1)
+  })
+
+  it("a call's warm voice process is not reused by the next turn without its rules (#2734 B2)", () => {
+    const factory = new FakeFactory()
+    const reg = new ProcessRegistry({ factory, log: () => {} } as any)
+    const call = reg.acquire(KEY, opts({ callerAppend: "[VOICE MODE]\n[VOICE FIRST LINE]" })) as FakeHandle
+    call.finishTurn("sid-1")
+    expect(reg.acquire(KEY, opts({ resumeSessionId: "sid-1", callerAppend: "[VOICE MODE]\n[VOICE FIRST LINE]" }))).toBe(call)
+    // The Siri turn on the same key: a new process on the same conversation.
+    const siri = reg.acquire(KEY, opts({ resumeSessionId: "sid-1", callerAppend: "[VOICE MODE]" })) as FakeHandle
+    expect(siri).not.toBe(call)
+    expect(call.killReasons).toEqual(["caller's system append changed"])
+    expect(siri.opts.resumeSessionId).toBe("sid-1")
+    expect(siri.opts.callerAppend).toBe("[VOICE MODE]")
   })
 })

@@ -10318,11 +10318,14 @@ export class AgentXDaemon {
             // answers "play". A row that waits to be picked stays quiet.
             // The agent is asked for that sentence only then: in a row that
             // waits, the answer must stand whole on its own.
+            // A stop or a barge-in after this point drops the line: the app
+            // drops this turn's answer then, so its first line goes too.
             const askedAt = Date.now()
+            const turnMark = this.voiceTalk.cuts
             const early = this.config.voice.firstLine !== false && origin === "desktop" && (!requestId || this.config.voice.answers === "play")
               ? watchFirstLine((line) => {
-                this.voiceTalk.speech.enqueue({ voice: voiceRef(voiceForText(voice, line)), text: line, agentId, kind: "answer" })
-                this.log(`[voice] first line ${agentId} after ${Date.now() - askedAt}ms`)
+                const queued = this.voiceTalk.turnLine({ voice: voiceRef(voiceForText(voice, line)), text: line, agentId, kind: "answer" }, turnMark)
+                this.log(`[voice] first line ${agentId} after ${Date.now() - askedAt}ms${queued ? "" : " not said: the listener spoke over the turn"}`)
               })
               : null
             const response = await this.registry.execute({
@@ -10387,8 +10390,9 @@ export class AgentXDaemon {
             // Files the agent declared, as the phone app shows them (#1670).
             const shown = voiceArtifacts(withoutDirective, agentId, def?.workspace ?? null)
             // A first line already said is not said again; the written
-            // answer keeps it, so it reads whole.
-            const said = early?.said() ?? null
+            // answer keeps it, so it reads whole. After a stop or barge-in
+            // the line was dropped, so the answer is whole again.
+            const said = this.voiceTalk.cuts === turnMark ? early?.said() ?? null : null
             const speakable = withoutFirstLine(toSpeakable(shown.text, this.config.voice.spokenMaxChars), said)
             const ui = safeUi(directive)
             finishThread({

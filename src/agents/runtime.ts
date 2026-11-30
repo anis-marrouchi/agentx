@@ -125,6 +125,10 @@ export interface AgentTask {
    *  here (instead of in the user-message body) keeps it inside Claude's
    *  cached system prompt across session resumes. */
   systemPromptAppend?: string
+  /** The caller's own part of `systemPromptAppend` (voice rules, a guest
+   *  brief), set by the registry. A warm process started with another one
+   *  is respawned (staleHandleReason). */
+  callerAppend?: string
   /** Folder the agent runs in, in place of its workspace: the issue's own
    *  worktree (#1292). The workspace still supplies its `.env`. */
   cwd?: string
@@ -2368,6 +2372,7 @@ async function executeClaudeCodePersistent(
       permissionMode: agent.permissionMode,
       billing: agent.billing,
       systemPromptAppend: task.systemPromptAppend,
+      callerAppend: task.callerAppend,
       resumeSessionId,
       extraArgs: task.claudeArgs,
       ownClaudeMd: task.ownClaudeMd,

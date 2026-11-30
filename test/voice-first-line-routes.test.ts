@@ -14,8 +14,12 @@ import Database from "better-sqlite3"
 const run = vi.hoisted(() => ({
   release: () => {},
   appends: [] as string[],
+  callerAppends: [] as string[],
   messages: [] as string[],
   tools: true,
+  // When set, the tool call waits for toolGo(): a stop can come before it.
+  gate: false,
+  toolGo: () => {},
 }))
 vi.mock("../src/agents/runtime", async (importOriginal) => {
   const real: any = await importOriginal()
@@ -23,9 +27,11 @@ vi.mock("../src/agents/runtime", async (importOriginal) => {
     ...real,
     executeTask: async (_def: any, task: any, _providers: any, onDelta: any, _history: any, _resume: any, onEvent: any) => {
       run.appends.push(String(task.systemPromptAppend ?? ""))
+      run.callerAppends.push(String(task.callerAppend ?? ""))
       run.messages.push(String(task.message ?? ""))
       if (!run.tools) return { content: "Two pull requests are open.", duration: 1 }
       onDelta?.("I'll check the open pull requests.", "I'll check the open pull requests.")
+      if (run.gate) await new Promise<void>((r) => { run.toolGo = r })
       onEvent?.({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", name: "Bash" } } })
       await new Promise<void>((r) => { run.release = r })
       onDelta?.("\n\nTwo are open.", "I'll check the open pull requests.\n\nTwo are open.")
@@ -45,8 +51,9 @@ let server: Server | undefined
 const home = process.cwd()
 
 beforeAll(() => { tmp = mkdtempSync(join(tmpdir(), "agentx-first-line-")); process.chdir(tmp) })
-beforeEach(() => { db = new Database(":memory:"); run.appends = []; run.messages = []; run.tools = true })
+beforeEach(() => { db = new Database(":memory:"); run.appends = []; run.callerAppends = []; run.messages = []; run.tools = true; run.gate = false })
 afterEach(async () => {
+  run.toolGo()
   run.release()
   if (server) { server.closeAllConnections?.(); await new Promise<void>((r) => server!.close(() => r())); server = undefined }
   db.close()
@@ -68,7 +75,14 @@ async function serve(voice: Record<string, unknown> = {}) {
     floor: { view: () => ({ held: false }) },
     presence: { decide: async () => null, hide: () => {} },
     guide: { listening: false },
-    speech: { enqueue: (u: any) => { spoken.push({ text: u.text, kind: u.kind, agentId: u.agentId }); return { item: {}, done: Promise.resolve(true) } } },
+    // The real one (voice-talk-api.ts): a stop or barge-in bumps `cuts`,
+    // and an early line from before it is not said.
+    cuts: 0,
+    turnLine(u: any, since: number) {
+      if (since !== this.cuts) return false
+      spoken.push({ text: u.text, kind: u.kind, agentId: u.agentId })
+      return true
+    },
   }
   const voiceMesh = { target: (_s: string, r: string) => r, switchTo: () => null, isRemote: () => false, known: () => [] }
   const voiceIntros = { needsIntro: () => false, spoke: () => {} }
@@ -78,7 +92,7 @@ async function serve(voice: Record<string, unknown> = {}) {
   })
   server = createServer((req, res) => { void daemon.handleHttp(req, res) })
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()))
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, spoken, logs }
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, spoken, logs, cut: () => { voiceTalk.cuts++ } }
 }
 
 // The first request builds the registry and its stores: slower than the default second.
@@ -101,6 +115,23 @@ describe("/ask from AgentX Voice: the first line is said while the tools run", (
     expect(out.text).toBe("Two are open.")
     expect(out.full).toBe("I'll check the open pull requests.\n\nTwo are open.")
     expect(spoken).toHaveLength(1)
+  })
+
+  // #2734 review B1: the owner says "stop" (or a new question) before the
+  // first tool starts; the line must not be said, and the answer is whole.
+  it("a stop or barge-in before the first tool: the line is not said", async () => {
+    run.gate = true
+    const { base, spoken, logs, cut } = await serve()
+    const pending = fetch(base + "/ask", { method: "POST", headers: widget, body: JSON.stringify({ agent: "helper", message: "any open PRs?" }) })
+    await vi.waitFor(() => expect(run.appends).toHaveLength(1), WAIT)
+    cut()
+    run.toolGo()
+    await vi.waitFor(() => expect(logs.some((l) => /first line helper after \d+ms not said/.test(l))).toBe(true), WAIT)
+    run.release()
+    const out = await (await pending).json() as { text: string; full: string }
+    expect(spoken).toEqual([])
+    expect(out.text).toBe("Two are open.")
+    expect(out.full).toBe("Two are open.")
   })
 
   it("a turn without tools is said whole at the end, as before", async () => {
@@ -130,6 +161,22 @@ describe("/ask from AgentX Voice: the first line is said while the tools run", (
     await pending
     expect(run.appends[0].includes("[VOICE FIRST LINE]")).toBe(false)
     expect(spoken).toEqual([])
+  })
+
+  // #2734 review B2: the caller's own append reaches the runtime apart, so a
+  // warm process started for a call is respawned for a Siri turn.
+  it("the caller's append goes to the runtime apart, and differs between a call and Siri", async () => {
+    const { base } = await serve()
+    const call = fetch(base + "/ask", { method: "POST", headers: widget, body: JSON.stringify({ agent: "helper", message: "any open PRs?" }) })
+    await vi.waitFor(() => expect(run.callerAppends).toHaveLength(1), WAIT)
+    run.release()
+    await call
+    run.tools = false
+    await fetch(base + "/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "helper", message: "any open PRs?" }) })
+    expect(run.callerAppends[0].startsWith("[VOICE MODE]")).toBe(true)
+    expect(run.callerAppends[0].includes("[VOICE FIRST LINE]")).toBe(true)
+    expect(run.callerAppends[1].includes("[VOICE FIRST LINE]")).toBe(false)
+    expect(run.appends[0].endsWith(run.callerAppends[0])).toBe(true)
   })
 })
 

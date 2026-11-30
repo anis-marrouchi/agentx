@@ -102,6 +102,11 @@ export interface SpawnOptions {
   /** The agent's `billing`; picks which Anthropic credential the spawn keeps. */
   billing?: ClaudeBilling
   systemPromptAppend?: string
+  /** The caller's own part of `systemPromptAppend` (AgentTask.callerAppend).
+   *  The process keeps the system prompt it started with, so a turn with
+   *  another one cannot run there: a call's voice rules would reach the
+   *  next Siri turn or typed chat on the same key. */
+  callerAppend?: string
   /** Pass-through to `claude --resume <id>`. Set when SessionStore has a
    *  stored claudeSessionId for this chat (e.g. across daemon restart). */
   resumeSessionId?: string
@@ -204,6 +209,9 @@ export function staleHandleReason(handle: ProcessHandle, opts: SpawnOptions): st
   // spawned with another one (or none) cannot serve this turn.
   if (handle.opts && (handle.opts.subagentModel ?? null) !== (opts.subagentModel ?? null)) {
     return `sub-agent model changed (${handle.opts.subagentModel ?? "default"} -> ${opts.subagentModel ?? "default"})`
+  }
+  if (handle.opts && (handle.opts.callerAppend ?? "") !== (opts.callerAppend ?? "")) {
+    return "caller's system append changed"
   }
   if (opts.resumeSessionId) {
     if (snap.claudeSessionId && snap.claudeSessionId !== opts.resumeSessionId) {

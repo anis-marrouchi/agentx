@@ -4909,6 +4909,9 @@ export class AgentRegistry {
 
     const taskWithSystemPrompt: AgentTask = {
       ...task, systemPromptAppend,
+      // The caller's own append, apart: a warm process keeps the system
+      // prompt it started with, so another one needs a new process.
+      callerAppend: task.systemPromptAppend || "",
       ...(claudeArgs ? { claudeArgs } : {}),
       ...(ownClaudeMd ? { ownClaudeMd } : {}),
       ...(turnModel ? { model: turnModel } : {}),
