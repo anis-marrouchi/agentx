@@ -100,6 +100,15 @@ export function runView(runs: readonly RequestRun[], asked: string | null, runni
   return { live, past, opened }
 }
 
+/**
+ * The run the side panel's Run tab shows the artifacts of (#2101, Anis
+ * 2026-11-30): the past run opened in its list, else the live one, else the
+ * newest. Null with no run.
+ */
+export function sideRun(view: RunView, picked: string | null): RequestRun | null {
+  return (picked ? view.past.find((r) => r.taskId === picked) : undefined) ?? view.live ?? view.past[0] ?? null
+}
+
 /** The node a request's runs are on, as the live snapshot names it: the
  *  peer that keeps it, else this one (listed first). "" when unknown. */
 export function runNodeUrl(node: TaskNode | null | undefined, live: LiveSnapshot | null | undefined): string {

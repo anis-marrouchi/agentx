@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  followupNote, isRunning, recordOutput, requestRuns, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView,
+  followupNote, isRunning, recordOutput, requestRuns, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, sideRun,
   addressRun, runningTaskIds, stopNote, type RequestRun,
 } from "../src/hub/task/runs"
 import type { TaskEvent } from "../src/hub/task/task-data"
@@ -134,5 +134,19 @@ describe("a run no request tracks (#2101 T3)", () => {
   it("needs the run and its agent", () => {
     expect(addressRun({ task: "t1", agent: null })).toBeNull()
     expect(addressRun({ task: null, agent: "ops" })).toBeNull()
+  })
+})
+
+describe("sideRun", () => {
+  const run = (taskId: string, at: number, status = "ok") => ({ taskId, agentId: "coder", status, at, durationMs: null, text: "" })
+  it("shows the opened past run, else the live one, else the newest", () => {
+    const runs = [run("t1", 1), run("t2", 2), run("t3", 3, "in-flight")]
+    const v = runView(runs, null, new Set(["t3"]))
+    expect(sideRun(v, null)?.taskId).toBe("t3")
+    expect(sideRun(v, "t1")?.taskId).toBe("t1")
+    expect(sideRun(v, "gone")?.taskId).toBe("t3")
+    const ended = runView(runs.slice(0, 2), null, new Set())
+    expect(sideRun(ended, null)?.taskId).toBe("t2")
+    expect(sideRun(runView([], null, null), null)).toBeNull()
   })
 })

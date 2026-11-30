@@ -193,10 +193,14 @@ describe("status line and panel tabs (#2101 R18)", () => {
     expect(statusLine(due(NOW + 3600_000), "Coder", NOW)).toEqual(["Working", "due in 1h", "@Coder"])
     expect(statusLine(post({ state: "done" }), "Coder", NOW)).toEqual(["Done", "@Coder"])
   })
-  it("tabs that have something, in order; the result opens first, else the first", () => {
+  it("tabs that have something, in order; Run opens first once there is a run, else the result, else the first", () => {
     const r = (over: Partial<TaskPost> = {}, plan: TaskPlanStep[] = []) => ({ post: post(over), plan })
+    const result = { text: "Shipped", at: NOW, from: "reply", taskId: null, agentId: null }
     expect(taskTabs(r(), 0, 0)).toEqual({ tabs: ["facts"], first: "facts" })
-    expect(taskTabs(r({}, [step()]), 2, 1)).toEqual({ tabs: ["plan", "runs", "facts", "links"], first: "plan" })
-    expect(taskTabs(r({ result: { text: "Shipped", at: NOW, from: "reply", taskId: null, agentId: null } }, [step()]), 0, 0)).toEqual({ tabs: ["plan", "result", "facts"], first: "result" })
+    expect(taskTabs(r({}, [step()]), 0, 1)).toEqual({ tabs: ["plan", "facts", "links"], first: "plan" })
+    expect(taskTabs(r({ result }, [step()]), 0, 0)).toEqual({ tabs: ["plan", "result", "facts"], first: "result" })
+    // One run, the live one alone: Run is there and open (Anis 2026-11-30).
+    expect(taskTabs(r({}, [step()]), 1, 0)).toEqual({ tabs: ["run", "plan", "facts"], first: "run" })
+    expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "plan", "result", "facts", "links"], first: "run" })
   })
 })

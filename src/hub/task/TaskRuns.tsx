@@ -50,9 +50,12 @@ function Ask({ text }: { text: string }) {
  *  tab), or both. `watched` is the run the page streamed (runView): the
  *  page keeps it, so both parts agree and a steer that starts a new run
  *  (the composer, TaskPage.tsx) moves the live place to it. */
-export default function TaskRuns({ runs, taskNode, live, run, now, nameOf, part = "both", watched = null, onWatch }: {
+export default function TaskRuns({ runs, taskNode, live, run, now, nameOf, part = "both", watched = null, onWatch, onOpen }: {
   runs: RequestRun[]; taskNode: TaskNode | null | undefined; live: LiveSnapshot | undefined; run: string | null; now: number; nameOf: (id: string) => string
   part?: "live" | "past" | "both"; watched?: string | null; onWatch?: (taskId: string) => void
+  /** A past run opened or closed in the list (null: none open): the side
+   *  panel's Run tab shows that run's artifacts (RunSide.tsx). */
+  onOpen?: (taskId: string | null) => void
 }) {
   const node = runNodeUrl(taskNode, live)
   const running = useMemo(() => runningTaskIds(live), [live])
@@ -63,7 +66,7 @@ export default function TaskRuns({ runs, taskNode, live, run, now, nameOf, part 
   return (
     <>
       {part !== "past" && view.live && <RunPanel key={view.live.taskId} run={view.live} node={node} running={running} now={now} nameOf={nameOf} />}
-      {part !== "live" && view.past.length > 0 && <PastRuns runs={view.past} opened={view.opened} node={node} running={running} now={now} nameOf={nameOf} />}
+      {part !== "live" && view.past.length > 0 && <PastRuns runs={view.past} opened={view.opened} node={node} running={running} now={now} nameOf={nameOf} onOpen={onOpen} />}
       {part === "past" && !view.past.length && <p className="px-1 text-[13px] text-muted-foreground">No other runs.</p>}
     </>
   )
@@ -136,8 +139,9 @@ function RunPanel({ run, node, running, now, nameOf }: {
 
 const SHOWN = 3
 
-function PastRuns({ runs, opened, node, running, now, nameOf }: {
+function PastRuns({ runs, opened, node, running, now, nameOf, onOpen }: {
   runs: RequestRun[]; opened: string | null; node: string; running: Set<string> | null; now: number; nameOf: (id: string) => string
+  onOpen?: (taskId: string | null) => void
 }) {
   const [open, setOpen] = useState<string | null>(opened)
   const [all, setAll] = useState(() => !!opened && runs.findIndex((r) => r.taskId === opened) >= SHOWN)
@@ -145,6 +149,7 @@ function PastRuns({ runs, opened, node, running, now, nameOf }: {
   const toggle = (id: string) => {
     const next = open === id ? null : id
     setOpen(next)
+    onOpen?.(next)
     // The address names the opened run, so a link opens it again; the page
     // stays where it is (no new history entry, no hashchange).
     history.replaceState(history.state, "", runHash(location.hash, next))
