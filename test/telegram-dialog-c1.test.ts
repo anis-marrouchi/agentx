@@ -10,6 +10,7 @@ import {
 import { BLOCKED_MAX, BlockedSenders } from "../src/channels/telegram-blocked"
 import { EnvSecretError, referencedEnvNames, writeEnvSecret } from "../src/daemon/secrets-env"
 import { setDotenvKey } from "../src/utils/dotenv"
+import { loadDotEnv } from "../src/daemon/config"
 import { handleAdminApi } from "../src/daemon/admin-panel"
 import { wallSettingsTarget } from "../src/daemon/wall-actions"
 
@@ -30,6 +31,7 @@ describe("Who may write: entries", () => {
   it("refuses what is not a Telegram id or handle", () => {
     expect(() => parseAllowFrom(["hello world"])).toThrow(/not a Telegram id or @handle/)
     expect(() => parseAllowFrom(["@ab"])).toThrow()
+    expect(() => parseAllowFrom(["@abcd"])).toThrow() // Telegram usernames have 5 to 32 characters
     expect(() => parseAllowFrom("1816212449")).toThrow(/must be a list/)
     expect(allowEntryProblem("12ab")).not.toBeNull()
   })
@@ -71,7 +73,7 @@ describe("saving an account", () => {
   let reloadAnswer: { applied: string[]; restartRequired: string[] } | null
   const deps = (over: Partial<TelegramSaveDeps> = {}): TelegramSaveDeps => ({
     readConfig: () => JSON.parse(JSON.stringify(cfg)),
-    mutate: (fn) => { mutated++; const summary = fn(cfg); return { summary } },
+    mutate: async (fn) => { mutated++; const summary = fn(cfg); return { summary } },
     writeSecret: async (name, value, replace) => { secrets.push({ name, value, replace }); env[name] = value },
     envHas: (name) => !!env[name],
     reload: async () => reloadAnswer,
@@ -164,7 +166,7 @@ describe("saving an account", () => {
   })
 })
 
-describe("POST /secrets/env rules (C1: the .env write)", () => {
+describe("the .env write (C1)", () => {
   let dir = ""
   let envPath = ""
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "agentx-secrets-")); envPath = join(dir, ".env") })
@@ -208,6 +210,17 @@ describe("POST /secrets/env rules (C1: the .env write)", () => {
     expect(() => writeEnvSecret({ name: "tg-lower", value: "x" }, { envPath, referenced: new Set(), env: {} })).toThrow(/capitals/)
     expect(() => writeEnvSecret({ name: "TG_X", value: "a\nB=evil" }, { envPath, referenced: new Set(), env: {} })).toThrow(/one line/)
     expect(existsSync(envPath)).toBe(false)
+  })
+
+  it("a reload takes the new value of a key that came from .env; a key the shell set wins", () => {
+    const env: NodeJS.ProcessEnv = { SHELL_SET: "from-shell" }
+    writeFileSync(envPath, "TG_R_TOKEN=one\nSHELL_SET=from-file\n")
+    loadDotEnv(dir, env)
+    expect(env).toMatchObject({ TG_R_TOKEN: "one", SHELL_SET: "from-shell" })
+    setDotenvKey(envPath, "TG_R_TOKEN", "two")
+    setDotenvKey(envPath, "SHELL_SET", "changed")
+    loadDotEnv(dir, env)
+    expect(env).toMatchObject({ TG_R_TOKEN: "two", SHELL_SET: "from-shell" })
   })
 
   it("finds every ${NAME} agentx.json refers to", () => {

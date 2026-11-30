@@ -1,11 +1,12 @@
 import { readDotenv, setDotenvKey } from "@/utils/dotenv"
 
-// --- POST /secrets/env: a secret typed in Settings goes to .env (#2487 C1) ---
+// --- A secret typed in Settings goes to .env (#2487 C1) ---
 //
-// The Hub never writes .env itself: the daemon does, so it can also set the
-// value in its own process.env and a replaced token works without a restart
-// (loadDotEnv never overwrites a key already set). The value is never sent
-// back, logged or put in an error. Rules:
+// The helper every channel's save uses (Telegram first; the other channels'
+// dialogs in a later slice). The value is never sent back, logged or put in
+// an error. The daemon picks a new or changed value up at its next reload
+// (config.ts loadDotEnv takes the new value of a key that came from .env).
+// Rules:
 //   - a NEW name must not be set anywhere yet (.env or this process), so the
 //     route cannot overwrite PATH, ANTHROPIC_API_KEY or any other key;
 //   - an EXISTING name may be replaced only with `replace: true` and only when

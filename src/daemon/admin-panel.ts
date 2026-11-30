@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from "http"
 import { mutateAgentxConfig, reloadLocalDaemon } from "./config-mutate"
 import { SettingsError, saveTelegramAccount, type TelegramSaveDeps } from "@/channels/telegram-settings"
 import { readDotenv } from "@/utils/dotenv"
+import { applyConfigMutation } from "./config-mutator"
+import { EnvSecretError, referencedEnvNames, writeEnvSecret } from "./secrets-env"
 import { modelAfterSwitch } from "@/agents/engine-model"
 import { HIDDEN_SECRET, hideConfigSecrets, restoreConfigSecrets } from "./config-hidden"
 import { configRelationsProblem, memberKey } from "@/business/relations"
@@ -847,24 +849,24 @@ async function deleteAgent(body: any) {
 
 /** A bot username as typed, saved without spaces or a leading "@" (#2667). */
 /** Add or edit a Telegram account from Settings (#2487 C1): the pasted
- *  token goes to .env through the daemon, "Who may write" to allowFrom,
+ *  token goes to .env (secrets-env.ts), "Who may write" to allowFrom,
  *  and the answer says whether it is live or waits for a restart. The
  *  logic is in telegram-settings.ts. */
 function telegramSaveDeps(): TelegramSaveDeps {
   return {
     readConfig: readConfigRaw,
-    mutate: (fn) => mutateAgentxConfig(fn, { skipReload: true }),
+    mutate: async (fn) => {
+      let summary = ""
+      const r = await applyConfigMutation((cfg) => { summary = fn(cfg) }, { reload: false })
+      if (!r.success) throw new SettingsError(r.error?.replace(/^Mutator threw: /, "") || "Could not save agentx.json.")
+      return { summary }
+    },
     writeSecret: async (name, value, replace) => {
-      const { url, headers } = daemonTarget()
-      let r: Response
       try {
-        r = await fetch(url + "/secrets/env", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name, value, replace }) })
-      } catch {
-        throw new SettingsError("The daemon is not answering, so the token was not saved. Start it and try again.", 502)
-      }
-      if (!r.ok) {
-        const d = await r.json().catch(() => null) as { error?: string } | null
-        throw new SettingsError(d?.error || `The daemon refused the token (${r.status}).`, r.status === 409 || r.status === 403 ? r.status : 400)
+        writeEnvSecret({ name, value, replace }, { envPath: resolve(process.cwd(), ".env"), referenced: referencedEnvNames(readConfigRaw()) })
+      } catch (e) {
+        if (e instanceof EnvSecretError) throw new SettingsError(e.message, e.status)
+        throw new SettingsError("Could not write the token to .env.")
       }
     },
     envHas: (name) => !!readDotenv(resolve(process.cwd(), ".env"))[name],

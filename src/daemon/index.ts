@@ -268,7 +268,6 @@ import { INTERRUPT_SETTLE_MS, describeShutdown, drainLimitMs, interruptionReason
 import { IdleRestartScheduler, planSelfRestart, type SelfRestartPlan, type ServiceInfo } from "@/daemon/restart"
 import { detectService, readRespawn } from "@/daemon/restart-host"
 import { handleRestartApi, RESTART_API_PATHS, type RunningSummary } from "@/daemon/restart-api"
-import { EnvSecretError, referencedEnvNames, writeEnvSecret } from "@/daemon/secrets-env"
 import { runHolds } from "@/daemon/upgrade"
 import { writeQueueAtClose } from "@/daemon/upgrade-queue-record"
 import { drainAsk, holdMsLeft, keepAskForUpgrade, postKeptAsk, replayKept, writeWidgetKeep } from "@/daemon/upgrade-keep"
@@ -6386,27 +6385,6 @@ export class AgentXDaemon {
         return
       }
 
-      // A secret typed in Settings (#2487 C1): written to this machine's .env
-      // and set in this process, so a new token works without a restart.
-      // Loopback-only (the dashboard on this host forwards it, behind the
-      // owner guard). The value is never logged or sent back.
-      if (req.method === "POST" && path === "/secrets/env") {
-        if (!isLoopback(req.socket?.remoteAddress || "")) {
-          this.json(res, 403, { error: "Forbidden: /secrets/env is loopback-only" }); return
-        }
-        if (!this.checkMeshAuth(req, res, path)) return
-        try {
-          const body = await readJsonBody(req) as Record<string, unknown> | null
-          const cfgFile = this.configPath || resolve(process.cwd(), "agentx.json")
-          const raw = existsSync(cfgFile) ? JSON.parse(readFileSync(cfgFile, "utf-8")) : {}
-          const out = writeEnvSecret(body ?? {}, { envPath: resolve(process.cwd(), ".env"), referenced: referencedEnvNames(raw) })
-          this.log(`[secrets] ${out.replaced ? "replaced" : "set"} ${out.name} in .env`)
-          this.json(res, 200, out)
-        } catch (e: any) {
-          this.json(res, e instanceof EnvSecretError ? e.status : 400, { error: e instanceof EnvSecretError ? e.message : "Could not save the secret." })
-        }
-        return
-      }
       // The senders a Telegram bot refused lately (#2487 C1), memory only.
       // Loopback-only; the dashboard serves it to the owner alone.
       if (req.method === "GET" && path === "/channels/telegram/blocked") {

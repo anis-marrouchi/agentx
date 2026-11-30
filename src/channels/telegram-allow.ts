@@ -10,8 +10,8 @@
 export const TELEGRAM_ALLOW_EVERYONE = "*"
 
 const ID_RE = /^-?\d{1,20}$/
-const HANDLE_RE = /^@[A-Za-z0-9_]{4,32}$/
-const BARE_RE = /^[A-Za-z][A-Za-z0-9_]{3,31}$/
+const HANDLE_RE = /^@[A-Za-z0-9_]{5,32}$/
+const BARE_RE = /^[A-Za-z][A-Za-z0-9_]{4,31}$/
 
 /** One typed entry, tidied: trimmed, a bare name gets its @. */
 export function tidyAllowEntry(raw: string): string {

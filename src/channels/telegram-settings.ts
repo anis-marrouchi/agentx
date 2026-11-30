@@ -7,11 +7,12 @@ import { TELEGRAM_ALLOW_EVERYONE, allowEntryProblem, tidyAllowEntry } from "./te
 // One save does it all, so connecting a bot needs no hand edit:
 //   1. the pasted token is checked with Telegram getMe (the real @username
 //      comes back with it);
-//   2. the daemon writes it to this machine's .env (POST /secrets/env), and
-//      agentx.json keeps only `${NAME}`;
+//   2. it is written to this machine's .env (secrets-env.ts), and agentx.json
+//      keeps only `${NAME}` (written through applyConfigMutation);
 //   3. "Who may write" becomes the account's allowFrom;
-//   4. the daemon reloads, and its answer says whether it is live now or
-//      waits for a restart (only the first bot on a machine does).
+//   4. the daemon reloads (it takes the new .env value, config.ts
+//      loadDotEnv), and its answer says whether it is live now or waits for
+//      a restart (only the first bot on a machine does).
 // The token never reaches a log line, an error or an answer: checkBotToken
 // and every error path scrub it.
 
@@ -68,9 +69,9 @@ export async function checkBotToken(token: string, fetchFn: typeof fetch = fetch
 
 export interface TelegramSaveDeps {
   readConfig: () => any
-  /** mutateAgentxConfig with skipReload. */
-  mutate: (fn: (cfg: any) => string) => { summary: string }
-  /** POST /secrets/env on this machine's daemon. */
+  /** applyConfigMutation (schema check) without its reload. */
+  mutate: (fn: (cfg: any) => string) => Promise<{ summary: string }>
+  /** Write the token to this machine's .env (secrets-env.ts). */
   writeSecret: (name: string, value: string, replace: boolean) => Promise<void>
   /** Is NAME set already (this machine's .env)? */
   envHas: (name: string) => boolean
@@ -148,7 +149,7 @@ export async function saveTelegramAccount(body: any, edit: boolean, deps: Telegr
     throw new SettingsError(scrubToken(err.message, token), err.status)
   }
 
-  const { summary } = deps.mutate((c) => {
+  const { summary } = await deps.mutate((c) => {
     c.channels = c.channels || {}
     c.channels.telegram = c.channels.telegram || { enabled: true, accounts: {}, policy: { dm: "pair", group: "mention-required" } }
     c.channels.telegram.accounts = c.channels.telegram.accounts || {}
