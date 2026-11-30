@@ -79,6 +79,37 @@ describe("Files tab: reading a run (#2101 R17)", () => {
     expect(r.files[2].changes[0]).toEqual({ before: "1\n⋯\n3", after: "2\n⋯\n4", isNew: false })
   })
 
+  it("lists the files a shell command writes, as the Write tool's are (#2777)", () => {
+    const tx = [
+      call("Bash", { command: "mkdir -p notes/shots && printf '# Live test\\n' > notes/shots/2455-live-test.md" }),
+      call("Bash", { command: "echo more >> notes/shots/2455-live-test.md 2>/dev/null" }),
+      call("Bash", { command: "npm test 2>&1 | tee -a out/test.log | tail -5" }),
+      call("Bash", { command: "git log | tee 'out/log one.txt'" }),
+      call("Bash", { command: "cat > docs/new.md <<'EOF'\n> see docs/quoted.md\nEOF" }),
+      // Codex logs its shell steps as Bash too, the command wrapped in a shell.
+      call("Bash", { command: `/bin/zsh -lc "node build.js > dist/out.js"` }),
+    ].join("\n")
+    const r = runFilesOf(tx, "")
+    expect(r.files.map((f) => [f.path, f.op, f.n, !!f.shell])).toEqual([
+      ["dist/out.js", "wrote", 1, true],
+      ["docs/new.md", "wrote", 1, true],
+      ["notes/shots/2455-live-test.md", "wrote", 2, true],
+      ["out/log one.txt", "wrote", 1, true],
+      ["out/test.log", "edited", 1, true],
+    ])
+    expect(runFileHtml(r.files[0])).toContain("Written by a shell command.")
+    expect(mergeRunFiles([r]).files.every((f) => f.shell)).toBe(true)
+  })
+
+  it("does not take a > that writes no file for one (#2777)", () => {
+    const tx = [
+      call("Bash", { command: "ls -la" }),
+      call("Bash", { command: "echo 'a > b' && node -e 'const f = (x) => x' && test 3 -ge 2" }),
+      call("Bash", { command: "cmd >/dev/null 2>&1; echo hi > $OUT; echo x >&2; [ a >= b ]" }),
+    ].join("\n")
+    expect(runFilesOf(tx, "").files).toEqual([])
+  })
+
   it("lists the answer's artifacts and skips a broken tag", () => {
     const answer = 'Here.<agentx-artifact>{"filename":"report.pdf","mime":"application/pdf"}</agentx-artifact><agentx-artifact>{oops</agentx-artifact>'
     expect(runFilesOf("", answer).artifacts).toEqual([{ filename: "report.pdf", mime: "application/pdf" }])
