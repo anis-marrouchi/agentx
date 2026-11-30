@@ -105,6 +105,23 @@
     <string name="call_say_gone">This call was answered somewhere else, or it is over.</string>
     <string name="call_channel">Agent calls</string>
     <string name="call_channel_urgent">Urgent agent calls</string>
+    <string name="call_open_chat">Open chat</string>
+
+    <!-- Let AgentX ring when closed (#2713, C6 of #1848) -->
+    <string name="ring_setup_title">Let AgentX ring when closed</string>
+    <string name="ring_setup_lead">This phone stops apps that are not open. Do these steps once, so an agent\'s call rings even when AgentX and Chrome are closed.</string>
+    <string name="ring_setup_open">Open</string>
+    <string name="ring_setup_open_agentx">Open for AgentX</string>
+    <string name="ring_setup_open_chrome">Open for Chrome</string>
+    <string name="ring_setup_autostart">1. Turn on Autostart for AgentX.</string>
+    <string name="ring_setup_autostart_where">Not found here. In Settings, open Apps, then Permissions, then Autostart, and turn on AgentX.</string>
+    <string name="ring_setup_battery">2. Set Battery saver to \"No restrictions\" for AgentX, and for Chrome.</string>
+    <string name="ring_setup_battery_where">Open Battery saver on this page and choose \"No restrictions\".</string>
+    <string name="ring_setup_recents">3. Lock AgentX in Recents.</string>
+    <string name="ring_setup_recents_how">Open Recents, press and hold AgentX, and tap the lock.</string>
+    <string name="ring_setup_full_screen">4. Allow full-screen calls.</string>
+    <string name="ring_setup_full_screen_where">Not found here. In Settings, open Apps, AgentX, and allow full-screen notifications.</string>
+    <string name="ring_setup_done">Done</string>
 
     <!-- Start from the watch (#1664): the watch calls the AgentX contact -->
     <string name="watch_heading">Start from your watch</string>

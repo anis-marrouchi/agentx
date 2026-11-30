@@ -32,7 +32,13 @@ class MainActivity : Activity() {
             .setIcon(Icon.createWithResource(this, R.drawable.ic_place))
             .setIntent(Intent(this, PlacesActivity::class.java).setAction(Intent.ACTION_VIEW))
             .build()
-        try { sm.dynamicShortcuts = listOfNotNull(shortcut, TalkActivity.shortcut(this, Prefs(this).talkTarget)) } catch (_: Exception) { /* launcher without shortcuts */ }
+        // Xiaomi only: the steps that let an agent's call ring when closed (#2713).
+        val ring = if (!RingSetupActivity.isXiaomi()) null else ShortcutInfo.Builder(this, "ring-setup")
+            .setShortLabel(getString(R.string.ring_setup_title))
+            .setIcon(Icon.createWithResource(this, R.drawable.ic_talk))
+            .setIntent(Intent(this, RingSetupActivity::class.java).setAction(Intent.ACTION_VIEW))
+            .build()
+        try { sm.dynamicShortcuts = listOfNotNull(shortcut, TalkActivity.shortcut(this, Prefs(this).talkTarget), ring) } catch (_: Exception) { /* launcher without shortcuts */ }
     }
 
     companion object {

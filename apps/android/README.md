@@ -58,7 +58,26 @@ How to build, install, pair and use it, step by step:
   `POST /api/app/calls/:id/answer`, then `TalkSession` sends the opener as
   the first turn, so the agent speaks first, hands-free. Decline:
   `POST …/decline`; hang up: `POST …/hangup` with the conversation.
+  Once the agent's first answer names the conversation, the call screen
+  opens the phone app on it (`/app#chat=<conversation>&call=<id>`), after
+  the owner unlocks; the voice goes on meanwhile, and the call notification
+  offers **Open chat** if it did not open. Chat shows "On a call" with Hang
+  up instead of the orb, refreshes the thread every 2 s while the call is on
+  and the tab is shown, and reads nothing aloud. Hang up in Chat ends the
+  call on the computer; the phone sees it within 3 s and stops its voice.
+  Calls answered, declined or missed here are remembered (the last 20,
+  `Prefs.endedCalls`), so a late push never rings one again.
   `adb logcat -s AgentXCall AgentXTalk` shows each step.
+- **Let AgentX ring when closed** (#2713). Xiaomi phones (MIUI, HyperOS)
+  stop an app that was swiped away from starting again, and may stop Chrome,
+  which brings the call's Web Push. `RingSetupActivity` shows once after
+  pairing on a Xiaomi phone, and from the app icon's long-press menu. Each
+  step opens the phone's own screen, or says where it is:
+  1. Autostart on for AgentX (Security app › Autostart).
+  2. Battery saver "No restrictions" for AgentX and for Chrome.
+  3. AgentX locked in Recents (hold it in Recents, tap the lock).
+  4. Full-screen notifications allowed (Android 14+).
+  The pairing log line names the phone and its Android version.
 - `TalkActivity` is **Talk to AgentX** (#1664), with its own launcher icon
   and a long-press shortcut: it rings a Bluetooth watch or headset with a
   self-managed call (`TalkConnectionService`). Only the incoming direction

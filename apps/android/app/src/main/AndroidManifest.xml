@@ -131,6 +131,12 @@
             android:launchMode="singleTask"
             android:taskAffinity="dev.agentx.phone.call" />
 
+        <!-- Let AgentX ring when closed (#2713): the Xiaomi steps. -->
+        <activity
+            android:name=".RingSetupActivity"
+            android:exported="false"
+            android:label="@string/ring_setup_title" />
+
         <receiver
             android:name=".DeclineReceiver"
             android:exported="false" />

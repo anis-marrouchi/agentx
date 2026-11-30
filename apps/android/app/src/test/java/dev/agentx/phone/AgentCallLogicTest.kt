@@ -71,4 +71,53 @@ class AgentCallLogicTest {
         assertFalse(AgentCallLogic.stillRinging("missed"))
         assertFalse(AgentCallLogic.stillRinging("gone"))
     }
+
+    @Test
+    fun anAnsweredCallGoesOnUntilTheComputerEndsIt() {
+        assertTrue(AgentCallLogic.stillOn(null))
+        assertTrue(AgentCallLogic.stillOn("ringing"))
+        assertTrue(AgentCallLogic.stillOn("answered"))
+        assertFalse(AgentCallLogic.stillOn("ended"))
+        assertFalse(AgentCallLogic.stillOn("gone"))
+    }
+
+    // C2 of the #2713 review: a call that was answered, declined or missed
+    // here is remembered, so a late Web Push or FCM copy never rings it again.
+    @Test
+    fun aLatePushOfAnAnsweredCallDoesNotRing() {
+        val saved = AgentCallLogic.endedAdd(null, "call-aaaa1111")
+        assertTrue("call-aaaa1111" in AgentCallLogic.endedList(saved))
+    }
+
+    @Test
+    fun aLatePushOfADeclinedCallDoesNotRing() {
+        val saved = AgentCallLogic.endedAdd("call-aaaa1111", "call-bbbb2222")
+        assertEquals(listOf("call-aaaa1111", "call-bbbb2222"), AgentCallLogic.endedList(saved))
+    }
+
+    @Test
+    fun aLatePushOfAMissedCallDoesNotRing() {
+        val saved = AgentCallLogic.endedAdd("call-cccc3333,call-aaaa1111", "call-cccc3333")
+        assertEquals(listOf("call-aaaa1111", "call-cccc3333"), AgentCallLogic.endedList(saved))
+        assertFalse("call-dddd4444" in AgentCallLogic.endedList(saved))
+    }
+
+    @Test
+    fun theEndedListKeepsTheNewestTwenty() {
+        var saved: String? = null
+        for (i in 1..25) saved = AgentCallLogic.endedAdd(saved, "call-%04d".format(i))
+        val list = AgentCallLogic.endedList(saved)
+        assertEquals(AgentCallLogic.ENDED_KEEP, list.size)
+        assertEquals("call-0006", list.first())
+        assertEquals("call-0025", list.last())
+        assertEquals(emptyList<String>(), AgentCallLogic.endedList(""))
+    }
+
+    @Test
+    fun theChatLinkOpensTheAgentsThreadWithTheCall() {
+        assertEquals("https://mac.ts.net/app#chat=cabc12345&call=call-1a2b3c4d",
+            AgentCallLogic.chatLink("https://mac.ts.net/", "cabc12345", "call-1a2b3c4d"))
+        assertNull(AgentCallLogic.chatLink("https://mac.ts.net", "../x", "call-1a2b3c4d"))
+        assertNull(AgentCallLogic.chatLink("https://mac.ts.net", "cabc12345", "call&x=1"))
+    }
 }

@@ -231,6 +231,12 @@ class TalkService : Service() {
             if (TalkConnection.current?.ringing == true) {
                 b.addAction(Notification.Action.Builder(null, ctx.getString(R.string.talk_answer_here), action(ACTION_ANSWER, 1)).build())
             }
+            // An agent's call (#2713): its chat, also when the call screen
+            // could not open it (locked phone, the TWA failed). The voice goes on.
+            TalkConnection.current?.chatLink?.let { link ->
+                val chat = PendingIntent.getActivity(ctx, 3, Intent(ctx, TwaActivity::class.java).setData(Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+                b.addAction(Notification.Action.Builder(null, ctx.getString(R.string.call_open_chat), chat).build())
+            }
             b.addAction(Notification.Action.Builder(null, ctx.getString(R.string.talk_hang_up), action(ACTION_HANG_UP, 2)).build())
             return b.build()
         }
@@ -342,7 +348,12 @@ class TalkConnection(
     }
 
     @Volatile private var ended = false
+    val isEnded: Boolean get() = ended
     @Volatile var ringing = true; private set
+    /** An agent's call: the phone app on its thread, once the first answer
+     *  named the conversation (#2713). The call screen opens it; the call
+     *  notification offers it as "Open chat". */
+    @Volatile var chatLink: String? = null; private set
     private var session: TalkSession? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -438,12 +449,25 @@ class TalkConnection(
     @Synchronized private fun begin() {
         if (ended || session != null) return
         ringing = false
-        if (agentCall != null) AgentCalls.clear(ctx)
+        if (agentCall != null) {
+            AgentCalls.clear(ctx)
+            AgentCalls.markEnded(ctx, agentCall.id)
+        }
         setActive()
         Log.i("AgentXTalk", "call answered")
         // A watch call may have rung without the service; hold the microphone now.
         TalkService.keep(ctx)
         session = TalkSession(ctx, target, this, agentCall?.id).also { it.start() }
+        if (agentCall != null) AgentCalls.watchAnswered(ctx, this, agentCall)
+    }
+
+    /** The first answer named the call's conversation: the call screen
+     *  opens Chat on it, and the call notification gets "Open chat". */
+    fun chatReady(link: String) {
+        if (ended || chatLink != null) return
+        chatLink = link
+        Log.i("AgentXCall", "${agentCall?.id}: chat ready")
+        TalkState.set(TalkState.text, ctx)
     }
 
     /** Runs [block] only while the call still rings, under the lock that
@@ -462,7 +486,7 @@ class TalkConnection(
 
     /** Ends the call from any thread; runs once. [endedBy] names who ended it,
      *  for the log: a hang-up on the watch reads "Telecom (…hung up)". */
-    @Synchronized fun end(cause: Int, say: Int = R.string.talk_ended, endedBy: String) {
+    @Synchronized fun end(cause: Int, say: Int = R.string.talk_ended, endedBy: String, notifyComputer: Boolean = true) {
         if (ended) return
         ended = true
         Log.i("AgentXTalk", "call ended by $endedBy (${TalkAudioLog.state(ctx)})")
@@ -470,7 +494,9 @@ class TalkConnection(
         ringing = false
         if (agentCall != null) {
             AgentCalls.clear(ctx)
-            tellComputer(agentCall.id, declined = wasRinging && cause == DisconnectCause.REJECTED, conversationId = session?.conversation)
+            AgentCalls.markEnded(ctx, agentCall.id)
+            // Ended on the computer (Hang up in Chat): it knows already.
+            if (notifyComputer) tellComputer(agentCall.id, declined = wasRinging && cause == DisconnectCause.REJECTED, conversationId = session?.conversation)
         }
         main.removeCallbacksAndMessages(null)
         if (drops > 0) Log.i("AgentXTalk", "watch audio dropped $drops time(s) during this call")
@@ -741,7 +767,11 @@ class TalkSession(
             http = null
         }
         check()
-        if (reply.conversationId != null) conversationId = reply.conversationId
+        if (reply.conversationId != null) {
+            conversationId = reply.conversationId
+            // An agent's call: Chat opens on its thread (#2713).
+            if (agentCallId != null) AgentCallLogic.chatLink(base, reply.conversationId, agentCallId)?.let { call.chatReady(it) }
+        }
         when {
             reply.status == "done" && reply.content.isNotBlank() -> answer(base, token, reply.content)
             reply.error != null -> say(ctx.getString(R.string.talk_say_error, reply.error))
