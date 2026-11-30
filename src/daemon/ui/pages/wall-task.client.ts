@@ -874,6 +874,9 @@ export const WALL_TASK_SCRIPT = String.raw`
     } else if (!want) {
       if (liveRetryTimer) { clearTimeout(liveRetryTimer); liveRetryTimer = null; }
       if (S.liveEs) { S.liveEs.close(); S.liveEs = null; }
+      // No stream is wanted now (narrow screen, tab hidden): it is not
+      // "Reconnecting" any more, so the sync line must not say so.
+      syncStreamOff();
     }
   }
 `

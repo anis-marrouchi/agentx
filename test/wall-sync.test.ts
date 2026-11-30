@@ -15,7 +15,7 @@ function sync() {
   const S: any = { data: { syncedAt: 1 } }
   const api = new Function(
     "document", "S", "setTimeout", "setInterval", "loadWall", "loadRest", "load", "render", "fdPaintSync",
-    WALL_SYNC_SCRIPT + "\nreturn { syncSig, syncPlan, syncKey, setHtml, syncOnSnapshot, syncOnReconnect, syncPaintLine, SYNC };",
+    WALL_SYNC_SCRIPT + "\nreturn { syncSig, syncPlan, syncKey, setHtml, syncOnSnapshot, syncOnReconnect, syncPaintLine, syncStreamOff, SYNC };",
   )(
     doc, S,
     (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length },
@@ -129,6 +129,25 @@ describe("Hub sync follows the live stream (#2101 R21b)", () => {
     api.syncOnSnapshot(live("t1", "t2"))
     expect(timers.length).toBe(1)
     expect(calls.loadWall).toBe(1)
+  })
+
+  it("a dropped stream that is then closed on purpose stops saying 'Reconnecting' (narrow screen, tab hidden)", () => {
+    const { api, calls, S } = sync()
+    S.liveDown = true
+    api.syncStreamOff()
+    expect(S.liveDown).toBe(false)
+    expect(calls.paint).toBe(1)
+    // Not down: nothing to clear, nothing painted.
+    api.syncStreamOff()
+    expect(calls.paint).toBe(1)
+  })
+
+  it("the page clears the drop when it closes a stream it no longer wants", () => {
+    expect(WALL_PAGE_SCRIPT).toMatch(/\} else if \(!want\) \{[\s\S]*?S\.liveEs\.close\(\)[\s\S]*?syncStreamOff\(\);\s*\}/)
+  })
+
+  it("a first load that succeeds after a failure paints the sync line again", () => {
+    expect(WALL_PAGE_SCRIPT).toMatch(/await loadWall\(\);[\s\S]{0,200}var was = S\.loadFailed;\s*S\.loadFailed = false;\s*if \(was\) syncPaintLine\(\);/)
   })
 
   it("the page calls the reconnect read when a snapshot ends a drop", () => {

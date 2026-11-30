@@ -1537,7 +1537,11 @@ ${HUB_NAV_SCRIPT}
     loadLive();
     try {
       await loadWall();
+      // loadWall may have painted the sync line already (same answer, early
+      // return) while the old failure was still set: paint it again.
+      var was = S.loadFailed;
       S.loadFailed = false;
+      if (was) syncPaintLine();
     } catch (e) {
       // With posts on screen the sync line turns to "Not synced since" and
       // Retry (principle 8); with none, the feed says why.

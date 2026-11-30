@@ -586,6 +586,8 @@ button[data-tab="failed"] .fd-n:not(:empty) { color: var(--ax-red-ink); }
 .fd-sync .fd-ib { width: 24px; height: 24px; }
 .fd-sync .fd-ib svg { width: 14px; height: 14px; }
 .fd-sync.is-stale > svg { display: none; }
+.fd-sync.is-reconnecting { color: var(--ax-amber-ink); }
+.fd-sync.is-reconnecting > svg { display: none; }
 .ax-wall.is-posts .ax-wall__sub { padding: 0; }
 .ax-wall.is-posts .ax-wall__sub .ax-wall__count:not(:has(.ax-wall__asker)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ax-wall.is-posts .ax-wall__sub .ax-wall__count:has(.ax-wall__asker) { display: block; padding: 8px 0 0; }

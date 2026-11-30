@@ -87,6 +87,13 @@ export const WALL_SYNC_SCRIPT = String.raw`
   function syncPaintLine() {
     if (S.data) fdPaintSync(S.data.syncedAt, !!S.loadFailed);
   }
+  /** The stream was closed on purpose (no longer wanted), not dropped: stop
+   *  saying "Reconnecting", so "Not synced since" can show when it is due. */
+  function syncStreamOff() {
+    if (!S.liveDown) return;
+    S.liveDown = false;
+    syncPaintLine();
+  }
   // The safety read, for changes no run makes: every 5 min while the stream
   // is open. With no stream (a narrow screen has no tree, so no stream; or it
   // is down) the feed alone is read every minute, and drawn only if it changed.
