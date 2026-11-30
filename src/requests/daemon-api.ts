@@ -7,7 +7,7 @@ import { checkCloseRefused, checkEvidence, closeByCheckNow, deliverablesOf, oneL
 import type { RequestTracker } from "./tracker"
 import type { PlanStore } from "./plan-store"
 import { DEFAULT_PLAN_SETTINGS, parseSteps, parseWork, planGateOn, planRequiredFor, plansOffFor, type PlanSettings } from "./plans"
-import { reportStep, type StepStatus } from "./plan-sweep"
+import { reassignStep, reportStep, type StepStatus } from "./plan-sweep"
 import { parseDescription } from "./headline"
 import type { ProofChecker, ProofCheckOutcome } from "./proof-check"
 import type { ProofClaim } from "./proof-link"
@@ -850,6 +850,23 @@ export function handleRequestsApi(
         return { status: 400, body: { error: "a step report takes no home: give it with accept, wait or done" } }
       }
       if (!deps.plans) return { status: 409, body: { error: "This node has no plans." } }
+      // The plan named the wrong agent on a step (#2739): its writer or
+      // the request's agent gives the step to another.
+      if (input.reassign !== undefined && input.reassign !== null && input.reassign !== "") {
+        const plan = deps.plans.get(request.id)
+        if (!plan) return { status: 404, body: { error: `request "${request.id}" has no plan` } }
+        if (agentId !== plan.createdBy && agentId !== request.agentId) {
+          return { status: 403, body: { error: `only the plan's writer (${plan.createdBy}) or the request's agent (${request.agentId}) can give a step to another agent` } }
+        }
+        const n = Number(input.step)
+        if (!Number.isInteger(n) || n < 1) return { status: 400, body: { error: "step needs step: the step's number in the plan (1 is the first)" } }
+        const note = str(input.note) || str(input.reason)
+        if (!note) return { status: 400, body: { error: "a reassign needs note: why the step moves to another agent" } }
+        const err = reassignStep(store, deps.plans, { requestId: request.id, step: n, to: str(input.reassign), by: agentId, note, hasAgent: deps.hasAgent }, now)
+        if (err) return { status: /not on this node/.test(err) ? 400 : /no plan|no step/.test(err) ? 404 : 409, body: { error: err } }
+        deps.onPlanChange?.()
+        return { status: 200, body: { request: store.get(request.id), plan: deps.plans.get(request.id), steps: deps.plans.steps(request.id), reassigned: n } }
+      }
       const status = str(input.status).toLowerCase() as StepStatus
       if (!["progress", "done", "blocked"].includes(status)) return { status: 400, body: { error: "step needs status: progress, done or blocked" } }
       const n = Number(input.step)

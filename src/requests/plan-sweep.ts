@@ -42,6 +42,9 @@ export interface PlanSweepDeps {
   /** Start a turn on an agent. Fire and forget: the check never waits on
    *  a model. Throws when the turn could not even be asked for. */
   tellAgent?: (agentId: string, text: string, request: RequestRecord, step: PlanStep, kind: WakeKind) => Promise<void>
+  /** Tell an agent something that is not a step of its own (#2739: a step
+   *  moved away from it). A failure never blocks a step. */
+  tellNotice?: (agentId: string, text: string, request: RequestRecord) => Promise<void>
   /** Send an approved message to its channel and chat. */
   send?: (step: PlanStep, text: string) => Promise<void>
   /** Tell the owner, through the daemon's notify path. */
@@ -135,6 +138,7 @@ export function outdatedStepTurn(plans: PlanStore, agentId: string, text: string
   else if (!step) reason = `the plan has no step ${idx}`
   else if (isFinished(step)) reason = `step ${idx} is already ${step.state}`
   else if (step.state !== "active") reason = `step ${idx} is ${step.state}`
+  else if (step.agentId !== agentId) reason = `step ${idx} now belongs to ${step.agentId}`
   else {
     const taken = plans.stepEvents(requestId, idx, "progress", 20)
       .find((e) => e.at >= queuedAt && e.detail.startsWith(`${agentId}:`))
@@ -301,6 +305,70 @@ export function ownerStepAction(
   return null
 }
 
+/** Give a step to another agent (#2739): the plan named the wrong one.
+ *  `by` is who moved it ("operator", or the agent that asked); the caller
+ *  checks it may. A pending step just changes hands. An active step, or a
+ *  blocked work step, is handed to the new agent with the normal step turn
+ *  at the next check; a wait it was given stays. The nudges count from 0.
+ *  The old agent is told by the check (tellReassigned). Returns an error
+ *  in words, or null. */
+export function reassignStep(
+  requests: RequestStore,
+  plans: PlanStore,
+  input: { requestId: string; step: number; to: string; by: string; note?: string; hasAgent: (agentId: string) => boolean },
+  now: number,
+): string | null {
+  const plan = plans.get(input.requestId)
+  if (!plan) return `request "${input.requestId}" has no plan`
+  if (plan.state !== "active") return `the plan of "${input.requestId}" is already ${plan.state === "done" ? "finished" : "closed"}`
+  const step = plans.step(input.requestId, input.step)
+  if (!step) return `the plan of "${input.requestId}" has no step ${input.step}`
+  if (isFinished(step)) return `step ${step.idx} is already ${step.state}: a finished step keeps its agent`
+  const to = input.to.trim()
+  if (!to || !input.hasAgent(to)) return `agent "${to}" is not on this node`
+  if (to === step.agentId) return `step ${step.idx} already belongs to ${to}`
+  const handOver = step.state === "active" || (step.state === "blocked" && step.kind !== MESSAGE_KIND)
+  plans.updateStep(step.requestId, step.idx, {
+    agentId: to, nudges: 0, lastNudgeAt: null, updatedAt: now,
+    ...(handOver ? { state: "active", note: null, notifiedAt: null, dispatchedAt: null } : {}),
+  })
+  const note = (input.note ?? "").trim()
+  plans.event(step.requestId, step.idx, "reassigned", `${step.agentId} → ${to} (by ${input.by})${note ? `: ${note}` : ""}`, now)
+  if (step.state === "blocked" && handOver) requests.progress(step.requestId, now)
+  else requests.touch(step.requestId, now)
+  return null
+}
+
+const REASSIGNED = /^(\S+) → (\S+)/
+
+/** The old agent of a reassigned step hears once that it left it. Marked
+ *  told before the turn is asked for: a failure is logged, not retried
+ *  every minute. */
+async function tellReassigned(deps: PlanSweepDeps, r: RequestRecord, now: number): Promise<void> {
+  if (!deps.tellNotice) return
+  const { plans } = deps
+  const events = plans.events(r.id, 100)
+  for (const [i, e] of events.entries()) {
+    if (e.kind !== "reassigned" || e.step === null) continue
+    if (events.slice(i + 1).some((x) => x.kind === "reassign-told" && x.step === e.step && x.detail === e.detail)) continue
+    const m = REASSIGNED.exec(e.detail)
+    const step = plans.step(r.id, e.step)
+    if (!m || !step) continue
+    plans.event(r.id, e.step, "reassign-told", e.detail, now)
+    const text = [
+      `[agentx:plan-reassign id=${r.id} step=${e.step}] Step ${e.step} "${step.name}" of the plan of request ${r.id} is no longer yours: it now belongs to ${m[2]}.`,
+      `Change: ${e.detail}`,
+      "",
+      `Stop any work on it and do not report on it: ${m[2]} does that now. Nothing else is asked of you in this run.`,
+    ].join("\n")
+    try {
+      await deps.tellNotice(m[1], text, r)
+    } catch (err: any) {
+      plans.event(r.id, e.step, "reassign-tell-failed", `${m[1]}: ${err?.message ?? err}`, now)
+    }
+  }
+}
+
 /** Step 1: cards for the steps the owner approves, and their answers. */
 function settleApprovals(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[], now: number): void {
   const { plans, requests, log } = deps
@@ -459,6 +527,7 @@ async function followPlan(deps: PlanSweepDeps, plan: PlanRecord, now: number, re
     if (plans.finish(plan.requestId, "closed", now)) plans.event(plan.requestId, null, "closed", `request ${r ? r.state : "deleted"}`, now)
     return
   }
+  await tellReassigned(deps, r, now)
   settleApprovals(deps, r, plans.steps(r.id), now)
   for (let guard = 0; guard <= 2 * plans.steps(r.id).length; guard++) {
     const steps = plans.steps(r.id)

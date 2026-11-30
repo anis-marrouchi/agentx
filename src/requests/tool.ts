@@ -19,7 +19,7 @@ import { warnText } from "./before-close"
 //            `work` and `estimateMinutes` say what it is: code work or a
 //            long estimate is refused without steps (#1048). `goal`
 //            names the goal it serves (#1168)
-//   step     report on one step of a plan: progress, done, blocked
+//   step     report on one step of a plan: progress, done, blocked; or reassign it
 //   wait     the next step is the owner's answer to this question
 //   done     finished, with a link to the evidence, or a typed proof
 //            (link, test, output, check; #1138 D). On a loop with a
@@ -234,7 +234,7 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
         action, agentId: caller.agentId,
         id: args.id, question: args.question, evidence: args.evidence, proof: args.proof, proofs: args.proofs, reason: args.reason,
         reasonKind: args.reasonKind, link: args.link,
-        steps: args.steps, work: args.work, estimateMinutes: args.estimateMinutes, step: args.step, status: args.status, note: args.note, waitUntil: args.waitUntil, home: args.home,
+        steps: args.steps, work: args.work, estimateMinutes: args.estimateMinutes, step: args.step, status: args.status, note: args.note, waitUntil: args.waitUntil, reassign: args.reassign, home: args.home,
         owedTo: args.owedTo, text: args.text, due: args.due, closeWhen: args.closeWhen,
         priority: args.priority, dueSource: args.dueSource, makeRoom: args.makeRoom,
         headline: args.headline, need: args.need, needsQa: args.needsQa, verdict: args.verdict, goal: args.goal,
@@ -260,6 +260,9 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
     }
     if (action === "step" && typeof data.proofsAdded === "number") {
       return `${data.proofsAdded} proof link${data.proofsAdded === 1 ? "" : "s"} kept on ${r.id}.${describeDeliverables(r)}`
+    }
+    if (action === "step" && typeof data.reassigned === "number") {
+      return [`Step ${data.reassigned} now belongs to ${args.reassign}; its old agent is told at the next plan check. Plan of ${r.id}:`, ...describeSteps(data.steps)].join("\n")
     }
     if (action === "step") return [`Step reported. Plan of ${r.id}:`, ...describeSteps(data.steps)].join("\n")
     if (action === "qa") return `Verdict recorded on ${r.id}: ${describeQa(r.qa)}. It shows on the request's card; nobody is told.`

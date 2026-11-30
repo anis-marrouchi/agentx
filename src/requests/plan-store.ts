@@ -200,13 +200,13 @@ function toStep(r: any): PlanStep {
 
 /** Fields a step update may change, by their column. */
 const STEP_COLUMNS: Record<string, string> = {
-  state: "state", approval: "approval", cardId: "card_id", message: "message", evidence: "evidence", note: "note",
+  state: "state", agentId: "agent_id", approval: "approval", cardId: "card_id", message: "message", evidence: "evidence", note: "note",
   dispatchedAt: "dispatched_at", updatedAt: "updated_at", nudges: "nudges", lastNudgeAt: "last_nudge_at", notifiedAt: "notified_at",
   lastCount: "last_count", lastCountAt: "last_count_at", waitUntil: "wait_until",
 }
 
 export type StepPatch = Partial<Pick<PlanStep,
-  "state" | "approval" | "cardId" | "message" | "evidence" | "note" | "dispatchedAt" | "updatedAt" | "nudges" | "lastNudgeAt" | "notifiedAt" | "lastCount" | "lastCountAt" | "waitUntil">>
+  "state" | "agentId" | "approval" | "cardId" | "message" | "evidence" | "note" | "dispatchedAt" | "updatedAt" | "nudges" | "lastNudgeAt" | "notifiedAt" | "lastCount" | "lastCountAt" | "waitUntil">>
 
 export class PlanStore {
   constructor(private db: Database.Database) {

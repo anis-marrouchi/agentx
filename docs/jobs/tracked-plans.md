@@ -84,6 +84,7 @@ When a step is blocked you get one notice with the reason. You have three ways t
 - **Answer the agent.** Comment on the request's post on the Hub, or write to the agent. When the agent reports the step again, it is no longer blocked.
 - **Try again.** **Terminal:** run `agentx requests step <id> <step> --retry`. The daemon gives the step to its agent again, within a minute, and the nudges count from zero. For a message whose card expired, this counts as your yes.
 - **Skip it, or say it is done.** **Terminal:** run `agentx requests step <id> <step> --skip` or `--done`. Add `--note "…"` to give the reason or the proof. The plan goes on with the next step.
+- **Give it to another agent.** The plan named the wrong agent on a step. **Terminal:** run `agentx requests step <id> <step> --agent <agentId> --note "why"`. An agent can do the same with `agentx_request {action:"step", id, step, reassign:"<agentId>", note}`, if it wrote the plan or the request is its own. A finished step keeps its agent. An active or blocked step goes to the new agent within a minute, and the nudges count from zero. The old agent is told once, and the log shows the change as `reassigned`.
 
 The step number is the one `agentx requests show` prints: 1 is the first step.
 
