@@ -38,7 +38,7 @@ export function createPrecedentGitHub(tokenFor: (repo: string) => Promise<string
       return pr.merged_at ? withFiles(repo, pr) : null
     },
 
-    async mergedSince(repo, since, max = 300) {
+    async mergedSince(repo, since, max = 2000) {
       const out: MergedPr[] = []
       // Sorted by last update: a PR merged after `since` was updated after it too.
       for (let page = 1; page <= 20 && out.length < max; page++) {

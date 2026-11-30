@@ -1,6 +1,6 @@
 import type { RequestRecord } from "@/requests/store"
 import { firstLink } from "@/requests/store"
-import { areasOfPaths, areasOfText, pathsIn } from "./areas"
+import { AREAS, areasOfPaths, areasOfText, pathsIn } from "./areas"
 import type { NewCard } from "./store"
 
 // --- How each kind of card is written (#2619) ---
@@ -48,7 +48,8 @@ export function ruleCards(claudeMd: string, repo: string, link: string, now: num
     const slug = head.replace(/\(.*$/, "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
     out.push({
       kind: "rule", ref: `rule:${repo}:${slug}`, link, decision: `${head}: ${lead}`,
-      areas: areasOfText(`${head}\n${body}`), paths: [], project: repo, at: date ? Date.parse(`${date}T00:00:00Z`) : now,
+      // A lettered rule (Rule A, Rule B) holds for every change in the repo.
+      areas: /\bRule [A-Z]\b/.test(head) ? AREAS.map((a) => a.id) : areasOfText(`${head}\n${body}`), paths: [], project: repo, at: date ? Date.parse(`${date}T00:00:00Z`) : now,
     })
   }
   return out

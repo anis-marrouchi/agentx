@@ -3,7 +3,7 @@ import Database from "better-sqlite3"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { RequestStore } from "../src/requests/store"
-import { areasOfPaths, areasOfText } from "../src/precedents/areas"
+import { AREAS, areasOfPaths, areasOfText } from "../src/precedents/areas"
 import { attachAndLog, attachFor, MAX_CARDS, MAX_RULES } from "../src/precedents/brief"
 import { prCard, requestCard, ruleCards, type MergedPr } from "../src/precedents/cards"
 import { citedRules, countsSince, exportFiles, isFailingVerdict } from "../src/precedents/export"
@@ -82,6 +82,8 @@ describe("cards", () => {
     expect(heads.some((h) => h.startsWith("Orca Design Rule"))).toBe(true)
     expect(heads.some((h) => h.startsWith("Documentation Rule"))).toBe(true)
     expect(rules.find((r) => r.decision.includes("Rule B"))!.at).toBe(Date.parse("2026-11-25T00:00:00Z"))
+    // Lettered rules hold for every area of the product.
+    expect(rules.find((r) => r.decision.includes("Rule A"))!.areas).toEqual(AREAS.map((a) => a.id))
   })
 })
 
