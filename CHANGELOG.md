@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.342.1](https://github.com/anis-marrouchi/agentx/compare/v0.342.0...v0.342.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **android:** agent call vibrates when locked, poll never ends an answered call ([#2728](https://github.com/anis-marrouchi/agentx/issues/2728)) ([b941f6a](https://github.com/anis-marrouchi/agentx/commit/b941f6a232887a41065f9f3f28570b1b75b28b89))
+
 ## [0.342.0](https://github.com/anis-marrouchi/agentx/compare/v0.341.0...v0.342.0) (2026-11-30)
 
 
