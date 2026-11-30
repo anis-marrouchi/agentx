@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.351.0](https://github.com/anis-marrouchi/agentx/compare/v0.350.0...v0.351.0) (2026-11-30)
+
+
+### Features
+
+* **agents:** list each CLI's own models for its active account ([#2349](https://github.com/anis-marrouchi/agentx/issues/2349) PR 2) ([#2797](https://github.com/anis-marrouchi/agentx/issues/2797)) ([4959334](https://github.com/anis-marrouchi/agentx/commit/4959334eb1a0d313a6d0f324f214183896c6ad91))
+
 ## [0.350.0](https://github.com/anis-marrouchi/agentx/compare/v0.349.0...v0.350.0) (2026-11-30)
 
 
