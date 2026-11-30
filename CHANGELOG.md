@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.343.0](https://github.com/anis-marrouchi/agentx/compare/v0.342.3...v0.343.0) (2026-11-30)
+
+
+### Features
+
+* **requests:** reassign a plan step to another agent ([#2740](https://github.com/anis-marrouchi/agentx/issues/2740)) ([d414bff](https://github.com/anis-marrouchi/agentx/commit/d414bff46aa2af3e5333e40c07da52ea3f59a54f))
+
 ## [0.342.3](https://github.com/anis-marrouchi/agentx/compare/v0.342.2...v0.342.3) (2026-11-30)
 
 
