@@ -31,6 +31,12 @@ function el() {
       },
     },
     setPointerCapture() {},
+    // Rich text (#2722): the nodes the page put in, and their words.
+    nodes: [],
+    replaceChildren(...n) {
+      this.nodes = n
+      this.textContent = n.map((x) => x.textContent).join("")
+    },
     getBoundingClientRect: () => ({ width: 100, height: 100 }),
   }
   e.classList.owner = e
@@ -78,6 +84,12 @@ function page() {
     window: { agentxOrb: bridge, agentxOrbCues: cueStub, agentxOrbRing: ringStub },
     document: {
       getElementById: (id) => (els[id] ||= el()),
+      createTextNode: (text) => ({ nodeType: 3, textContent: text }),
+      createElement: (tag) => ({
+        tagName: tag.toUpperCase(), className: "", title: "", kids: [],
+        append(n) { this.kids.push(n) },
+        get textContent() { return this.kids.map((k) => k.textContent).join("") },
+      }),
       documentElement: { style: { setProperty() {} } },
     },
     navigator: {
@@ -685,4 +697,64 @@ test("#2708: notices without a voice keep the #2597 reading speed", () => {
   const p = page()
   p.on.onState({ state: "idle", title: "Coder", text: "x", tone: "notice", phrases: spoken3 })
   assert.deepEqual(p.tick(), [1800])
+})
+
+// --- Rich text (#2722) ---
+
+/** The tags around each word run, outside in: "STRONG>EM>#text". */
+const shape = (n) => (n.nodeType === 3 ? ["#text"] : n.kids.flatMap((k) => shape(k).map((x) => n.tagName + (n.className ? "." + n.className : "") + ">" + x)))
+
+test("#2722: an answer with spans shows as rich text, built from nodes", () => {
+  const p = page()
+  const spans = [{ text: "Done: " }, { text: "Export", b: true }, { text: " in " }, { text: "csv.ts", code: true }, { text: ", see " }, { text: "the PR", link: "https://example.com/pull/42" }, { text: "." }]
+  p.on.onState({ state: "idle", title: "Coder", text: "Done: **Export** in `csv.ts`, see [the PR](https://example.com/pull/42).", spans })
+  assert.equal(p.text(), "Done: Export in csv.ts, see the PR.", "the marks are gone")
+  assert.deepEqual(p.els.text.nodes.map((n) => shape(n).join()), ["#text", "STRONG>#text", "#text", "CODE>#text", "#text", "SPAN.md-link>#text", "#text"])
+  assert.equal(p.els.text.nodes[5].title, "https://example.com/pull/42")
+})
+
+test("#2722: bold and italics together nest; a link that is not http stays text", () => {
+  const p = page()
+  p.on.onState({ state: "idle", text: "x", spans: [{ text: "both", b: true, i: true }, { text: "here", link: "javascript:alert(1)" }] })
+  assert.deepEqual(p.els.text.nodes.map((n) => shape(n).join()), ["STRONG>EM>#text", "#text"])
+})
+
+test("#2722: raw HTML in a span is text, never markup", () => {
+  const p = page()
+  p.on.onState({ state: "idle", text: "x", spans: [{ text: "<img src=x onerror=alert(1)>" }] })
+  assert.equal(p.els.text.nodes[0].nodeType, 3)
+  assert.equal(p.text(), "<img src=x onerror=alert(1)>")
+})
+
+test("#2722: phrases with spans read one at a time, rich", () => {
+  const p = page()
+  const phrases = [
+    { text: "First **bold** phrase here.", ms: 1800, spans: [{ text: "First " }, { text: "bold", b: true }, { text: " phrase here." }] },
+    { text: "Then `code` comes next.", ms: 1800, spans: [{ text: "Then " }, { text: "code", code: true }, { text: " comes next." }] },
+  ]
+  p.on.onState({ state: "speaking", title: "Coder", text: "x", phrases })
+  assert.equal(p.text(), "First bold phrase here.")
+  p.tick()
+  p.tick()
+  assert.equal(p.text(), "Then code comes next.")
+  assert.deepEqual(p.els.text.nodes.map((n) => shape(n).join()), ["#text", "CODE>#text", "#text"])
+})
+
+test("#2722: the voice follows the words said, not the marks", () => {
+  const p = page()
+  const audio = withAudio(p)
+  // 10 words-characters each; the first phrase's marks would double its share.
+  const phrases = [
+    { text: "**aaaaaaaaaa**", ms: 1800, spans: [{ text: "aaaaaaaaaa", b: true }] },
+    { text: "bbbbbbbbbb", ms: 1800, spans: [{ text: "bbbbbbbbbb" }] },
+  ]
+  p.on.onState({ state: "speaking", title: "Coder", text: "x", phrases, voiced: true })
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+  const a = audio[0]
+  a.duration = 2
+  a.onplaying()
+  a.currentTime = 1.0 // half way: the second phrase (a fade ahead)
+  a.ontimeupdate()
+  p.tick()
+  assert.equal(p.text(), "bbbbbbbbbb")
 })

@@ -8,6 +8,7 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainEvent } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
+import { withSpans } from "./orb-md.js"
 import { orbPlace, parsePlace, regrow, type Point } from "./orb-place.js"
 import type { OrbView } from "./orb-preload.js"
 
@@ -142,9 +143,9 @@ export function hideOrb(): void {
   win.close()
 }
 
-/** What the orb shows. */
+/** What the orb shows; its text and phrases go as rich-text spans (#2722). */
 export function showOrbState(view: OrbView): void {
-  sendToOrb("orb:state", view)
+  sendToOrb("orb:state", withSpans(view))
 }
 
 /** A message to the orb page; dropped when the orb is closed. */

@@ -7,6 +7,10 @@
 // orb shows the agent working and its words as they arrive → the answer is
 // said in the agent's voice, its words on the pill.
 
+import { balance, ITEM_GAP, mdBlocks, mdPlain, shield, unshield } from "./orb-md.js"
+
+export { mdPlain, mdSpans, withSpans, type MdSpan } from "./orb-md.js"
+
 /** Hakim C11: live words only on the first 30 s; past it the orb shows the level meter. */
 export const LIVE_WORDS_CAP_MS = 30_000
 /** A rolling pass at most this often. */
@@ -102,9 +106,24 @@ function wordRuns(text: string, max: number): string[] {
  * `max` (a link) stays whole; the pill wraps it.
  */
 export function phrasesOf(text: string, max = PHRASE_MAX): string[] {
-  const t = plain(text)
-  if (!t) return []
+  // Markdown (#2722): one block per paragraph or list item; code spans and
+  // links held whole; runs of bold or italics balanced per phrase.
+  const { s, parts } = shield(mdBlocks(text).join("\n"))
   const pieces: string[] = []
+  for (const block of s.split("\n")) piecesOf(plain(block), max, pieces)
+  const out: string[] = []
+  for (const p of pieces) {
+    const last = out[out.length - 1]
+    if (last !== undefined && (last.length < PHRASE_MIN || p.length < PHRASE_MIN) && last.length + 1 + p.length <= max) {
+      out[out.length - 1] = `${last} ${p}`
+    } else out.push(p)
+  }
+  return balance(out).map((p) => unshield(p, parts).split(ITEM_GAP).join(" "))
+}
+
+/** One block's sentences, clauses and word runs, added to `pieces`. */
+function piecesOf(t: string, max: number, pieces: string[]): void {
+  if (!t) return
   for (const sentence of cutAfter(t, /(?<=[.!?…])\s+(?=\S)/)) {
     if (sentence.length <= max) {
       pieces.push(sentence)
@@ -124,19 +143,11 @@ export function phrasesOf(text: string, max = PHRASE_MAX): string[] {
     }
     if (cur) pieces.push(cur)
   }
-  const out: string[] = []
-  for (const p of pieces) {
-    const last = out[out.length - 1]
-    if (last !== undefined && (last.length < PHRASE_MIN || p.length < PHRASE_MIN) && last.length + 1 + p.length <= max) {
-      out[out.length - 1] = `${last} ${p}`
-    } else out.push(p)
-  }
-  return out
 }
 
 /** How long a phrase stays on the pill: its words at reading speed, never under the floor. */
 export function readMs(phrase: string): number {
-  const words = plain(phrase).split(" ").filter(Boolean).length
+  const words = plain(mdPlain(phrase)).split(" ").filter(Boolean).length
   return Math.max(PHRASE_FLOOR_MS, Math.round((words * 60_000) / READ_WPM))
 }
 

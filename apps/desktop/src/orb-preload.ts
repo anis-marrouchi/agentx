@@ -14,12 +14,23 @@ export interface OrbView {
   tone?: "notice" | "error"
   /** The text as timed phrases (#2597): the page reads them out one by one,
    *  with a fade between, instead of showing `text` at once. */
-  phrases?: { text: string; ms: number }[]
+  phrases?: { text: string; ms: number; spans?: OrbSpan[] }[]
+  /** The text as rich-text spans (#2722, orb-flow.ts mdSpans). */
+  spans?: OrbSpan[]
   /** The phrases are spoken (#2708): the page holds the first one until the
    *  voice starts, then moves on as the voice reaches each phrase. */
   voiced?: boolean
   /** An agent call is on (#2523): the pill shows Hang up. */
   call?: boolean
+}
+
+/** A run of rich text on the pill (#2722): built by the page from text nodes, never HTML. */
+export interface OrbSpan {
+  text: string
+  b?: true
+  i?: true
+  code?: true
+  link?: string
 }
 
 /** The answer to say: audio from the node, or text for the system's own voice. */
