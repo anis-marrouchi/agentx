@@ -85,7 +85,13 @@ describe("Qwen Live client (Live reference, client mode)", () => {
     expect(made.url).toBe("wss://ws-abc123.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-3.1-live")
     expect(made.url).not.toContain(KEY)
     expect(made.headers).toEqual({ Authorization: `Bearer ${KEY}` })
-    expect(made.sent[0]).toMatchObject({ type: "session.update", session: { turn_detection: { type: "duplex" }, input_audio_format: "pcm", output_audio_format: "pcm", delegation: { type: "client" } } })
+    expect(made.sent[0]).toMatchObject({ type: "session.update", session: { model: "qwen-audio-4.0-realtime-preview", turn_detection: { type: "duplex" }, input_audio_format: "pcm", output_audio_format: "pcm", delegation: { type: "client" } } })
+    // Live refuses a session.update or session.close without an event_id ("Invalid client event").
+    expect(made.sent[0].event_id).toMatch(/^evt_\S{1,120}$/)
+    q.close()
+    const close = made.sent.find((e: any) => e.type === "session.close")
+    expect(close?.event_id).toMatch(/^evt_/)
+    expect(close.event_id).not.toBe(made.sent[0].event_id)
     expect(qwenLiveUrl({ ...QCFG, region: "cn-beijing" })).toContain(".cn-beijing.maas.aliyuncs.com/")
   })
 
@@ -110,7 +116,7 @@ describe("a live talk", () => {
     expect(await t.s.start()).toBe(true)
     expect(t.orb.events).toContainEqual({ type: "ready" })
     t.orb.say(Buffer.from([1, 2, 3, 4]), true)
-    expect(t.qwen.sent.at(-1)).toEqual({ type: "session.input_audio.append", audio: Buffer.from([1, 2, 3, 4]).toString("base64") })
+    expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.input_audio.append", audio: Buffer.from([1, 2, 3, 4]).toString("base64") })
     t.qwen.emit({ type: "session.output_audio.delta", delta: Buffer.from([9, 8]).toString("base64") })
     expect(t.orb.audio.at(-1)).toEqual(Buffer.from([9, 8]))
   })
@@ -133,7 +139,7 @@ describe("a live talk", () => {
     t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count open issues", context: "on agentx" })
     await tick(); await tick()
     expect(asked).toEqual(["coder: Count open issues\n\non agentx"])
-    expect(t.qwen.sent.at(-1)).toEqual({ type: "session.commentary.append", delegation_id: "d1", content: "Three issues are open." })
+    expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "d1", content: "Three issues are open." })
     expect(t.orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 0])
   })
 
@@ -196,7 +202,7 @@ describe("a live talk", () => {
     const t = session()
     await t.s.start()
     t.orb.say(Buffer.from(JSON.stringify({ type: "stop" })), false)
-    expect(t.qwen.sent.at(-1)).toEqual({ type: "session.close" })
+    expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.close" })
     expect(t.orb.events.at(-1)).toEqual({ type: "end", reason: "close_requested", fallback: false })
   })
 
