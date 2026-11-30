@@ -38,6 +38,12 @@
 // For screenshots and checks the state can also come from the address:
 // orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
+// Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
+// press starts a live talk that goes on hands-free: the microphone goes to
+// the app as 16 kHz PCM16 and the voice comes back as 24 kHz PCM16, played
+// in order; a cut-in drops what is queued. A press, the talk key or Escape
+// ends it. When it cannot start, the orb records turn by turn as before.
+//
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
 // a failure.
@@ -309,9 +315,139 @@
     return new Blob(rec.chunks, { type })
   }
 
+  // --- Qwen Live (#2796) ---
+  const LIVE_IN_RATE = 16000
+  const LIVE_OUT_RATE = 24000
+  const LIVE_FRAME = 1024 // 64 ms of microphone per message
+  let live = null // { stream, ctx, proc, out, next, playing }
+  let liveOpening = false // the app is opening the talk
+  let liveHeld = false // still held while it opened: a failure goes on turn by turn
+
+  /** True when a live talk started (or is starting); false: record turn by turn. */
+  async function tryLive() {
+    if (!bridge || !bridge.liveStart) return false
+    liveOpening = true
+    liveHeld = true
+    stopPlaying(false)
+    let r
+    try {
+      r = await bridge.liveStart()
+    } catch {
+      r = { ok: false, note: "" }
+    }
+    liveOpening = false
+    if (r && r.ok) {
+      await openLive()
+      return true
+    }
+    if (liveHeld) return false
+    // Let go while it opened: nothing to record. Say why, if there is a why.
+    if (r && r.note) {
+      render({ state: "idle", title: "Qwen Live", text: r.note, tone: "error" })
+      setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
+    } else render({ state: "idle" })
+    return true
+  }
+
+  async function openLive() {
+    const mine = { stream: null, ctx: null, proc: null, out: null, next: 0, playing: new Set() }
+    live = mine
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+    } catch (e) {
+      if (live === mine) closeLive(true)
+      const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
+      render({ state: "idle", title: denied ? "The microphone is blocked" : "Could not open the microphone", text: denied ? "Allow AgentX in the system's privacy settings." : "" })
+      cues?.play("error")
+      setTimeout(() => shown.state === "idle" && render({ state: "idle" }), 6000)
+      return
+    }
+    if (live !== mine) {
+      // The talk ended while the microphone opened.
+      stream.getTracks().forEach((t) => t.stop())
+      return
+    }
+    mine.stream = stream
+    mine.ctx = new AudioContext({ sampleRate: LIVE_IN_RATE })
+    mine.out = new AudioContext({ sampleRate: LIVE_OUT_RATE })
+    mine.proc = mine.ctx.createScriptProcessor(LIVE_FRAME, 1, 1)
+    mine.proc.onaudioprocess = (e) => {
+      if (live !== mine) return
+      const f = e.inputBuffer.getChannelData(0)
+      const pcm = new Int16Array(f.length)
+      let sum = 0
+      for (let i = 0; i < f.length; i++) {
+        const v = Math.max(-1, Math.min(1, f[i]))
+        pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff
+        sum += v * v
+      }
+      level(Math.min(1, Math.sqrt(sum / f.length) * 4))
+      bridge.liveAudio(pcm.buffer)
+    }
+    mine.ctx.createMediaStreamSource(stream).connect(mine.proc)
+    // A script processor only runs while connected; it writes silence.
+    mine.proc.connect(mine.ctx.destination)
+    cues?.play("ready")
+  }
+
+  /** Ends the live talk here. `tell`: the person ended it, the app is told. */
+  function closeLive(tell) {
+    const l = live
+    live = null
+    if (!l) return
+    if (l.proc) {
+      l.proc.onaudioprocess = null
+      l.proc.disconnect()
+    }
+    if (l.stream) l.stream.getTracks().forEach((t) => t.stop())
+    flushLive(l)
+    l.ctx?.close().catch(() => {})
+    l.out?.close().catch(() => {})
+    level(0)
+    if (tell) bridge?.liveStop()
+  }
+
+  function flushLive(l) {
+    for (const src of l.playing) {
+      try {
+        src.stop()
+      } catch {
+        // not started yet or already ended
+      }
+    }
+    l.playing.clear()
+    l.next = 0
+  }
+
+  bridge?.onLiveAudio?.((buf) => {
+    const l = live
+    if (!l || !l.out) return
+    const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+    const pcm = new Int16Array(ab, 0, ab.byteLength >> 1)
+    if (!pcm.length) return
+    const b = l.out.createBuffer(1, pcm.length, LIVE_OUT_RATE)
+    const ch = b.getChannelData(0)
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000
+    const src = l.out.createBufferSource()
+    src.buffer = b
+    src.connect(l.out.destination)
+    // In order, with no gap: each piece starts where the last one ends.
+    const at = Math.max(l.next, l.out.currentTime + 0.05)
+    src.start(at)
+    l.next = at + b.duration
+    l.playing.add(src)
+    src.onended = () => l.playing.delete(src)
+  })
+  bridge?.onLiveFlush?.(() => live && flushLive(live))
+  bridge?.onLiveEnd?.(() => closeLive(false))
+
   /** @param {boolean} [handsFree] on a call, after the agent spoke: no key held, ends on quiet */
   async function startTalk(handsFree) {
+    if (live || liveOpening) return
     if (rec || wanted) return
+    if (!handsFree && bridge && bridge.liveStart && (await tryLive())) return
+    if (rec || wanted || live) return
     wanted = true
     if (opening) {
       // Pressed again while the microphone still opens: that take goes on.
@@ -426,6 +562,9 @@
   })
 
   function stopTalk() {
+    // A live talk goes on after the press: a second press ends it.
+    if (liveOpening) liveHeld = false
+    if (live || liveOpening) return
     const held = wanted
     wanted = false
     if (!rec) {
@@ -564,6 +703,11 @@
   orb.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return
     if (e.altKey) return moveStart(orb, e)
+    // A press during a live talk ends it (#2796).
+    if (live) {
+      closeLive(true)
+      return
+    }
     orb.setPointerCapture(e.pointerId)
     const before = stage.dataset.state
     press = { x: e.screenX, y: e.screenY, dragging: false, before, holding: false }
@@ -619,6 +763,11 @@
 
   // Space or Enter on the focused orb: hold to talk, the keyboard way; Escape stops.
   orb.addEventListener("keydown", (e) => {
+    if ((e.key === " " || e.key === "Enter" || e.key === "Escape") && live) {
+      e.preventDefault()
+      closeLive(true)
+      return
+    }
     if ((e.key === " " || e.key === "Enter") && !e.repeat) {
       e.preventDefault()
       const s = stage.dataset.state
@@ -629,7 +778,7 @@
     }
   })
   orb.addEventListener("keyup", (e) => {
-    if ((e.key === " " || e.key === "Enter") && (rec || wanted)) stopTalk()
+    if ((e.key === " " || e.key === "Enter") && (rec || wanted || liveOpening)) stopTalk()
   })
 
   // The talk key from the app (global-key.ts): hold mode gives start then
@@ -637,6 +786,7 @@
   // While a call rings, the talk key answers it (#2523).
   bridge?.onTalk((edge) => {
     if (stage.dataset.state === "callback") return edge === "start" && bridge.call?.("answer")
+    if (live && edge === "start") return closeLive(true)
     return edge === "start" ? startTalk() : stopTalk()
   })
 

@@ -1,0 +1,74 @@
+// The orb's live talk with Qwen Live (#2796 PR 3), wired to the orb page.
+// A press starts it when Settings › Voice has the Qwen Live engine; the page
+// streams the microphone and plays what comes back; a second press ends it.
+// Anything that keeps it from starting, or ends it early, is shown on the
+// pill and the orb goes on turn by turn (orb-voice.ts). The flow itself is
+// in orb-live-flow.ts.
+
+import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
+import { LiveLink, liveIsOn, liveText, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
+import { chosenAgentId, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
+
+export interface OrbLiveOptions {
+  daemonUrl: string
+  /** The daemon is on another machine: /voice/live only opens on this one. */
+  remote: boolean
+  isOrb: (e: IpcMainEvent | IpcMainInvokeEvent) => boolean
+  send: (channel: string, ...args: unknown[]) => void
+  log: (message: string, err?: unknown) => void
+}
+
+const TITLE = "Qwen Live"
+const OFF: LiveStart = { ok: false, note: "" }
+
+export function setupOrbLive(o: OrbLiveOptions): void {
+  const link = new LiveLink({
+    audio: (pcm) => o.send("orb:live-audio", pcm),
+    flush: () => o.send("orb:live-flush"),
+    working: (tasks) => showView({ state: "listening", title: TITLE, text: liveText(tasks) }),
+    ended: (reason, fallback, text) => {
+      o.send("orb:live-end")
+      stopVoice()
+      if (text) note(TITLE, text, fallback ? "error" : "notice")
+      else showView({ state: "idle" })
+      if (fallback) o.log(`orb live: back to turn by turn (${reason})`)
+    },
+    log: (m) => o.log(m),
+  })
+
+  /** The daemon's voice settings say live, read fresh on each press: a change needs no restart. */
+  async function wanted(): Promise<boolean> {
+    if (o.remote) return false
+    try {
+      const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
+      return r.ok && liveIsOn(await r.json())
+    } catch (err) {
+      o.log("orb live: the daemon's voice settings did not answer; talking turn by turn", err)
+      return false
+    }
+  }
+
+  // A press on the orb page: { ok: true } once the voice listens; else the
+  // page records turn by turn, and shows `note` when it is not empty.
+  ipcMain.handle("orb:live-start", async (e): Promise<LiveStart> => {
+    if (!o.isOrb(e) || link.busy) return OFF
+    if (!(await wanted())) return OFF
+    newTurn()
+    showView({ state: "listening", title: TITLE, text: "Connecting…" })
+    const token = await ownerToken()
+    if (!token) return { ok: false, note: "Live voice needs the owner's token from the Hub. I'll carry on turn by turn." }
+    const r = await link.start(liveUrlOf(o.daemonUrl, await chosenAgentId()), token)
+    if (r.ok) showView({ state: "listening", title: TITLE, text: liveText(0) })
+    return r
+  })
+  ipcMain.on("orb:live-audio", (e, pcm: unknown) => {
+    if (!o.isOrb(e) || !(pcm instanceof ArrayBuffer || pcm instanceof Uint8Array)) return
+    link.audio(pcm)
+  })
+  ipcMain.on("orb:live-stop", (e) => {
+    if (!o.isOrb(e)) return
+    link.stop()
+    stopVoice()
+    showView({ state: "idle" })
+  })
+}
