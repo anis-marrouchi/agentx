@@ -132,6 +132,9 @@ export class SimBackend {
     if (method === "GET") {
       if (p === "/api/agents") return ok(this.agents.map((a) => ({ id: a.id, name: a.name, tier: SIM_TIER, model: a.model ?? SIM_DEFAULT_MODEL })))
       if (p === "/api/admin/hub/agents") return ok(this.hubAgents())
+      // The agents' pictures, for the Hub chat's answer labels (#2721): none
+      // in the simulator, so each agent shows its initials.
+      if (p === "/api/admin/pictures") return ok({ agent: {}, person: {}, editable: { agent: this.agents.map((a) => a.id), person: [] } })
       if (p === "/api/admin/approvals") return ok({ desk: { count: this.waiting.length, later: 0, items: this.waiting.map((w, i) => this.deskItem(w, i)) }, ...approvalsExtras() })
       if (p === "/api/assistant/threads") return ok({ threads: this.threadsOf(q.get("agent") || "").map((t) => ({ id: t.id })) })
       if (p === "/api/assistant/thread") {
