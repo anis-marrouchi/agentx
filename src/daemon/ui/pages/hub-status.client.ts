@@ -4,6 +4,11 @@
 // and engineIcon (engine-icons.ts) for each engine's own logo (#2272).
 // It is painted with the agent list; the plan usage is
 // hub-status-usage.client.ts.
+import { hubIconMap } from "./hub-lucide"
+
+// The picker's and pop-up's icons (#2113 D1, D3): the script cannot import.
+const HSA_ICONS = JSON.stringify(hubIconMap(["check", "plus", "external-link", "loader-circle"], 14))
+
 export const HUB_STATUS_SCRIPT = String.raw`
   // Connection and machine (R25): from the last live read.
   function hsPaintConn() {
@@ -102,6 +107,8 @@ export const HUB_STATUS_SCRIPT = String.raw`
     if (ev.key !== 'Escape') return;
     if (HSC.open) { hsCliOpen(false); $('hs-cli').focus(); return; }
     var pop = $('hs-acct-pop');
+    // Esc in the sign-in pop-up closes the pop-up only (its own cancel event).
+    if (HSD.dlg && HSD.dlg.open) return;
     if (pop && !pop.hidden) { pop.hidden = true; $('hs-acct').setAttribute('aria-expanded', 'false'); $('hs-acct').focus(); }
   });
 
@@ -131,6 +138,49 @@ export const HUB_STATUS_SCRIPT = String.raw`
   }
   // CLI accounts (#2101 P9b): owner only; a 403 leaves the button hidden.
   var hsAcct = null, hsAcctNote = '';
+  var HSA_IC = ${HSA_ICONS};
+  // The sign-in pop-up for a new account (#2113 D1): the daemon UI's <dialog>, as axConfirm.
+  var HSD = { dlg: null, provider: '' };
+  function hsDlgAdding() {
+    var p = (hsAcct || []).find(function (x) { return x.provider === HSD.provider; });
+    return { p: p, l: p ? p.adding : null };
+  }
+  function hsDlgPaint(force) {
+    var d = HSD.dlg;
+    if (!d || !d.open) return;
+    var a = hsDlgAdding();
+    if (!a.p) return;
+    if (a.l && a.l.state === 'done') {
+      d.close();
+      var n = $('hsa-note');
+      if (n) n.textContent = 'Added ' + (a.l.email || a.l.added || 'the account') + '. Click it to use it for new runs.';
+      return;
+    }
+    // Do not repaint over a code the owner is typing.
+    var code = d.querySelector('[data-hsa-code] input');
+    if (!force && code && (code.value || document.activeElement === code)) return;
+    d.innerHTML = hubAccountDialogHtml(a.p, a.l, esc, HSA_IC);
+  }
+  function hsDlgOpen(provider) {
+    HSD.provider = provider;
+    var d = HSD.dlg;
+    if (!d) {
+      d = HSD.dlg = document.createElement('dialog');
+      d.className = 'ax-dialog hsa-dlg';
+      d.setAttribute('data-slot', 'dialog');
+      d.setAttribute('aria-labelledby', 'hsa-dlg-t');
+      // Esc, Cancel or Close: a sign-in still running is stopped and leaves no account.
+      d.addEventListener('close', function () {
+        var a = hsDlgAdding();
+        if (a.l && a.l.state === 'running') hsAccounts({ provider: HSD.provider, action: 'cancel', name: a.l.name });
+      });
+      document.body.appendChild(d);
+    }
+    var p = (hsAcct || []).find(function (x) { return x.provider === provider; }) || { provider: provider, label: provider };
+    d.innerHTML = hubAccountDialogHtml(p, null, esc, HSA_IC);
+    if (!d.open) d.showModal();
+    hsAccounts({ provider: provider, action: 'add' }).then(function () { hsDlgPaint(true); var f = d.querySelector('.ax-dialog__f .ax-btn--primary, .ax-dialog__f button'); if (f) f.focus(); });
+  }
   // force: the owner acted (a click, a submit). A poll leaves the picker alone
   // while the owner types in it (hubAccountsTyping, #2629 review B1).
   function hsPaintAccounts(force) {
@@ -140,7 +190,8 @@ export const HUB_STATUS_SCRIPT = String.raw`
     var said = hubAccountsText(hsAcct);
     b.setAttribute('data-tip', 'Accounts · ' + said);
     b.innerHTML = 'Accounts<span class="hs__acct-s"> · ' + esc(said) + '</span>';
-    if (!pop.hidden && (force || !hubAccountsTyping(pop, document.activeElement))) pop.innerHTML = hubAccountsHtml(hsAcct, esc);
+    if (!pop.hidden && (force || !hubAccountsTyping(pop, document.activeElement))) pop.innerHTML = hubAccountsHtml(hsAcct, esc, HSA_IC);
+    hsDlgPaint(false);
   }
   function hsAccounts(body) {
     return fetch('/api/admin/hub/accounts', body ? { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers()), body: JSON.stringify(body) } : { headers: headers() })
@@ -153,10 +204,21 @@ export const HUB_STATUS_SCRIPT = String.raw`
   var hsLoginT = 0;
   function hsLoginPoll() {
     clearTimeout(hsLoginT);
-    var pop = $('hs-acct-pop');
-    if (pop && !pop.hidden && hsAcct && hubAccountsLoginRunning(hsAcct)) hsLoginT = setTimeout(function () { hsAccounts(); }, 3000);
+    var pop = $('hs-acct-pop'), open = (pop && !pop.hidden) || (HSD.dlg && HSD.dlg.open);
+    if (open && hsAcct && hubAccountsLoginRunning(hsAcct)) hsLoginT = setTimeout(function () { hsAccounts(); }, 3000);
   }
   document.addEventListener('click', function (ev) {
+    var nw = ev.target.closest('[data-hsa-new]');
+    if (nw) { ev.preventDefault(); hsDlgOpen(nw.getAttribute('data-hsa-new')); return; }
+    if (ev.target.closest('[data-hsa-dlg-cancel], [data-hsa-dlg-close]')) { ev.preventDefault(); if (HSD.dlg) HSD.dlg.close(); return; }
+    var use = ev.target.closest('[data-hsa-use]');
+    if (use) {
+      ev.preventDefault();
+      if (use.getAttribute('aria-pressed') === 'true') return;
+      var nm0 = use.getAttribute('data-name'), shown = use.querySelector('.hsa__email');
+      hsAccounts({ provider: use.getAttribute('data-hsa-use'), action: 'use', name: nm0 }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + (shown ? shown.textContent : nm0) + '.' + (hsAcctNote ? ' ' + hsAcctNote : ''); });
+      return;
+    }
     var li = ev.target.closest('[data-hsa-login]'), ca = ev.target.closest('[data-hsa-cancel]');
     if (li || ca) {
       ev.preventDefault();
@@ -174,30 +236,15 @@ export const HUB_STATUS_SCRIPT = String.raw`
     var au = ev.target.closest && ev.target.closest('[data-hsa-auto]');
     // A refused change puts the box back as it was (#2634 review nit).
     if (au) { hsAccounts({ provider: au.getAttribute('data-hsa-auto'), action: 'auto', on: au.checked }).then(function (ok) { if (!ok) { au.checked = !au.checked; return; } var n = $('hsa-note'); if (n) n.textContent = au.checked ? 'Automatic switch is on.' : 'Automatic switch is off.'; }); return; }
-    var r = ev.target.closest && ev.target.closest('[data-hsa-use]');
-    if (r) hsAccounts({ provider: r.getAttribute('data-hsa-use'), action: 'use', name: r.value }).then(function (ok) { var n = $('hsa-note'); if (ok && n) n.textContent = 'New runs now use ' + r.value + '.' + (hsAcctNote ? ' ' + hsAcctNote : ''); });
   });
   document.addEventListener('submit', function (ev) {
     var c = ev.target.closest && ev.target.closest('[data-hsa-code]');
     if (c) {
       ev.preventDefault();
-      hsAccounts({ provider: c.getAttribute('data-hsa-p'), action: 'code', name: c.getAttribute('data-name'), code: c.elements.code.value });
+      var cv = c.elements.code.value; c.elements.code.value = '';
+      hsAccounts({ provider: c.getAttribute('data-hsa-p'), action: 'code', name: c.getAttribute('data-name'), code: cv });
       return;
     }
-    var f = ev.target.closest && ev.target.closest('[data-hsa-add]');
-    if (!f) return;
-    ev.preventDefault();
-    // Add account is a real sign-in (#2113 A3): add, then start the CLI's login in the new folder.
-    var prov = f.getAttribute('data-hsa-add'), nm = f.elements.name.value.trim();
-    hsAccounts({ provider: prov, action: 'add', name: nm, dir: f.elements.dir.value }).then(function (ok) {
-      if (!ok) return;
-      var n = $('hsa-note');
-      // A CLI that signs in only in a terminal (Antigravity, #2348): its row says how.
-      var pv = (hsAcct || []).find(function (x) { return x.provider === prov; });
-      if (pv && pv.inAppSignIn === false) { if (n) n.textContent = 'Added ' + nm + '. Sign in from a terminal, as its row shows.'; return; }
-      if (n) n.textContent = 'Added ' + nm + '. Opening the sign-in…';
-      hsAccounts({ provider: prov, action: 'login', name: nm }).then(function (ok2) { var n2 = $('hsa-note'); if (ok2 && n2) n2.textContent = ''; });
-    });
   });
   // Only the owner's page asks (window.AX_WALL_SETTINGS is set for the owner alone).
   if (window.AX_WALL_SETTINGS) hsAccounts();
