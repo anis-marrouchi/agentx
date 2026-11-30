@@ -6,7 +6,12 @@
 //     on 0.0.0.0 and a peer must never open a talk with the owner's key;
 //   - when dashboard.token is set, it sends it as `Authorization: Bearer …`.
 //     A token in the address is not read: addresses end up in logs. With
-//     no token set, loopback is enough, as for the daemon's other owner calls.
+//     no token set, loopback is enough, as for the daemon's other owner calls,
+//     except that a browser page must come from the daemon or its dashboard:
+//     a browser does not apply CORS to WebSockets, so without this any web
+//     page open on the Mac could open ws://127.0.0.1:<port>/voice/live.
+//     The desktop app opens the socket from its main process, which sends no
+//     Origin; file:// and "null" (the app's own pages) are let through too.
 // Anything else gets a plain HTTP 401 or 403 and the socket is closed.
 //
 // Open sessions are kept so a change to voice.live (engine, key, region)
@@ -21,12 +26,24 @@ import type { LiveSession } from "@/voice/live/session"
 export const VOICE_LIVE_PATH = "/voice/live"
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
 
+/** The browser origins that may open a talk without a token: the daemon's own and its dashboard's, on loopback names. */
+export function liveAllowedOrigins(ports: Array<number | undefined>): Set<string> {
+  const out = new Set<string>()
+  for (const p of ports) if (p) for (const h of ["127.0.0.1", "localhost", "[::1]"]) out.add(`http://${h}:${p}`)
+  return out
+}
+
 /** Why an upgrade is refused, or null when it may go on. */
-export function liveUpgradeRefusal(req: Pick<IncomingMessage, "headers" | "url"> & { socket: { remoteAddress?: string } }, ownerToken: string | undefined): { status: 401 | 403; message: string } | null {
+export function liveUpgradeRefusal(req: Pick<IncomingMessage, "headers" | "url"> & { socket: { remoteAddress?: string } }, ownerToken: string | undefined, allowedOrigins: ReadonlySet<string> = new Set()): { status: 401 | 403; message: string } | null {
   if (!LOOPBACK.has(req.socket.remoteAddress ?? "")) return { status: 403, message: "Live voice is only open to this machine." }
   // No dashboard.token: the daemon trusts this machine for every owner call
-  // (ownerRequest in board-dashboard.ts), so the live talk does too.
-  if (!ownerToken) return null
+  // (ownerRequest in board-dashboard.ts), so the live talk does too, but a
+  // browser page from another site is not "this machine" (no CORS on WS).
+  if (!ownerToken) {
+    const origin = req.headers.origin
+    if (origin === undefined || origin === "null" || origin.startsWith("file://") || allowedOrigins.has(origin.replace(/\/+$/, "").toLowerCase())) return null
+    return { status: 403, message: "Live voice does not open from a web page." }
+  }
   const m = String(req.headers.authorization ?? "").match(/^Bearer\s+(\S+)$/i)
   if (!m || !same(m[1], ownerToken)) return { status: 401, message: "Send the owner's token as Authorization: Bearer." }
   return null
@@ -45,6 +62,8 @@ export interface VoiceLiveRoute {
 
 export function attachVoiceLive(server: Server, deps: {
   ownerToken: () => string | undefined
+  /** Browser origins allowed with no token (see liveAllowedOrigins). */
+  allowedOrigins?: () => ReadonlySet<string>
   /** A new session for an accepted socket, or a reason it cannot start (engine is classic, no key). */
   session: (socket: import("ws").WebSocket, req: IncomingMessage) => LiveSession | { refuse: string }
   log: (line: string) => void
@@ -53,9 +72,9 @@ export function attachVoiceLive(server: Server, deps: {
   const sessions = new Set<LiveSession>()
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if ((req.url ?? "").split("?")[0] !== VOICE_LIVE_PATH) return
-    const refusal = liveUpgradeRefusal(req as any, deps.ownerToken())
+    const refusal = liveUpgradeRefusal(req as any, deps.ownerToken(), deps.allowedOrigins?.())
     if (refusal) {
-      deps.log(`[voice-live] upgrade refused (${refusal.status}) from ${req.socket.remoteAddress}`)
+      deps.log(`[voice-live] upgrade refused (${refusal.status}) from ${req.socket.remoteAddress}${req.headers.origin ? ` origin ${req.headers.origin}` : ""}`)
       socket.end(`HTTP/1.1 ${refusal.status} ${refusal.status === 401 ? "Unauthorized" : "Forbidden"}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${refusal.message}`)
       return
     }

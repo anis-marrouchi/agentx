@@ -7,7 +7,7 @@ import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
 import { LiveSession, RESULT_MAX_CHARS, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
-import { attachVoiceLive, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
+import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
 import { liveAgentOf, liveConfigOf, liveSettingsChanged, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { isControlPost } from "../src/daemon/mesh-auth"
@@ -246,6 +246,15 @@ describe("/voice/live upgrade (C3)", () => {
   it("with no dashboard.token, this machine may open a talk without a header; a peer still may not", () => {
     expect(liveUpgradeRefusal(req("127.0.0.1"), undefined)).toBeNull()
     expect(liveUpgradeRefusal(req("10.0.0.5"), undefined)?.status).toBe(403)
+  })
+  it("with no dashboard.token, a web page from another site may not open a talk (no CORS on WebSockets)", () => {
+    const allowed = liveAllowedOrigins([18800, 4202])
+    const withOrigin = (origin: string) => ({ ...req("127.0.0.1"), headers: { origin } })
+    expect(liveUpgradeRefusal(withOrigin("https://evil.example"), undefined, allowed)?.status).toBe(403)
+    expect(liveUpgradeRefusal(withOrigin("http://127.0.0.1:9999"), undefined, allowed)?.status).toBe(403)
+    expect(liveUpgradeRefusal(req("127.0.0.1"), undefined, allowed)).toBeNull()
+    for (const o of ["http://127.0.0.1:4202", "http://localhost:4202", "http://127.0.0.1:18800", "file://", "null"])
+      expect(liveUpgradeRefusal(withOrigin(o), undefined, allowed)).toBeNull()
   })
   it("the Test route is a control post (loopback or mesh token)", () => {
     expect(isControlPost("/voice/live/test")).toBe(true)
