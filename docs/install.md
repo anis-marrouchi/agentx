@@ -2,17 +2,69 @@
 
 A technical teammate installs AgentX and connects a model (the AI service that writes the agents' replies). Operators can then use the browser for setup and daily work.
 
-Before installing, go through [Before you start](requirements.md) to choose an install method and prepare a model connection. There are three ways to install:
+AgentX runs on macOS and Linux. Windows is untested; try WSL or Docker (see [Before you start › Operating systems](requirements.md#operating-systems)). [Before you start](requirements.md) lists what each way to install needs.
 
-- **Docker** keeps AgentX in a sealed box (a container) and doesn't need Node.js on the machine. Choose it if you're unsure.
-- **From source** builds AgentX from its code with Node.js.
-- **From npm** installs the published package with Node.js.
+AgentX runs as two programs: the **daemon** (the background service that runs agents) and the **dashboard** (the website you open in the browser). Every way below starts both.
 
-AgentX runs on macOS and Linux. Windows is untested; try WSL or Docker (see [Before you start › Operating systems](requirements.md#operating-systems)). With Node.js already on the machine, `npx agentix-cli start` reaches a first agent reply in about **23 seconds** on Linux and **24 seconds** on macOS (median of 3 runs each, October 2026, with a model key ready). A check in our automated tests times it again on Linux and macOS on every change and fails above 5 minutes. Add the time to get a model key if you don't have one yet. Docker and source installs take longer, mostly downloads.
+## Install with one command
 
-AgentX runs as two programs: the **daemon** (the background service that runs agents) and the **dashboard** (the website you open in the browser). Every method below starts both.
+You need **Node.js 22.19 or newer, up to 26** (Node 20 is too old). **Terminal**, in the folder AgentX should live in:
 
-## Docker
+```sh
+npx agentix-cli start
+```
+
+It creates `agentx.json` with one agent (Claude Code when the `claude` command is installed, otherwise the built-in engine with an Anthropic API key), starts the daemon and the dashboard in the background, and opens the setup page in your browser. It checks the model account, asks for an API key (saved to `.env` in that folder) or gives you the command to sign in to the CLI, and sends your agent a first task. See [Your first agent](./first-agent.md). Later runs open that agent's chat instead, once its model is connected. Logs go to `.agentx/daemon.log` and `.agentx/board.log`.
+
+With Node.js already on the machine, this reaches a first agent reply in about **23 seconds** on Linux and **24 seconds** on macOS (median of 3 runs each, October 2026, with a model key ready). A check in our automated tests times it again on Linux and macOS on every change and fails above 5 minutes. Add the time to get a model key if you don't have one yet.
+
+Running it again is safe: an existing `agentx.json` is left as it is, and a daemon or dashboard that already answers is reused. If ports 18800 or 4202 are taken by another AgentX, give a new folder its own: `npx agentix-cli start --port 18810 --dashboard-port 4212`.
+
+::: tip One command name: `agentx`
+`agentix-cli` is only the name of the npm package. The command it installs is `agentx`, and every other page uses `agentx`. After `npx agentix-cli start`, type `npx agentix-cli` where a page says `agentx`, or install the command once with `npm install -g agentix-cli@latest` (see [below](#install-the-agentx-command)).
+:::
+
+Continue with [Your first agent](./first-agent.md).
+
+## Other ways to install
+
+### Install the agentx command
+
+1. **Terminal:** install it:
+   ```sh
+   npm install -g agentix-cli@latest
+   ```
+   It takes a minute or two and may print `npm warn deprecated …` lines. Those warnings are harmless.
+2. **Terminal:** in the folder AgentX should live in, start it:
+   ```sh
+   agentx start
+   ```
+   It does the same as `npx agentix-cli start` above. To open only the setup page instead, run `agentx setup`; **Create agent** then starts the daemon.
+
+### Installer script
+
+The installer does step 1 above and then runs `agentx start`. It also installs Node.js if yours is missing or too old. **Terminal:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anis-marrouchi/agentx/main/install.sh | bash
+```
+
+The script checks for Node.js 22.19 or newer, up to 26. If your Node.js is missing or outside that range:
+
+- With nvm (a tool that manages Node.js versions) on your computer, it installs Node 22 through nvm and makes it the default.
+- Without nvm, it downloads the official Node 22 from nodejs.org into `~/.agentx/node`, checks the download against its published checksum, and adds that folder to the PATH in your shell's startup file (`~/.zshrc`; `~/.bashrc` and `~/.profile` for bash on Linux; `~/.bash_profile` for bash on macOS; otherwise `~/.profile`). It doesn't need administrator rights. With no Node.js at all, the whole install takes about 40 seconds.
+
+Settings for the script, set before `bash` (for example `curl … | AGENTX_SKIP_SETUP=1 bash`):
+
+| Setting | What it does |
+|---|---|
+| `AGENTX_SKIP_SETUP=1` | Installs without starting anything. |
+| `AGENTX_INSTALL_NODE=0` | Doesn't download Node.js. Without a supported Node.js or nvm, the script stops with one line saying what to install. |
+| `AGENTX_VERSION` | The npm version or tag to install (default `latest`). |
+
+### Docker
+
+Docker keeps AgentX in a sealed box (a container) and doesn't need Node.js on the machine. It takes longer than the one command, mostly downloads.
 
 1. Install and start Docker Desktop (on Linux: Docker Engine with the Compose plugin).
 2. **Terminal:** download AgentX:
@@ -49,7 +101,9 @@ To use other ports, set `AGENTX_DASHBOARD_PORT` or `AGENTX_DAEMON_PORT` in `.env
 Back up your data first. An existing `agentx.json` needs `node.bind: "0.0.0.0:18800"` and `dashboard.daemonUrl: "http://daemon:18800"` so the two containers can reach each other.
 :::
 
-## Run from source
+### Run from source
+
+Building from the code is for people who change AgentX. It takes longer, mostly downloads.
 
 1. Install **Node.js 22.19 or newer, up to 26**, and **pnpm 10**.
 2. **Terminal:** download AgentX and go into the folder:
@@ -71,53 +125,7 @@ Back up your data first. An existing `agentx.json` needs `node.bind: "0.0.0.0:18
    ```
 6. **Browser:** at `http://127.0.0.1:4202/setup`, follow the page as described in [Your first agent](./first-agent.md). **Create agent** also starts the daemon.
 
-## Install from npm
-
-The npm package is called `agentix-cli`; the command it installs is `agentx`. It needs Node.js 22.19 or newer, up to 26 (Node 20 is too old).
-
-The quickest way is one command. **Terminal**, in the folder AgentX should live in:
-
-```sh
-npx agentix-cli start
-```
-
-It creates `agentx.json` with one agent (Claude Code when the `claude` command is installed, otherwise the built-in engine with an Anthropic API key), starts the daemon and the dashboard in the background, and opens the setup page in your browser. It checks the model account, asks for an API key (saved to `.env` in that folder) or gives you the command to sign in to the CLI, and sends your agent a first task. See [Your first agent](./first-agent.md). Later runs open that agent's chat instead, once its model is connected. Logs go to `.agentx/daemon.log` and `.agentx/board.log`.
-
-Running it again is safe: an existing `agentx.json` is left as it is, and a daemon or dashboard that already answers is reused. If ports 18800 or 4202 are taken by another AgentX, give a new folder its own: `npx agentix-cli start --port 18810 --dashboard-port 4212`.
-
-To install the `agentx` command globally and use the setup page instead:
-
-1. **Terminal:** install it:
-   ```sh
-   npm install -g agentix-cli@latest
-   ```
-   It takes a minute or two and may print `npm warn deprecated …` lines. Those warnings are harmless.
-2. **Terminal:** open the setup page:
-   ```sh
-   agentx setup
-   ```
-3. **Browser:** follow the setup page as described in [Your first agent](./first-agent.md). **Create agent** also starts the daemon.
-
-The installer does step 1 and then runs `agentx start`. **Terminal:**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/anis-marrouchi/agentx/main/install.sh | bash
-```
-
-The script checks for Node.js 22.19 or newer, up to 26. If your Node.js is missing or outside that range:
-
-- With nvm (a tool that manages Node.js versions) on your computer, it installs Node 22 through nvm and makes it the default.
-- Without nvm, it downloads the official Node 22 from nodejs.org into `~/.agentx/node`, checks the download against its published checksum, and adds that folder to the PATH in your shell's startup file (`~/.zshrc`; `~/.bashrc` and `~/.profile` for bash on Linux; `~/.bash_profile` for bash on macOS; otherwise `~/.profile`). It doesn't need administrator rights. With no Node.js at all, the whole install takes about 40 seconds.
-
-Settings for the script, set before `bash` (for example `curl … | AGENTX_SKIP_SETUP=1 bash`):
-
-| Setting | What it does |
-|---|---|
-| `AGENTX_SKIP_SETUP=1` | Installs without starting anything. |
-| `AGENTX_INSTALL_NODE=0` | Doesn't download Node.js. Without a supported Node.js or nvm, the script stops with one line saying what to install. |
-| `AGENTX_VERSION` | The npm version or tag to install (default `latest`). |
-
-Continue with [Your first agent](./first-agent.md).
+In a source checkout, type `node dist/cli.js` where a page says `agentx`.
 
 ## Uninstall
 

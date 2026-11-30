@@ -144,10 +144,9 @@ Then add the team for the job you want, for example:
 agentx team add dev-team
 ```
 
-The npm package is `agentix-cli`; the installed command is `agentx`. Other ways to install:
+`agentix-cli` is only the npm package name. The command is `agentx`, and the docs use it everywhere: install it with `npm install -g agentix-cli@latest`, or type `npx agentix-cli` in its place.
 
-- **Installer**, which also checks Node.js: `curl -fsSL https://raw.githubusercontent.com/anis-marrouchi/agentx/main/install.sh | bash`
-- **Docker** and **from source**: see the [installation guide](docs/install.md).
+[Other ways to install](docs/install.md#other-ways-to-install): the installer script, which also installs Node.js; Docker; building from source.
 
 ## How it works
 
