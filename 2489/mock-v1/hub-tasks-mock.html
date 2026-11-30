@@ -1,0 +1,151 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hub Tasks mock v1 (#2489)</title>
+<style>
+:root{--background:#fff;--foreground:#0a0a0a;--card:#fff;--primary:#171717;--primary-foreground:#fafafa;--secondary:#f5f5f5;--muted:#f5f5f5;--muted-foreground:#696969;--accent:#f5f5f5;--border:#e5e5e5;--input:#e5e5e5;--ring:#a1a1a1;--side:#f5f5f5;--side-accent:#eaeaea;--status-success:#147638;--status-warning:#ca8a04;--merged:#7c3aed;--radius:10px;--shadow-xs:0 1px 2px 0 rgb(0 0 0/.05);
+--font-sans:'Geist',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--font-mono:'SF Mono',SFMono-Regular,ui-monospace,Menlo,monospace}
+.dark{--background:#0a0a0a;--foreground:#f0f0f0;--card:#171717;--primary:#e5e5e5;--primary-foreground:#171717;--secondary:#262626;--muted:#262626;--muted-foreground:#acacac;--accent:#404040;--border:rgb(255 255 255/.07);--input:rgb(255 255 255/.15);--ring:#737373;--side:#2a2a2a;--side-accent:#353535;--status-success:#86efac;--status-warning:#eab308;--merged:#c4b5fd}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans);letter-spacing:.01em;-webkit-font-smoothing:antialiased;background:var(--background);color:var(--foreground);font-size:14px}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}svg.s{width:14px;height:14px}
+.shell{display:flex;height:100vh}
+.menu{width:280px;background:var(--side);border-right:1px solid var(--border);padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.search{display:flex;align-items:center;gap:8px;height:32px;border:1px solid var(--input);border-radius:8px;padding:0 10px;color:var(--muted-foreground);font-size:13px;margin-bottom:10px;background:var(--background)}
+.search kbd{margin-left:auto;font-family:var(--font-mono);font-size:11px}
+.glabel{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.18em;color:var(--muted-foreground);padding:12px 10px 4px}
+.nav{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:10px;font-size:13px;color:var(--foreground)}
+.nav.on{background:var(--side-accent);font-weight:500}.nav .n{margin-left:auto;color:var(--muted-foreground);font-size:12px}
+.pane{flex:1;overflow:auto}.wrap{max-width:1040px;margin:0 auto;padding:20px 32px 64px}
+.head{display:flex;align-items:center;gap:12px;height:40px;margin-bottom:12px}
+h1{font-size:24px;font-weight:600;margin:0;line-height:1.2}
+.trk{display:flex;gap:2px;margin-left:8px;padding:2px;border:1px solid var(--border);border-radius:8px}
+.tb{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;font-size:13px;color:var(--foreground)}
+.tb.on{background:var(--accent);font-weight:500}.tb.off{color:var(--muted-foreground);opacity:.55}
+.sp{flex:1}.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;font:500 13px var(--font-sans);border:1px solid var(--border);background:var(--background);color:var(--foreground);box-shadow:var(--shadow-xs);white-space:nowrap}
+.btn.p{background:var(--primary);color:var(--primary-foreground);border-color:transparent}.btn.g{border-color:transparent;box-shadow:none;background:transparent;color:var(--muted-foreground)}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;color:var(--muted-foreground);position:relative}
+.ib:hover{background:var(--accent)}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:13px;color:var(--muted-foreground)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:8px;color:var(--foreground)}
+.list{border-top:1px solid var(--border)}
+.row{display:grid;grid-template-columns:20px 1fr 170px 90px 52px;gap:12px;align-items:center;padding:10px 8px;border-bottom:1px solid var(--border);font-size:13px}
+.row .t{font-weight:500}.row .sub{color:var(--muted-foreground);font-size:12px;margin-top:2px}.mono{font-family:var(--font-mono);font-size:12px;color:var(--muted-foreground)}
+.row time,.mut{color:var(--muted-foreground)}
+.ok{color:var(--status-success)}.mg{color:var(--merged)}
+.notice{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:13px;color:var(--muted-foreground)}
+.notice b{color:var(--foreground);font-weight:500}
+.center{display:flex;justify-content:center;padding-top:72px}
+.card{width:440px;border:1px solid var(--border);border-radius:14px;padding:28px;background:var(--card);box-shadow:var(--shadow-xs);text-align:center}
+.card h2{font-size:15px;font-weight:600;margin:12px 0 4px}.card p{font-size:12.5px;color:var(--muted-foreground);margin:0 0 18px;line-height:1.4}
+.card .acts{display:flex;justify-content:center;gap:8px}
+.tl{text-align:left;border-top:1px solid var(--border);margin-top:4px}
+.tl .r{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px}
+.tl .r .h{font-size:12px;color:var(--muted-foreground)}.tl .r .btn{margin-left:auto;height:28px}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:500;border:1px solid}
+.pill.open{color:var(--status-success);border-color:color-mix(in srgb,var(--status-success) 25%,transparent);background:color-mix(in srgb,var(--status-success) 10%,transparent)}
+.pill.merged{color:var(--merged);border-color:color-mix(in srgb,var(--merged) 25%,transparent);background:color-mix(in srgb,var(--merged) 10%,transparent)}
+.pill.ready{color:var(--status-success);border-color:color-mix(in srgb,var(--status-success) 25%,transparent)}
+.pill.no{color:var(--muted-foreground);border-color:var(--border)}
+.dbar{display:flex;align-items:center;gap:8px;height:40px;border-bottom:1px solid var(--border);margin-bottom:16px;font-size:13px}
+.dbar a{display:inline-flex;align-items:center;gap:4px;color:var(--foreground);text-decoration:none;font-weight:500}
+.crumb{color:var(--muted-foreground)}
+.read{max-width:784px}
+.dt{font-size:22px;font-weight:600;line-height:1.3;margin:0}.dt .num{color:var(--muted-foreground);font-weight:400}
+.meta{display:flex;align-items:center;gap:8px;margin:8px 0 16px;font-size:12.5px;color:var(--muted-foreground)}
+.fields{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;column-gap:36px;row-gap:4px;padding:12px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-bottom:20px}
+.fields .k{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground)}
+.fields .v{font-size:13px;display:flex;align-items:center;gap:6px}
+.lab{display:inline-flex;height:20px;align-items:center;padding:0 8px;border-radius:999px;border:1px solid var(--border);font-size:11px}
+.av{width:20px;height:20px;border-radius:999px;background:var(--muted);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:600}
+.v a{color:var(--foreground);text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:3px}
+.body{font-size:14px;line-height:1.6}.body h3{font-size:15px;margin:16px 0 6px}.body code{font-family:var(--font-mono);font-size:12.5px;background:var(--muted);padding:1px 5px;border-radius:6px}
+.body ul{padding-left:20px;margin:6px 0}
+.sec{font-size:15px;font-weight:600;margin:28px 0 8px;display:flex;align-items:center;gap:8px}.sec .c{font-size:12px;color:var(--muted-foreground);font-weight:400}
+.cm{border-top:1px solid var(--border);padding:12px 0;font-size:14px;line-height:1.55}
+.cm .who{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted-foreground);margin-bottom:4px}.cm .who b{color:var(--foreground);font-weight:500}
+.ro{margin-top:16px;font-size:12.5px;color:var(--muted-foreground);display:flex;align-items:center;gap:6px}
+.label-tag{position:fixed;right:12px;bottom:10px;font:11px var(--font-mono);color:var(--muted-foreground);background:var(--background);border:1px solid var(--border);border-radius:6px;padding:3px 7px}
+.top{display:none}
+@media (max-width:640px){.menu{display:none}.top{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px;border-bottom:1px solid var(--border);font-weight:500}.shell{flex-direction:column}
+.wrap{padding:12px 16px 48px}.trk .tb span{display:none}.head .btn span{display:none}.row{grid-template-columns:20px 1fr 44px}.row .rep,.row .st{display:none}
+.card{width:100%;padding:20px}.center{padding-top:24px}.fields{grid-template-columns:auto auto;column-gap:24px}.dt{font-size:19px}.crumb.repo{display:none}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"/></symbol>
+<symbol id="bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5"/><path d="m9 11 3 3L22 4"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+<symbol id="github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65S8.93 17.38 9 18v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
+<symbol id="gitlab" viewBox="0 0 24 24"><path d="m22 13.29-3.33-10a.42.42 0 0 0-.14-.18.38.38 0 0 0-.22-.11.39.39 0 0 0-.23.07.42.42 0 0 0-.14.18l-2.26 6.67H8.32L6.1 3.26a.42.42 0 0 0-.1-.18.38.38 0 0 0-.26-.08.39.39 0 0 0-.23.07.42.42 0 0 0-.14.18L2 13.29a.74.74 0 0 0 .27.83L12 21l9.69-6.88a.71.71 0 0 0 .31-.83Z"/></symbol>
+<symbol id="kanban" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></symbol>
+<symbol id="trello" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><rect width="3" height="9" x="7" y="7"/><rect width="3" height="5" x="14" y="7"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="pr" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></symbol>
+<symbol id="merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="filter" viewBox="0 0 24 24"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></symbol>
+</defs></svg>
+<div class="shell">
+ <div class="top"><span class="ib"><svg class="i"><use href="#menu"/></svg></span>Tasks</div>
+ <nav class="menu">
+  <div class="search"><svg class="i s"><use href="#search"/></svg>Search<kbd>⌘K</kbd></div>
+  <div class="nav"><svg class="i"><use href="#inbox"/></svg>Needs you<span class="n">2</span></div>
+  <div class="nav"><svg class="i"><use href="#list"/></svg>Feed</div>
+  <div class="nav on"><svg class="i"><use href="#check"/></svg>Tasks</div>
+  <div class="glabel">Team</div>
+  <div class="nav"><svg class="i"><use href="#bot"/></svg>Agents</div>
+  <div class="nav"><svg class="i"><use href="#settings"/></svg>Settings</div>
+ </nav>
+ <main class="pane"><div class="wrap" id="app"></div></main>
+</div>
+<div class="label-tag" id="tag"></div>
+<script>
+const ic=(n,c='i')=>`<svg class="${c}"><use href="#${n}"/></svg>`;
+const ibtn=(n,l)=>`<span class="ib" title="${l}" aria-label="${l}">${ic(n)}<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">${l}</span></span>`;
+const q=new URLSearchParams(location.search),v=q.get('v')||'list';if(q.get('t')==='dark')document.documentElement.classList.add('dark');
+const trackers=(on,sel='GitHub')=>`<div class="trk" role="tablist">${[['github','GitHub'],['gitlab','GitLab'],['kanban','Jira'],['trello','Trello']].map(([i,n])=>`<span class="tb ${on.includes(n)?(n===sel?'on':''):(n===sel?'on off':'off')}" title="${on.includes(n)?n:n+' · not connected'}">${ic(i,'i s')}<span>${n}</span></span>`).join('')}</div>`;
+const header=(on,sel)=>`<div class="head"><h1>Tasks</h1>${trackers(on,sel)}<div class="sp"></div>${ibtn('refresh','Refresh')}</div>`;
+const rows=[
+ ['dot','ok','Add a bulk export to the orders page','acme-labs/storefront','#412','open','2h'],
+ ['pr','ok','Fix the checkout redirect after login','acme-labs/storefront','#409','open','5h'],
+ ['dot','ok','Shipping rates are wrong for island zones','acme-labs/storefront','#405','open','1d'],
+ ['merge','mg','Move invoice PDFs to the new renderer','acme-labs/billing','#88','merged','2d'],
+ ['dot','ok','Write the onboarding email sequence','acme-labs/marketing-site','#31','open','3d'],
+];
+const V={
+empty:()=>header([])+`<div class="center"><div class="card">${ic('check','i')}<h2>Connect a tracker to see your tasks</h2><p>Tasks lists issues and pull requests from the projects you choose. Nothing is changed on the tracker.</p>
+<div class="tl">${[['github','GitHub','Signed in with gh','ready'],['gitlab','GitLab','Uses the GitLab channel token','ready'],['kanban','Jira','Needs a site URL and a token name','no'],['trello','Trello','Needs a key name and a board','no']].map(([i,n,h,s])=>`<div class="r">${ic(i)}<div><div>${n}</div><div class="h">${h}</div></div>${s==='ready'?'<span class="pill ready" style="margin-left:auto">Ready</span><span class="btn" style="margin-left:8px">Choose projects</span>':'<span class="btn">Connect</span>'}</div>`).join('')}</div>
+<div class="acts" style="margin-top:16px"><span class="btn g">Hide</span></div></div></div>`,
+connect:()=>header(['GitHub'],'GitLab')+`<div class="center"><div class="card">${ic('gitlab','i')}<h2>Connect your GitLab projects</h2><p>GitLab is ready: the GitLab channel already has a token. Choose which projects Tasks shows.</p><div class="acts"><span class="btn g">Hide</span><span class="btn p">Connect</span></div></div></div>`,
+list:()=>header(['GitHub'])+`<div class="notice">${ic('gitlab','i s')}<span><b>GitLab is not connected.</b> Connect it to see its issues here.</span><div class="sp"></div><span class="btn g" style="height:28px">Hide</span><span class="btn" style="height:28px">Connect</span></div>
+<div class="filters"><span class="chip">${ic('filter','i s')}All projects</span><span class="chip">Open</span><div class="sp"></div><span>Synced 10:04</span></div>
+<div class="list">${rows.map(r=>`<div class="row"><span class="${r[1]}">${ic(r[0],'i s')}</span><div><div class="t">${r[2]}</div><div class="sub">${r[3]} · ${r[4]}</div></div><span class="rep mut">${r[3].split('/')[1]}</span><span class="st mut">${r[5]==='merged'?'Merged':'Open'}</span><time class="mut">${r[6]}</time></div>`).join('')}</div>`,
+detail:()=>`<div class="dbar"><a href="#">${ic('left','i s')}Tasks</a><span class="crumb repo">· acme-labs/storefront · #412</span><div class="sp"></div>${ibtn('refresh','Refresh')}${ibtn('copy','Copy link')}${ibtn('ext','Open on GitHub')}</div>
+<div class="read"><h2 class="dt">Add a bulk export to the orders page <span class="num">#412</span></h2>
+<div class="meta"><span class="pill open">${ic('dot','i s')}Open</span><span>Sam Rivera opened this</span>·<time title="27 Nov 2026, 14:10">3d</time>·<span>updated <time title="30 Nov 2026, 08:02">2h</time></span></div>
+<div class="fields"><div class="k">Status</div><div class="k">Assignees</div><div class="k">Labels</div><div class="k">Agent</div>
+<div class="v">In progress</div><div class="v"><span class="av">LK</span>Lina Kade</div><div class="v"><span class="lab">feature</span><span class="lab">orders</span></div><div class="v">${ic('bot','i s')}<a href="#">Coder · Build the orders export</a></div></div>
+<div class="body"><p>Store managers want to download the orders they filtered as one file, instead of copying rows by hand.</p><h3>What we need</h3><ul><li>An <code>Export</code> button above the orders table</li><li>CSV with the visible columns, in the current filter</li><li>Large exports run in the background and send a link</li></ul></div>
+<div class="sec">Comments <span class="c">3</span></div>
+<div class="cm"><div class="who"><span class="av">LK</span><b>Lina Kade</b><time title="28 Nov 2026, 09:12">2d</time></div>Taking this. Should the export include refunded orders?</div>
+<div class="cm"><div class="who"><span class="av">SR</span><b>Sam Rivera</b><time title="28 Nov 2026, 10:40">2d</time></div>Yes, with a status column so they can filter them out.</div>
+<div class="cm"><div class="who"><span class="av">${ic('bot','i s')}</span><b>Coder</b><time title="30 Nov 2026, 08:02">2h</time></div>Draft PR is open with the button and the CSV writer. Background export comes next.</div>
+<div class="ro">${ic('eye','i s')}Read-only here. Reply on GitHub.</div></div>`,
+pr:()=>`<div class="dbar"><a href="#">${ic('left','i s')}Tasks</a><span class="crumb repo">· acme-labs/billing · #88</span><div class="sp"></div>${ibtn('refresh','Refresh')}${ibtn('copy','Copy link')}${ibtn('ext','Open on GitHub')}</div>
+<div class="read"><h2 class="dt">Move invoice PDFs to the new renderer <span class="num">#88</span></h2>
+<div class="meta"><span class="pill merged">${ic('merge','i s')}Merged</span><span>Noor Haddad opened this</span>·<time title="26 Nov 2026, 11:00">4d</time></div>
+<div class="fields" style="grid-template-columns:repeat(3,auto)"><div class="k">Status</div><div class="k">Assignees</div><div class="k">Labels</div>
+<div class="v">Done</div><div class="v"><span class="av">NH</span>Noor Haddad</div><div class="v"><span class="lab">billing</span></div></div>
+<div class="body"><p>Switches invoice PDFs from the old template engine to the shared renderer. Totals and tax lines are unchanged; the layout now matches the web invoice.</p></div>
+<div class="sec">Comments <span class="c">1</span></div>
+<div class="cm"><div class="who"><span class="av">TA</span><b>Tom Alvarez</b><time title="28 Nov 2026, 16:20">2d</time></div>Checked three old invoices side by side. Looks right.</div>
+<div class="ro">${ic('eye','i s')}Read-only here. No request is linked to this pull request, so there is no Agent field.</div></div>`};
+document.getElementById('app').innerHTML=V[v]();
+const url={empty:'/hub/tasks',connect:'/hub/tasks',list:'/hub/tasks',detail:'/hub/tasks/github/acme-labs/storefront/issues/412',pr:'/hub/tasks/github/acme-labs/billing/pull/88'}[v];
+document.getElementById('tag').textContent=url;
+</script></body></html>
