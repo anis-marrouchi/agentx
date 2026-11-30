@@ -27,6 +27,8 @@ export const antigravityCli = {
       envVar: "AGENTX_AGY_HOME",
       defaultDir: (h: string) => h,
       signIn: "HOME=<dir> agy, then sign in with Google",
+      // agy 1.5.x first asks how to sign in; 1 (Google OAuth) is picked (#2113 D5 spike, 30 Nov).
+      loginPty: { menu: /select login method/i, select: "\r" },
       signedInFile: (dir: string) => join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
     },
   },

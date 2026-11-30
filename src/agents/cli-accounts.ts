@@ -21,6 +21,7 @@ import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { accountClis, type CliProvider } from "./conventions"
 import { emptyLimitSwitch, readLimitSwitch, type LimitSwitch } from "./limit-switch-store"
+import { cleanEmail } from "./cli-account-who"
 import { logger } from "@/utils/logger"
 
 export type { CliProvider }
@@ -30,15 +31,17 @@ export type { CliProvider }
 export const CLI_PROVIDERS = Object.fromEntries(
   accountClis().map((c) => [c.account.provider, {
     label: c.label, command: c.command, envVar: c.account.envVar, defaultDir: c.account.defaultDir, signIn: c.account.signIn,
-    loginArgs: c.account.loginArgs, signedInFile: c.account.signedInFile, signInStatus: c.signInStatus,
+    loginArgs: c.account.loginArgs, loginPty: c.account.loginPty, signedInFile: c.account.signedInFile, signInStatus: c.signInStatus,
   }]),
 ) as Record<CliProvider, {
   label: string; command: string; envVar: string; defaultDir: (home: string) => string; signIn: string
-  loginArgs?: string[]; signedInFile?: (dir: string) => string
+  loginArgs?: string[]; loginPty?: { menu: RegExp; select: string }; signedInFile?: (dir: string) => string
   signInStatus?: { args: string[]; parse(out: string): boolean | null }
 }>
 
-export interface CliProfile { name: string; dir: string }
+/** `email`: the login the account was added with (#2113 D2). Owner only:
+ *  it leaves the daemon on the Hub's accounts API and nowhere else. */
+export interface CliProfile { name: string; dir: string; email?: string }
 /** The last time AgentX picked the active account itself (#2351). Names only. */
 export interface CliAutoSwitch { from: string; to: string; why: string; at: number }
 export interface CliProviderState {
@@ -76,7 +79,7 @@ export function readCliAccounts(file = CLI_ACCOUNTS_FILE): CliAccounts {
     if (!isProvider(p) || !v || typeof v !== "object") continue
     const profiles = (Array.isArray((v as any).profiles) ? (v as any).profiles : [])
       .filter((x: any) => x && typeof x.name === "string" && NAME_RE.test(x.name) && x.name !== DEFAULT_PROFILE && typeof x.dir === "string" && isAbsolute(x.dir))
-      .map((x: any) => ({ name: x.name, dir: x.dir }))
+      .map((x: any) => { const email = cleanEmail(x.email); return { name: x.name, dir: x.dir, ...(email && { email }) } })
     const active = typeof (v as any).active === "string" && profiles.some((x: CliProfile) => x.name === (v as any).active) ? (v as any).active : DEFAULT_PROFILE
     const auto = (v as any).auto === true
     const ls = (v as any).lastSwitch
@@ -172,12 +175,12 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
     const all = [{ name: DEFAULT_PROFILE, dir: CLI_PROVIDERS[p].defaultDir(home) }, ...s.profiles]
     return {
       provider: p, label: CLI_PROVIDERS[p].label, envVar: CLI_PROVIDERS[p].envVar, signIn: CLI_PROVIDERS[p].signIn,
-      // False: the CLI signs in only in a terminal; the Hub shows signIn instead of a button.
-      inAppSignIn: !!CLI_PROVIDERS[p].loginArgs,
       active: s.active,
       auto: s.auto === true, autoAvailable: p === "claude",
       ...(s.lastSwitch && { lastSwitch: s.lastSwitch }),
-      profiles: all.map((x) => ({ name: x.name, dir: x.dir, exists: existsSync(x.dir) })),
+      // False: the CLI cannot sign in from the Hub; the row shows signIn instead of a button.
+      inAppSignIn: !!(CLI_PROVIDERS[p].loginArgs || CLI_PROVIDERS[p].loginPty),
+      profiles: all.map((x: CliProfile) => ({ name: x.name, dir: x.dir, exists: existsSync(x.dir), ...(x.email && { email: x.email }) })),
     }
   })
 }
@@ -234,6 +237,37 @@ export function autoUseCliAccount(provider: CliProvider, from: string, to: strin
   s.lastSwitch = { from, to, why, at: now }
   writeCliAccounts(state, file)
   return true
+}
+
+/**
+ * The name AgentX gives an account signed in from Add account (#2113 D1):
+ * the part of its email before @, in name letters, else `<provider>-<n>`;
+ * a taken name gets -2, -3….
+ */
+export function accountNameFor(provider: CliProvider, email: string | undefined, taken: string[]): string {
+  const used = new Set([DEFAULT_PROFILE, ...taken])
+  const local = (email ?? "").split("@")[0].toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 36)
+  const base = local && NAME_RE.test(local) ? local : provider
+  if (base !== provider && !used.has(base)) return base
+  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`
+}
+
+/**
+ * Keep an account whose sign-in just succeeded (#2113 D2): written only
+ * now, never before. Returns its name. A folder some account already has
+ * is not added twice.
+ */
+export function addSignedInAccount(provider: CliProvider, dir: string, email: string | undefined, file = CLI_ACCOUNTS_FILE): string {
+  const state = readCliAccounts(file)
+  const s: CliProviderState = state[provider] ?? { profiles: [], active: DEFAULT_PROFILE }
+  const had = s.profiles.find((x) => x.dir === dir)
+  if (had) return had.name
+  const clean = cleanEmail(email)
+  const name = accountNameFor(provider, clean, s.profiles.map((x) => x.name))
+  s.profiles.push({ name, dir, ...(clean && { email: clean }) })
+  state[provider] = s
+  writeCliAccounts(state, file)
+  return name
 }
 
 /** One change from the owner: add a profile (its folder is made under

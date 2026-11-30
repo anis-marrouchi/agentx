@@ -61,6 +61,11 @@ export interface CliAccount {
    *  prints a sign-in link; some CLIs then read a pasted code on stdin.
    *  Absent: the CLI signs in only in a terminal, and the Hub says how. */
   loginArgs?: string[]
+  /** The CLI signs in only in a terminal: AgentX runs it under a pseudo-
+   *  terminal (`script`), picks the first sign-in way with `select` (written
+   *  once `menu` shows), and takes the link it prints. Sign-in is done when
+   *  signedInFile appears; the CLI is then stopped (#2113 D5). */
+  loginPty?: { menu: RegExp; select: string }
   /** A file that is there once the folder is signed in. Only its presence is
    *  checked, never its content. Its absence on the default folder says
    *  nothing (the CLI may keep that sign-in in the keychain). */
