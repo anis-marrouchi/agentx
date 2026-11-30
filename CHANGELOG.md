@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.348.0](https://github.com/anis-marrouchi/agentx/compare/v0.347.0...v0.348.0) (2026-11-30)
+
+
+### Features
+
+* **hub:** agent parts wave 1 — AgentPlan, ToolCall, Reasoning, ApprovalCard ([#2755](https://github.com/anis-marrouchi/agentx/issues/2755)) ([#2758](https://github.com/anis-marrouchi/agentx/issues/2758)) ([bb0dd09](https://github.com/anis-marrouchi/agentx/commit/bb0dd091b9b697a24a91032ad224a03923c5806c))
+* **precedents:** precedent cards on merge and close, attached to briefs ([#2619](https://github.com/anis-marrouchi/agentx/issues/2619) PR 1) ([#2789](https://github.com/anis-marrouchi/agentx/issues/2789)) ([8c657f8](https://github.com/anis-marrouchi/agentx/commit/8c657f8be110147ec2964f3b13e66e7fdb64bf27))
+* **session:** --tools on full starts, landscape on demand by default ([#2009](https://github.com/anis-marrouchi/agentx/issues/2009)) ([#2788](https://github.com/anis-marrouchi/agentx/issues/2788)) ([6f4c8f4](https://github.com/anis-marrouchi/agentx/commit/6f4c8f41aef463db3ff6c622fe7f9e2835333d7f))
+
+
+### Bug Fixes
+
+* **desktop:** orb keeps the question while AgentX restarts, and logs to a file ([#2732](https://github.com/anis-marrouchi/agentx/issues/2732)) ([4d469bd](https://github.com/anis-marrouchi/agentx/commit/4d469bd087e8aa21de2263bab1bb52855575dc3e))
+
 ## [0.347.0](https://github.com/anis-marrouchi/agentx/compare/v0.346.1...v0.347.0) (2026-11-30)
 
 
