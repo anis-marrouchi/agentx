@@ -754,11 +754,12 @@ The Task page shows the request's runs in place, so you do not need the run page
 3. **Browser:** to steer it, type in the box under the run and press **Enter** (or select the arrow). To speak instead, select the microphone, talk, and select it again: your words go in the box for you to check, then send them. Your words go in as the run's next turn. The line under the box says what happened: queued as the next turn, sent as a new run of the same chat (that run then shows here), or why it was not sent.
 4. **Browser:** to stop it, select the square **Stop** button next to the arrow. The turn ends now; the line under the box says **Stop asked** or why it did not stop.
 5. When the run ends, it stays in place with its state (**Done**, **Failed**, **Cancelled**), and the steer box goes away. To ask more, use the comment box at the bottom of the page.
-6. **Browser:** **Past runs** lists the request's other runs, newest first: the agent, its state, how long it took, its reply on one line and when it ran. The first three show; select **Show all** for the rest. Select a run to open it in place, read-only: what was asked, each step and the reply. Select it again to fold it. The page's address then ends in `&run=` and the run's id, so a link opens the page with that run open.
+6. **Browser:** the **Run** tab of the side panel opens first once the request has a run. On a window 1181 px wide or wider, the panel is the right column. On a narrower window or a phone, select **Details** to open it. At its top, the run's artifacts: the files the run wrote, edited or sent (**This run** while it works, filled in as it goes, then **Last run**). Select a file to read it there, and **Run artifacts** to go back. **Files it only read** opens the files it only read.
+7. **Browser:** under them, **Past runs** lists the request's other runs, newest first: the agent, its state, how long it took, its reply on one line and when it ran. The first three show; select **Show all** for the rest. Select a run to open it in place, read-only: what was asked, each step and the reply. The artifacts above then show that run's files, titled **An earlier run**. Select **Current run** to go back to the run going now, or the newest one. Select the run again to fold it. The page's address then ends in `&run=` and the run's id, so a link opens the page with that run open.
 
 #### Check the run panel worked
 
-Give the agent of an open request a task in its chat, then open the request's Task page. **Live run** shows the steps as they come, within a second or two of the run page. Type `Also list what you changed` in the box and press **Enter**: the line under the box says **Queued**, and the run's next turn answers it. When it ends, reload the page: the run is in **Past runs**, and selecting it shows the same steps.
+Give the agent of an open request a task in its chat, then open the request's Task page. **Live run** shows the steps as they come, within a second or two of the run page. The **Run** tab of the side panel lists each file the run writes as it writes it. Type `Also list what you changed` in the box and press **Enter**: the line under the box says **Queued**, and the run's next turn answers it. When it ends, reload the page: the run is in **Past runs**, and selecting it shows the same steps and its files.
 
 #### If the run panel is wrong
 
@@ -766,6 +767,8 @@ Give the agent of an open request a task in its chat, then open the request's Ta
 - **Waiting for the first words…** stays: the machine that runs it did not answer the stream. Check that the machine shows as reachable; the page opens the stream again by itself after a drop.
 - **Could not read this run** under a past run: the machine that keeps it did not answer, or it no longer keeps the run. Select **Retry**.
 - **Failed: cut off** on a past run: the run was still going when its machine restarted, so it has no end.
+- **No Run tab in the side panel**: the request has no run linked yet. It shows once the thread lists a run (about 15 seconds after it starts), or reload the page.
+- **This run's files are not available**: the machine that keeps the run did not answer. Select the reload button next to the run's name.
 - **Not sent** or **Not stopped**: the line says why (the run already ended, or the machine is unreachable).
 
 ## Post a task
