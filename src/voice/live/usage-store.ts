@@ -24,6 +24,9 @@ export interface LiveUsageRow {
   agent: string
   /** close_requested, expired, connection_lost, rate_limited, settings_changed … */
   reason: string
+  /** Where the talk came from (#2823): the phone's Talk call through the
+   *  dashboard, else the desktop orb. Rows written before it count as orb. */
+  via?: "orb" | "phone"
 }
 
 export class LiveUsageStore {
@@ -46,8 +49,10 @@ export class LiveUsageStore {
   }
 
   /** Seconds used since `sinceMs` (default: the last 30 days). */
-  total(sinceMs = this.now() - 30 * 86_400_000): number {
-    return this.read().filter((r) => Date.parse(r.endedAt) >= sinceMs).reduce((n, r) => n + r.seconds, 0)
+  total(sinceMs = this.now() - 30 * 86_400_000, via?: "orb" | "phone"): number {
+    return this.read()
+      .filter((r) => Date.parse(r.endedAt) >= sinceMs && (!via || (r.via ?? "orb") === via))
+      .reduce((n, r) => n + r.seconds, 0)
   }
 
   private old(r: LiveUsageRow): boolean {

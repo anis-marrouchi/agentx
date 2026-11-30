@@ -10248,7 +10248,7 @@ export class AgentXDaemon {
         // Settings › Voice (#2796): seconds used by recent live talks, and
         // the Test button, which opens a Qwen Live session and closes it.
         case "GET /voice/live/usage": {
-          this.json(res, 200, { sessions: this.liveUsage.list(20), last30DaysSeconds: this.liveUsage.total() })
+          this.json(res, 200, { sessions: this.liveUsage.list(20), last30DaysSeconds: this.liveUsage.total(), last30DaysPhoneSeconds: this.liveUsage.total(undefined, "phone") })
           break
         }
 

@@ -106,6 +106,11 @@ export function assistantChat(store: AssistantStore, agent: string): LiveChat {
   }
 }
 
+/** "phone" when the dashboard's phone relay opened the talk (?via=phone, #2823), else "orb". Only counts usage. */
+export function liveViaOf(url: string | undefined): "orb" | "phone" {
+  return new URL(url ?? "/", "http://x").searchParams.get("via") === "phone" ? "phone" : "orb"
+}
+
 export function liveSessionFactory(o: {
   config: () => DaemonConfig
   askUrl: string
@@ -134,7 +139,7 @@ export function liveSessionFactory(o: {
     const name = a?.name || agent
     const instructions = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
     return new LiveSession(socket, {
-      qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       ...(chat ? { record: chat.record } : {}),
     })
   }
