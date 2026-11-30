@@ -241,8 +241,11 @@ describe("/voice/live upgrade (C3)", () => {
     expect(liveUpgradeRefusal(req("127.0.0.1"), "owner")?.status).toBe(401)
     expect(liveUpgradeRefusal(req("127.0.0.1", "Bearer nope"), "owner")?.status).toBe(401)
     expect(liveUpgradeRefusal(req("127.0.0.1", undefined, "/voice/live?token=owner"), "owner")?.status).toBe(401)
-    expect(liveUpgradeRefusal(req("127.0.0.1", "Bearer owner"), undefined)?.status).toBe(403)
     expect(liveUpgradeRefusal(req("::1", "Bearer owner"), "owner")).toBeNull()
+  })
+  it("with no dashboard.token, this machine may open a talk without a header; a peer still may not", () => {
+    expect(liveUpgradeRefusal(req("127.0.0.1"), undefined)).toBeNull()
+    expect(liveUpgradeRefusal(req("10.0.0.5"), undefined)?.status).toBe(403)
   })
   it("the Test route is a control post (loopback or mesh token)", () => {
     expect(isControlPost("/voice/live/test")).toBe(true)

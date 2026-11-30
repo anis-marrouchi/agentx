@@ -4,8 +4,9 @@
 // its auth is checked here, before the upgrade is accepted (Hakim's C3):
 //   - the caller is on this machine (loopback), since the daemon listens
 //     on 0.0.0.0 and a peer must never open a talk with the owner's key;
-//   - it sends the owner's dashboard token as `Authorization: Bearer …`.
-//     A token in the address is not read: addresses end up in logs.
+//   - when dashboard.token is set, it sends it as `Authorization: Bearer …`.
+//     A token in the address is not read: addresses end up in logs. With
+//     no token set, loopback is enough, as for the daemon's other owner calls.
 // Anything else gets a plain HTTP 401 or 403 and the socket is closed.
 //
 // Open sessions are kept so a change to voice.live (engine, key, region)
@@ -23,7 +24,9 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
 /** Why an upgrade is refused, or null when it may go on. */
 export function liveUpgradeRefusal(req: Pick<IncomingMessage, "headers" | "url"> & { socket: { remoteAddress?: string } }, ownerToken: string | undefined): { status: 401 | 403; message: string } | null {
   if (!LOOPBACK.has(req.socket.remoteAddress ?? "")) return { status: 403, message: "Live voice is only open to this machine." }
-  if (!ownerToken) return { status: 403, message: "Set dashboard.token first: live voice needs the owner's token." }
+  // No dashboard.token: the daemon trusts this machine for every owner call
+  // (ownerRequest in board-dashboard.ts), so the live talk does too.
+  if (!ownerToken) return null
   const m = String(req.headers.authorization ?? "").match(/^Bearer\s+(\S+)$/i)
   if (!m || !same(m[1], ownerToken)) return { status: 401, message: "Send the owner's token as Authorization: Bearer." }
   return null

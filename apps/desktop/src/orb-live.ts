@@ -55,17 +55,32 @@ export function setupOrbLive(o: OrbLiveOptions): void {
 
   // A press on the orb page: { ok: true } once the voice listens; else the
   // page records turn by turn, and shows `note` when it is not empty.
+  // Every way out that is not a live talk writes an "orb live:" line, so the
+  // log always says which path a press took.
   ipcMain.handle("orb:live-start", async (e): Promise<LiveStart> => {
-    if (!o.isOrb(e) || link.busy) return OFF
-    if (!(await wanted())) return OFF
-    newTurn()
-    showView({ state: "listening", title: TITLE, text: "Connecting…" })
-    const token = await ownerToken()
-    if (!token) o.log("orb live: did not start (no owner token from the Hub); talking turn by turn")
-    if (!token) return { ok: false, note: "Live voice needs the owner's token from the Hub. I'll carry on turn by turn." }
-    const r = await link.start(liveUrlOf(o.daemonUrl, await chosenAgentId()), token)
-    if (r.ok) showView({ state: "listening", title: TITLE, text: liveText(0) })
-    return r
+    o.log("orb live: press")
+    if (!o.isOrb(e)) {
+      o.log("orb live: not used (the press did not come from the orb window)")
+      return OFF
+    }
+    if (link.busy) {
+      o.log("orb live: not used (a live talk is already opening or open)")
+      return OFF
+    }
+    try {
+      if (!(await wanted())) return OFF
+      newTurn()
+      showView({ state: "listening", title: TITLE, text: "Connecting…" })
+      // No dashboard.token on this daemon: the Hub page has none, and the
+      // daemon lets this machine open the talk without one.
+      const token = await ownerToken()
+      const r = await link.start(liveUrlOf(o.daemonUrl, await chosenAgentId()), token)
+      if (r.ok) showView({ state: "listening", title: TITLE, text: liveText(0) })
+      return r
+    } catch (err) {
+      o.log("orb live: did not start (an error); talking turn by turn", err)
+      return OFF
+    }
   })
   ipcMain.on("orb:live-audio", (e, pcm: unknown) => {
     if (!o.isOrb(e) || !(pcm instanceof ArrayBuffer || pcm instanceof Uint8Array)) return
