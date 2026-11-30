@@ -1,7 +1,8 @@
 // #2109 S1: the Hub's "On this Mac" group. The Claude Code sessions a person
 // opened on this machine, from the attach hooks, listed under the agents
 // with a state, and one session's prompts and answers, read only.
-import { mkdtempSync, readFileSync, rmSync } from "fs"
+import { execFileSync } from "child_process"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { createElement } from "react"
@@ -10,6 +11,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import { LocalSessions, LOCAL_HOOK_EVENTS } from "../src/attach/local-sessions"
 import { installAttachHooks } from "../src/attach/install"
+import { persistentCallerEnv } from "../src/agents/claude-process-factory"
+import { withCallerEnv } from "../src/agents/runtime"
 import { localSessionsTarget, readLocalSessions } from "../src/daemon/hub-local-sessions-api"
 import { localHref, localLine, localName, localRows, shortModel, type LocalRow, type LocalThread } from "../src/hub/local-sessions"
 import { shellPane } from "../src/hub/tasks"
@@ -101,16 +104,38 @@ describe("the daemon's store of open sessions", () => {
 })
 
 describe("the attach hooks say when they fire inside an AgentX run", () => {
-  it("each attach hook sends run=1 only when AGENTX_TASK_ID is set", () => {
+  /** The URL each attach hook calls when its command runs under `env`, with
+   *  a stand-in curl that prints its last argument. */
+  function hookUrls(env: NodeJS.ProcessEnv): string[] {
     const dir = mkdtempSync(join(tmpdir(), "ax-2109-"))
     try {
       const file = join(dir, "settings.json")
       installAttachHooks("18800", { path: file, withGuard: false })
       const hooks = JSON.parse(readFileSync(file, "utf-8")).hooks
-      for (const ev of ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]) {
-        expect(hooks[ev][0].hooks[0].command).toContain(`?run='"\${AGENTX_TASK_ID:+1}"`)
-      }
+      writeFileSync(join(dir, "curl"), '#!/bin/sh\nfor a; do last="$a"; done\necho "$last"\n')
+      chmodSync(join(dir, "curl"), 0o755)
+      return ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"].map((ev) => {
+        const command: string = hooks[ev][0].hooks[0].command
+        return execFileSync("/bin/sh", ["-c", command.replace(/ 2>\/dev\/null \|\| true$/, "")], {
+          env: { ...env, PATH: `${dir}:/usr/bin:/bin` }, input: "{}", encoding: "utf-8",
+        }).trim()
+      })
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  it("a person's own terminal sends run empty", () => {
+    for (const url of hookUrls({})) expect(url).toMatch(/\?run=$/)
+  })
+
+  it("a spawned turn (task id set) sends run", () => {
+    const env = withCallerEnv({}, { agentId: "front", runningTaskId: "task-1" } as any)
+    for (const url of hookUrls(env)) expect(url).toMatch(/\?run=1+$/)
+  })
+
+  it("a warm persistent process (no task id, agent id set) sends run too", () => {
+    const env = persistentCallerEnv({ AGENTX_TASK_ID: "old" }, { agentId: "front", channel: "telegram", chatId: "chat-1" })
+    expect(env.AGENTX_TASK_ID).toBeUndefined()
+    for (const url of hookUrls(env)) expect(url).toMatch(/\?run=1+$/)
   })
 })
 

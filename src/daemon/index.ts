@@ -7184,23 +7184,6 @@ export class AgentXDaemon {
       // Attached-session inspection. Loopback-only for the same reason: the
       // response names which production identities a local terminal is
       // currently answering for.
-      // The Claude Code sessions open on this machine (#2109 S1), for the
-      // Hub's "On this Mac" list: rows without text, then one session's
-      // prompts and answers. Loopback only, like the hooks that fill it;
-      // the dashboard reads it for the owner.
-      if (req.method === "GET" && (path === "/attach/local" || path.startsWith("/attach/local/"))) {
-        if (!isLoopback(req.socket?.remoteAddress || "")) {
-          this.json(res, 403, { error: "Forbidden: /attach/local is loopback-only" })
-          return
-        }
-        const store = getLocalSessions()
-        if (path === "/attach/local") { this.json(res, 200, { sessions: store.list() }); return }
-        const thread = store.thread(decodeURIComponent(path.slice("/attach/local/".length)))
-        if (!thread) { this.json(res, 404, { error: "session not open" }); return }
-        this.json(res, 200, thread)
-        return
-      }
-
       if (req.method === "GET" && path === "/attach/sessions") {
         if (!isLoopback(req.socket?.remoteAddress || "")) {
           this.json(res, 403, { error: "Forbidden: /attach/sessions is loopback-only" })
@@ -7215,6 +7198,26 @@ export class AgentXDaemon {
           // #193 — bindings waiting for their session to report again.
           saved: reg.savedBindings(),
         })
+        return
+      }
+
+      // The Claude Code sessions open on this machine (#2109 S1), for the
+      // Hub's "On this Mac" list: rows without text, then one session's
+      // prompts and answers. Loopback only, like the hooks that fill it;
+      // the dashboard reads it for the owner.
+      if (req.method === "GET" && (path === "/attach/local" || path.startsWith("/attach/local/"))) {
+        if (!isLoopback(req.socket?.remoteAddress || "")) {
+          this.json(res, 403, { error: "Forbidden: /attach/local is loopback-only" })
+          return
+        }
+        const store = getLocalSessions()
+        if (path === "/attach/local") { this.json(res, 200, { sessions: store.list() }); return }
+        // Same id pattern the dashboard checks (hub-local-sessions-api.ts):
+        // no decoding, so a bad % escape cannot throw.
+        const id = path.slice("/attach/local/".length)
+        const thread = /^[A-Za-z0-9-]{1,80}$/.test(id) ? store.thread(id) : null
+        if (!thread) { this.json(res, 404, { error: "session not open" }); return }
+        this.json(res, 200, thread)
         return
       }
 
