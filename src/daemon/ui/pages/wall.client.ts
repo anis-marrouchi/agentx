@@ -105,7 +105,7 @@ import { WALL_EDITOR_SCRIPT } from "./wall-editor.client"
 import { HUB_NAME } from "../hub-name"
 import { wsKey, wsFold, wsCopiesHtml } from "./wall-sidebar"
 import { wsProject, wsLast, wsHeadHtml } from "./wall-schedules"
-import { haFace, hubAgentRows, haChatHref, haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRowHtml, haListHtml, haRailHtml, haDownHtml, haFold, haSwitchHits, haSwitchHtml, haHitCount, haChannelLabel, haRunAt, haRunStart, haRunsHtml, haRunsToday } from "./hub-agents"
+import { haFace, haPreview, hubAgentRows, haChatHref, haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRowHtml, haListHtml, haRailHtml, haDownHtml, haFold, haSwitchHits, haSwitchHtml, haHitCount, haChannelLabel, haRunAt, haRunStart, haRunsHtml, haRunsToday } from "./hub-agents"
 import { HUB_NAV_SCRIPT } from "./hub-nav.client"
 import { HUB_LAYOUT_SCRIPT } from "./hub-layout"
 import { hubAccountsText, hubAccountsHtml, hubAccountDialogHtml, hubAutoSwitchText, hubAccountLoginHtml, hubAccountsLoginRunning, hubAccountsTyping, hubConnState, hubCliText, hubCliHtml, hubEngineName, hubEngines, hubRunsWord, hubCliSavedText, hubCliWaitText } from "./hub-status"
@@ -144,7 +144,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ wsKey, wsFold, wsCopiesHtml })}
   ${injectFns({ fdStates, fdState, fdGroupOf, fdGroupTitle, fdGroupPosts, fdExcerpt, fdInTab, fdCounts, fdClock, fdSortBy, fdPatch })}
   ${injectFns({ wsProject, wsLast, wsHeadHtml })}
-  ${injectFns({ haFace, hubAgentRows, haChatHref, haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRowHtml, haListHtml, haRailHtml, haDownHtml, haFold, haSwitchHits, haSwitchHtml, haHitCount, haChannelLabel, haRunAt, haRunStart, haRunsHtml, haRunsToday })}
+  ${injectFns({ haFace, haPreview, hubAgentRows, haChatHref, haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRowHtml, haListHtml, haRailHtml, haDownHtml, haFold, haSwitchHits, haSwitchHtml, haHitCount, haChannelLabel, haRunAt, haRunStart, haRunsHtml, haRunsToday })}
   ${injectFns({ engineIconKey, engineIcon })}
   ${injectFns({ taskHash, taskRedirect, taskFallback })}
   ${injectFns({ hubRegistry, hubPlanEngines, hubApiEngines, hubTokenEngines, hubTokens, hubEngineShort, hubEngineFull, hubAgentsShown, hubEnginesInUse, hubUsageRows, hubEngineTone, hubSpendView, hubUsd, hubSpan, hubStatusWord, hubIn, hubAgo, hubClock, hubEngineChipHtml, hubRowsHtml, hubUnreadHtml, hubEnginePopHtml, hubUsageChipHtml, hubUsagePopHtml, hubAgentsPopHtml })}

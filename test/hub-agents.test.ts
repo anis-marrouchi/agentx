@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { haDownHtml, haFace, haHitCount, haListHtml, haRailHtml, haSwitchHits, haSwitchHtml, hubAgentRows, type HaNeed } from "../src/daemon/ui/pages/hub-agents"
+import { haDownHtml, haFace, haHitCount, haPreview, haListHtml, haRailHtml, haSwitchHits, haSwitchHtml, hubAgentRows, type HaNeed } from "../src/daemon/ui/pages/hub-agents"
 import { HUB_NAV_CSS, HUB_NAV_ICON_NAMES, HUB_PAGE_ICON, hubMobilePageHtml } from "../src/daemon/ui/pages/hub-nav"
 import { hubIconMap } from "../src/daemon/ui/pages/hub-lucide"
 import { liveWorkCount, ltAge, ltEsc, ltPlain, ltTitle, type LtNode, type LtTask } from "../src/daemon/ui/pages/wall-tree"
@@ -438,7 +438,7 @@ describe("the Hub page's left column", () => {
     expect(m).not.toContain('href="/app"')
   })
   it("ships the model so the browser can run it (bound under its own names)", () => {
-    const code = injectFns({ haFace: ha.haFace, hubAgentRows: ha.hubAgentRows, haChatHref: ha.haChatHref, haStateIcon: ha.haStateIcon, haStateIconName: ha.haStateIconName, haStateWord: ha.haStateWord, haRowHref: ha.haRowHref, haGroups: ha.haGroups, haListHtml: ha.haListHtml, haRailHtml: ha.haRailHtml, haDownHtml: ha.haDownHtml, haRowHtml: ha.haRowHtml, haFold: ha.haFold, haSwitchHits: ha.haSwitchHits, haSwitchHtml: ha.haSwitchHtml, haChannelLabel: ha.haChannelLabel, haRunAt: ha.haRunAt, haRunStart: ha.haRunStart, haRunsHtml: ha.haRunsHtml, haRunsToday: ha.haRunsToday })
+    const code = injectFns({ haFace: ha.haFace, haPreview: ha.haPreview, hubAgentRows: ha.hubAgentRows, haChatHref: ha.haChatHref, haStateIcon: ha.haStateIcon, haStateIconName: ha.haStateIconName, haStateWord: ha.haStateWord, haRowHref: ha.haRowHref, haGroups: ha.haGroups, haListHtml: ha.haListHtml, haRailHtml: ha.haRailHtml, haDownHtml: ha.haDownHtml, haRowHtml: ha.haRowHtml, haFold: ha.haFold, haSwitchHits: ha.haSwitchHits, haSwitchHtml: ha.haSwitchHtml, haChannelLabel: ha.haChannelLabel, haRunAt: ha.haRunAt, haRunStart: ha.haRunStart, haRunsHtml: ha.haRunsHtml, haRunsToday: ha.haRunsToday })
     const fn = new Function("ltTitle", "ltPlain", "ltEsc", "ltAge", "liveWorkCount", "nodes", "needs", "NOW", "DAY", code + "; return haListHtml(hubAgentRows(nodes, needs, NOW, DAY, function (t) { return ltTitle(t, null) }, ltPlain, liveWorkCount(nodes)), '', false, ltEsc, ltAge)")
     expect(fn(ltTitle, ltPlain, ltEsc, ltAge, liveWorkCount, nodes, needs, NOW, DAY)).toContain('data-ha-agent="coder"')
   })
@@ -498,5 +498,37 @@ describe("an agent with more than one run (#2328)", () => {
     expect(r.state).toBe("working")
     expect(r.line).toBe("Voice · Read me my day")
     expect(r.more).toBeUndefined()
+  })
+})
+
+describe("haPreview (#2452 C1)", () => {
+  // What the daemon keeps of a graph-agent answer: its first line, cut at 140.
+  const wrapped = '{"answer":"About Hakim\'s Hub chat streaming check (req-01M83KYQ):\\n\\n**What Graph Agent did:**\\n\\n- Read the `chat-stream.ts` file\\n| A | B |\\n|---|---|\\n| 1 | 2 |"}'
+  it("unwraps a graph-agent answer and shows plain words on one line", () => {
+    expect(haPreview(wrapped)).toBe("About Hakim's Hub chat streaming check (req-01M83KYQ): What Graph Agent did: Read the chat-stream.ts file A · B 1 · 2")
+  })
+  it("reads a wrapper cut at 140 characters as far as it goes", () => {
+    const cut = wrapped.slice(0, 80)
+    const p = haPreview(cut)
+    expect(p).toBe("About Hakim's Hub chat streaming check (req-01M83KYQ): What Grap")
+    expect(p).not.toMatch(/[{}"\\*\n]/)
+    expect(haPreview('{"answer":"ok \\')).toBe("ok")
+  })
+  it("leaves plain text as it is and drops markdown from it", () => {
+    expect(haPreview("Reviewed")).toBe("Reviewed")
+    expect(haPreview("## Done\n\n1. Merged [#12](https://x/12) and *checked*")).toBe("Done Merged #12 and checked")
+    expect(haPreview("")).toBe("")
+    expect(haPreview(undefined)).toBe("")
+    expect(haPreview("snake_case_name stays")).toBe("snake_case_name stays")
+  })
+  it("is what a row shows for a done agent", () => {
+    const ns: LtNode[] = [{ name: "Mac", url: "http://mac", reachable: true, agents: [
+      { id: "graph-agent", name: "Graph Agent", lastSummary: { text: wrapped.slice(0, 140), at: ago(60_000), ok: true } },
+    ] }]
+    const row = hubAgentRows(ns, [], NOW, DAY, title, ltPlain, liveWorkCount(ns)).rows[0]
+    expect(row.state).toBe("done")
+    expect(row.line.startsWith("About Hakim's Hub chat streaming check (req-01M83KYQ): What Graph Agent did:")).toBe(true)
+    expect(row.line).not.toMatch(/\{"answer|\\n|\*\*/)
+    expect(haListHtml({ rows: [row], counts: { all: 1, working: 0, needs: 0, failed: 0, done: 1, idle: 0 } }, "", false, ltEsc, ltAge)).not.toContain("{&quot;answer")
   })
 })
