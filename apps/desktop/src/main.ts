@@ -20,6 +20,7 @@ import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
+import { fileLog, logLine, logPath } from "./app-log.js"
 
 const BASE = dashboardUrl()
 const HUB = hubUrl(BASE)
@@ -52,8 +53,17 @@ let agentDefault = ""
 const WAYLAND = isWayland(process.platform, process.env)
 if (WAYLAND) app.commandLine.appendSwitch("ozone-platform", "x11")
 
+// The log file (#2731): launchd sends stderr nowhere, so the log goes to
+// desktop.log in the app's log folder too (macOS: ~/Library/Logs/AgentX).
+let logFile: ((line: string) => void) | null = null
 function log(message: string, err?: unknown): void {
   process.stderr.write(`[agentx-desktop] ${message}${err ? `: ${String(err)}` : ""}\n`)
+  try {
+    logFile ??= fileLog(logPath(app.getPath("logs")))
+  } catch {
+    return // no log folder yet: stderr only
+  }
+  logFile(logLine(message, err))
 }
 
 // --- Window size and place, kept between launches ---
@@ -377,6 +387,7 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(() => {
+      log(`started: ${APP_BUILD}, dashboard ${BASE}, daemon ${DAEMON.url}`)
       const firstRun = !existsSync(settingsPath(app.getPath("userData")))
       settings = loadSettings(app.getPath("userData"), (err) => log("settings unreadable, using the defaults", err))
       // First run: keep the system's login item as it is, not the default.
