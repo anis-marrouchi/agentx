@@ -54,9 +54,9 @@ import { WALL_COST_HREF } from "./ui/pages/wall-cost"
 import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
-import { changeCliAccounts, cliAccountsView } from "@/agents/cli-accounts"
+import { changeCliAccounts, cliAccountsView, mergeDuplicateAccounts } from "@/agents/cli-accounts"
 import { pendingLogin, sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
-import { startNewAccount } from "@/agents/cli-account-add"
+import { accountEmailRows, startNewAccount } from "@/agents/cli-account-add"
 import { markUsageOff } from "@/agents/claude-plan-usage"
 import { renderMeshPage } from "./ui/pages/mesh"
 import { fetchMeshAnalytics, fetchMeshDay, proxyNodeAnalytics, type NodeTarget } from "./mesh-analytics-api"
@@ -1235,8 +1235,15 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
         }
       }
       // The auto switch reads plan usage; with reading off it cannot act, and the picker says so.
-      const view = markUsageOff(cliAccountsView(), liveConfig(ctx.config))
-      sendJson(res, 200, { providers: await withSignIn(view), ...(notes.length ? { note: notes.join(" ") } : {}) })
+      const read = () => withSignIn(markUsageOff(cliAccountsView(), liveConfig(ctx.config)))
+      let providers = await read()
+      // Two rows signed in as one login become one (#2113 D9), seen the first time the picker reads them.
+      const merged = mergeDuplicateAccounts(accountEmailRows(providers))
+      if (merged.length) {
+        notes.push(`Merged ${merged.length === 1 ? "an account" : merged.length + " accounts"} signed in with the same email.`)
+        providers = await read()
+      }
+      sendJson(res, 200, { providers, ...(notes.length ? { note: notes.join(" ") } : {}) })
     } catch (e: any) { sendJson(res, e.status || 500, { error: e.message }) }
     return
   }

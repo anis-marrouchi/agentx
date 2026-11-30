@@ -16,9 +16,9 @@
 // daemon writes it for an automatic account switch and for the limit switch
 // records (changeLimitSwitch). Every writer reads the whole state first.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, isAbsolute, join, resolve } from "node:path"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { accountClis, type CliProvider } from "./conventions"
 import { emptyLimitSwitch, readLimitSwitch, type LimitSwitch } from "./limit-switch-store"
 import { cleanEmail } from "./cli-account-who"
@@ -243,29 +243,102 @@ export function autoUseCliAccount(provider: CliProvider, from: string, to: strin
  * The name AgentX gives an account signed in from Add account (#2113 D1):
  * `<provider>-<n>`, the first n from 2 not taken. Never the email: names
  * go into run records, /usage/plan, the node report and mesh usage (C4);
- * the email stays in cli-accounts.json and the Hub API only.
+ * the email stays in cli-accounts.json and the Hub API only. The owner's
+ * Hub shows the email in the name's place (#2113 D7).
  */
 export function accountNameFor(provider: CliProvider, taken: string[]): string {
   const used = new Set([DEFAULT_PROFILE, ...taken])
   for (let n = 2; ; n++) if (!used.has(`${provider}-${n}`)) return `${provider}-${n}`
 }
 
+/** One login email for an account row (#2113 D8, D9), as the CLI reports it now. */
+export interface CliAccountEmail { provider: CliProvider; name: string; email?: string }
+
+/** Two emails name the same login: compared without case. */
+export function sameLogin(a: string | undefined, b: string | undefined): boolean {
+  return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
 /**
  * Keep an account whose sign-in just succeeded (#2113 D2): written only
- * now, never before. Returns its name. A folder some account already has
- * is not added twice.
+ * now, never before. A folder some account already has is not added twice.
+ * A login some row already has (`known`, same email, #2113 D8) is not added
+ * either: `already` names that row, and the caller removes the new folder.
  */
-export function addSignedInAccount(provider: CliProvider, dir: string, email: string | undefined, file = CLI_ACCOUNTS_FILE): string {
+export function addSignedInAccount(provider: CliProvider, dir: string, email: string | undefined, file = CLI_ACCOUNTS_FILE, known: CliAccountEmail[] = []): { name: string; already?: true } {
   const state = readCliAccounts(file)
   const s: CliProviderState = state[provider] ?? { profiles: [], active: DEFAULT_PROFILE }
   const had = s.profiles.find((x) => x.dir === dir)
-  if (had) return had.name
+  if (had) return { name: had.name }
   const clean = cleanEmail(email)
+  const same = clean && [{ name: DEFAULT_PROFILE }, ...s.profiles].find((x) =>
+    sameLogin(clean, (x as CliProfile).email) || known.some((k) => k.provider === provider && k.name === x.name && sameLogin(clean, k.email)))
+  if (same) return { name: same.name, already: true }
   const name = accountNameFor(provider, s.profiles.map((x) => x.name))
   s.profiles.push({ name, dir, ...(clean && { email: clean }) })
   state[provider] = s
   writeCliAccounts(state, file)
-  return name
+  return { name }
+}
+
+/**
+ * Remove a folder AgentX made for an account (under ~/.agentx/accounts/),
+ * and only such a folder: the CLI's own and one the owner gave stay. A
+ * Claude Code folder with its own projects/ (chats) stays too. A linked
+ * projects/ is removed as a link; the shared chats are not touched.
+ * Returns whether it was removed.
+ */
+export function removeAccountDir(dir: string, home = homedir()): boolean {
+  const root = resolvedCliDir(join(home, ".agentx", "accounts"), home, home)
+  const real = resolvedCliDir(dir, home, home)
+  if (!real.startsWith(root + sep)) return false
+  const projects = join(real, "projects")
+  if (existsSync(projects) && !isLink(projects)) return false
+  rmSync(real, { recursive: true, force: true })
+  return true
+}
+
+/**
+ * Merge accounts that are the same login (#2113 D9): per vendor, rows whose
+ * CLI reports one email become one row. The default stays (it is the
+ * CLI's own folder, and takes "in use" from a merged row), else the row
+ * in use, else the first added; the others leave cli-accounts.json and
+ * their folders are removed (removeAccountDir). Returns what was merged,
+ * as "<removed> into <kept>", for the owner's note.
+ */
+export function mergeDuplicateAccounts(rows: CliAccountEmail[], file = CLI_ACCOUNTS_FILE, home = homedir()): string[] {
+  const state = readCliAccounts(file)
+  const merged: string[] = []
+  for (const p of Object.keys(CLI_PROVIDERS) as CliProvider[]) {
+    const s = state[p]
+    if (!s) continue
+    const order = [DEFAULT_PROFILE, ...s.profiles.map((x) => x.name)]
+    const mine = rows.filter((r) => r.provider === p && cleanEmail(r.email) && order.includes(r.name))
+      .sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name))
+    const seen = new Set<string>()
+    for (const r of mine) {
+      const key = r.email!.trim().toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      const group = mine.filter((x) => sameLogin(x.email, r.email))
+      if (group.length < 2) continue
+      // The default row is the CLI's own folder and never goes: it is kept, and takes "in use" when a merged row had it.
+      const keep = group.find((x) => x.name === DEFAULT_PROFILE) ?? group.find((x) => x.name === s.active) ?? group[0]
+      for (const x of group) {
+        if (x.name === keep.name) continue
+        const prof = s.profiles.find((y) => y.name === x.name)
+        if (!prof) continue
+        s.profiles = s.profiles.filter((y) => y.name !== x.name)
+        let removed = false
+        try { removed = removeAccountDir(prof.dir, home) } catch (e: any) { logger.warn({ provider: p, account: x.name, error: e?.message }, "cli accounts: could not remove a merged account's folder") }
+        if (!removed) logger.info({ provider: p, account: x.name, dir: prof.dir }, "cli accounts: merged account's folder kept")
+        if (s.active === x.name) s.active = keep.name
+        merged.push(`${x.name} into ${keep.name}`)
+      }
+    }
+  }
+  if (merged.length) writeCliAccounts(state, file)
+  return merged
 }
 
 /** One change from the owner: add a profile (its folder is made under

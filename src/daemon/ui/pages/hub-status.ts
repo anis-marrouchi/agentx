@@ -14,6 +14,8 @@ import { hubPanelResetHtml } from "./hub-panels"
 export interface HubAccountLogin {
   name: string; state: "running" | "done" | "failed"; url?: string; wantsCode: boolean; error?: string
   pending?: boolean; added?: string; email?: string; terminal?: string
+  /** #2113 D8: the login was already listed under `added`; no row was made. */
+  already?: boolean
 }
 
 /** One provider row of the account picker (#2101 P9b): what GET /api/admin/hub/accounts returns. */
@@ -50,7 +52,14 @@ export function hubAutoSwitchText(p: HubAccountsProvider): string {
 
 /** The bar's short line: each provider's active profile. */
 export function hubAccountsText(view: HubAccountsProvider[]): string {
-  return view.map((p) => p.label + ": " + p.active + (p.auto ? " (auto)" : "")).join(" · ")
+  return view.map((p) => p.label + ": " + hubAccountLabel(view, p.provider, p.active) + (p.auto ? " (auto)" : "")).join(" · ")
+}
+
+/** What the owner sees for an account (#2113 D7): its login email, else its name. */
+export function hubAccountLabel(view: HubAccountsProvider[] | null, provider: string, name: string): string {
+  const p = (view || []).find((x) => x.provider === provider)
+  const x = p && p.profiles.find((y) => y.name === name)
+  return (x && x.email) || name
 }
 
 /** Some account's sign-in is waiting on the browser: the picker reads again soon. */
@@ -72,7 +81,7 @@ export function hubAccountLoginHtml(provider: string, x: HubAccountsProvider["pr
   const l = x.login
   if (!l) return ""
   const who = ' data-hsa-p="' + esc(provider) + '" data-name="' + esc(x.name) + '"'
-  if (l.state === "done") return '<p class="hsa__note is-ok">Signed in. Pick ' + esc(x.name) + " to use it for new runs.</p>"
+  if (l.state === "done") return '<p class="hsa__note is-ok">Signed in. Pick ' + esc(x.email || x.name) + " to use it for new runs.</p>"
   if (l.state === "failed") return '<p class="hsa__note is-err">Not signed in: ' + esc(l.error || "the sign-in ended") + '. <button type="button" class="hsa__rm" data-hsa-login' + who + ">Try again</button></p>"
   return '<div class="hsa__login">' +
     '<p class="hsa__note is-wait">Waiting for you to sign in, in the browser.' + (l.url ? ' <a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">Open the sign-in page</a>' : "") + "</p>" +
@@ -133,7 +142,7 @@ export function hubAccountDialogHtml(p: Pick<HubAccountsProvider, "provider" | "
   if (!l) return head + '<p class="ax-dialog__d hsa-dlg__wait">' + (ic["loader-circle"] || "") + 'Opening the sign-in…</p><div class="ax-dialog__f">' + cancel + '</div>'
   if (l.state === "failed") return head + '<p class="ax-dialog__d is-err" role="alert">Not signed in: ' + esc(l.error || "the sign-in ended") + '.</p>' +
     '<div class="ax-dialog__f"><button type="button" class="ax-btn ax-btn--ghost" data-hsa-dlg-close>Close</button><button type="button" class="ax-btn ax-btn--primary" data-hsa-new="' + esc(p.provider) + '">Try again</button></div>'
-  if (l.state === "done") return head + '<p class="ax-dialog__d is-ok" role="status">Signed in' + (l.email ? " as " + esc(l.email) : "") + '.</p>'
+  if (l.state === "done") return head + '<p class="ax-dialog__d is-ok" role="status">' + (l.already ? (l.email ? esc(l.email) : "This account") + " is already connected." : "Signed in" + (l.email ? " as " + esc(l.email) : "") + ".") + '</p>'
   return head +
     '<p class="ax-dialog__d">' + (l.url ? "Finish signing in on the page that opens. This closes by itself when you are done." : l.terminal ? "This CLI signs in only in a terminal. Run this, sign in, and this closes by itself:" : "Opening the sign-in…") + '</p>' +
     (l.terminal && !l.url ? '<pre class="hsa-dlg__cmd"><code>' + esc(l.terminal) + '</code></pre>' : "") +

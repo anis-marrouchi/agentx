@@ -39,8 +39,8 @@ describe("the name AgentX gives a new account", () => {
     expect(accountNameFor("antigravity", ["antigravity-2", "antigravity-4"])).toBe("antigravity-3")
   })
   it("is written with its email, and a folder is not added twice", () => {
-    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toBe("claude-2")
-    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toBe("claude-2")
+    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toEqual({ name: "claude-2" })
+    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toEqual({ name: "claude-2" })
     expect(readCliAccounts(file).claude?.profiles).toEqual([{ name: "claude-2", dir: "/acc/x", email: EMAIL }])
   })
   it("drops an email that is not one when the file is read", () => {
