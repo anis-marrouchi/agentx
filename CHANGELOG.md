@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.352.0](https://github.com/anis-marrouchi/agentx/compare/v0.351.0...v0.352.0) (2026-11-30)
+
+
+### Features
+
+* **hub:** composer context card — /usage shows the live usage meter ([#2755](https://github.com/anis-marrouchi/agentx/issues/2755)) ([#2787](https://github.com/anis-marrouchi/agentx/issues/2787)) ([f7c84f0](https://github.com/anis-marrouchi/agentx/commit/f7c84f0befbbf7a43d0b4fc790dbaa6aa28ef3b2))
+* **usage:** ask Codex for each account's plan limits ([#2113](https://github.com/anis-marrouchi/agentx/issues/2113) F2/F3) ([#2794](https://github.com/anis-marrouchi/agentx/issues/2794)) ([18113e5](https://github.com/anis-marrouchi/agentx/commit/18113e53b2fd1c7499c34675b0930edb30456144))
+* **voice:** Qwen Live sessions on the daemon, client mode ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2800](https://github.com/anis-marrouchi/agentx/issues/2800)) ([5376181](https://github.com/anis-marrouchi/agentx/commit/537618172048fa660d51eb151c0a0f3c7e62ed88))
+
 ## [0.351.0](https://github.com/anis-marrouchi/agentx/compare/v0.350.0...v0.351.0) (2026-11-30)
 
 
