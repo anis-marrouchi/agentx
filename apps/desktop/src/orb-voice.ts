@@ -91,6 +91,19 @@ export function newTurn(): () => boolean {
   return () => mine === turn
 }
 
+/**
+ * The talk loop stops for good: a hang-up, or the orb closing (#2726). The
+ * page may never send orb:final or orb:cancel then, so nothing else would
+ * clear `recording`, and a busy orb makes every agent call wait and miss.
+ */
+export function stopVoice(): void {
+  turn++
+  recording = false
+  playTurn = -1
+  clearRest()
+  shownState = "idle"
+}
+
 /** The page is about to play this turn's answer; its phrases follow the voice (#2708). */
 export function markPlaying(): void {
   playTurn = turn
@@ -352,12 +365,14 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     void finalTake(bytes, type, ms as number)
   })
   // The person pressed again, or tapped the orb to stop: older work drops its result.
-  ipcMain.on("orb:cancel", (e) => {
+  // `quiet`: the page shows its own words (the microphone failed, #2726), so
+  // the pill is not put back to rest over them.
+  ipcMain.on("orb:cancel", (e, quiet: unknown) => {
     if (!o.isOrb(e)) return
     turn++
     recording = false
     clearRest()
-    o.show({ state: "idle" })
+    if (quiet !== true) o.show({ state: "idle" })
   })
   // A new recording: whatever the orb was doing for the last one stops.
   ipcMain.on("orb:begin", (e) => {

@@ -240,6 +240,9 @@
     } catch (e) {
       opening = false
       wanted = false
+      // The app was told this take began: end it there too, or the orb
+      // stays busy and agent calls go missed (#2726).
+      bridge?.cancel(true)
       const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
       render({ state: "idle", title: denied ? "The microphone is blocked" : "Could not open the microphone", text: denied ? "Allow AgentX in the system's privacy settings." : "" })
       cues?.play("error")
