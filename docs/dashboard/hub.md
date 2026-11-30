@@ -113,9 +113,7 @@ An icon says which is which: a dot in a circle for an issue, the pull request ic
 
    ![Tasks as a Kanban, one column per state](/screenshots/hub-tasks/kanban.png)
 
-5. **Open a task:** select it. An issue or pull request opens on its forge. For a request, its timeline opens in the centre: what was asked, its runs, hand-offs and comments. Its project shows above the timeline: select it to move the request to another project, type a new project key, or pick **No project**. The move is saved at once. **Full record** opens the old Hub's page for it, with its actions (comment, hand over, close). The arrow at the top goes back to the list.
-
-   ![An opened task with its timeline](/screenshots/hub-tasks/open.png)
+5. **Open a task:** select it. An issue or pull request opens on its forge. A request opens on its [Task page](#open-a-requests-task-page): the thread, the comment box and the panel tabs. Its project is the last item of the status line under the title: select it to move the request to another project, type a new project key, or pick **No project**. The move is saved at once. The arrow at the top goes back to the list. An old Tasks address with `&open=` and a request id opens the same Task page.
 
 6. **Phone:** the list and the board fill the screen; the board scrolls sideways. The List and Kanban buttons are icons only, next to the project box.
 
@@ -190,7 +188,7 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
 
    ![An opened decision: the question, what Yes and No do, and when to answer by](/screenshots/hub-automations/waiting-open.png)
 
-4. **Answer it there:** **Yes**, **No** or a choice, or **Later**. A request offers **Pick it up again** or **Close it**, and **Open the task** opens it in Tasks. A Yes that sends or publishes outside (WhatsApp, email, a post) asks you once more. The answer goes to the agent that asked at once, and the list comes back.
+4. **Answer it there:** **Yes**, **No** or a choice, or **Later**. A request offers **Pick it up again** or **Close it**, and **Open the task** opens its [Task page](#open-a-requests-task-page). A Yes that sends or publishes outside (WhatsApp, email, a post) asks you once more. The answer goes to the agent that asked at once, and the list comes back.
 5. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. When two or more requests are not finished, they are one step at the end: **Restart all**, **Close all** (it asks once more) or **One by one**. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
 
    ![Go through them: one item at a time, with what is left](/screenshots/hub-automations/waiting-wizard.png)
@@ -300,7 +298,7 @@ When an agent waits on you, selecting its row in **Needs you** opens its questio
    ![After answering the first: two left, the pricing question open with its three choices, and 2 for you on the row](/screenshots/hub-needs/after.png)
 
 4. **Later** folds the question and opens the next one. It stays in the list.
-5. A request that waits on your reply has **Open the task to reply**, which opens it in Tasks.
+5. A request that waits on your reply has **Open the task to reply**, which opens its [Task page](#open-a-requests-task-page).
 6. **Whole chat** shows the agent's conversation under the questions; **Hide the chat** folds it again. The box at the bottom writes to the agent's chat, as always.
 7. **Phone:** the questions fill the screen above the box.
 
@@ -698,7 +696,7 @@ The address of that page ends in `#post=` and the task id, so you can share a li
 
 ### Open a request's Task page
 
-Each request has one **Task page**, in the new look: the request, its plan, its runs and its thread. When you are signed in as the owner, every link to a request or a run opens it: a post in the feed, a Live card, **Open the run** in a chat, **History** and **See the request** in a chat, a push you tap, and **⌘K**.
+Each request has one **Task page**, in the new look: the request, its plan, its runs and its thread. When you are signed in as the owner, every link to a request or a run opens it: a post in the feed, a request in **Tasks** (List or Kanban), **Open the task** on **Waiting on you**, **Open the task to reply** on an agent's question, a Live card, **Open the run** in a chat, **History** and **See the request** in a chat, a push you tap, and **⌘K**.
 
 1. **Browser:** select a post in the feed, or a card under **Live**. The address ends in `#page=task&id=` and the request id, for example `/hub#page=task&id=req-1234`. A run's page also has `&run=` and the run's id, and that run opens in place.
 2. Old links still work. They open the same Task page, with the run they name open:

@@ -354,6 +354,16 @@ db.transaction(() => {
   for (const [id, req, minutes, usd] of [["docs-goal-1", "req-docs-plan", 90, 1.37], ["docs-goal-2", "req-docs-qa-wait", 55, 0.64], ["docs-goal-3", "req-docs-qa-block", 75, 0.91]]) {
     trace.run(id, ago(minutes), ago(minutes - 8), 8 * 60000, "Demo shop work", "Done.", usd)
     link.run(req, id, ago(minutes))
+    // Each run's stored record too (registry getTaskRecord): the Task page
+    // reads it for the run's files (#2101 R18); without it the read is a 404.
+    const startedAt = new Date(ago(minutes)).toISOString()
+    const dir = resolve(root, ".agentx/task-history/cx", startedAt.slice(0, 10))
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(resolve(dir, `${id}.json`), JSON.stringify({
+      id, agentId: "cx", channel: "dashboard", chatId: "demo", message: "Demo shop work",
+      startedAt, endedAt: new Date(ago(minutes - 8)).toISOString(), durationMs: 8 * 60000,
+      ok: true, responseText: "Done.", transcript: "Done.\n",
+    }, null, 2) + "\n")
   }
 })()
 {

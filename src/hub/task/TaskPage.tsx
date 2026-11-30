@@ -24,7 +24,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Suspense, lazy, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { HUB_NAME } from "../../daemon/ui/hub-name"
-import { apiPost } from "../api"
+import { apiGet, apiPost } from "../api"
 import { readBoot } from "../boot"
 import { useLiveSnapshot } from "../live-react"
 import type { HubPageProps } from "../registry"
@@ -33,6 +33,8 @@ import {
   Sheet, SheetContent, SheetTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger, cn,
 } from "../ui"
 import { Composer, type ComposerPause, type ComposerSend } from "../shell/Composer"
+import { RequestProjectPicker } from "../pages/ShellTasks"
+import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"
 import { Ago, FactList, LinkRow, PlanSteps, Prose, TaskSkeleton, Thread, planLabel } from "./parts"
 import {
   allAgents, closeCall, closeConfirmText, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
@@ -140,6 +142,10 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
   const wide = usePanelWide()
   const [sheet, setSheet] = useState(false)
   const line = statusLine(p, nameOf(p.owner), now)
+  // The projects the Tasks pane names, for the picker that moves the
+  // request (#2587); the pane's own read, shared by its key.
+  const tasks = useQuery({ queryKey: ["shell-tasks"], queryFn: () => apiGet<TasksReply>(TASKS_URL), staleTime: 30_000 })
+  const projects = useMemo(() => taskProjects(taskPosts(tasks.data)), [tasks.data])
 
   return (
     <div data-slot="task-chat" className={cn("grid w-full gap-6", wide && "grid-cols-[minmax(0,1fr)_320px]")}>
@@ -166,6 +172,8 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
                 {i > 0 && <span aria-hidden="true" className="mr-1.5">·</span>}{w}
               </span>
             ))}
+            <span aria-hidden="true" className="ml-0.5">·</span>
+            <RequestProjectPicker post={p} projects={projects} />
           </p>
           {why && <p className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="clock" className="mt-0.5 size-3.5 shrink-0" />{why}</p>}
           {flags.map((f) => <p key={f} className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="triangle-alert" className="mt-0.5 size-3.5 shrink-0" />{f}</p>)}

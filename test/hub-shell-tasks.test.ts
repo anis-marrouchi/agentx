@@ -13,7 +13,7 @@ import {
   type TaskPost,
 } from "../src/hub/tasks"
 import { OPEN_STATES, CLOSED_STATES } from "../src/requests/store"
-import { TaskBoard, TaskList, TaskThread, TasksBody, TasksProjectFilter, TasksViewSwitch, taskHref } from "../src/hub/pages/ShellTasks"
+import { TaskBoard, TaskList, TasksBody, TasksProjectFilter, TasksViewSwitch, openedTaskHash, taskHref } from "../src/hub/pages/ShellTasks"
 import { SimpleShell, type SimpleShellProps } from "../src/hub/pages/ShellPage"
 import { TooltipProvider } from "../src/hub/ui"
 
@@ -111,7 +111,7 @@ describe("List and Kanban for sample tasks", () => {
     expect(out).toMatch(/data-state="closed"[^>]*data-lane="closed"|data-lane="closed"[^>]*data-state="closed"/)
     expect(out).toContain('data-slot="collapsible-trigger"')
     expect(out).not.toContain('data-lane="waiting_other"')
-    expect(out).toContain('href="#page=home&amp;pane=tasks&amp;open=r1"')
+    expect(out).toContain('href="#page=task&amp;id=r1"')
     expect(out).toContain("@coder")
   })
   it("Kanban: every column, a card per task, Empty where none", () => {
@@ -146,22 +146,35 @@ describe("List and Kanban for sample tasks", () => {
   })
 })
 
-describe("an opened task", () => {
-  it("its state, its timeline and a link to the full record", () => {
-    const out = html(createElement(TaskThread, {
-      post: sample[0],
-      events: [{ at: now - 60_000, kind: "asked", who: "anis", text: "Fix the login page" }, { at: now, kind: "run", who: "coder", text: "Opened PR #12", status: "ok" }],
-    }))
-    expect(out).toContain('data-tasks="open"')
-    expect(out).toContain("In progress")
-    expect(out).toContain('data-event="run"')
-    expect(out).toContain("Opened PR #12")
-    // Full record opens its Task page (#2101 T3).
+describe("an opened task (#2101 R18: every way in opens the Task page)", () => {
+  it("a request's row opens its Task page, on the node that keeps it", () => {
+    const peer = { ...sample[1], id: "req-01P", node: { name: "box", peer: "http://box:18800" } }
+    const out = html(createElement(TaskList, { posts: [sample[0], peer] }))
     expect(out).toContain('href="#page=task&amp;id=r1"')
+    expect(out).toContain('href="#page=task&amp;id=req-01P&amp;peer=http%3A%2F%2Fbox%3A18800"')
+    expect(out).not.toContain("open=")
+    expect(html(createElement(TaskBoard, { posts: [sample[0]] }))).toContain('href="#page=task&amp;id=r1"')
   })
-  it("an error reading it is said inline", () => {
-    const out = html(createElement(TaskThread, { post: sample[0], error: "Could not read this task: down" }))
-    expect(out).toContain('role="alert"')
+  it("an issue or PR still opens on its forge", () => {
+    const f = { ...sample[0], id: "f1", forge: { kind: "issue" as const, ref: "#4", url: "https://example.com/i/4" } }
+    expect(html(createElement(TaskList, { posts: [f] }))).toContain('href="https://example.com/i/4"')
+  })
+  it("an old in-pane address goes to the Task page, with the node the read names", () => {
+    const posts = [sample[0], { ...sample[1], id: "req-02", node: { peer: "http://box:18800" } }]
+    expect(openedTaskHash("r1", posts)).toBe("#page=task&id=r1")
+    expect(openedTaskHash("req-02", posts)).toBe("#page=task&id=req-02&peer=http%3A%2F%2Fbox%3A18800")
+    // Not in the read (closed long ago, or not read yet): this node's Task page says so.
+    expect(openedTaskHash("req-gone", posts)).toBe("#page=task&id=req-gone")
+    expect(openedTaskHash("req-gone")).toBe("#page=task&id=req-gone")
+  })
+  it("the Tasks pane with an old address draws no old timeline", () => {
+    const out = html(createElement(SimpleShell, {
+      view: resolveHubLayout({ layout: "simple" }), owner: true, agents: [{ id: "ada", name: "Ada" }], agent: "ada", pane: "tasks", openTask: "r1",
+    }))
+    expect(out).toContain('data-shell="tasks"')
+    expect(out).not.toContain('data-tasks="open"')
+    expect(out).not.toContain('data-tasks="timeline"')
+    expect(out).toContain('aria-label="Opening the task"')
   })
 })
 
@@ -198,11 +211,11 @@ describe("the project filter (#2226 S5)", () => {
     expect(shellPane(parseHash("#page=home&pane=tasks&project=agentx"))).toEqual({ pane: "tasks", open: null, project: "agentx" })
     expect(shellPane(parseHash("#page=home&pane=automations&project=agentx")).project).toBeNull()
   })
-  it("the body shows the project's tasks, and a task's link keeps the project", () => {
+  it("the body shows the project's tasks, each opening its Task page", () => {
     const out = html(createElement(TasksBody, { view: "list", posts: sample, project: "agentx" }))
     expect(out).toContain('data-task="r1"')
     expect(out).not.toContain('data-task="r2"')
-    expect(out).toContain('href="#page=home&amp;pane=tasks&amp;project=agentx&amp;open=r1"')
+    expect(out).toContain('href="#page=task&amp;id=r1"')
   })
   it("a project with no task: says so, with a way back to all", () => {
     const out = html(createElement(TasksBody, { view: "kanban", posts: sample, project: "shop" }))
@@ -216,7 +229,8 @@ describe("the project filter (#2226 S5)", () => {
     expect(out).toContain('role="combobox"')
     expect(out).toContain(">gone<")
     expect(html(createElement(TasksProjectFilter, { projects: ["agentx"], project: null }))).toContain(">All projects<")
-    expect(taskHref("r1", "agentx")).toBe("#page=home&pane=tasks&project=agentx&open=r1")
+    expect(taskHref(undefined, "agentx")).toBe("#page=home&pane=tasks&project=agentx")
+    expect(taskHref("r1", "agentx")).toBe("#page=task&id=r1")
   })
   it("on a phone the switch is icons only, still named for screen readers", () => {
     const out = html(createElement(TasksViewSwitch, { view: "list", onView: () => {}, compact: true }))
