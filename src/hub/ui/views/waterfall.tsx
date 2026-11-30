@@ -1,6 +1,6 @@
 // RunWaterfall (#2755): a run's steps as bars on one time axis, so where the
 // run spent its time is seen at once; waits are dashed rows of their own and
-// the slowest row is marked in words (V6). Ideas from trace waterfalls
+// the slowest work step is marked in words (V6). Ideas from trace waterfalls
 // (orca-design advanced-components.md, example 2); our own code.
 import { cn } from "../cn"
 import { StateIcon, stateLook } from "../agent/state"
@@ -40,7 +40,10 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", on
 }) {
   const t0 = steps.length ? Math.min(...steps.map((s) => s.startAt)) : 0
   const total = Math.max(1, ...steps.map((s) => s.startAt + s.durationMs - t0))
-  const slowest = steps.reduce<WaterfallStepPart | null>((m, s) => (!m || s.durationMs > m.durationMs ? s : m), null)
+  // The slowest work step: the summary already gives the time spent waiting,
+  // and a work step is the one someone can make faster.
+  const work = steps.filter((s) => !s.wait)
+  const slowest = work.reduce<WaterfallStepPart | null>((m, s) => (!m || s.durationMs > m.durationMs ? s : m), null)
   const sum = waterfallSummary(steps)
   const table = {
     columns: ["Step", "State", "Starts at", "Took"],
@@ -52,7 +55,7 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", on
         {steps.map((s) => {
           const left = ((s.startAt - t0) / total) * 100
           const width = (s.durationMs / total) * 100
-          const isSlowest = s === slowest && steps.length > 1
+          const isSlowest = s === slowest && work.length > 1
           const label = s.title + ", " + stateLook(s.state).word.toLowerCase() + ", " + span(s.durationMs) + (isSlowest ? ", the slowest" : "")
           return (
             <li key={s.id} data-slot="run-waterfall-step" data-state={s.state} data-wait={s.wait || undefined}

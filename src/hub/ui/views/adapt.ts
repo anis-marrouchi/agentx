@@ -43,7 +43,7 @@ export function runStepState(status: string): PartState {
 export interface RunEntryLike { nodeId: string; status: string; startedAt?: string; at: string; durationMs?: number; note?: string }
 
 /** A run's history on one axis. A pause and its resume become one dashed
- *  wait row ("Waiting for Check the links"); a pause with no resume yet is
+ *  wait row ("Wait: link check", short enough for 390 px); a pause with no resume yet is
  *  still waiting, up to the run's last entry. */
 export function waterfallParts(history: RunEntryLike[], titleOf: (nodeId: string) => string = (id) => id): WaterfallStepPart[] {
   const out: WaterfallStepPart[] = []
@@ -56,7 +56,7 @@ export function waterfallParts(history: RunEntryLike[], titleOf: (nodeId: string
     else if (h.status === "resumed") {
       const from = paused.get(h.nodeId)
       if (from !== undefined) {
-        out.push({ id: "wait-" + h.nodeId + "-" + out.length, title: "Waiting for " + titleOf(h.nodeId), state: "done", startAt: from, durationMs: at - from, wait: true })
+        out.push({ id: "wait-" + h.nodeId + "-" + out.length, title: "Wait: " + titleOf(h.nodeId), state: "done", startAt: from, durationMs: at - from, wait: true })
         paused.delete(h.nodeId)
       }
     } else {
@@ -65,7 +65,7 @@ export function waterfallParts(history: RunEntryLike[], titleOf: (nodeId: string
     prevAt = at
   }
   for (const [nodeId, from] of paused) {
-    out.push({ id: "wait-" + nodeId, title: "Waiting for " + titleOf(nodeId), state: "waiting", startAt: from, durationMs: Math.max(0, (prevAt ?? from) - from), wait: true })
+    out.push({ id: "wait-" + nodeId, title: "Wait: " + titleOf(nodeId), state: "waiting", startAt: from, durationMs: Math.max(0, (prevAt ?? from) - from), wait: true })
   }
   return out.sort((a, b) => a.startAt - b.startAt)
 }

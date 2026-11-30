@@ -34,7 +34,7 @@ const RUN: RunEntryLike[] = [
 ]
 const STEP_TITLES: Record<string, string> = {
   whatsapp: "Read WhatsApp", email: "Read email", desk_a: "Read help desk A", desk_b: "Read help desk B",
-  collect: "Collect requests", link_check: "the link check", reply_check: "the reply check", done: "Finish",
+  collect: "Collect requests", link_check: "link check", reply_check: "reply check", done: "Finish",
 }
 
 /** The daemon's /usage/plan reading at NOW. */
