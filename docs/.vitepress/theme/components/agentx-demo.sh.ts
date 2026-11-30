@@ -35,7 +35,7 @@ EOF
     say "you>" "Customer reports checkout is broken and CI is red on demo/shop. Handle it."; sleep 1
     say "cx>" "Triaged: checkout.test.ts fails on Node 22. Handing the fix to @builder."; sleep 1
     note "  -> mesh hop: cx sends the task to builder"; sleep 1
-    say "builder>" "Found it: the price rounding changed in Node 22. Fix pushed, CI green, MR !47 ready for review."; sleep 1
+    say "builder>" "Found it: the price rounding changed in Node 22. Fix pushed, CI green. MR !47 waits for your approval: no agent merges on its own."; sleep 1
     say "cx>" "Drafted the customer update. It waits for your approval before it is sent."; sleep 1
     note "  [approval] send the customer update?  (in a real install you answer in chat or the dashboard)"
     note "scripted demo replies; the real AgentX runs this with your own coding agent"

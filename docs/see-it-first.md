@@ -12,7 +12,7 @@ You need Node.js 22.19 or newer, up to 26. Nothing else: no download of the sour
    ```
    The first run downloads the AgentX package, which takes a minute or two. The terminal may stay quiet during that time, or print `npm warn deprecated …` lines: those warnings are harmless. The demo writes its files to a folder called `.agentx-demo` in the folder you ran it from, and deletes it when you stop the demo (unless you use `--keep`).
 2. Wait for the line `Dashboard: http://127.0.0.1:18931/live`. The demo opens it in your browser. On a machine with no browser, such as a server, it prints `Couldn't open a browser. Visit http://127.0.0.1:18931/live` and carries on. That address opens the Hub's **Live** page (`/hub#page=live`).
-3. **Browser:** watch the **Live** page. The task moves from one machine to another.
+3. **Browser:** watch the **Live** page. The task moves from one machine to another. In the terminal, the builder agent fixes a failing test and opens MR !47, and the cx agent reports back. The MR is not merged: it waits for your approval, because no agent merges on its own.
 4. **Terminal:** press Enter to play the scenario again, or Ctrl-C to stop the demo.
 
 ### Options
