@@ -14,7 +14,7 @@
 [![Node](https://img.shields.io/badge/node-22.19%E2%80%9326-brightgreen)](package.json)
 [![Install matrix](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fanis-marrouchi%2Fagentx%2Finstall-matrix-status%2Fbadge.json)](https://github.com/anis-marrouchi/agentx/actions/workflows/install-matrix.yml)
 
-[Why](#why-this-exists) · [See the demo](#see-it-without-an-account) · [What we measured](#what-we-measured) · [The jobs](#the-jobs-agentx-does) · [Install](#install) · [How it works](#how-it-works)
+[Try it in your browser](https://agentx-docs.pages.dev/try) · [Start here](#start-here) · [Why](#why-this-exists) · [See the demo](#see-it-without-an-account) · [What we measured](#what-we-measured) · [The jobs](#the-jobs-agentx-does) · [Install](#install) · [How it works](#how-it-works)
 
 </div>
 
@@ -24,7 +24,17 @@ Claude Code, Codex and OpenCode do real work, but only while you sit at the term
 2. **It works in your team's tools.** WhatsApp, Telegram, GitLab, GitHub and schedules, on a machine you own.
 3. **You check the result and decide.** The browser dashboard shows what was done and what still needs you.
 
-Try it now. No account, no API key, no paid model calls:
+**[Try it in your browser](https://agentx-docs.pages.dev/try).** Nothing to install, no account, no terminal.
+
+### Start here
+
+- **Not technical:** [try it in your browser](https://agentx-docs.pages.dev/try), then read [what AgentX is](docs/what-it-is.md). You don't install anything: a technical teammate installs AgentX once, and you then work in the browser dashboard.
+- **A bit technical:** read [Before you start](docs/requirements.md). It lists what you need and how to check each part works, then takes you to the install.
+- **Developer:** go to [Install](#install). One command: `npx agentix-cli start`.
+
+The [desktop app](docs/guides/desktop-app.md) (an unsigned preview build) and the [phone app](docs/dashboard/mobile-app.md) (pairing over Tailscale) are **advanced**. Set them up after AgentX runs in the browser.
+
+**Install, for those who use a terminal.** Try the demo first. No account, no API key, no paid model calls:
 
 ```sh
 npx agentix-cli demo

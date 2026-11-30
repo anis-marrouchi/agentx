@@ -1,5 +1,14 @@
 # Desktop app
 
+::: warning Advanced
+What you need first:
+
+- AgentX already installed and running on this computer, with the dashboard opening in a browser. If not, start with [Install](../install.md).
+- Permission to install an **unsigned** preview build. macOS and Windows warn you before they open it.
+
+You don't need the desktop app to use AgentX: everyday work happens in the browser dashboard.
+:::
+
 The AgentX desktop app opens the **Hub** in its own window. The Hub is the dashboard page where you chat with your agents and see what they are doing. The app also puts an AgentX icon in the top bar of your screen. On macOS that is the menu bar. On Windows and Ubuntu it is the notification area next to the clock. The same app runs on macOS, Windows and Ubuntu.
 
 The app does not run your agents. The AgentX **daemon** runs them: it is the background program you start with `agentx daemon start`. The app is a window onto that daemon's dashboard on the same computer.
