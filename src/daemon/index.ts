@@ -376,6 +376,7 @@ import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, c
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { getAttachRegistry, isDeliveryMode, cursorAtEnd, parseWatchSubscriptions } from "@/attach"
 import { onSessionStart, onPrompt, onStop, onSessionEnd, type HookPayload } from "@/attach/service"
+import { LOCAL_HOOK_EVENTS, getLocalSessions } from "@/attach/local-sessions"
 import { ServiceMatcher } from "@/services/matcher"
 import { BusinessLayer } from "@/business"
 import { listAgentFiles } from "./file-ops"
@@ -6979,6 +6980,12 @@ export class AgentXDaemon {
           return
         }
         const payload = (await readBody(req).catch(() => ({}))) as HookPayload
+        // Every Claude Code session a person opened, for the Hub's "On this
+        // Mac" list (#2109); AgentX's own runs send run=1 and are left out.
+        const localEvent = LOCAL_HOOK_EVENTS[path]
+        if (localEvent) {
+          try { getLocalSessions().record({ ...payload, event: localEvent, task: url.searchParams.get("run") }) } catch { /* the list must not block hooks */ }
+        }
         let out = ""
         switch (path) {
           case "/attach/session-start":
@@ -7210,6 +7217,26 @@ export class AgentXDaemon {
           // #193 — bindings waiting for their session to report again.
           saved: reg.savedBindings(),
         })
+        return
+      }
+
+      // The Claude Code sessions open on this machine (#2109 S1), for the
+      // Hub's "On this Mac" list: rows without text, then one session's
+      // prompts and answers. Loopback only, like the hooks that fill it;
+      // the dashboard reads it for the owner.
+      if (req.method === "GET" && (path === "/attach/local" || path.startsWith("/attach/local/"))) {
+        if (!isLoopback(req.socket?.remoteAddress || "")) {
+          this.json(res, 403, { error: "Forbidden: /attach/local is loopback-only" })
+          return
+        }
+        const store = getLocalSessions()
+        if (path === "/attach/local") { this.json(res, 200, { sessions: store.list() }); return }
+        // Same id pattern the dashboard checks (hub-local-sessions-api.ts):
+        // no decoding, so a bad % escape cannot throw.
+        const id = path.slice("/attach/local/".length)
+        const thread = /^[A-Za-z0-9-]{1,80}$/.test(id) ? store.thread(id) : null
+        if (!thread) { this.json(res, 404, { error: "session not open" }); return }
+        this.json(res, 200, thread)
         return
       }
 

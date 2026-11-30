@@ -35,9 +35,14 @@ type HookEntry = { matcher?: string; hooks: Array<{ type: string; command: strin
  *  streams the hook's stdin payload through unread; `|| true` means a stopped
  *  daemon degrades to "no opinion" instead of erroring in the human's
  *  session. The guard hook is built by guard/hook-command.ts instead. */
-function hookCommand(route: string, port: string, query = ""): string {
-  const url = `http://127.0.0.1:${port}${route}${query}`
-  return `curl -s --max-time 3 -H 'Content-Type: application/json' --data-binary @- '${url}' 2>/dev/null || true`
+function hookCommand(route: string, port: string): string {
+  const url = `http://127.0.0.1:${port}${route}`
+  // `run` is not empty when the hook fires inside an AgentX run, empty in a
+  // person's own terminal: the Hub's "On this Mac" list leaves AgentX's own
+  // runs out (#2109, local-sessions.ts). AGENTX_AGENT_ID is set on both
+  // paths; a warm persistent process clears AGENTX_TASK_ID
+  // (persistentCallerEnv), so the task id alone would miss its turns.
+  return `curl -s --max-time 3 -H 'Content-Type: application/json' --data-binary @- '${url}?run='"\${AGENTX_AGENT_ID:+1}\${AGENTX_TASK_ID:+1}" 2>/dev/null || true`
 }
 
 function entry(route: string, port: string, matcher?: string): HookEntry {

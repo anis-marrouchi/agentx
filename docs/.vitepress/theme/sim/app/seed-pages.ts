@@ -98,6 +98,9 @@ export function pagesWall(_ctx: SeedCtx): Required<Pick<ProjectsReply, "projects
 export const pagesRead: SeedRead = (path, q, ctx) => {
   // Tasks › the forges' open issues and PRs (board-dashboard.ts, hub-forge-tasks.ts).
   if (path === "/api/admin/hub/tasks") return forgeTasks(ctx)
+  // On this Mac (#2109, hub-local-sessions-api.ts): the simulator has no
+  // terminals, so no Claude Code session is open and the group stays hidden.
+  if (path === "/api/admin/hub/local-sessions") return { sessions: [] }
   // The chat's Workspace tab (board-dashboard.ts → workspace-files-api.ts readWorkspace).
   if (path === "/api/task/workspace") return readTree(WORKSPACE, "~/agents/" + (q.get("agent") || agentAt(ctx, 0).id), q.get("path") || "")
   // The chat's Project tab (board-dashboard.ts → project-files-api.ts readProject, + name).
