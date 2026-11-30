@@ -63,7 +63,7 @@ import { APP_VOICE_AUDIO_SCRIPT } from "./app-voice-audio.client"
 import { APP_VOICE_SCRIPT } from "./app-voice.client"
 import { APP_VOICE_CSS } from "./app-voice.css"
 import { APP_DICTATE_CSS, APP_DICTATE_SCRIPT } from "./app-dictate.client"
-import { dictateLabel, parseOpenHash } from "./app-voice-reply-logic"
+import { dictateLabel, parseOpenHash, phoneCallTick } from "./app-voice-reply-logic"
 import { LOCKED_BODY, LOCKED_SCRIPT } from "./app-locked.client"
 import { PAIR_CSS, PHONE_BASE_CSS } from "./phone-base.css"
 import { icon, type IconName } from "../icons"
@@ -183,7 +183,7 @@ ${CAMERA_BODY}
 <script>var HA_IC = ${JSON.stringify(hubIconMap(HUB_NAV_ICON_NAMES))};${injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml })}${APP_AGENTS_SCRIPT}</script>
 <script>${injectFns({ cameraConstraints, shareClock, streamLabel, talkRelease })}${CAMERA_SCRIPT}</script>
 <script>${CAMERA_ASKS_SCRIPT}</script>
-<script>${CALLS_SCRIPT}</script>
+<script>${injectFns({ phoneCallTick })}${CALLS_SCRIPT}</script>
 </body>
 </html>`
 }

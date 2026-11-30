@@ -17,6 +17,8 @@ export const APP_VOICE_CSS = `
 }
 .vx-status.vx-bad { color: var(--ax-red-ink); }
 .vx-row { display: flex; align-items: center; justify-content: center; gap: 12px; }
+/* The phone's call screen speaks the call (#2713): the call bar has Hang up, the text box stays. */
+.vx-phone-call .vx-row, .vx-phone-call .vx-status { display: none; }
 .vx-side {
   width: 48px; height: 48px; display: grid; place-items: center; padding: 0; cursor: pointer;
   border: var(--ax-border-w) solid var(--ax-border); border-radius: 50%;
