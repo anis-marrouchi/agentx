@@ -286,7 +286,8 @@ export function workspaceHtml(
   if (w.error) return head + wflErr(`${esc(title || top)} not available: ${esc(w.error)}.`, o.retry ? `data-cx="${dirCx}" data-src="${esc(key)}" data-path="${esc(w.dir)}"` : "")
   if (!w.list) return head + wflSkel(`Reading the ${esc(title ? title.toLowerCase() : top)}…`)
   const at = (n: string) => (w.dir ? `${w.dir}/${n}` : n)
-  const rows = (w.list.entries || []).map((e) => e.kind === "dir"
+  // Dot files and dot folders never show (#2455), in the old panel as in the React one.
+  const rows = (w.list.entries || []).filter((e) => !e.name.startsWith(".")).map((e) => e.kind === "dir"
     ? `<li><button type="button" class="wfl__i wfl__ws" data-cx="${dirCx}" data-src="${esc(key)}" data-path="${esc(at(e.name))}"><span class="wfl__op is-dir">${wflIcon("dir")}folder</span><b>${esc(e.name)}</b></button></li>`
     : `<li><button type="button" class="wfl__i wfl__ws" data-cx="${fileCx}" data-src="${esc(key)}" data-path="${esc(at(e.name))}"><span class="wfl__op">${wflIcon("file")}file</span><b>${esc(e.name)}</b><small>${kb(e.size)}</small></button></li>`)
   if (!rows.length) return head + `<p class="ax-wall__empty">This folder is empty.</p>`

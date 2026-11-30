@@ -352,6 +352,22 @@ describe("Workspace files: in the panel (#2101 R17)", () => {
     expect(workspaceHtml({ dir: "", loading: false, error: "", list: { root: "/w", more: false, entries: [] } }, "k")).toContain("This folder is empty.")
   })
 
+  it("never lists dot files or dot folders, in the old panel too (#2455)", () => {
+    const entries = [
+      { name: ".agentx", kind: "dir" as const, size: 0 }, { name: ".claude", kind: "dir" as const, size: 0 },
+      { name: ".DS_Store", kind: "file" as const, size: 6148 }, { name: "state", kind: "dir" as const, size: 0 },
+      { name: "CLAUDE.md", kind: "file" as const, size: 10 },
+    ]
+    const html = workspaceHtml({ dir: "", loading: false, error: "", list: { root: "/w", more: false, entries } }, "k")
+    expect(html).not.toContain(".agentx")
+    expect(html).not.toContain(".claude")
+    expect(html).not.toContain(".DS_Store")
+    expect(html).toContain("<b>state</b>")
+    expect(html).toContain("<b>CLAUDE.md</b>")
+    const onlyDots = workspaceHtml({ dir: "", loading: false, error: "", list: { root: "/w", more: false, entries: entries.slice(0, 3) } }, "k")
+    expect(onlyDots).toContain("This folder is empty.")
+  })
+
   it("shows a workspace file with its line numbers, escaped", () => {
     const html = workspaceFileHtml({ path: "src/a.ts", content: "a <b>\nc" })
     expect(html).toContain("<code>src/a.ts</code> · as it is now in the workspace")
