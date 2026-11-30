@@ -153,16 +153,16 @@ export function saveTasksView(view: TasksView, store: Store | null = browserStor
 
 // --- The shell's centre ---
 
-export type ShellPane = "chat" | "tasks" | "automations" | "waiting" | "projects" | "activity" | "mobile" | "workflows" | "org"
-const PANES: readonly ShellPane[] = ["tasks", "automations", "waiting", "projects", "activity", "mobile", "workflows", "org"]
+export type ShellPane = "chat" | "tasks" | "automations" | "waiting" | "projects" | "activity" | "mobile" | "workflows" | "org" | "mac"
+const PANES: readonly ShellPane[] = ["tasks", "automations", "waiting", "projects", "activity", "mobile", "workflows", "org", "mac"]
 
 /** What the centre shows for this hash: `#page=home&pane=tasks&open=<id>`,
  *  `&pane=tasks&project=<name>`, `&pane=automations`, `&pane=waiting&open=<key>`,
- *  `&pane=projects` (#2454). */
+ *  `&pane=projects` (#2454), `&pane=mac&open=<session id>` (#2109). */
 export function shellPane(params: URLSearchParams): { pane: ShellPane; open: string | null; project: string | null } {
   const want = params.get("pane") as ShellPane | null
   const pane: ShellPane = want && PANES.includes(want) ? want : "chat"
-  const opens = pane === "tasks" || pane === "waiting" || pane === "workflows"
+  const opens = pane === "tasks" || pane === "waiting" || pane === "workflows" || pane === "mac"
   return { pane, open: opens ? params.get("open") || null : null, project: pane === "tasks" ? params.get("project") || null : null }
 }
 

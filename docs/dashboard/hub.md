@@ -81,6 +81,18 @@ The Hub is being rebuilt page by page (the setting `dashboard.hub.react`, on by 
 
 **Check it worked:** open `/hub#status=open` and then a Task page: both show the side menu with **Search**, **Hub** and **Tasks**, and no second menu under it.
 
+### On this Mac: your Claude Code sessions
+
+Under the agents, **On this Mac** lists the Claude Code sessions you opened on this machine, in any terminal: one row per session, named by its folder, with its state (**Working**, **Answered** or **Open**) and the time of its last activity. AgentX's own runs are not listed here: they show as agents. The group shows only when a session is open, for the owner.
+
+1. **Install the hooks once:** run `agentx attach install` on the machine (again after an upgrade, so the hooks tell AgentX's own runs apart). Sessions show from their next prompt.
+2. **Open a session:** select its row. The centre shows what you asked in that terminal and the final answer to each, with the folder and model on top and **View only** in the bar. Its steps, files and terminal output are not shown; AgentX reads only what the hooks send, never the session's files.
+3. **Talking to a session** from the Hub is not there yet; type in its terminal.
+
+**Check it worked:** in a terminal, start `claude` in a project folder and ask it something. Within 5 seconds the folder shows under **On this Mac** as **Working**, then **Answered** when the reply ends.
+
+**If something is wrong:** no group at all means no session sent a hook: run `agentx attach install` and start a new session. A session that ended, or had no activity for 12 hours, leaves the list.
+
 ### Tasks: List or Kanban
 
 **Tasks** lists two things together. Its address is `/hub#page=home&pane=tasks`.

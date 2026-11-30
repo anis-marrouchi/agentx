@@ -14,6 +14,8 @@ on:
       - "vite.hub.config.ts"
       - "scripts/wall-page-check.*"
       - "scripts/hub-reconnect-check.mjs"
+      - "scripts/seed-local-sessions.mjs"
+      - "src/attach/**"
       - ".github/workflows/wall-pages.yml"
   workflow_dispatch:
 
@@ -55,6 +57,11 @@ jobs:
           for i in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:18931/hub && break; sleep 2; done
           curl -sf -o /dev/null http://127.0.0.1:18931/hub || { cat demo.log; exit 1; }
           node docs/.scripts/seed-demo.mjs
+
+      # Two Claude Code sessions "open on this Mac" (#2109), sent the way
+      # the attach hooks send them, for the On this Mac views below.
+      - name: Seed two Claude Code sessions
+        run: node scripts/seed-local-sessions.mjs http://127.0.0.1:18921
 
       - name: Open every Hub view at 390 px and desktop
         env:

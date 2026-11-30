@@ -10,6 +10,7 @@ import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
 import { loadDaemonConfig, type DaemonConfig } from "./config"
 import { dashboardTokenForNode } from "./mesh-auth"
+import { localSessionsTarget, readLocalSessions } from "./hub-local-sessions-api"
 import { proxyTaskArtifact } from "./task-artifact-proxy"
 import { handleLogin, hasSession, hasStreamTicket, isOffBox, pageToken, redirectToLogin, streamTicket, STREAM_TICKET_TTL_S } from "./dashboard-session"
 import { loadOperatorKey, OPERATOR_HEADER } from "@/requests/operator"
@@ -1146,6 +1147,16 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
       const now = Date.now()
       sendJson(res, 200, await hubAgentsNow(ctx.config, hubDayStart(url.searchParams.get("dayStart"), now), now))
     } catch (e: any) { sendJson(res, 502, { error: e.message }) }
+    return
+  }
+  // The Hub's "On this Mac" group (#2109 S1): the Claude Code sessions a
+  // person opened here, and one session's prompts and answers, read only.
+  //   GET /api/admin/hub/local-sessions, GET /api/admin/hub/local-sessions/<id>
+  const localTarget = localSessionsTarget(method, path)
+  if (localTarget) {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    const reply = await readLocalSessions(ctx.config.dashboard.daemonUrl, localTarget)
+    sendJson(res, reply.status, reply.body)
     return
   }
   // The Hub's Tasks (#2226): the open issues and pull/merge requests of the

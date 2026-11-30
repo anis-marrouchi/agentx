@@ -44,6 +44,8 @@ import { ActivityPane } from "./ShellActivity"
 import { MobilePane } from "./ShellMobile"
 import { WorkflowsPane } from "./ShellWorkflows"
 import { OrgPane } from "./ShellOrg"
+import { LocalSessionPane } from "./ShellLocalSession"
+import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
   AfSkeletonRows, Button, EmptyState, Icon, Sheet, SheetContent, SheetTitle,
   Tooltip, TooltipContent, TooltipTrigger, cn,
@@ -355,6 +357,7 @@ function Centre({ props, bar, onThread }: { props: SimpleShellProps; bar: ReactN
     case "mobile": return <MobilePane phoneBar={bar} />
     case "workflows": return <WorkflowsPane owner={props.owner} open={props.openTask ?? null} phoneBar={bar} />
     case "org": return <OrgPane phoneBar={bar} />
+    case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return <AgentPane key={current?.id} agent={current} row={row} phoneBar={bar} onThread={onThread} />
   }
 }
@@ -582,9 +585,13 @@ export default function ShellPage({ params }: HubPageProps) {
   // fails, the side menu is the default list. A saved menu.json that can't
   // be parsed reads back as the "everything" preset (hub-menu.ts read()).
   const menu = useQuery({ queryKey: MENU_QUERY_KEY, queryFn: () => apiGet<MenuReply>(MENU_API), enabled: boot.owner })
+  // The Claude Code sessions open on this Mac (#2109 S1), the owner's only.
+  const localRows = useLocalSessions(boot.owner)
+  const localOpen = pane === "mac" ? open ?? undefined : undefined
+  const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} agent={agent} onAgent={onAgent} menu={menu.data} hubHref={hubFeedHref(boot.pages)}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} agent={agent} onAgent={onAgent} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
       pane={pane} openTask={open} project={project} tasksView={tasksView} onTasksView={onTasksView}
     />
   )

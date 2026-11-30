@@ -75,6 +75,9 @@ export interface SideMenuProps {
   /** The item of the page in view, outside the shell (#2593, shellItemFor):
    *  marked instead of the pane's. */
   current?: string
+  /** The "On this Mac" group (#2109, LocalSessions.tsx), drawn under the
+   *  agents; it gets the search box's words to filter its rows. */
+  local?: (needle: string, onDone?: () => void) => ReactNode
 }
 
 function GroupLabel({ children }: { children: ReactNode }) {
@@ -215,7 +218,7 @@ function flipTheme() {
 
 /** The full side menu: header, search, the agents by state, Workspace,
  *  More (the items switched on in Settings › Layout) and the foot. */
-export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pane = "chat", tasksView = "list", onTasksView, action, focusSearch, menu, hubHref, current }: SideMenuProps) {
+export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pane = "chat", tasksView = "list", onTasksView, action, focusSearch, menu, hubHref, current, local }: SideMenuProps) {
   const [q, setQ] = useState("")
   const box = useRef<HTMLInputElement>(null)
   useEffect(() => { if (focusSearch) { box.current?.focus(); box.current?.select() } }, [focusSearch])
@@ -295,6 +298,7 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
             </div>
           )}
         </section>
+        {local?.(needle, onDone)}
         {workspace.length ? (
           <section aria-label="Workspace" data-shell-group="workspace" className="mt-3.5 border-t border-border pt-3.5">
             <GroupLabel>Workspace</GroupLabel>
