@@ -1,5 +1,14 @@
 import { join } from "path"
-import type { RuntimeConventions } from "./types"
+import type { ListedModel, RuntimeConventions } from "./types"
+
+/** `agy models` prints `<id>\t<label>` per line (agy 1.5.x, 30 Nov 2026),
+ *  after a "Fetching available models..." line on stderr. */
+export function parseAgyModels(out: string): ListedModel[] {
+  return out.split("\n").flatMap((l) => {
+    const [id, label] = l.split("\t").map((s) => s.trim())
+    return id && label ? [{ id, label }] : []
+  })
+}
 
 // Antigravity CLI (`agy`) reads project skills from .agents/skills/<name>/
 // SKILL.md and follows AGENTS.md at the workspace root (both checked with a
@@ -31,6 +40,7 @@ export const antigravityCli = {
       loginPty: { menu: /select login method/i, select: "\r" },
       signedInFile: (dir: string) => join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
     },
+    listModels: { args: ["models"], parse: parseAgyModels },
   },
   // agy 1.5.19 has no command that prints quota or credits (#2348 spike):
   // the Hub shows the tokens its runs used today and says why there is no bar.

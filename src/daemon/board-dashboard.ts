@@ -54,7 +54,8 @@ import { WALL_COST_HREF } from "./ui/pages/wall-cost"
 import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
-import { changeCliAccounts, cliAccountsView, mergeDuplicateAccounts } from "@/agents/cli-accounts"
+import { changeCliAccounts, cliAccountsView, mergeDuplicateAccounts, type CliProvider } from "@/agents/cli-accounts"
+import { cliModels, dropCliModels } from "@/agents/cli-models"
 import { pendingLogin, sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
 import { accountEmailRows, startNewAccount } from "@/agents/cli-account-add"
 import { markUsageOff } from "@/agents/claude-plan-usage"
@@ -1198,6 +1199,17 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     }
     return
   }
+  // The models a CLI offers its active account (#2349, agents/cli-models.ts):
+  // the CLI's own list when it answers, else the seed list with a state that
+  // says why. Run only when the picker asks, kept 5 minutes per account.
+  // Only ids and labels leave here.
+  //   GET /api/admin/hub/engines/<engine>/models
+  const modelsFor = method === "GET" ? /^\/api\/admin\/hub\/engines\/([^/]+)\/models$/.exec(path) : null
+  if (modelsFor) {
+    try { sendJson(res, 200, await cliModels(decodeURIComponent(modelsFor[1]))) }
+    catch (e: any) { sendJson(res, e.status || 500, { error: e.status ? e.message : "models not read" }) }
+    return
+  }
   // CLI account profiles (#2101 P9b, agents/cli-accounts.ts): which Claude
   // Code / Codex config directory new runs use. Owner only. Directories and
   // names leave here, never a credential: sign-in stays with each CLI.
@@ -1235,6 +1247,8 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
           // Holds are kept per account (#2113 C1), so a switch needs no lift:
           // the new account's runs are judged on the new account's holds.
           changeCliAccounts(body, undefined, undefined, notes)
+          // The lists were the old account's (#2349).
+          dropCliModels(body.provider as CliProvider)
         }
       }
       // The auto switch reads plan usage; with reading off it cannot act, and the picker says so.

@@ -1,0 +1,7 @@
+openai/gpt-5.5
+openai/gpt-5.5-fast
+openai/gpt-5.5-flex
+opencode/beam-free
+opencode/big-pickle
+openrouter/~anthropic/claude-fable-latest
+openrouter/~anthropic/claude-haiku-latest

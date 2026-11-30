@@ -46,7 +46,13 @@ export interface CliFacts {
   account?: CliAccount
   /** A command that prints whether the CLI is signed in, run on demand only. */
   signInStatus?: { args: string[]; parse(out: string): boolean | null }
+  /** A command that prints the models the signed-in account can use, run on
+   *  demand only (agents/cli-models.ts). Absent: the seed list is the list. */
+  listModels?: { args: string[]; parse(out: string): ListedModel[] }
 }
+
+/** One model a CLI listed: the id it takes, and its own name for it. */
+export interface ListedModel { id: string; label?: string }
 
 export interface CliAccount {
   /** The key in cli-accounts.json. */
