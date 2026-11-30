@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.342.0](https://github.com/anis-marrouchi/agentx/compare/v0.341.0...v0.342.0) (2026-11-30)
+
+
+### Features
+
+* **android:** ring an agent's call like a WhatsApp call ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713)) ([#2717](https://github.com/anis-marrouchi/agentx/issues/2717)) ([467fa06](https://github.com/anis-marrouchi/agentx/commit/467fa0673fe75da46ad88792c701ea906e9b3ce4))
+
 ## [0.341.0](https://github.com/anis-marrouchi/agentx/compare/v0.340.0...v0.341.0) (2026-11-30)
 
 
