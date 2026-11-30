@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.352.1](https://github.com/anis-marrouchi/agentx/compare/v0.352.0...v0.352.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **hub:** data views no longer trip the Hub feed's click handler ([#2802](https://github.com/anis-marrouchi/agentx/issues/2802)) ([986c9c0](https://github.com/anis-marrouchi/agentx/commit/986c9c02b95f49cef4c1770af80549e45d2ea536)), closes [#2755](https://github.com/anis-marrouchi/agentx/issues/2755)
+
 ## [0.352.0](https://github.com/anis-marrouchi/agentx/compare/v0.351.0...v0.352.0) (2026-11-30)
 
 
