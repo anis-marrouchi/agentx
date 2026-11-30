@@ -71,6 +71,9 @@ export class SimBackend {
   requests = new Map<string, Req>()
   /** `channels.telegram` of the made-up agentx.json (#2664). */
   telegram: SimTelegram | null
+  /** Does the daemon run a Telegram adapter? Off until the first bot's
+   *  restart (#2487 C1): the Hub shows "Restart needed" until then. */
+  private tgRunning = false
   /** The file as last saved from the editor, kept as typed (the daemon
    *  writes the text it gets); a form's write drops it again. */
   private savedRaw: string | null = null
@@ -94,6 +97,7 @@ export class SimBackend {
     // none of its own.
     this.waiting = seed.waiting?.length ? [...seed.waiting] : baseWaiting(seed.agents)
     this.telegram = seed.telegram ? structuredClone(seed.telegram) : null
+    this.tgRunning = !!this.telegram?.enabled && Object.keys(this.telegram.accounts ?? {}).length > 0
     this.loadMs = Math.max(60, seed.loadMs ?? 60)
     for (const a of seed.agents) this.status.set(a.id, a.status ?? "idle")
     for (const r of baseFeed(this.ctx)) this.requests.set(r.post.id, r as Req)
@@ -155,6 +159,8 @@ export class SimBackend {
       // example's, so the connect-telegram scene's writes show.
       if (p === "/api/admin/state") return ok({ ...(settingsRead(p, q, this.ctx) as object), telegram: this.adminState().telegram })
       if (p === "/api/admin/config/hidden") return ok(this.configHidden(q))
+      // Who wrote to a bot lately, and whether Telegram runs (#2487 C1).
+      if (p === SETTINGS + "/channels/telegram/blocked") return ok({ account: q.get("account") || "", running: this.tgRunning, blocked: [] })
       if (p === "/api/task/history") {
         const run = this.runs.get(q.get("task") || "")
         if (!run) {
@@ -174,6 +180,8 @@ export class SimBackend {
       }
       if (p === "/api/task/action") return ok({ ok: true })
       if (p === SETTINGS + "/channels/telegram") return this.write(() => this.addTelegram(body as Record<string, unknown>))
+      // Live › Restart when idle: nothing runs here, so it is back at once.
+      if (p === "/api/admin/wall/live/restart") { this.tgRunning = !!this.telegram?.enabled; this.emit(); return ok({ ok: true, state: "restarting" }) }
       if (p === SETTINGS + "/config/raw") return this.write(() => this.replaceConfig(body as { raw?: string }))
       // Workflows › Run: the daemon's /workflows/:id/run (outside /api).
       const wf = /^\/workflows\/([^/]+)\/run$/.exec(p)
@@ -201,7 +209,8 @@ export class SimBackend {
       agents: this.agents.map((a) => ({ id: a.id, name: a.name, tier: SIM_TIER, model: a.model ?? SIM_DEFAULT_MODEL })),
       telegram: {
         enabled: !!tg?.enabled,
-        accounts: Object.entries(tg?.accounts ?? {}).map(([id, a]) => ({ id, agentBinding: a.agentBinding, botTokenRef: a.token })),
+        accounts: Object.entries(tg?.accounts ?? {}).map(([id, a]) => ({ id, agentBinding: a.agentBinding, botTokenRef: a.token, botUsername: a.botUsername ?? "", ...(a.allowFrom ? { allowFrom: a.allowFrom } : {}) })),
+        policyAllowFrom: tg?.policy?.allowFrom ?? [],
       },
       email: { enabled: false, accounts: [] },
     }
@@ -229,25 +238,31 @@ export class SimBackend {
     }
   }
 
-  /** POST …/channels/telegram, as addTelegramAccount (admin-panel.ts) does
-   *  it: the connector turns on, the token is a ref to the .env name, and
-   *  the bot username is not kept. */
+  /** POST …/channels/telegram, as saveTelegramAccount (telegram-settings.ts)
+   *  does it (#2487 C1): a pasted token goes to .env and agentx.json keeps
+   *  its `${NAME}`; Who may write is the account's allowFrom. There is no
+   *  Telegram to ask here, so the bot's username is `<account>_bot`. The
+   *  first bot waits for a restart, as on a real daemon. */
   private addTelegram(b: Record<string, unknown>) {
     const id = String(b?.id ?? "").trim()
     const agentBinding = String(b?.agentBinding ?? "").trim()
-    const env = String(b?.botTokenEnv ?? "").trim()
-    if (!id) throw new Error("Account id is required.")
+    const token = String(b?.botToken ?? "").trim()
+    const env = String(b?.botTokenEnv ?? "").trim() || (token ? `TG_${id.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_BOT_TOKEN` : "")
+    if (!id) throw new Error("Give the account a name.")
     if (!agentBinding) throw new Error("Choose an agent to bind this account to.")
-    if (!env) throw new Error("Bot token env-var name is required (e.g. TG_SUPPORT_BOT_TOKEN).")
+    if (!env) throw new Error("Paste the bot token from BotFather.")
     if (!ENV_NAME.test(env)) throw new Error("Type the variable name, such as TG_SUPPORT_BOT_TOKEN, not the token.")
     const tg = (this.telegram ??= { enabled: true, accounts: {}, policy: { dm: "pair", group: "mention-required" } })
+    const wasRunning = this.tgRunning
     tg.enabled = true
     tg.accounts ??= {}
     if (tg.accounts[id]) throw new Error(`Telegram account "${id}" already exists.`)
     if (!this.agents.some((a) => a.id === agentBinding)) throw new Error(`Unknown agent "${agentBinding}".`)
-    tg.accounts[id] = { token: "${" + env + "}", agentBinding }
+    const allowFrom = Array.isArray(b?.allowFrom) ? (b.allowFrom as unknown[]).map(String) : undefined
+    const botUsername = token ? `${id}_bot` : undefined
+    tg.accounts[id] = { token: "${" + env + "}", agentBinding, ...(botUsername ? { botUsername } : {}), ...(allowFrom ? { allowFrom } : {}) }
     this.savedRaw = null
-    return { summary: `added telegram account "${id}"`, hint: `Add ${env}=<bot-token> to your .env file.` }
+    return { summary: `added telegram account "${id}"`, restartRequired: !wasRunning, tokenEnv: env, ...(botUsername ? { botUsername } : {}) }
   }
 
   /** POST …/config/raw: the whole file. Its Telegram part is kept. */

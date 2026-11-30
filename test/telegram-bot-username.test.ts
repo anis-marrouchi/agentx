@@ -13,7 +13,7 @@ describe("Telegram account bot username (#2667)", () => {
   let dir = ""
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "agentx-tg-user-"))
-    writeFileSync(join(dir, "agentx.json"), JSON.stringify({ node: { id: "n", name: "n" }, agents: { cx: { name: "Customer Desk" } } }))
+    writeFileSync(join(dir, "agentx.json"), JSON.stringify({ node: { id: "n", name: "n" }, agents: { cx: { name: "Customer Desk", workspace: "agents/cx" } } }))
     process.chdir(dir)
   })
   afterEach(() => { process.chdir(prev); rmSync(dir, { recursive: true, force: true }) })

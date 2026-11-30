@@ -8,8 +8,9 @@
 // agentx.json holds it; its value is never read, shown or sent.
 import { useEffect, useState, type ReactNode } from "react"
 import { Badge, Button, Icon, Switch, cn } from "../ui"
-import { RESTART, secretName, type ChannelsState, type SecretRef, type TgAccount } from "./channels-data"
-import { MailboxDialog, TelegramDialog } from "./ChannelsDialogs"
+import { RESTART, allowModeOf, secretName, type ChannelsState, type SecretRef, type TgAccount } from "./channels-data"
+import { MailboxDialog } from "./ChannelsDialogs"
+import { TelegramDialog, TelegramRestartNotice } from "./TelegramDialog"
 import { AgentSelect, type Send } from "./fields"
 import { ENV_NAME } from "./work-data"
 import {
@@ -86,13 +87,24 @@ export function EnvInput({ label, r, value, onChange, ph }: { label: string; r: 
 
 export const badEnv = (...names: string[]) => (names.some((n) => n && !ENV_NAME.test(n)) ? "Type the variable's name, not the secret." : "")
 
+/** Who may write, in a row's meta line (#2487 C1). */
+function whoMayWrite(a: TgAccount, policy: readonly string[]): string {
+  const mode = allowModeOf(a, policy)
+  if (mode === "anyone") return "Anyone may write"
+  if (mode === "shared") return "Machine list may write"
+  const n = a.allowFrom?.length ?? 0
+  return n === 0 ? "Nobody may write yet" : `${n} ${n === 1 ? "person" : "people"} may write`
+}
+
 export function TelegramTab({ s, send }: { s?: ChannelsState; send: Send }) {
   const accounts = s?.telegram?.accounts ?? []
   const literal = accounts.filter((a) => secretName(a.botTokenRef).literal)
   const [edit, setEdit] = useState<TgAccount | null | undefined>(undefined)
+  const [lastBot, setLastBot] = useState<string>()
   const confirm = useConfirm()
   return (
     <>
+      {s?.telegram?.enabled && accounts.length > 0 && <TelegramRestartNotice account={accounts[0].id} daemonUrl={s?.daemonUrl} bot={lastBot ?? accounts[0].botUsername} />}
       <SettingsGroup pane={PANE} title="Telegram" help="One bot per account.">
         <ConnectorRow row="ch-telegram" name="Telegram" on={s?.telegram?.enabled} toggle="telegram/toggle" send={send}
           help={`${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · turning it off stops every bot`} />
@@ -103,7 +115,7 @@ export function TelegramTab({ s, send }: { s?: ChannelsState; send: Send }) {
             key={a.id} id={"tg-" + a.id}
             lead={<Lead icon="bot" />}
             name={<>{a.id}{a.botUsername && <span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground">@{a.botUsername}</span>}</>}
-            meta={<Dots items={[<>Answers as <At id={a.agentBinding} /></>, <SecretText label="Token" r={a.botTokenRef} />]} />}
+            meta={<Dots items={[<>Answers as <At id={a.agentBinding} /></>, <SecretText label="Token" r={a.botTokenRef} />, whoMayWrite(a, s?.telegram?.policyAllowFrom ?? [])]} />}
             badge={<SecretBadge r={a.botTokenRef} />}
             menu={<>
               <Button variant="ghost" size="sm" onClick={() => setEdit(a)}>Edit</Button>
@@ -123,7 +135,7 @@ export function TelegramTab({ s, send }: { s?: ChannelsState; send: Send }) {
           </p>
         )}
       </SettingsGroup>
-      <TelegramDialog account={edit} agents={s?.agents ?? []} onClose={() => setEdit(undefined)} send={send} />
+      <TelegramDialog account={edit} agents={s?.agents ?? []} policy={s?.telegram?.policyAllowFrom ?? []} onClose={() => setEdit(undefined)} onSaved={(r) => setLastBot(r.botUsername)} />
       {confirm.dialog}
     </>
   )

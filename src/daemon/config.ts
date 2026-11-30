@@ -27,7 +27,13 @@ import { allowedHostJobsSchema } from "@/crons/host-jobs"
 /**
  * Load .env file into process.env (simple, no dependency).
  */
-function loadDotEnv(dir: string): void {
+/** Keys this process took from .env, with the value it took (#2487 C1). */
+const fromDotEnv = new Map<string, string>()
+
+/** Load .env into process.env. A key the shell set wins. A key that came
+ *  from .env earlier takes the file's new value when it changed, so a token
+ *  replaced in Settings (or by hand) works at the next reload (#2487 C1). */
+export function loadDotEnv(dir: string, env: NodeJS.ProcessEnv = process.env): void {
   const envPath = resolve(dir, ".env")
   if (!existsSync(envPath)) return
 
@@ -39,8 +45,10 @@ function loadDotEnv(dir: string): void {
     if (eqIdx === -1) continue
     const key = trimmed.slice(0, eqIdx).trim()
     const value = trimmed.slice(eqIdx + 1).trim()
-    if (!process.env[key]) {
-      process.env[key] = value
+    const ours = fromDotEnv.get(key)
+    if (!env[key] || (ours !== undefined && env[key] === ours)) {
+      env[key] = value
+      fromDotEnv.set(key, value)
     }
   }
 }

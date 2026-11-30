@@ -2,7 +2,11 @@ import { existsSync, readFileSync, writeFileSync, rmSync, rmdirSync, mkdirSync, 
 import { dirname, resolve, sep } from "path"
 import { INSTRUCTIONS_MAX, agmFieldProblem, type AgmComputer } from "@/agents/agent-form"
 import type { IncomingMessage, ServerResponse } from "http"
-import { mutateAgentxConfig } from "./config-mutate"
+import { mutateAgentxConfig, reloadLocalDaemon } from "./config-mutate"
+import { SettingsError, saveTelegramAccount, type TelegramSaveDeps } from "@/channels/telegram-settings"
+import { readDotenv } from "@/utils/dotenv"
+import { applyConfigMutation } from "./config-mutator"
+import { EnvSecretError, referencedEnvNames, writeEnvSecret } from "./secrets-env"
 import { modelAfterSwitch } from "@/agents/engine-model"
 import { HIDDEN_SECRET, hideConfigSecrets, restoreConfigSecrets } from "./config-hidden"
 import { configRelationsProblem, memberKey } from "@/business/relations"
@@ -79,6 +83,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "POST /api/admin/channels/telegram": () => addTelegramAccount(body),
       "DELETE /api/admin/channels/telegram": () => deleteTelegramAccount(body),
       "POST /api/admin/channels/telegram/toggle": () => toggleTelegram(body),
+      "GET /api/admin/channels/telegram/blocked": () => telegramBlocked(req, opts.owner === true),
       "POST /api/admin/crons": () => addCron(body),
       "DELETE /api/admin/crons": () => deleteCron(body),
       "POST /api/admin/config/raw": () => replaceConfigRaw(body),
@@ -389,7 +394,10 @@ function getAdminState() {
       botUsername: acc.botUsername || "",
       agentBinding: acc.agentBinding || "",
       botTokenRef: secretRef(acc.token),
+      // Who may write (#2487 C1); unset: the shared list below applies.
+      ...(Array.isArray(acc.allowFrom) ? { allowFrom: acc.allowFrom } : {}),
     })),
+    policyAllowFrom: Array.isArray(cfg.channels?.telegram?.policy?.allowFrom) ? cfg.channels.telegram.policy.allowFrom : [],
   }
   const slack = {
     enabled: !!cfg.channels?.slack?.enabled,
@@ -840,59 +848,47 @@ async function deleteAgent(body: any) {
 }
 
 /** A bot username as typed, saved without spaces or a leading "@" (#2667). */
-function cleanBotUsername(v: unknown): string {
-  return String(v ?? "").trim().replace(/^@+/, "")
+/** Add or edit a Telegram account from Settings (#2487 C1): the pasted
+ *  token goes to .env (secrets-env.ts), "Who may write" to allowFrom,
+ *  and the answer says whether it is live or waits for a restart. The
+ *  logic is in telegram-settings.ts. */
+function telegramSaveDeps(): TelegramSaveDeps {
+  return {
+    readConfig: readConfigRaw,
+    mutate: async (fn) => {
+      let summary = ""
+      const r = await applyConfigMutation((cfg) => { summary = fn(cfg) }, { reload: false })
+      if (!r.success) throw new SettingsError(r.error?.replace(/^Mutator threw: /, "") || "Could not save agentx.json.")
+      return { summary }
+    },
+    writeSecret: async (name, value, replace) => {
+      try {
+        writeEnvSecret({ name, value, replace }, { envPath: resolve(process.cwd(), ".env"), referenced: referencedEnvNames(readConfigRaw()) })
+      } catch (e) {
+        if (e instanceof EnvSecretError) throw new SettingsError(e.message, e.status)
+        throw new SettingsError("Could not write the token to .env.")
+      }
+    },
+    envHas: (name) => !!readDotenv(resolve(process.cwd(), ".env"))[name],
+    reload: reloadLocalDaemon,
+  }
 }
 
 function addTelegramAccount(body: any) {
-  const id = String(body?.id || "").trim()
-  const agentBinding = String(body?.agentBinding || "").trim()
-  const botUsername = cleanBotUsername(body?.botUsername)
-  const botTokenEnv = String(body?.botTokenEnv || "").trim()
-  if (!id) throw new Error("Account id is required.")
-  if (!agentBinding) throw new Error("Choose an agent to bind this account to.")
-  if (!botTokenEnv) throw new Error("Bot token env-var name is required (e.g. TG_SUPPORT_BOT_TOKEN).")
-  const { summary } = mutateAgentxConfig((cfg) => {
-    cfg.channels = cfg.channels || {}
-    cfg.channels.telegram = cfg.channels.telegram || { enabled: true, accounts: {}, policy: { dm: "pair", group: "mention-required" } }
-    cfg.channels.telegram.enabled = true
-    cfg.channels.telegram.accounts = cfg.channels.telegram.accounts || {}
-    if (cfg.channels.telegram.accounts[id]) throw new Error(`Telegram account "${id}" already exists.`)
-    if (!cfg.agents?.[agentBinding]) throw new Error(`Unknown agent "${agentBinding}".`)
-    // Keys must match telegramAccountSchema (`token`, not `botToken`): Zod
-    // silently strips unknown fields.
-    cfg.channels.telegram.accounts[id] = {
-      token: "${" + botTokenEnv + "}",
-      agentBinding,
-      ...(botUsername ? { botUsername } : {}),
-    }
-    return `added telegram account "${id}"`
-  })
-  return { summary, hint: `Add ${botTokenEnv}=<bot-token> to your .env file.` }
+  return saveTelegramAccount(body, false, telegramSaveDeps())
 }
 
 function editTelegramAccount(body: any) {
-  const id = String(body?.id || "").trim()
-  if (!id) throw new Error("Account id is required.")
-  const patch = body?.patch || {}
-  const { summary } = mutateAgentxConfig((cfg) => {
-    const acc = cfg.channels?.telegram?.accounts?.[id]
-    if (!acc) throw new Error(`Account "${id}" not found.`)
-    if (typeof patch.agentBinding === "string" && patch.agentBinding.trim()) {
-      if (!cfg.agents?.[patch.agentBinding]) throw new Error(`Unknown agent "${patch.agentBinding}".`)
-      acc.agentBinding = patch.agentBinding.trim()
-    }
-    if (typeof patch.botUsername === "string") {
-      const u = cleanBotUsername(patch.botUsername)
-      if (u) acc.botUsername = u
-      else delete acc.botUsername
-    }
-    if (typeof patch.botTokenEnv === "string" && patch.botTokenEnv.trim()) {
-      acc.token = "${" + patch.botTokenEnv.trim() + "}"
-    }
-    return `updated telegram account "${id}"`
-  })
-  return { summary }
+  return saveTelegramAccount(body, true, telegramSaveDeps())
+}
+
+/** The senders a bot refused lately, for "Who may write" (#2487 C1).
+ *  The owner's only: ids and names of people who wrote to the bot. */
+async function telegramBlocked(req: IncomingMessage, owner: boolean) {
+  if (!owner) throw Object.assign(new Error("Only the owner can see who wrote to a bot."), { status: 403 })
+  const account = new URL(req.url || "/", "http://x").searchParams.get("account") || ""
+  if (!/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(account)) throw new Error("Give the account.")
+  return proxyDaemonJson(`/channels/telegram/blocked?account=${encodeURIComponent(account)}`)
 }
 
 /**

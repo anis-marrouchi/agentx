@@ -6385,6 +6385,19 @@ export class AgentXDaemon {
         return
       }
 
+      // The senders a Telegram bot refused lately (#2487 C1), memory only.
+      // Loopback-only; the dashboard serves it to the owner alone.
+      if (req.method === "GET" && path === "/channels/telegram/blocked") {
+        if (!isLoopback(req.socket?.remoteAddress || "")) {
+          this.json(res, 403, { error: "Forbidden: /channels/telegram/blocked is loopback-only" }); return
+        }
+        if (!this.checkMeshAuth(req, res, path)) return
+        const tg = this.router.getChannel("telegram") as TelegramAdapter | undefined
+        const account = url.searchParams.get("account") || ""
+        this.json(res, 200, { account, running: !!tg, blocked: tg && account ? tg.blocked.list(account) : [] })
+        return
+      }
+
       // Recent frames from the screen buffer: pixels of this host's screen.
       // Loopback-only: the answer is file paths on this machine, useless to
       // a peer, and a request writes frames to disk. checkMeshAuth still

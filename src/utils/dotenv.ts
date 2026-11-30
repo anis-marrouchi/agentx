@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "fs"
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "fs"
 import { parseDotEnv } from "@/utils/workspace-env"
 
 // --- .env in the folder AgentX runs in: read it, add one key ---
@@ -31,15 +31,28 @@ export function addDotenvKey(path: string, key: string, value: string): boolean 
   return true
 }
 
-/** Set KEY=value in .env, replacing every earlier line for KEY. Same file
- *  rules as addDotenvKey (created or tightened to mode 600). */
+/** Set KEY=value in .env. The first line for KEY is replaced where it stands
+ *  and any later lines for KEY are dropped; every other line and comment
+ *  stays as it was. A new KEY goes at the end. The file is written to a
+ *  temporary file (mode 600) and renamed over the old one, so a crash never
+ *  leaves half a file (#2487 C1). Created with the addDotenvKey header. */
 export function setDotenvKey(path: string, key: string, value: string): void {
   if (!/^[A-Z_][A-Z0-9_]*$/.test(key)) throw new Error(`not an environment variable name: ${key}`)
   if (!value || /[\r\n]/.test(value)) throw new Error("the value must be one non-empty line")
   if (!existsSync(path)) { addDotenvKey(path, key, value); return }
-  try { chmodSync(path, 0o600) } catch {}
   const isKey = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`)
-  const kept = readFileSync(path, "utf-8").split("\n").filter((line) => !isKey.test(line))
-  while (kept.length && kept[kept.length - 1] === "") kept.pop()
-  writeFileSync(path, `${kept.join("\n")}${kept.length ? "\n" : ""}${key}=${value}\n`, { mode: 0o600 })
+  const out: string[] = []
+  let placed = false
+  for (const line of readFileSync(path, "utf-8").split("\n")) {
+    if (!isKey.test(line)) { out.push(line); continue }
+    if (!placed) { out.push(`${key}=${value}`); placed = true }
+  }
+  if (!placed) {
+    if (out.length && out[out.length - 1] === "") out.pop()
+    out.push(`${key}=${value}`, "")
+  }
+  const tmp = `${path}.${process.pid}.tmp`
+  writeFileSync(tmp, out.join("\n"), { mode: 0o600 })
+  try { chmodSync(tmp, 0o600) } catch {}
+  renameSync(tmp, path)
 }
