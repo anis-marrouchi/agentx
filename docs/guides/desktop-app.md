@@ -68,13 +68,21 @@ A small round orb floats above your other windows, on every desktop, also over f
 - The words go to the agent named in the icon's menu under **Orb talks to** (until you pick one: the node's default agent, else its first). They join one Hub conversation, so you can read it in the Hub later.
 - While the agent works, the orb turns. It does not show the agent's words until the answer is done ([#2523](https://github.com/anis-marrouchi/agentx/issues/2523)). Then it says the answer in the agent's voice. Under the orb, the whole answer shows phrase by phrase, fading from one phrase to the next; nothing is cut off ([#2597](https://github.com/anis-marrouchi/agentx/issues/2597)). The phrases follow the voice: the first one waits until the voice starts, each next one comes up as the voice reaches it, and the text stops when the voice stops ([#2708](https://github.com/anis-marrouchi/agentx/issues/2708)). The answer shows as rich text: bold, italics, `code` and lists look as they do in the Hub chat, and a link shows underlined, with its address when you point at it (it does not open from the orb) ([#2722](https://github.com/anis-marrouchi/agentx/issues/2722)). Tap the orb (or press Escape) to stop it. A notice or an error, which has no voice, reads at reading speed (about 220 words a minute, each phrase at least 1.8 seconds); tap the orb to put it away early.
 - When the agent does not simply answer, the orb shows the whole reason in plain words, never a cut-off error or a bare `HTTP 502`. There are two kinds of message ([#2598](https://github.com/anis-marrouchi/agentx/issues/2598)):
-  - **Notices** (calm): the agent is still on your last request; your message waits for room on the machine (for example, low disk space) and starts on its own; AgentX is upgrading, with how long it will take (a message sent then waits; if the restart stops it, it shows as interrupted and you send it again). During an upgrade's last minutes the message is not taken, and the orb asks you to send it again then.
+  - **Notices** (calm): the agent is still on your last request; your message waits for room on the machine (for example, low disk space) and starts on its own; AgentX is upgrading, with how long it will take (a message sent then waits; if the restart stops it, it shows as interrupted and you send it again). During an upgrade's last minutes, and while AgentX restarts, your question is kept (see the next point).
   - **Errors**: the model or the run failed (in the same words the Hub chat uses), the dashboard or the machine did not answer, or the app is not signed in to the dashboard.
+- **While AgentX restarts** (for example during `agentx daemon upgrade`, which takes one to three minutes), the orb keeps your question ([#2731](https://github.com/anis-marrouchi/agentx/issues/2731)). The pill says **AgentX is restarting** (or **AgentX is upgrading**, with the time) and "Your question is kept. It is sent when AgentX is back." The orb tries again by itself, a little less often each time (after 2, 4, 8, then every 15 seconds), for up to 5 minutes. Once AgentX answers, your question goes to the agent and the answer comes as usual. Tap the orb to give up early.
+
+  ![The orb's pill says AgentX is restarting: your question is kept and sent when AgentX is back](/screenshots/desktop-app/orb-restarting.png)
+
+  - Your question is never sent twice. The orb sends it again only when AgentX surely did not get it (it refused the connection, or said it was restarting). If the line was cut after AgentX may have got it, the orb first looks in the conversation: if your question is there, it waits for that answer instead. With no conversation to look in, the orb says **AgentX is not answering** and you ask again.
+  - If AgentX restarts while the agent is answering, the orb waits for it to come back and then shows the answer.
+  - On an agent call, the call stays on. What you said is sent once AgentX is back.
+  - After 5 minutes the pill says **AgentX is still away** and that your question was not sent. Ask again later.
 - Notices and errors show the same way, in full, and stay until all of it was shown. Live words while you speak show your newest phrase.
 - Live words come from the node's own speech to text, one pass at a time, on the first 30 seconds of a recording only. Past 30 seconds the orb shows your voice level, and the whole recording is written down when you let go. A recording stops by itself after two minutes. The last writing-down waits for a live pass that is still running, so the two never run at once. A pass that takes more than 60 seconds is stopped.
 - The first time, the system asks for the microphone for AgentX. If you let go before the microphone opens (for example while that question is on screen), the orb goes back to rest and sends nothing. If the recording cannot be read when you let go, the orb says so.
 - It shows five states: idle, listening, thinking, speaking, and call-back. Call-back is not fed yet.
-- Sound cues ([#2626](https://github.com/anis-marrouchi/agentx/issues/2626)), short and quiet: two rising notes when the microphone is open (start speaking then), two falling notes when you let go and the words are sent, a soft note every 1.6 seconds while the answer is on its way (it stops when the answer starts), and two low notes when something fails. Turn them off with **Orb sounds** in the icon's menu.
+- Sound cues ([#2626](https://github.com/anis-marrouchi/agentx/issues/2626)), short and quiet: two rising notes when the microphone is open (start speaking then), two falling notes when you let go and the words are sent, a soft note every 1.6 seconds while the answer is on its way (it stops when the answer starts, when the pill shows a calm notice such as **AgentX is restarting**, and by itself after two minutes), and two low notes when something fails. Turn them off with **Orb sounds** in the icon's menu.
 - **Global talk key**: on macOS the system asks you to allow AgentX under **Privacy & Security › Accessibility** the first time you turn it on. AgentX looks at that one key only. It does not keep or send any other key. Until you allow it, and on Ubuntu with Wayland, the key works as press once to start and press again to send. The menu says which.
 - On Ubuntu with Wayland, the app runs through XWayland so the orb can stay on top.
 
@@ -118,6 +126,23 @@ It turns off **Open at login** for the AgentX app and hides its orb, quits it, t
 
 The window remembers its size and position between launches.
 
+## Log file
+
+The app writes what it does to a log file, so a problem can be found later even when nobody watched it happen. Every request the orb makes is in it: when it was sent, whether it worked, the answer's status and how long it took. Your words, recordings and sign-in token are never written to it.
+
+| System | Log file |
+|---|---|
+| macOS | `~/Library/Logs/AgentX/desktop.log` |
+| Windows | `%APPDATA%\AgentX\logs\desktop.log` |
+| Ubuntu | `~/.config/AgentX/logs/desktop.log` |
+
+When the file passes 1 MB, it is renamed to `desktop.log.1` (replacing the older copy) and a new `desktop.log` starts, so the log never takes more than about 2 MB.
+
+To read it on a Mac:
+
+1. In a terminal, run `tail -n 50 ~/Library/Logs/AgentX/desktop.log` to see the last 50 lines.
+2. Or open the **Console** app, choose **Log Reports** in the sidebar, and look under **AgentX**.
+
 ## Build it yourself
 
 1. Install Node.js 22 or newer.
@@ -131,6 +156,7 @@ The window remembers its size and position between launches.
 - The icon's menu shows **Daemon: running**. If launchd or systemd runs your daemon, it says **(kept by launchd)** or **(kept by systemd)**, and **Stop** is off.
 - After you allow the microphone, the Hub's microphone button records.
 - The orb floats at the bottom right of the screen. Drag it, quit the app and start it again: it is where you left it.
+- After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
 
 ## If something is wrong
 
@@ -143,6 +169,8 @@ The window remembers its size and position between launches.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **The orb failed and you do not know why**: read the end of the log file ([Log file](#log-file)). A line such as `failed after 3 ms (ECONNREFUSED)` means AgentX was not running then; `answered HTTP 503` means it was restarting.
+- **The orb says "AgentX is restarting" for minutes**: AgentX is still starting again. Check it with `agentx daemon status` in a terminal. The orb gives up after 5 minutes and says your question was not sent.
 - **A fix is out but the app does not have it**: compare the build line above **Quit AgentX** with the release, or open the daemon's `/health` and look at `desktop.stale`. If the line says **build not stamped**, or `stale` is `true`, run `agentx desktop orb` once (or the next `agentx daemon upgrade` rebuilds it).
 - **The orb says "Transcribing on this Mac, slower"**: the cloud transcriber (ElevenLabs) failed or is not set up, so this computer writes your words down with Whisper. That can take close to a minute on a busy Mac. The orb waits up to almost 3 minutes.
 - **The menu says "Talk: press ⌥Space, press again to send (macOS permission not given)"**: open **System Settings › Privacy & Security › Accessibility**, turn on **AgentX**, then turn **Global talk key** off and on.
