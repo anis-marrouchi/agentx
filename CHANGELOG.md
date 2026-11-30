@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.342.3](https://github.com/anis-marrouchi/agentx/compare/v0.342.2...v0.342.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **desktop:** orb frees itself after hang-up or close, sends locked=1 ([#2730](https://github.com/anis-marrouchi/agentx/issues/2730)) ([997a13a](https://github.com/anis-marrouchi/agentx/commit/997a13a0d562f3171758d9e19f90c14c22de20bc))
+* **desktop:** quiet orb cancel also puts the orb at rest ([#2730](https://github.com/anis-marrouchi/agentx/issues/2730) S1) ([#2738](https://github.com/anis-marrouchi/agentx/issues/2738)) ([a129b39](https://github.com/anis-marrouchi/agentx/commit/a129b39e1ba8cc65da4d774abeec5dc12de9529c))
+
 ## [0.342.2](https://github.com/anis-marrouchi/agentx/compare/v0.342.1...v0.342.2) (2026-11-30)
 
 
