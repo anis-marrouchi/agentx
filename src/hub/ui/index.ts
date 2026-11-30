@@ -22,3 +22,4 @@ export {
 export { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./collapsible"
 export { Toaster, toast } from "./sonner"
 export * from "./agent"
+export * from "./views"

@@ -1,0 +1,127 @@
+// Data views (#2755, orca-design advanced-components.md): the adapters turn
+// daemon records into the views' input, and each view says its answer in its
+// summary line and gives a table. Invented data.
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it } from "vitest"
+import {
+  DailyTokens, RequestLanes, RunWaterfall, TooltipProvider, UsageMeter, dayParts, lanesSummary, laneParts, runStepState,
+  span, tokens, usageForecast, usageParts, waterfallParts, waterfallSummary,
+} from "../src/hub/ui"
+
+const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(TooltipProvider, null, el))
+const H = 3600_000
+const D = 24 * H
+
+describe("adapters", () => {
+  it("places plan steps in their owner's lane; only finished steps end", () => {
+    const parts = laneParts([
+      { idx: 1, name: "Build", agentId: "dev", state: "done", dispatchedAt: 1000, updatedAt: 5000 },
+      { idx: 2, name: "Review", agentId: "pm", state: "active", dispatchedAt: 6000, updatedAt: 7000 },
+      { idx: 3, name: "Ship", agentId: "", state: "pending", dispatchedAt: null, updatedAt: 0 },
+    ], (id) => id.toUpperCase())
+    expect(parts.map((p) => [p.owner, p.state, p.startAt, p.endAt])).toEqual([
+      ["DEV", "done", 1000, 5000], ["PM", "running", 6000, null], ["Unassigned", "pending", null, null],
+    ])
+  })
+
+  it("maps run statuses to the one state set", () => {
+    expect(["ok", "failed", "timeout", "running", "paused", "skipped", "canceled", "odd"].map(runStepState))
+      .toEqual(["done", "failed", "failed", "running", "waiting", "skipped", "cancelled", "pending"])
+  })
+
+  it("turns a pause and its resume into one wait row, and an open pause into a running wait", () => {
+    const parts = waterfallParts([
+      { nodeId: "read", status: "ok", startedAt: "2026-01-01T00:00:00.000Z", at: "2026-01-01T00:00:01.000Z", durationMs: 1000 },
+      { nodeId: "check", status: "paused", startedAt: "2026-01-01T00:00:01.000Z", at: "2026-01-01T00:00:01.001Z" },
+      { nodeId: "check", status: "resumed", at: "2026-01-01T00:00:21.000Z" },
+      { nodeId: "send", status: "failed", startedAt: "2026-01-01T00:00:21.000Z", at: "2026-01-01T00:00:22.000Z", note: "403 from the mail server" },
+      { nodeId: "ask", status: "paused", startedAt: "2026-01-01T00:00:22.000Z", at: "2026-01-01T00:00:22.001Z" },
+    ], (id) => "the " + id)
+    expect(parts.map((p) => [p.title, p.state, p.durationMs, !!p.wait])).toEqual([
+      ["the read", "done", 1000, false],
+      ["Waiting for the check", "done", 20000, true],
+      ["the send", "failed", 1000, false],
+      ["Waiting for the ask", "waiting", 1, true],
+    ])
+    expect(waterfallSummary(parts)).toEqual({ text: "Failed at the send: 403 from the mail server", tone: "err" })
+  })
+
+  it("reads usage windows it can place in time, and keeps a signed-out account", () => {
+    const parts = usageParts([
+      { name: "Claude", active: true, rows: [{ window: "seven_day", utilization: 0.5, resetsAt: 10 * D }, { window: "odd", utilization: 0.1, resetsAt: 5 }, { window: "five_hour", resetsAt: 5 }] },
+      { name: "Claude 2", active: false, signedOut: true, rows: [] },
+    ])
+    expect(parts.map((p) => [p.label, p.used, p.startAt, !!p.signedOut])).toEqual([["Claude, this week", 0.5, 3 * D, false], ["Claude 2", 0, 0, true]])
+  })
+
+  it("forecasts the share at the reset, and when it is full if that comes first", () => {
+    const w = { startAt: 0, resetsAt: 7 * D }
+    expect(usageForecast({ ...w, used: 0.2 }, 3.5 * D)).toEqual({ atReset: 0.4, fullAt: null })
+    const hot = usageForecast({ ...w, used: 0.6 }, 3.5 * D)!
+    expect(hot.atReset).toBeCloseTo(1.2)
+    expect(hot.fullAt).toBeCloseTo((3.5 * D) / 0.6)
+    expect(usageForecast({ ...w, used: 0.01 }, 0.1 * D)).toBeNull()
+  })
+
+  it("splits a day's tokens into new, cache and written, by day", () => {
+    expect(dayParts([
+      { day: "2026-01-02", tasks: 2, input: 1, output: 2, cacheRead: 3, cacheCreate: 4 },
+      { day: "2026-01-01", tasks: 1, input: 0, output: 0, cacheRead: 0, cacheCreate: 0 },
+    ])).toEqual([
+      { day: "2026-01-01", tasks: 1, fresh: 0, cacheRead: 0, output: 0 },
+      { day: "2026-01-02", tasks: 2, fresh: 5, cacheRead: 3, output: 2 },
+    ])
+    expect([940, 12_400, 428_844_713, 1_215_132_929].map(tokens)).toEqual(["940", "12 k", "429 M", "1.2 B"])
+    expect([610, 4878, 42 * 60_000, 125 * 60_000, 76 * H].map(span)).toEqual(["610 ms", "4.9 s", "42 m", "2 h 5 m", "3 d 4 h"])
+  })
+})
+
+describe("views", () => {
+  it("lanes: says who holds the work and draws a handoff between lanes", () => {
+    const steps = laneParts([
+      { idx: 1, name: "Build", agentId: "Coder", state: "done", dispatchedAt: 0, updatedAt: H },
+      { idx: 2, name: "Review", agentId: "Hakim", state: "active", dispatchedAt: 2 * H, updatedAt: 2 * H },
+      { idx: 3, name: "Ship", agentId: "DevOps", state: "pending", dispatchedAt: null, updatedAt: 0 },
+    ], (id) => id)
+    expect(lanesSummary(steps, 3 * H)).toEqual({ text: "Step 2 of 3, held by Hakim for 1 h" })
+    const out = html(createElement(RequestLanes, { steps, now: 3 * H }))
+    expect(out.match(/data-slot="request-lanes-step"/g)).toHaveLength(3)
+    expect(out.match(/data-slot="request-lanes-handoff"/g)).toHaveLength(2)
+    expect(out).toContain('aria-label="Review, Hakim, working for 1 h"')
+    expect(lanesSummary([{ ...steps[1], state: "waiting" }], 0)).toEqual({ text: "Step 1 waits on Hakim: Review", tone: "warn" })
+  })
+
+  it("waterfall: marks the slowest row in words and offers Retry on a failed step", () => {
+    const steps = waterfallParts([
+      { nodeId: "a", status: "ok", startedAt: "2026-01-01T00:00:00.000Z", at: "2026-01-01T00:00:01.000Z", durationMs: 1000 },
+      { nodeId: "b", status: "failed", startedAt: "2026-01-01T00:00:01.000Z", at: "2026-01-01T00:00:05.000Z", durationMs: 4000, note: "Timed out" },
+    ])
+    const out = html(createElement(RunWaterfall, { steps, onRetry: () => {} }))
+    expect(out).toContain("Slowest")
+    expect(out).toContain('aria-label="b, failed, 4.0 s, the slowest"')
+    expect(out).toContain("Retry")
+  })
+
+  it("usage: warns and offers the switch when the pace fills a window before its reset", () => {
+    const windows = usageParts([{ name: "Claude", active: true, rows: [{ window: "seven_day", utilization: 0.6, resetsAt: 7 * D }] }])
+    const out = html(createElement(UsageMeter, { windows, now: 3.5 * D, onSwitch: () => {} }))
+    expect(out).toContain('data-state="full-before-reset"')
+    expect(out).toContain("Switch account")
+    expect(out).toContain('data-slot="usage-meter-forecast"')
+    expect(out).toContain("In use")
+  })
+
+  it("daily tokens: marks the busiest day, the live day and gives each bar a sentence", () => {
+    const days = dayParts([
+      { day: "2026-01-01", tasks: 3, input: 0, output: 10, cacheRead: 80, cacheCreate: 10 },
+      { day: "2026-01-02", tasks: 1, input: 0, output: 5, cacheRead: 20, cacheCreate: 0 },
+    ])
+    const out = html(createElement(DailyTokens, { days, agents: [{ name: "Coder", tokens: 75 }, { name: "Hakim", tokens: 25 }], today: "2026-01-02" }))
+    expect(out).toContain(">Most<")
+    expect(out).toContain('data-today="true"')
+    expect(out).toContain("3 tasks, 100 tokens, 80% from cache, 10 written")
+    expect(out).toContain("125 tokens in 2 days, 80% read from cache")
+    expect(out).toContain("75%")
+  })
+})
