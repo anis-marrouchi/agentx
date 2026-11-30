@@ -11,7 +11,9 @@ import { haAskWords, haFace, haGroups, haStateIconName, type HaModel, type HaOpe
 
 import { shortAgo } from "../tasks"
 
-export { haStateWord, type HaAsk, type HaModel, type HaOpen, type HaRow, type HaState } from "../../daemon/ui/pages/hub-agents"
+export { haStateWord, type HaAsk, type HaModel, type HaOpen, type HaRow, type HaState, type HaWorker } from "../../daemon/ui/pages/hub-agents"
+import type { HaWorker } from "../../daemon/ui/pages/hub-agents"
+import { runHref } from "./latest"
 
 /** The agent rows, grouped by state (board-dashboard.ts). */
 export const HUB_AGENTS_URL = "/api/admin/hub/agents"
@@ -127,6 +129,37 @@ export function rowLine(r: HaRow, word: string): string {
 export function rowStats(r: HaRow): string {
   const going = r.runs || 0, today = r.today || 0
   return [going ? going + " running now" : "", today ? today + (today === 1 ? " run" : " runs") + " today" : ""].filter(Boolean).join(", ")
+}
+
+// --- The workers under a working agent (#2145) ---
+
+/** Workers drawn under a row; the rest are counted on a link to Sessions,
+ *  where the live tree lists them all (orca-design C22: live lists 3). */
+export const WORKER_CAP = 3
+
+/** A worker's state icon (orca-design recipes §9): the agent states' icons,
+ *  and Clock for waiting on others. */
+export const WORKER_ICON: Record<HaWorker["state"], string> = {
+  working: STATE_ICON.working, done: STATE_ICON.done, failed: STATE_ICON.failed, waiting: "clock",
+}
+
+/** The word for a worker's state (recipes §9). */
+export function workerWord(s: HaWorker["state"]): string {
+  return { working: "Working", done: "Done", failed: "Failed", waiting: "Waiting" }[s]
+}
+
+/** Where a worker opens, as the old Hub's tree links it (wall.client.ts
+ *  workerHref): its run's Task page when its run is known, else its
+ *  workflow, else its agent's chat. `nodeUrl` is the parent's machine. */
+export function workerHref(w: HaWorker, nodeUrl: string): string {
+  if (w.taskId && w.agentId) return runHref({ id: w.agentId, taskId: w.taskId, nodeUrl: w.nodeUrl || nodeUrl })
+  if (w.workflowId) return "#page=workflows&w-open=" + encodeURIComponent(w.workflowId)
+  return w.agentId ? "#page=chat&agent=" + encodeURIComponent(w.agentId) : ""
+}
+
+/** Who a worker is, in words: its agent and, on another machine, which. */
+export function workerWho(w: HaWorker): string {
+  return [w.agentName || (w.kind === "workflow" ? "Workflow" : ""), w.where ? "on " + w.where : ""].filter(Boolean).join(" ")
 }
 
 /** A Needs you row's words (#2505), as the old Hub's row says them

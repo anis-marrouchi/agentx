@@ -8,8 +8,9 @@
 import type { IncomingMessage, ServerResponse } from "http"
 import { listInbox } from "@/approvals/inbox"
 import { readOwnerList } from "@/desk/owner-list"
-import { hubAgentRows, type HaModel, type HaNeed } from "./ui/pages/hub-agents"
-import { liveWorkCount, ltPlain, ltTitle, type LtNode } from "./ui/pages/wall-tree"
+import { hubAgentRows, type HaModel, type HaNeed, type HaWorker } from "./ui/pages/hub-agents"
+import { liveWorkCount, ltPlain, ltTitle, type LtNode, type LtTask } from "./ui/pages/wall-tree"
+import { ltRunIndex, ltWorkersOf } from "./ui/pages/wall-tree-workers"
 
 /** What waits on the owner, one entry per item, with the agent that asks. */
 export function hubNeeds(root: string, node: { url: string; name: string }): HaNeed[] {
@@ -28,8 +29,30 @@ export function hubNeeds(root: string, node: { url: string; name: string }): HaN
 
 /** The rows, from a live snapshot's nodes (board-dashboard's buildLiveSnapshot, quick). */
 export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { at: string } {
-  const model = hubAgentRows(nodes || [], hubNeeds(root, node), now, dayStart, (t) => ltTitle(t, null), ltPlain, liveWorkCount(nodes || []))
+  const title = (t: LtTask) => ltTitle(t, null)
+  const model = hubAddWorkers(hubAgentRows(nodes || [], hubNeeds(root, node), now, dayStart, title, ltPlain, liveWorkCount(nodes || [])), nodes || [], now, title)
   return { ...model, at: new Date(now).toISOString() }
+}
+
+/** Each working row's workers (#2145), as the old Hub's live tree finds
+ *  them (wall-tree-workers.ts ltWorkersOf): for every run of the agent
+ *  going on its row's machine, the run it is on first. Done here, not in
+ *  hubAgentRows, which the old Hub also runs in the browser without these
+ *  functions. Returns the same model. */
+export function hubAddWorkers(model: HaModel, nodes: LtNode[], now: number, title: (t: LtTask) => string): HaModel {
+  const index = ltRunIndex(nodes)
+  for (const row of model.rows) {
+    if (row.state !== "working") continue
+    const runs = index
+      .filter((r) => r.agentId === row.id && (row.nodeUrl ? r.nodeUrl === row.nodeUrl : r.nodeName === row.node))
+      .sort((a, b) => Number(b.task.id === row.taskId) - Number(a.task.id === row.taskId))
+    const workers: HaWorker[] = runs.flatMap((r) => ltWorkersOf(r.task, r.nodeKey, index, now, title)).map((w) => ({
+      key: w.key, kind: w.kind, title: w.title, agentId: w.agentId, agentName: w.agentName, where: w.where,
+      state: w.state, ageMs: w.ageMs, taskId: w.task ? String(w.task.id || "") : "", nodeUrl: w.nodeUrl, workflowId: w.workflowId,
+    }))
+    if (workers.length) row.workers = workers
+  }
+  return model
 }
 
 /** The viewer's local midnight (ms) when it is sent and within two days, else UTC midnight. */
