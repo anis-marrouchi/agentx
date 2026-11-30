@@ -86,7 +86,9 @@ describe("describeProfile with tools", () => {
     expect(describeProfile("lean", lean, "github")).toContain("tools=Bash+Read+ToolSearch")
     expect(describeProfile("lean", lean, "cron")).toContain("tools=Bash+ToolSearch")
     expect(describeProfile("lean", lean, "cron")).not.toContain("Read")
-    expect(describeProfile("full", lean, "cron")).toBe("full")
+    // #2009 part 2: full starts take the same --tools list, so the log names it.
+    expect(describeProfile("full", lean, "cron")).toBe("full (tools=Bash+ToolSearch)")
+    expect(describeProfile("full", DEFAULT_LEAN, "cron")).toBe("full")
   })
 })
 
