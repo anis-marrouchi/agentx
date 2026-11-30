@@ -20,7 +20,7 @@ import { spawn, type ChildProcess } from "child_process"
 import { existsSync } from "fs"
 import { ipcMain } from "electron"
 import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQuery, ringingTitle, safeSoundName, type IncomingCall } from "./orb-call-flow.js"
-import { newestPhrase, readingMs, readingOf } from "./orb-flow.js"
+import { newestPhrase, readingOf } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
 // The pill is shown through orb-voice, so every view gets the call's flag.
 import { markPlaying, newTurn, note, setCallHooks, showView, voiceBusy } from "./orb-voice.js"
@@ -236,8 +236,8 @@ async function turn(message: string, live: () => boolean): Promise<void> {
 
 /** The agent's words in its voice (daemon /voice/speak), else the system's own voice. */
 async function say(call: IncomingCall & { name: string }, text: string, live: () => boolean): Promise<void> {
-  const phrases = readingOf(text)
-  showView({ state: "speaking", title: call.name, text, phrases })
+  // The phrases follow the voice (#2708).
+  showView({ state: "speaking", title: call.name, text, phrases: readingOf(text), voiced: true })
   let r: Response | null = null
   try {
     r = await http()(`${o.daemonUrl}/voice/speak`, {
@@ -251,7 +251,7 @@ async function say(call: IncomingCall & { name: string }, text: string, live: ()
   }
   if (!live() || active !== call) return
   const type = r?.headers.get("content-type") || ""
-  markPlaying(readingMs(phrases))
+  markPlaying()
   if (r?.ok && type.startsWith("audio/")) {
     const audio = await r.arrayBuffer()
     if (!live() || active !== call) return

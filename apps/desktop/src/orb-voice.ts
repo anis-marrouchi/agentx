@@ -54,8 +54,6 @@ let turn = 0
 // When the pill goes back to rest: after a note or a spoken answer has been
 // read in full (#2597). A new turn or a stop clears it.
 let restTimer: NodeJS.Timeout | null = null
-// When the pill has read the spoken answer to the end (ms since epoch).
-let readUntil = 0
 // The turn whose answer the page is playing; -1 when none. orb:played from
 // any other turn is a late end of an older play and is ignored.
 let playTurn = -1
@@ -93,16 +91,14 @@ export function newTurn(): () => boolean {
   return () => mine === turn
 }
 
-/** The page is about to play this turn's answer; the pill reads for `readMs`. */
-export function markPlaying(readMs: number): void {
+/** The page is about to play this turn's answer; its phrases follow the voice (#2708). */
+export function markPlaying(): void {
   playTurn = turn
-  readUntil = Date.now() + readMs
 }
 
 function clearRest(): void {
   if (restTimer) clearTimeout(restTimer)
   restTimer = null
-  readUntil = 0
 }
 
 /** The pill rests in `ms`, unless a newer turn or a stop comes first. */
@@ -299,10 +295,9 @@ async function answer(name: string, before: number, live: () => boolean): Promis
 }
 
 async function speak(name: string, text: string, live: () => boolean): Promise<void> {
-  // All of the answer, phrase by phrase at reading speed (#2597).
-  const phrases = readingOf(text)
-  o.show({ state: "speaking", title: name, text, phrases })
-  readUntil = Date.now() + readingMs(phrases)
+  // All of the answer, phrase by phrase (#2597), in step with the voice
+  // (#2708): the page holds the first phrase until the audio starts.
+  o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true })
   const r = await call("/api/assistant/voice/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -371,8 +366,8 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     recording = true
     clearRest()
   })
-  // The voice ended. The pill may still be reading (speech is slower than
-  // reading, but not always): it rests once the last phrase was shown.
+  // The voice ended. The pill followed it (#2708), so its last phrase is up:
+  // the pill rests now.
   ipcMain.on("orb:played", (e) => {
     if (!o.isOrb(e)) return
     // Only the end of the turn now playing counts: a late end of an older
@@ -385,11 +380,7 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
       o.show({ state: "idle" })
       return hooks.played()
     }
-    const left = readUntil - Date.now()
-    if (left > 0) restIn(left + NOTE_LINGER_MS)
-    else {
-      clearRest()
-      o.show({ state: "idle" })
-    }
+    clearRest()
+    o.show({ state: "idle" })
   })
 }

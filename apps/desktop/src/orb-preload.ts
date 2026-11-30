@@ -15,6 +15,9 @@ export interface OrbView {
   /** The text as timed phrases (#2597): the page reads them out one by one,
    *  with a fade between, instead of showing `text` at once. */
   phrases?: { text: string; ms: number }[]
+  /** The phrases are spoken (#2708): the page holds the first one until the
+   *  voice starts, then moves on as the voice reaches each phrase. */
+  voiced?: boolean
   /** An agent call is on (#2523): the pill shows Hang up. */
   call?: boolean
 }
