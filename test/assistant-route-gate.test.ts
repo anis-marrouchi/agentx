@@ -200,6 +200,20 @@ describe("dashboard proxy to a gated daemon", () => {
     expect(executed).toEqual([])
   })
 
+  it("says why it could not reach a node that is down, so the orb knows nothing was taken (#2731)", async () => {
+    // A port that was just free: nothing listens there (port 1 is a "bad port" to fetch).
+    const gone = createServer()
+    await new Promise<void>((r) => gone.listen(0, "127.0.0.1", () => r()))
+    const port = (gone.address() as AddressInfo).port
+    await new Promise<void>((r) => gone.close(() => r()))
+    const board = await serveBoard({ daemonUrl: `http://127.0.0.1:${port}` })
+    const res = await call(board, "POST", "/api/assistant", owner, { agentId: "helper", message: "hello" })
+    expect(res.status).toBe(502)
+    const body = await res.json()
+    expect(body.error).toBe("could not reach the node")
+    expect(body.code).toBe("ECONNREFUSED")
+  })
+
   it("no longer reaches a primary on another host with only dashboard.token", async () => {
     const daemonUrl = await serveDaemon(buildDaemon(MESH_CONFIG), () => OFF_BOX)
     const board = await serveBoard({ daemonUrl })

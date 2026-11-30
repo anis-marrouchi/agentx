@@ -39,7 +39,8 @@
 // orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
-// release, waiting while "thinking", error on a failure.
+// release, waiting while "thinking" (not over a calm notice, #2731), error on
+// a failure.
 "use strict"
 ;(() => {
   const STATES = ["idle", "listening", "thinking", "speaking", "callback"]
@@ -65,7 +66,9 @@
     const before = shown
     shown = s
     const state = STATES.includes(s.state) ? s.state : "idle"
-    cues?.wait(state === "thinking")
+    // A calm notice while thinking (AgentX restarting or upgrading, your
+    // question kept, #2731) is a wait with no end in sight: no waiting sound.
+    cues?.wait(state === "thinking" && s.tone !== "notice")
     if (s.tone === "error" && (before.tone !== "error" || before.title !== s.title)) cues?.play("error")
     stage.dataset.state = state
     // A calm notice or a real error (#2598); empty for the agent's own words.

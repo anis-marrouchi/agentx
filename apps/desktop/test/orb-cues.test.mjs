@@ -72,6 +72,19 @@ test("waiting repeats until told to stop, as one loop", () => {
   assert.deepEqual(c.tick(), [])
 })
 
+test("#2731: waiting never loops without end: it goes quiet after two minutes until the next wait", () => {
+  const c = load()
+  c.cues.wait(true)
+  for (let i = 0; i < 200; i++) c.tick()
+  assert.equal(c.notes.length, 75, "75 notes, 1.6 s apart")
+  assert.equal(c.timers.size, 0)
+  c.cues.wait(true) // the pill shows the agent's words again: still the same wait
+  assert.equal(c.timers.size, 0)
+  c.cues.wait(false)
+  c.cues.wait(true) // a new wait
+  assert.equal(c.timers.size, 1)
+})
+
 test("turned off: no cue plays and waiting stops", () => {
   const c = load()
   c.cues.wait(true)
