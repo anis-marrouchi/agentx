@@ -307,6 +307,7 @@ When a conversation's memory is rotated or treated as stale.
 | `session.planPriority.work` | `{ fiveHour, weekly }`, percents (0–100) | `{ 95, 95 }` | How full the 5-hour and weekly windows may get (percent) before workflow steps, and work handed on for a person, are held. |
 | `session.planPriority.agent` | `{ fiveHour, weekly }`, percents (0–100) | `{ 85, 85 }` | The same, for agents waking or asking each other for work no person asked for. |
 | `session.planPriority.background` | `{ fiveHour, weekly }`, percents (0–100) | `{ 80, 70 }` | The same, for scheduled jobs, reminders and checks. |
+| `session.planHoldAlert` | boolean | `true` | Tell the owner once per plan-hold window when the hold keeps open requests from running: how many, until when (UTC), and the setting that set the threshold. See [If something is wrong](../help/costs.md#if-something-is-wrong). Applies on save. |
 | `session.planUsage.enabled` | boolean | `true` | Ask Claude how full the plan windows are, with the login Claude Code already keeps on the machine. AgentX never renews that login. Applies on save. |
 | `session.planUsage.intervalMinutes` | number (2–60) | `5` | How often to ask. |
 | `session.continuityStateTurns` | number (0–5) | `0` | Extra earlier requests shown to the session-continuity decision. `0` keeps the default two messages. |
