@@ -25,6 +25,7 @@ import { agyKeychainSignedIn, claudeWho, endChild, KILL_GRACE_MS, readCodexAccou
 import { agyAccountEnv } from "./antigravity-cli"
 import { readCodexLoginState } from "./codex-login"
 import { findBinary } from "@/voice/transcribe"
+import { ptyCommand } from "@/native/pty"
 import { withToolPath } from "@/utils/workspace-env"
 import { logger } from "@/utils/logger"
 
@@ -156,6 +157,8 @@ export interface LoginDeps {
   pollMs?: number
   /** Whether a file is there (signedInFile); never opened. */
   exists?: (path: string) => boolean
+  /** The command that runs a CLI on a pseudo-terminal (src/native/pty.ts). */
+  ptyCommand?: (bin: string) => [string, string[]] | null
 }
 
 export interface LoginOpts {
@@ -221,8 +224,10 @@ export function startLogin(provider: CliProvider, name: string, dir: string, dep
   if (!bin) return refuse(`${cli.command} is not installed on this computer`)
   let env = accountEnv(provider, name, dir)
   if (provider === "antigravity") env = agyAccountEnv(env)
-  // A CLI that signs in only in a terminal gets one from `script` (#2113 D5).
-  const [cmd, args] = pty ? ["/usr/bin/script", ["-q", "/dev/null", bin]] : [bin, cli.loginArgs!]
+  // A CLI that signs in only in a terminal gets a real one from python3's pty (#2113 D5, #2749 review B1).
+  const run = pty ? (deps.ptyCommand ?? ptyCommand)(bin) : [bin, cli.loginArgs!] as [string, string[]]
+  if (!run) return refuse(`${cli.label} needs python3 to sign in from the Hub; sign in from a terminal instead: ${cli.signIn.replace("<dir>", dir)}`)
+  const [cmd, args] = run
   const child = (deps.spawn ?? ((b, a, e) => spawn(b, a, { env: e, stdio: ["pipe", "pipe", "pipe"] })))(cmd, args, env)
   const s: Session = { view, child, out: "", onFailed: opts.onFailed, timer: setTimeout(() => { failSession(s, "sign-in took over 10 minutes") }, LOGIN_LIMIT_MS) }
   s.timer.unref?.()
