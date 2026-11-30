@@ -9,6 +9,7 @@ import { handleAppChanges, type AppChangesDeps } from "./app-changes"
 import { handleAppAgents, type AppAgentsDeps } from "./hub-agents-api"
 import { APP_AGENTS_SCOPE, handleAppAgentsManage, type AppAgentsManageDeps } from "./app-agents-manage"
 import { handleAppRequests, type AppRequestsDeps } from "./app-requests"
+import { APP_IDEAS_SCOPE, handleAppIdeas, type IdeasDeps } from "./hub-ideas-routes"
 import type { AppReachDeps } from "./app-reach"
 import { handleAppPush, type AppPushDeps } from "./app-push"
 import { handleAppAnnounce, type AppAnnounceDeps } from "./app-announce"
@@ -74,6 +75,8 @@ export interface AppRouteCtx {
   manage?: AppAgentsManageDeps
   /** Chat's Plan and Proofs tabs (#2101 phone C1): the agent's open requests. */
   requests?: AppRequestsDeps
+  /** The Ideas inbox (#2156), with the scope `app:ideas`. */
+  ideas?: IdeasDeps
   /** Presence and read marks (#1138 step B). */
   reach?: AppReachDeps
   /** The statement served at /.well-known/assetlinks.json, or null for 404. */
@@ -167,7 +170,7 @@ export async function handleAppRequest(
     return send(res, 200, "text/html; charset=utf-8", renderAppPage())
   }
   if (method === "GET" && path === "/api/app/me") {
-    return sendJson(res, 200, { id: rec.id, device: rec.name, node: ctx.nodeName ?? null, live: rec.scopes.includes("app:live"), agents: rec.scopes.includes(APP_AGENTS_SCOPE) })
+    return sendJson(res, 200, { id: rec.id, device: rec.name, node: ctx.nodeName ?? null, live: rec.scopes.includes("app:live"), agents: rec.scopes.includes(APP_AGENTS_SCOPE), ideas: rec.scopes.includes(APP_IDEAS_SCOPE) })
   }
   // A paired call is the owner on the phone app (#1138 step B).
   ctx.reach?.touch("phone")
@@ -176,6 +179,9 @@ export async function handleAppRequest(
   // `app:agents` is matched exactly too: only phones the owner allowed
   // create, edit, pause or remove an agent (#2144 PR 2); others get 403.
   if (ctx.manage && await handleAppAgentsManage(req, res, path, method, rec, ctx.manage)) return true
+  // `app:ideas` is matched exactly: only phones the owner allowed read or
+  // write the Ideas inbox (#2156 C2); others get 403.
+  if (ctx.ideas && await handleAppIdeas(req, res, path, method, rec, ctx.ideas)) return true
   if (ctx.fleet && await handleAppFleet(req, res, path, method, rec.name, ctx.fleet, rec.scopes.includes("app:live"))) return true
   if (ctx.desk && await handleAppDesk(req, res, path, method, ctx.reach ? deskWithReach(ctx.desk, ctx.reach) : ctx.desk)) return true
   if (ctx.push && await handleAppPush(req, res, path, method, rec, ctx.push)) return true

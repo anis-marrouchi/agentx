@@ -157,10 +157,17 @@ Refuses to run while `tailscale serve` shares the whole dashboard (for example a
 | `--name <name>` | `Phone` | Name for this phone (shown in `agentx app devices`). |
 | `--url <origin>` | this machine's Tailscale name | Address the phone opens, e.g. `https://my-mac.tailnet-name.ts.net`. |
 | `--live` | off | Turn live control on for this phone at once (see `agentx app live`). |
+| `--ideas` | off | Let this phone use the Ideas inbox at once (see `agentx app ideas`). |
 
 ### `agentx app live <id> on|off`
 
 Turn live control on or off for a paired phone. With it on, the phone can watch a running task, stop it and send it a message from **Activity** ([Fleet and Activity on your phone](../dashboard/mobile-fleet.md#stop-or-steer-a-running-task)). With it off, the phone still sees the list of running tasks. The id is the one `agentx app devices` shows.
+
+No flags.
+
+### `agentx app ideas <id> on|off`
+
+Let a paired phone use your Ideas inbox (on), or take that away (off). With it on, the phone can read your ideas, add one, mark one done or dropped, and start one as work for an agent. With it off, the computer refuses the phone with `403` and names this command. The id is the one `agentx app devices` shows, where `ideas inbox` marks the phones that have it.
 
 No flags.
 

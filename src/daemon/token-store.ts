@@ -204,6 +204,7 @@ function isValidScope(s: string): boolean {
     s === "app" ||
     s === "app:live" ||
     s === "app:agents" ||
+    s === "app:ideas" ||
     s === "wall:portfolio" ||
     /^member:[a-z0-9][a-z0-9_-]{0,39}$/.test(s) ||
     /^guest:g-[a-z0-9]+-[a-z0-9]+$/.test(s)
