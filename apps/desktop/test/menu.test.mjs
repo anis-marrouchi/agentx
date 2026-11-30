@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import menu from "../dist/menu.js"
 
-const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "" }
+const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true }
 const calls = []
 const actions = {
   onToggleWindow: () => calls.push("toggle"),
@@ -18,7 +18,7 @@ const byLabel = (s, prefix) => items(s).find((i) => i.label.startsWith(prefix))
 
 test("all the controls are in the menu", () => {
   const labels = items(state()).map((i) => i.label)
-  assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Quit AgentX"])
+  assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Quit AgentX"])
   assert.equal(byLabel(state({ windowVisible: false }), "Show").label, "Show AgentX")
 })
 
