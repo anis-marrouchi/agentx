@@ -14,6 +14,7 @@ const SETTINGS = "/api/admin/wall/settings"
 /** A .env variable name, as the daemon checks it. */
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
 import type { SeedCtx } from "./seed-types"
+import type { HubUsage } from "../../../../../src/daemon/hub-usage-api"
 import pkg from "../../../../../package.json"
 import { baseFeed, liveExtras, pagesRead, pagesWall, pagesWrite } from "./seed-pages"
 import { approvalsExtras, settingsRead, settingsWrite } from "./seed-settings"
@@ -135,6 +136,8 @@ export class SimBackend {
       // The agents' pictures, for the Hub chat's answer labels (#2721): none
       // in the simulator, so each agent shows its initials.
       if (p === "/api/admin/pictures") return ok({ agent: {}, person: {}, editable: { agent: this.agents.map((a) => a.id), person: [] } })
+      // The composer's /usage card (#2755): one Claude account, two windows.
+      if (p === "/api/admin/hub/usage") return ok(this.hubUsage())
       if (p === "/api/admin/approvals") return ok({ desk: { count: this.waiting.length, later: 0, items: this.waiting.map((w, i) => this.deskItem(w, i)) }, ...approvalsExtras() })
       if (p === "/api/assistant/threads") return ok({ threads: this.threadsOf(q.get("agent") || "").map((t) => ({ id: t.id })) })
       if (p === "/api/assistant/thread") {
@@ -287,6 +290,19 @@ export class SimBackend {
       key: w.key, kind: "card", title: w.question, ask: w.question, facts: w.detail, agent: name,
       choices: w.choices, yes: w.choices ? undefined : "Yes", no: w.choices ? undefined : "No",
       askedAt: new Date(NOW - (10 + i) * 60_000).toISOString(),
+    }
+  }
+
+  private hubUsage(): HubUsage {
+    const at = NOW - 2 * 60_000
+    const rows = [
+      { window: "five_hour", utilization: 0.42, resetsAt: NOW + 3 * 3_600_000, at },
+      { window: "seven_day", utilization: 0.18, resetsAt: NOW + 4 * 86_400_000, at },
+    ]
+    return {
+      engines: [{ engine: SIM_TIER, rows, readAt: at, source: "plan" }],
+      windows: rows.map(({ window, utilization, resetsAt }) => ({ window, utilization, resetsAt })),
+      readAt: at, spend: null, registry: [],
     }
   }
 
