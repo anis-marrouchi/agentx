@@ -67,7 +67,7 @@ describe("Settings panes: one list, five groups", () => {
     expect(SETTINGS_PANES.every((p) => groups.has(p.group))).toBe(true)
     expect(new Set(SETTINGS_PANES.map((p) => p.id)).size).toBe(SETTINGS_PANES.length)
     expect(SETTINGS_PANES.map((p) => p.id)).toEqual([
-      "general", "agent", "menu", "inbox", "jobs", "actions", "approvals", "business", "guests", "channels", "whatsapp", "mesh", "machine", "diagnostics",
+      "general", "agent", "menu", "inbox", "jobs", "actions", "approvals", "business", "guests", "channels", "whatsapp", "mesh", "voice", "machine", "diagnostics",
     ])
     expect(paneDef("general").built).toBe(true)
     expect(paneDef("menu").built).toBe(true)

@@ -148,6 +148,7 @@ export function wallAnswerRoute(method: string, path: string): string | null {
 //   POST   /api/admin/wall/settings/approvals/requests/settings  requests (requests-panel.ts)
 //   POST   /api/admin/wall/settings/guests/<id>/<pause|resume|end>  a guest grant (wallGuestsTarget)
 //   POST   /api/admin/wall/settings/hub-layout                  simple or full, item switches (#2226 S1)
+//   POST   /api/admin/wall/settings/voice/settings, …/voice/key  voice engine and provider, Qwen Live key (#2796)
 export const WALL_SETTINGS_PREFIX = `${WALL_ACTIONS_PREFIX}/settings`
 const WALL_SETTINGS_WRITES = new Set([
   "POST /org/hold", "POST /org/chart", "POST /agents", "PATCH /agents", "DELETE /agents", "POST /agents/access",
@@ -176,6 +177,8 @@ const WALL_SETTINGS_WRITES = new Set([
   "POST /approvals/settings", "POST /approvals/requests/settings",
   // The Hub's layout (#2226 S1).
   "POST /hub-layout",
+  // Settings › Voice (#2796): the voice settings and the Qwen Live key.
+  "POST /voice/settings", "POST /voice/key",
 ])
 /** Settings reads that are the owner's alone: the handler refuses anyone
  *  else (admin-panel.ts, `owner`), since a GET is not under the write guard. */

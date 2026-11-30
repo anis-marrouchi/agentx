@@ -13,6 +13,7 @@ import { autonomyLevelSchema } from "@/guard/autonomy"
 import { sshServerSchema } from "@/agents/ssh-run"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
+import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { NOISE_MARKERS } from "@/voice/noise"
 import { FLOOR_DEFAULTS } from "@/voice/floor"
@@ -3068,6 +3069,22 @@ export const daemonConfigSchema = z.object({
        *  A holder that needs longer renews. */
       maxSeconds: z.number().int().min(5).max(14400).default(FLOOR_DEFAULTS.maxSeconds),
     }).default({}),
+    /** The orb's talk engine (#2796). "classic" is the turn-by-turn loop:
+     *  speech to text, the agent, then `provider` (system or ElevenLabs)
+     *  speaks. "qwen" is Qwen Live, full duplex: it listens while it
+     *  speaks and hands work to the agent in the background; `provider`
+     *  still speaks everything said outside the orb (narration, calls). */
+    live: z.object({
+      engine: z.enum(LIVE_ENGINES).default("classic"),
+      qwen: z.object({
+        /** Only as "${VAR}", the value in .env (literalSecretProblems). */
+        apiKey: z.string().optional(),
+        /** The Model Studio workspace: the host's first label. */
+        workspace: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "the workspace id: letters, digits and dashes").optional(),
+        region: z.enum(QWEN_LIVE_REGIONS).default("ap-southeast-1"),
+        model: z.string().min(1).max(80).default(QWEN_LIVE_DEFAULT_MODEL),
+      }).default({}),
+    }).default({}),
     /** The answer text AgentX Voice shows inside its pill. */
     card: z.object({
       /** Seconds the answer stays open once it has been spoken; 0 keeps
@@ -3658,6 +3675,10 @@ export function literalSecretProblems(raw: any): string[] {
     problems.push(...(["user", "password"] as const)
       .filter((k) => sender[k] !== undefined && !isRef(sender[k]))
       .map((k) => `mail.sender.${k}: put the value in .env and write "\${AGENTX_MAIL_${k.toUpperCase()}}" here`))
+  }
+  const qwen = raw?.voice?.live?.qwen
+  if (qwen && typeof qwen === "object" && qwen.apiKey !== undefined && !isRef(qwen.apiKey)) {
+    problems.push(`voice.live.qwen.apiKey: put the value in .env and write "\${${QWEN_LIVE_KEY_ENV}}" here`)
   }
   const oidc = raw?.wall?.signIn?.oidc
   if (oidc && typeof oidc === "object" && oidc.clientSecret !== undefined && !isRef(oidc.clientSecret)) {
