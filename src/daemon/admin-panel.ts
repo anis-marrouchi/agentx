@@ -193,6 +193,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "GET /api/admin/voice/settings":  () => proxyDaemonJson("/voice/settings"),
       "POST /api/admin/voice/settings": () => saveVoiceSettingsVia(body),
       "POST /api/admin/voice/key":      () => saveQwenLiveKey(body, voiceKeyDeps()),
+      "POST /api/admin/voice/test":     () => proxyDaemonPostJson("/voice/live/test", {}),
+      "GET /api/admin/voice/usage":     () => proxyDaemonJson("/voice/live/usage"),
     }
     const key = `${req.method} ${path}`
     const handler = dispatch[key]

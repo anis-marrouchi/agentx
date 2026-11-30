@@ -153,7 +153,7 @@ describe("Settings › Voice pane", () => {
   it("draws only rows search knows, under Connections, found by 'integrations'", () => {
     const html = render(base)
     const drawn = [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
-    expect(drawn).toEqual(["talk", "vo-engine", "vo-provider", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-model"])
+    expect(drawn).toEqual(["talk", "vo-engine", "vo-provider", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
     const index = buildSettingsIndex()
     for (const id of drawn) expect(index.some((e) => e.pane === "voice" && e.row === id), id).toBe(true)
     expect(paneDef("voice").group).toBe("connections")

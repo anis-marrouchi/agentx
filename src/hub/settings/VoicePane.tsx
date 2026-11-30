@@ -8,9 +8,9 @@
 // read back: the pane only knows whether one is set.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { apiGet } from "../api"
+import { apiFetch, apiGet } from "../api"
 import { Button } from "../ui"
-import { Choice, TextField, WriteNote, useWrite } from "./fields"
+import { Choice, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
 import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
 
@@ -84,6 +84,7 @@ export default function VoicePane() {
               pane={PANE} row="qw-region"
               control={<Choice label={rowDef(PANE, "qw-region").label} value={g.qwen.region} options={REGIONS} disabled={off} className="h-8 w-[220px]" onChange={(region) => save({ qwen: { region } })} />}
             />
+            <SettingsRow pane={PANE} row="qw-test" control={<TestButton disabled={off || !g.qwen.keySet || !g.qwen.workspace} />} />
             <Disclosure id="qwen-advanced" label="Advanced">
               <SettingsRow
                 pane={PANE} row="qw-model"
@@ -95,6 +96,24 @@ export default function VoicePane() {
       </div>
     </>
   )
+}
+
+/** Opens a session with the saved settings and says whether it worked. */
+function TestButton({ disabled }: { disabled: boolean }) {
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; text?: string }>({})
+  const run = async () => {
+    setState({ busy: true })
+    try {
+      const r = await apiFetch<{ ok: boolean; error?: string }>(SETTINGS_API + "voice/test", { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } })
+      setState(r.ok ? { ok: true, text: "Connected" } : { ok: false, text: r.error ?? "Could not connect" })
+    } catch (e) {
+      setState({ ok: false, text: (e as Error).message })
+    }
+  }
+  return <>
+    {state.text && <span role="status" className={state.ok ? "text-[13px] text-muted-foreground" : "text-[13px] text-destructive"}>{state.text}</span>}
+    <Button variant="outline" size="sm" disabled={disabled || state.busy} onClick={() => void run()}>{state.busy ? "Testing…" : "Test"}</Button>
+  </>
 }
 
 /** A key is typed, saved, and never shown again. With one set, Replace
