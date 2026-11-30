@@ -31,11 +31,16 @@
       <button type="button" class="btn btn-ghost" data-action="later">Later</button>
       <button type="button" class="btn btn-ghost" data-action="decline">Decline</button>
     </div>
+    <!-- #2523: an agent call in progress. -->
+    <div id="call-actions" class="pill-actions pill-call-actions"data-slot="orb-call-actions" hidden>
+      <button type="button" class="btn btn-ghost" data-action="hangup">Hang up</button>
+    </div>
   </section>
   <!-- Room for the #2464 assistant panel (design note v3): empty in PR 2. -->
   <div id="panel" data-slot="orb-panel" hidden></div>
 </main>
 <script src="orb-cues.js"></script>
+<script src="orb-ring.js"></script>
 <script src="orb.js"></script>
 </body>
 </html>

@@ -224,6 +224,8 @@ body {
 [data-state="callback"] .pill-text { color: var(--ax-muted); font-size: 12.5px; }
 
 .pill-actions { display: flex; gap: 4px; margin-top: 10px; }
+/* #2523: Hang up sits under centred text, so it is centred too. */
+.pill-call-actions { justify-content: center; margin-top: 6px; }
 .btn {
   height: 32px;
   padding: 0 12px;

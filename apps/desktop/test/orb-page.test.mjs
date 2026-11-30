@@ -43,10 +43,15 @@ function page() {
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "call"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
-  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds"]) bridge[k] = (cb) => (on[k] = cb)
+  for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush"]) bridge[k] = (cb) => (on[k] = cb)
+  // The ring tone (#2523, orb-ring.js): on or off, in order.
+  const rings = []
+  // What the microphone meter reads (#2523 hands-free): see the analyser below.
+  const sample = { value: undefined }
+  const ringStub = { start: () => rings.push("start"), stop: () => rings.push("stop") }
   bridge.sounds = () => Promise.resolve(true)
   // The sound cues (#2626): what the page asked for, in order.
   const cues = []
@@ -70,7 +75,7 @@ function page() {
     }
   }
   const ctx = {
-    window: { agentxOrb: bridge, agentxOrbCues: cueStub },
+    window: { agentxOrb: bridge, agentxOrbCues: cueStub, agentxOrbRing: ringStub },
     document: {
       getElementById: (id) => (els[id] ||= el()),
       documentElement: { style: { setProperty() {} } },
@@ -88,7 +93,8 @@ function page() {
     MediaRecorder,
     AudioContext: class {
       createAnalyser() {
-        return { fftSize: 512, getByteTimeDomainData() {} }
+        // Unset: every sample reads 0, the loudest the meter shows. 128 is quiet.
+        return { fftSize: 512, getByteTimeDomainData: (buf) => sample.value !== undefined && buf.fill(sample.value) }
       }
       createMediaStreamSource() {
         return { connect() {} }
@@ -119,6 +125,8 @@ function page() {
     els,
     ctx,
     cues,
+    rings,
+    sample,
     state: () => els.stage.dataset.state,
     text: () => els.text.textContent,
     calls,
@@ -420,4 +428,111 @@ test("#2626: the tray setting reaches the cues", () => {
   const p = page()
   p.on.onSounds(false)
   assert.equal(p.cues.at(-1), "off")
+})
+
+// --- Agent calls (#2523 item 0, 0f) ---
+
+const ringingView = { state: "callback", title: "Secretary is calling", text: "The invoice is late." }
+
+test("#2523: a ringing call shows Answer / Later / Decline, and each button tells the app", () => {
+  const p = page()
+  p.on.onState(ringingView)
+  assert.equal(p.state(), "callback")
+  assert.equal(p.els.actions.hidden, false)
+  assert.equal(p.els["call-actions"].hidden, true)
+  for (const action of ["answer", "later", "decline"]) p.els.actions.listeners.click({ target: { dataset: { action } } })
+  assert.deepEqual(named(p, "call").map((c) => c[1]), ["answer", "later", "decline"])
+})
+
+test("#2523: a tap on the ringing orb answers; a drag does not", () => {
+  const p = page()
+  p.on.onState(ringingView)
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  assert.deepEqual(named(p, "call").map((c) => c[1]), ["answer"])
+  assert.equal(p.mic.requests.length, 0, "answering never opens the microphone by itself")
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointermove(at(40, 40))
+  p.els.orb.listeners.pointerup(at(40, 40))
+  assert.equal(named(p, "call").length, 1)
+})
+
+test("#2523: the talk key answers a ringing call instead of recording", () => {
+  const p = page()
+  p.on.onState(ringingView)
+  p.on.onTalk("start")
+  p.on.onTalk("stop")
+  assert.deepEqual(named(p, "call").map((c) => c[1]), ["answer"])
+  assert.equal(p.mic.requests.length, 0)
+})
+
+test("#2523: the page rings its own tone only when the app says so", () => {
+  const p = page()
+  p.on.onRing(true)
+  p.on.onRing(false)
+  assert.deepEqual(p.rings, ["start", "stop"])
+})
+
+test("#2523: on a call the pill keeps Hang up, and it tells the app", () => {
+  const p = page()
+  p.on.onState({ state: "idle", title: "Secretary", text: "On the call.", call: true })
+  assert.equal(p.els["call-actions"].hidden, false)
+  assert.equal(p.els.actions.hidden, true)
+  p.els["call-actions"].listeners.click({ target: { dataset: { action: "hangup" } } })
+  assert.deepEqual(named(p, "call").map((c) => c[1]), ["hangup"])
+  p.on.onState({ state: "idle" })
+  assert.equal(p.els["call-actions"].hidden, true, "no call: no Hang up")
+})
+
+async function handsFree() {
+  const p = page()
+  p.on.onState({ state: "idle", title: "Secretary", text: "On the call.", call: true })
+  p.on.onListen()
+  assert.equal(p.mic.requests.length, 1, "the agent spoke: the orb listens, no key held")
+  p.sample.value = 128 // the room is quiet when the microphone opens
+  p.mic.requests[0].grant()
+  await settle()
+  p.recorders[0].ondataavailable({ data: new Blob(["x"]) })
+  return p
+}
+
+test("#2523: hands-free, the answer is sent after a quiet moment once speech was heard", async () => {
+  const p = await handsFree()
+  p.sample.value = 0 // speech
+  p.frame()
+  p.sample.value = 128 // quiet
+  p.later(1_000)
+  p.frame()
+  assert.equal(named(p, "final").length, 0, "not yet")
+  p.later(600)
+  p.frame()
+  await settle()
+  assert.equal(named(p, "final").length, 1, "sent")
+  assert.equal(p.state(), "thinking")
+})
+
+test("#2523: hands-free, nothing said for 8 s drops the take and sends nothing", async () => {
+  const p = await handsFree()
+  p.sample.value = 128
+  p.later(8_100)
+  p.frame()
+  await settle()
+  assert.equal(named(p, "final").length, 0)
+  assert.equal(named(p, "cancel").length, 1, "the app rests the orb on the call")
+  assert.equal(p.mic.stopped, 1, "the microphone is closed")
+})
+
+test("#2523: hang-up hushes the page: it stops listening, sends nothing, stops the ring", async () => {
+  const p = await handsFree()
+  p.on.onHush()
+  await settle()
+  assert.equal(named(p, "final").length, 0)
+  assert.equal(p.mic.stopped, 1)
+  assert.deepEqual(p.rings, ["stop"])
+})
+
+test("#2523: the orb does not start listening hands-free while it is busy", async () => {
+  const p = await recording()
+  p.on.onListen()
+  assert.equal(p.mic.requests.length, 1, "the take going on is the only one")
 })

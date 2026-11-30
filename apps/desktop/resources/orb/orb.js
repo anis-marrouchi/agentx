@@ -16,7 +16,7 @@
 // state stops the reading at once. FADE_MS is PHRASE_FADE_MS in orb-flow.ts.
 //
 // For screenshots and checks the state can also come from the address:
-// orb.html?state=thinking&title=…&text=…&level=0.6
+// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking", error on a failure.
@@ -27,8 +27,14 @@
   const EVERY_MS = 2500
   const MAX_MS = 120000
   const FADE_MS = 220
+  // Hands-free on a call (#2523): a take ends after this much quiet once
+  // speech was heard, and is dropped when nothing was said for NO_SPEECH_MS.
+  const SPEECH_LEVEL = 0.12
+  const SILENCE_MS = 1500
+  const NO_SPEECH_MS = 8000
   const bridge = window.agentxOrb || null
   const cues = window.agentxOrbCues || null
+  const ringTone = window.agentxOrbRing || null
   const $ = (id) => document.getElementById(id)
   const stage = $("stage")
   const orb = $("orb")
@@ -49,6 +55,8 @@
     read(phrases.length ? phrases : null, s.text || "")
     $("pill").hidden = !s.title && !s.text && !phrases.length
     $("actions").hidden = state !== "callback"
+    // An agent call in progress (#2523): Hang up stays on the pill.
+    $("call-actions").hidden = !s.call || state === "callback"
     const unread = Math.max(0, Math.floor(Number(s.unread) || 0))
     $("unread").hidden = unread === 0
     $("unread").textContent = unread > 99 ? "99+" : String(unread)
@@ -129,7 +137,8 @@
     return new Blob(rec.chunks, { type })
   }
 
-  async function startTalk() {
+  /** @param {boolean} [handsFree] on a call, after the agent spoke: no key held, ends on quiet */
+  async function startTalk(handsFree) {
     if (rec || wanted) return
     wanted = true
     if (opening) {
@@ -164,15 +173,46 @@
       return
     }
     const mr = new MediaRecorder(stream)
-    rec = { mr, stream, chunks: [], t0: Date.now(), lastPass: Date.now(), busy: 0, meter: null, timer: 0, words: "" }
+    rec = { mr, stream, chunks: [], t0: Date.now(), lastPass: Date.now(), busy: 0, meter: null, timer: 0, words: "", handsFree: handsFree === true, heard: 0 }
     mr.ondataavailable = (e) => e.data && e.data.size && rec && rec.chunks.push(e.data)
     mr.start(500)
     cues?.play("ready")
     rec.meter = meterOf(stream, (v) => {
       level(v)
+      if (rec && rec.handsFree && quietEnd(v)) return
       if (rec) maybePass()
     })
     rec.timer = setTimeout(() => stopTalk(), MAX_MS)
+  }
+
+  // Hands-free (#2523): true when the take ended here, sent after quiet or
+  // dropped because nothing was said.
+  function quietEnd(v) {
+    const now = Date.now()
+    if (v >= SPEECH_LEVEL) rec.heard = now
+    if (rec.heard && now - rec.heard >= SILENCE_MS) {
+      stopTalk()
+      return true
+    }
+    if (!rec.heard && now - rec.t0 >= NO_SPEECH_MS) {
+      dropTake(true)
+      return true
+    }
+    return false
+  }
+
+  /** Ends a take without sending it. `tell`: the app rests the orb. */
+  function dropTake(tell) {
+    wanted = false
+    if (!rec) return
+    const r = rec
+    rec = null
+    clearTimeout(r.timer)
+    r.meter?.stop()
+    level(0)
+    r.mr.onstop = () => r.stream.getTracks().forEach((t) => t.stop())
+    r.mr.stop()
+    if (tell) bridge?.cancel()
   }
 
   // C11: one pass at a time, every 2.5 s at most, only under the cap.
@@ -352,6 +392,11 @@
       press.stopped = true
       return
     }
+    // A ringing call (#2523): the orb is the Answer button.
+    if (before === "callback") {
+      press.answer = true
+      return
+    }
     if (before === "idle") {
       // Talk only once it is clearly a hold, not the start of a drag.
       press.holdTimer = setTimeout(() => {
@@ -378,6 +423,7 @@
     if (!press) return
     clearTimeout(press.holdTimer)
     if (press.holding) stopTalk()
+    else if (press.answer && !press.dragging) bridge?.call?.("answer")
     else if (!press.dragging && press.before === "idle" && !$("pill").hidden) {
       // A tap while a note is being read (#2597): put it away and rest.
       stopReading()
@@ -407,10 +453,35 @@
 
   // The talk key from the app (global-key.ts): hold mode gives start then
   // stop; press-twice gives the same two edges on two presses.
-  bridge?.onTalk((edge) => (edge === "start" ? startTalk() : stopTalk()))
+  // While a call rings, the talk key answers it (#2523).
+  bridge?.onTalk((edge) => {
+    if (stage.dataset.state === "callback") return edge === "start" && bridge.call?.("answer")
+    return edge === "start" ? startTalk() : stopTalk()
+  })
+
+  // --- Agent calls (#2523 item 0) ---
+  // The buttons on the pill: Answer, Later, Decline while it rings; Hang up on the call.
+  for (const id of ["actions", "call-actions"]) {
+    $(id).addEventListener("click", (e) => {
+      const action = e.target && e.target.dataset ? e.target.dataset.action : ""
+      if (action) bridge?.call?.(action)
+    })
+  }
+  // The ring tone, where the app plays no system sound itself.
+  bridge?.onRing?.((on) => (on ? ringTone?.start() : ringTone?.stop()))
+  // The agent finished speaking on the call: listen for the answer, no key held.
+  bridge?.onListen?.(() => {
+    if (!rec && !wanted && stage.dataset.state === "idle") startTalk(true)
+  })
+  // The call ended: stop listening and playing, send nothing.
+  bridge?.onHush?.(() => {
+    ringTone?.stop()
+    dropTake(false)
+    stopPlaying(false)
+  })
 
   const q = new URLSearchParams(location.search)
-  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "" })
+  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1" })
   bridge?.onState(render)
   // The tray's "Orb sounds" (#2626): asked once, then told on every change.
   bridge?.onSounds?.((yes) => cues?.enable(yes))

@@ -42,6 +42,16 @@ To hang up, do one of these:
 
 After you hang up, the agent writes a two-to-three-sentence summary. It appears in the dashboard's **Ask** drawer history, titled **Call: …** followed by the reason.
 
+## Answer on the desktop app's orb
+
+The AgentX desktop app's floating orb rings in the same way as the AgentX Voice pill, on macOS, Windows and Linux. It rings only while the orb is open. When the orb is closed, the call rings your phone as usual.
+
+- The pill under the orb shows who is calling and why. On macOS you hear the ring sound set in `calls.ringSound`. On Windows and Linux the orb plays its own ring tone.
+- **Answer**, **Later** or **Decline** on the pill. A click on the orb, or the talk key, also answers. **Later** rings the call again after 10 minutes.
+- After you answer, the agent speaks first. When it stops, the orb listens: speak, then pause, and what you said goes to the agent. If you say nothing for 8 seconds, the orb stops listening. Hold the orb to talk again.
+- To hang up, click **Hang up**, say "bye" or "hang up", or close the orb.
+- While the orb records or an agent is answering, a new call waits and rings once the orb is free.
+
 ## Answer on your phone
 
 A call from an agent also rings your phone, as a notification that looks and sounds like a call. It works with the [phone app](mobile-app.md) and with [ntfy](../jobs/notifications.md#1-get-messages-on-your-phone), whichever your notifications go to.
