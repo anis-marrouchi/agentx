@@ -21,6 +21,7 @@ import { waitForHandoffReply } from "./demo-handoff"
 import { busyPorts, cliCommand, configStartupTimeout, ledgerHint, resolveStartupTimeout } from "./demo-startup"
 import { openBrowser } from "@/utils/open-browser"
 import { freshHubSetting } from "@/hub/layout"
+import { withoutStateLines } from "@/agents/run-state"
 
 interface NodeSpec {
   dir: string
@@ -77,7 +78,7 @@ function buildSpecs(root: string, basePort: number, cmd: string, filesKept: bool
             match: "Builder reports",
             thinking: "Fix confirmed and pipeline green — close the loop with the customer.",
             reply:
-              "Resolved ✅ — builder patched checkout.test.ts (Node 22 crypto import), MR !47 merged, pipeline green. Customer thread updated." + ledgerHint(cmd, filesKept),
+              "Fix ready — builder patched checkout.test.ts (Node 22 crypto import), pipeline green. MR !47 waits for your approval: no agent merges on its own. Customer update drafted." + ledgerHint(cmd, filesKept),
             delayMs: 800,
           },
         ],
@@ -100,7 +101,10 @@ function buildSpecs(root: string, basePort: number, cmd: string, filesKept: bool
             match: "checkout\\.test\\.ts|CI is red",
             thinking: "Reproducing on Node 22… crypto.webcrypto import moved. Patching the test setup, rerunning the suite.",
             reply:
-              "Fixed. checkout.test.ts assumed the legacy crypto.webcrypto import — patched for Node 22, suite green locally. Opened MR !47 on demo/shop; pipeline is green. Handing back to @cx.",
+              "Fixed. checkout.test.ts assumed the legacy crypto.webcrypto import — patched for Node 22, suite green locally. Opened MR !47 on demo/shop; pipeline is green. It waits for your approval. Handing back to @cx.\n" +
+              // A hand-off run states its job's state (agents/run-state.ts);
+              // without this line the registry adds "[Job stalled]" (#2746).
+              "State: done — MR !47 opened, pipeline green",
             delayMs: 1400,
             chunkMs: 40,
           },
@@ -367,8 +371,9 @@ export const demo = new Command()
           senderAgentId: "cx",
           text: DELEGATION,
         })
+        // The state line is for the registry, not for the person watching.
         const builderReply = typeof s2.taskId === "string"
-          ? await waitForHandoffReply((path) => getJson(specs[0].port, path), s2.taskId, "cx")
+          ? withoutStateLines(await waitForHandoffReply((path) => getJson(specs[0].port, path), s2.taskId, "cx"))
           : "(no reply)"
         say("@builder (vps-nyc)", builderReply, chalk.yellow)
 
