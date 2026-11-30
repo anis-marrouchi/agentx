@@ -18,7 +18,7 @@
 
 </div>
 
-Claude Code, Codex and OpenCode do real work, but only while you sit at the terminal. AgentX keeps them working when you are away:
+In three steps:
 
 1. **Give each agent a job.** Answer clients, send the daily report, or work on an issue.
 2. **It works in your team's tools.** WhatsApp, Telegram, GitLab, GitHub and schedules, on a machine you own.
@@ -34,11 +34,7 @@ Claude Code, Codex and OpenCode do real work, but only while you sit at the term
 
 The [desktop app](docs/guides/desktop-app.md) (an unsigned preview build) and the [phone app](docs/dashboard/mobile-app.md) (pairing over Tailscale) are **advanced**. Set them up after AgentX runs in the browser.
 
-**Install, for those who use a terminal.** Try the demo first. No account, no API key, no paid model calls:
-
-```sh
-npx agentix-cli demo
-```
+For developers: AI coding tools such as Claude Code, Codex and OpenCode do real work, but only while you sit at the terminal. AgentX keeps them working when you are away.
 
 ## Why this exists
 
@@ -55,13 +51,9 @@ Everything an agent did is recorded and shown in the dashboard. It runs on your 
 
 ## See it without an account
 
-With Node.js 22.19 or newer, up to 26 (tested on 22, 24, 25 and 26), run:
+The quickest way is to [try it in your browser](https://agentx-docs.pages.dev/try): nothing to install. If you use a terminal, the demo command is under [Install](#install).
 
-```sh
-npx agentix-cli demo
-```
-
-The demo starts three local AgentX daemons (the background service that runs the agents) and sends a task between them. Routing, network calls and the event record are real. Model responses are scripted, so the demo makes no billable model calls. The terminal prints the dashboard addresses. The first run downloads the package, which takes a minute or two. [What to expect](docs/see-it-first.md).
+The terminal demo starts three local AgentX daemons (the background service that runs the agents) and sends a task between them. Routing, network calls and the event record are real. Model responses are scripted, so the demo makes no billable model calls. The terminal prints the dashboard addresses. The first run downloads the package, which takes a minute or two. [What to expect](docs/see-it-first.md).
 
 ![AgentX Monitor showing tasks that need your attention in the current dashboard](docs/public/screenshots/monitor-only-you.png)
 
@@ -126,9 +118,11 @@ A monthly dollar budget for an agent, a project, or all agents together. At 100%
 **Right for you if:**
 
 - you already use Claude Code, Codex, OpenCode or a model API key ([what it costs](docs/help/costs.md));
-- you can run one command in a terminal;
+- you, or a teammate, can run one command in a terminal;
 - your clients or your team already work in WhatsApp, Telegram, email, GitLab or GitHub;
 - you want the agents, and what they see, on a machine you control ([your data](docs/your-data.md)).
+
+No technical teammate? [Try it in your browser](https://agentx-docs.pages.dev/try) first, and share the page with someone who can install it.
 
 **Not for you yet if:**
 
@@ -140,7 +134,13 @@ A monthly dollar budget for an agent, a project, or all agents together. At 100%
 
 ## Install
 
-One command, on macOS or Linux with **Node.js 22.19 or newer, up to 26**:
+Try the demo first. No account, no API key, no paid model calls:
+
+```sh
+npx agentix-cli demo
+```
+
+To install, one command, on macOS or Linux with **Node.js 22.19 or newer, up to 26** (tested on 22, 24, 25 and 26):
 
 ```sh
 npx agentix-cli start

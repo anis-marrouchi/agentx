@@ -20,7 +20,7 @@ Pick an example and watch. Press **Full screen** to see it large.
 
 To run AgentX on your own computer, see [Install](/install).
 
-## Look under the hood: a real Linux shell
+## For developers: a real Linux shell
 
 Press **Start Linux**. A real Linux kernel ([unkernel](https://github.com/pithings/unkernel)) boots Alpine Linux in this tab, on your device. Then type `agentx demo`.
 

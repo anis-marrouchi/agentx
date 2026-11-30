@@ -38,7 +38,7 @@ AgentX has two parts that run side by side:
   2. [Create your first agent](./first-agent.md).
   3. [Connect Telegram](./connect-telegram.md).
 
-The dashboard opens on the [Hub](./dashboard/hub.md): every task as a post, with its thread. Its nav on the left (a menu from the top bar on a phone) starts with **Hub** and **Waiting on you**, then **Jobs**, **Live**, **Projects**, **Activity**, **Schedules**, **Workflows**, **Reviews**, **Failures**, **Agents**, **People**, **Org** and **Cost**. Start with **Waiting on you** to see what still needs a person. [The dashboard](./dashboard/index.md) says where each thing is.
+In the dashboard, start with **Waiting on you**: it shows what still needs a person. [The dashboard](./dashboard/index.md) says where everything else is.
 
 New words, such as *node*, *mesh* or *schedule*, are explained in plain terms in the [glossary](reference/glossary.md).
 
