@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.339.0](https://github.com/anis-marrouchi/agentx/compare/v0.338.0...v0.339.0) (2026-11-30)
+
+
+### Features
+
+* **hub:** Task page side panel shows the run's artifacts and its other runs ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101)) ([#2710](https://github.com/anis-marrouchi/agentx/issues/2710)) ([9a774e8](https://github.com/anis-marrouchi/agentx/commit/9a774e8d256cb4338e98198aa2975de00740f8bc))
+
 ## [0.338.0](https://github.com/anis-marrouchi/agentx/compare/v0.337.0...v0.338.0) (2026-11-30)
 
 
