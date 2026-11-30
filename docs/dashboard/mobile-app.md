@@ -128,6 +128,18 @@ The QR code carries the key after a `#` in the link, which browsers never send t
 
 The pairing code gives the phone the same key. The computer keeps only a scrambled form of the code, so the file it sits in (`.agentx/pair-codes.json`) can't be used without the code itself. To stop guessing, the app refuses all codes for 5 minutes after too many wrong ones, and it answers every wrong, expired or used code in exactly the same way. Each attempt is written to the dashboard's log.
 
+### Live talk from the phone
+
+When **Settings › Voice** uses live voice, the Android app's Talk call talks live, the same way as the desktop orb. You can cut in while the agent is speaking. The phone opens `/api/app/voice/live`, which `tailscale serve` already shares under `/api/app/…`, so there is nothing more to set up. The dashboard checks the phone's key, then passes the talk on to the computer's own live voice. It sends nothing the phone sent with it: no key, cookie or page address. The computer's live voice itself stays closed to the tailnet.
+
+- **One talk per phone.** A new talk from the same phone ends the one before it.
+- **A quiet talk ends.** After 2 minutes with no speech from the phone, no voice from the computer and no task running, the talk ends, so a call left open in a pocket does not use live voice minutes.
+- **Only this computer's agents.** A live talk with an agent on another connected computer goes on turn by turn.
+- **What is said is kept in the Hub.** A live talk is added to the agent's chat in the Hub. It does not show in the phone's **Chat** tab.
+- **Minutes from the phone are counted apart.** The usage count (`GET /api/admin/voice/usage`) gives `last30DaysPhoneSeconds` next to `last30DaysSeconds`, and each talk's line says `"via": "phone"`.
+
+If the phone's key is missing or revoked, the talk is refused and written to the dashboard's log, as any other refused phone request is. If the live voice is off, can't start or stops, the call says so and goes on turn by turn.
+
 ## Check it worked
 
 1. **Terminal (computer):** run `agentx app devices`. Your phone is listed as `active`.
