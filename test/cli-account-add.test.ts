@@ -11,7 +11,7 @@ import { claudeWho, codexWho, readCodexAccount } from "../src/agents/cli-account
 import { hubAccountDialogHtml, hubAccountsHtml, hubAccountsLoginRunning } from "../src/daemon/ui/pages/hub-status"
 
 // #2113 D1–D4: Add account signs in first and keeps the account only then,
-// named after its login email; the rows show the email, the account in use
+// named <provider>-<n>, never after the email; the rows show the email, the account in use
 // is marked, folders wait behind Details.
 
 const EMAIL = "sam.rivers@example.test"
@@ -32,17 +32,16 @@ beforeEach(() => { home = mkdtempSync(join(tmpdir(), "acct-add-")); file = join(
 afterEach(() => rmSync(home, { recursive: true, force: true }))
 
 describe("the name AgentX gives a new account", () => {
-  it("is the email's part before @, -2 when taken, the vendor's name without an email", () => {
-    expect(accountNameFor("claude", EMAIL, [])).toBe("sam-rivers")
-    expect(accountNameFor("claude", EMAIL, ["sam-rivers"])).toBe("sam-rivers-2")
-    expect(accountNameFor("claude", "default@x.test", [])).toBe("default-2")
-    expect(accountNameFor("antigravity", undefined, [])).toBe("antigravity-2")
-    expect(accountNameFor("antigravity", undefined, ["antigravity-2"])).toBe("antigravity-3")
+  it("is <provider>-<n> from 2, the next n when taken, never the email", () => {
+    expect(accountNameFor("claude", [])).toBe("claude-2")
+    expect(accountNameFor("claude", ["claude-2"])).toBe("claude-3")
+    expect(accountNameFor("codex", ["claude-2"])).toBe("codex-2")
+    expect(accountNameFor("antigravity", ["antigravity-2", "antigravity-4"])).toBe("antigravity-3")
   })
   it("is written with its email, and a folder is not added twice", () => {
-    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toBe("sam-rivers")
-    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toBe("sam-rivers")
-    expect(readCliAccounts(file).claude?.profiles).toEqual([{ name: "sam-rivers", dir: "/acc/x", email: EMAIL }])
+    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toBe("claude-2")
+    expect(addSignedInAccount("claude", "/acc/x", EMAIL, file)).toBe("claude-2")
+    expect(readCliAccounts(file).claude?.profiles).toEqual([{ name: "claude-2", dir: "/acc/x", email: EMAIL }])
   })
   it("drops an email that is not one when the file is read", () => {
     addSignedInAccount("codex", "/acc/y", "not an email", file)
@@ -53,7 +52,7 @@ describe("the name AgentX gives a new account", () => {
 describe("Add account signs in first (D1, D2)", () => {
   const claudeStatus = (out: string) => ({ bin: () => "/bin/claude", run: async () => out })
 
-  it("keeps the account only after the sign-in worked, named after its email", async () => {
+  it("keeps the account only after the sign-in worked, named claude-2 with its email kept", async () => {
     const child = fakeChild()
     const v = await startNewAccount("claude", { home, file, bin: () => "/bin/claude", spawn: () => child, urlWaitMs: 20,
       status: claudeStatus(JSON.stringify({ loggedIn: true, email: EMAIL, subscriptionType: "max", orgId: "org-secret" })) })
@@ -68,8 +67,8 @@ describe("Add account signs in first (D1, D2)", () => {
     expect(child.written).toBe("abc\n")
     child.exitCode = 0; child.emit("exit", 0)
     await tick()
-    expect(pendingLogin("claude")).toMatchObject({ state: "done", added: "sam-rivers", email: EMAIL })
-    expect(readCliAccounts(file).claude?.profiles).toEqual([{ name: "sam-rivers", dir, email: EMAIL }])
+    expect(pendingLogin("claude")).toMatchObject({ state: "done", added: "claude-2", email: EMAIL })
+    expect(readCliAccounts(file).claude?.profiles).toEqual([{ name: "claude-2", dir, email: EMAIL }])
     expect(readFileSync(file, "utf8")).not.toContain("org-secret")
     stopLogin("claude", v.name)
     // A done account stays when its pop-up is gone.
@@ -169,16 +168,16 @@ describe("codex app-server always ends (condition 3)", () => {
 
 describe("the picker and the pop-up (D1, D3, D4)", () => {
   const esc = (s: string) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-  const view = [{ provider: "claude", label: "Claude Code", envVar: "CLAUDE_CONFIG_DIR", signIn: "", active: "sam-rivers", inAppSignIn: true,
+  const view = [{ provider: "claude", label: "Claude Code", envVar: "CLAUDE_CONFIG_DIR", signIn: "", active: "claude-2", inAppSignIn: true,
     profiles: [
       { name: "default", dir: "/h/.claude", exists: true, signIn: "signed-in" as const, email: "lee.park@example.test", plan: "max" },
-      { name: "sam-rivers", dir: "/h/.agentx/accounts/claude-new-abc123", exists: true, signIn: "signed-in" as const, email: EMAIL },
+      { name: "claude-2", dir: "/h/.agentx/accounts/claude-new-abc123", exists: true, signIn: "signed-in" as const, email: EMAIL },
     ] }]
 
   it("lists the account in use first, marked, each row by its email, one click to switch", () => {
     const h = hubAccountsHtml(view, esc, { check: "<svg data-i=check></svg>" })
     expect(h.indexOf(EMAIL)).toBeLessThan(h.indexOf("lee.park@example.test"))
-    expect(h).toMatch(/data-name="sam-rivers" aria-pressed="true" aria-current="true"[^>]*><span class="hsa__mark"><svg data-i=check>/)
+    expect(h).toMatch(/data-name="claude-2" aria-pressed="true" aria-current="true"[^>]*><span class="hsa__mark"><svg data-i=check>/)
     expect(h).toContain('data-name="default" aria-pressed="false"')
     expect(h).toContain("In use")
     expect(h).toContain("Max")

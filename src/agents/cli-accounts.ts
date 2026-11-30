@@ -241,15 +241,13 @@ export function autoUseCliAccount(provider: CliProvider, from: string, to: strin
 
 /**
  * The name AgentX gives an account signed in from Add account (#2113 D1):
- * the part of its email before @, in name letters, else `<provider>-<n>`;
- * a taken name gets -2, -3….
+ * `<provider>-<n>`, the first n from 2 not taken. Never the email: names
+ * go into run records, /usage/plan, the node report and mesh usage (C4);
+ * the email stays in cli-accounts.json and the Hub API only.
  */
-export function accountNameFor(provider: CliProvider, email: string | undefined, taken: string[]): string {
+export function accountNameFor(provider: CliProvider, taken: string[]): string {
   const used = new Set([DEFAULT_PROFILE, ...taken])
-  const local = (email ?? "").split("@")[0].toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 36)
-  const base = local && NAME_RE.test(local) ? local : provider
-  if (base !== provider && !used.has(base)) return base
-  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`
+  for (let n = 2; ; n++) if (!used.has(`${provider}-${n}`)) return `${provider}-${n}`
 }
 
 /**
@@ -263,7 +261,7 @@ export function addSignedInAccount(provider: CliProvider, dir: string, email: st
   const had = s.profiles.find((x) => x.dir === dir)
   if (had) return had.name
   const clean = cleanEmail(email)
-  const name = accountNameFor(provider, clean, s.profiles.map((x) => x.name))
+  const name = accountNameFor(provider, s.profiles.map((x) => x.name))
   s.profiles.push({ name, dir, ...(clean && { email: clean }) })
   state[provider] = s
   writeCliAccounts(state, file)

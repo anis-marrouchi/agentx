@@ -273,7 +273,6 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 @media (min-width: 1181px) { .wcx { height: calc(100vh - 30px); } }
 .hs__acct { font: inherit; color: var(--ax-text-2); background: none; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); padding: 1px 10px; cursor: pointer; }
 .hs__acct[aria-expanded="true"] { border-color: var(--ax-accent); color: var(--ax-text); }
-.hsa__p legend small { color: var(--ax-muted); font-weight: 400; font-family: var(--ax-mono); }
 /* Account rows (#2113 D3, D4): the account in use is marked; a click on another row switches. */
 .hsa__h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .hsa__new { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ax-fs-xs); padding: 2px 8px; }

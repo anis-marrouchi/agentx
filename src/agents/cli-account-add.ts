@@ -3,7 +3,7 @@
 // The Hub's Add account asks no name or folder. AgentX makes a fresh folder,
 // runs the CLI's own sign-in in it (cli-account-login.ts startLogin), and
 // writes the account to cli-accounts.json only once the CLI reports a
-// sign-in, named after its login email (addSignedInAccount).
+// sign-in, named `<provider>-<n>` (addSignedInAccount).
 
 import { randomBytes } from "node:crypto"
 import { mkdirSync, rmSync } from "node:fs"
@@ -13,7 +13,7 @@ import { logger } from "@/utils/logger"
 
 /**
  * Add account (#2113 D1, D2): sign in to a fresh folder first, and keep the
- * account only when that worked, named after its login email. A cancelled,
+ * account only when that worked, named `<provider>-<n>`. A cancelled,
  * failed or timed-out sign-in leaves no account and no folder.
  */
 export function startNewAccount(provider: CliProvider, deps: LoginDeps & { status?: StatusDeps; file?: string; home?: string } = {}): Promise<LoginView> {
