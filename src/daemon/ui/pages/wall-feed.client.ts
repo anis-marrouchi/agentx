@@ -198,14 +198,19 @@ export const WALL_FEED_SCRIPT = String.raw`
       if (c && c.textContent !== String(n[b.getAttribute('data-tab')])) c.textContent = String(n[b.getAttribute('data-tab')]);
     });
   }
-  /** "Synced 10:04", or "Not synced since 10:04" and Retry once stale. */
+  /** "Synced 10:04", or "Not synced since 10:04" and Retry once stale.
+   *  While the live stream is up the feed is read when work moves and every
+   *  5 min, so it is stale only past that; while the stream is down and being
+   *  opened again, "Reconnecting" (#2101 R21b, wall-sync.client.ts). */
   function fdPaintSync(ms, failed) {
-    var stale = failed || Date.now() - ms > 120000;
+    var down = !!S.liveDown;
+    var stale = failed || Date.now() - ms > (S.liveEs && !down ? SYNC_SAFETY_MS + 60000 : 120000);
     $('wall-synced').textContent = fdClock(ms);
     $('wall-synced').setAttribute('datetime', new Date(ms).toISOString());
     $('wall-synced').setAttribute('title', stamp(ms));
-    $('wall-sync-w').textContent = stale ? 'Not synced since' : 'Synced';
+    $('wall-sync-w').textContent = down && !failed ? 'Reconnecting… synced' : stale ? 'Not synced since' : 'Synced';
     $('wall-synced').parentNode.classList.toggle('is-stale', stale);
+    $('wall-synced').parentNode.classList.toggle('is-reconnecting', down && !failed);
     $('wall-refresh').setAttribute('aria-label', stale ? 'Retry' : 'Refresh');
     $('wall-refresh').setAttribute('title', stale ? 'Retry' : 'Refresh');
   }
@@ -581,6 +586,8 @@ button[data-tab="failed"] .fd-n:not(:empty) { color: var(--ax-red-ink); }
 .fd-sync .fd-ib { width: 24px; height: 24px; }
 .fd-sync .fd-ib svg { width: 14px; height: 14px; }
 .fd-sync.is-stale > svg { display: none; }
+.fd-sync.is-reconnecting { color: var(--ax-amber-ink); }
+.fd-sync.is-reconnecting > svg { display: none; }
 .ax-wall.is-posts .ax-wall__sub { padding: 0; }
 .ax-wall.is-posts .ax-wall__sub .ax-wall__count:not(:has(.ax-wall__asker)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ax-wall.is-posts .ax-wall__sub .ax-wall__count:has(.ax-wall__asker) { display: block; padding: 8px 0 0; }

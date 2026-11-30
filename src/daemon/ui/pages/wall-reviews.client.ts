@@ -98,7 +98,7 @@ export const WALL_REVIEWS_SCRIPT = String.raw`
       $('wall-count').hidden = true;
       $('wall-profile').hidden = true;
       if (!R.data && !R.loading) loadReviews();
-      $('wall-reviews').innerHTML = revList();
+      setHtml($('wall-reviews'), revList());
     }
     $('wall-rev-n').textContent = R.data && R.data.counts && R.data.counts.pending ? String(R.data.counts.pending) : '';
   }

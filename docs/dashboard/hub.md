@@ -1584,7 +1584,7 @@ When the Hub opens, it first asks for two things only: the posts and what runs o
 
 The agents' roles, their spend and the workflow runs load right after the first posts are on screen.
 
-**Synced** and a time, right of the status tabs, says when the Hub last read the records (point at it for the exact time). When the page has not read them for two minutes, or the last read failed, it says **Not synced since** in amber, and the button beside it says **Retry**. The page refreshes every minute while it is open; select the refresh button to read now.
+**Synced** and a time, right of the status tabs, says when the Hub last read the records (point at it for the exact time). The page does not reload on a timer. It follows the live stream of what runs on each machine, and when a run starts or ends it reads the feed once and redraws only the rows and sections that changed, so an open section and your scroll position stay as they are. It also reads everything every 5 minutes, for changes no run makes (a note on an issue, a close by hand), and when you come back to the tab. On a narrow screen, or while the stream is down, it reads the feed every minute instead. While the stream is being opened again the line says **Reconnecting… synced** and the time of the last read. When the last read failed, or the page has not read the records for two minutes (six minutes while the stream is up), it says **Not synced since** in amber, and the button beside it says **Retry**. Select the refresh button to read now.
 
 ## Give someone the portfolio view
 

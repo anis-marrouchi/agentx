@@ -62,6 +62,7 @@ import { injectFns } from "../inject"
 import { plainMarkerText } from "../marker-text"
 import { WALL_CAPACITY_SCRIPT } from "./wall-capacity.client"
 import { WALL_KEEP_SCRIPT } from "./wall-keep.client"
+import { WALL_SYNC_SCRIPT } from "./wall-sync.client"
 import { WALL_REVIEWS_SCRIPT } from "./wall-reviews.client"
 import { WALL_EVENTS_SCRIPT } from "./wall-events.client"
 import { WALL_DECIDE_SCRIPT } from "./wall-decide.client"
@@ -155,6 +156,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml })}
   ${injectFns({ jlEsc, jlSpan, jlName, jlPlain, jlGroup, jlMoves, jlStamp, jlStates, jlDoors, jlDoorLabel, jlTone, jlTitle, jlTitleHtml, jlHomeHtml, jlLinkHtml, jlDetailHtml, jlRowHtml, jlGroupHtml, jlQueueHtml, jobLedgerPageHtml })}
 ${WALL_KEEP_SCRIPT}
+${WALL_SYNC_SCRIPT}
 ${WALL_REVIEWS_SCRIPT}
 ${WALL_EVENTS_SCRIPT}
 ${WALL_DECIDE_SCRIPT}
@@ -1376,13 +1378,14 @@ ${HUB_NAV_SCRIPT}
     $('wall-act-switch').hidden = page !== 'activity';
     // Activity has a side column of its own (#1451 frame 3).
     // Needs you has one too (#1440, round-2 frame 01).
-    if (page === 'activity') { $('wall-activity').innerHTML = activityPageHtml(); }
+    // A section is drawn again only when its HTML changed (#2101 R21b, wall-sync.client.ts).
+    if (page === 'activity') { setHtml($('wall-activity'), activityPageHtml()); }
     paintTask(page);
     followLive(page);
     // Live repaints with the snapshot, but not over a field in use.
     if (page === 'live') {
       var busy = document.activeElement && document.activeElement.id && /^(lv-|wdo-say)/.test(document.activeElement.id);
-      if (!busy) $('wall-live').innerHTML = livePageHtml();
+      if (!busy) setHtml($('wall-live'), livePageHtml());
     }
     // The Creator keeps what is typed: a refresh does not repaint a field in use.
     if (page === 'creator') {
@@ -1393,7 +1396,7 @@ ${HUB_NAV_SCRIPT}
     // A line comment being typed in the Diff view (#2102) keeps the post as it is.
     if (page === 'post' && !diffTyping()) $('wall-post').innerHTML = postPageHtml();
     // The Agents manager (#2144) keeps a field in use: no repaint over it.
-    if (page === 'agents') { agmEnsure(); if (!agmTyping()) $('wall-agents-page').innerHTML = agentsPageHtml(); }
+    if (page === 'agents') { agmEnsure(); if (!agmTyping()) setHtml($('wall-agents-page'), agentsPageHtml()); }
     // The People page (#1441): wall-people.client.ts.
     renderPeople(page);
     // The Org page (#1419): wall-org.client.ts. It needs no feed.
@@ -1424,9 +1427,9 @@ ${HUB_NAV_SCRIPT}
     if (!onWall) { renderReviews(''); renderEvents(''); renderDecide(''); renderCost(''); return; }
     var side = S.view === 'failures' || S.view === 'projects' || S.view === 'jobs' || S.view === 'decide';
     $('wall-profile').hidden = !f.owner || side;
-    if (f.owner) $('wall-profile').innerHTML = profileHtml(f.owner);
+    if (f.owner) setHtml($('wall-profile'), profileHtml(f.owner));
     $('wall-goal').hidden = !f.goal || side;
-    if (f.goal) $('wall-goal').innerHTML = goalHtml(f.goal, posts.length);
+    if (f.goal) setHtml($('wall-goal'), goalHtml(f.goal, posts.length));
     $('wall-feed').hidden = S.view !== 'feed';
     $('wall-list').hidden = S.view !== 'list';
     $('wall-failures').hidden = S.view !== 'failures';
@@ -1440,10 +1443,10 @@ ${HUB_NAV_SCRIPT}
       if (f.status === 'blocked' && f.by && posts.length) { $('wall-list').innerHTML = blocksHtml(posts, f.by); $('wall-list')._fdEmpty = true; }
       else { fdPaintColMenu(); fdPaintList(posts, f); }
     }
-    if (S.view === 'failures') $('wall-failures').innerHTML = failuresHtml();
-    if (S.view === 'projects') $('wall-projects').innerHTML = projectsHtml();
+    if (S.view === 'failures') setHtml($('wall-failures'), failuresHtml());
+    if (S.view === 'projects') setHtml($('wall-projects'), projectsHtml());
     // Recurring jobs with their value line (#1183): cron-value.ts.
-    if (S.view === 'jobs') $('wall-jobs').innerHTML = jobsPageHtml();
+    if (S.view === 'jobs') setHtml($('wall-jobs'), jobsPageHtml());
     renderReviews(S.view);
     // The Events view (#1648): wall-events.client.ts.
     renderEvents(S.view);
@@ -1508,7 +1511,13 @@ ${HUB_NAV_SCRIPT}
   async function loadWall() {
     // A quick read (#1442): what the peers and the forge have ready now;
     // the reply says when more is on its way, and the Wall asks again.
-    S.data = await getJson('/api/admin/wall?peer=fleet&days=7&quick=1');
+    var d = await getJson('/api/admin/wall?peer=fleet&days=7&quick=1');
+    // The same answer as the one on screen (#2101 R21b): only the sync time
+    // moves. Read before plainPost(), which changes the headlines in place.
+    var key = syncKey(d);
+    if (S.data && !d.pending && key === S.dataKey) { S.data.syncedAt = d.syncedAt; syncPaintLine(); return; }
+    S.data = d;
+    S.dataKey = key;
     var posts = (S.data.posts || []).map(plainPost);
     fillSelect('f-owner', uniq(posts.map(function (p) { return p.owner; })));
     fillSelect('f-load', uniq(((S.data.capacity && S.data.capacity.owners) || []).map(function (r) { return r.owner; })));
@@ -1528,7 +1537,11 @@ ${HUB_NAV_SCRIPT}
     loadLive();
     try {
       await loadWall();
+      // loadWall may have painted the sync line already (same answer, early
+      // return) while the old failure was still set: paint it again.
+      var was = S.loadFailed;
       S.loadFailed = false;
+      if (was) syncPaintLine();
     } catch (e) {
       // With posts on screen the sync line turns to "Not synced since" and
       // Retry (principle 8); with none, the feed says why.
@@ -1652,6 +1665,7 @@ ${HUB_NAV_SCRIPT}
       applyHash();
     });
   });
-  setInterval(function () { if (!document.hidden) load(); }, 60000);
+  // No 60 s reload (#2101 R21b): the live stream says when to read the feed
+  // again, with a 5 min safety read (wall-sync.client.ts).
 })();
 `
