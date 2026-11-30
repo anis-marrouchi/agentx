@@ -15,7 +15,7 @@ function sync() {
   const S: any = { data: { syncedAt: 1 } }
   const api = new Function(
     "document", "S", "setTimeout", "setInterval", "loadWall", "loadRest", "load", "render", "fdPaintSync",
-    WALL_SYNC_SCRIPT + "\nreturn { syncSig, syncPlan, syncKey, setHtml, syncOnSnapshot, syncPaintLine, SYNC };",
+    WALL_SYNC_SCRIPT + "\nreturn { syncSig, syncPlan, syncKey, setHtml, syncOnSnapshot, syncOnReconnect, syncPaintLine, SYNC };",
   )(
     doc, S,
     (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length },
@@ -102,6 +102,37 @@ describe("Hub sync follows the live stream (#2101 R21b)", () => {
     api.SYNC.lastAt = Date.now() - SYNC_SAFETY_MS
     listeners.visibilitychange()
     expect(calls.loadWall).toBe(1)
+  })
+
+  it("reads the feed at once when the stream comes back after a daemon restart, and clears 'Not synced since'", async () => {
+    const { api, timers, calls, S } = sync()
+    api.syncOnSnapshot(live("t1"))
+    // A read failed while the daemon was down; the work running is the same after.
+    S.loadFailed = true
+    api.syncOnReconnect(live("t1"))
+    expect(calls.loadWall).toBe(1)
+    expect(timers.length).toBe(0)
+    await Promise.resolve(); await Promise.resolve()
+    expect(S.loadFailed).toBe(false)
+    expect(calls.paint).toBeGreaterThan(0)
+  })
+
+  it("on reconnect, a read already planned is replaced, not doubled", () => {
+    const { api, timers, calls } = sync()
+    api.syncOnSnapshot(live("t1"))
+    api.syncOnSnapshot(live("t1", "t2"))
+    expect(timers.length).toBe(1)
+    api.syncOnReconnect(live("t1", "t2"))
+    expect(calls.loadWall).toBe(1)
+    expect(api.SYNC.timer).toBe(null)
+    // The next snapshot with the same work plans nothing more.
+    api.syncOnSnapshot(live("t1", "t2"))
+    expect(timers.length).toBe(1)
+    expect(calls.loadWall).toBe(1)
+  })
+
+  it("the page calls the reconnect read when a snapshot ends a drop", () => {
+    expect(WALL_PAGE_SCRIPT).toMatch(/if \(S\.liveDown\) \{[^}]*syncOnReconnect\(S\.live\)/)
   })
 
   it("compares two feed answers without their read times", () => {

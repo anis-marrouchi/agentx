@@ -66,10 +66,21 @@ export const WALL_SYNC_SCRIPT = String.raw`
     if (wait < 0) return;
     SYNC.timer = setTimeout(function () { SYNC.timer = null; syncFeed(); }, wait);
   }
+  /** The stream is back after a drop (a daemon restart): read the feed at
+   *  once. A read made while the daemon was down failed, and the running work
+   *  may look the same as before, so no snapshot would ask for one: the sync
+   *  line would say "Not synced since" until the 5 min safety read. */
+  function syncOnReconnect(live) {
+    SYNC.sig = syncSig(live);
+    if (SYNC.timer) { clearTimeout(SYNC.timer); SYNC.timer = null; }
+    syncFeed();
+  }
   /** Read the feed again; the side reads too when they are 5 min old. */
   function syncFeed() {
     SYNC.lastAt = Date.now();
-    loadWall().then(function () { S.loadFailed = false; }).catch(function () { S.loadFailed = true; if (S.data) render(); });
+    // loadWall paints the sync line before this runs: paint it again when a
+    // failed read is now cleared.
+    loadWall().then(function () { var was = S.loadFailed; S.loadFailed = false; if (was) syncPaintLine(); }).catch(function () { S.loadFailed = true; if (S.data) render(); });
     if (Date.now() - SYNC.restAt >= SYNC_SAFETY_MS) { SYNC.restAt = Date.now(); loadRest(); }
   }
   /** The sync line while the live stream is down and being opened again. */

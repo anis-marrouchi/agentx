@@ -846,8 +846,8 @@ export const WALL_TASK_SCRIPT = String.raw`
         es.addEventListener('snapshot', function (ev) {
           try { S.live = JSON.parse(ev.data); } catch (e) { return; }
           liveRetry = 0;
-          if (S.liveDown) { S.liveDown = false; syncPaintLine(); }
-          syncOnSnapshot(S.live);
+          if (S.liveDown) { S.liveDown = false; syncPaintLine(); syncOnReconnect(S.live); }
+          else syncOnSnapshot(S.live);
           // Only Live and a Task page redraw on every snapshot; elsewhere the
           // tree does, and the feed keeps its place.
           var pg = S.post ? 'post' : S.page;
