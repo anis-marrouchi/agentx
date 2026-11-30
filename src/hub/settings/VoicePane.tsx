@@ -62,9 +62,9 @@ export default function VoicePane() {
               pane={PANE} row="vo-provider"
               control={<Choice label={rowDef(PANE, "vo-provider").label} value={g.provider} options={PROVIDERS} disabled={off} className="h-8 w-[220px]" onChange={(provider) => save({ provider })} />}
             />
-            {g.engine === "qwen" && (
+            {qwenMissing && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
-                {qwenMissing ? "Qwen Live needs its key and workspace below. " : ""}The orb switches to Qwen Live in the next release; until then it talks as before.
+                Qwen Live needs its key and workspace below. Until then the orb talks turn by turn.
               </p>
             )}
             <WriteNote note={w.note} />
@@ -78,7 +78,7 @@ export default function VoicePane() {
             />
             <SettingsRow
               pane={PANE} row="qw-workspace"
-              control={<TextField label={rowDef(PANE, "qw-workspace").label} value={g.qwen.workspace} placeholder="ws-…" mono disabled={off} onCommit={(workspace) => save({ qwen: { workspace: workspace || null } })} />}
+              control={<TextField label={rowDef(PANE, "qw-workspace").label} value={g.qwen.workspace} placeholder="llm-… or ws-…" mono disabled={off} onCommit={(workspace) => save({ qwen: { workspace: workspace || null } })} />}
             />
             <SettingsRow
               pane={PANE} row="qw-region"

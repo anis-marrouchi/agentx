@@ -185,7 +185,7 @@ To change how often peers are checked:
 
 - **Talk engine:** **Classic, turn by turn** (you speak, then the agent answers) or **Qwen Live, full duplex** (it listens while it speaks, and keeps talking while an agent works). Saved as `voice.live.engine`.
 - **Speaking voice:** **Mac voices** or **ElevenLabs**, for classic answers, narration and calls. Saved as `voice.provider`.
-- **Qwen Live:** the **API key**, the **Workspace** (the first part of your Model Studio endpoint address) and the **Region**. **Model** is under **Advanced**.
+- **Qwen Live:** the **API key**, the **Workspace** (the first part of your Model Studio endpoint address, such as `llm-…` or `ws-…`; copy it as it is) and the **Region**. **Model** is under **Advanced**.
 
 **Test the connection** opens a Qwen Live session with the saved settings, then closes it, and says **Connected** or why it failed.
 
@@ -193,7 +193,12 @@ Each live talk's audio seconds are kept in `~/.agentx/voice-live-usage.jsonl` fo
 
 The key goes to this machine's `.env` as `QWEN_LIVE_API_KEY`, and `agentx.json` refers to it as `"${QWEN_LIVE_API_KEY}"`. The page only shows whether a key is set. To change it, select **Replace**. A key typed straight into `agentx.json` is refused when the daemon loads.
 
-> **Note:** in this release the orb still talks turn by turn when **Qwen Live** is picked. The orb switches to Qwen Live in the next release.
+With **Qwen Live** picked, the desktop orb talks in full duplex:
+
+- Press the orb (or the talk key) once to start a live talk. You do not need to hold it: talk any time, and cut in while it speaks.
+- Ask for something that needs an agent: the voice says it is on it and keeps talking. When the agent's run ends, the voice tells you what it found.
+- Press the orb again to end the talk.
+- If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
 ## Boards
 
