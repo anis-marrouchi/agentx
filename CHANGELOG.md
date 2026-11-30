@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.355.1](https://github.com/anis-marrouchi/agentx/compare/v0.355.0...v0.355.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **voice:** live tasks skip the presence check and the agent's run cap; each agent has its own Qwen voice ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2820](https://github.com/anis-marrouchi/agentx/issues/2820)) ([c552347](https://github.com/anis-marrouchi/agentx/commit/c552347744a366db4eb6138c9ddd8ae5dff562f3))
+
 ## [0.355.0](https://github.com/anis-marrouchi/agentx/compare/v0.354.0...v0.355.0) (2026-11-30)
 
 
