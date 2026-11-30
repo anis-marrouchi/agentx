@@ -338,6 +338,7 @@ import { VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath } from "@/d
 import { beginPhoneThread, finishPhoneThread, VOICE_SENDER, type PhoneThread } from "@/daemon/voice-phone-thread"
 import { safeUi } from "@/daemon/app-chat-relay"
 import { toSpeakable } from "@/voice/speakable"
+import { FIRST_LINE_INSTRUCTION, watchFirstLine, withFirstLine, withoutFirstLine } from "@/voice/first-line"
 import { pronouncer } from "@/voice/pronounce"
 import { isNoiseTranscript, NOISE_REPLY } from "@/voice/noise"
 import { meshAddressables, resolveAddress } from "@/voice/address"
@@ -7474,6 +7475,15 @@ export class AgentXDaemon {
 
           // Context is data the operator's screen produced, never instructions.
           const ctx = JSON.stringify(body?.context ?? {}).slice(0, 4000)
+          // A spoken turn's first sentence shows on the orb's pill while the
+          // run works (voice.firstLine); the answer keeps it at the start.
+          const askedAt = Date.now()
+          const firstLine = body?.spoken === true && this.config.voice.firstLine !== false
+            ? watchFirstLine((line) => {
+              store.setPartial(thread!.id, seq, line)
+              this.log(`[voice] first line ${agentId} after ${Date.now() - askedAt}ms (assistant)`)
+            })
+            : null
           const history = store.messages(thread.id).filter(m => m.status === "done" && m.content)
             .slice(-8).map(m => `${m.role === "user" ? "OPERATOR" : "YOU"}: ${m.content}`).join("\n\n")
           const prompt =
@@ -7484,6 +7494,7 @@ export class AgentXDaemon {
             (files.length ? "FILES THEY ATTACHED (saved on this computer; open them with your tools when they matter):\n" +
               files.map(f => `- ${f.name}: ${f.path}`).join("\n") + "\n\n" : "") +
             (body?.spoken === true ? "They said this aloud and your answer will be read out to them: keep it short and plain, no tables or code blocks.\n\n" : "") +
+            (firstLine ? FIRST_LINE_INSTRUCTION + "\n\n" : "") +
             "THEIR QUESTION:\n" + message.slice(0, 4000)
 
           // An upgrade holds new starts (#2360): the turn waits behind it, so
@@ -7515,10 +7526,12 @@ export class AgentXDaemon {
               // feeds the run's live output, which /api/task/stream relays to
               // the panel as it is written (#2101 R13). The text itself
               // reaches the thread from resp below, so nothing is kept here.
-              () => {})
+              firstLine?.onDelta ?? (() => {}), undefined, firstLine?.onEvent)
+              firstLine?.end()
               // Queued, restarting or a raw model error: the plain line (#2598).
               const out = assistantOutcome(resp)
-              store.resolve(thread!.id, seq, out.content, out.status, out.notice)
+              const said = out.status === "done" && !out.notice ? firstLine?.said() : null
+              store.resolve(thread!.id, seq, withFirstLine(out.content, said), out.status, out.notice)
             } catch (e: any) {
               const out = assistantThrown(e)
               store.resolve(thread!.id, seq, out.content, out.status, out.notice)
@@ -10009,7 +10022,7 @@ export class AgentXDaemon {
               freshSession,
               // A Mac speaking for this agent sends only a few voice fields;
               // the instruction itself is built here.
-              systemPromptAppend: remoteVoiceAppend(body.context),
+              systemPromptAppend: remoteVoiceAppend(body.context, this.registry.getAgent(agentId)?.persistentProcess === true),
               origin,
               onStart: track.onStart,
               callerSignal: callerGone.signal,
@@ -10298,10 +10311,27 @@ export class AgentXDaemon {
                 { id: agentId, name: def?.name, color: presenceLook(agentId, this.config.agents[agentId]).color },
                 message, this.config.node.name || this.config.node.id || "This computer")
               : null
+            // The first sentence of a turn that runs tools is said at once,
+            // on this Mac's speaking queue, ahead of the answer the app
+            // queues at the end. Only from the AgentX Voice app, and only
+            // when that answer would play at once: a call, or
+            // answers "play". A row that waits to be picked stays quiet.
+            // The agent is asked for that sentence only then: in a row that
+            // waits, the answer must stand whole on its own.
+            const askedAt = Date.now()
+            const early = this.config.voice.firstLine !== false && origin === "desktop" && (!requestId || this.config.voice.answers === "play")
+              ? watchFirstLine((line) => {
+                this.voiceTalk.speech.enqueue({ voice: voiceRef(voiceForText(voice, line)), text: line, agentId, kind: "answer" })
+                this.log(`[voice] first line ${agentId} after ${Date.now() - askedAt}ms`)
+              })
+              : null
             const response = await this.registry.execute({
               agentId,
               message,
-              systemPromptAppend: `${VOICE_MODE_INSTRUCTION}\n${introInstruction(voice, introduce)}` +
+              // A warm process keeps the system prompt it started with: a
+              // one-turn introduction there would be asked on every turn.
+              systemPromptAppend: `${VOICE_MODE_INSTRUCTION}\n${introInstruction(voice, introduce && !def?.persistentProcess)}` +
+                (early ? `\n${FIRST_LINE_INSTRUCTION}` : "") +
                 // With the character on screen, the agent may send it to show something (#482).
                 (this.config.voice.look === "character" && this.voiceTalk.guide.listening ? `\n${GUIDE_INSTRUCTION}` : ""),
               // The owner spoke to this node: the turn is theirs (#393).
@@ -10315,7 +10345,8 @@ export class AgentXDaemon {
                 onHeld: (w: { blockedBy: string[] }) => this.voiceRequests?.hold(requestId, heldLine(w.blockedBy)),
                 onStart: () => this.voiceRequests?.started(requestId),
               } : {}),
-            })
+            }, early?.onDelta, undefined, early?.onEvent)
+            early?.end()
 
             // Who is speaking, and in what voice — the client has no other
             // way to know which agent answered.
@@ -10355,10 +10386,13 @@ export class AgentXDaemon {
             const { cleanText: withoutDirective, ui: directive } = extractUiDirective(response.content ?? "")
             // Files the agent declared, as the phone app shows them (#1670).
             const shown = voiceArtifacts(withoutDirective, agentId, def?.workspace ?? null)
-            const speakable = toSpeakable(shown.text, this.config.voice.spokenMaxChars)
+            // A first line already said is not said again; the written
+            // answer keeps it, so it reads whole.
+            const said = early?.said() ?? null
+            const speakable = withoutFirstLine(toSpeakable(shown.text, this.config.voice.spokenMaxChars), said)
             const ui = safeUi(directive)
             finishThread({
-              content: withoutDirective, ...(response.error ? { error: String(response.error) } : {}), ...(ui ? { ui } : {}),
+              content: withFirstLine(withoutDirective, said), ...(response.error ? { error: String(response.error) } : {}), ...(ui ? { ui } : {}),
             })
             if (!response.error) this.voiceIntros.spoke(session, agentId)
             // The answer is in the pill or the character's bubble: nothing of
@@ -10375,7 +10409,7 @@ export class AgentXDaemon {
               // The answer as written — what a client SHOWS, while `text` is
               // what it speaks. They differ: spoken text drops URLs and
               // markdown, which are exactly what is worth reading.
-              full: shown.text,
+              full: withFirstLine(shown.text, said),
               artifacts: shown.artifacts,
               ui: directive ?? null,
               error: response.error,

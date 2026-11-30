@@ -125,6 +125,14 @@ export class AssistantStore {
       .run(notice, threadId, seq)
   }
 
+  /** The first words of a pending answer, while the run still works (a
+   *  spoken turn's first line, src/voice/first-line.ts). The desktop orb
+   *  shows them; resolve() replaces them. Only a pending row takes them. */
+  setPartial(threadId: string, seq: number, content: string): void {
+    this.db.prepare("UPDATE assistant_messages SET content=? WHERE thread_id=? AND seq=? AND status='pending'")
+      .run(content, threadId, seq)
+  }
+
   /** `notice`: the answer is a calm line, not an error (queued, #2598). */
   resolve(threadId: string, seq: number, content: string, status: "done" | "error", notice: string | null = null): void {
     this.db.prepare("UPDATE assistant_messages SET content=?, status=?, notice=? WHERE thread_id=? AND seq=?")
