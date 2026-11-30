@@ -16,6 +16,25 @@ vi.mock("../src/agents/request-planner", async (importOriginal) => {
     evaluateRequest: (...args: any[]) => hang.on ? new Promise(() => {}) : real.evaluateRequest(...args),
   }
 })
+// A voice run skips the request gate and goes on to spawn. Hold the spawn
+// until the run is cancelled, so each run keeps its slot: on CI there is no
+// claude, the spawn failed at once and freed the slot; on a Mac it ran a
+// real claude.
+vi.mock("../src/agents/runtime", async (importOriginal) => {
+  const real: any = await importOriginal()
+  return {
+    ...real,
+    executeTask: (...args: any[]) => {
+      if (!hang.on) return real.executeTask(...args)
+      const signal: AbortSignal | undefined = args[7]
+      return new Promise((resolve) => {
+        const end = () => resolve({ content: "", error: "cancelled" })
+        if (signal?.aborted) end()
+        else signal?.addEventListener("abort", end, { once: true })
+      })
+    },
+  }
+})
 
 import { AgentRegistry } from "../src/agents/registry"
 import { daemonConfigSchema } from "../src/daemon/config"
