@@ -7,6 +7,7 @@ import { getCursorStore, type CursorStore } from "./cursor-store"
 import { situationKey } from "@/situations/key"
 import { publishSignal, wantsSignal } from "@/situations/sources/hub"
 import { telegramLeftSignal } from "@/situations/sources/telegram-members"
+import { BlockedSenders } from "./telegram-blocked"
 
 // --- Telegram Bot API adapter (long-polling, no dependencies) ---
 
@@ -301,6 +302,8 @@ export class TelegramAdapter implements ChannelAdapter {
    *  this list applies. When BOTH are unset, everything is rejected
    *  (closed by default). */
   private globalAllowFrom?: string[]
+  /** Senders refused lately, per account (#2487 C1): memory only. */
+  readonly blocked = new BlockedSenders()
 
   constructor(
     accounts: Record<string, TelegramAccountConfig>,
@@ -1089,6 +1092,7 @@ export class TelegramAdapter implements ChannelAdapter {
               this.log(
                 `[telegram/${accountId}] dropped message from ${msg.from?.id}${msg.from?.username ? ` (@${msg.from.username})` : ""} in chat ${msg.chat?.id} — not in allowlist`,
               )
+              this.blocked.record(accountId, msg.from, msg.chat?.id)
               continue
             }
 

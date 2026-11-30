@@ -1,0 +1,50 @@
+import { readDotenv, setDotenvKey } from "@/utils/dotenv"
+
+// --- POST /secrets/env: a secret typed in Settings goes to .env (#2487 C1) ---
+//
+// The Hub never writes .env itself: the daemon does, so it can also set the
+// value in its own process.env and a replaced token works without a restart
+// (loadDotEnv never overwrites a key already set). The value is never sent
+// back, logged or put in an error. Rules:
+//   - a NEW name must not be set anywhere yet (.env or this process), so the
+//     route cannot overwrite PATH, ANTHROPIC_API_KEY or any other key;
+//   - an EXISTING name may be replaced only with `replace: true` and only when
+//     agentx.json refers to it as `${NAME}`.
+
+export const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/
+
+export interface EnvSecretInput { name?: unknown; value?: unknown; replace?: unknown }
+export interface EnvSecretDeps {
+  envPath: string
+  /** Names agentx.json refers to as `${NAME}`. */
+  referenced: ReadonlySet<string>
+  env?: NodeJS.ProcessEnv
+}
+export class EnvSecretError extends Error {
+  constructor(message: string, readonly status = 400) { super(message) }
+}
+
+/** Write one secret. Returns its name, never its value. */
+export function writeEnvSecret(input: EnvSecretInput, deps: EnvSecretDeps): { name: string; set: true; replaced: boolean } {
+  const env = deps.env ?? process.env
+  const name = typeof input.name === "string" ? input.name.trim() : ""
+  const value = typeof input.value === "string" ? input.value.trim() : ""
+  if (!ENV_NAME_RE.test(name)) throw new EnvSecretError("Give the variable name in capitals, such as TG_SUPPORT_BOT_TOKEN.")
+  if (!value || /[\r\n]/.test(value)) throw new EnvSecretError("The secret must be one line.")
+  const exists = !!readDotenv(deps.envPath)[name] || !!env[name]
+  if (exists) {
+    if (input.replace !== true) throw new EnvSecretError(`${name} is already set. Use Replace to change it.`, 409)
+    if (!deps.referenced.has(name)) throw new EnvSecretError(`${name} is not used by agentx.json, so Settings does not change it.`, 403)
+  }
+  setDotenvKey(deps.envPath, name, value)
+  env[name] = value
+  return { name, set: true, replaced: exists }
+}
+
+/** Every `${NAME}` agentx.json refers to, anywhere in the file. */
+export function referencedEnvNames(rawConfig: unknown): Set<string> {
+  const out = new Set<string>()
+  const text = JSON.stringify(rawConfig ?? {})
+  for (const m of text.matchAll(/\$\{([A-Z_][A-Z0-9_]*)\}/g)) out.add(m[1])
+  return out
+}

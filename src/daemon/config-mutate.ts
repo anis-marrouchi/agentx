@@ -87,9 +87,26 @@ export function writeAgentxConfig(
  * without a full restart. Silently no-ops if the daemon isn't running.
  */
 async function triggerLocalReload(): Promise<void> {
+  await reloadLocalDaemon()
+}
+
+export interface ReloadAnswer { applied: string[]; restartRequired: string[]; error?: string }
+
+/** POST /reload and hand back the daemon's answer, so a Settings save can
+ *  say whether it is live or waits for a restart (#2487 C1). Null when the
+ *  daemon does not answer (off, restarting). */
+export async function reloadLocalDaemon(): Promise<ReloadAnswer | null> {
   try {
     const cfg = loadDaemonConfig()
     const url = cfg.dashboard.daemonUrl?.replace(/\/+$/, "") || "http://127.0.0.1:18800"
-    await fetch(`${url}/reload`, { method: "POST" }).catch(() => null)
-  } catch { /* config didn't load — leave it */ }
+    const r = await fetch(`${url}/reload`, { method: "POST" }).catch(() => null)
+    if (!r?.ok) return null
+    const d = await r.json().catch(() => null) as Partial<ReloadAnswer> | null
+    if (!d) return null
+    return {
+      applied: Array.isArray(d.applied) ? d.applied : [],
+      restartRequired: Array.isArray(d.restartRequired) ? d.restartRequired : [],
+      ...(typeof d.error === "string" ? { error: d.error } : {}),
+    }
+  } catch { return null /* config didn't load — leave it */ }
 }

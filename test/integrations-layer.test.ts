@@ -397,7 +397,8 @@ describe("keyring and .env storage", () => {
     const p = join(dir, ".env")
     writeFileSync(p, "A=1\nFAKE_RT=old\nB=2\n")
     setDotenvKey(p, "FAKE_RT", "new")
-    expect(readFileSync(p, "utf-8")).toBe("A=1\nB=2\nFAKE_RT=new\n")
+    // Replaced where it stands (#2487 C1), not moved to the end.
+    expect(readFileSync(p, "utf-8")).toBe("A=1\nFAKE_RT=new\nB=2\n")
     setDotenvKey(join(dir, "fresh.env"), "K", "v")
     expect(readFileSync(join(dir, "fresh.env"), "utf-8")).toContain("K=v")
   })

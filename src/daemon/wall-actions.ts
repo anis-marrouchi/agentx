@@ -177,6 +177,12 @@ const WALL_SETTINGS_WRITES = new Set([
   // The Hub's layout (#2226 S1).
   "POST /hub-layout",
 ])
+/** Settings reads that are the owner's alone: the handler refuses anyone
+ *  else (admin-panel.ts, `owner`), since a GET is not under the write guard. */
+const WALL_SETTINGS_OWNER_READS = new Set([
+  // The senders a Telegram bot refused lately (#2487 C1).
+  "GET /channels/telegram/blocked",
+])
 /** An agent's handovers, written from its Handovers tab (agent-panel.ts's id shape). */
 const WALL_SETTINGS_HANDOVERS = /^\/agent\/[a-z0-9][a-z0-9_-]*\/handovers$/
 
@@ -193,7 +199,7 @@ export function wallGuestsTarget(method: string, path: string): string | null {
 export function wallSettingsTarget(method: string, path: string): string | null {
   if (!path.startsWith(`${WALL_SETTINGS_PREFIX}/`)) return null
   const rest = path.slice(WALL_SETTINGS_PREFIX.length)
-  if (WALL_SETTINGS_WRITES.has(`${method} ${rest}`)) return `/api/admin${rest}`
+  if (WALL_SETTINGS_WRITES.has(`${method} ${rest}`) || WALL_SETTINGS_OWNER_READS.has(`${method} ${rest}`)) return `/api/admin${rest}`
   return (method === "POST" || method === "DELETE") && WALL_SETTINGS_HANDOVERS.test(rest) ? `/api/admin${rest}` : null
 }
 
