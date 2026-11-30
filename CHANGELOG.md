@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.350.0](https://github.com/anis-marrouchi/agentx/compare/v0.349.0...v0.350.0) (2026-11-30)
+
+
+### Features
+
+* **voice:** Settings › Voice with the orb's talk engine and the Qwen Live key ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796), PR 1/3) ([#2799](https://github.com/anis-marrouchi/agentx/issues/2799)) ([204ba59](https://github.com/anis-marrouchi/agentx/commit/204ba5934e6cd36e1cc60ae3cfed21c0140a36b5))
+
 ## [0.349.0](https://github.com/anis-marrouchi/agentx/compare/v0.348.0...v0.349.0) (2026-11-30)
 
 
