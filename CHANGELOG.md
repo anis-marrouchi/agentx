@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.353.3](https://github.com/anis-marrouchi/agentx/compare/v0.353.2...v0.353.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live opens from the orb (no dashboard.token, one tap) and logs every path ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2814](https://github.com/anis-marrouchi/agentx/issues/2814)) ([7fe3d5b](https://github.com/anis-marrouchi/agentx/commit/7fe3d5b6388296559168d39c760c28f8659eb0c7))
+
+
+### Performance Improvements
+
+* **voice:** say a voice turn's first sentence while the tools run ([#2734](https://github.com/anis-marrouchi/agentx/issues/2734)) ([9ab3128](https://github.com/anis-marrouchi/agentx/commit/9ab3128c12c31e9febe44af2b1d8ee374557ca1a))
+
 ## [0.353.2](https://github.com/anis-marrouchi/agentx/compare/v0.353.1...v0.353.2) (2026-11-30)
 
 
