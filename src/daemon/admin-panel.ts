@@ -32,6 +32,7 @@ import { buildOrgView } from "@/business/org-view"
 import { leadKey, projectWriteProblem } from "@/business/org-projects"
 import { applyOrgEdit, orgChoices, readOrgSetup } from "@/business/org-edit"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "@/hub/layout"
+import { LiveKeyError, saveQwenLiveKey, type LiveKeyDeps } from "@/voice/live-settings"
 
 // --- /admin panel: form-driven management for agents, channels, crons ---
 //
@@ -186,6 +187,12 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "POST /api/admin/projects/contacts/unlink":  () => proxyDaemonPostJson("/api/admin/projects/contacts/unlink", body),
       "POST /api/admin/projects/create":           () => proxyDaemonPostJson("/api/admin/projects/create", body),
       "POST /api/admin/projects/delete":           () => proxyDaemonPostJson("/api/admin/projects/delete", body),
+      // Settings › Voice (#2796): the daemon's one voice settings API
+      // (voice-settings-api.ts), which the Mac Voice window uses too. The
+      // Qwen Live key goes to .env, never through that API.
+      "GET /api/admin/voice/settings":  () => proxyDaemonJson("/voice/settings"),
+      "POST /api/admin/voice/settings": () => saveVoiceSettingsVia(body),
+      "POST /api/admin/voice/key":      () => saveQwenLiveKey(body, voiceKeyDeps()),
     }
     const key = `${req.method} ${path}`
     const handler = dispatch[key]
@@ -870,6 +877,38 @@ function telegramSaveDeps(): TelegramSaveDeps {
       }
     },
     envHas: (name) => !!readDotenv(resolve(process.cwd(), ".env"))[name],
+    reload: reloadLocalDaemon,
+  }
+}
+
+/** A voice settings save, forwarded to the daemon that owns agentx.json's
+ *  voice block. Its refusal ("The region must be …") reaches the page as
+ *  the daemon wrote it, with its status. */
+async function saveVoiceSettingsVia(body: any): Promise<any> {
+  const { url, headers } = daemonTarget()
+  const r = await fetch(url + "/voice/settings", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw Object.assign(new Error(typeof data?.error === "string" ? data.error : `The daemon refused the save (${r.status}).`), { status: r.status })
+  return data
+}
+
+/** Settings › Voice saves the Qwen Live key (#2796) as a Telegram token is
+ *  saved: to .env, never echoed. */
+function voiceKeyDeps(): LiveKeyDeps {
+  return {
+    readConfig: readConfigRaw,
+    mutate: async (fn) => {
+      const r = await applyConfigMutation(fn, { reload: false })
+      if (!r.success) throw new LiveKeyError(r.error?.replace(/^Mutator threw: /, "") || "Could not save agentx.json.")
+    },
+    writeSecret: (name, value, replace) => {
+      try {
+        return writeEnvSecret({ name, value, replace }, { envPath: resolve(process.cwd(), ".env"), referenced: referencedEnvNames(readConfigRaw()) }).replaced
+      } catch (e) {
+        if (e instanceof EnvSecretError) throw new LiveKeyError(e.message, e.status)
+        throw new LiveKeyError("Could not write the key to .env.", 500)
+      }
+    },
     reload: reloadLocalDaemon,
   }
 }

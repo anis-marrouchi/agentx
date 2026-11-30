@@ -35,6 +35,7 @@ const PANES: Record<string, ComponentType> = {
   whatsapp: lazy(() => import("./WhatsAppPane")),
   menu: lazy(() => import("./MenuPane")),
   mesh: lazy(() => import("./MeshPane")),
+  voice: lazy(() => import("./VoicePane")),
   machine: lazy(() => import("./MachinePane")),
   diagnostics: lazy(() => import("./DiagnosticsPane")),
 }

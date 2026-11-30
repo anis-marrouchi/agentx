@@ -26,6 +26,7 @@ import type { SystemVoice } from "@/voice/system-voices"
 import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
 import type { Pronunciation } from "@/voice/pronounce"
+import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type QwenLiveRegion } from "@/voice/live-settings"
 
 type Provider = "system" | "elevenlabs"
 type Narrate = "off" | "on" | "all"
@@ -67,6 +68,11 @@ export interface VoiceSettingsPatch {
     listOnHover?: boolean
     /** The whole list, replacing the saved one; null or [] clears it. */
     pronunciations?: Pronunciation[] | null
+    /** The orb's talk engine (#2796): voice.live.engine. */
+    engine?: LiveEngine
+    /** Qwen Live's place and model; the key is saved apart (live-settings.ts).
+     *  null or "" puts a field back to its default. */
+    qwen?: { workspace?: string | null; region?: QwenLiveRegion | null; model?: string | null }
   }
   agents?: Record<string, AgentVoicePatch>
 }
@@ -107,6 +113,11 @@ export interface VoiceSettingsView {
     listOnHover: boolean
     /** How words are said aloud without changing how they are written. */
     pronunciations: Pronunciation[]
+    /** The orb's talk engine (#2796). "classic" speaks with `provider`. */
+    engine: LiveEngine
+    /** Qwen Live's settings. The key itself is never shown: only whether
+     *  one is set. */
+    qwen: { workspace: string; region: QwenLiveRegion; model: string; keySet: boolean }
   }
   agents: Array<{
     id: string
@@ -160,6 +171,13 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       readySounds: VOICE_READY_SOUNDS,
       listOnHover: v.listOnHover ?? true,
       pronunciations: v.pronunciations ?? [],
+      engine: v.live?.engine ?? "classic",
+      qwen: {
+        workspace: v.live?.qwen?.workspace ?? "",
+        region: v.live?.qwen?.region ?? "ap-southeast-1",
+        model: v.live?.qwen?.model ?? QWEN_LIVE_DEFAULT_MODEL,
+        keySet: !!v.live?.qwen?.apiKey,
+      },
     },
     agents: Object.entries(config.agents).map(([id, a]) => {
       const av = a.voice ?? {}
@@ -207,7 +225,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "qwen"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !["auto", "elevenlabs", "local"].includes(g.stt)) err("general.stt", "Speech to text must be auto, elevenlabs or local")
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
@@ -220,6 +238,17 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.readySound !== undefined && !VOICE_READY_SOUNDS.includes(g.readySound)) err("general.readySound", `Soft sound must be one of ${VOICE_READY_SOUNDS.join(", ")}`)
   if (g.listOnHover !== undefined && typeof g.listOnHover !== "boolean") err("general.listOnHover", "Open the list on hover must be on or off")
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
+  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic or qwen")
+  if (g.qwen !== undefined) {
+    if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")
+    else {
+      for (const k of Object.keys(g.qwen)) if (!["workspace", "region", "model"].includes(k)) err(`general.qwen.${k}`, k === "apiKey" ? "Save the key with the key field; it goes to .env" : `"${k}" is not a Qwen Live setting`)
+      const q = g.qwen
+      if (!clear(q.workspace) && q.workspace !== undefined && !(typeof q.workspace === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(q.workspace))) err("general.qwen.workspace", "The workspace id is letters, digits and dashes")
+      if (!clear(q.region) && q.region !== undefined && !QWEN_LIVE_REGIONS.includes(q.region as QwenLiveRegion)) err("general.qwen.region", `The region must be ${QWEN_LIVE_REGIONS.join(" or ")}`)
+      if (!clear(q.model) && q.model !== undefined && !(typeof q.model === "string" && /^[\w.-]{1,80}$/.test(q.model))) err("general.qwen.model", "The model is a model id such as qwen-audio-3.1-live")
+    }
+  }
   for (const [k, value] of Object.entries(g.hotkeys ?? {})) {
     if (!["talk", "stop", "paste"].includes(k)) { err(`general.hotkeys.${k}`, `"${k}" is not a shortcut the window sets`); continue }
     const r = parseHotkey(String(value ?? ""))
@@ -316,6 +345,16 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.answers !== undefined) raw.voice.answers = g.answers
     if (g.readySound !== undefined) raw.voice.readySound = g.readySound
     if (g.listOnHover !== undefined) raw.voice.listOnHover = g.listOnHover
+    if (g.engine !== undefined) {
+      raw.voice.live ??= {}
+      raw.voice.live.engine = g.engine
+    }
+    for (const [k, value] of Object.entries(g.qwen ?? {})) {
+      raw.voice.live ??= {}
+      raw.voice.live.qwen ??= {}
+      if (clear(value)) delete raw.voice.live.qwen[k]
+      else raw.voice.live.qwen[k] = String(value).trim()
+    }
     if (g.pronunciations !== undefined) {
       const list = (g.pronunciations ?? []).map((p) => ({
         written: p.written.trim(), spoken: p.spoken.trim(),

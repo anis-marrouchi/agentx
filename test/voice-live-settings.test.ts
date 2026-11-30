@@ -1,0 +1,179 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { mkdtempSync, readFileSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { daemonConfigSchema, literalSecretProblems } from "../src/daemon/config"
+import { applyVoiceSettings, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
+import { referencedEnvNames, writeEnvSecret } from "../src/daemon/secrets-env"
+import { QWEN_LIVE_KEY_ENV, qwenKeyEnvName, saveQwenLiveKey, type LiveKeyDeps } from "../src/voice/live-settings"
+import { wallSettingsTarget } from "../src/daemon/wall-actions"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import VoicePane from "../src/hub/settings/VoicePane"
+import { paneDef } from "../src/hub/settings/panes"
+import { buildSettingsIndex, searchSettings } from "../src/hub/settings/search"
+import { TooltipProvider } from "../src/hub/ui"
+
+// #2796 PR 1: the orb's talk engine and Qwen Live's settings live in the
+// one voice settings API; the key goes to .env and never comes back.
+
+const KEY = "sk-live-test-0123456789abcdef"
+const rawConfig = (): any => ({
+  node: { id: "n", name: "n" },
+  agents: { writer: { name: "Writer", tier: "claude-code", workspace: "/tmp" } },
+})
+const parse = (raw: any) => daemonConfigSchema.parse(raw)
+
+describe("voice.live in agentx.json", () => {
+  it("defaults to the classic engine, so nothing changes for anyone who does not pick Qwen", () => {
+    const v = parse(rawConfig()).voice
+    expect(v.live).toEqual({ engine: "classic", qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
+    expect(v.provider).toBe("system")
+  })
+
+  it("refuses a key written into the file; a ${VAR} reference is fine", () => {
+    const literal = { ...rawConfig(), voice: { live: { qwen: { apiKey: KEY } } } }
+    const problems = literalSecretProblems(literal)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain("voice.live.qwen.apiKey")
+    expect(problems[0]).not.toContain(KEY)
+    expect(literalSecretProblems({ ...rawConfig(), voice: { live: { qwen: { apiKey: "${QWEN_LIVE_API_KEY}" } } } })).toEqual([])
+  })
+})
+
+describe("/voice/settings: engine and qwen (C1)", () => {
+  it("accepts the engine and Qwen's place and model", () => {
+    const cfg = parse(rawConfig())
+    expect(checkVoiceSettings({ general: { engine: "qwen", provider: "elevenlabs", qwen: { workspace: "ws-abc123", region: "cn-beijing", model: "qwen-audio-3.1-live" } } }, cfg)).toEqual([])
+  })
+
+  it("refuses a bad engine, region or workspace, and a key sent as a setting", () => {
+    const cfg = parse(rawConfig())
+    const paths = (p: any) => checkVoiceSettings(p, cfg).map((e) => e.path)
+    expect(paths({ general: { engine: "gemini" } })).toEqual(["general.engine"])
+    expect(paths({ general: { qwen: { region: "us-east-1" } } })).toEqual(["general.qwen.region"])
+    expect(paths({ general: { qwen: { workspace: "WS with spaces" } } })).toEqual(["general.qwen.workspace"])
+    const key = checkVoiceSettings({ general: { qwen: { apiKey: KEY } } } as any, cfg)
+    expect(key.map((e) => e.path)).toEqual(["general.qwen.apiKey"])
+    expect(JSON.stringify(key)).not.toContain(KEY)
+  })
+
+  it("writes voice.live, and null puts a field back to its default", () => {
+    const raw = rawConfig()
+    applyVoiceSettings(raw, { general: { engine: "qwen", qwen: { workspace: "ws-abc123", region: "cn-beijing" } } })
+    expect(raw.voice.live).toEqual({ engine: "qwen", qwen: { workspace: "ws-abc123", region: "cn-beijing" } })
+    applyVoiceSettings(raw, { general: { qwen: { region: null, workspace: "" } } })
+    expect(raw.voice.live.qwen).toEqual({})
+    expect(parse(raw).voice.live.qwen.region).toBe("ap-southeast-1")
+  })
+
+  it("shows the engine and whether a key is set, never the key", () => {
+    process.env.QWEN_TEST_KEY_2796 = KEY
+    try {
+      const raw = { ...rawConfig(), voice: { provider: "elevenlabs", live: { engine: "qwen", qwen: { apiKey: "${QWEN_TEST_KEY_2796}", workspace: "ws-abc123" } } } }
+      const cfg = daemonConfigSchema.parse(JSON.parse(JSON.stringify(raw).replace("${QWEN_TEST_KEY_2796}", KEY)))
+      const view = voiceSettingsView(cfg, [])
+      expect(view.general.engine).toBe("qwen")
+      expect(view.general.provider).toBe("elevenlabs")
+      expect(view.general.qwen).toEqual({ workspace: "ws-abc123", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: true })
+      expect(JSON.stringify(view)).not.toContain(KEY)
+      expect(voiceSettingsView(parse(rawConfig()), []).general.qwen.keySet).toBe(false)
+    } finally { delete process.env.QWEN_TEST_KEY_2796 }
+  })
+
+  it("the Hub saves under the owner's write guard", () => {
+    expect(wallSettingsTarget("POST", "/api/admin/wall/settings/voice/settings")).toBe("/api/admin/voice/settings")
+    expect(wallSettingsTarget("POST", "/api/admin/wall/settings/voice/key")).toBe("/api/admin/voice/key")
+  })
+})
+
+describe("the Qwen key goes to .env and can be replaced (C2)", () => {
+  let dir: string
+  let cfg: any
+  let env: NodeJS.ProcessEnv
+  let reloads: number
+  const deps = (): LiveKeyDeps => ({
+    readConfig: () => cfg,
+    mutate: async (fn) => { const next = JSON.parse(JSON.stringify(cfg)); fn(next); cfg = next },
+    writeSecret: (name, value, replace) => writeEnvSecret({ name, value, replace }, { envPath: join(dir, ".env"), referenced: referencedEnvNames(cfg), env }).replaced,
+    reload: async () => { reloads++ },
+  })
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "voice-key-"))
+    cfg = rawConfig()
+    env = {}
+    reloads = 0
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it("first save: agentx.json refers to it, .env holds it, the answer does not", async () => {
+    const r = await saveQwenLiveKey({ value: ` ${KEY} ` }, deps())
+    expect(r).toEqual({ name: QWEN_LIVE_KEY_ENV, set: true, replaced: false })
+    expect(JSON.stringify(r)).not.toContain(KEY)
+    expect(cfg.voice.live.qwen.apiKey).toBe("${QWEN_LIVE_API_KEY}")
+    expect(JSON.stringify(cfg)).not.toContain(KEY)
+    expect(readFileSync(join(dir, ".env"), "utf8")).toContain(`QWEN_LIVE_API_KEY=${KEY}`)
+    expect(reloads).toBe(1)
+  })
+
+  it("saving twice: Replace changes it; without Replace it is refused", async () => {
+    await saveQwenLiveKey({ value: KEY }, deps())
+    await expect(saveQwenLiveKey({ value: "sk-second" }, deps())).rejects.toMatchObject({ status: 409 })
+    const r = await saveQwenLiveKey({ value: "sk-second", replace: true }, deps())
+    expect(r.replaced).toBe(true)
+    const text = readFileSync(join(dir, ".env"), "utf8")
+    expect(text).toContain("QWEN_LIVE_API_KEY=sk-second")
+    expect(text).not.toContain(KEY)
+  })
+
+  it("keeps the variable agentx.json already names", async () => {
+    cfg.voice = { live: { qwen: { apiKey: "${MY_QWEN}" } } }
+    expect(qwenKeyEnvName(cfg)).toBe("MY_QWEN")
+    expect((await saveQwenLiveKey({ value: KEY }, deps())).name).toBe("MY_QWEN")
+    expect(readFileSync(join(dir, ".env"), "utf8")).toContain(`MY_QWEN=${KEY}`)
+  })
+
+  it("refuses an empty or multi-word key without echoing it", async () => {
+    await expect(saveQwenLiveKey({ value: "  " }, deps())).rejects.toThrow("Paste the key.")
+    const e = await saveQwenLiveKey({ value: "sk-a sk-b" }, deps()).catch((x) => x)
+    expect(e.message).not.toContain("sk-a")
+    expect(reloads).toBe(0)
+  })
+})
+
+describe("Settings › Voice pane", () => {
+  const render = (general: Record<string, unknown>) => {
+    const client = new QueryClient()
+    client.setQueryData(["settings", "voice"], { general })
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TooltipProvider, null, createElement(VoicePane))))
+  }
+  const base = { provider: "elevenlabs", engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false } }
+
+  it("draws only rows search knows, under Connections, found by 'integrations'", () => {
+    const html = render(base)
+    const drawn = [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
+    expect(drawn).toEqual(["talk", "vo-engine", "vo-provider", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-model"])
+    const index = buildSettingsIndex()
+    for (const id of drawn) expect(index.some((e) => e.pane === "voice" && e.row === id), id).toBe(true)
+    expect(paneDef("voice").group).toBe("connections")
+    expect(searchSettings(index, "integrations").some((h) => h.pane === "voice")).toBe(true)
+    expect(searchSettings(index, "elevenlabs")[0]).toMatchObject({ pane: "voice" })
+  })
+
+  it("asks for a key in a password field with no value; with one set it shows Set and Replace", () => {
+    expect(render(base)).toMatch(/<input[^>]*type="password"[^>]*value=""/)
+    const set = render({ ...base, qwen: { ...base.qwen, keySet: true } })
+    expect(set).not.toContain('type="password"')
+    expect(set).toContain(">Set<")
+    expect(set).toContain(">Replace<")
+  })
+
+  it("says what is missing and that the orb switches in the next release", () => {
+    expect(render(base)).not.toContain("next release")
+    expect(render({ ...base, engine: "qwen" })).toContain("Qwen Live needs its key and workspace below.")
+    const ready = render({ ...base, engine: "qwen", qwen: { ...base.qwen, keySet: true, workspace: "ws-abc123" } })
+    expect(ready).not.toContain("needs its key")
+    expect(ready).toContain("The orb switches to Qwen Live in the next release")
+  })
+})

@@ -13,6 +13,7 @@ import { CHANNELS_ROWS, WHATSAPP_ROWS } from "./rows/channels"
 import { MENU_ROWS } from "./rows/menu"
 import { MESH_ROWS } from "./rows/mesh"
 import { DIAGNOSTICS_ROWS, MACHINE_ROWS } from "./rows/system"
+import { VOICE_ROWS } from "./rows/voice"
 
 export type SettingsGroupId = "general" | "work" | "people" | "connections" | "system"
 
@@ -226,6 +227,11 @@ export const SETTINGS_PANES: readonly SettingsPaneDef[] = [
     id: "mesh", label: "Mesh", icon: "network", group: "connections", oldSection: "mesh", built: true,
     help: "Link this AgentX to your other machines so they share work, and give software its keys. Same as agentx mesh.",
     rows: MESH_ROWS,
+  },
+  {
+    id: "voice", label: "Voice", icon: "mic", group: "connections", oldSection: "advanced", built: true,
+    help: "How the orb talks with you, and the voice services it uses. Keys stay in this machine's .env.",
+    rows: VOICE_ROWS,
   },
   {
     id: "machine", label: "Machine", icon: "monitor", group: "system", oldSection: "advanced", built: true,
