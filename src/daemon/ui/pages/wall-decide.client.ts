@@ -332,7 +332,7 @@ export const WALL_DECIDE_SCRIPT = String.raw`
     if (!R.data && !R.loading) loadReviews();
     var a = document.activeElement;
     var busy = a && a.matches && a.matches('textarea,select') && $('wall-decide').contains(a);
-    if (!busy) $('wall-decide').innerHTML = decideHtml();
+    if (!busy) setHtml($('wall-decide'), decideHtml());
   }
   function decNote(text, err) {
     D.note = text; D.noteErr = !!err;

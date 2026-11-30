@@ -823,8 +823,8 @@ export const WALL_TASK_SCRIPT = String.raw`
     var at = taskNode(want);
     $('wtask-name').textContent = nameOf(want.agent);
     $('wtask-where').textContent = at.n && S.live.nodes.length > 1 ? 'on ' + at.n.name : '';
-    $('wtask-details').innerHTML = taskDetailsHtml();
-    $('wtask-ops').innerHTML = taskOpsHtml(want);
+    setHtml($('wtask-details'), taskDetailsHtml());
+    setHtml($('wtask-ops'), taskOpsHtml(want));
     paintCtl(want);
   }
 
@@ -836,6 +836,8 @@ export const WALL_TASK_SCRIPT = String.raw`
   var LIVE_RETRY_MS = [2000, 5000, 10000, 30000], liveRetry = 0, liveRetryTimer = null;
   function followLive(page) {
     // React's Task page follows the stream itself (#2101 T3): only the old run page needs it here.
+    // Its snapshots also say when to read the feed again (#2101 R21b,
+    // wall-sync.client.ts); with no stream open the feed is read on a timer.
     var want = page === 'live' || (page === 'task' && !!S.task) || treeShown();
     if (want && !S.liveEs) {
       if (liveRetryTimer) { clearTimeout(liveRetryTimer); liveRetryTimer = null; }
@@ -844,11 +846,13 @@ export const WALL_TASK_SCRIPT = String.raw`
         es.addEventListener('snapshot', function (ev) {
           try { S.live = JSON.parse(ev.data); } catch (e) { return; }
           liveRetry = 0;
+          if (S.liveDown) { S.liveDown = false; syncPaintLine(); }
+          syncOnSnapshot(S.live);
           // Only Live and a Task page redraw on every snapshot; elsewhere the
           // tree does, and the feed keeps its place.
           var pg = S.post ? 'post' : S.page;
           if (pg === 'live' || pg === 'task') { render(); return; }
-          renderTree();
+          if (treeShown()) renderTree();
         });
         es.addEventListener('error', function (ev) {
           // The server's own "event: error" (one snapshot failed) carries
@@ -858,6 +862,9 @@ export const WALL_TASK_SCRIPT = String.raw`
           if (S.liveEs !== es) return;
           es.close();
           S.liveEs = null;
+          // The sync line says so until a snapshot comes again (#2101 R21b).
+          S.liveDown = true;
+          syncPaintLine();
           if (liveRetryTimer) clearTimeout(liveRetryTimer);
           var wait = LIVE_RETRY_MS[Math.min(liveRetry, LIVE_RETRY_MS.length - 1)];
           liveRetry++;

@@ -103,7 +103,7 @@ export const WALL_EVENTS_SCRIPT = String.raw`
       $('wall-count').hidden = true;
       $('wall-profile').hidden = true;
       if (!EV.data && !EV.loading) loadEvents();
-      $('wall-events').innerHTML = evList();
+      setHtml($('wall-events'), evList());
     }
     var n = EV.data && EV.data.counts ? EV.data.counts.events : 0;
     $('wall-ev-n').textContent = n ? String(n) : '';
