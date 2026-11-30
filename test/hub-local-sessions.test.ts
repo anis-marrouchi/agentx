@@ -117,7 +117,9 @@ describe("the attach hooks say when they fire inside an AgentX run", () => {
       return ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"].map((ev) => {
         const command: string = hooks[ev][0].hooks[0].command
         return execFileSync("/bin/sh", ["-c", command.replace(/ 2>\/dev\/null \|\| true$/, "")], {
-          env: { ...env, PATH: `${dir}:/usr/bin:/bin` }, input: "{}", encoding: "utf-8",
+          env: { ...env, PATH: `${dir}:/usr/bin:/bin` }, encoding: "utf-8",
+          // No stdin: the stand-in curl does not read it, so a written payload could EPIPE.
+          stdio: ["ignore", "pipe", "pipe"],
         }).trim()
       })
     } finally { rmSync(dir, { recursive: true, force: true }) }
