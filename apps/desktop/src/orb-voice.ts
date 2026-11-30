@@ -366,13 +366,15 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   })
   // The person pressed again, or tapped the orb to stop: older work drops its result.
   // `quiet`: the page shows its own words (the microphone failed, #2726), so
-  // the pill is not put back to rest over them.
+  // the pill is not put back to rest over them. The orb is still at rest:
+  // an answer cut short must not keep voiceBusy() true.
   ipcMain.on("orb:cancel", (e, quiet: unknown) => {
     if (!o.isOrb(e)) return
     turn++
     recording = false
     clearRest()
-    if (quiet !== true) o.show({ state: "idle" })
+    if (quiet === true) shownState = "idle"
+    else o.show({ state: "idle" })
   })
   // A new recording: whatever the orb was doing for the last one stops.
   ipcMain.on("orb:begin", (e) => {

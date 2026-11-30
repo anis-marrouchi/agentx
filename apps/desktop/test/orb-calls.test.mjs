@@ -235,6 +235,17 @@ test("#2726: a microphone that failed after begin frees the orb without resting 
   assert.equal(shown.length, before, "the page's own words stay")
 })
 
+test("#2730 S1: cutting into an answer, then a failed microphone, leaves the orb free", async () => {
+  await start()
+  voice.showView({ state: "speaking", text: "…" }) // an answer plays
+  handlers["orb:begin"](ORB) // the owner cuts in
+  assert.equal(voice.voiceBusy(), true)
+  const before = shown.length
+  handlers["orb:cancel"](ORB, true) // the microphone fails
+  assert.equal(voice.voiceBusy(), false, "not stuck on speaking")
+  assert.equal(shown.length, before, "the page's own words stay")
+})
+
 test("#2726: a locked screen is said with every poll", async () => {
   await start()
   locked = true
