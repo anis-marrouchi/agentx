@@ -13,8 +13,9 @@ import { readWidgetKeep } from "@/daemon/upgrade-keep"
 import { loadDaemonConfig } from "@/daemon/config"
 import {
   chatRouteOk, checksSummary, daemonNodeFromArgs, healthIsUpgraded, hubPageOk, peerSkew, releaseDirFromArgs, retargetPlist, runsToCut,
-  RUNNER_STOP_SIGNALS, upgradeJobLabel, type HubProbe, type PeerSkew, type UpgradeOutcome,
+  upgradeJobLabel, type HubProbe, type PeerSkew, type UpgradeOutcome,
 } from "@/daemon/upgrade"
+import { installRunnerStopHandlers, type RunnerStopState } from "@/daemon/upgrade-stop"
 import { linkDirs, listLinks, moveReleaseLinks, pruneReleases } from "@/daemon/upgrade-prune"
 import { refreshDesktopApp } from "@/desktop/app-refresh"
 import { dashboardBaseUrl } from "./start-plan"
@@ -161,13 +162,10 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
     log(`RESULT ${result}${reason ? `: ${reason}` : ""}`)
     return result === "ok" ? 0 : 1
   }
-  // A stop signal still leaves a RESULT line and last.json (#2697).
-  for (const sig of RUNNER_STOP_SIGNALS) {
-    process.once(sig, () => {
-      finish("killed", `runner got ${sig}; the daemon (${info?.service?.label ?? "?"}) may be down, check it first`)
-      process.exit(1)
-    })
-  }
+  // A stop signal still leaves a RESULT line and last.json (#2697), and says
+  // where the settings files point; after the switch it restores them (#2704).
+  const stop: RunnerStopState = { stage: "before-switch", label: info?.service?.label, newDir: o.dir }
+  installRunnerStopHandlers(stop, finish)
 
   log(`upgrade to ${o.dir} (runner PID ${process.pid})`)
   const version = releaseVersion(o.dir)
@@ -186,6 +184,7 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
   const oldDir = releaseDirFromArgs(programArgs)
   if (!daemonPlist || !oldDir) return finish("refused", "daemon settings file does not run a release folder")
   outcome.from.dir = oldDir
+  stop.oldDir = oldDir
   if (oldDir === o.dir) return finish("refused", `already on ${o.dir}`)
   log(`daemon ${daemon.label} PID ${oldPid ?? "?"} runs ${oldDir} (${outcome.from.version ?? "?"})`)
 
@@ -257,15 +256,17 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
   mkdirSync(bak, { recursive: true })
   for (const j of jobs) copyFileSync(j.plist, resolve(bak, basename(j.plist)))
   const restore = () => { for (const j of jobs) copyFileSync(resolve(bak, basename(j.plist)), j.plist) }
+  Object.assign(stop, { stage: "switched", backupDir: bak, restore })
   for (const j of jobs) {
     const r = retargetPlist(readFileSync(j.plist, "utf-8"), oldDir, o.dir)
     writeFileSync(j.plist, r.text)
-    if (!plistValid(j.plist)) { restore(); return refuse(`${j.plist} invalid after the switch; restored, nothing restarted`) }
+    if (!plistValid(j.plist)) { restore(); stop.stage = "before-switch"; return refuse(`${j.plist} invalid after the switch; restored, nothing restarted`) }
     log(`${j.label}: ${r.count} path(s) → ${o.dir}`)
   }
   log(`backups in ${bak}`)
 
   // 3. Daemon first, then the jobs that follow it.
+  stop.stage = "restarting"
   try { writeShutdownRequest(resolve(cwd, ".agentx"), { by: "agentx daemon upgrade", pid: process.pid, at: new Date().toISOString() }) } catch { /* best effort */ }
   const drain = drainLimitMs()
   const bootMs = o.bootTimeoutMin * 60_000
@@ -325,6 +326,7 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
   // 4. Roll back.
   log(loaded ? `${version} did not answer within ${o.bootTimeoutMin} min; rolling back` : "daemon could not be loaded; rolling back")
   restore()
+  stop.stage = "rolling-back"
   await reloadJob(daemon, daemonPlist, { drainLimitMs: drain, log })
   const back = await waitHealth(base, bootMs, (h) => !!h && (!outcome.from.version || h.version === outcome.from.version))
   // A restarted daemon starts without a hold; one that never stopped still has it.
