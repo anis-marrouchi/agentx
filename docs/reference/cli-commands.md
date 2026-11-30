@@ -3581,6 +3581,7 @@ Show the block a brief would be given, without starting a run (ref: `owner/repo#
 | Flag | Default | What it does |
 |---|---|---|
 | `--text <text>` | — | The brief's words, instead of reading the issue from GitHub. |
+| `--before <date>` | — | Use only the cards written before this date (YYYY-MM-DD or ISO time), as when the issue was opened. |
 
 ### `agentx precedents counts`
 
