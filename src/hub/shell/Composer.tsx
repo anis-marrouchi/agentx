@@ -22,6 +22,7 @@ import { modelChoices } from "../../daemon/assistant-model"
 import { HubApiError } from "../api"
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { MicButton, appendWords, useRecorder } from "./Mic"
+import { ContextCard } from "./ContextCard"
 
 /** Files one message may carry (assistant-upload.ts ATTACH_MAX). */
 export const ATTACH_MAX = 5
@@ -340,6 +341,7 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
             ))}
           </div>
         ) : null}
+        <ContextCard text={text} onPick={(name) => { setText(name); box.current?.focus() }} />
         <textarea
           ref={box} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onPaste={onPaste}
           disabled={off} aria-label={agent ? `Message ${agent.name}` : "Message"}
