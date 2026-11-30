@@ -228,6 +228,10 @@ body {
   border-radius: calc(var(--ax-radius-md) - 4px);
   background: color-mix(in srgb, var(--ax-text) 7%, transparent);
 }
+/* The whole request (#2723): a phrase that has more opens on hover or focus. */
+.pill-text[data-more] { cursor: default; border-radius: calc(var(--ax-radius-md) - 2px); }
+.pill-text[data-more]:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 2px; }
+.pill-text.is-full { max-height: 260px; overflow-y: auto; text-align: left; white-space: pre-wrap; }
 .pill-text .md-link { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--ax-muted); }
 /* Words not yet final (listening) and work in progress (thinking) are grey. */
 [data-state="listening"] .pill-text, [data-state="thinking"] .pill-text { color: var(--ax-muted); }

@@ -29,6 +29,12 @@
 // the address in its tooltip) and never puts the answer in as HTML. Without
 // spans the text goes in as plain text.
 //
+// The whole request (#2723): once a spoken request is sent, the pill shows
+// its newest phrase; the view's `full` holds all of it. Pointing at the
+// text, or Tab to it, opens the whole request in the pill (the window grows
+// with it, kept on screen); leaving, Tab away or Escape puts the phrase back.
+// A request that fits in one phrase has no `full` and opens nothing.
+//
 // For screenshots and checks the state can also come from the address:
 // orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
@@ -67,6 +73,7 @@
     $("title").textContent = s.title || ""
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
+    whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
     $("pill").hidden = !s.title && !s.text && !phrases.length
     $("actions").hidden = state !== "callback"
     // An agent call in progress (#2523): Hang up stays on the pill.
@@ -98,13 +105,59 @@
     return n
   }
   /** Puts a phrase ({ text, spans? }) on the pill: rich when it has spans. */
+  let lastPut = { text: "" }
   function put(p) {
+    lastPut = p
+    open = false
+    $("text").classList.remove("is-full")
     const el = $("text")
     if (Array.isArray(p.spans) && p.spans.length && typeof document.createElement === "function") el.replaceChildren(...p.spans.map(spanNode))
     else el.textContent = p.text
   }
   /** How much a phrase says, for following the voice: its words without marks. */
   const sayLen = (p) => (Array.isArray(p.spans) ? p.spans.reduce((n, sp) => n + String(sp.text || "").length, 0) : p.text.length)
+
+  // --- The whole request on hover or focus (#2723) ---
+  let full = "" // the whole request behind the phrase shown, "" when there is none
+  let open = false
+  function whole(text) {
+    full = text
+    const el = $("text")
+    if (full) {
+      el.setAttribute("tabindex", "0")
+      el.setAttribute("aria-label", full)
+      el.dataset.more = "1"
+    } else {
+      el.removeAttribute("tabindex")
+      el.removeAttribute("aria-label")
+      delete el.dataset.more
+    }
+  }
+  function openWhole() {
+    if (!full || open) return
+    const keep = lastPut
+    $("text").textContent = full
+    $("text").classList.add("is-full")
+    lastPut = keep
+    open = true
+    fit()
+  }
+  function closeWhole() {
+    if (!open) return
+    put(lastPut)
+    fit()
+  }
+  $("text").addEventListener("mouseenter", openWhole)
+  $("text").addEventListener("focus", openWhole)
+  $("text").addEventListener("mouseleave", () => document.activeElement !== $("text") && closeWhole())
+  $("text").addEventListener("blur", closeWhole)
+  $("text").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && open) {
+      e.preventDefault()
+      e.stopPropagation()
+      closeWhole()
+    }
+  })
 
   // --- The phrase reader (#2597) ---
   let reading = 0 // the current reading; a newer render stops older timers
