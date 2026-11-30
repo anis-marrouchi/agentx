@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.353.0](https://github.com/anis-marrouchi/agentx/compare/v0.352.1...v0.353.0) (2026-11-30)
+
+
+### Features
+
+* **orb:** talk through Qwen Live, turn by turn on failure ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796), PR 3/3) ([#2807](https://github.com/anis-marrouchi/agentx/issues/2807)) ([df067b1](https://github.com/anis-marrouchi/agentx/commit/df067b115e1a9b2bed0b4ab8901cc0c43292f8bb))
+
 ## [0.352.1](https://github.com/anis-marrouchi/agentx/compare/v0.352.0...v0.352.1) (2026-11-30)
 
 
