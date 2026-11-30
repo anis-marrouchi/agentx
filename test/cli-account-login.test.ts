@@ -53,12 +53,12 @@ describe("signed in or not (A2)", () => {
     expect(await accountSignIn("claude", "y", "/a2/odd", { bin: () => "/bin/claude", run: async () => "not json" })).toBe("unknown")
   })
   it("reads Codex from its folder", async () => {
-    expect(await accountSignIn("codex", "alt", "/a2/codex", { codexLogin: async () => "signed-in" })).toBe("signed-in")
+    expect(await accountSignIn("codex", "alt", "/a2/codex", { codexLogin: async () => "signed-in", bin: () => "/bin/codex", codexWho: async () => null })).toBe("signed-in")
   })
   it("the picker's view carries each row's state; a missing folder is signed out", async () => {
     forgetSignIn("claude", "/home/x/.claude")
     const view = cliAccountsView({ claude: { profiles: [{ name: "gone", dir: "/a2/no-such-folder" }], active: "default" } }, "/home/x")
-    const v = await withSignIn(view, { bin: () => "/bin/claude", run: async () => '{"loggedIn": true}', codexLogin: async () => "unknown" })
+    const v = await withSignIn(view, { bin: () => "/bin/claude", run: async () => '{"loggedIn": true}', codexLogin: async () => "unknown", codexWho: async () => null, agyKeychain: async () => false })
     const rows = v.find((p) => p.provider === "claude")!.profiles
     expect(rows.find((r) => r.name === "gone")!.signIn).toBe("signed-out")
     expect(JSON.stringify(v)).not.toMatch(/token|secret/i)
@@ -105,14 +105,14 @@ describe("Add account runs the CLI's sign-in (A3)", () => {
     expect(h).not.toContain('data-hsa-login data-hsa-p="claude" data-name="second"')
     expect(hubAccountsLoginRunning(view)).toBe(true)
   })
-  it("a signed-out row has Sign in; Add account needs only a name", () => {
+  it("a signed-out row has Sign in; Add account asks no name or folder (#2113 D1)", () => {
     const view = [{ provider: "codex", label: "Codex", envVar: "CODEX_HOME", signIn: "", active: "default",
       profiles: [{ name: "alt", dir: "/acc/alt", exists: true, signIn: "signed-out" as const }] }]
     const h = hubAccountsHtml(view, (s) => s)
     expect(h).toContain("Signed out")
     expect(h).toContain('data-hsa-login data-hsa-p="codex" data-name="alt">Sign in')
-    expect(h).toMatch(/name="dir" placeholder="Folder \(optional, made for you\)"[^>]*>/)
-    expect(h).not.toMatch(/name="dir"[^>]*required/)
+    expect(h).toContain('data-hsa-new="codex"')
+    expect(h).not.toMatch(/<input[^>]*name="(name|dir)"/)
   })
   it("fails in words when the CLI is not installed or ends badly", async () => {
     expect(await startLogin("codex", "alt", "/acc/alt", { bin: () => null })).toMatchObject({ state: "failed", error: "codex is not installed on this computer" })

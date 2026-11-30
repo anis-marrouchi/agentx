@@ -73,12 +73,12 @@ describe("the Hub's picker", () => {
   it("says each provider's active profile", () => {
     expect(hubAccountsText(view)).toBe("Claude Code: work · Codex: default · Antigravity: default")
   })
-  it("draws a checked radio for the active one, Remove only for added ones, escaped", () => {
+  it("marks the active one, Remove only for added ones, folders escaped behind Details (#2113 D3, D4)", () => {
     const h = hubAccountsHtml(view, esc)
-    expect(h).toContain('data-hsa-use="claude" value="work" checked>')
-    expect(h).toContain("<code>/c/&lt;w&gt;</code>")
+    expect(h).toContain('data-hsa-use="claude" data-name="work" aria-pressed="true"')
+    expect(h).toContain("<dd><code>/c/&lt;w&gt;</code></dd>")
     expect(h.match(/data-hsa-rm=/g)).toHaveLength(1)
-    expect(h).toContain('data-hsa-add="codex"')
+    expect(h).toContain('data-hsa-new="codex"')
   })
   it("is on the page, and only the owner's page asks for it", () => {
     const page = renderWallPage({ owner: true })
