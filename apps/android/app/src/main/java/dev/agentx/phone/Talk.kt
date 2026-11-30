@@ -300,6 +300,11 @@ class TalkConnectionService : ConnectionService() {
 
     override fun onCreateIncomingConnection(account: PhoneAccountHandle?, request: ConnectionRequest?): Connection {
         val flat = request?.extras
+        // An agent calls the owner (#2713): the agent is known on answer.
+        AgentCalls.fromExtras(flat)?.let { call ->
+            Log.i("AgentXCall", "${call.id}: call created, ringing")
+            return TalkConnection(applicationContext, TalkTarget("local", "", call.name), agentCall = call).apply { setRinging() }
+        }
         val nested = flat?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)
         val target = TalkTarget.fromJson(nested?.getString(EXTRA_TARGET) ?: flat?.getString(EXTRA_TARGET)) ?: Prefs(this).talkTarget
         if (target == null) return Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
@@ -309,18 +314,28 @@ class TalkConnectionService : ConnectionService() {
     }
 
     override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
+        AgentCalls.fromExtras(request?.extras)?.let { AgentCalls.failed(applicationContext, it); return }
         Log.w("AgentXTalk", "ring-back 4/4: Telecom could not create the call")
         TalkState.set(getString(R.string.talk_busy), active = false)
         stopService(Intent(this, TalkService::class.java))
     }
 }
 
-/** One call with the agent. [fromWatch]: the owner called AgentX from the watch (#1664). */
-class TalkConnection(private val ctx: Context, private val target: TalkTarget, val fromWatch: Boolean = false) : Connection() {
+/** One call with the agent. [fromWatch]: the owner called AgentX from the
+ *  watch (#1664). [agentCall]: the agent called the owner (#2713). */
+class TalkConnection(
+    private val ctx: Context,
+    private val target: TalkTarget,
+    val fromWatch: Boolean = false,
+    val agentCall: AgentCall? = null,
+) : Connection() {
     companion object {
         /** The call in progress, for the screen and the notification. */
         @Volatile var current: TalkConnection? = null
         private const val RING_MS = 45_000L
+        /** An agent's call rings until the computer says it is over; this
+         *  only ends one whose checks all failed. */
+        private const val AGENT_RING_MS = 180_000L
         /** The ring-back rings this long before the app answers it itself:
          *  long enough for the watch to show AgentX calling. */
         private const val AUTO_ANSWER_MS = 1000L
@@ -345,7 +360,11 @@ class TalkConnection(private val ctx: Context, private val target: TalkTarget, v
         audioModeIsVoip = true
         setAddress(TalkAccount.address, TelecomManager.PRESENTATION_ALLOWED)
         setCallerDisplayName(target.name, TelecomManager.PRESENTATION_ALLOWED)
-        main.postDelayed({ if (ringing) end(DisconnectCause.MISSED, R.string.talk_missed, endedBy = "no answer") }, RING_MS)
+        if (agentCall != null) {
+            main.postDelayed({ if (ringing) end(DisconnectCause.MISSED, R.string.call_missed, endedBy = "no answer") }, AGENT_RING_MS)
+        } else {
+            main.postDelayed({ if (ringing) end(DisconnectCause.MISSED, R.string.talk_missed, endedBy = "no answer") }, RING_MS)
+        }
         if (fromWatch && Prefs(ctx).watchAutoAnswer) {
             main.postDelayed({ Log.i("AgentXTalk", "watch call: answering by itself"); answerHere() }, AUTO_ANSWER_MS)
         } else if (fromWatch) {
@@ -354,6 +373,11 @@ class TalkConnection(private val ctx: Context, private val target: TalkTarget, v
     }
 
     override fun onShowIncomingCallUi() {
+        if (agentCall != null) {
+            TalkState.set(ctx.getString(R.string.call_from, agentCall.name), active = true)
+            AgentCalls.show(ctx, this)
+            return
+        }
         TalkState.set(ctx.getString(if (fromWatch) R.string.talk_ringing_back else R.string.talk_ringing), ctx, active = true)
     }
 
@@ -414,11 +438,12 @@ class TalkConnection(private val ctx: Context, private val target: TalkTarget, v
     @Synchronized private fun begin() {
         if (ended || session != null) return
         ringing = false
+        if (agentCall != null) AgentCalls.clear(ctx)
         setActive()
         Log.i("AgentXTalk", "call answered")
         // A watch call may have rung without the service; hold the microphone now.
         TalkService.keep(ctx)
-        session = TalkSession(ctx, target, this).also { it.start() }
+        session = TalkSession(ctx, target, this, agentCall?.id).also { it.start() }
     }
 
     /** Ends the call from any thread; runs once. [endedBy] names who ended it,
@@ -427,7 +452,12 @@ class TalkConnection(private val ctx: Context, private val target: TalkTarget, v
         if (ended) return
         ended = true
         Log.i("AgentXTalk", "call ended by $endedBy (${TalkAudioLog.state(ctx)})")
+        val wasRinging = ringing
         ringing = false
+        if (agentCall != null) {
+            AgentCalls.clear(ctx)
+            tellComputer(agentCall.id, declined = wasRinging && cause == DisconnectCause.REJECTED, conversationId = session?.conversation)
+        }
         main.removeCallbacksAndMessages(null)
         if (drops > 0) Log.i("AgentXTalk", "watch audio dropped $drops time(s) during this call")
         session?.stop()
@@ -437,6 +467,24 @@ class TalkConnection(private val ctx: Context, private val target: TalkTarget, v
         TalkState.set(ctx.getString(say), active = false)
         ctx.stopService(Intent(ctx, TalkService::class.java))
         TalkService.clear(ctx)
+    }
+
+    /** Decline, or hang up an answered call (with its conversation, for the
+     *  summary). A call missed or answered elsewhere needs nothing. */
+    private fun tellComputer(id: String, declined: Boolean, conversationId: String?) {
+        val answered = session != null
+        if (!declined && !answered) return
+        val prefs = Prefs(ctx)
+        val base = prefs.baseUrl ?: return
+        val token = prefs.token ?: return
+        thread(name = "agentx-call-end") {
+            try {
+                if (declined) Api.declineCall(base, token, id) else Api.hangUpCall(base, token, id, conversationId)
+                Log.i("AgentXCall", "$id: computer told (${if (declined) "declined" else "hung up"})")
+            } catch (e: Exception) {
+                Log.w("AgentXCall", "$id: could not tell the computer", e)
+            }
+        }
     }
 
     /** Before each turn's recording: the route back on the watch, so the
@@ -509,7 +557,13 @@ class TalkConnection(private val ctx: Context, private val target: TalkTarget, v
 }
 
 /** The turns of one call, on their own thread. */
-class TalkSession(private val ctx: Context, private val target: TalkTarget, private val call: TalkConnection) {
+class TalkSession(
+    private val ctx: Context,
+    private var target: TalkTarget,
+    private val call: TalkConnection,
+    /** An agent's call to answer first (#2713); its opener is the first turn. */
+    private val agentCallId: String? = null,
+) {
     private class Stopped : Exception()
 
     companion object {
@@ -525,7 +579,9 @@ class TalkSession(private val ctx: Context, private val target: TalkTarget, priv
     @Volatile private var tts: TextToSpeech? = null
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val prefs = Prefs(ctx)
-    private var conversationId: String? = null
+    @Volatile private var conversationId: String? = null
+    /** The Chat conversation of this call, once the first answer named it. */
+    val conversation: String? get() = conversationId
     private var tones: ToneGenerator? = null
     private val audioLog = TalkAudioLog(ctx)
 
@@ -569,9 +625,13 @@ class TalkSession(private val ctx: Context, private val target: TalkTarget, priv
         tones = try { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80) } catch (_: Exception) { null }
         openTts()
         check()
-        TalkState.set(ctx.getString(if (onWatch) R.string.talk_on_watch else R.string.talk_on_phone, target.name), ctx)
-        say(ctx.getString(R.string.talk_say_hello, target.name))
-        Log.i("AgentXTalk", "greeting said")
+        if (agentCallId != null) {
+            answerAgent(agentCallId, onWatch)
+        } else {
+            TalkState.set(ctx.getString(if (onWatch) R.string.talk_on_watch else R.string.talk_on_phone, target.name), ctx)
+            say(ctx.getString(R.string.talk_say_hello, target.name))
+            Log.i("AgentXTalk", "greeting said")
+        }
 
         var silent = 0
         var failed = 0
@@ -603,6 +663,34 @@ class TalkSession(private val ctx: Context, private val target: TalkTarget, priv
         }
     }
 
+    /** Takes the agent's call on the computer, then sends its opener as the
+     *  first turn, so the agent speaks first and says why it called. */
+    private fun answerAgent(id: String, onWatch: Boolean) {
+        val base = prefs.baseUrl ?: throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
+        val token = prefs.token ?: throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
+        val answered = try {
+            Api.answerCall(base, token, id)
+        } catch (e: Api.HttpError) {
+            throw IllegalStateException(ctx.getString(if (e.status == 401) R.string.talk_say_unpaired else R.string.call_say_gone))
+        } catch (e: IOException) {
+            throw IllegalStateException(ctx.getString(R.string.talk_say_offline))
+        }
+        check()
+        target = TalkTarget("local", answered.agentId, target.name)
+        Log.i("AgentXCall", "$id: answered, ${answered.agentId} speaks first")
+        TalkState.set(ctx.getString(if (onWatch) R.string.talk_on_watch else R.string.call_on_speaker, target.name), ctx)
+        try {
+            ask(base, token, answered.opener)
+        } catch (e: Api.HttpError) {
+            check()
+            if (e.status == 401) throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
+            say(e.message ?: ctx.getString(R.string.talk_say_failed))
+        } catch (e: IOException) {
+            check()
+            say(ctx.getString(R.string.talk_say_offline))
+        }
+    }
+
     /** One turn: words, the agent's answer, the answer said. */
     private fun turn(take: ShortArray) {
         val base = prefs.baseUrl ?: throw Api.HttpError(401, "not paired")
@@ -611,8 +699,12 @@ class TalkSession(private val ctx: Context, private val target: TalkTarget, priv
         val words = Api.transcribe(base, token, Wav.encode(take, RATE), take.size * 1000L / RATE)
         check()
         if (words.isEmpty()) { say(ctx.getString(R.string.talk_say_again)); return }
-
         TalkState.set(ctx.getString(R.string.talk_thinking, words), ctx)
+        ask(base, token, words)
+    }
+
+    /** Sends [words] to the agent and says its answer. */
+    private fun ask(base: String, token: String, words: String) {
         val body = JSONObject().put("message", words.take(8000)).put("spoken", true)
         val id = conversationId
         // The first turn tells the agent it is on a live call (the computer

@@ -94,6 +94,17 @@
     <string name="talk_say_failed">Something went wrong. Ending the call.</string>
     <string name="talk_say_no_mic">The microphone could not open.</string>
     <string name="talk_ringing_back">Your watch called AgentX. Ringing it back…</string>
+    <!-- An agent calls the owner (#2713) -->
+    <string name="call_from">%1$s is calling</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_declined">Call declined. The agent sees that you declined.</string>
+    <string name="call_missed">The call ended before it was answered here.</string>
+    <string name="call_over">This call is over.</string>
+    <string name="call_on_speaker">On a call with %1$s, on the speaker.</string>
+    <string name="call_say_gone">This call was answered somewhere else, or it is over.</string>
+    <string name="call_channel">Agent calls</string>
+    <string name="call_channel_urgent">Urgent agent calls</string>
 
     <!-- Start from the watch (#1664): the watch calls the AgentX contact -->
     <string name="watch_heading">Start from your watch</string>

@@ -1,5 +1,7 @@
 package dev.agentx.phone
 
+import android.app.Notification
+import android.util.Log
 import com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler
 
 /**
@@ -13,5 +15,17 @@ class DelegationService : com.google.androidbrowserhelper.trusted.DelegationServ
     override fun onCreate() {
         super.onCreate()
         registerExtraCommandHandler(LocationDelegationExtraCommandHandler())
+    }
+
+    /** An agent's ringing call rings as a call screen instead (#2713,
+     *  AgentCalls); every other notification shows as Chrome made it. */
+    override fun onNotifyNotificationWithChannel(platformTag: String, platformId: Int, notification: Notification, channelName: String): Boolean {
+        val rung = try {
+            AgentCalls.fromChrome(this, platformTag, notification)
+        } catch (e: RuntimeException) {
+            Log.w("AgentXCall", "could not ring the call; Chrome's notification shows", e)
+            false
+        }
+        return rung || super.onNotifyNotificationWithChannel(platformTag, platformId, notification, channelName)
     }
 }
