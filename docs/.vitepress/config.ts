@@ -168,7 +168,7 @@ const groups = [
 
 export default defineConfig({
   title: "AgentX",
-  description: "Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.",
+  description: "AI assistants that answer your team's messages and do routine work, and ask you before anything important.",
   cleanUrls: true,
   lastUpdated: true,
   head: [
