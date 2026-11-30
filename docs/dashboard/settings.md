@@ -201,7 +201,7 @@ With **Qwen Live** picked, the desktop orb talks in full duplex:
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
-To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's log has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
+To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
 
 ## Boards
 
