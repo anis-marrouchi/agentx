@@ -8,6 +8,7 @@
 import { Fragment, useState } from "react"
 import { useLiveSnapshot, useLiveStatus } from "../live-react"
 import type { HubPageProps } from "../registry"
+import { AgentParts } from "./CatalogAgentParts"
 import { MODEL_GROUPS } from "../settings/agent-data"
 import { engineName } from "../settings/data"
 import {
@@ -329,6 +330,10 @@ export default function CatalogPage(_: HubPageProps) {
           <span className="inline-flex flex-wrap items-center gap-3"><AfStateLabel state="running" /><AfStateLabel state="done" /><AfStateLabel state="waiting" /><AfStateLabel state="error" /><AfStateLabel state="idle" /></span>
           <AfSkeletonRows />
         </div>
+      </Section>
+
+      <Section title="Agent parts">
+        <AgentParts />
       </Section>
 
       <Section title="Live">

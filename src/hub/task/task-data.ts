@@ -253,31 +253,6 @@ export function taskTabs(read: Pick<TaskRead, "post" | "plan">, runs: number, li
   return { tabs, first }
 }
 
-// --- The plan ---
-
-export type StepTone = "done" | "work" | "wait" | "todo" | "skip"
-/** A plan step's state as the one state set (orca-design recipes §9). */
-export function stepState(state: string): { icon: string; word: string; tone: StepTone } {
-  switch (state) {
-    case "done": return { icon: "circle-check", word: "Done", tone: "done" }
-    case "active": return { icon: "loader-circle", word: "Working", tone: "work" }
-    case "blocked": return { icon: "clock", word: "Waiting", tone: "wait" }
-    case "skipped": return { icon: "ban", word: "Skipped", tone: "skip" }
-    default: return { icon: "circle-dashed", word: "Not started", tone: "todo" }
-  }
-}
-
-/** "2 of 5 done": skipped steps count as done, as on the old page. */
-export function planCount(plan: TaskPlanStep[]): { done: number; total: number } {
-  return { done: plan.filter((s) => s.state === "done" || s.state === "skipped").length, total: plan.length }
-}
-
-/** A proof: a web link opens, anything else is shown as text. */
-export function proofOf(evidence: string | null | undefined): { href: string | null; text: string } | null {
-  if (!evidence) return null
-  return /^https?:\/\//.test(evidence) ? { href: evidence, text: "Proof" } : { href: null, text: evidence }
-}
-
 // --- The facts ---
 
 const LOOP_CHECK: Record<string, string> = {

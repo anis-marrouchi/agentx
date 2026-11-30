@@ -31,11 +31,12 @@ import type { HubPageProps } from "../registry"
 import {
   Button, EmptyState, Icon, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger, cn,
+  AgentPlan, planParts, planProgress,
 } from "../ui"
 import { Composer, type ComposerPause, type ComposerSend } from "../shell/Composer"
 import { RequestProjectPicker } from "../pages/ShellTasks"
 import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"
-import { Ago, FactList, LinkRow, PlanSteps, Prose, TaskSkeleton, Thread, planLabel } from "./parts"
+import { Ago, FactList, LinkRow, Prose, TaskSkeleton, Thread } from "./parts"
 import {
   allAgents, closeCall, closeConfirmText, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
   taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskTabs, taskThreadPath, taskThreadQuery, waitReason,
@@ -218,6 +219,7 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
   runs: RequestRun[]; links: TaskLink[]; watched: string | null; onWatch: (id: string) => void; inSheet?: boolean
 }) {
   const { post: p, plan } = read
+  const steps = planParts(plan, nameOf)
   const { tabs, first } = taskTabs(read, runs.length, links.length)
   const [tab, setTab] = useState<TaskTab>(first)
   const shown = tabs.includes(tab) ? tab : first
@@ -227,7 +229,7 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
         {tabs.map((t) => (
           <TabsTrigger key={t} value={t} className="px-2 text-[13px]">
             {TAB_WORD[t]}
-            {t === "plan" && <span className="ml-1 text-muted-foreground tabular-nums">{planLabel(plan)}</span>}
+            {t === "plan" && <span className="ml-1 text-muted-foreground tabular-nums">{planProgress(steps)}</span>}
             {t === "run" && runs.length > 1 && <span className="ml-1 text-muted-foreground tabular-nums">{runs.length}</span>}
           </TabsTrigger>
         ))}
@@ -238,7 +240,7 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
             <RunSide runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} watched={watched} onWatch={onWatch} />
           </Suspense>
         </TabsContent>
-        <TabsContent value="plan"><PlanSteps plan={plan} nameOf={nameOf} /></TabsContent>
+        <TabsContent value="plan"><AgentPlan steps={steps} /></TabsContent>
         {p.result && (
           <TabsContent value="result" className="flex flex-col gap-2">
             <p className="px-1 text-xs text-muted-foreground">{nameOf(p.result.agentId || p.owner)} · <Ago at={p.result.at} now={now} /></p>

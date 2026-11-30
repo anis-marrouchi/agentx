@@ -17,8 +17,8 @@ import { Fragment, createContext, useContext, useState, type ReactNode } from "r
 import { apiFetch } from "../api"
 import { taskThreadUrl, type TaskThreadReply } from "../tasks"
 import {
-  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Icon, type ButtonProps, Skeleton,
-  Tooltip, TooltipContent, TooltipTrigger, cn,
+  ApprovalCard, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Icon, type ApprovalChoice,
+  type ButtonProps, Skeleton, Tooltip, TooltipContent, TooltipTrigger, approvalPart, cn,
 } from "../ui"
 import { fdAgo, fdExcerpt } from "../../daemon/ui/pages/wall-feed-model"
 import type { WallOwnerCard } from "../../daemon/wall-api"
@@ -168,53 +168,28 @@ export function RowActions({ post, state, running, list }: { post: FeedPost; sta
  *  line that says what is sent before it is. */
 export function OwnerCard({ post, card, now }: { post: FeedPost; card: WallOwnerCard; now: number }) {
   const a = useFeedActions()
-  const [confirm, setConfirm] = useState<DecideAction | null>(null)
   const expired = card.expiresAt <= now
-  const facts: Array<[string, string]> = []
-  if (card.ask && card.ask !== card.title) facts.push(["Asks", card.ask])
-  if (card.recommend) facts.push(["Suggests", card.recommend])
-  if (card.silence) facts.push(["If no answer", card.silence])
-  const busy = !!a.busy["card:" + card.id]
+  const due = (
+    <span className={cn("inline-flex items-center gap-1.5 text-xs", expired ? "text-err-ink" : "text-muted-foreground")}>
+      <Icon name="hourglass" className="size-3.5" />
+      <Tooltip>
+        <TooltipTrigger asChild><time dateTime={new Date(card.expiresAt).toISOString()}>{expired ? "Expired" : "Expires " + until(card.expiresAt, now)}</time></TooltipTrigger>
+        <TooltipContent>{stamp(card.expiresAt)}</TooltipContent>
+      </Tooltip>
+    </span>
+  )
   return (
-    <section data-slot="feed-card" aria-label={"Waiting on you: " + card.title} onClick={(e) => e.stopPropagation()} className="mt-2 cursor-default rounded-md border border-border bg-background p-3 text-[13px]">
-      <p className="mb-2 font-medium text-foreground [overflow-wrap:anywhere]">{card.title}</p>
-      {facts.length > 0 && (
-        <dl className="mb-2 grid grid-cols-[100px_1fr] gap-x-3 gap-y-1 max-sm:grid-cols-[80px_1fr]">
-          {facts.map(([k, v]) => (
-            <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="text-foreground [overflow-wrap:anywhere]">{v}</dd></div>
-          ))}
-        </dl>
-      )}
-      <div className="flex items-center gap-2">
-        <span className={cn("inline-flex items-center gap-1.5 text-xs", expired ? "text-err-ink" : "text-muted-foreground")}>
-          <Icon name="hourglass" className="size-3.5" />
-          <Tooltip>
-            <TooltipTrigger asChild><time dateTime={new Date(card.expiresAt).toISOString()}>{expired ? "Expired" : "Expires " + until(card.expiresAt, now)}</time></TooltipTrigger>
-            <TooltipContent>{stamp(card.expiresAt)}</TooltipContent>
-          </Tooltip>
-        </span>
-        {a.owner && (
-          <span className="ml-auto inline-flex gap-2">
-            <Button variant="ghost" size="sm" aria-pressed={confirm === "no"} disabled={busy} onClick={() => setConfirm("no")} className="h-8 px-3 text-[13px]">Deny</Button>
-            <Button size="sm" aria-pressed={confirm === "yes"} disabled={busy} onClick={() => setConfirm("yes")} className="h-8 px-3 text-[13px]">Approve</Button>
-          </span>
-        )}
-      </div>
-      {confirm && (
-        <div role="group" aria-label="Confirm your answer" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-2">
-          <p className="min-w-0 flex-1 text-foreground-2">
-            <b className="font-medium text-foreground">Send {a.nameOf(card.raisedBy || post.owner)}: {confirm === "yes" ? "Yes" : "No"}.</b>{" "}
-            It is recorded as your answer and cannot be taken back.
-          </p>
-          <span className="inline-flex gap-2">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm(null)} className="h-8 px-3 text-[13px]">Back</Button>
-            <Button size="sm" disabled={busy} onClick={() => { a.decide(post, card, confirm); setConfirm(null) }} className="h-8 px-3 text-[13px]">Confirm</Button>
-          </span>
-        </div>
-      )}
-    </section>
+    <div onClick={(e) => e.stopPropagation()} className="mt-2 cursor-default">
+      <ApprovalCard
+        approval={approvalPart(card)} due={due} choices={a.owner ? DECIDE : []} busy={!!a.busy["card:" + card.id]}
+        onAnswer={(id) => a.decide(post, card, id as DecideAction)}
+        confirm={(id) => <><b className="font-medium text-foreground">Send {a.nameOf(card.raisedBy || post.owner)}: {id === "yes" ? "Yes" : "No"}.</b>{" "}It is recorded as your answer and cannot be taken back.</>}
+      />
+    </div>
   )
 }
+
+const DECIDE: ApprovalChoice[] = [{ id: "no", label: "Deny" }, { id: "yes", label: "Approve", primary: true }]
 
 /** A failed run: what failed, its run id, and Retry. The one red. */
 export function FailLine({ post }: { post: FeedPost }) {

@@ -37,8 +37,15 @@ The scoped reset in `src/hub/styles.css` is Tailwind CSS's preflight
 (MIT, Copyright (c) Tailwind Labs, Inc.), with each selector limited to the
 Hub's React root so the old Hub pages do not change.
 
-Task chat parts from the shadcn successor of Vercel AI Elements (Apache-2.0)
-come in with the Task page (step 2); their notice is added with them.
+The agent parts in `agent/` (#2755): ToolCall, Reasoning and ApprovalCard
+follow the Tool, Reasoning and Confirmation parts of
+[shadcn/ui AI Elements](https://github.com/shadcn-ui/ui), restyled on the
+same tokens; they are under shadcn/ui's MIT licence above. (AI Elements
+moved from Vercel's `vercel/ai-elements`, under Apache-2.0, into shadcn/ui,
+under MIT; an earlier line here called the shadcn version Apache-2.0, which
+was wrong.) AgentPlan and the state set are AgentX's own. No affectUI Pro
+code or visuals are used; Pro items are used as ideas only, under our own
+names.
 
 Icons are [Lucide](https://lucide.dev) (`lucide-static`, used as a package),
 under the ISC licence: Copyright (c) 2026 Lucide Icons and Contributors.
