@@ -233,7 +233,7 @@ describe("the Waiting on you pane", () => {
   })
   it("an opened request: pick it up again or close it, and its task in Tasks; choices are picked", () => {
     const req = html(createElement(WaitingDetail, { item: items[1], now }))
-    expect(req).toContain('href="#page=home&amp;pane=tasks&amp;open=q3"')
+    expect(req).toContain('href="#page=task&amp;id=q3"')
     expect(req).toContain("Pick it up again")
     expect(req).toContain("Close it")
     const ch = html(createElement(WaitingDetail, { item: items[2], now }))

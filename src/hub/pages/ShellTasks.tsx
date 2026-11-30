@@ -2,20 +2,19 @@
 //
 // The centre's Tasks pane: the forges' open issues and PRs and the requests
 // the old Hub's feed lists, as a List or a Kanban (columns in tasks.ts).
-// Opening a request shows its timeline (runs, hand-offs, comments) in the
-// same pane, from the same read the old Hub's opened post makes; an issue or
-// PR opens on its forge. The one change made here: an opened request moves
-// to another project, or to No project (#2587). A failed read keeps what
-// was shown, with the reason in a line above it.
+// A request opens on its Task page, the #2632 chat (R18: every way into a
+// task, old in-pane addresses too); an issue or PR opens on its forge. The
+// project picker that moves a request (#2587) is drawn on the Task page's
+// head. A failed read keeps what was shown, with the reason in a line above it.
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
-import { apiFetch, apiGet, apiPost } from "../api"
+import { useEffect, useState, type ReactNode } from "react"
+import { apiGet, apiPost } from "../api"
 import { buildHash, navigate } from "../router"
 import { taskHash } from "../task/old-links"
 import {
   FORGE_TASKS_URL, NO_PROJECT, NO_PROJECT_LABEL, REQUEST_PROJECT_URL, TASKS_URL, forgePosts, forgeUnread, mergeTasks, projectLabel, shortAgo, taskProjectCounts,
-  taskProjects, taskTone, taskPosts, taskStateLabel, taskThreadUrl, tasksByLane, tasksOfProject, typedProjectKey,
-  type TaskEvent, type TaskLane, type TaskPost, type TaskThreadReply, type TasksReply, type TasksView,
+  taskProjects, taskTone, taskPosts, taskStateLabel, tasksByLane, tasksOfProject, typedProjectKey,
+  type TaskLane, type TaskPost, type TasksReply, type TasksView,
 } from "../tasks"
 import type { ForgeTasksReply } from "../../daemon/hub-forge-tasks"
 import {
@@ -24,8 +23,13 @@ import {
   Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger, buttonVariants, cn, toast,
 } from "../ui"
 
-/** A task's address in the shell; the project filter goes along. */
-export const taskHref = (id?: string, project?: string | null) => buildHash({ page: "home", pane: "tasks", project, open: id })
+/** The Tasks pane's address, with the project filter. */
+export const tasksHref = (project?: string | null) => buildHash({ page: "home", pane: "tasks", project })
+
+/** Where a request opens: its Task page, the #2632 chat (R18), on the node
+ *  that keeps it. No id: the Tasks pane, with the project filter. */
+export const taskHref = (id?: string | null, project?: string | null, peer?: string | null) =>
+  id ? taskHash({ id, peer }) : tasksHref(project)
 
 const LANE_TOP: Record<TaskLane["tone"], string> = {
   work: "border-t-primary", warn: "border-t-warn", idle: "border-t-border", err: "border-t-destructive", ok: "border-t-ok",
@@ -100,10 +104,14 @@ export function TasksProjectFilter({ projects, project, counts, className }: {
   )
 }
 
+/** The parts of a request the picker reads: the tasks list's post or the
+ *  Task page's. */
+export interface ProjectPickerPost { id: string; project?: string | null; node?: { peer?: string | null } | null }
+
 /** Where an opened request belongs, and the way to move it (#2587): a
  *  searchable list of the projects the tasks name and No project, or a
  *  key typed in. The move is saved at once; the label changes in place. */
-export function RequestProjectPicker({ post, projects }: { post: TaskPost; projects: string[] }) {
+export function RequestProjectPicker({ post, projects }: { post: ProjectPickerPost; projects: string[] }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -117,7 +125,7 @@ export function RequestProjectPicker({ post, projects }: { post: TaskPost; proje
     setBusy(true)
     try {
       await apiPost(REQUEST_PROJECT_URL, { id: post.id, project: to }, post.node?.peer)
-      await qc.invalidateQueries({ queryKey: ["shell-tasks"] })
+      await Promise.all([qc.invalidateQueries({ queryKey: ["shell-tasks"] }), qc.invalidateQueries({ queryKey: ["task-thread"] })])
     } catch (e) {
       toast.error(`Could not move it: ${e instanceof Error ? e.message : "the computer did not answer"}`)
     } finally { setBusy(false) }
@@ -172,9 +180,9 @@ export function RequestProjectPicker({ post, projects }: { post: TaskPost; proje
   )
 }
 
-/** Where a task opens: an issue or PR on its forge, a request in the pane. */
-const taskLink = (p: TaskPost, project?: string | null) =>
-  p.forge ? { href: p.forge.url, target: "_blank", rel: "noreferrer" } : { href: taskHref(p.id, project) }
+/** Where a task opens: an issue or PR on its forge, a request on its Task page. */
+const taskLink = (p: TaskPost) =>
+  p.forge ? { href: p.forge.url, target: "_blank", rel: "noreferrer" } : { href: taskHref(p.id, null, p.node?.peer) }
 
 const KIND: Record<string, { icon: string; label: string }> = {
   issue: { icon: "circle-dot", label: "Issue" }, pr: { icon: "git-pull-request", label: "Pull request" }, request: { icon: "bot", label: "Request" },
@@ -198,7 +206,7 @@ function TaskMeta({ post }: { post: TaskPost }) {
 
 /** One row per task, under its column's heading; empty columns left out.
  *  Each heading folds its rows (orca-design C22); Closed starts folded. */
-export function TaskList({ posts, project }: { posts: TaskPost[]; project?: string | null }) {
+export function TaskList({ posts }: { posts: TaskPost[] }) {
   return (
     <div data-tasks="list" className="flex flex-col gap-4">
       {tasksByLane(posts).filter((g) => g.posts.length).map(({ lane, posts: rows }) => (
@@ -214,7 +222,7 @@ export function TaskList({ posts, project }: { posts: TaskPost[]; project?: stri
           <ul className="divide-y divide-border rounded-md border border-border">
             {rows.map((p) => (
               <li key={p.id}>
-                <a {...taskLink(p, project)} data-task={p.id} className="flex items-center gap-3 px-3 py-2 can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <a {...taskLink(p)} data-task={p.id} className="flex items-center gap-3 px-3 py-2 can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                   <StatusDot state={taskTone(p.state)} label={taskStateLabel(p.state)} />
                   <TaskKind post={p} />
                   <span className="min-w-0 flex-1 truncate text-[13px]">{p.headline || p.id}</span>
@@ -232,7 +240,7 @@ export function TaskList({ posts, project }: { posts: TaskPost[]; project?: stri
 }
 
 /** One column per state, every column shown; a card per task. */
-export function TaskBoard({ posts, project }: { posts: TaskPost[]; project?: string | null }) {
+export function TaskBoard({ posts }: { posts: TaskPost[] }) {
   return (
     <div data-tasks="kanban" className="flex min-h-0 gap-3 overflow-x-auto pb-2">
       {tasksByLane(posts).map(({ lane, posts: cards }) => (
@@ -244,7 +252,7 @@ export function TaskBoard({ posts, project }: { posts: TaskPost[]; project?: str
             {cards.length === 0 ? (
               <p className="flex h-20 items-center justify-center rounded-md border border-dashed border-border/70 text-[11px] text-muted-foreground">Empty</p>
             ) : cards.map((p) => (
-              <a key={p.id} {...taskLink(p, project)} data-task={p.id} className="flex flex-col gap-1.5 rounded-md border border-border bg-background px-2.5 py-2 shadow-xs can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <a key={p.id} {...taskLink(p)} data-task={p.id} className="flex flex-col gap-1.5 rounded-md border border-border bg-background px-2.5 py-2 shadow-xs can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <span className="flex items-start gap-1.5"><span className="mt-0.5"><TaskKind post={p} /></span><span className="line-clamp-2 text-[13px]">{p.headline || p.id}</span></span>
                 {lane.id === "closed" && p.state !== "done" ? <Badge variant="outline" className="self-start text-[11px]">{taskStateLabel(p.state)}</Badge> : null}
                 <TaskMeta post={p} />
@@ -307,65 +315,21 @@ export function TasksBody({ view, posts, error, notice, onRetry, project = null 
     <EmptyState title="No tasks" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href={buildHash({ page: "home" })}>Ask an agent</a>}>
       Open issues and PRs of your repositories, and requests you give an agent, show here.
     </EmptyState>
-  ) : view === "kanban" ? <TaskBoard posts={shown} project={project} /> : <TaskList posts={shown} project={project} />
+  ) : view === "kanban" ? <TaskBoard posts={shown} /> : <TaskList posts={shown} />
   return <><TasksNotice error={error} notice={notice} onRetry={onRetry} />{body}</>
-}
-
-const EVENT_WORD: Record<string, string> = {
-  asked: "Asked", run: "Run", handoff: "Hand-off", home: "Home", link: "Link", comment: "Comment",
-  plan: "Plan", waiting: "Waiting", attention: "Attention", closed: "Closed",
-}
-
-/** An opened task: its state, then its timeline, oldest first. A request
- *  shows its project as the picker that moves it, given `projects`. */
-export function TaskThread({ post, events, error, onRetry, projects }: { post: TaskPost; events?: TaskEvent[]; error?: string | null; onRetry?: () => void; projects?: string[] }) {
-  return (
-    <article data-tasks="open" data-task={post.id} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <h2 className="text-base font-medium">{post.headline || post.id}</h2>
-        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <StatusDot state={taskTone(post.state)} label={taskStateLabel(post.state)} />
-          <span>{taskStateLabel(post.state)}</span>
-          {post.owner ? <span>@{post.owner}</span> : null}
-          {projects && !post.forge ? <RequestProjectPicker post={post} projects={projects} />
-            : post.project ? <span className="font-mono text-[11px]">{post.project}</span> : null}
-          {post.node?.name ? <span>{post.node.name}</span> : null}
-          <a href={taskHash({ id: post.id, peer: post.node?.peer })} className="ml-auto inline-flex items-center gap-1 text-link hover:underline">
-            Full record <Icon name="external-link" className="size-3" />
-          </a>
-        </p>
-      </div>
-      {error ? (
-        <p role="alert" className="flex items-center gap-2 text-sm text-err-ink">
-          <span className="min-w-0 flex-1">{error}</span>
-          {onRetry ? <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button> : null}
-        </p>
-      )
-        : !events ? <Skeleton className="h-16 w-full" />
-        : events.length === 0 ? <p className="text-sm text-muted-foreground">Nothing recorded on this task yet.</p>
-        : (
-          <ol className="flex flex-col divide-y divide-border border-y border-border" data-tasks="timeline">
-            {events.map((e, i) => (
-              <li key={i} data-event={e.kind} className="flex flex-col gap-1 py-2.5">
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">{EVENT_WORD[e.kind] || e.kind}</span>
-                  {e.who ? <span>@{e.who}</span> : null}
-                  {e.status ? <span className="font-mono text-[11px]">{e.status}</span> : null}
-                  <span className="ml-auto tabular-nums">{shortAgo(e.at)}</span>
-                </span>
-                {e.text ? <p className="text-[13px] whitespace-pre-wrap break-words">{e.text}</p> : null}
-              </li>
-            ))}
-          </ol>
-        )}
-    </article>
-  )
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer did not answer")
 
+/** An old in-pane address of a request (`#page=home&pane=tasks&open=<id>`)
+ *  goes to its Task page (R18), on the node the requests read names; it
+ *  takes the old address's place in the history, so Back skips it. */
+export function openedTaskHash(open: string, posts?: TaskPost[]): string {
+  return taskHref(open, null, posts?.find((p) => p.id === open)?.node?.peer)
+}
+
 /** The pane: reads the tasks (again while a node is still checking) and
- *  draws the list, the board, or the task opened from them. */
+ *  draws the list or the board. A request opens on its Task page. */
 export function TasksPane({ view, onView, open, project = null, phoneBar }: { view: TasksView; onView: (v: TasksView) => void; open: string | null; project?: string | null; phoneBar?: ReactNode }) {
   const list = useQuery({
     queryKey: ["shell-tasks"],
@@ -377,6 +341,11 @@ export function TasksPane({ view, onView, open, project = null, phoneBar }: { vi
     queryFn: () => apiGet<ForgeTasksReply>(FORGE_TASKS_URL),
     refetchInterval: (q) => ((q.state.data as ForgeTasksReply | undefined)?.pending ? 2000 : 30_000),
   })
+  // An old address waits for the requests read only (it names the node).
+  const requestsRead = !list.isPending
+  useEffect(() => {
+    if (open && requestsRead) location.replace(openedTaskHash(open, taskPosts(list.data)))
+  }, [open, requestsRead]) // eslint-disable-line react-hooks/exhaustive-deps
   // Drawn once both reads have settled, and while either has data; a
   // refetch that fails keeps the data (react-query) and says why above it.
   const settled = !list.isPending && !forge.isPending
@@ -384,37 +353,18 @@ export function TasksPane({ view, onView, open, project = null, phoneBar }: { vi
   const errors = [list.isError ? "requests: " + errText(list.error) : null, forge.isError ? "issues and PRs: " + errText(forge.error) : null].filter(Boolean)
   const error = errors.length ? errors.join("; ") : null
   const retry = () => { if (list.isError) void list.refetch(); if (forge.isError) void forge.refetch() }
-  const post = open ? posts?.find((p) => p.id === open) : undefined
-  const thread = useQuery({
-    queryKey: ["shell-task", open, post?.node?.peer],
-    queryFn: () => apiFetch<TaskThreadReply>(taskThreadUrl(open!), { headers: post?.node?.peer ? { "X-Agentx-Peer": post.node.peer } : {} }),
-    enabled: !!post,
-  })
   return (
     <section aria-label="Tasks" data-shell="tasks" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
-        {open ? (
-          <Tip label="Back to the tasks">
-            <a href={taskHref(undefined, project)} aria-label="Back to the tasks" className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground can-hover:hover:bg-accent can-hover:hover:text-foreground">
-              <Icon name="arrow-left" />
-            </a>
-          </Tip>
-        ) : null}
         <h1 className="truncate text-sm font-medium">Tasks</h1>
         {!open && posts ? <span className="text-xs tabular-nums text-muted-foreground">{tasksOfProject(posts, project).length}</span> : null}
         {!open && posts ? <TasksProjectFilter projects={taskProjects(posts)} project={project} counts={taskProjectCounts(posts)} className="ml-auto" /> : null}
         {!open ? <TasksViewSwitch view={view} onView={onView} compact className={cn("w-[64px] md:hidden", posts ? "" : "ml-auto")} /> : null}
       </header>
       <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-4", view === "kanban" && !open ? "" : "mx-auto w-full max-w-[784px]")}>
-        {open ? (
-          error && !posts ? <TasksBody view={view} error={error} onRetry={retry} />
-            : !posts ? <Skeleton className="h-16 w-full" />
-            : !post ? <EmptyState title="Task not found" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href={taskHref()}>All tasks</a>}>It is closed for more than 7 days, or on a computer that is not answering.</EmptyState>
-            : <TaskThread post={thread.data?.post ? { ...post, ...thread.data.post, project: post.project } : post} projects={taskProjects(posts)} events={thread.data?.events} error={thread.isError ? "Could not read this task: " + errText(thread.error) : null} onRetry={() => void thread.refetch()} />
-        ) : (
-          <TasksBody view={view} posts={posts} project={project} error={error} notice={forgeUnread(forge.data)} onRetry={retry} />
-        )}
+        {open ? <Skeleton aria-label="Opening the task" className="h-16 w-full" />
+          : <TasksBody view={view} posts={posts} project={project} error={error} notice={forgeUnread(forge.data)} onRetry={retry} />}
       </div>
     </section>
   )

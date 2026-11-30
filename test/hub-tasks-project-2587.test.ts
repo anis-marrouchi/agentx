@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import {
   NO_PROJECT, projectLabel, taskPosts, taskProjectCounts, tasksOfProject, typedProjectKey, type TaskPost,
 } from "../src/hub/tasks"
-import { TaskThread, TasksBody, TasksProjectFilter } from "../src/hub/pages/ShellTasks"
+import { RequestProjectPicker, TasksBody, TasksProjectFilter } from "../src/hub/pages/ShellTasks"
 import { TooltipProvider } from "../src/hub/ui"
 
 const now = Date.now()
@@ -61,15 +61,12 @@ describe("the filter", () => {
 })
 
 describe("moving a request", () => {
-  it("an opened request shows its project as the move picker", () => {
-    const out = html(createElement(TaskThread, { post: posts[1], events: [], projects: ["acme/site"] }))
+  it("the move picker (on the Task page's head since R18) shows the request's project", () => {
+    const out = html(createElement(RequestProjectPicker, { post: posts[1], projects: ["acme/site"] }))
     expect(out).toContain('data-shell="task-project"')
     expect(out).toContain("No project")
     expect(out).toContain("Move to a project")
-  })
-  it("an issue or PR has no picker: its project is its repository", () => {
-    const out = html(createElement(TaskThread, { post: posts[3], events: [], projects: ["acme/site"] }))
-    expect(out).not.toContain('data-shell="task-project"')
+    expect(html(createElement(RequestProjectPicker, { post: { id: "r9", project: "acme/site", node: null }, projects: [] }))).toContain(">acme/site<")
   })
   it("a typed key is trimmed; spaces and none are not keys", () => {
     expect(typedProjectKey("  acme/new ")).toBe("acme/new")
