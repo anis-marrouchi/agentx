@@ -60,6 +60,11 @@ export interface LeanProfileConfig {
 export interface SessionProfileConfig {
   profileByChannel: Record<string, SessionProfileName>
   lean: LeanProfileConfig
+  /** Built-in tools for full and lean starts alike (#2009 part 2, Q2);
+   *  replaces `lean.tools`, which is read while this is empty. */
+  tools?: string[]
+  /** The same per channel; an entry here wins over `lean.toolsByChannel`. */
+  toolsByChannel?: Record<string, string[]>
 }
 
 /** Channels that are lean unless `session.profileByChannel` says otherwise. */
@@ -153,9 +158,23 @@ export function resolveSessionProfile(
   return DEFAULT_LEAN_CHANNELS.includes(channel) ? "lean" : "full"
 }
 
-/** The lean settings with every default filled in. */
+/** The lean settings with every default filled in. The tool lists come
+ *  from `session.tools` / `session.toolsByChannel` (#2009 part 2), with
+ *  the old `lean.*` keys read where the new ones say nothing. */
 export function leanConfig(config: Partial<SessionProfileConfig> | undefined): LeanProfileConfig {
-  return { ...DEFAULT_LEAN, ...(config?.lean ?? {}) }
+  const lean = { ...DEFAULT_LEAN, ...(config?.lean ?? {}) }
+  const shared = config?.tools?.length ? config.tools : lean.tools
+  const byChannel = { ...lean.toolsByChannel }
+  for (const [channel, list] of Object.entries(config?.toolsByChannel ?? {})) {
+    if (list.length) byChannel[channel] = list
+  }
+  return { ...lean, tools: shared, toolsByChannel: byChannel }
+}
+
+/** The built-in tools a claude-code start on `channel` gets, full or lean:
+ *  one list for both profiles (#2009 part 2, Q2). Empty: no `--tools`. */
+export function startTools(config: Partial<SessionProfileConfig> | undefined, channel?: string): string[] {
+  return leanTools(leanConfig(config), channel)
 }
 
 /** Whether a lean session's Claude Code reads the workspace itself, so the
@@ -250,13 +269,21 @@ export function withToolSearch(tools: string[]): string[] {
  *  server, added to the user-level and workspace MCP servers rather than
  *  replacing them (no `--strict-mcp-config`). An `agentx` entry the
  *  operator declared in the workspace .mcp.json wins, as in lean sessions.
- *  Resumed sessions carry it too: the flag describes the process. */
+ *  Resumed sessions carry it too: the flag describes the process.
+ *  With a tool list (`startTools`, #2009 part 2) it also passes `--tools`,
+ *  always with ToolSearch: without `--strict-mcp-config` the user-level
+ *  MCP servers still load, and ToolSearch is what keeps all their schemas
+ *  deferred (#615 measured `--tools` without it tripling the first turn).
+ *  An empty list adds no flag; it never becomes `--tools ""`. */
 export function fullClaudeArgs(
   workspace: string,
   agentx: McpServerConfig = agentxToolServer(),
+  tools: string[] = [],
 ): string[] {
   const declared = readWorkspaceMcp(workspace)
-  return ["--mcp-config", JSON.stringify({ mcpServers: { agentx: declared.agentx ?? agentx } })]
+  const args = ["--mcp-config", JSON.stringify({ mcpServers: { agentx: declared.agentx ?? agentx } })]
+  if (tools.length) args.push("--tools", withToolSearch(tools).join(","))
+  return args
 }
 
 /** The one line a lean prompt carries in place of the landscape, the chat
@@ -286,7 +313,10 @@ export function onDemandContextNote(channel: string, chatId: string, opts: { his
 /** What a lean start changes, for logs and the context benchmark. The
  *  tool list is the one passed to `--tools`, ToolSearch included. */
 export function describeProfile(profile: SessionProfileName, lean: LeanProfileConfig, channel?: string): string {
-  if (profile === "full") return "full"
+  if (profile === "full") {
+    const tools = leanTools(lean, channel)
+    return tools.length ? `full (tools=${withToolSearch(tools).join("+")})` : "full"
+  }
   const parts = [
     `mcp=${lean.mcpServers.join("+") || "agentx"}`,
     `settings=${lean.settingSources.join(",") || "none"}`,

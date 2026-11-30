@@ -84,11 +84,14 @@ describe("context profiles end to end", () => {
     expect(lean.total).toBeLessThan(full.total)
   }, 120_000)
 
-  it("a chat channel is unchanged by the lean profile's defaults", async () => {
+  // A chat channel stays full: no lean flags and its history pushed. Since
+  // #2009 part 2 (session.fullContextOnDemand on by default) its fresh
+  // start names the landscape tool instead of pushing the landscape.
+  it("a chat channel keeps the full profile and its history; only the landscape is on demand", async () => {
     const task = "Continuing from what @helper_bot mentioned earlier: fix the failing test."
     const telegram = await measure({ task, channel: "telegram", sections: true, warmTurns: 1 })
     expect(telegram.flags).toEqual([])
     expect(telegram.sections.map((s) => s.name)).toContain("prompt: conversation history for today")
-    expect(telegram.sections.map((s) => s.name)).not.toContain("prompt: context on demand")
+    expect(telegram.sections.map((s) => s.name)).toContain("prompt: context on demand")
   }, 60_000)
 })

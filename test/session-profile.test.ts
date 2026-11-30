@@ -11,10 +11,12 @@ import {
   leanConfig,
   leanLoadsWorkspace,
   leanMcpServers,
+  leanTools,
   onDemandContextNote,
   resolveSessionProfile,
+  startTools,
 } from "../src/agents/session-profile"
-import { daemonConfigSchema } from "../src/daemon/config"
+import { daemonConfigSchema, removedSettingNotes } from "../src/daemon/config"
 
 const agentx = { type: "stdio" as const, command: "node", args: ["cli.js", "serve", "--stdio"] }
 
@@ -105,6 +107,16 @@ describe("leanMcpServers / leanClaudeArgs", () => {
     expect(JSON.parse(fullClaudeArgs(ws, agentx)[1])).toEqual({ mcpServers: { agentx } })
   })
 
+  // #2009 part 2: --tools on full starts, always with ToolSearch so the
+  // user-level MCP servers a full start still loads stay deferred (#615).
+  it("full sessions pass --tools with ToolSearch when a list is set, and no --tools when it is empty", () => {
+    const args = fullClaudeArgs(ws, agentx, ["Bash", "Read"])
+    expect(args.slice(2)).toEqual(["--tools", "Bash,Read,ToolSearch"])
+    expect(fullClaudeArgs(ws, agentx, ["ToolSearch", "Bash"]).slice(2)).toEqual(["--tools", "ToolSearch,Bash"])
+    expect(fullClaudeArgs(ws, agentx, [])).not.toContain("--tools")
+    expect(fullClaudeArgs(ws, agentx)).not.toContain("--tools")
+  })
+
   it("knows when Claude Code reads the workspace itself", () => {
     expect(leanLoadsWorkspace(DEFAULT_LEAN)).toBe(true)
     expect(leanLoadsWorkspace({ ...DEFAULT_LEAN, settingSources: ["local"] })).toBe(false)
@@ -128,5 +140,46 @@ describe("onDemandContextNote / describeProfile", () => {
     expect(describeProfile("full", DEFAULT_LEAN)).toBe("full")
     expect(describeProfile("lean", DEFAULT_LEAN)).toBe("lean (mcp=agentx settings=project,local context=on-demand)")
     expect(describeProfile("lean", { ...DEFAULT_LEAN, contextOnDemand: false })).toContain("context=pushed")
+  })
+})
+
+describe("one tool list for both profiles (#2009 part 2, Q2)", () => {
+  const parse = (session: Record<string, unknown>) =>
+    daemonConfigSchema.parse({ node: { id: "n", name: "N" }, session }).session
+
+  it("session.tools feeds full and lean starts alike", () => {
+    const s = parse({ tools: ["Bash", "Read"] })
+    expect(startTools(s, "telegram")).toEqual(["Bash", "Read"])
+    expect(leanTools(leanConfig(s), "github")).toEqual(["Bash", "Read"])
+  })
+
+  it("a channel's non-empty list wins; an empty one falls back", () => {
+    const s = parse({ tools: ["Bash"], toolsByChannel: { voice: ["Read"], app: [] } })
+    expect(startTools(s, "voice")).toEqual(["Read"])
+    expect(startTools(s, "app")).toEqual(["Bash"])
+  })
+
+  it("the old lean keys are read while the new ones say nothing, and lose to them", () => {
+    expect(startTools(parse({ lean: { tools: ["Read"] } }), "telegram")).toEqual(["Read"])
+    expect(startTools(parse({ tools: ["Bash"], lean: { tools: ["Read"] } }), "telegram")).toEqual(["Bash"])
+    const s = parse({ toolsByChannel: { a2a: ["Bash"] }, lean: { toolsByChannel: { a2a: ["Read"], cron: ["Edit"] } } })
+    expect(startTools(s, "a2a")).toEqual(["Bash"])
+    expect(startTools(s, "cron")).toEqual(["Edit"])
+  })
+
+  it("empty by default: no list anywhere", () => {
+    expect(startTools(parse({}), "telegram")).toEqual([])
+  })
+
+  it("the loader names the moved lean keys", () => {
+    expect(removedSettingNotes({ session: { lean: { tools: ["Bash"], toolsByChannel: {} } } })).toEqual([
+      expect.stringContaining("session.lean.tools moved to session.tools"),
+      expect.stringContaining("session.lean.toolsByChannel moved to session.toolsByChannel"),
+    ])
+    expect(removedSettingNotes({ session: { lean: { contextOnDemand: true } } })).toEqual([])
+  })
+
+  it("describes a full start's list", () => {
+    expect(describeProfile("full", leanConfig(parse({ tools: ["Bash"] })), "telegram")).toBe("full (tools=Bash+ToolSearch)")
   })
 })

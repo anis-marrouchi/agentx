@@ -7,7 +7,7 @@ import type { AnswersFor, ChoiceAnswer, StateValue } from "../types"
 // turn (#615), and every later call of the session re-reads them. A session
 // that only reads and answers does not need Edit, Write or Bash; a lean
 // session can already be started with a shorter list (`--tools`,
-// session.lean.tools). This seat asks, per fresh session, which of three
+// session.tools, full or lean since #2009). This seat asks, per fresh session, which of three
 // ordered bundles the task needs.
 //
 // Bundles, not single tools, on purpose. A Choice over three ordered sets
