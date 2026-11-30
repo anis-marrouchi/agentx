@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.345.3](https://github.com/anis-marrouchi/agentx/compare/v0.345.2...v0.345.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **hub:** every way into a task opens its Task page ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R18) ([#2741](https://github.com/anis-marrouchi/agentx/issues/2741)) ([6f8b57d](https://github.com/anis-marrouchi/agentx/commit/6f8b57dff568b3fd29758189921deadf30103702))
+
 ## [0.345.2](https://github.com/anis-marrouchi/agentx/compare/v0.345.1...v0.345.2) (2026-11-30)
 
 
