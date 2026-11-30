@@ -116,6 +116,13 @@ describe("cards attached to a brief", () => {
     expect(a.issues.map((i) => i.number)).toEqual([2100])
   })
 
+  it("replays a brief with only the cards written before a time", () => {
+    const a = attachFor(store, { ref: "r", text: WARM_SESSION_BRIEF, project: REPO, before: swapHold.mergedAt })
+    expect(a.cards.map((c) => c.ref)).not.toContain(`${REPO}#1884`)
+    const b = attachFor(store, { ref: "r", text: WARM_SESSION_BRIEF, project: REPO, before: swapHold.mergedAt + 1 })
+    expect(b.cards.map((c) => c.ref)).toContain(`${REPO}#1884`)
+  })
+
   it("does not attach it to an unrelated brief (C4)", () => {
     const a = attachFor(store, { ref: "github:y", text: UNRELATED_BRIEF, project: REPO })
     expect(a.cards.map((c) => c.ref)).not.toContain(`${REPO}#1884`)

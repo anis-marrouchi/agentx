@@ -53,7 +53,7 @@ All are run **in a terminal**, in the install folder.
 | Command | What it shows |
 |---|---|
 | `agentx precedents list` | How many cards there are, and the 10 newest. |
-| `agentx precedents replay your-org/your-app#12` | The cards and open issues that issue's brief would be given, without starting a run. Reads the issue with `GITHUB_TOKEN`, or pass `--text`. |
+| `agentx precedents replay your-org/your-app#12` | The cards and open issues that issue's brief would be given, without starting a run. Reads the issue with `GITHUB_TOKEN`, or pass `--text`. Add `--before 2026-11-19` to use only the cards written before that date, as when the issue was opened. |
 | `agentx precedents counts` | Three approximate counts for the last 7 days (`--since YYYY-MM-DD` for another start): fixes in an area another pull request changed in the two weeks before; briefs that raised a closed item by its number; reviews that failed a change on Rule A, Rule B or Orca. |
 | `agentx precedents sweep` | Writes the missed cards now, as the daily sweep does. |
 | `agentx precedents export` | Writes the merged pull request and rule cards to `docs/precedents/` in a repository checkout, one file per month. Request cards are never exported: their words can name people or money. |

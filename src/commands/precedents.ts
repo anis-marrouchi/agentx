@@ -49,12 +49,15 @@ precedents
   .command("replay <ref>")
   .description("show the block a brief would be given, without starting a run (ref: owner/repo#12)")
   .option("--text <text>", "the brief's words, instead of reading the issue from GitHub")
-  .action(async (ref: string, opts: { text?: string }) => {
+  .option("--before <date>", "use only the cards written before this date (YYYY-MM-DD or ISO time), as when the issue was opened")
+  .action(async (ref: string, opts: { text?: string; before?: string }) => {
     const s = store()
     if (!s) return
     const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref)
     if (!m) { console.error(chalk.red("  ref must look like owner/repo#12")); process.exitCode = 1; return }
     const [, repo, n] = m
+    const before = opts.before ? Date.parse(opts.before) : undefined
+    if (before !== undefined && Number.isNaN(before)) { console.error(chalk.red("  --before must be a date like 2026-11-19")); process.exitCode = 1; return }
     let text = opts.text
     if (!text) {
       try {
@@ -66,7 +69,7 @@ precedents
         return
       }
     }
-    const a = attachFor(s, { ref, text, project: repo, self: ref })
+    const a = attachFor(s, { ref, text, project: repo, self: ref, before })
     console.log(`  ${ref}: areas ${a.areas.join(", ") || "none"}; ${a.cards.length} card(s), ${a.issues.length} open issue(s) linked`)
     console.log(formatAttached(a) || chalk.dim("  nothing attached"))
   })

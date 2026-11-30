@@ -20,6 +20,8 @@ export interface Brief {
   project: string | null
   /** The issue the brief is, `owner/repo#12`: never attached to itself. */
   self?: string | null
+  /** Replay only: see the cards as they stood at this time (ms). */
+  before?: number
 }
 
 export interface Attached { areas: string[]; cards: PrecedentCard[]; issues: OpenIssue[]; namedClosed: number }
@@ -47,7 +49,7 @@ export function attachFor(store: PrecedentStore, brief: Brief): Attached {
   const areas = areasOfText(brief.text)
   if (!areas.length) return { areas, cards: [], issues: [], namedClosed: 0 }
   const self = brief.self ?? null
-  const all = store.all()
+  const all = store.all().filter((c) => brief.before == null || c.at < brief.before)
   const sameProject = (c: PrecedentCard) => !brief.project || !c.project || c.project === brief.project
   const work = rank(all.filter((c) => c.kind !== "rule" && c.ref !== self && sameProject(c)), areas)
   // Founding rules reach only briefs of their own project (C4).
