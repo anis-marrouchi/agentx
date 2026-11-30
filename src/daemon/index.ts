@@ -345,7 +345,7 @@ import { meshAddressables, resolveAddress } from "@/voice/address"
 import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
-import { attachVoiceLive, type VoiceLiveRoute } from "@/daemon/voice-live-route"
+import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
 import { liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
@@ -5334,6 +5334,7 @@ export class AgentXDaemon {
     const askHost = host && host !== "0.0.0.0" && host !== "::" ? host : "127.0.0.1"
     this.voiceLive = attachVoiceLive(this.httpServer, {
       ownerToken: () => this.config.dashboard?.token,
+      allowedOrigins: () => liveAllowedOrigins([port, this.config.dashboard?.port]),
       session: liveSessionFactory({
         config: () => this.config,
         askUrl: `http://${askHost}:${port}/ask`,

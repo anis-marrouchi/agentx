@@ -939,3 +939,42 @@ test("#2796: let go while live failed to open: the reason is shown, nothing is r
   assert.equal(p.state(), "idle")
   assert.match(p.text(), /refused the key/)
 })
+
+test("#2796 follow-up: with Qwen Live on, one quick tap opens a live talk (no hold)", async () => {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.ctx.setTimeout = () => 1 // the hold timer never fires: a tap
+  p.on.onState({ state: "idle" })
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  await settle()
+  assert.equal(named(p, "liveStart").length, 1)
+  p.mic.requests[0].grant()
+  await settle()
+  assert.equal(named(p, "begin").length, 0, "no turn-by-turn take")
+  assert.equal(p.audio.contexts[0].sampleRate, 16000)
+  p.els.orb.listeners.pointerdown(at(10, 10)) // the next tap ends it
+  assert.equal(named(p, "liveStop").length, 1)
+})
+
+test("#2796 follow-up: with the classic engine a tap still records nothing", async () => {
+  const p = page({ liveStart: async () => ({ ok: false, note: "" }) })
+  p.ctx.setTimeout = () => 1
+  p.on.onState({ state: "idle" })
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointerup(at(10, 10))
+  await settle()
+  assert.equal(named(p, "begin").length, 0)
+  assert.equal(p.mic.requests.length, 0)
+  assert.equal(p.state(), "idle")
+})
+
+test("#2796 follow-up: a drag never opens a live talk", async () => {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.ctx.setTimeout = () => 1
+  p.on.onState({ state: "idle" })
+  p.els.orb.listeners.pointerdown(at(10, 10))
+  p.els.orb.listeners.pointermove(at(40, 40))
+  p.els.orb.listeners.pointerup(at(40, 40))
+  await settle()
+  assert.equal(named(p, "liveStart").length, 0)
+})

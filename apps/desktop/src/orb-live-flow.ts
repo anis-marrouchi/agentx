@@ -91,7 +91,7 @@ export class LiveLink {
     this.lastNote = ""
     let ws: LiveWs
     try {
-      ws = this.make(url, { Authorization: `Bearer ${token}` })
+      ws = this.make(url, token ? { Authorization: `Bearer ${token}` } : {})
     } catch {
       this.state = "idle"
       return Promise.resolve({ ok: false, note: "Live voice could not reach AgentX. I'll carry on turn by turn." })

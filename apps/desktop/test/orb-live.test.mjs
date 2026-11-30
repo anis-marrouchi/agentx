@@ -126,3 +126,11 @@ test("dropped after it started: ended with fallback and a note; the person's sto
   c.l.audio(new ArrayBuffer(4))
   assert.equal(c.ws().sent.length, 1, "no audio after the stop")
 })
+
+test("no owner token (no dashboard.token on the daemon): the talk opens with no Authorization header", async () => {
+  const { l, ws } = link()
+  const started = l.start(liveUrlOf("http://127.0.0.1:4200", ""), "")
+  assert.deepEqual(ws().headers, {})
+  ws().text({ type: "ready" })
+  assert.deepEqual(await started, { ok: true })
+})

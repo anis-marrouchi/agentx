@@ -201,6 +201,8 @@ With **Qwen Live** picked, the desktop orb talks in full duplex:
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
+To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
+
 ## Boards
 
 **Boards** sets up task boards. The dashboard has no board page: the Hub's [Projects](./hub.md#see-every-project-at-once) view shows the work per project, and old links to the board page open it; the board API (`/api/boards`) still serves these boards. A board shows the issues of one or more GitLab projects as cards in columns. Moving a card to a column adds that column's GitLab label, for example `Status::Doing`. See the [boards settings reference](../reference/config-operations.md#boards).
