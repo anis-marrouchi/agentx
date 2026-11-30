@@ -4,9 +4,11 @@
 // turn, today's loop) or "qwen" (Qwen Live, full duplex). The Qwen key is
 // never written into agentx.json: it goes to .env through writeEnvSecret
 // (secrets-env.ts), and agentx.json refers to it as "${QWEN_LIVE_API_KEY}".
-// That reference is written first, so the key can be replaced later
-// (writeEnvSecret only replaces a name agentx.json refers to). The key is
-// never sent back, logged or put in an error.
+// The reference is written only once .env holds the key (Hakim's N2), so
+// a failed .env write never leaves agentx.json pointing at nothing. A
+// later Replace finds the reference (writeEnvSecret only replaces a name
+// agentx.json refers to). The key is never sent back, logged or put in an
+// error.
 
 export const LIVE_ENGINES = ["classic", "qwen"] as const
 export type LiveEngine = (typeof LIVE_ENGINES)[number]
@@ -49,9 +51,10 @@ export async function saveQwenLiveKey(body: unknown, deps: LiveKeyDeps): Promise
   const value = typeof b.value === "string" ? b.value.trim() : ""
   if (!value) throw new LiveKeyError("Paste the key.")
   if (/[\r\n\s]/.test(value) || value.length > KEY_MAX) throw new LiveKeyError("The key must be one word with no spaces.")
-  let name = qwenKeyEnvName(deps.readConfig())
-  if (!name) {
-    name = QWEN_LIVE_KEY_ENV
+  const known = qwenKeyEnvName(deps.readConfig())
+  const name = known ?? QWEN_LIVE_KEY_ENV
+  const replaced = deps.writeSecret(name, value, b.replace === true)
+  if (!known) {
     await deps.mutate((cfg) => {
       cfg.voice ??= {}
       cfg.voice.live ??= {}
@@ -59,7 +62,6 @@ export async function saveQwenLiveKey(body: unknown, deps: LiveKeyDeps): Promise
       cfg.voice.live.qwen.apiKey = `\${${QWEN_LIVE_KEY_ENV}}`
     })
   }
-  const replaced = deps.writeSecret(name, value, b.replace === true)
   await deps.reload()
   return { name, set: true, replaced }
 }

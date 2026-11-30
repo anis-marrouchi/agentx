@@ -346,7 +346,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { liveSessionFactory, testLive } from "@/daemon/voice-live-wiring"
+import { liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
@@ -2971,7 +2971,7 @@ export class AgentXDaemon {
     const screenChanged = JSON.stringify(this.config.screen) !== JSON.stringify(next.screen)
     const remindersChanged = JSON.stringify(this.config.reminders) !== JSON.stringify(next.reminders)
     // A changed engine, key or region ends open live talks (#2796 C5).
-    if (JSON.stringify(this.config.voice.live) !== JSON.stringify(next.voice.live)) {
+    if (liveSettingsChanged(this.config, next)) {
       const n = this.voiceLive?.closeAll("settings_changed") ?? 0
       applied.push(n ? `voice-live (${n} talk${n === 1 ? "" : "s"} closed)` : "voice-live")
     }
