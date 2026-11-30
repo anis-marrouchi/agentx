@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.345.4](https://github.com/anis-marrouchi/agentx/compare/v0.345.3...v0.345.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **hub:** list files written by shell commands in Run artifacts ([#2779](https://github.com/anis-marrouchi/agentx/issues/2779)) ([95ee6fe](https://github.com/anis-marrouchi/agentx/commit/95ee6fe94aff131cb0c01f7721f3206bd750db35))
+
 ## [0.345.3](https://github.com/anis-marrouchi/agentx/compare/v0.345.2...v0.345.3) (2026-11-30)
 
 
