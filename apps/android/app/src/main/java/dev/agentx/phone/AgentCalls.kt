@@ -14,6 +14,7 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.telecom.DisconnectCause
@@ -59,7 +60,7 @@ object AgentCalls {
         if (!AgentCallLogic.isRinging(titles)) {
             // The missed notice: stop ringing that call, and show the notice.
             val c = TalkConnection.current
-            if (c != null && c.agentCall?.id == id && c.ringing) c.end(DisconnectCause.MISSED, R.string.call_missed, endedBy = "the computer (missed notice)")
+            if (c != null && c.agentCall?.id == id) c.endIfRinging(DisconnectCause.MISSED, R.string.call_missed, endedBy = "the computer (missed notice)")
             return false
         }
         if (!Prefs(ctx).paired) return false
@@ -123,6 +124,10 @@ object AgentCalls {
      *  ring, and the check that the call still rings. */
     fun show(ctx: Context, conn: TalkConnection) {
         val call = conn.agentCall ?: return
+        if (Build.VERSION.SDK_INT >= 34) {
+            // Without this Android 14+ shows a heads-up instead of the call screen on the lock screen.
+            Log.i(TAG, "${call.id}: full-screen intent allowed: ${ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()}")
+        }
         post(ctx, call)
         startRinging(ctx, call.urgent)
         thread(name = "agentx-call-poll") { poll(ctx, conn, call) }
@@ -136,7 +141,7 @@ object AgentCalls {
                 val urgent = o.optString("urgency") == "urgent"
                 if (urgent != call.urgent) {
                     call.urgent = urgent
-                    if (conn.ringing) { post(ctx, call); startRinging(ctx, urgent) }
+                    conn.whileRinging { post(ctx, call); startRinging(ctx, urgent) }
                 }
                 o.optString("status")
             } catch (e: Exception) {
@@ -144,7 +149,8 @@ object AgentCalls {
                 if (e is Api.HttpError && e.status == 404) "gone" else null
             }
             if (!AgentCallLogic.stillRinging(status)) {
-                conn.end(DisconnectCause.MISSED, R.string.call_missed, endedBy = "the computer (call $status)")
+                // Answered here meanwhile: the computer says "answered" too, and the call goes on.
+                conn.endIfRinging(DisconnectCause.MISSED, R.string.call_missed, endedBy = "the computer (call $status)")
                 return
             }
             try { Thread.sleep(POLL_MS) } catch (_: InterruptedException) { return }
@@ -158,7 +164,7 @@ object AgentCalls {
         val how = AgentCallLogic.ring(urgent, audio.ringerMode, nm.currentInterruptionFilter)
         Log.i(TAG, "ringing: $how (urgent=$urgent)")
         if (how == AgentCallLogic.Ring.QUIET) return
-        vibrate(ctx)
+        vibrate(ctx, urgent)
         if (how != AgentCallLogic.Ring.SOUND) return
         val uri = RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) ?: return
@@ -190,12 +196,21 @@ object AgentCalls {
 
     private var vibrator: Vibrator? = null
 
+    /** Vibrates as a ringtone (an alarm when urgent): Android drops a
+     *  background app's vibration without a usage, so a locked phone in
+     *  vibrate mode would stay still (#2727). */
     @Suppress("DEPRECATION")
-    private fun vibrate(ctx: Context) {
+    private fun vibrate(ctx: Context, urgent: Boolean) {
         val v = ctx.getSystemService(Vibrator::class.java) ?: return
         vibrator = v
         vibrating = true
-        v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 400, 800, 1200), 0))
+        val effect = VibrationEffect.createWaveform(longArrayOf(0, 800, 400, 800, 1200), 0)
+        if (Build.VERSION.SDK_INT >= 33) {
+            v.vibrate(effect, VibrationAttributes.createForUsage(if (urgent) VibrationAttributes.USAGE_ALARM else VibrationAttributes.USAGE_RINGTONE))
+        } else {
+            val usage = if (urgent) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+            v.vibrate(effect, AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        }
     }
 
     /** Ringing is over: no ring, no call notification. */
@@ -256,7 +271,6 @@ object AgentCalls {
 class DeclineReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val c = TalkConnection.current
-        if (c?.agentCall != null && c.ringing) c.end(DisconnectCause.REJECTED, R.string.call_declined, endedBy = "the phone (Decline)")
-        else AgentCalls.clear(context)
+        if (c?.agentCall == null || !c.endIfRinging(DisconnectCause.REJECTED, R.string.call_declined, endedBy = "the phone (Decline)")) AgentCalls.clear(context)
     }
 }

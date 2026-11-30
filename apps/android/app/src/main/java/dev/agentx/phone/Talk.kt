@@ -361,9 +361,9 @@ class TalkConnection(
         setAddress(TalkAccount.address, TelecomManager.PRESENTATION_ALLOWED)
         setCallerDisplayName(target.name, TelecomManager.PRESENTATION_ALLOWED)
         if (agentCall != null) {
-            main.postDelayed({ if (ringing) end(DisconnectCause.MISSED, R.string.call_missed, endedBy = "no answer") }, AGENT_RING_MS)
+            main.postDelayed({ endIfRinging(DisconnectCause.MISSED, R.string.call_missed, endedBy = "no answer") }, AGENT_RING_MS)
         } else {
-            main.postDelayed({ if (ringing) end(DisconnectCause.MISSED, R.string.talk_missed, endedBy = "no answer") }, RING_MS)
+            main.postDelayed({ endIfRinging(DisconnectCause.MISSED, R.string.talk_missed, endedBy = "no answer") }, RING_MS)
         }
         if (fromWatch && Prefs(ctx).watchAutoAnswer) {
             main.postDelayed({ Log.i("AgentXTalk", "watch call: answering by itself"); answerHere() }, AUTO_ANSWER_MS)
@@ -445,6 +445,20 @@ class TalkConnection(
         TalkService.keep(ctx)
         session = TalkSession(ctx, target, this, agentCall?.id).also { it.start() }
     }
+
+    /** Runs [block] only while the call still rings, under the lock that
+     *  [begin] takes, so an answer can't slip between the check and the act
+     *  (#2727). True when it ran. */
+    @Synchronized fun whileRinging(block: () -> Unit): Boolean {
+        if (ended || !ringing) return false
+        block()
+        return true
+    }
+
+    /** Ends the call only if nobody answered it yet (a missed call, a
+     *  decline): never a conversation that just started (#2727). */
+    fun endIfRinging(cause: Int, say: Int = R.string.talk_ended, endedBy: String): Boolean =
+        whileRinging { end(cause, say, endedBy) }
 
     /** Ends the call from any thread; runs once. [endedBy] names who ended it,
      *  for the log: a hang-up on the watch reads "Telecom (…hung up)". */
