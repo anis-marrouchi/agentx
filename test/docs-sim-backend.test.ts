@@ -84,7 +84,7 @@ describe("desktop simulator fake backend (#2639)", () => {
     for (const f of files) for (const m of readFileSync(f, "utf8").matchAll(/["`](\/api\/[a-zA-Z0-9_/\-]+)/g)) paths.add(m[1])
     // Streams, uploads, voice and write-only endpoints are not GET pages;
     // wall/settings/* takes saves only; task/artifact is a file link, not a read.
-    const skip = /\/wall\/settings\/|\/task\/artifact$|stream|ticket|upload|voice|\/decide$|\/comment$|\/diff-comments$|\/post$|\/call$|\/close$|\/handoff$|\/run$|\/test$|\/access$|\/hold$|\/action$|^\/api\/assistant$|\/project$|qr$|\/$/
+    const skip = /\/wall\/settings\/|\/task\/artifact$|stream|ticket|upload|voice|\/decide$|\/comment$|\/diff-comments$|\/post$|\/call$|\/close$|\/handoff$|\/run$|\/test$|\/access$|\/hold$|\/restart$|\/action$|^\/api\/assistant$|\/project$|qr$|\/$/
     const b = new SimBackend({ agents: seed().agents })
     const failed: string[] = []
     for (const p of [...paths].filter((x) => !skip.test(x))) {
@@ -159,7 +159,7 @@ describe("desktop simulator fake backend: Settings and Telegram (#2664)", () => 
     const b = new SimBackend(seed())
     const st = get(b, "/api/admin/state").json as State
     expect(st.agents.map((a) => a.id)).toEqual(["coder", "devops"])
-    expect(st.telegram).toEqual({ enabled: false, accounts: [] })
+    expect(st.telegram).toEqual({ enabled: false, accounts: [], policyAllowFrom: [] })
     expect(get(b, "/api/admin/org").status).toBe(200)
     // Tokens come from the seed modules (#2665): a computer in use has some.
     expect((get(b, "/api/admin/tokens").json as unknown[]).length).toBeGreaterThan(0)
@@ -168,13 +168,20 @@ describe("desktop simulator fake backend: Settings and Telegram (#2664)", () => 
     expect(b.misses).toEqual([])
   })
 
-  it("adding a Telegram account works as the daemon's: connector on, token as a ref, no bot username kept", () => {
+  it("adding a Telegram account works as the daemon's: connector on, token as a ref, who may write kept (#2487 C1)", () => {
     const b = new SimBackend(seed())
-    const r = post(b, S + "/channels/telegram", { id: "support", agentBinding: "coder", botUsername: "olive_support_bot", botTokenEnv: "TG_SUPPORT_BOT_TOKEN" })
-    expect(r).toEqual({ status: 200, json: { summary: 'added telegram account "support"', hint: "Add TG_SUPPORT_BOT_TOKEN=<bot-token> to your .env file." } })
-    expect((get(b, "/api/admin/state").json as State).telegram).toEqual({ enabled: true, accounts: [{ id: "support", agentBinding: "coder", botTokenRef: "${TG_SUPPORT_BOT_TOKEN}" }] })
+    const r = post(b, S + "/channels/telegram", { id: "olive_support", agentBinding: "coder", botToken: "123456:DEMO-not-a-real-token-olive-support", allowFrom: ["@you"] })
+    expect(r).toEqual({ status: 200, json: { summary: 'added telegram account "olive_support"', restartRequired: true, tokenEnv: "TG_OLIVE_SUPPORT_BOT_TOKEN", botUsername: "olive_support_bot" } })
+    expect((get(b, "/api/admin/state").json as State).telegram).toEqual({ enabled: true, policyAllowFrom: [], accounts: [{ id: "olive_support", agentBinding: "coder", botTokenRef: "${TG_OLIVE_SUPPORT_BOT_TOKEN}", botUsername: "olive_support_bot", allowFrom: ["@you"] }] })
     const file = JSON.parse((get(b, "/api/admin/config/hidden").json as { raw: string }).raw)
-    expect(file.channels.telegram).toEqual({ enabled: true, accounts: { support: { token: "${TG_SUPPORT_BOT_TOKEN}", agentBinding: "coder" } }, policy: { dm: "pair", group: "mention-required" } })
+    expect(file.channels.telegram.accounts.olive_support).toEqual({ token: "${TG_OLIVE_SUPPORT_BOT_TOKEN}", agentBinding: "coder", botUsername: "olive_support_bot", allowFrom: ["@you"] })
+    expect(JSON.stringify(file)).not.toContain("DEMO-not-a-real-token")
+    // The first bot waits for a restart; Restart when idle starts it.
+    const blocked = () => get(b, S + "/channels/telegram/blocked?account=olive_support").json as { running: boolean }
+    expect(blocked().running).toBe(false)
+    expect(post(b, "/api/admin/wall/live/restart", {}).status).toBe(200)
+    expect(blocked().running).toBe(true)
+    expect((post(b, S + "/channels/telegram", { id: "sales", agentBinding: "coder", botTokenEnv: "TG_SALES" }).json as { restartRequired: boolean }).restartRequired).toBe(false)
   })
 
   it("refuses what the daemon refuses", () => {

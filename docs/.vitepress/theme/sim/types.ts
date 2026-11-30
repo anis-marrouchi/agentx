@@ -109,7 +109,7 @@ export interface SimSeed {
  *  `${NAME}` reference to a .env variable. */
 export interface SimTelegram {
   enabled?: boolean
-  accounts?: Record<string, { token: string; agentBinding: string; allowFrom?: string[] }>
+  accounts?: Record<string, { token: string; agentBinding: string; botUsername?: string; allowFrom?: string[] }>
   policy?: { dm?: string; group?: string; allowFrom?: string[] }
 }
 
