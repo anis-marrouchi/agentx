@@ -1,0 +1,77 @@
+{
+  "shots": {
+    "01a-catalog-agent-parts-1440-light-top.png": {
+      "section": true,
+      "h": 970,
+      "w": 756,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "light"
+    },
+    "01b-catalog-agent-parts-1440-light-bottom.png": {
+      "section": true,
+      "h": 970,
+      "w": 756,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "light"
+    },
+    "02a-catalog-agent-parts-1440-dark-top.png": {
+      "section": true,
+      "h": 970,
+      "w": 756,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "dark"
+    },
+    "02b-catalog-agent-parts-1440-dark-bottom.png": {
+      "section": true,
+      "h": 970,
+      "w": 756,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "dark"
+    },
+    "03a-catalog-agent-parts-390-light-top.png": {
+      "section": true,
+      "h": 988,
+      "w": 362,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "light"
+    },
+    "03b-catalog-agent-parts-390-light-bottom.png": {
+      "section": true,
+      "h": 988,
+      "w": 362,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "light"
+    },
+    "04a-catalog-agent-parts-390-dark-top.png": {
+      "section": true,
+      "h": 988,
+      "w": 362,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "dark"
+    },
+    "04b-catalog-agent-parts-390-dark-bottom.png": {
+      "section": true,
+      "h": 988,
+      "w": 362,
+      "plan": 5,
+      "text": "Agent partsPlan 2 of 5\n\n  \n  \n\nDoneRead the failing testCoder · DoneProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingFix the login redirectCoder · Working · done when the test passes\n\n  \n  \n\nWaitingReview the changeRevi",
+      "theme": "dark"
+    },
+    "task-plan-ready": true
+  },
+  "catalogReady": true,
+  "taskTabs": [
+    "Run",
+    "Plan1 of 3",
+    "Result",
+    "Facts"
+  ],
+  "planText": "\n\n  \n  \n\nDoneBuild the fixCX · Done · done when pull request mergedProof\n\n  \n  \n  \n\n\n\n  \n\nWorkingDeploy and check it is liveCX · Working · done when the shop shows version 2.4.1\n\n  \n  \n  \n  \n  \n  \n  \n  \n\nNot startedTell the shopCX · Not started · done when sent to telegram chat demo-shop"
+}
