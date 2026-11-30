@@ -580,7 +580,7 @@ A section that will not stay folded means the browser keeps nothing for the page
 4. Under **Workspace**, select a folder to open it, and the names in the path above the list to go back up. Select a file: it opens in its own tab with its line numbers.
 5. Select **Reload** to read the runs again, for example after a run ends.
 
-The workspace only reads: nothing here changes a file. Only you (the dashboard's owner) can open it. It shows text files of up to 256 KB. It never shows `.git`, `node_modules`, or files that usually hold secrets, such as `.env`, keys and token files. It never follows a link that leads out of the workspace.
+The workspace only reads: nothing here changes a file. Only you (the dashboard's owner) can open it. It shows text files of up to 256 KB. It never shows files and folders whose name starts with a dot (`.git`, `.agentx`, `.claude`, `.DS_Store`, ...), `node_modules`, or files that usually hold secrets, such as `.env`, keys and token files; a folder that holds only those says **This folder is empty.** It never follows a link that leads out of the workspace.
 
 ## Read a post
 
