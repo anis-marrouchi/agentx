@@ -15,6 +15,14 @@
 // of it was shown; the last phrase stays until the app says otherwise. A new
 // state stops the reading at once. FADE_MS is PHRASE_FADE_MS in orb-flow.ts.
 //
+// Spoken answers (#2708): a "speaking" view marked voiced holds its first
+// phrase until the voice starts, then shows the phrase being said: for the
+// node's audio, each phrase's share of the text against currentTime /
+// duration (a fade ahead, so the new phrase is up as it is said); for the
+// system voice, the word it is saying (boundary events). The text stops when
+// the voice pauses. Where neither is known (no duration, no word events) the
+// phrases go at reading speed from the moment the voice starts.
+//
 // For screenshots and checks the state can also come from the address:
 // orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
@@ -52,7 +60,7 @@
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
     $("title").textContent = s.title || ""
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
-    read(phrases.length ? phrases : null, s.text || "")
+    read(phrases.length ? phrases : null, s.text || "", s.voiced === true && state === "speaking")
     $("pill").hidden = !s.title && !s.text && !phrases.length
     $("actions").hidden = state !== "callback"
     // An agent call in progress (#2523): Hang up stays on the pill.
@@ -73,13 +81,21 @@
     reading++
     readTimers.forEach((t) => clearTimeout(t))
     readTimers = []
+    if (voice) stopTimed(voice)
+    voice = null
     $("text").classList.remove("fading")
   }
-  /** Shows `text` at once, or reads `phrases` out one by one. */
-  function read(phrases, text) {
+  /** Shows `text` at once, reads `phrases` out one by one, or (`voiced`)
+   *  holds the first phrase for the voice to move on (#2708). */
+  function read(phrases, text, voiced) {
     stopReading()
     if (!phrases) {
       $("text").textContent = text
+      return
+    }
+    if (voiced) {
+      $("text").textContent = phrases[0].text
+      voice = voicedOf(phrases)
       return
     }
     const mine = reading
@@ -95,6 +111,74 @@
       })
     }
     show(0)
+  }
+
+  // --- Following the voice (#2708) ---
+  let voice = null // { phrases, ends, at, mine, fading, timers, words }
+  function voicedOf(phrases) {
+    const total = phrases.reduce((n, p) => n + p.text.length, 0) || 1
+    let sum = 0
+    return { phrases, ends: phrases.map((p) => (sum += p.text.length) / total), at: 0, mine: reading, fading: false, timers: [], words: false }
+  }
+  /** The phrase being said once `share` (0 to 1) of the voice is done. */
+  function phraseAt(ends, share) {
+    for (let i = 0; i < ends.length; i++) if (share < ends[i]) return i
+    return ends.length - 1
+  }
+  /** Moves the pill on to phrase `i`, with the fade; never back. */
+  function follow(v, i) {
+    if (v !== voice || v.mine !== reading || i <= v.at) return
+    v.at = i
+    if (v.fading) return // the fade under way shows the newest phrase
+    v.fading = true
+    $("text").classList.add("fading")
+    readTimers.push(
+      setTimeout(() => {
+        if (v !== voice) return
+        v.fading = false
+        $("text").textContent = v.phrases[v.at].text
+        $("text").classList.remove("fading")
+        fit()
+      }, FADE_MS),
+    )
+  }
+  /** No duration and no word events: from phrase `v.at` on at reading speed. */
+  function startTimed(v) {
+    stopTimed(v)
+    let t = 0
+    for (let i = v.at + 1; i < v.phrases.length; i++) {
+      t += Math.max(0, Number(v.phrases[i - 1].ms) || 0) + (i > v.at + 1 ? FADE_MS : 0)
+      const next = i
+      v.timers.push(setTimeout(() => follow(v, next), t))
+    }
+  }
+  function stopTimed(v) {
+    v.timers.forEach((t) => clearTimeout(t))
+    v.timers = []
+  }
+  /** Ties the node's audio to the phrases on the pill. */
+  function followAudio(v, audio) {
+    const known = () => Number.isFinite(audio.duration) && audio.duration > 0
+    const sync = () => {
+      if (!known()) return
+      stopTimed(v)
+      follow(v, phraseAt(v.ends, (audio.currentTime + FADE_MS / 1000) / audio.duration))
+    }
+    audio.onplaying = () => (known() ? sync() : startTimed(v))
+    audio.ontimeupdate = sync
+    audio.onpause = () => stopTimed(v)
+  }
+  /** Ties the system voice to the phrases: the word it says, else reading speed. */
+  function followSpeech(v, u, text) {
+    const len = text.length || 1
+    u.onstart = () => startTimed(v)
+    u.onboundary = (e) => {
+      v.words = true
+      stopTimed(v)
+      follow(v, phraseAt(v.ends, (Number(e && e.charIndex) || 0) / len))
+    }
+    u.onpause = () => stopTimed(v)
+    u.onresume = () => !v.words && startTimed(v)
   }
 
   function level(v) {
@@ -290,6 +374,8 @@
 
   function stopPlaying(tell) {
     playGen++
+    // The text stops with the voice (#2708).
+    if (voice) stopTimed(voice)
     if (player) {
       player.audio?.pause()
       player.meter?.stop()
@@ -303,6 +389,8 @@
 
   bridge?.onPlay((p) => {
     stopPlaying(false)
+    // The spoken phrases on the pill now, if any: they follow this voice (#2708).
+    const v = voice && voice.mine === reading ? voice : null
     // Only this play may report its end: cancel() on an older one fires its
     // onend/onerror later, and that must not rest a newer turn (#2597).
     const mine = playGen
@@ -317,6 +405,7 @@
       player = { audio, url, meter: null }
       audio.onended = done
       audio.onerror = done
+      if (v) followAudio(v, audio)
       try {
         const ctx = new AudioContext()
         const an = ctx.createAnalyser()
@@ -344,6 +433,7 @@
       const u = new SpeechSynthesisUtterance(p.text)
       u.onend = done
       u.onerror = done
+      if (v) followSpeech(v, u, p.text)
       player = {}
       speechSynthesis.speak(u)
       return

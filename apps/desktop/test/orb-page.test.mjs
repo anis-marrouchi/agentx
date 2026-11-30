@@ -536,3 +536,142 @@ test("#2523: the orb does not start listening hands-free while it is busy", asyn
   p.on.onListen()
   assert.equal(p.mic.requests.length, 1, "the take going on is the only one")
 })
+
+// #2708: a spoken answer's phrases follow the voice, not the reading clock.
+const spoken3 = [
+  { text: "First phrase of the answer.", ms: 1800 }, // 27 chars
+  { text: "Second phrase of the answer.", ms: 2000 }, // 28 chars
+  { text: "Last phrase, a bit longer at the end.", ms: 2200 }, // 37 chars
+]
+const spokenView = { state: "speaking", title: "Coder", text: spoken3.map((x) => x.text).join(" "), phrases: spoken3, voiced: true }
+
+/** A stand-in for the page's <audio>: the test sets duration and currentTime. */
+function withAudio(p) {
+  const made = []
+  p.ctx.URL = { createObjectURL: () => "blob:x", revokeObjectURL() {} }
+  p.ctx.Audio = class {
+    constructor() {
+      this.duration = NaN
+      this.currentTime = 0
+      made.push(this)
+    }
+    play() {
+      return Promise.resolve()
+    }
+    pause() {
+      this.paused = true
+    }
+  }
+  return made
+}
+
+test("#2708: a voiced answer holds its first phrase until the voice starts", () => {
+  const p = page()
+  p.on.onState(spokenView)
+  assert.equal(p.text(), "First phrase of the answer.")
+  assert.equal(p.timers.size, 0, "no reading clock runs before the audio")
+  p.tick()
+  assert.equal(p.text(), "First phrase of the answer.")
+})
+
+test("#2708: the phrase follows the audio's currentTime against its duration", () => {
+  const p = page()
+  const audio = withAudio(p)
+  p.on.onState(spokenView)
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+  const a = audio[0]
+  a.duration = 9.2 // 92 chars: 0.1 s a char; phrase 2 starts at 2.7 s, phrase 3 at 5.5 s
+  a.onplaying()
+  a.currentTime = 1.0
+  a.ontimeupdate()
+  assert.equal(p.text(), "First phrase of the answer.")
+  assert.equal(p.timers.size, 0)
+  a.currentTime = 2.6 // a fade (0.22 s) ahead of phrase 2
+  a.ontimeupdate()
+  assert.ok(p.els.text.classes.has("fading"))
+  assert.deepEqual(p.tick(), [220])
+  assert.equal(p.text(), "Second phrase of the answer.")
+  assert.ok(!p.els.text.classes.has("fading"))
+  a.currentTime = 6.0
+  a.ontimeupdate()
+  p.tick()
+  assert.equal(p.text(), "Last phrase, a bit longer at the end.")
+})
+
+test("#2708: paused audio holds the phrase; it never goes back", () => {
+  const p = page()
+  const audio = withAudio(p)
+  p.on.onState(spokenView)
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+  const a = audio[0]
+  a.duration = 9.2
+  a.onplaying()
+  a.currentTime = 3.0
+  a.ontimeupdate()
+  p.tick()
+  assert.equal(p.text(), "Second phrase of the answer.")
+  a.onpause()
+  assert.equal(p.timers.size, 0, "nothing moves while paused")
+  a.currentTime = 0.5 // a seek back
+  a.ontimeupdate()
+  assert.equal(p.text(), "Second phrase of the answer.")
+  assert.ok(!p.els.text.classes.has("fading"))
+})
+
+test("#2708: audio with no known duration reads at reading speed from the moment it plays", () => {
+  const p = page()
+  const audio = withAudio(p)
+  p.on.onState(spokenView)
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+  assert.equal(p.timers.size, 0, "nothing before playing")
+  audio[0].onplaying()
+  assert.deepEqual([...p.timers.values()].map((t) => t.ms), [1800, 4020])
+  // The stand-in clock runs both at once: the newest phrase wins the fade.
+  p.tick()
+  assert.ok(p.els.text.classes.has("fading"))
+  assert.deepEqual(p.tick(), [220], "one fade, not two")
+  assert.equal(p.text(), "Last phrase, a bit longer at the end.")
+})
+
+test("#2708: a stop or a new state stops the text with the voice", () => {
+  const p = page()
+  const audio = withAudio(p)
+  p.on.onState(spokenView)
+  p.on.onPlay({ audio: new ArrayBuffer(4), type: "audio/mpeg" })
+  audio[0].onplaying() // no duration: reading-speed timers
+  assert.ok(p.timers.size > 0)
+  p.on.onState({ state: "idle" })
+  assert.equal(p.timers.size, 0)
+  assert.equal(p.text(), "")
+})
+
+test("#2708: the system voice moves the phrase with the word it says", () => {
+  const p = page()
+  const spoken = []
+  const synth = { speak: (u) => spoken.push(u), cancel() {} }
+  p.ctx.window.speechSynthesis = synth
+  p.ctx.speechSynthesis = synth
+  p.ctx.window.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text
+    }
+  }
+  p.ctx.SpeechSynthesisUtterance = p.ctx.window.SpeechSynthesisUtterance
+  p.on.onState(spokenView)
+  p.on.onPlay({ text: spokenView.text, system: true })
+  const u = spoken[0]
+  u.onstart()
+  assert.ok(p.timers.size > 0, "reading speed until a word event comes")
+  u.onboundary({ charIndex: 10 })
+  assert.equal(p.timers.size, 0, "word events take over")
+  assert.equal(p.text(), "First phrase of the answer.")
+  u.onboundary({ charIndex: 30 })
+  p.tick()
+  assert.equal(p.text(), "Second phrase of the answer.")
+})
+
+test("#2708: notices without a voice keep the #2597 reading speed", () => {
+  const p = page()
+  p.on.onState({ state: "idle", title: "Coder", text: "x", tone: "notice", phrases: spoken3 })
+  assert.deepEqual(p.tick(), [1800])
+})
