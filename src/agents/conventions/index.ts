@@ -7,8 +7,11 @@ import { antigravityCli } from "./antigravity-cli"
 import { orchestrator, sdk } from "./sdk"
 import type { CliAccount, CliFacts, ConventionTier, EngineUsageFacts, RuntimeConventions } from "./types"
 
-export type { CliAccount, CliFacts, ConventionTier, EngineUsageFacts, RuntimeConventions } from "./types"
+export type { CliAccount, CliFacts, ConventionTier, EngineUsageFacts, ListedModel, RuntimeConventions } from "./types"
 export { parseAuthStatus } from "./claude-code"
+export { parseCodexModels } from "./codex-cli"
+export { parseOpencodeModels } from "./opencode"
+export { parseAgyModels } from "./antigravity-cli"
 
 const BY_TIER = {
   "claude-code": claudeCode,
