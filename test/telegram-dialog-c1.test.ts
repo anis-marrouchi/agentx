@@ -239,3 +239,18 @@ describe("Recently blocked (C2)", () => {
     expect(JSON.parse(out).error).toMatch(/Only the owner/)
   })
 })
+
+describe("Hub data for the dialog", async () => {
+  const { allowModeOf, blockedEntry } = await import("../src/hub/settings/channels-data")
+  it("reads the mode from the account and the machine list", () => {
+    expect(allowModeOf({ id: "a", allowFrom: ["*"] }, [])).toBe("anyone")
+    expect(allowModeOf({ id: "a" }, ["1"])).toBe("shared")
+    expect(allowModeOf({ id: "a" }, [])).toBe("list")
+    expect(allowModeOf({ id: "a", allowFrom: [] }, ["1"])).toBe("list")
+    expect(allowModeOf(null, ["1"])).toBe("list")
+  })
+  it("adds a blocked sender by @handle when there is one, else by id", () => {
+    expect(blockedEntry({ id: "42", username: "sara_k", at: "" })).toBe("@sara_k")
+    expect(blockedEntry({ id: "42", at: "" })).toBe("42")
+  })
+})

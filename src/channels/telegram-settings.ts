@@ -1,6 +1,6 @@
 import type { ReloadAnswer } from "@/daemon/config-mutate"
 import { referencedEnvNames } from "@/daemon/secrets-env"
-import { TELEGRAM_ALLOW_EVERYONE } from "./telegram"
+import { TELEGRAM_ALLOW_EVERYONE, allowEntryProblem, tidyAllowEntry } from "./telegram-allow"
 
 // --- Settings › Channels › Telegram: add or edit an account (#2487 C1) ---
 //
@@ -15,14 +15,7 @@ import { TELEGRAM_ALLOW_EVERYONE } from "./telegram"
 // The token never reaches a log line, an error or an answer: checkBotToken
 // and every error path scrub it.
 
-const ID_RE = /^-?\d{1,20}$/
-const HANDLE_RE = /^@[A-Za-z0-9_]{4,32}$/
-
-/** Why one "Who may write" entry is refused, or null when it is fine. */
-export function allowEntryProblem(entry: string): string | null {
-  if (entry === TELEGRAM_ALLOW_EVERYONE || ID_RE.test(entry) || HANDLE_RE.test(entry)) return null
-  return `"${entry.slice(0, 40)}" is not a Telegram id or @handle.`
-}
+export { allowEntryProblem }
 
 /** The account's allowFrom from what the dialog sent: trimmed, a bare name
  *  gets its @, duplicates go. Null clears it (the shared list applies). */
@@ -31,9 +24,8 @@ export function parseAllowFrom(input: unknown): string[] | null {
   if (!Array.isArray(input)) throw new SettingsError("Who may write must be a list.")
   const out: string[] = []
   for (const raw of input) {
-    let v = String(raw ?? "").trim()
+    const v = tidyAllowEntry(String(raw ?? ""))
     if (!v) continue
-    if (/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(v)) v = "@" + v
     const why = allowEntryProblem(v)
     if (why) throw new SettingsError(why)
     if (!out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v)

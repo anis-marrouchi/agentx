@@ -214,7 +214,7 @@ export const SETTINGS_PANES: readonly SettingsPaneDef[] = [
   },
   {
     id: "channels", label: "Channels", icon: "message-square", group: "connections", oldSection: "channels", built: true,
-    help: "The chat apps and developer tools your agents answer from. Secrets stay in .env: each field takes the name of the variable that holds one.",
+    help: "The chat apps and developer tools your agents answer from. Secrets stay in this machine's .env and are never shown again.",
     rows: CHANNELS_ROWS,
   },
   {

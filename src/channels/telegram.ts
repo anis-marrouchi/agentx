@@ -11,9 +11,8 @@ import { BlockedSenders } from "./telegram-blocked"
 
 // --- Telegram Bot API adapter (long-polling, no dependencies) ---
 
-/** Allowlist entry that admits every sender: a public, customer-facing bot.
- *  Never the default — an owner must add it on purpose. */
-export const TELEGRAM_ALLOW_EVERYONE = "*"
+export { TELEGRAM_ALLOW_EVERYONE } from "./telegram-allow"
+import { TELEGRAM_ALLOW_EVERYONE } from "./telegram-allow"
 
 type OutPoll = { name: string; values: string[]; selectableCount?: number }
 type OutMedia = { type: "image" | "document" | "audio" | "video"; url: string; caption?: string }

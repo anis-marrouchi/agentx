@@ -12,11 +12,30 @@ import type { Webhook } from "./work-data"
 export const RESTART = "Restart the daemon to apply: agentx daemon restart --when-idle"
 
 export type SecretRef = string | { literal: true } | null | undefined
-export interface TgAccount { id: string; botUsername?: string; agentBinding?: string; botTokenRef?: SecretRef }
+export interface TgAccount { id: string; botUsername?: string; agentBinding?: string; botTokenRef?: SecretRef; allowFrom?: string[] }
+/** A sender a bot refused lately (#2487 C1, daemon telegram-blocked.ts). */
+export interface TgBlocked { id: string; username?: string; firstName?: string; chatId?: string; at: string }
+export interface TgBlockedReply { account: string; running: boolean; blocked: TgBlocked[] }
+/** What a Telegram save answers (telegram-settings.ts). */
+export interface TgSaved { summary?: string; restartRequired?: boolean; daemonDown?: boolean; botUsername?: string; tokenEnv?: string }
+
+/** The entry "Add" puts in Who may write for a blocked sender: the
+ *  @handle when there is one (it reads better), else the id. */
+export function blockedEntry(b: TgBlocked): string {
+  return b.username ? "@" + b.username : b.id
+}
+
+/** Who may write, as the dialog shows it: anyone, a list, or the shared list. */
+export type TgAllowMode = "list" | "anyone" | "shared"
+export function allowModeOf(a: TgAccount | null | undefined, policy: readonly string[]): TgAllowMode {
+  if (a?.allowFrom?.includes("*")) return "anyone"
+  if (a && a.allowFrom === undefined && policy.length > 0) return "shared"
+  return "list"
+}
 export interface Mailbox { id: string; agent?: string; address?: string; imap?: string; smtp?: string; passwordRef?: SecretRef; allowFrom?: string[]; send?: string }
 export interface WatchRule { id: string; agent: string; enabled?: boolean; chats?: string[]; senders?: string[]; quietHours?: { start: string; end: string }; prompt?: string }
 export interface ChannelsState extends AdminState {
-  telegram?: { enabled?: boolean; accounts?: TgAccount[] }
+  telegram?: { enabled?: boolean; accounts?: TgAccount[]; policyAllowFrom?: string[] }
   email?: { enabled?: boolean; accounts?: Mailbox[] }
   slack?: { enabled?: boolean; botTokenRef?: SecretRef; appTokenRef?: SecretRef; agentBinding?: string }
   discord?: { enabled?: boolean; tokenRef?: SecretRef; agentBinding?: string }
