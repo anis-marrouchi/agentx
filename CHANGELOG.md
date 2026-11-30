@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.337.0](https://github.com/anis-marrouchi/agentx/compare/v0.336.0...v0.337.0) (2026-11-30)
+
+
+### Features
+
+* **hub:** Ideas inbox store and owner-only routes ([#2156](https://github.com/anis-marrouchi/agentx/issues/2156)) ([#2706](https://github.com/anis-marrouchi/agentx/issues/2706)) ([8399cc3](https://github.com/anis-marrouchi/agentx/commit/8399cc36658465f73380902eb577c5575d9c5905))
+
+
+### Bug Fixes
+
+* **upgrade:** restore settings files when the runner is killed after the switch ([#2705](https://github.com/anis-marrouchi/agentx/issues/2705)) ([1ddd35f](https://github.com/anis-marrouchi/agentx/commit/1ddd35f4028b79178200b1971d59eddcce5beb4c))
+
 ## [0.336.0](https://github.com/anis-marrouchi/agentx/compare/v0.335.1...v0.336.0) (2026-11-29)
 
 
