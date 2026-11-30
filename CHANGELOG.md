@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.355.0](https://github.com/anis-marrouchi/agentx/compare/v0.354.0...v0.355.0) (2026-11-30)
+
+
+### Features
+
+* **hub:** worker rows under each working agent in the React side menu ([#2145](https://github.com/anis-marrouchi/agentx/issues/2145)) ([#2815](https://github.com/anis-marrouchi/agentx/issues/2815)) ([00711dd](https://github.com/anis-marrouchi/agentx/commit/00711ddd99bb773e06704b3692fc30994b096449))
+
 ## [0.354.0](https://github.com/anis-marrouchi/agentx/compare/v0.353.3...v0.354.0) (2026-11-30)
 
 
