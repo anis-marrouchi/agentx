@@ -35,7 +35,7 @@ Each release is installed in every supported way, on Linux and macOS, by the **I
 | Way | Linux | macOS |
 |---|---|---|
 | `npm install agentix-cli` | ✓ | ✓ |
-| `install.sh` (the README's one-line install, with no Node needed) | ✓ | ✓ |
+| `install.sh` (the installer script, with no Node needed) | ✓ | ✓ |
 | Docker (`docker compose up --build`) | ✓ | — (macOS build machines have no Docker) |
 
 It runs after each release, every Monday against the latest release, and on pull requests that change an install path. A run passes when every way installs and starts. The **install matrix** badge at the top of the README shows how many of the last 20 runs passed; each run, with its log, is under **Actions › Install matrix** on GitHub.

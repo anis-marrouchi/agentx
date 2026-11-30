@@ -7,7 +7,7 @@
 | I want to… | What I need | Start here |
 |---|---|---|
 | Explore without a model account | Node.js only (see [below](#install-node-js-for-the-demo)); `npx agentix-cli demo` uses scripted replies | [Demo](see-it-first.md) |
-| Run agents and use the browser dashboard | Docker **or** Node.js; a model connection | [Core setup](#core-setup) |
+| Run agents and use the browser dashboard | Node.js; a model connection | [Core setup](#core-setup) |
 | Chat inside the dashboard | Running dashboard, daemon, and configured agent | [In-page chat](dashboard/chat.md) |
 | Use the OpenCode terminal interface | Core setup + OpenCode v2 or newer | [Terminal setup](#terminal-interface) |
 | Talk to agents on my Mac | Core setup + compatible Mac + speech setup | [Desktop setup](#desktop-assistant) |
@@ -35,28 +35,46 @@ The demo needs only Node.js (the program that runs AgentX), version **22.19 or n
 
 ## Core setup
 
-Install [Git](https://git-scm.com/downloads/) if running `git --version` in a terminal says the command is not found. The install instructions use Git to download AgentX.
+Each way to install needs something different. Prepare only the one you use.
 
-Choose **one** installation path. Docker runs the daemon and dashboard in containers. A source installation runs them directly on your machine.
+| Way to install | What it needs | Git? |
+|---|---|---|
+| **One command** (`npx agentix-cli start`), the usual way | Node.js 22.19 or newer, up to 26 | No |
+| Installer script | `curl` and `bash`; it installs Node.js if needed | No |
+| Docker | Docker Desktop or Docker Engine with Compose | Yes |
+| From source | Node.js, pnpm 10, Git | Yes |
 
-### Option A: use Docker
+### One command
+
+1. Install Node.js as in [Install Node.js for the demo](#install-node-js-for-the-demo) above. It is the same Node.js.
+2. Follow [Install with one command](install.md#install-with-one-command).
+
+**Ready when:** `node --version` prints a version from `v22.19` up to `v26`. You don't need Git, pnpm or Docker for this way.
+
+### Installer script
+
+Nothing to prepare on macOS or Linux: `curl` and `bash` come with the system. Follow [Installer script](install.md#installer-script).
+
+### Docker
 
 1. [Install Docker Desktop or Docker Engine](https://docs.docker.com/get-started/get-docker/). Start Docker before continuing.
-2. **Terminal:** check that Docker answers:
+2. Install [Git](https://git-scm.com/downloads/) if running `git --version` in a terminal says the command is not found. The Docker steps use Git to download AgentX.
+3. **Terminal:** check that Docker answers:
 
    ```sh
    docker version
    docker compose version
    ```
 
-3. Follow [Install AgentX with Docker](install.md#docker).
+4. Follow [Install AgentX with Docker](install.md#docker).
 
-**Ready when:** `docker version` shows a responding server and the dashboard opens after starting Compose. You do not need host Node.js for this path. Native macOS desktop tools must be installed on the Mac itself; they do not run inside the Linux container.
+**Ready when:** `docker version` shows a responding server and the dashboard opens after starting Compose. You do not need host Node.js for this way. Native macOS desktop tools must be installed on the Mac itself; they do not run inside the Linux container.
 
-### Option B: run from source
+### From source
 
 1. Install **Node.js 22.19 or newer, up to 26**, from [Node.js downloads](https://nodejs.org/en/download). Node 22 is what the maintainers run day to day.
-2. **Terminal:** install pnpm 10 (the package manager AgentX is built with) and check both versions:
+2. Install [Git](https://git-scm.com/downloads/) if running `git --version` in a terminal says the command is not found.
+3. **Terminal:** install pnpm 10 (the package manager AgentX is built with) and check both versions:
 
    ```sh
    npm install -g pnpm@10
@@ -64,12 +82,12 @@ Choose **one** installation path. Docker runs the daemon and dashboard in contai
    pnpm --version
    ```
 
-3. Confirm Node reports a version from `v22.19` up to `v26`, and pnpm reports `10.…`, then follow [Run from source](install.md#run-from-source).
+4. Confirm Node reports a version from `v22.19` up to `v26`, and pnpm reports `10.…`, then follow [Run from source](install.md#run-from-source).
 
 **Help:** [pnpm installation](https://pnpm.io/installation). If installation reports a native compilation error, follow [node-gyp's platform prerequisites](https://github.com/nodejs/node-gyp#installation) for Python and a C/C++ toolchain.
 
 ::: tip Commands in these guides
-`agentx` is the command an npm install adds. If you run AgentX from source, type `node dist/cli.js` in its place, after `pnpm build`. Run commands from the folder that holds your settings file, `agentx.json`.
+The guides use the `agentx` command. After `npx agentix-cli start`, type `npx agentix-cli` in its place, or install it with `npm install -g agentix-cli@latest`. From source, type `node dist/cli.js` after `pnpm build`. Run commands from the folder that holds your settings file, `agentx.json`.
 :::
 
 ### Connect one model

@@ -11,7 +11,7 @@ Not sure which to get, or what it costs? See [Choose a model account](./help/cos
 
 The setup page takes you from nothing to a first answer in three steps, all in the browser. You don't edit any file by hand: AgentX writes `agentx.json` and `.env` for you.
 
-1. **Terminal:** run `agentx start` (or `npx agentix-cli start`). On a first run it opens the setup page in your browser. To open it yourself, go to `/setup` on your dashboard, for example `http://127.0.0.1:4202/setup`.
+1. **Terminal:** run `npx agentix-cli start` (or `agentx start` if you installed the `agentx` command). On a first run it opens the setup page in your browser. To open it yourself, go to `/setup` on your dashboard, for example `http://127.0.0.1:4202/setup`.
 2. **Browser:** under **Connect your AI model account**, read what AgentX found on this computer:
    - **Sending it a short test request:** AgentX found an account (Claude Code, Codex CLI or an API key) and checks that it really answers. This takes up to 90 seconds.
    - **… answered a test request. It is connected.** The step names the account, for example `Claude Code (signed in as you@example.com, max plan)`. Nothing to do, go on to the next step.
