@@ -1,0 +1,33 @@
+{
+ "phrases": [
+  {
+   "text": "Your build finished on the Mac.",
+   "ms": 1800
+  },
+  {
+   "text": "All one hundred and seven desktop tests passed, and the type check is clean.",
+   "ms": 3818
+  },
+  {
+   "text": "The pull request is open, and it waits for review by the project manager.",
+   "ms": 3818
+  }
+ ],
+ "playAtMs": 7646,
+ "start": 7038,
+ "playing": 15528,
+ "duration": 9.168027,
+ "ended": 24942,
+ "seen": [
+  [
+   17190,
+   1.67,
+   "All one hundred and seven desktop tests passed, and the type check is clean."
+  ],
+  [
+   21463,
+   5.88,
+   "The pull request is open, and it waits for review by the project manager."
+  ]
+ ]
+}
