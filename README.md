@@ -6,9 +6,7 @@
 
 # AgentX
 
-**AI assistants that answer your team's messages and do routine work, and ask you before anything important.**
-
-Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.
+**Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.**
 
 [![npm](https://img.shields.io/npm/v/agentix-cli?label=npm%20%C2%B7%20agentix-cli)](https://www.npmjs.com/package/agentix-cli)
 [![CI](https://github.com/anis-marrouchi/agentx/actions/workflows/ci.yml/badge.svg)](https://github.com/anis-marrouchi/agentx/actions/workflows/ci.yml)
@@ -136,13 +134,13 @@ No technical teammate? [Try it in your browser](https://agentx-docs.pages.dev/tr
 
 ## Install
 
-Try the demo first. No account, no API key, no paid model calls. With Node.js 22.19 or newer, up to 26 (tested on 22, 24, 25 and 26):
+Try the demo first. No account, no API key, no paid model calls:
 
 ```sh
 npx agentix-cli demo
 ```
 
-To install, one command, on macOS or Linux with **Node.js 22.19 or newer, up to 26**:
+To install, one command, on macOS or Linux with **Node.js 22.19 or newer, up to 26** (tested on 22, 24, 25 and 26):
 
 ```sh
 npx agentix-cli start
