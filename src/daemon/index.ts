@@ -2268,7 +2268,8 @@ export class AgentXDaemon {
     return new SignalService({
       settings: () => this.config.signals,
       store: new StoppedTaskStore(resolve(process.cwd(), ".agentx/signals/stopped")),
-      findRunning: (by) => this.registry.signalTarget(by),
+      // A run named by its trace id is found too (#2101 R18).
+      findRunning: (by) => this.registry.signalTarget(by.taskId ? { ...by, taskId: this.registry.resolveRunId(by.taskId) } : by),
       // A plan-writing turn is not a task of its own: stopping it would
       // leave its task without a plan.
       listRunning: () => this.registry.signalTargets().filter((t) => t.channel !== WIND_DOWN_CHANNEL),
@@ -8035,7 +8036,9 @@ export class AgentXDaemon {
       // GET /agents/:agentId/tasks/:taskId/stream
       const taskStreamMatch = req.method === "GET" && path.match(/^\/agents\/([^/]+)\/tasks\/([^/]+)\/stream$/)
       if (taskStreamMatch) {
-        this.handleTaskStream(req, res, taskStreamMatch[1], taskStreamMatch[2])
+        // A run is named by its run id or its trace id (#2101 R18).
+        const agentOfStream = decodeURIComponent(taskStreamMatch[1])
+        this.handleTaskStream(req, res, agentOfStream, this.registry.resolveRunId(decodeURIComponent(taskStreamMatch[2]), agentOfStream))
         return
       }
 
@@ -8056,7 +8059,7 @@ export class AgentXDaemon {
         const agentId = decodeURIComponent(taskSessionMatch[1])
         if (!this.config.agents[agentId]) { this.json(res, 404, { error: "agent not found" }); return }
         const limit = parseInt(url.searchParams.get("limit") || "", 10) || undefined
-        const page = this.registry.getTaskSession(agentId, decodeURIComponent(taskSessionMatch[2]), { before: url.searchParams.get("before"), limit })
+        const page = this.registry.getTaskSession(agentId, this.registry.resolveRunId(decodeURIComponent(taskSessionMatch[2]), agentId), { before: url.searchParams.get("before"), limit })
         if (!page) { this.json(res, 404, { error: "not found" }); return }
         this.json(res, 200, page)
         return
@@ -8096,9 +8099,12 @@ export class AgentXDaemon {
       }
       const taskRecordMatch = req.method === "GET" && path.match(/^\/agents\/([^/]+)\/tasks\/([^/]+)$/)
       if (taskRecordMatch) {
-        const rec = this.registry.getTaskRecord(taskRecordMatch[1], taskRecordMatch[2])
+        // A run is named by its run id or its trace id (#2101 R18).
+        const recAgent = decodeURIComponent(taskRecordMatch[1])
+        const recId = this.registry.resolveRunId(decodeURIComponent(taskRecordMatch[2]), recAgent)
+        const rec = this.registry.getTaskRecord(recAgent, recId)
         // ?live=1: a run still going has no record yet; answer with its output so far (#2101 R17b).
-        const live = !rec && url.searchParams.get("live") === "1" ? liveTaskRecord(this.registry, taskRecordMatch[1], taskRecordMatch[2]) : null
+        const live = !rec && url.searchParams.get("live") === "1" ? liveTaskRecord(this.registry, recAgent, recId) : null
         if (live) { this.json(res, 200, live); return }
         if (!rec) { this.json(res, 404, { error: "not found" }); return }
         this.json(res, 200, rec)
@@ -8547,7 +8553,8 @@ export class AgentXDaemon {
       // 404 → task not running (already finished or never existed)
       const cancelMatch = req.method === "POST" && path.match(/^\/api\/tasks\/([^/]+)\/cancel$/)
       if (cancelMatch) {
-        const taskId = decodeURIComponent(cancelMatch[1])
+        // Its run id, or its trace id (#2101 R18).
+        const taskId = this.registry.resolveRunId(decodeURIComponent(cancelMatch[1]))
         try {
           const body = await readJsonBody(req).catch(() => ({}))
           const reason = typeof (body as any)?.reason === "string" ? (body as any).reason : "operator"
@@ -8570,9 +8577,11 @@ export class AgentXDaemon {
       // 409 → finished, but not a cron run
       const followupMatch = req.method === "POST" && path.match(/^\/api\/tasks\/([^/]+)\/followup$/)
       if (followupMatch) {
-        const taskId = decodeURIComponent(followupMatch[1])
+        const askedId = decodeURIComponent(followupMatch[1])
         try {
           const body = await readJsonBody(req)
+          // Its run id, or its trace id (#2101 R18); a finished one is found with its agent.
+          const taskId = this.registry.resolveRunId(askedId, typeof (body as any)?.agent === "string" ? (body as any).agent : undefined)
           const typed = typeof (body as any)?.message === "string" ? (body as any).message.trim() : ""
           if (!typed) { this.json(res, 400, { error: "message required" }); return }
           // Files from the Task page's ask box (#2306), uploaded for this

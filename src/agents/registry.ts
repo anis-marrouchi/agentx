@@ -62,6 +62,7 @@ const INTENT_WAIT_BEFORE_MATCH_MS = 250
 const INTENT_WAIT_BEFORE_ENTRY_MS = 5_000
 import { digestEvents, renderDigest, type SubscriptionInput } from "@/events/subscriptions"
 import { newEventId } from "@/intent/ulid"
+import { isTraceId, recordIdForTrace, traceDays } from "./run-id"
 import { currentRoot } from "@/events/envelope"
 import { buildOwnerDecisions } from "./owner-decisions"
 import { decisionPagesFor, decisionsForBlock } from "@/wiki/decision-approvals"
@@ -299,6 +300,10 @@ export const DEFAULT_SLOT_WAIT_MS = 25 * 60_000
 /** Persisted record of a finished task, written to .agentx/task-history. */
 export interface TaskRecord {
   id: string
+  /** The run's trace id (RunningTask.traceId): a request's run link holds
+   *  it, so a lookup by it finds this record (run-id.ts, #2101 R18).
+   *  Absent on records saved before it. */
+  traceId?: string
   agentId: string
   channel: string
   chatId?: string
@@ -3493,6 +3498,7 @@ export class AgentRegistry {
         const endedAt = output.endedAt
         const record: TaskRecord = {
           id: runningTask.id,
+          ...(runningTask.traceId ? { traceId: runningTask.traceId } : {}),
           agentId: task.agentId,
           channel: runningTask.channel,
           chatId: runningTask.chatId,
@@ -5766,6 +5772,29 @@ export class AgentRegistry {
       }
     }
     return null
+  }
+
+  /**
+   * The run id (RunningTask.id) a run is kept under, from that id or from
+   * its trace id, which a request's run link holds (run-id.ts, #2101 R18).
+   * A running run is found on any agent; a finished one needs its agent,
+   * to look through its saved records. The id unchanged when nothing
+   * matches, so the caller's own "not found" stands.
+   */
+  resolveRunId(id: string, agentId?: string): string {
+    if (!id || !isTraceId(id) || this.taskAborts.has(id) || this.taskOutputs.has(id)) return id
+    for (const [runId, e] of this.taskAborts) if (e.traceId === id) return runId
+    for (const st of this.agents.values()) {
+      const run = st.runningTasks.find((r) => r.traceId === id)
+      if (run) return run.id
+    }
+    if (!agentId) return id
+    const root = resolve(process.cwd(), TASK_HISTORY_DIR, this.safe(agentId))
+    const ids: string[] = []
+    for (const day of traceDays(id)) {
+      try { for (const f of readdirSync(resolve(root, day))) if (f.endsWith(".json")) ids.push(f.slice(0, -5)) } catch { /* no such day */ }
+    }
+    return recordIdForTrace(id, ids, (rid) => this.getTaskRecord(agentId, rid)) ?? id
   }
 
   private safe(s: string): string {

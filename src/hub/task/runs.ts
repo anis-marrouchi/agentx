@@ -2,7 +2,8 @@
 //
 // One Task page per request. A request's runs are the "run" events of its
 // thread (GET /api/admin/wall/thread, wallThread in src/daemon/wall-api.ts):
-// ref is the run's task id, who its agent, status "in-flight" while it goes
+// ref is the run's trace id (a ULID, not the run id the live snapshot
+// lists it by: runningTaskIds holds both), who its agent, status "in-flight" while it goes
 // (src/storage/traces.ts). The run going now opens live; the others are
 // listed as past runs, each opening in place as its stored record
 // (TaskRuns.tsx draws both).
@@ -57,12 +58,18 @@ export function addressRun(a: { task: string | null; agent: string | null }): Re
   return a.task && a.agent ? { taskId: a.task, agentId: a.agent, status: "ended", at: 0, durationMs: null, text: "" } : null
 }
 
-/** The task ids running now on any node, by the live snapshot. Null when
- *  there is no snapshot yet: then a run's own status decides. */
+/** The runs going now on any node, by the live snapshot: each one's run
+ *  id and its trace id. A request's run link holds the trace id, so its
+ *  thread names runs by it (#2101 R18); the node's task routes take
+ *  either (AgentRegistry.resolveRunId). Null when there is no snapshot
+ *  yet: then a run's own status decides. */
 export function runningTaskIds(live: LiveSnapshot | null | undefined): Set<string> | null {
   if (!live || !Array.isArray(live.nodes)) return null
   const ids = new Set<string>()
-  for (const n of live.nodes) for (const a of n.agents ?? []) for (const t of a.runningTasks ?? []) if (t?.id) ids.add(t.id)
+  for (const n of live.nodes) for (const a of n.agents ?? []) for (const t of a.runningTasks ?? []) {
+    if (t?.id) ids.add(t.id)
+    if (t?.traceId) ids.add(t.traceId)
+  }
   return ids
 }
 

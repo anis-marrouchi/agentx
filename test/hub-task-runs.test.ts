@@ -37,6 +37,16 @@ describe("what runs now", () => {
     expect(isRunning(run("t1", 0, "in-flight"), ids)).toBe(false)
     expect(isRunning(run("t1", 0, "in-flight"), null)).toBe(true)
   })
+  it("sees a run named by its trace id as running (real-shaped ids, #2101 R18)", () => {
+    // The thread's run ref is the trace ULID; the live snapshot lists the
+    // run by its run id and carries the trace id beside it (seen on the Mac 11-30).
+    const real = { nodes: [{ name: "Mac", url: "http://127.0.0.1:18800", agents: [{ id: "devops-agent", runningTasks: [{ id: "1796021137155-o9zy5l", traceId: "01M8NK7BR4M7RVNBF1BJAT1ZAV" }] }] }] }
+    const ids = runningTaskIds(real)
+    const inFlight = { ...run("01M8NK7BR4M7RVNBF1BJAT1ZAV", 5, "in-flight"), agentId: "devops-agent" }
+    expect(isRunning(inFlight, ids)).toBe(true)
+    expect(runState(inFlight, ids).word).toBe("Working")
+    expect(runView([run("01M8NJFGECVMCE162G79FAXR5H", 1), inFlight], null, ids).live?.taskId).toBe("01M8NK7BR4M7RVNBF1BJAT1ZAV")
+  })
   it("finds the node of the runs: the request's own, else this one", () => {
     expect(runNodeUrl({ peer: "http://far" }, live)).toBe("http://far")
     expect(runNodeUrl({ daemonUrl: "http://d", peer: "http://far" }, live)).toBe("http://d")
