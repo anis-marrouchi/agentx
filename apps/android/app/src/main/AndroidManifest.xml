@@ -24,6 +24,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- The same service marks itself as a call in progress (MANAGE_OWN_CALLS). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- An agent calls the owner (#2713): a full-screen call screen, also on
+         the lock screen, that rings and buzzes until answered. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:label="@string/app_name"
@@ -118,6 +122,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- An agent is calling (#2713): the call screen, over the lock screen. -->
+        <activity
+            android:name=".IncomingCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.agentx.phone.call" />
+
+        <receiver
+            android:name=".DeclineReceiver"
+            android:exported="false" />
 
         <service
             android:name=".TalkService"

@@ -147,6 +147,49 @@ object Api {
         return null
     }
 
+    // --- An agent calls the owner (#2713): the phone app's call routes (#1605) ---
+
+    /** GET /api/app/calls/:id: the call's status ("ringing", "answered",
+     *  "missed"…) and whether it is urgent. */
+    fun getCall(base: String, token: String, id: String): JSONObject {
+        val conn = open("$base/api/app/calls/${enc(id)}", "GET", token)
+        conn.connectTimeout = 8_000
+        conn.readTimeout = 8_000
+        val status = conn.responseCode
+        if (status != 200) throw HttpError(status, errorText(conn))
+        return JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("call") ?: JSONObject()
+    }
+
+    class Answered(val agentId: String, val opener: String)
+
+    /** POST /api/app/calls/:id/answer. The first device to answer takes the
+     *  call; a call answered elsewhere or over is an HttpError. */
+    fun answerCall(base: String, token: String, id: String): Answered {
+        val o = postCall(base, token, id, "answer", null)
+        val agent = o.optJSONObject("call")?.optString("agentId").orEmpty()
+        val opener = o.optString("opener")
+        if (agent.isEmpty() || opener.isEmpty()) throw IOException("The computer did not say who is calling.")
+        return Answered(agent, opener)
+    }
+
+    fun declineCall(base: String, token: String, id: String) { postCall(base, token, id, "decline", null) }
+
+    /** [conversationId]: the conversation the call was answered in, for its summary. */
+    fun hangUpCall(base: String, token: String, id: String, conversationId: String?) {
+        postCall(base, token, id, "hangup", JSONObject().apply { if (conversationId != null) put("conversationId", conversationId) })
+    }
+
+    private fun postCall(base: String, token: String, id: String, action: String, body: JSONObject?): JSONObject {
+        val conn = open("$base/api/app/calls/${enc(id)}/$action", "POST", token)
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write((body ?: JSONObject()).toString().toByteArray()) }
+        val status = conn.responseCode
+        if (status != 200) throw HttpError(status, errorText(conn))
+        return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+    }
+
+    private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
+
     private fun open(url: String, method: String, token: String?): HttpURLConnection {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = method

@@ -45,6 +45,20 @@ How to build, install, pair and use it, step by step:
 - `PlacesActivity` is the settings screen: the switch, the permissions, the
   places watched, and the way out. The phone app links to it with
   `intent://places#Intent;scheme=agentx;package=<package>;end`.
+- **An agent calls the owner** (#2713). Chrome hands the phone app's Web
+  Push notifications to `DelegationService`; the ringing one of an agent's
+  call (tag `call-<id>`, with Answer) goes to `AgentCalls` instead, which
+  rings a self-managed Telecom call (`TalkConnection` with an `AgentCall`),
+  posts a full-screen `CATEGORY_CALL` notification (`CallStyle` on Android
+  12+) that opens `IncomingCallActivity` over the lock screen, and loops the
+  phone's ringtone (urgent: as an alarm, through silent mode; normal:
+  follows silent and Do Not Disturb, `AgentCallLogic.ring`). While it
+  rings it reads `GET /api/app/calls/:id` every 3 s and stops once the call
+  no longer rings (answered in AgentX Voice, missed). Answer:
+  `POST /api/app/calls/:id/answer`, then `TalkSession` sends the opener as
+  the first turn, so the agent speaks first, hands-free. Decline:
+  `POST …/decline`; hang up: `POST …/hangup` with the conversation.
+  `adb logcat -s AgentXCall AgentXTalk` shows each step.
 - `TalkActivity` is **Talk to AgentX** (#1664), with its own launcher icon
   and a long-press shortcut: it rings a Bluetooth watch or headset with a
   self-managed call (`TalkConnectionService`). Only the incoming direction

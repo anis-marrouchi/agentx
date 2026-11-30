@@ -78,7 +78,25 @@ Tap **Decline** to turn the call down. In the phone app's notification, **Declin
 
 The phone answers the calls of the computer that hosts the phone app. A call from an agent on another computer still reaches your phone as a notification; answer it in AgentX Voice on that computer.
 
-On the phone, talking is push-to-talk (hold the orb), not hands-free as on the Mac.
+On the phone, talking in the phone app is push-to-talk (hold the orb), not hands-free as on the Mac. The Android app answers hands-free: see the next part.
+
+### A call screen on Android
+
+With the [AgentX Android app](mobile-places.md) installed, an agent's call rings like a WhatsApp call instead of a notification:
+
+- **A full-screen call**, on the lock screen too: the agent's name, the reason, **Answer** and **Decline**. The phone plays your ringtone and buzzes until you answer, decline, or the call ends.
+- **Answer.** The call is hands-free on the speaker, or on your watch or headset when one is connected. The agent speaks first and says why it called. Then speak after each beep, as in [Talk to AgentX](mobile-talk.md). Tap **Hang up** to end it; the agent writes its summary.
+- **Decline**, or no answer in time. The call ends, and the agent sees which of the two it was.
+- **Urgent calls** ring through silent mode. **Normal calls** follow it: silent mode rings nothing, vibrate mode buzzes, and Do Not Disturb keeps them quiet.
+- **Answered on the Mac.** The phone stops ringing within a few seconds.
+
+One-time setup on the phone:
+
+1. **Phone:** allow AgentX notifications, and, on Android 14 or later, **Settings › Apps › AgentX › Full screen notifications** (some phones call it **Display over lock screen**).
+2. **Phone, optional:** to let urgent calls through Do Not Disturb as well, open **Settings › Apps › AgentX › Notifications › Urgent agent calls** and turn on **Override Do Not Disturb**. The channel appears after the first urgent call.
+3. **Phone:** on Xiaomi, POCO and other phones that close apps in the background, allow AgentX to start by itself and set its battery use to **No restrictions**.
+
+The call reaches the app through the phone app's notifications, so Chrome must be allowed to send them. If the app can't ring (another call is on), the usual notification shows instead.
 
 ### Make the phone ring like a call
 
