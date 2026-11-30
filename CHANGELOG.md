@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.349.0](https://github.com/anis-marrouchi/agentx/compare/v0.348.0...v0.349.0) (2026-11-30)
+
+
+### Features
+
+* **accounts:** email labels, no duplicate on re-sign-in, merge duplicates ([#2113](https://github.com/anis-marrouchi/agentx/issues/2113) D7–D9) ([#2790](https://github.com/anis-marrouchi/agentx/issues/2790)) ([c2249e7](https://github.com/anis-marrouchi/agentx/commit/c2249e791c72cfef6d3347f31e76507c5dfaab54))
+* **hub:** data views — request lanes, run waterfall, usage forecast, daily tokens ([#2755](https://github.com/anis-marrouchi/agentx/issues/2755)) ([#2775](https://github.com/anis-marrouchi/agentx/issues/2775)) ([0c88bff](https://github.com/anis-marrouchi/agentx/commit/0c88bff5e5cddf8ba328308c06bc5f103447a8d9))
+
+
+### Bug Fixes
+
+* **hub:** agent row preview unwraps the answer wrapper as plain text ([#2452](https://github.com/anis-marrouchi/agentx/issues/2452) C1) ([#2798](https://github.com/anis-marrouchi/agentx/issues/2798)) ([82163cc](https://github.com/anis-marrouchi/agentx/commit/82163cc5d701f6e310bd6cf92f4dbb20bc402e93))
+* **hub:** follow the live stream instead of a 60 s reload, patch only what changed ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R21b) ([#2791](https://github.com/anis-marrouchi/agentx/issues/2791)) ([898313a](https://github.com/anis-marrouchi/agentx/commit/898313a6add88f6459ce1870d5f996f9d89f8c48))
+
 ## [0.348.0](https://github.com/anis-marrouchi/agentx/compare/v0.347.0...v0.348.0) (2026-11-30)
 
 
