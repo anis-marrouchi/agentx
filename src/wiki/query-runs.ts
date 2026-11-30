@@ -14,7 +14,8 @@ export const QUERY_RUNS_FILE = "_query-runs.jsonl"
 /** Past this size the file is cut to its newest half, so it never grows without a limit. */
 export const QUERY_RUNS_MAX_BYTES = 1_000_000
 
-export type QueryStatus = AgenticQueryResult["status"]
+/** `no-question`: the tool was called without a question, so no query ran (#1062). */
+export type QueryStatus = AgenticQueryResult["status"] | "no-question"
 
 /** Where the query came from: the `wiki query` command or the `agentx_wiki_query` tool. */
 export type QuerySource = "cli" | "tool"
@@ -31,7 +32,7 @@ export interface QueryRunRecord {
 
 /** Statuses that mean the query could not run, not that the wiki had no answer. */
 export function queryFailed(status: QueryStatus): boolean {
-  return status === "error" || status === "no-catalog"
+  return status === "error" || status === "no-catalog" || status === "no-question"
 }
 
 /** Append one JSON line; past `maxBytes` the file is cut to its newest half. Throws on a write error. */
@@ -96,7 +97,7 @@ export interface QueryRunSummary {
   byAgent: Record<string, { total: number; failed: number }>
   /** Queries and failures per UTC day (YYYY-MM-DD). */
   byDay: Record<string, { total: number; failed: number }>
-  /** Over queries that ran: `no-catalog` lines are left out. */
+  /** Over queries that ran: `no-catalog` and `no-question` lines are left out. */
   wallMsP50: number
   wallMsP95: number
 }
@@ -125,8 +126,8 @@ export function summariseQueryRuns(text: string, since?: string): QueryRunSummar
     const source = r.source ?? "cli"
     bySource[source] = (bySource[source] ?? 0) + 1
   }
-  // A `no-catalog` line never ran a query (the tool writes it with wallMs 0), so it would only pull the times down.
-  const ms = records.filter((r) => r.status !== "no-catalog").map((r) => Number(r.wallMs) || 0).sort((a, b) => a - b)
+  // A `no-catalog` or `no-question` line never ran a query (the tool writes it with wallMs 0), so it would only pull the times down.
+  const ms = records.filter((r) => r.status !== "no-catalog" && r.status !== "no-question").map((r) => Number(r.wallMs) || 0).sort((a, b) => a - b)
   const pick = (q: number) => (ms.length ? ms[Math.min(ms.length - 1, Math.floor(q * ms.length))] : 0)
   return {
     total: records.length,
