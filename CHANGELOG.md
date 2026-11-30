@@ -2,6 +2,25 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.346.0](https://github.com/anis-marrouchi/agentx/compare/v0.345.4...v0.346.0) (2026-11-30)
+
+
+### Features
+
+* **accounts:** sign-in pop-up, account rows by email, one-click switch ([#2113](https://github.com/anis-marrouchi/agentx/issues/2113) D1–D5) ([#2749](https://github.com/anis-marrouchi/agentx/issues/2749)) ([4775dac](https://github.com/anis-marrouchi/agentx/commit/4775dac99f9de20e55e0a7a749407f91e0869c03))
+* **daemon:** alert once per plan-hold window that blocks open requests ([#2729](https://github.com/anis-marrouchi/agentx/issues/2729)) ([9b03d76](https://github.com/anis-marrouchi/agentx/commit/9b03d761b9562e7b62364b0d04387ac9d2704c8c))
+* **hub:** On this Mac lists Claude Code sessions, view only ([#2109](https://github.com/anis-marrouchi/agentx/issues/2109) PR1) ([#2776](https://github.com/anis-marrouchi/agentx/issues/2776)) ([de76908](https://github.com/anis-marrouchi/agentx/commit/de76908e1a2a245c0f02cde9ee42f51c766522e9))
+
+
+### Bug Fixes
+
+* **wiki:** agentx_wiki_query takes `query`, logs a missing question ([#1062](https://github.com/anis-marrouchi/agentx/issues/1062) Wiki F) ([#2783](https://github.com/anis-marrouchi/agentx/issues/2783)) ([b023ec6](https://github.com/anis-marrouchi/agentx/commit/b023ec6bbb6c26793c0e91d2a2980104fcefc2ba))
+
+
+### Performance Improvements
+
+* **wall:** keep the Hub's Wall list ready, build it in steps ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R21) ([#2778](https://github.com/anis-marrouchi/agentx/issues/2778)) ([5ae6925](https://github.com/anis-marrouchi/agentx/commit/5ae6925d745f2edff0d47abf0019d0c431205cb8))
+
 ## [0.345.4](https://github.com/anis-marrouchi/agentx/compare/v0.345.3...v0.345.4) (2026-11-30)
 
 
