@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.347.0](https://github.com/anis-marrouchi/agentx/compare/v0.346.1...v0.347.0) (2026-11-30)
+
+
+### Features
+
+* **hub:** show the answering agent on every answer, one-click switch ([#2721](https://github.com/anis-marrouchi/agentx/issues/2721)) ([#2742](https://github.com/anis-marrouchi/agentx/issues/2742)) ([dd1f0fc](https://github.com/anis-marrouchi/agentx/commit/dd1f0fc8aeac0c9cc1ec07f51a73485d95664c15))
+
 ## [0.346.1](https://github.com/anis-marrouchi/agentx/compare/v0.346.0...v0.346.1) (2026-11-30)
 
 
