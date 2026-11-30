@@ -1526,8 +1526,8 @@ export class AgentRegistry {
   /** No new run may start: every slot is taken, or an engine switch waits
    *  for the runs still going (#2101), so every run that starts after the
    *  switch, queued ones too, starts on the new engine. */
-  private slotFull(state: AgentState): boolean {
-    return state.activeTasks >= state.def.maxConcurrent
+  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot">): boolean {
+    return state.activeTasks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
       || (state.activeTasks > 0 && this.pendingTiers.has(state.id))
   }
 
@@ -2356,7 +2356,7 @@ export class AgentRegistry {
     // lease. If that wait runs out too, the message is kept (below).
     const agentState = this.agents.get(task.agentId)
     const lineKey = `${task.agentId}\u0000${home}`
-    if (channel !== "gitlab" && channel !== "github" && agentState && (this.slotFull(agentState) || this.slotLines.has(lineKey))) {
+    if (channel !== "gitlab" && channel !== "github" && agentState && (this.slotFull(agentState, task) || this.slotLines.has(lineKey))) {
       const noSlot = await this.waitForFreeSlot(task, deadline ?? start + (task.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS), `${channel}:${chatId}`, lineKey)
       if (noSlot) {
         // Out of budget with no slot (#2337 B1): kept, like a home_busy
@@ -2445,7 +2445,7 @@ export class AgentRegistry {
       const waitMs = Math.max(0, by - Date.now())
       const waitLabel = waitMs < 60_000 ? `${Math.max(1, Math.ceil(waitMs / 1000))}s` : `${Math.round(waitMs / 60_000)}m`
       this.log(`[${task.agentId}] busy, waiting for a slot before its home (up to ${waitLabel}, ${line.length - 1} ahead on it) behind=${state.runningTasks.map((r) => r.id).join(",") || "-"} chat=${chat}`)
-      while (this.slotFull(state) || line[0] !== me) {
+      while (this.slotFull(state, task) || line[0] !== me) {
         if (task.callerSignal?.aborted) return this.callerGone(task, "slot wait")
         if (Date.now() >= by) {
           this.log(`[${task.agentId}] slot wait timed out after ${waitLabel} chat=${chat} — message not run`)
@@ -2984,7 +2984,7 @@ export class AgentRegistry {
     }
     const dropVoiceClaim = () => { if (voiceClaim) this.voiceClaims.delete(voiceClaim) }
 
-    if (this.slotFull(state)) {
+    if (this.slotFull(state, task)) {
       // Synchronous API callers (mesh /task, /ask, direct curl) can't observe
       // a queued result — the queue's flush callback re-routes via channels,
       // not back to the awaiting HTTP caller. Returning `error: __queued__`
@@ -3021,10 +3021,10 @@ export class AgentRegistry {
         const pollIntervalMs = 500
         // A wake with a deadline can wait well under a minute (#1596).
         const waitLabel = maxWaitMs < 60_000 ? `${Math.max(1, Math.ceil(maxWaitMs / 1000))}s` : `${Math.round(maxWaitMs / 60000)}m`
-        if (this.slotFull(state)) {
+        if (this.slotFull(state, task)) {
           this.log(`[${task.agentId}] busy, waiting for a slot (up to ${waitLabel}) behind=${state.runningTasks.map((r) => r.id).join(",") || "-"} chat=${qChannel}:${qChatId}`)
         }
-        while (this.slotFull(state)) {
+        while (this.slotFull(state, task)) {
           if (task.callerSignal?.aborted) { dropVoiceClaim(); return this.callerGone(task, "slot wait") }
           if (Date.now() - start > maxWaitMs) {
             dropVoiceClaim()
@@ -3156,7 +3156,7 @@ export class AgentRegistry {
         // One question at a time per voice chat: the claim is taken at
         // admission, before any other entry of the same pass is checked,
         // and held until this run marks the chat running.
-        canStart: () => !this.slotFull(state)
+        canStart: () => !this.slotFull(state, task)
           && !(voiceKey && voiceKey !== voiceClaim && (this.voiceClaims.has(voiceKey) || this.messageQueue.isBusy(task.agentId, qChannel, qChatId))),
         onStart: () => {
           state.activeTasks++

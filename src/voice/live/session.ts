@@ -126,15 +126,19 @@ export class LiveSession {
     this.tasks.set(id, ac)
     this.text({ type: "working", tasks: this.tasks.size })
     const limit = setTimeout(() => ac.abort(), this.d.taskLimitMs ?? TASK_LIMIT_MS)
+    const clock = this.d.now ?? Date.now
+    const askedAt = clock()
     let result: string
     try {
       const answer = (await this.d.ask(this.d.agent, message, ac.signal)).trim()
+      // How long the person waited for the task: the number #2796 cuts.
+      this.d.log(`[voice-live] ${this.id} task ${id} answered in ${clock() - askedAt}ms (${answer.length} chars)`)
       result = answer.length > RESULT_MAX_CHARS ? answer.slice(0, RESULT_MAX_CHARS) + " … (the rest is on the Hub)" : answer || "The agent finished but gave no answer."
     } catch (e: any) {
       result = ac.signal.aborted
         ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
         : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
-      this.d.log(`[voice-live] ${this.id} task ${id} ${ac.signal.aborted ? "timed out" : "failed"}`)
+      this.d.log(`[voice-live] ${this.id} task ${id} ${ac.signal.aborted ? "timed out" : "failed"} after ${clock() - askedAt}ms`)
     } finally {
       clearTimeout(limit)
       this.tasks.delete(id)

@@ -260,7 +260,7 @@ import { execProcess } from "@/agents/spec-tests"
 import { issueState, moveRunOn, nodeNumbersOf, runOnChoices, type IssueState, type RunOnDeps } from "@/daemon/issue-run-on"
 import { issueOfChat, LOCAL_NODE } from "@/channels/run-on"
 import { sshIssueWorktreeState, sshReachable, sshServerOf } from "@/agents/ssh-run"
-import { decideMeshAuth, isLoopback, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
+import { decideMeshAuth, isLoopback, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
 import { classifyBrowserRequest, isStateChangingOrPreflight } from "@/daemon/browser-origin"
 import { handleMemoryApi } from "@/daemon/memory-api"
 import { AGENT_PICTURE_PATH } from "@/pictures/pictures"
@@ -10274,8 +10274,13 @@ export class AgentXDaemon {
           let handsFree = url.searchParams.get("handsFree") === "true"
           // A row of the open-requests list this asks for (#1455).
           let requestId = url.searchParams.get("request") || ""
+          // A task the live voice handed over (#2796): the voice is talking
+          // with the person, so no on-screen presence turn, and no wait
+          // for the agent's other runs (AgentTask.extraSlot).
+          let liveTask = false
           if (req.method === "POST") {
             const body = await readBody(req)
+            liveTask = liveAskAllowed(body.live, req.socket?.remoteAddress || "", req.socket?.localAddress || "")
             message = (body.message as string) || (body.q as string) || message
             requestedAgent = (body.agent as string) || (body.agentId as string) || requestedAgent
             voiceSession = (body.session as string) || voiceSession
@@ -10393,7 +10398,7 @@ export class AgentXDaemon {
             // says teach, watch or act, a live lesson on this screen answers
             // instead of a full agent turn; the app only speaks the hand-off.
             // Remote agents have no presence on this screen.
-            const presence = remote ? null : await this.voiceTalk.presence.decide(agentId, message)
+            const presence = remote || liveTask ? null : await this.voiceTalk.presence.decide(agentId, message)
             if (presence?.seat === "active" && (presence.mode === "teach" || presence.mode === "watch" || presence.mode === "act")) {
               const started = this.voiceTalk.startLesson(agentId, message, presence.mode, presence.app ?? undefined)
               if (started.status === 201) {
@@ -10472,6 +10477,7 @@ export class AgentXDaemon {
                 ? { channel: "app", sender: VOICE_SENDER, chatId: thread.chatId, via: "voice" as const }
                 : { channel: "voice", sender: "Voice", chatId: `voice:${agentId}` }),
               intentRef,
+              ...(liveTask ? { extraSlot: true } : {}),
               // Held by the node for a while (admission.waitNotice): the row
               // says so, so the client shows "waiting for room", not silence.
               ...(requestId && this.voiceRequests ? {

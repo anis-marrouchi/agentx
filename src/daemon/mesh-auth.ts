@@ -198,6 +198,19 @@ export function isLoopback(remoteAddress: string): boolean {
   return LOOPBACK.has(remoteAddress)
 }
 
+/** True when the caller runs on this machine: loopback, or the daemon bound
+ *  to one address and calling itself on it (peer address = own address). */
+export function isSameMachine(remoteAddress: string, localAddress: string): boolean {
+  return LOOPBACK.has(remoteAddress) || (remoteAddress !== "" && remoteAddress === localAddress)
+}
+
+/** `live: true` on /ask (#2796) takes a slot over the agent's cap and skips
+ *  the presence turn. Only the daemon's own live session may set it: a
+ *  mesh peer, the phone, the widget or Siri sending it is ignored. */
+export function liveAskAllowed(live: unknown, remoteAddress: string, localAddress: string): boolean {
+  return live === true && isSameMachine(remoteAddress, localAddress)
+}
+
 export function decideMeshAuth(req: MeshAuthRequest): MeshAuthDecision {
   // Checked before every exemption: loopback, the no-token grace path and
   // the off switch all exist for the operator's own tools, not for pages.

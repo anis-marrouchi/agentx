@@ -8,7 +8,7 @@ import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/
 import { LiveSession, RESULT_MAX_CHARS, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
-import { assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, testLive } from "../src/daemon/voice-live-wiring"
+import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
 import { liveInstructions, personaOf, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { AssistantStore } from "../src/daemon/assistant-store"
@@ -335,6 +335,46 @@ describe("which settings and agent a talk opens with", () => {
     expect(liveSettingsChanged(before, cfg({ engine: "qwen", qwen: { apiKey: "sk-new-key", workspace: "llm-abc123" } }))).toBe(true)
     expect(liveSettingsChanged(before, cfg({ engine: "classic", qwen: { apiKey: KEY, workspace: "llm-abc123" } }))).toBe(true)
     expect(liveSettingsChanged(before, cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "llm-abc123" } }))).toBe(false)
+  })
+  it("each agent speaks with its own voice.qwen, else a man's voice, or a woman's when female", () => {
+    const c = daemonConfigSchema.parse({
+      node: { id: "n", name: "n" },
+      agents: {
+        pm: { name: "Hakim", tier: "claude-code", workspace: "/tmp" },
+        mk: { name: "Mk", tier: "claude-code", workspace: "/tmp", voice: { gender: "female" } },
+        ops: { name: "Ops", tier: "claude-code", workspace: "/tmp", voice: { gender: "female", qwen: "eric_v3.1" } },
+      },
+    })
+    expect(liveVoiceOf(c, "pm")).toBe(QWEN_LIVE_MALE_VOICE)
+    expect(liveVoiceOf(c, "mk")).toBe(QWEN_LIVE_FEMALE_VOICE)
+    expect(liveVoiceOf(c, "ops")).toBe("eric_v3.1")
+    expect(liveVoiceOf(c, "nobody")).toBe(QWEN_LIVE_MALE_VOICE)
+  })
+  it("the talk's session.update names the agent's voice; none is sent when unset", async () => {
+    let made!: FakeQwen
+    const c = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } })
+    const make = liveSessionFactory({ config: () => c, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, ws: (u, h) => (made = new FakeQwen(u, h)) })
+    const orb: OrbSocket = { send: () => {}, close: () => {}, on: () => {} }
+    const s = make(orb, { url: "/voice/live?agent=pm" }) as LiveSession
+    await s.start()
+    expect(made.sent[0].session.voice).toBe(QWEN_LIVE_MALE_VOICE)
+    s.stop("close_requested")
+    const q = new QwenLive(QCFG, {}, (u, h) => (made = new FakeQwen(u, h)))
+    await q.open()
+    expect("voice" in made.sent[0].session).toBe(false)
+    q.close()
+  })
+  it("a task goes to /ask marked live, so it skips the presence turn and the agent's run cap", async () => {
+    let body: any
+    const srv = createServer((req, res) => {
+      let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => { body = JSON.parse(b); res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ full: "3 open" })) })
+    })
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r))
+    try {
+      const port = (srv.address() as AddressInfo).port
+      expect(await askVia(`http://127.0.0.1:${port}/ask`)("pm", "open PRs?", new AbortController().signal)).toBe("3 open")
+      expect(body).toEqual({ message: "open PRs?", agent: "pm", session: "voice-live", live: true })
+    } finally { srv.close() }
   })
   it("tasks go to the orb's chosen agent when it is ours, else the default", () => {
     expect(liveAgentOf(cfg(), "/voice/live?agent=pm")).toBe("pm")

@@ -1,0 +1,126 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { mkdtempSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+
+// #2796: a task the live voice hands over may take one slot over the
+// agent's maxConcurrent. Without it, a live task to an agent busy with
+// other work waited for that work to end (265 s+ seen on 11-30, owner
+// priority, blocked by "agent busy"), while the person waited in the talk.
+
+const hang = vi.hoisted(() => ({ on: false }))
+vi.mock("../src/agents/request-planner", async (importOriginal) => {
+  const real: any = await importOriginal()
+  return {
+    ...real,
+    evaluateRequest: (...args: any[]) => hang.on ? new Promise(() => {}) : real.evaluateRequest(...args),
+  }
+})
+// A voice run skips the request gate and goes on to spawn. Hold the spawn
+// until the run is cancelled, so each run keeps its slot: on CI there is no
+// claude, the spawn failed at once and freed the slot; on a Mac it ran a
+// real claude.
+vi.mock("../src/agents/runtime", async (importOriginal) => {
+  const real: any = await importOriginal()
+  return {
+    ...real,
+    executeTask: (...args: any[]) => {
+      if (!hang.on) return real.executeTask(...args)
+      const signal: AbortSignal | undefined = args[7]
+      return new Promise((resolve) => {
+        const end = () => resolve({ content: "", error: "cancelled" })
+        if (signal?.aborted) end()
+        else signal?.addEventListener("abort", end, { once: true })
+      })
+    },
+  }
+})
+
+import { AgentRegistry } from "../src/agents/registry"
+import { daemonConfigSchema } from "../src/daemon/config"
+import { liveAskAllowed } from "../src/daemon/mesh-auth"
+
+let dir: string
+const prevCwd = process.cwd()
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "agentx-extra-slot-")); process.chdir(dir); hang.on = true })
+afterEach(() => { hang.on = false; process.chdir(prevCwd); rmSync(dir, { recursive: true, force: true }) })
+
+const config = () => daemonConfigSchema.parse({
+  node: { id: "test", name: "test" },
+  agents: { ops: { name: "Ops", tier: "claude-code", workspace: dir, maxConcurrent: 1 } },
+})
+
+function start(r: AgentRegistry, channel: string, chatId: string, extraSlot?: boolean) {
+  let onStart!: (taskId: string) => void
+  const started = new Promise<string>((resolve) => { onStart = resolve })
+  const run = r.execute({ message: "hello", agentId: "ops", context: { channel, chatId }, onStart, ...(extraSlot ? { extraSlot } : {}) })
+  return { started, run }
+}
+const pending = (ms = 700) => new Promise((res) => setTimeout(() => res("pending"), ms))
+
+describe("a live voice task while the agent is at its run cap", () => {
+  it("starts beside the running work, one slot over the cap", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+
+    const live = start(r, "voice", "voice:ops", true)
+    const liveId = await Promise.race([live.started, pending()])
+    expect(liveId).not.toBe("pending")
+
+    // Only one over: a second live task waits.
+    const second = start(r, "api", "api:other", true)
+    expect(await Promise.race([second.started, pending()])).toBe("pending")
+
+    r.cancelRunningTask(liveId as string, "done")
+    r.cancelRunningTask(busyId, "done")
+    await Promise.all([live.run, busy.run])
+    r.cancelRunningTask(await second.started, "done")
+    await second.run
+  })
+
+  it("a task without the mark still waits for the cap (unchanged)", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    const plain = start(r, "api", "api:other")
+    expect(await Promise.race([plain.started, pending()])).toBe("pending")
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    r.cancelRunningTask(await plain.started, "done")
+    await plain.run
+  })
+
+  it("live: true from another machine is ignored and the task waits", async () => {
+    // What POST /ask does with the body's live flag: a mesh peer, the phone,
+    // the widget or Siri cannot take the extra slot.
+    const extraSlot = liveAskAllowed(true, "192.168.1.40", "192.168.1.10")
+    expect(extraSlot).toBe(false)
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    const remote = start(r, "api", "api:phone", extraSlot)
+    expect(await Promise.race([remote.started, pending()])).toBe("pending")
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    r.cancelRunningTask(await remote.started, "done")
+    await remote.run
+  })
+})
+
+describe("who may set live: true on /ask", () => {
+  it("the daemon's own live session, on this machine", () => {
+    expect(liveAskAllowed(true, "127.0.0.1", "127.0.0.1")).toBe(true)
+    expect(liveAskAllowed(true, "::1", "::1")).toBe(true)
+    expect(liveAskAllowed(true, "::ffff:127.0.0.1", "::ffff:127.0.0.1")).toBe(true)
+    // Bound to one LAN address, the daemon calls itself on it.
+    expect(liveAskAllowed(true, "192.168.1.10", "192.168.1.10")).toBe(true)
+  })
+  it("no one else, and only a real true", () => {
+    expect(liveAskAllowed(true, "10.0.0.7", "10.0.0.2")).toBe(false)
+    expect(liveAskAllowed(true, "100.64.0.9", "100.64.0.1")).toBe(false)
+    expect(liveAskAllowed(true, "", "")).toBe(false)
+    expect(liveAskAllowed("true", "127.0.0.1", "127.0.0.1")).toBe(false)
+    expect(liveAskAllowed(undefined, "127.0.0.1", "127.0.0.1")).toBe(false)
+  })
+})

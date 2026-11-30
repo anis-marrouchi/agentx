@@ -203,6 +203,10 @@ The live voice speaks as the agent picked on the orb: it starts from that agent'
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
+Each agent speaks with its own live voice: a man's voice (`daniel`), or a woman's (`hannah`) when the agent's `voice.gender` is `female`. To pick another, set `voice.qwen` on the agent in `agentx.json`, such as `"qwen": "eric_v3.1"`. Other men's voices are `david_v3.1` and `andy_v3.1`. If Qwen does not accept the name, the talk does not start, and the daemon's error log lists the voices Qwen accepts.
+
+A task the voice hands to the agent does not wait for the agent's other runs to end. It may run as one extra run over the agent's limit. The daemon's error log has a `[voice-live] … task … answered in …ms` line for each task.
+
 To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
 
 ## Boards
