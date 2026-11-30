@@ -87,7 +87,7 @@ With the [AgentX Android app](mobile-places.md) installed, an agent's call rings
 - **A full-screen call**, on the lock screen too: the agent's name, the reason, **Answer** and **Decline**. The phone plays your ringtone and buzzes until you answer, decline, or the call ends.
 - **Answer.** The call is hands-free on the speaker, or on your watch or headset when one is connected. The agent speaks first and says why it called. Then speak after each beep, as in [Talk to AgentX](mobile-talk.md). Tap **Hang up** to end it; the agent writes its summary.
 - **Decline**, or no answer in time. The call ends, and the agent sees which of the two it was.
-- **Urgent calls** ring through silent mode. **Normal calls** follow it: silent mode rings nothing, vibrate mode buzzes, and Do Not Disturb keeps them quiet.
+- **Urgent calls** ring through silent mode. **Normal calls** follow it: silent mode rings nothing, vibrate mode buzzes (on the lock screen too), and Do Not Disturb keeps them quiet.
 - **Answered on the Mac.** The phone stops ringing within a few seconds.
 
 One-time setup on the phone:
@@ -226,6 +226,7 @@ To check the phone:
 - **No notification banner on the Mac for a call**: this is expected while the pill rings. Look at the pill. If AgentX Voice isn't running, the call goes to your phone instead.
 - **The app says `This call is not on this computer`**: the agent runs on another computer than the one that hosts the phone app. Answer it in AgentX Voice there.
 - **The app says `Answered somewhere else` or `Missed call`**: the call was answered on the Mac, or rang out, before you tapped.
+- **The Android call screen shows only as a banner on the lock screen**: on Android 14 or later, allow **Settings › Apps › AgentX › Full screen notifications**. To check, run `adb logcat -s AgentXCall` during a call: the line `full-screen intent allowed: false` means it is still off.
 - **The agent says you are busy, but you are not in a call**: AgentX Voice was in a turn of yours or recording. The call rings as soon as that ends.
 - **`has no call waiting or ringing`**: the agent tried to withdraw a call that was already answered, missed or ended.
 - **The command says `not rung`**: you are in Focus, or the widget's hold switch is on, and the call wasn't urgent. It is listed as a missed call.
