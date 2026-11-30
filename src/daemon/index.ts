@@ -347,7 +347,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
+import { assistantChat, liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
@@ -5341,6 +5341,10 @@ export class AgentXDaemon {
         askUrl: `http://${askHost}:${port}/ask`,
         usage: this.liveUsage,
         log: (line) => this.log(line),
+        chat: (agent) => {
+          const store = this.assistantStore()
+          return store ? assistantChat(store, agent) : undefined
+        },
       }),
       log: (line) => this.log(line),
     })

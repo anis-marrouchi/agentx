@@ -199,6 +199,8 @@ With **Qwen Live** picked, the desktop orb talks in full duplex:
 2. Ask for something that needs an agent. The voice says it is on it and keeps talking; when the agent's run ends, the voice tells you what it found.
 3. Press the orb again to end the talk.
 
+The live voice speaks as the agent picked on the orb: it starts from that agent's persona (the first paragraph of its system prompt) and the last turns of its newest Hub chat, so it carries on what you were talking about. What you say and what it answers are added to that chat, and the next talk remembers them.
+
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
 To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.

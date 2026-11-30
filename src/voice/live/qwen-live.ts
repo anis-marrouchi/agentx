@@ -18,6 +18,9 @@ export interface QwenLiveConfig {
   workspace: string
   region: QwenLiveRegion
   model: string
+  /** Who the voice is and what was said before (context.ts); the
+   *  generic LIVE_INSTRUCTIONS when left out (the Settings test). */
+  instructions?: string
 }
 
 /** The WebSocket the client needs: Node 22's global one fits. */
@@ -41,6 +44,8 @@ export interface QwenLiveEvents {
   audio?: (pcm24k: Buffer) => void
   /** The person's words as heard: the first one while the voice talks means a cut-in. */
   userSpeech?: (text: string) => void
+  /** The voice's own words as it says them. */
+  voiceSpeech?: (text: string) => void
   delegation?: (d: Delegation) => void
   /** Seconds of audio billed so far in this session. */
   usage?: (seconds: number) => void
@@ -102,7 +107,7 @@ export class QwenLive {
         event_id: eventId(),
         session: {
           model: QWEN_LIVE_VOICE_MODEL,
-          instructions: LIVE_INSTRUCTIONS,
+          instructions: this.cfg.instructions || LIVE_INSTRUCTIONS,
           turn_detection: { type: QWEN_LIVE_TURN_MODE },
           input_audio_format: "pcm",
           output_audio_format: "pcm",
@@ -165,6 +170,9 @@ export class QwenLive {
         break
       case "session.input_transcript.delta":
         if (typeof ev.delta === "string") this.on.userSpeech?.(ev.delta)
+        break
+      case "session.output_transcript.delta":
+        if (typeof ev.delta === "string") this.on.voiceSpeech?.(ev.delta)
         break
       case "session.delegation.created":
         if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: String(ev.context ?? "") })

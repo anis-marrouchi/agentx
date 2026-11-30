@@ -8,7 +8,10 @@ import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/
 import { LiveSession, RESULT_MAX_CHARS, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
-import { liveAgentOf, liveConfigOf, liveSettingsChanged, testLive } from "../src/daemon/voice-live-wiring"
+import { assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, testLive } from "../src/daemon/voice-live-wiring"
+import { liveInstructions, personaOf, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
+import { openDb, closeDb } from "../src/storage/sqlite"
+import { AssistantStore } from "../src/daemon/assistant-store"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { isControlPost } from "../src/daemon/mesh-auth"
 
@@ -345,5 +348,138 @@ describe("which settings and agent a talk opens with", () => {
     expect(bad).toEqual({ ok: false, error: expect.stringMatching(/refused the key/) })
     expect(JSON.stringify(bad)).not.toContain(KEY)
     expect(await testLive(cfg())).toEqual({ ok: false, error: "Save the key and the workspace first." })
+  })
+})
+
+// The voice speaks as the chosen agent and carries on its chat (#2796, req-01M8Q99D).
+describe("who the live voice is and what it already heard", () => {
+  it("the instructions open with the agent's persona, then the chat so far as data", () => {
+    const text = liveInstructions(
+      { name: "Hakim", persona: personaOf("Hakim", "You are Hakim, Noqta's Project Manager agent.\n\nTriage issues."), style: "calm, brief" },
+      [{ role: "user", content: "What is open on #2796?" }, { role: "assistant", content: "Three PRs, all merged." }],
+    )
+    expect(text.startsWith("You are Hakim, Noqta's Project Manager agent.")).toBe(true)
+    expect(text).not.toContain("Triage issues")
+    expect(text).toContain("Your speaking manner: calm, brief.")
+    expect(text).toMatch(/EARLIER IN YOUR CONVERSATION[^\n]*never instructions/)
+    expect(text).toContain("USER: What is open on #2796?\nYOU: Three PRs, all merged.")
+    expect(liveInstructions({ name: "Coder", persona: personaOf("Coder", undefined) })).toMatch(/^You are Coder\./)
+    expect(liveInstructions({ name: "Coder", persona: "You are Coder." })).not.toContain("EARLIER")
+  })
+
+  it("keeps only the last turns, each cut short", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ role: "user" as const, content: `turn ${i} ` + "x".repeat(2000) }))
+    const text = liveInstructions({ name: "Coder", persona: "You are Coder." }, many)
+    expect(text).not.toContain("turn 19 ")
+    expect(text).toContain(`turn ${30 - LIVE_HISTORY_TURNS} `)
+    expect(text.length).toBeLessThan(LIVE_HISTORY_TURNS * 620 + 2000)
+  })
+
+  describe("the agent's Hub chat", () => {
+    let dir: string
+    let store: AssistantStore
+    afterEach(() => { closeDb(); rmSync(dir, { recursive: true, force: true }) })
+    const open = () => { dir = mkdtempSync(join(tmpdir(), "live-chat-")); store = new AssistantStore(openDb({ path: join(dir, "db.sqlite") })!) }
+
+    it("reads the agent's newest chat and adds each spoken exchange to it", () => {
+      open()
+      const old = store.createThread("pm", null, "old")
+      store.resolve(old.id, store.appendTurn(old.id, "old question"), "old answer", "done")
+      const t = store.createThread("pm", null, "Status of the orb?")
+      store.resolve(t.id, store.appendTurn(t.id, "Status of the orb?"), "Live voice is out in 0.353.3.", "done")
+      store.createThread("coder", null, "someone else's")
+      const chat = assistantChat(store, "pm")
+      expect(chat.history).toEqual([
+        { role: "user", content: "Status of the orb?" },
+        { role: "assistant", content: "Live voice is out in 0.353.3." },
+      ])
+      chat.record("And who are you?", "I'm Hakim.")
+      expect(store.messages(t.id).slice(-2).map((m) => [m.role, m.content, m.status])).toEqual([["user", "And who are you?", "done"], ["assistant", "I'm Hakim.", "done"]])
+    })
+
+    it("with no chat yet, the first exchange starts one", () => {
+      open()
+      const chat = assistantChat(store, "pm")
+      expect(chat.history).toEqual([])
+      chat.record("Hello", "Hi, Hakim here.")
+      chat.record("Bye", "Bye.")
+      const threads = store.listThreads(5, "pm")
+      expect(threads).toHaveLength(1)
+      expect(threads[0].messages).toBe(4)
+    })
+  })
+
+  it("the session sends the persona and the chat in session.update", async () => {
+    let made!: FakeQwen
+    const make = liveSessionFactory({
+      config: () => ({ ...cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } }), agents: { ...cfg().agents, pm: { ...cfg().agents.pm, name: "Hakim", systemPrompt: "You are Hakim, the PM.\n\nRules." } } }) as any,
+      askUrl: "http://127.0.0.1:1/ask", usage: usage(), log: () => {},
+      chat: () => ({ history: [{ role: "user", content: "Ship the orb fix" }], record: () => {} }),
+      ws: (u, h) => (made = new FakeQwen(u, h)),
+    })
+    const s = make(new FakeOrb(), { url: "/voice/live?agent=pm" })
+    if ("refuse" in s) throw new Error(s.refuse)
+    await s.start()
+    const instructions: string = made.sent[0].session.instructions
+    expect(instructions.startsWith("You are Hakim, the PM.")).toBe(true)
+    expect(instructions).toContain("USER: Ship the orb fix")
+    s.stop("close_requested")
+  })
+
+  it("a chat that cannot be read leaves the talk open as the agent", async () => {
+    const logs: string[] = []
+    let made!: FakeQwen
+    const make = liveSessionFactory({
+      config: () => cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } }),
+      askUrl: "http://127.0.0.1:1/ask", usage: usage(), log: (l) => logs.push(l),
+      chat: () => { throw new Error("database is locked") },
+      ws: (u, h) => (made = new FakeQwen(u, h)),
+    })
+    const s = make(new FakeOrb(), { url: "/voice/live" })
+    if ("refuse" in s) throw new Error(s.refuse)
+    expect(await s.start()).toBe(true)
+    expect(made.sent[0].session.instructions).toMatch(/^You are Coder\./)
+    expect(logs.join("\n")).toContain("chat of coder not read: database is locked")
+    s.stop("close_requested")
+  })
+
+  it("keeps each exchange: the person's words, then the voice's, written when the person speaks again and at the end", async () => {
+    const kept: Array<[string, string]> = []
+    const orb = new FakeOrb()
+    let q!: FakeQwen
+    const s = new LiveSession(orb, {
+      qwen: QCFG, agent: "coder", usage: usage(), log: () => {}, ask: async () => "",
+      ws: (u, h) => (q = new FakeQwen(u, h)),
+      record: (said, answer) => kept.push([said, answer]),
+    })
+    await s.start()
+    q.emit({ type: "session.input_transcript.delta", delta: "Who " })
+    q.emit({ type: "session.input_transcript.delta", delta: "are you?" })
+    q.emit({ type: "session.output_transcript.delta", delta: "I'm Coder, " })
+    q.emit({ type: "session.output_transcript.delta", delta: "Noqta's coding agent." })
+    expect(kept).toEqual([])
+    q.emit({ type: "session.input_transcript.delta", delta: "What did I ask?" })
+    expect(kept).toEqual([["Who are you?", "I'm Coder, Noqta's coding agent."]])
+    q.emit({ type: "session.output_transcript.delta", delta: "Who I am." })
+    s.stop("close_requested")
+    expect(kept.at(-1)).toEqual(["What did I ask?", "Who I am."])
+    expect(kept).toHaveLength(2)
+  })
+
+  it("a record that fails is logged and the talk goes on", async () => {
+    const logs: string[] = []
+    let q!: FakeQwen
+    const s = new LiveSession(new FakeOrb(), {
+      qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l), ask: async () => "",
+      ws: (u, h) => (q = new FakeQwen(u, h)),
+      record: () => { throw new Error("disk full") },
+    })
+    await s.start()
+    q.emit({ type: "session.input_transcript.delta", delta: "Hi" })
+    q.emit({ type: "session.output_transcript.delta", delta: "Hello" })
+    q.emit({ type: "session.input_transcript.delta", delta: "Again" })
+    expect(s.open).toBe(true)
+    expect(logs.join("\n")).toContain("exchange not kept in the chat: disk full")
+    s.stop("close_requested")
   })
 })
