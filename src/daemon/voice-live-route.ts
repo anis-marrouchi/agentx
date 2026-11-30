@@ -11,7 +11,8 @@
 //     a browser does not apply CORS to WebSockets, so without this any web
 //     page open on the Mac could open ws://127.0.0.1:<port>/voice/live.
 //     The desktop app opens the socket from its main process, which sends no
-//     Origin; file:// and "null" (the app's own pages) are let through too.
+//     Origin. "null" and file:// are refused: a sandboxed iframe, a data:
+//     page or a downloaded .html file would send them.
 // Anything else gets a plain HTTP 401 or 403 and the socket is closed.
 //
 // Open sessions are kept so a change to voice.live (engine, key, region)
@@ -41,7 +42,7 @@ export function liveUpgradeRefusal(req: Pick<IncomingMessage, "headers" | "url">
   // browser page from another site is not "this machine" (no CORS on WS).
   if (!ownerToken) {
     const origin = req.headers.origin
-    if (origin === undefined || origin === "null" || origin.startsWith("file://") || allowedOrigins.has(origin.replace(/\/+$/, "").toLowerCase())) return null
+    if (origin === undefined || allowedOrigins.has(origin.replace(/\/+$/, "").toLowerCase())) return null
     return { status: 403, message: "Live voice does not open from a web page." }
   }
   const m = String(req.headers.authorization ?? "").match(/^Bearer\s+(\S+)$/i)

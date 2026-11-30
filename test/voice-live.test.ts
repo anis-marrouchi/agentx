@@ -252,8 +252,10 @@ describe("/voice/live upgrade (C3)", () => {
     const withOrigin = (origin: string) => ({ ...req("127.0.0.1"), headers: { origin } })
     expect(liveUpgradeRefusal(withOrigin("https://evil.example"), undefined, allowed)?.status).toBe(403)
     expect(liveUpgradeRefusal(withOrigin("http://127.0.0.1:9999"), undefined, allowed)?.status).toBe(403)
+    for (const o of ["null", "file://", "file:///Users/me/Downloads/page.html"])
+      expect(liveUpgradeRefusal(withOrigin(o), undefined, allowed)?.status).toBe(403)
     expect(liveUpgradeRefusal(req("127.0.0.1"), undefined, allowed)).toBeNull()
-    for (const o of ["http://127.0.0.1:4202", "http://localhost:4202", "http://127.0.0.1:18800", "file://", "null"])
+    for (const o of ["http://127.0.0.1:4202", "http://localhost:4202", "http://127.0.0.1:18800"])
       expect(liveUpgradeRefusal(withOrigin(o), undefined, allowed)).toBeNull()
   })
   it("the Test route is a control post (loopback or mesh token)", () => {
