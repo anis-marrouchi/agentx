@@ -137,6 +137,15 @@ describe("only folders AgentX made are removed", () => {
     expect(existsSync(acct("claude-own"))).toBe(true)
     expect(removeAccountDir(join(home, ".agentx", "accounts"), home)).toBe(false)
   })
+  it("keeps a Codex folder with chats in sessions/, removes one whose sessions/ is empty (B1)", () => {
+    mkdirSync(join(acct("codex-3"), "sessions", "2026", "11", "30"), { recursive: true })
+    writeFileSync(join(acct("codex-3"), "sessions", "2026", "11", "30", "rollout.jsonl"), "{}")
+    expect(removeAccountDir(acct("codex-3"), home)).toBe(false)
+    expect(existsSync(join(acct("codex-3"), "sessions", "2026", "11", "30", "rollout.jsonl"))).toBe(true)
+    mkdirSync(join(acct("codex-4"), "sessions"), { recursive: true })
+    expect(removeAccountDir(acct("codex-4"), home)).toBe(true)
+    expect(existsSync(acct("codex-4"))).toBe(false)
+  })
   it("removes a linked projects/ as a link: the shared chats stay", () => {
     const shared = join(home, ".claude", "projects")
     mkdirSync(join(shared, "-w"), { recursive: true })

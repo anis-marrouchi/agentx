@@ -222,6 +222,11 @@ function isLink(path: string): boolean {
   try { return lstatSync(path).isSymbolicLink() } catch { return false }
 }
 
+/** A folder (or a link to one) that holds anything: a Codex sessions/ with chats. */
+function hasEntries(path: string): boolean {
+  try { return readdirSync(path).length > 0 } catch { return false }
+}
+
 /**
  * AgentX itself makes `to` the active account (#2351): same as the owner's
  * pick, plus a record of the switch the Hub's bar shows. Returns false when
@@ -284,8 +289,9 @@ export function addSignedInAccount(provider: CliProvider, dir: string, email: st
 /**
  * Remove a folder AgentX made for an account (under ~/.agentx/accounts/),
  * and only such a folder: the CLI's own and one the owner gave stay. A
- * Claude Code folder with its own projects/ (chats) stays too. A linked
- * projects/ is removed as a link; the shared chats are not touched.
+ * Claude Code folder with its own projects/ (chats) stays too, and so does
+ * a Codex folder with chats in its sessions/. A linked projects/ is removed
+ * as a link; the shared chats are not touched.
  * Returns whether it was removed.
  */
 export function removeAccountDir(dir: string, home = homedir()): boolean {
@@ -294,6 +300,7 @@ export function removeAccountDir(dir: string, home = homedir()): boolean {
   if (!real.startsWith(root + sep)) return false
   const projects = join(real, "projects")
   if (existsSync(projects) && !isLink(projects)) return false
+  if (hasEntries(join(real, "sessions"))) return false
   rmSync(real, { recursive: true, force: true })
   return true
 }
