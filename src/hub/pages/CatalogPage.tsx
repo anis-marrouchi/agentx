@@ -9,6 +9,7 @@ import { Fragment, useState } from "react"
 import { useLiveSnapshot, useLiveStatus } from "../live-react"
 import type { HubPageProps } from "../registry"
 import { AgentParts } from "./CatalogAgentParts"
+import { DataViews } from "./CatalogDataViews"
 import { MODEL_GROUPS } from "../settings/agent-data"
 import { engineName } from "../settings/data"
 import {
@@ -334,6 +335,10 @@ export default function CatalogPage(_: HubPageProps) {
 
       <Section title="Agent parts">
         <AgentParts />
+      </Section>
+
+      <Section title="Data views">
+        <DataViews />
       </Section>
 
       <Section title="Live">
