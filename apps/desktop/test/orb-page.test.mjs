@@ -187,6 +187,17 @@ test("B1: a blocked microphone still says so", async () => {
   assert.equal(p.state(), "idle")
 })
 
+test("#2726: a microphone that fails after begin ends the take in the app, quietly", async () => {
+  const p = page()
+  p.on.onTalk("start")
+  p.mic.requests[0].deny("NotAllowedError")
+  await settle()
+  const cancels = p.calls.filter((c) => c[0] === "cancel")
+  assert.equal(cancels.length, 1, "the app clears recording, so agent calls can ring")
+  assert.deepEqual(cancels[0], ["cancel", true], "quiet: the page keeps its own words")
+  assert.match(p.els.title.textContent, /microphone is blocked/)
+})
+
 async function recording() {
   const p = page()
   p.on.onTalk("start")

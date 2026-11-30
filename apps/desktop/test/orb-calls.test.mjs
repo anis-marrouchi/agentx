@@ -19,6 +19,7 @@ let requests // what the app asked, in order
 let shown // every view sent to the pill
 let sent // every message sent to the orb page
 let open // the orb window is open
+let locked // the screen is locked
 
 function reply(status, body, type = "application/json") {
   return {
@@ -64,6 +65,7 @@ async function start() {
     orbOpen: () => open,
     nameOf: (id) => (id === "secretary" ? "Secretary" : ""),
     isOrb: (e) => e === ORB,
+    locked: () => locked,
     send: (ch, ...a) => sent.push([ch, ...a]),
     log() {},
     fetch: fakeFetch,
@@ -79,6 +81,7 @@ beforeEach(() => {
   shown = []
   sent = []
   open = true
+  locked = false
 })
 after(() => calls.stopOrbCalls())
 
@@ -178,6 +181,68 @@ test("0e: a closed orb does not poll, so the daemon falls back to the push notic
   await flush()
   assert.equal(requests.filter((r) => r.path === "/calls/ringing").length, before, "no poll while closed")
   assert.equal(posts().at(-1), "/calls/call-1a2b3c4d/decline")
+})
+
+async function onCall() {
+  daemon.ringing = [ringingCall]
+  await calls.poll()
+  daemon.ringing = []
+  handlers["orb:call"](ORB, "answer")
+  for (let i = 0; i < 5; i++) await flush()
+  handlers["orb:played"](ORB)
+  assert.deepEqual(sent.at(-1), ["orb:listen"])
+}
+
+test("#2726: Hang up while the orb listens hands-free leaves the orb free", async () => {
+  await start()
+  await onCall()
+  handlers["orb:begin"](ORB) // the page listens hands-free
+  assert.equal(voice.voiceBusy(), true)
+  handlers["orb:call"](ORB, "hangup") // the page drops its take on orb:hush and sends nothing
+  await flush()
+  assert.equal(voice.voiceBusy(), false)
+  await calls.poll()
+  assert.equal(requests.at(-1).query, "", "no busy=1: the next call can ring")
+})
+
+test("#2726: closing the orb mid-take or mid-answer leaves it free", async () => {
+  await start()
+  handlers["orb:begin"](ORB)
+  open = false
+  await calls.poll() // the next poll sees the orb closed
+  assert.equal(voice.voiceBusy(), false)
+  // The window's closed event, mid-answer on a call.
+  open = true
+  await calls.poll()
+  await onCall()
+  voice.showView({ state: "speaking", text: "…" })
+  assert.equal(voice.voiceBusy(), true)
+  open = false
+  calls.orbClosed()
+  assert.equal(voice.voiceBusy(), false)
+  assert.equal(posts().at(-1), "/calls/call-1a2b3c4d/hangup")
+  open = true
+  await calls.poll()
+  assert.equal(requests.at(-1).query, "")
+})
+
+test("#2726: a microphone that failed after begin frees the orb without resting the pill", async () => {
+  await start()
+  handlers["orb:begin"](ORB)
+  const before = shown.length
+  handlers["orb:cancel"](ORB, true)
+  assert.equal(voice.voiceBusy(), false)
+  assert.equal(shown.length, before, "the page's own words stay")
+})
+
+test("#2726: a locked screen is said with every poll", async () => {
+  await start()
+  locked = true
+  await calls.poll()
+  assert.equal(requests.at(-1).query, "?locked=1")
+  locked = false
+  await calls.poll()
+  assert.equal(requests.at(-1).query, "")
 })
 
 test("a call answered elsewhere says so and does not start a call", async () => {

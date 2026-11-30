@@ -38,7 +38,8 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   begin: () => ipcRenderer.send("orb:begin"),
   partial: (bytes: ArrayBuffer, type: string, ms: number, id: number) => ipcRenderer.send("orb:partial", bytes, type, ms, id),
   final: (bytes: ArrayBuffer, type: string, ms: number) => ipcRenderer.send("orb:final", bytes, type, ms),
-  cancel: () => ipcRenderer.send("orb:cancel"),
+  /** `quiet`: the page shows its own words, the app does not rest the pill. */
+  cancel: (quiet?: boolean) => ipcRenderer.send("orb:cancel", quiet === true),
   played: () => ipcRenderer.send("orb:played"),
   /** An agent call's buttons (#2523): "answer", "later", "decline" or "hangup". */
   call: (action: "answer" | "later" | "decline" | "hangup") => ipcRenderer.send("orb:call", action),

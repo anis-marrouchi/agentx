@@ -49,8 +49,10 @@ The AgentX desktop app's floating orb rings in the same way as the AgentX Voice 
 - The pill under the orb shows who is calling and why. On macOS you hear the ring sound set in `calls.ringSound`. On Windows and Linux the orb plays its own ring tone.
 - **Answer**, **Later** or **Decline** on the pill. A click on the orb, or the talk key, also answers. **Later** rings the call again after 10 minutes.
 - After you answer, the agent speaks first. When it stops, the orb listens: speak, then pause, and what you said goes to the agent. If you say nothing for 8 seconds, the orb stops listening. Hold the orb to talk again.
-- To hang up, click **Hang up**, say "bye" or "hang up", or close the orb.
+- To hang up, click **Hang up**, say "bye" or "hang up", or close the orb. The orb stops listening at once, so the next call can ring.
 - While the orb records or an agent is answering, a new call waits and rings once the orb is free.
+- If the microphone is blocked, the pill says so and the orb is free again; a waiting call is not held back.
+- While your computer is locked, the orb tells AgentX so. With `calls.phone.ring` set to `"away"`, a locked screen counts as away and the phone rings too.
 
 ## Answer on your phone
 

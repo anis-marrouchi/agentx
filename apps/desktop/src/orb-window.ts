@@ -22,6 +22,8 @@ export interface OrbOptions {
   log: (message: string, err?: unknown) => void
   /** Called when the window is shown or closed, so the tray can follow. */
   onChange: () => void
+  /** Called once the window is gone (#2726): a take or a call cut off with it ends. */
+  onClosed?: () => void
 }
 
 let win: BrowserWindow | null = null
@@ -118,6 +120,7 @@ function createOrb(): BrowserWindow {
   w.on("show", opts.onChange)
   w.on("closed", () => {
     win = null
+    opts.onClosed?.()
     opts.onChange()
   })
   void w.loadFile(join(opts.resources, "orb", "orb.html"))

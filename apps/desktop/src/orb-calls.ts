@@ -23,7 +23,7 @@ import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQu
 import { newestPhrase, readingOf } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
 // The pill is shown through orb-voice, so every view gets the call's flag.
-import { markPlaying, newTurn, note, setCallHooks, showView, voiceBusy } from "./orb-voice.js"
+import { markPlaying, newTurn, note, setCallHooks, showView, stopVoice, voiceBusy } from "./orb-voice.js"
 
 export interface OrbCallsOptions {
   daemonUrl: string
@@ -32,6 +32,8 @@ export interface OrbCallsOptions {
   /** An agent's name for the pill, "" when not known. */
   nameOf: (agentId: string) => string
   isOrb: (e: Electron.IpcMainEvent) => boolean
+  /** True while the screen is locked (main.ts, from powerMonitor). */
+  locked?: () => boolean
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
   /** Tests swap these. */
@@ -52,6 +54,8 @@ let answering: string | null = null
 /** The call in progress: every turn goes to its agent until hang-up. */
 let active: (IncomingCall & { name: string }) | null = null
 let ringer: { stop: () => void } | null = null
+/** The orb was open at the last poll: closing it is handled once. */
+let wasOpen = false
 
 const http = (): typeof fetch => o.fetch ?? fetch
 
@@ -63,11 +67,15 @@ function canRing(): boolean {
 /** One poll of /calls/ringing (the timer runs it every 2 s; tests call it). */
 export async function poll(): Promise<void> {
   if (polling) return
-  if (!o.orbOpen()) return closed()
+  if (!o.orbOpen()) {
+    if (wasOpen) orbClosed()
+    return
+  }
+  wasOpen = true
   polling = true
   try {
     const showing = ringing?.id ?? answering
-    const r = await http()(`${o.daemonUrl}/calls/ringing${pollQuery(showing, canRing())}`, { signal: AbortSignal.timeout(3_000) })
+    const r = await http()(`${o.daemonUrl}/calls/ringing${pollQuery(showing, canRing(), o.locked?.() === true)}`, { signal: AbortSignal.timeout(3_000) })
     if (!r.ok) return
     const state = parseRinging(await r.json())
     if (!state || !o.orbOpen()) return
@@ -84,11 +92,18 @@ export async function poll(): Promise<void> {
   }
 }
 
-/** The orb was closed: a ringing call is declined, a call in progress ends. */
-function closed(): void {
+/**
+ * The orb was closed (the next poll, or the window's `closed` event): a
+ * ringing call is declined, a call in progress ends, and a take or turn cut
+ * off with the window no longer keeps the orb busy (#2726).
+ */
+export function orbClosed(): void {
+  if (!o) return
+  wasOpen = false
   if (ringing) void post(ringing.id, "decline")
   stopRinging()
   if (active) hangUp()
+  stopVoice()
 }
 
 function ringView(call: IncomingCall): OrbView {
@@ -199,7 +214,9 @@ export function hangUp(): void {
   if (!call) return
   o.log(`orb call: hung up ${call.id}`)
   active = null
-  newTurn() // whatever the call was doing drops its result
+  // Whatever the call was doing drops its result. The page drops its take
+  // on orb:hush without telling the app, so the recording ends here (#2726).
+  stopVoice()
   o.send("orb:hush")
   showView({ state: "idle" })
   void post(call.id, "hangup")
@@ -295,4 +312,5 @@ export function stopOrbCalls(): void {
   ringing = null
   answering = null
   active = null
+  wasOpen = false
 }

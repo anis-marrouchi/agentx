@@ -5,7 +5,7 @@
 // token. The Hub's own voice controls work here because the window may use
 // the microphone, for the dashboard's pages only.
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, systemPreferences, type Rectangle } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, session, shell, systemPreferences, type Rectangle } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { allowsMedia, dashboardUrl, hubUrl, isDashboardOrigin, opensOutside } from "./hub.js"
@@ -16,7 +16,7 @@ import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./se
 import { createTray, updateTray } from "./tray.js"
 import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState } from "./orb-window.js"
 import { nodeDefault, orbAgents, setupOrbVoice } from "./orb-voice.js"
-import { setupOrbCalls } from "./orb-calls.js"
+import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
@@ -385,7 +385,7 @@ if (!app.requestSingleInstanceLock()) {
       if (!applyLoginItem()) settings.openAtLogin = app.getLoginItemSettings().openAtLogin
       guardDevices()
       appMenu()
-      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: refreshTray })
+      setupOrb({ resources: RESOURCES, userData: app.getPath("userData"), log, onChange: refreshTray, onClosed: orbClosed })
       setupOrbVoice({
         base: BASE,
         daemonUrl: DAEMON.url,
@@ -395,8 +395,13 @@ if (!app.requestSingleInstanceLock()) {
         send: sendToOrb,
         log,
       })
+      // A locked screen counts as away: each poll says so, as the Swift widget did (#2726).
+      let screenLocked = false
+      powerMonitor.on("lock-screen", () => (screenLocked = true))
+      powerMonitor.on("unlock-screen", () => (screenLocked = false))
       // Agent calls ring on the orb while it is open, as on the old widget (#2523).
       setupOrbCalls({
+        locked: () => screenLocked,
         daemonUrl: DAEMON.url,
         orbOpen: orbVisible,
         nameOf: (id) => agents.find((a) => a.id === id)?.name || "",
