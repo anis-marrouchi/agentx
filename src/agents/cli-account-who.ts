@@ -14,7 +14,8 @@
 //                its sign-in is a keychain entry: whether it is there is read
 //                from its attributes only (`security` without -w).
 
-import { spawn, execFile, type ChildProcess } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
+import { keychainHasEntry } from "../native/keyring"
 
 export interface AccountWho { email?: string; plan?: string }
 
@@ -108,14 +109,6 @@ export function readCodexAccount(bin: string, env: NodeJS.ProcessEnv, deps: Code
 }
 
 /** Whether the default HOME's agy sign-in is in the macOS keychain. Attributes only, never the secret. */
-export function agyKeychainSignedIn(run: (args: string[]) => Promise<boolean> = securityHas): Promise<boolean> {
-  if (process.platform !== "darwin") return Promise.resolve(false)
-  return run(["find-generic-password", "-s", "gemini", "-a", "antigravity"])
-}
-
-function securityHas(args: string[]): Promise<boolean> {
-  return new Promise((done) => {
-    // Without -w or -g, `security` prints the entry's attributes and no secret; output is dropped anyway.
-    execFile("/usr/bin/security", args, { timeout: 5_000 }, (e) => done(!e))
-  })
+export function agyKeychainSignedIn(has: (service: string, account: string) => Promise<boolean> = keychainHasEntry): Promise<boolean> {
+  return has("gemini", "antigravity")
 }
