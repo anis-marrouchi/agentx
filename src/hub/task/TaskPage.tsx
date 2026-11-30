@@ -31,8 +31,8 @@ import type { HubPageProps } from "../registry"
 import {
   Button, EmptyState, Icon, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger, cn,
+  AgentPlan, planParts, planProgress,
 } from "../ui"
-import { AgentPlan, planParts, planProgress } from "../ui"
 import { Composer, type ComposerPause, type ComposerSend } from "../shell/Composer"
 import { RequestProjectPicker } from "../pages/ShellTasks"
 import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"

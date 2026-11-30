@@ -2,7 +2,6 @@
 // wave 1). With types.ts, the only file that changes if the input becomes
 // the AI SDK's UIMessage parts (decision 2 on the issue). The components
 // never fetch; a page reads its data and passes it through here.
-import type { TaskPlanStep } from "../../task/task-data"
 import type { ApprovalPart, PartProof, PartState, PlanStepPart } from "./types"
 
 /** A plan step's daemon state (StepState in src/requests/plan-store.ts) as the one state set. */
@@ -22,8 +21,11 @@ export function proofPart(evidence: string | null | undefined): PartProof | null
   return /^https?:\/\//.test(evidence) ? { href: evidence, text: "Proof" } : { href: null, text: evidence }
 }
 
+/** The parts of a plan step (task-data TaskPlanStep) the plan reads. */
+export interface PlanStepLike { idx: number; name: string; agentId: string; state: string; doneWhen: string; evidence: string | null; note: string | null }
+
 /** A request's plan, with each owner by display name. */
-export function planParts(plan: TaskPlanStep[], nameOf: (agentId: string) => string): PlanStepPart[] {
+export function planParts(plan: PlanStepLike[], nameOf: (agentId: string) => string): PlanStepPart[] {
   return plan.map((s) => ({
     id: String(s.idx),
     title: s.name,
