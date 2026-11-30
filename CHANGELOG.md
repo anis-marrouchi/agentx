@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.338.0](https://github.com/anis-marrouchi/agentx/compare/v0.337.0...v0.338.0) (2026-11-30)
+
+
+### Features
+
+* **desktop:** orb sound cues for ready, sent, waiting and error ([#2626](https://github.com/anis-marrouchi/agentx/issues/2626)) ([#2628](https://github.com/anis-marrouchi/agentx/issues/2628)) ([a8cd321](https://github.com/anis-marrouchi/agentx/commit/a8cd321301946dc65fe9e720f82bd21514e7d38c))
+
 ## [0.337.0](https://github.com/anis-marrouchi/agentx/compare/v0.336.0...v0.337.0) (2026-11-30)
 
 
