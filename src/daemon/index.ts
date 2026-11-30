@@ -3677,6 +3677,14 @@ export class AgentXDaemon {
         plans: requests.plans,
         settings: this.config.requests.plans ?? DEFAULT_PLAN_SETTINGS,
         tellAgent: (agentId, text, r, step, kind) => this.planTurn(requests, agentId, text, r, step, kind),
+        // A step moved away from an agent (#2739): fire and forget, and a
+        // failure blocks no step.
+        tellNotice: async (agentId, text, r) => {
+          if (!this.registry.getAgent(agentId)) return
+          void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), "plan-reassign") })
+            .then((res) => { if (res?.error && !isQueued(res.error)) this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${res.error}`) })
+            .catch((e: any) => this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${e?.message ?? e}`))
+        },
         counter: forgeCounter(forgeConnectorsOf(this.config)),
         // Keyed by the step: a retry within a day never sends it twice.
         send: async (step, text) => {

@@ -74,7 +74,7 @@ export function wokenJobId(ctx: object | undefined | null): string | undefined {
  *  with its own numbers, instead of one lump of chat runs. */
 export type WakeKind =
   | "job" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
-  | "plan-dispatch" | "plan-nudge" | "plan-continue" | "owner-words"
+  | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
 
 const WAKE_KIND = Symbol("runs.wakeKind")
 

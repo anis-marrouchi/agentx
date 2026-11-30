@@ -11,7 +11,7 @@ import { DEFAULT_RESEND } from "@/requests/resend"
 import { readRequestSettings, updateRequestSettings, type RequestSettingsPatch } from "@/requests/settings"
 import { findConfigPath } from "@/daemon/config-mutator"
 import { PlanStore, waitsText, type PlanStep } from "@/requests/plan-store"
-import { ownerStepAction, type OwnerStepAction } from "@/requests/plan-sweep"
+import { ownerStepAction, reassignStep, type OwnerStepAction } from "@/requests/plan-sweep"
 import { DEFAULT_PLAN_SETTINGS } from "@/requests/plans"
 import { CHECK_KINDS, DEFAULT_CHECKER_SETTINGS, describeCloseWhen, type CheckKind } from "@/requests/checkers"
 import { activeStepAgentOf, parseDue, STALL_GROUPS, stalledLoops, waitsOnWords } from "@/requests/loops"
@@ -258,19 +258,29 @@ requests
 
 requests
   .command("step <id> <step>")
-  .description("move a step of a request's plan on: --retry, --skip or --done")
+  .description("move a step of a request's plan on: --retry, --skip, --done, or --agent to give it to another agent")
   .option("--retry", "hand the step to its agent again, with a fresh count of nudges (approves a message whose card expired)")
   .option("--skip", "leave the step out; the plan goes on with the next one")
   .option("--done", "mark the step done yourself")
+  .option("--agent <agentId>", "give the step to another agent of this node (needs --note); the old agent is told")
   .option("--note <text>", "why, or the evidence for --done")
-  .action((id: string, step: string, opts: { retry?: boolean; skip?: boolean; done?: boolean; note?: string }) => {
-    const chosen = (["retry", "skip", "done"] as const).filter((k) => opts[k])
-    if (chosen.length !== 1) { console.error(chalk.red("  give one of --retry, --skip or --done")); process.exitCode = 1; return }
+  .action((id: string, step: string, opts: { retry?: boolean; skip?: boolean; done?: boolean; agent?: string; note?: string }) => {
+    const chosen = (["retry", "skip", "done", "agent"] as const).filter((k) => opts[k])
+    if (chosen.length !== 1) { console.error(chalk.red("  give one of --retry, --skip, --done or --agent")); process.exitCode = 1; return }
     const s = store()
     if (!s) return
     const plans = planStore()
     if (!plans) { process.exitCode = 1; return }
     const n = Number(step)
+    if (opts.agent) {
+      if (!opts.note?.trim()) { console.error(chalk.red("  --agent needs --note: why the step moves")); process.exitCode = 1; return }
+      const agents = agentIds()
+      const moved = reassignStep(s, plans, { requestId: id, step: n, to: opts.agent, by: "operator", note: opts.note, hasAgent: (a) => agents.has(a) }, Date.now())
+      if (moved) { console.error(chalk.red(`  ${moved}`)); process.exitCode = 1; return }
+      console.log(chalk.green(`  ✓ step ${n} of ${id}: now ${opts.agent}'s`) + chalk.dim(" (the daemon hands it over and tells the old agent within a minute)"))
+      printSteps(plans.steps(id))
+      return
+    }
     const err = ownerStepAction(s, plans, { requestId: id, step: n, action: chosen[0] as OwnerStepAction, detail: opts.note }, Date.now())
     if (err) { console.error(chalk.red(`  ${err}`)); process.exitCode = 1; return }
     console.log(chalk.green(`  ✓ step ${n} of ${id}: ${chosen[0] === "retry" ? "handed over again" : chosen[0] === "skip" ? "skipped" : "done"}`) + chalk.dim(" (the daemon goes on within a minute)"))

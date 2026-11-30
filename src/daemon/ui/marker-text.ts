@@ -35,6 +35,7 @@ export function plainMarkerText(text: unknown): string {
         : attrs.status === "reply" ? `Reply from ${from}` : `Result from ${from}`
     case "plan-step": return step ? `Plan step ${step}` : "A plan step"
     case "plan-nudge": return step ? `Reminder: plan step ${step}` : "Reminder: a plan step"
+    case "plan-reassign": return step ? `Plan step ${step} moved to another agent` : "A plan step moved to another agent"
     case "workflow-step": return "A workflow step"
     case "workflow-nudge": return "Reminder: a workflow step"
     case "request-pickup": return "A request picked up again"
