@@ -1,7 +1,7 @@
 // --- The Task page's parts (#2101 T1) ---
 //
 // What TaskPage draws, each from task-data.ts: the stage strip, a folding
-// section, the plan, the facts, the links, the thread and the skeleton.
+// section, the facts, the links, the thread and the skeleton.
 // orca-design: grey chrome, colour only for state (recipes §9), hairlines
 // between rows, lucide icons, one relative time format in a <time> with
 // its full stamp in a tooltip.
@@ -9,8 +9,8 @@ import { useState, type ReactNode } from "react"
 import { markdownToHtml } from "../../utils/markdown-html"
 import { Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import {
-  EVENT_WORD, eventFailed, foldEvents, planCount, proofOf, shortAgo, stepState,
-  type Fact, type StepTone, type TaskEvent, type TaskLink, type TaskPlanStep,
+  EVENT_WORD, eventFailed, foldEvents, shortAgo,
+  type Fact, type TaskEvent, type TaskLink,
 } from "./task-data"
 
 /** The full stamp a time's tooltip shows. */
@@ -73,43 +73,6 @@ export function TaskSection({ id, title, count, action, defaultOpen = true, chil
 export function Rows({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("overflow-hidden rounded-xl border border-border bg-card/50 shadow-xs [&>*+*]:border-t [&>*+*]:border-border", className)}>{children}</div>
 }
-
-// --- The plan ---
-
-const TONE: Record<StepTone, string> = {
-  done: "text-ok-ink", work: "text-primary", wait: "text-warn-ink", todo: "text-muted-foreground", skip: "text-muted-foreground",
-}
-
-export function PlanSteps({ plan, nameOf }: { plan: TaskPlanStep[]; nameOf: (id: string) => string }) {
-  return (
-    <Rows>
-      {plan.map((s) => {
-        const st = stepState(s.state)
-        const proof = proofOf(s.evidence)
-        return (
-          <div key={s.idx} data-slot="task-step" data-state={s.state} className="flex items-start gap-3 px-4 py-2.5">
-            <span className={cn("mt-0.5", TONE[st.tone])}>
-              <Icon name={st.icon} className={cn(st.tone === "work" && "animate-spin [animation-duration:2s] motion-reduce:animate-none")} />
-              <span className="sr-only">{st.word}</span>
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className={cn("text-[13px]", st.tone === "skip" && "text-muted-foreground line-through")}>{s.name}</span>
-              <span className="text-xs text-muted-foreground">
-                {nameOf(s.agentId)} · {st.word}{s.doneWhen ? " · done when " + s.doneWhen : ""}
-              </span>
-              {s.note && <span className="text-xs text-muted-foreground">{s.note}</span>}
-            </div>
-            {proof && (proof.href
-              ? <a href={proof.href} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs text-link underline-offset-4 can-hover:hover:underline">{proof.text}<Icon name="external-link" className="size-3" /></a>
-              : <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground" title={proof.text}>{proof.text}</span>)}
-          </div>
-        )
-      })}
-    </Rows>
-  )
-}
-
-export const planLabel = (plan: TaskPlanStep[]) => { const c = planCount(plan); return c.done + " of " + c.total }
 
 // --- The facts ---
 

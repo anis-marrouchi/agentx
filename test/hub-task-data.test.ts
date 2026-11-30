@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   allAgents, closeCall, closeConfirmText, dueWord, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
-  planCount, proofOf, shortAgo, stateWord, stepState, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
+  shortAgo, stateWord, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
   statusLine, taskStages, taskTabs, taskThreadPath, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
 } from "../src/hub/task/task-data"
 
@@ -93,19 +93,6 @@ describe("where it stands", () => {
     expect(hm(120)).toBe("2 h")
     expect(shortAgo(NOW - 30_000, NOW)).toBe("now")
     expect(shortAgo(NOW - 3 * 86400_000, NOW)).toBe("3d")
-  })
-})
-
-describe("the plan", () => {
-  it("maps step states to the one state set and counts skipped as done", () => {
-    expect(stepState("active")).toEqual({ icon: "loader-circle", word: "Working", tone: "work" })
-    expect(stepState("whatever").word).toBe("Not started")
-    expect(planCount([step({ state: "done" }), step({ state: "skipped" }), step()])).toEqual({ done: 2, total: 3 })
-  })
-  it("opens a web proof and shows any other as text", () => {
-    expect(proofOf("https://x/pr/1")).toEqual({ href: "https://x/pr/1", text: "Proof" })
-    expect(proofOf("commit abc")).toEqual({ href: null, text: "commit abc" })
-    expect(proofOf(null)).toBeNull()
   })
 })
 

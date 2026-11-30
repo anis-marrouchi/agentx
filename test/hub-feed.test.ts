@@ -195,7 +195,7 @@ describe("the parts (shared with the List view)", () => {
   })
   it("a card that waits on you: facts, Deny ghost and Approve; none for a guest", () => {
     const out = html(createElement(FeedRow, { post: posts[2], state: "needs", running: false, now }))
-    expect(out).toContain('data-slot="feed-card"')
+    expect(out).toContain('data-slot="approval-card"')
     expect(out).toContain("Merge #12 to main")
     expect(out).toContain(">Deny<")
     expect(out).toContain(">Approve<")

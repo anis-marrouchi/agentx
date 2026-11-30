@@ -29,6 +29,7 @@ const groups = [
     { text: "Workflows", link: "/dashboard/workflows" },
     { text: "Settings", link: "/dashboard/settings" },
     { text: "In-page chat", link: "/dashboard/chat" },
+    { text: "Agent components", link: "/dashboard/components" },
   ] },
   { text: "Voice and desktop", collapsed: true, items: [
     { text: "Desktop app", link: "/guides/desktop-app" },
