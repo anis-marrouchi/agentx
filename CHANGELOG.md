@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.353.1](https://github.com/anis-marrouchi/agentx/compare/v0.353.0...v0.353.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live session.update names the voice model and carries an event_id ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2810](https://github.com/anis-marrouchi/agentx/issues/2810)) ([944f72d](https://github.com/anis-marrouchi/agentx/commit/944f72d2996d924c53b651b2edabe227a0d1ed2a))
+
 ## [0.353.0](https://github.com/anis-marrouchi/agentx/compare/v0.352.1...v0.353.0) (2026-11-30)
 
 
