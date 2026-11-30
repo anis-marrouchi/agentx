@@ -29,8 +29,8 @@ import { TasksViewSwitch } from "../pages/ShellTasks"
 import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { EngineMark } from "./EngineMark"
 import {
-  STATE_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
-  type HaModel, type HaOpen, type HaRow, type MenuGroup, type MenuSeen,
+  STATE_ICON, WORKER_CAP, WORKER_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
+  workerHref, workerWho, workerWord, type HaModel, type HaOpen, type HaRow, type HaWorker, type MenuGroup, type MenuSeen,
 } from "./menu"
 
 /** The menu item each centre pane belongs to. */
@@ -187,6 +187,54 @@ function AgentRow({ r, current, owner, onPick }: { r: HaRow; current: boolean; o
   )
 }
 
+/** The workers a working agent's runs set going (#2145), under its row and
+ *  lined up with its text: each says its state, who, what and how long,
+ *  and opens its run. The first WORKER_CAP, then a count that opens
+ *  Sessions, where the live tree lists them all. */
+function AgentWorkers({ r }: { r: HaRow }) {
+  const all = r.workers ?? []
+  if (!all.length) return null
+  const rest = all.length - WORKER_CAP
+  return (
+    <ul data-slot="menu-workers" aria-label={"Workers " + r.name + " started"} className="mb-0.5 flex flex-col pl-[46px]">
+      {all.slice(0, WORKER_CAP).map((w) => <AgentWorker key={w.key} w={w} nodeUrl={r.nodeUrl} />)}
+      {rest > 0 ? (
+        <li><a href="#page=live" className={cn("block rounded-sm px-1.5 py-1 text-[11.5px] font-normal text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground", ring)}>{rest} more in Sessions</a></li>
+      ) : null}
+    </ul>
+  )
+}
+
+function AgentWorker({ w, nodeUrl }: { w: HaWorker; nodeUrl: string }) {
+  const word = workerWord(w.state)
+  const who = workerWho(w)
+  const href = workerHref(w, nodeUrl)
+  const inner = (
+    <>
+      <Icon
+        name={WORKER_ICON[w.state]}
+        className={cn("size-3.5 shrink-0", {
+          working: "text-(--ax-text-2) animate-spin [animation-duration:1s] motion-reduce:animate-none",
+          done: "text-ok-ink", failed: "text-err-ink", waiting: "text-muted-foreground",
+        }[w.state])}
+      />
+      <span className="min-w-0 flex-1 truncate">
+        {who ? <span className="font-medium text-foreground">{who}</span> : null}
+        {who ? <span aria-hidden="true"> · </span> : null}
+        {w.title}
+      </span>
+      <span className="sr-only"> ({word})</span>
+      <time dateTime={new Date(Date.now() - w.ageMs).toISOString()} className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{shortAgo(Date.now() - w.ageMs)}</time>
+    </>
+  )
+  const cls = "flex min-h-7 items-center gap-1.5 rounded-sm px-1.5 text-xs font-normal text-(--ax-text-2) pointer-coarse:min-h-11"
+  return (
+    <li data-slot="menu-worker" data-state={w.state} title={(who ? who + ", " : "") + word.toLowerCase() + ": " + w.title}>
+      {href ? <a href={href} className={cn(cls, "hover:bg-(--ax-surface-2) hover:text-foreground", ring)}>{inner}</a> : <div className={cls}>{inner}</div>}
+    </li>
+  )
+}
+
 /** A group: chevron, title and count, then its rows and Show all (N). */
 function AgentGroup({ g, agent, owner, onPick, onFold, onMore }: { g: MenuGroup; agent?: string; owner: boolean; onPick: (id: string) => void; onFold: () => void; onMore: () => void }) {
   return (
@@ -198,7 +246,12 @@ function AgentGroup({ g, agent, owner, onPick, onFold, onMore }: { g: MenuGroup;
       </button>
       {g.open ? (
         <>
-          {g.rows.map((r) => <AgentRow key={r.id} r={r} current={r.id === agent} owner={owner} onPick={() => onPick(r.id)} />)}
+          {g.rows.map((r) => (
+            <div key={r.id} className="contents">
+              <AgentRow r={r} current={r.id === agent} owner={owner} onPick={() => onPick(r.id)} />
+              {r.state === "working" ? <AgentWorkers r={r} /> : null}
+            </div>
+          ))}
           {g.more ? (
             <button type="button" aria-expanded={!g.capped} onClick={onMore} className={cn("mb-1 block w-full rounded-sm py-1 pr-2 pl-[46px] text-left text-[12.5px] text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground cursor-pointer", ring)}>
               {g.capped ? `Show all (${g.total})` : "Show fewer"}

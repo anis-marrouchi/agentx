@@ -80,6 +80,31 @@ export interface HaRow {
    *  and its details (#2374, #2615); left out when the snapshot has none. */
   tier?: string
   model?: string
+  /** What its runs going now set going (#2145): hand-offs, workflows and
+   *  runs that name one of them as their parent, the run it is on first.
+   *  Added on the server (hub-agents-api.ts hubAddWorkers); left out when
+   *  there are none. */
+  workers?: HaWorker[]
+}
+
+/** A worker under a working agent's row (#2145), from wall-tree-workers.ts
+ *  ltWorkersOf, with only what the row draws and links to. */
+export interface HaWorker {
+  key: string
+  kind: "handoff" | "workflow" | "run"
+  title: string
+  agentId: string
+  agentName: string
+  /** The machine it runs on, when not its parent's ("" on the same one). */
+  where: string
+  state: "working" | "done" | "failed" | "waiting"
+  /** ms since it started (working, waiting) or ended (done, failed). */
+  ageMs: number
+  /** Its own run, for a link to its Task page; "" when not known. */
+  taskId: string
+  /** The URL of the machine that run is on ("" when not known). */
+  nodeUrl: string
+  workflowId: string
 }
 
 /** One question an agent has for the owner (#2505): the Needs you key
