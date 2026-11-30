@@ -78,14 +78,14 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
 }
 
 describe("Qwen Live client (Live reference, client mode)", () => {
-  it("opens the workspace's Live address with the key in the header only, and asks for duplex + client mode", async () => {
+  it("opens the workspace's Live address with the key in the header only, and asks for 3.1 flash, server VAD + client mode", async () => {
     let made!: FakeQwen
     const q = new QwenLive(QCFG, {}, (url, h) => (made = new FakeQwen(url, h)))
     await q.open()
     expect(made.url).toBe("wss://ws-abc123.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-3.1-live")
     expect(made.url).not.toContain(KEY)
     expect(made.headers).toEqual({ Authorization: `Bearer ${KEY}` })
-    expect(made.sent[0]).toMatchObject({ type: "session.update", session: { model: "qwen-audio-4.0-realtime-preview", turn_detection: { type: "duplex" }, input_audio_format: "pcm", output_audio_format: "pcm", delegation: { type: "client" } } })
+    expect(made.sent[0]).toMatchObject({ type: "session.update", session: { model: "qwen-audio-3.1-realtime-flash", turn_detection: { type: "server_vad" }, input_audio_format: "pcm", output_audio_format: "pcm", delegation: { type: "client" } } })
     // Live refuses a session.update or session.close without an event_id ("Invalid client event").
     expect(made.sent[0].event_id).toMatch(/^evt_\S{1,120}$/)
     q.close()

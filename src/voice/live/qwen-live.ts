@@ -65,11 +65,17 @@ export const LIVE_INSTRUCTIONS =
 const OPEN_MS = 10_000
 
 /**
- * The voice model inside a Live session. session.update must name it, and
- * duplex turn-taking needs this one (client-events reference, read
- * 2026-11-30). Without it Live answers "Invalid client event".
+ * The voice model inside a Live session. session.update must name it
+ * (without it Live answers "Invalid client event"), and the endpoint
+ * accepts only qwen-audio-3.1-realtime-flash or
+ * qwen-audio-4.0-realtime-preview here, not the URL's qwen-audio-3.1-live
+ * (live endpoint's own error, 2026-11-30). 3.1 flash is Anis's 3.1 pick;
+ * the 4.0 preview failed at TTS setup with the provider's GPU out of memory.
  */
-export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-4.0-realtime-preview"
+export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-3.1-realtime-flash"
+/** 3.1 flash refuses "duplex" ("does not support the requested turn mode");
+ *  server VAD is the turn mode it takes. */
+export const QWEN_LIVE_TURN_MODE = "server_vad"
 
 let seq = 0
 /** session.update and session.close need a non-empty event_id (max 128 chars). */
@@ -97,7 +103,7 @@ export class QwenLive {
         session: {
           model: QWEN_LIVE_VOICE_MODEL,
           instructions: LIVE_INSTRUCTIONS,
-          turn_detection: { type: "duplex" },
+          turn_detection: { type: QWEN_LIVE_TURN_MODE },
           input_audio_format: "pcm",
           output_audio_format: "pcm",
           delegation: { type: "client" },
