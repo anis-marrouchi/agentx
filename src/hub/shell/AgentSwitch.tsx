@@ -106,7 +106,9 @@ export function AgentSwitch({ agent, agents = [], pictures = {}, onSwitch, size 
             <CommandGroup>
               {pickerRows(agents).map((a) => (
                 <CommandItem
-                  key={a.id} value={a.id} keywords={a.keywords} data-agent={a.id}
+                  // Not `data-agent`: the old Hub under the shell takes any
+                  // click on a [data-agent] in the page (wall.client.ts) and leaves the chat.
+                  key={a.id} value={a.id} keywords={a.keywords} data-pick={a.id}
                   onSelect={() => { setOpen(false); const to = switchTarget(agent.id, a.id); if (to) onSwitch(to) }}
                 >
                   <Face name={a.name} src={pictures[a.id]} />

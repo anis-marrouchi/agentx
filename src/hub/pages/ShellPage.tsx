@@ -285,7 +285,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
     <section aria-label="Chat" data-shell="chat" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
-        <h1 className="flex min-w-0 items-center truncate text-sm font-medium">
+        <h1 className="flex min-w-0 flex-1 items-center text-sm font-medium">
           {agent ? <AgentSwitch agent={agent} agents={agents} pictures={pictures} onSwitch={onSwitch} size="title" /> : "Chat"}
         </h1>
       </header>

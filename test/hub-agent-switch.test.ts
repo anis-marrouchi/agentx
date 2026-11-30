@@ -98,3 +98,12 @@ describe("the chat header is the same switch", () => {
     expect(draw([ada])).toMatch(/<h1[^>]*><span data-slot="agent-label" data-size="title"[\s\S]*?Ada<\/span>/)
   })
 })
+
+describe("the picker stays in the chat", () => {
+  it("its rows carry no data-agent: the old Hub under the shell takes those clicks", async () => {
+    const { readFileSync } = await import("fs")
+    const src = readFileSync(new URL("../src/hub/shell/AgentSwitch.tsx", import.meta.url), "utf8")
+    expect(src).not.toMatch(/\sdata-agent=/)
+    expect(src).toContain("data-pick={a.id}")
+  })
+})
