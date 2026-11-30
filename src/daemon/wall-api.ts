@@ -711,13 +711,22 @@ export function timed<T>(timings: WallTimings | undefined, part: string, fn: () 
 }
 
 export function wallPosts(deps: WallDeps, days: number, timings?: WallTimings): WallPost[] {
+  return runSteps(wallPostsSteps(deps, days, timings))
+}
+
+/** wallPosts in its parts, with a `yield` between two reads (#2101 R21). */
+function* wallPostsSteps(deps: WallDeps, days: number, timings?: WallTimings): Generator<void, WallPost[]> {
   const requests = timed(timings, "requests", () => [...deps.store.listOpen(), ...deps.store.listClosedSince(deps.now - days * DAY, 200)])
+  yield
   // Each read once for every post, not once per post (#1252).
   const ids = requests.map((r) => r.id)
   const runs = timed(timings, "runs", () => runsOfAll(deps.db, ids))
+  yield
   const concurrent = timed(timings, "concurrent", () => concurrentOfAll(runs, deps))
+  yield
   const handedTo = timed(timings, "handoffs", () => openHandoffsTo(deps.db, requests.filter((r) => r.state === "waiting_other").map((r) => r.id)))
   const comments = timed(timings, "comments", () => forgeCommentsOfAll(requests.map(forgeCommentPost), deps.db, deps.gitlabUrl, deps.now))
+  yield
   return timed(timings, "cards", () => requests.map((r, i) => wallPost(r, deps, {
     runs: runs.get(r.id) ?? [], concurrent: concurrent.get(r.id) ?? [], handedTo: handedTo.get(r.id) ?? null, comments: comments[i],
   })).sort((a, b) => b.updatedAt - a.updatedAt))
@@ -816,16 +825,31 @@ const WEBHOOK_CHANNELS = "'github', 'gitlab'"
 export const failureSignature = (text: string): string =>
   text.toLowerCase().replace(/[0-9a-f]{8,}/g, "#").replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 80)
 
+/** wallFailures' read. Errors come from idx_traces_status_started. The
+ *  webhook runs with no reply are first picked from the narrow
+ *  session_monitor_trace_scan index (`+status` keeps the planner off the
+ *  status index, which would walk every "ok" run ever), and only those
+ *  rows are opened to look at their reply. One read used to open every
+ *  "ok" run of the day, reply text and all (#2101 R21). A run that started
+ *  in the last day also finished in it, so the finished_at window misses
+ *  none. Exported for the plan test. */
+export const wallFailuresSql =
+  `SELECT task_id, agent_id, status, error, started_at, channel FROM (
+     SELECT task_id, agent_id, status, error, started_at, channel FROM task_traces
+      WHERE status IN ('error', 'timeout') AND started_at >= ?
+     UNION ALL
+     SELECT task_id, agent_id, status, error, started_at, channel FROM task_traces
+      WHERE rowid IN (SELECT rowid FROM task_traces WHERE finished_at >= ? AND +status = 'ok'
+                        AND (channel IN (${WEBHOOK_CHANNELS}) OR channel LIKE '%webhook%'))
+        AND started_at >= ? AND (final_response IS NULL OR final_response = '')
+   ) ORDER BY started_at DESC LIMIT ?`
+
 /** Failed agent runs in the last day, one row per agent and error shape,
  *  plus webhook runs that ended without a reply. */
 export function wallFailures(db: Database.Database | null, now: number): WallFailure[] {
   if (!db) return []
-  const rows = safe(() => db.prepare(
-    `SELECT task_id, agent_id, status, error, started_at, channel FROM task_traces
-     WHERE started_at >= ? AND (status IN ('error', 'timeout')
-       OR (status = 'ok' AND (channel IN (${WEBHOOK_CHANNELS}) OR channel LIKE '%webhook%') AND (final_response IS NULL OR final_response = '')))
-     ORDER BY started_at DESC LIMIT ?`,
-  ).all(now - DAY, FAILED_LIMIT) as any[], [])
+  const since = now - DAY
+  const rows = safe(() => db.prepare(wallFailuresSql).all(since, since, since, FAILED_LIMIT) as any[], [])
   const groups = new Map<string, WallFailure>()
   for (const x of rows) {
     const error = x.status === "ok" ? "webhook run ended without a reply" : String(x.error || x.status)
@@ -862,22 +886,60 @@ export function wallGoals(deps: WallDeps): ReturnType<typeof mergeGoals> {
   return mergeGoals([safe(() => read.call(deps.store).map((g) => ({ ...wallGoalOf(g), title: redactSecrets(g.title) })), [])])
 }
 
+/** The `days` of a Wall list read, kept inside 0..WALL_DAYS_MAX. */
+export function wallDays(q: URLSearchParams): number {
+  return Math.max(0, Math.min(WALL_DAYS_MAX, Number(q.get("days") ?? 7) || 0))
+}
+
+/** The Wall list, built in its parts (#2101 R21). Each `yield` falls
+ *  between two reads, so a caller can let other requests in there:
+ *  wallList runs it straight through, wallListYielding pauses at each. */
+function* wallListSteps(deps: WallDeps | null, days: number, node: string, timings?: WallTimings): Generator<void, Record<string, unknown>> {
+  const syncedAt = deps?.now ?? Date.now()
+  if (!deps) return { node, syncedAt, posts: [], failures: [], projects: [], goals: [], capacity: wallCapacity([]), staleAfterHours: null }
+  const t0 = performance.now()
+  const posts = yield* wallPostsSteps(deps, days, timings)
+  yield
+  const failures = timed(timings, "failures", () => wallFailures(deps.db, deps.now))
+  yield
+  const goals = timed(timings, "goals", () => wallGoals(deps))
+  if (timings) timings.totalMs = Math.round((performance.now() - t0) * 10) / 10
+  return {
+    node, syncedAt, posts, failures, projects: projectOverview(posts, deps.projects?.names), goals,
+    capacity: wallCapacity(posts, deps.capacityThreshold), staleAfterHours: deps.staleAfterHours,
+    ...(timings ? { timings } : {}),
+  }
+}
+
+function runSteps<T>(steps: Generator<void, T>): T {
+  for (;;) { const r = steps.next(); if (r.done) return r.value }
+}
+
+/** The Wall list reply body, built in one go. */
+export function wallList(deps: WallDeps | null, days: number, node: string, timings?: WallTimings): Record<string, unknown> {
+  return runSteps(wallListSteps(deps, days, node, timings))
+}
+
+/** Lets the event loop answer what is waiting, then goes on. */
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+/** wallList, giving the event loop a turn between its reads, so a build
+ *  in the background does not hold up the dashboard's other requests for
+ *  the whole build (#2101 R21). */
+export async function wallListYielding(deps: WallDeps | null, days: number, node: string, pause: () => Promise<void> = nextTurn): Promise<Record<string, unknown>> {
+  const steps = wallListSteps(deps, days, node)
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+    await pause()
+  }
+}
+
 export function handleWallApi(path: string, q: URLSearchParams, deps: WallDeps | null, node: string): { status: number; body: unknown } {
   const syncedAt = deps?.now ?? Date.now()
   if (path === WALL_PREFIX) {
-    const days = Math.max(0, Math.min(WALL_DAYS_MAX, Number(q.get("days") ?? 7) || 0))
-    if (!deps) return { status: 200, body: { node, syncedAt, posts: [], failures: [], projects: [], goals: [], capacity: wallCapacity([]), staleAfterHours: null } }
-    const timings: WallTimings | undefined = q.get("timings") === "1" ? {} : undefined
-    const t0 = performance.now()
-    const posts = wallPosts(deps, days, timings)
-    const failures = timed(timings, "failures", () => wallFailures(deps.db, deps.now))
-    const goals = timed(timings, "goals", () => wallGoals(deps))
-    if (timings) timings.totalMs = Math.round((performance.now() - t0) * 10) / 10
-    return { status: 200, body: {
-      node, syncedAt, posts, failures, projects: projectOverview(posts, deps.projects?.names), goals,
-      capacity: wallCapacity(posts, deps.capacityThreshold), staleAfterHours: deps.staleAfterHours,
-      ...(timings ? { timings } : {}),
-    } }
+    const timings: WallTimings | undefined = deps && q.get("timings") === "1" ? {} : undefined
+    return { status: 200, body: wallList(deps, wallDays(q), node, timings) }
   }
   // Weekly throughput (#1192): this node's closures of the last four
   // weeks, the owners with open work (a row even with no closure), and

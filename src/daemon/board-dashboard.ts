@@ -95,7 +95,8 @@ import { readInboxState } from "@/approvals/state"
 import { handleRequestsPanel, REQUESTS_PANEL_PREFIX } from "./requests-panel"
 import { decide, listInbox, planStoreFor, requestStoreFor, type InboxItem } from "@/approvals/inbox"
 import { readRequestSettings } from "@/requests/settings"
-import { handleWallApi, WALL_PREFIX, withForge, type WallDeps } from "./wall-api"
+import { handleWallApi, WALL_PREFIX, wallDays, wallListYielding, withForge, type WallDeps } from "./wall-api"
+import { SnapshotCache } from "./wall-snapshot"
 import { gitlabTimeReader, wallForgeTime, type WallForgeTimeSource } from "./wall-forge-time"
 import { wallForgeState, type WallForgeStateSource } from "./wall-forge-state"
 import { reportedReader, wallReported, withReported, type WallReportedSource } from "./wall-reported"
@@ -207,6 +208,10 @@ export function startBoardDashboard(config: DaemonConfig): void {
   // Read the daemon's build once now, so the first page already has a
   // version to show even if the dashboard is busy when it asks.
   void nodeBuildCacheFor(config).get()
+
+  // Build the Hub's Wall list once now (#2101 R21), so the first Hub load
+  // does not wait for it.
+  warmWallList(config)
 
   // Compact primary nav. Every other surface stays routable by URL.
   setTopbarFeatures({
@@ -3997,6 +4002,7 @@ export function resetWallFleetCaches(): void {
   lastPeerWall.clear()
   inflightPeerWall.clear()
   inflightWallFleet.clear()
+  wallLists.clear()
 }
 
 /** The Wall across the mesh: this node's posts, then each configured
@@ -4138,13 +4144,42 @@ function wallDaemon(config: DaemonConfig): (method: "GET" | "POST", path: string
   }
 }
 
+/** This node's Wall list, kept ready (#2101 R21, ./wall-snapshot): the
+ *  last one built comes back at once and one older than WALL_FRESH_MS is
+ *  built again in the background, a step at a time. `?timings=1` skips
+ *  it and builds in place, so the parts can still be measured. */
+const WALL_FRESH_MS = 30_000
+const wallLists = new SnapshotCache<Record<string, unknown>>({
+  freshMs: WALL_FRESH_MS,
+  onError: (key, e: any) => console.error(`[wall] list build for days=${key} failed: ${e?.message || e}`),
+})
+
+function buildWallList(config: DaemonConfig, days: number): Promise<Record<string, unknown>> {
+  return wallListYielding(wallDeps(config), days, localNodeName(config))
+}
+
+/** A copy of the ready list: withForge writes forge fields on the posts,
+ *  and the next read must start from the list as it was built. */
+async function wallListReady(config: DaemonConfig, days: number): Promise<Record<string, unknown>> {
+  const snap = await wallLists.get(String(days), () => buildWallList(config, days))
+  return { ...structuredClone(snap.value), builtAt: snap.builtAt }
+}
+
+function warmWallList(config: DaemonConfig): void {
+  // The promise carries its own handler (onError logs a failure), and the
+  // first Hub read then builds again.
+  void wallLists.rebuild("7", () => buildWallList(config, 7))
+}
+
 async function wallLocal(path: string, q: URLSearchParams, ctx: Ctx, deps = wallDeps(ctx.config)): Promise<{ status: number; body: unknown }> {
   // A quick read (#1442) shows what the forge caches hold and says when a
   // read it started is still out, so the page asks again in a moment.
   const quick = q.get("quick") === "1"
   const sources = wallForgeSources(ctx.config)
   const reportedSource = wallReportedSource(ctx.config)
-  const reply = handleWallApi(path, q, deps, localNodeName(ctx.config))
+  const reply = path === WALL_PREFIX && deps && q.get("timings") !== "1"
+    ? { status: 200, body: await wallListReady(ctx.config, wallDays(q)) }
+    : handleWallApi(path, q, deps, localNodeName(ctx.config))
   const t1 = performance.now()
   const forged = await withForge(reply, deps, sources, quick)
   const t2 = performance.now()

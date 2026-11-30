@@ -333,6 +333,9 @@ describe("QA verdict (#1188)", () => {
   })
 
   it("comes with the post from the dashboard API and the thread", async () => {
+    // The list is kept ready for 30 s (#2101 R21): the verdicts above
+    // were written after the last read.
+    resetWallFleetCaches()
     const list = JSON.parse((await get("/api/admin/wall")).body)
     expect(list.posts.find((p: any) => p.id === "r2").awaitingQa).toBe(true)
     expect((handleWallApi("/api/admin/wall/thread", new URLSearchParams("id=r3"), deps(), "node-a").body as any).post.qa.verdict).toBe("pass")
