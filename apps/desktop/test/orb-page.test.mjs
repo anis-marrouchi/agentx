@@ -64,7 +64,8 @@ function page() {
   bridge.sounds = () => Promise.resolve(true)
   // The sound cues (#2626): what the page asked for, in order.
   const cues = []
-  const cueStub = { play: (n) => cues.push(n), wait: (y) => y && cues.at(-1) !== "wait" && cues.push("wait"), enable: (y) => cues.push(y ? "on" : "off") }
+  let waiting = false // what the waiting cue was last told (#2731)
+  const cueStub = { play: (n) => cues.push(n), wait: (y) => { waiting = !!y; if (y && cues.at(-1) !== "wait") cues.push("wait") }, enable: (y) => cues.push(y ? "on" : "off") }
   const mic = { requests: [], stopped: 0 }
   const frames = []
   const recorders = []
@@ -140,6 +141,7 @@ function page() {
     els,
     ctx,
     cues,
+    waiting: () => waiting,
     rings,
     sample,
     state: () => els.stage.dataset.state,
@@ -448,6 +450,17 @@ test("#2626: an error note plays the error cue once; a blocked microphone too", 
   q.mic.requests[0].deny("NotAllowedError")
   await settle()
   assert.ok(q.cues.includes("error"))
+})
+
+test("#2731: the waiting sound stops when the pill says AgentX is restarting, and comes back with the answer's wait", () => {
+  const p = page()
+  p.on.onState({ state: "thinking", title: "Secretary", text: "What is on today?" })
+  assert.equal(p.waiting(), true)
+  p.on.onState({ state: "thinking", title: "AgentX is restarting", text: "Your question is kept. It is sent when AgentX is back.", tone: "notice" })
+  assert.equal(p.waiting(), false, "a calm notice: no waiting sound")
+  assert.equal(p.state(), "thinking", "the orb still shows it works, and a tap stops it")
+  p.on.onState({ state: "thinking", title: "Secretary", text: "What is on today?" })
+  assert.equal(p.waiting(), true)
 })
 
 test("#2626: the tray setting reaches the cues", () => {
