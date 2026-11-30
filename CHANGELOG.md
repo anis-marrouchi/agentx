@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.345.1](https://github.com/anis-marrouchi/agentx/compare/v0.345.0...v0.345.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **setup:** list every account found and say the first-task error once ([#2743](https://github.com/anis-marrouchi/agentx/issues/2743), [#2744](https://github.com/anis-marrouchi/agentx/issues/2744)) ([#2761](https://github.com/anis-marrouchi/agentx/issues/2761)) ([396c5fd](https://github.com/anis-marrouchi/agentx/commit/396c5fda5442b4f228c9acfe9d7330678c017ddd))
+
 ## [0.345.0](https://github.com/anis-marrouchi/agentx/compare/v0.344.0...v0.345.0) (2026-11-30)
 
 
