@@ -72,6 +72,7 @@ import { budgetPatchProblem, updateBudget, type BudgetPatch } from "@/daemon/bud
 import { addWallProject, wallProjectAdd } from "@/daemon/wall-project-settings"
 import { TokenStore, recordHasScope, extractToken, type TokenRecord } from "./token-store"
 import { handleAppRequest } from "./app-routes"
+import { attachAppVoiceLive } from "./app-voice-live"
 import { appReachDeps, type AppReachDeps } from "./app-reach"
 import { dashboardIcon } from "./app-icon"
 import { assetLinks, handleDashboardPlaces, placesDeps, type PlacesDeps } from "./app-places"
@@ -228,6 +229,14 @@ export function startBoardDashboard(config: DaemonConfig): void {
     } catch (e: any) {
       sendJson(res, 500, { error: e.message || "internal error" })
     }
+  })
+
+  // #2823 — the phone's live talk, relayed to the daemon's /voice/live.
+  attachAppVoiceLive(server, {
+    tokens: () => new TokenStore(),
+    daemon: () => appVoiceDeps(liveConfig(config)).daemon,
+    nodeName: () => liveConfig(config).node?.name,
+    log: (line) => console.log(line),
   })
 
   // #277 — replies an agent writes after a delegation, filed in the phone
