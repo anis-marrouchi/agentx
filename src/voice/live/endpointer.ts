@@ -1,0 +1,144 @@
+// --- Where a spoken turn starts and ends, from the microphone's level (#2796) ---
+//
+// The Claude voice engine (claude-voice.ts) has no provider-side voice
+// detection, so the daemon finds the turns itself in the orb's 16 kHz
+// PCM16 stream. It is a level gate on 20 ms frames:
+//   - speech starts after START_MS of frames above the threshold;
+//   - it ends after END_MS of frames below it, and the turn's audio (with
+//     PREROLL_MS from before the start, so the first syllable is kept) is
+//     handed over, unless it had less than MIN_VOICED_MS of speech;
+//   - a turn longer than MAX_MS ends there.
+// The threshold follows the room: the quiet level is tracked between
+// turns and the gate sits above it. While the voice is playing, the gate
+// is higher and needs longer speech (`loud`), so the voice's own echo left
+// over after the page's echo cancellation does not count as a cut-in.
+
+export const SAMPLE_RATE = 16_000
+const FRAME = 320 // 20 ms at 16 kHz
+const FRAME_MS = 20
+
+export interface EndpointerOptions {
+  /** Lowest gate, as RMS of full scale. */
+  threshold?: number
+  startMs?: number
+  endMs?: number
+  minVoicedMs?: number
+  prerollMs?: number
+  maxMs?: number
+  /** While the voice plays: the gate is this many times higher, and speech must last this long. */
+  loudFactor?: number
+  loudStartMs?: number
+}
+
+export type EndpointEvent = { type: "start" } | { type: "end"; audio: Buffer; voicedMs: number }
+
+export class Endpointer {
+  private carry = Buffer.alloc(0)
+  private frames: Buffer[] = []
+  private preroll: Buffer[] = []
+  private inSpeech = false
+  private above = 0
+  private below = 0
+  private voiced = 0
+  private floor = 0
+  private o: Required<EndpointerOptions>
+
+  constructor(opts: EndpointerOptions = {}) {
+    this.o = {
+      threshold: 0.012, startMs: 60, endMs: 800, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
+      loudFactor: 3, loudStartMs: 240, ...opts,
+    }
+  }
+
+  get speaking(): boolean {
+    return this.inSpeech
+  }
+
+  /** Feeds PCM16LE; `loud`: the voice is playing now. Returns what happened. */
+  push(pcm: Buffer, loud = false): EndpointEvent[] {
+    const out: EndpointEvent[] = []
+    let buf = this.carry.length ? Buffer.concat([this.carry, pcm]) : pcm
+    while (buf.length >= FRAME * 2) {
+      const ev = this.frame(buf.subarray(0, FRAME * 2), loud)
+      if (ev) out.push(ev)
+      buf = buf.subarray(FRAME * 2)
+    }
+    this.carry = Buffer.from(buf)
+    return out
+  }
+
+  /** Drops a turn under way (the talk ended). */
+  reset(): void {
+    this.carry = Buffer.alloc(0)
+    this.frames = []
+    this.preroll = []
+    this.inSpeech = false
+    this.above = this.below = this.voiced = 0
+  }
+
+  private gate(loud: boolean): number {
+    const g = Math.max(this.o.threshold, this.floor * 3)
+    return loud ? g * this.o.loudFactor : g
+  }
+
+  private frame(f: Buffer, loud: boolean): EndpointEvent | null {
+    const level = rms(f)
+    const on = level > this.gate(loud)
+    const copy = Buffer.from(f)
+    if (!this.inSpeech) {
+      // The quiet level, followed slowly, only outside speech.
+      if (!on) this.floor = this.floor === 0 ? level : this.floor * 0.95 + level * 0.05
+      this.preroll.push(copy)
+      // The frames that started the speech are kept too, ahead of the pre-roll.
+      if (this.preroll.length > (this.o.prerollMs + Math.max(this.o.startMs, this.o.loudStartMs)) / FRAME_MS) this.preroll.shift()
+      this.above = on ? this.above + 1 : 0
+      if (this.above * FRAME_MS < (loud ? this.o.loudStartMs : this.o.startMs)) return null
+      this.inSpeech = true
+      this.frames = this.preroll
+      this.preroll = []
+      this.voiced = this.above
+      this.below = 0
+      return { type: "start" }
+    }
+    this.frames.push(copy)
+    if (on) { this.voiced++; this.below = 0 } else this.below++
+    const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
+    if (this.below * FRAME_MS < this.o.endMs && !tooLong) return null
+    const audio = Buffer.concat(this.frames)
+    const voicedMs = this.voiced * FRAME_MS
+    this.inSpeech = false
+    this.frames = []
+    this.above = this.below = this.voiced = 0
+    if (voicedMs < this.o.minVoicedMs) return null
+    return { type: "end", audio, voicedMs }
+  }
+}
+
+function rms(f: Buffer): number {
+  let sum = 0
+  const n = f.length >> 1
+  for (let i = 0; i < n; i++) {
+    const s = f.readInt16LE(i * 2) / 32768
+    sum += s * s
+  }
+  return Math.sqrt(sum / n)
+}
+
+/** A WAV file around PCM16LE mono, for speech to text. */
+export function wavOf(pcm: Buffer, rate = SAMPLE_RATE): Buffer {
+  const h = Buffer.alloc(44)
+  h.write("RIFF", 0)
+  h.writeUInt32LE(36 + pcm.length, 4)
+  h.write("WAVE", 8)
+  h.write("fmt ", 12)
+  h.writeUInt32LE(16, 16)
+  h.writeUInt16LE(1, 20)
+  h.writeUInt16LE(1, 22)
+  h.writeUInt32LE(rate, 24)
+  h.writeUInt32LE(rate * 2, 28)
+  h.writeUInt16LE(2, 32)
+  h.writeUInt16LE(16, 34)
+  h.write("data", 36)
+  h.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([h, pcm])
+}

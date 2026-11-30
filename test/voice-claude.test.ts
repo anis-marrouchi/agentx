@@ -1,0 +1,298 @@
+import { afterEach, describe, expect, it } from "vitest"
+import { mkdtempSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { Endpointer, wavOf } from "../src/voice/live/endpointer"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
+import type { OrbSocket } from "../src/voice/live/session"
+import { LiveUsageStore } from "../src/voice/live/usage-store"
+import { claudeVoiceChat, claudeVoiceRuns, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
+import { daemonConfigSchema } from "../src/daemon/config"
+
+// #2796: the Claude voice engine — hands-free turns, the agent's answer
+// said sentence by sentence as it is written, and cut-in.
+
+/** 20 ms of 16 kHz PCM16 at `amp` (0..1), a square wave. */
+const frame = (amp: number): Buffer => {
+  const b = Buffer.alloc(640)
+  for (let i = 0; i < 320; i++) b.writeInt16LE(Math.round((i % 2 ? 1 : -1) * amp * 32767), i * 2)
+  return b
+}
+const ms = (n: number, amp: number): Buffer => Buffer.concat(Array.from({ length: n / 20 }, () => frame(amp)))
+const SPEECH = 0.2
+const QUIET = 0.001
+
+class FakeOrb implements OrbSocket {
+  out: Array<string | Buffer> = []
+  closed = false
+  private handlers: Record<string, Function[]> = {}
+  send(d: string | Buffer) { this.out.push(d) }
+  close() { this.closed = true }
+  on(event: string, fn: Function) { (this.handlers[event] ??= []).push(fn) }
+  mic(data: Buffer) { for (const f of this.handlers.message ?? []) f(data, true) }
+  say(text: string) { for (const f of this.handlers.message ?? []) f(Buffer.from(text), false) }
+  get events(): any[] { return this.out.filter((x) => typeof x === "string").map((x) => JSON.parse(x as string)) }
+  get audio(): Buffer[] { return this.out.filter((x) => Buffer.isBuffer(x)) as Buffer[] }
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0))
+async function until(cond: () => boolean, limit = 200): Promise<void> {
+  for (let i = 0; i < limit && !cond(); i++) await tick()
+  if (!cond()) throw new Error("condition not met")
+}
+
+let dirs: string[] = []
+afterEach(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
+const usage = () => { const d = mkdtempSync(join(tmpdir(), "cv-")); dirs.push(d); return new LiveUsageStore(join(d, "usage.jsonl")) }
+
+describe("Endpointer", () => {
+  it("finds a turn: start after speech, end after 800 ms of quiet, with the pre-roll", () => {
+    const ep = new Endpointer()
+    expect(ep.push(ms(400, QUIET))).toEqual([])
+    const start = ep.push(ms(100, SPEECH))
+    expect(start.map((e) => e.type)).toEqual(["start"])
+    expect(ep.push(ms(500, SPEECH))).toEqual([])
+    expect(ep.push(ms(700, QUIET))).toEqual([])
+    const end = ep.push(ms(120, QUIET))
+    expect(end).toHaveLength(1)
+    const e = end[0] as { type: "end"; audio: Buffer; voicedMs: number }
+    expect(e.voicedMs).toBeGreaterThanOrEqual(560)
+    // At least 300 ms before the speech + 600 ms speech + 800 ms quiet.
+    expect(e.audio.length).toBeGreaterThanOrEqual((300 + 600 + 800) / 20 * 640)
+    expect(e.audio.length).toBeLessThanOrEqual((400 + 600 + 800) / 20 * 640)
+  })
+
+  it("drops a click shorter than the least speech", () => {
+    const ep = new Endpointer()
+    expect(ep.push(ms(100, SPEECH)).map((e) => e.type)).toEqual(["start"])
+    expect(ep.push(ms(1000, QUIET))).toEqual([])
+  })
+
+  it("needs louder and longer speech while the voice plays (echo is not a cut-in)", () => {
+    const ep = new Endpointer()
+    ep.push(ms(200, QUIET))
+    expect(ep.push(ms(200, 0.02), true)).toEqual([]) // echo level
+    expect(ep.push(ms(300, SPEECH), true).map((e) => e.type)).toEqual(["start"])
+  })
+
+  it("accepts audio in uneven chunks", () => {
+    const ep = new Endpointer()
+    const all = Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)])
+    const evs = []
+    for (let i = 0; i < all.length; i += 333) evs.push(...ep.push(all.subarray(i, i + 333)))
+    expect(evs.map((e) => e.type)).toEqual(["start", "end"])
+  })
+
+  it("wraps PCM as a 16 kHz mono WAV", () => {
+    const w = wavOf(Buffer.alloc(320))
+    expect(w.subarray(0, 4).toString()).toBe("RIFF")
+    expect(w.readUInt32LE(24)).toBe(16000)
+    expect(w.readUInt32LE(40)).toBe(320)
+  })
+})
+
+type Ask = ClaudeVoiceDeps["ask"]
+function session(over: Partial<ClaudeVoiceDeps> = {}) {
+  const orb = new FakeOrb()
+  const said: string[] = []
+  const cancelled: string[] = []
+  const logs: string[] = []
+  const store = usage()
+  const s = new ClaudeVoiceSession(orb, {
+    agent: "pm-agent",
+    transcribe: async () => "what is on my list",
+    ask: async (_a, _m, on) => { on.onText("Two things. "); on.onText("The release and the review."); return "Two things. The release and the review." },
+    cancel: (a) => cancelled.push(a),
+    speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(4800)) },
+    usage: store,
+    log: (l) => logs.push(l),
+    ...over,
+  })
+  return { s, orb, said, cancelled, logs, store }
+}
+const talk = (orb: FakeOrb) => orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)]))
+
+describe("ClaudeVoiceSession", () => {
+  it("says each sentence as the agent writes it, in order, and logs the timings", async () => {
+    const asked: string[] = []
+    const { s, orb, said, logs } = session({ ask: async (a, m, on) => { asked.push(`${a}:${m}`); on.onText("Two things. The rel"); on.onText("ease and the review."); return "" } })
+    await s.start()
+    expect(orb.events[0]).toEqual({ type: "ready" })
+    talk(orb)
+    await until(() => said.length === 2)
+    expect(asked).toEqual(["pm-agent:what is on my list"])
+    expect(said).toEqual(["Two things.", "The release and the review."])
+    expect(orb.audio.length).toBe(2)
+    await until(() => logs.some((l) => l.includes("timings")))
+    expect(logs.find((l) => l.includes("timings"))).toMatch(/written down \d+ ms, first words \d+ ms, first audio \d+ ms/)
+  })
+
+  it("speaks the whole answer when the run streams no text", async () => {
+    const { s, orb, said } = session({ ask: async () => "Done. It is merged." })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 2)
+    expect(said).toEqual(["Done.", "It is merged."])
+  })
+
+  it("shows the agent working while it calls tools", async () => {
+    const { s, orb, said } = session({ ask: async (_a, _m, on) => { on.onTool(); on.onText("Found it."); return "Found it." } })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    await until(() => orb.events.some((e) => e.type === "working" && e.tasks === 0))
+    expect(orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 0])
+  })
+
+  it("cut-in: speech over the voice flushes the orb, stops the turn and cancels its run", async () => {
+    let release!: () => void
+    const { s, orb, said, cancelled } = session({
+      ask: async (_a, _m, on, signal) => {
+        on.onText("First sentence. ")
+        await new Promise<void>((r) => { release = r; signal.addEventListener("abort", () => r()) })
+        on.onText("Second sentence.")
+        return ""
+      },
+      speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000 * 2)) }, // 2 s of voice
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    orb.mic(ms(400, SPEECH)) // the person speaks over it
+    expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+    expect(cancelled).toEqual(["pm-agent"])
+    release()
+    await tick()
+    expect(said).toEqual(["First sentence."])
+  })
+
+  it("words said while the agent still thinks go with the next turn", async () => {
+    const asked: string[] = []
+    let n = 0
+    const { s, orb, cancelled } = session({
+      transcribe: async () => (++n === 1 ? "book a meeting" : "with Hakim tomorrow"),
+      ask: async (_a, m, _on, signal) => { asked.push(m); if (asked.length === 1) await new Promise((r) => signal.addEventListener("abort", r)); return "Booked." },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => asked.length === 1)
+    talk(orb)
+    await until(() => asked.length === 2)
+    expect(asked[1]).toBe("book a meeting with Hakim tomorrow")
+    expect(cancelled).toEqual(["pm-agent"])
+  })
+
+  it("says out loud when the agent run fails, and when speech to text fails", async () => {
+    const a = session({ ask: async () => { throw new Error("boom") } })
+    await a.s.start()
+    talk(a.orb)
+    await until(() => a.said.length === 1)
+    expect(a.said[0]).toMatch(/run failed/)
+    const b = session({ transcribe: async () => { throw new Error("ElevenLabs speech to text 401") } })
+    await b.s.start()
+    talk(b.orb)
+    await until(() => b.said.length === 1)
+    expect(b.said[0]).toMatch(/didn't catch that/)
+  })
+
+  it("nothing heard: no agent run", async () => {
+    let asked = 0
+    const { s, orb } = session({ transcribe: async () => "", ask: async () => { asked++; return "" } })
+    await s.start()
+    talk(orb)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(asked).toBe(0)
+  })
+
+  it("stop ends the talk, keeps only whole samples, and records usage under claude-voice", async () => {
+    const { s, orb, store } = session({ speak: async (_t, _s, onPcm) => { onPcm(Buffer.alloc(3)); onPcm(Buffer.alloc(1)) } })
+    await s.start()
+    talk(orb)
+    await until(() => orb.audio.length >= 2)
+    expect(orb.audio.slice(0, 2).map((b) => b.length)).toEqual([2, 2])
+    orb.say(JSON.stringify({ type: "stop" }))
+    expect(orb.events.at(-1)).toEqual({ type: "end", reason: "close_requested", fallback: false })
+    expect(orb.closed).toBe(true)
+    const row = store.list()[0]
+    expect(row.model).toBe(CLAUDE_VOICE_MODEL)
+    expect(row.agent).toBe("pm-agent")
+    expect(s.open).toBe(false)
+  })
+})
+
+describe("ElevenLabs PCM speaker", () => {
+  it("asks for 24 kHz PCM with flash in the agent's voice and streams the chunks", async () => {
+    let url = "", body: any = null, headers: any = null
+    const fetcher = (async (u: string, init: any) => {
+      url = u; body = JSON.parse(init.body); headers = init.headers
+      return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1, 2])); c.enqueue(new Uint8Array([3, 4])); c.close() } }))
+    }) as unknown as typeof fetch
+    const got: number[] = []
+    await elevenLabsPcmSpeaker("xi-key", { id: "mark-voice", rate: 1.1 }, fetcher)("Hello.", new AbortController().signal, (b) => got.push(...b))
+    expect(url).toContain("/text-to-speech/mark-voice/stream?output_format=pcm_24000")
+    expect(body).toMatchObject({ text: "Hello.", model_id: "eleven_flash_v2_5", voice_settings: { speed: 1.1 } })
+    expect(headers["xi-api-key"]).toBe("xi-key")
+    expect(got).toEqual([1, 2, 3, 4])
+  })
+})
+
+describe("wiring", () => {
+  const cfg = (engine: string) => daemonConfigSchema.parse({
+    node: { id: "n", name: "n", defaultAgent: "pm-agent" },
+    agents: { "pm-agent": { name: "Hakim", tier: "claude-code", workspace: "/tmp", voice: { provider: "elevenlabs", elevenlabsVoiceId: "mark" } } },
+    voice: { live: { engine } },
+  } as any)
+  const runs = { ask: async () => "", cancel: () => {} }
+
+  it("engine claude opens a Claude voice session for the orb's agent", () => {
+    const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => "xi" })
+    const s = f(new FakeOrb(), { url: "/voice/live?agent=pm-agent" })
+    expect(s).toBeInstanceOf(ClaudeVoiceSession)
+  })
+
+  it("engine claude with no ElevenLabs key is refused with a reason", async () => {
+    const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => null })
+    expect(f(new FakeOrb(), { url: "/voice/live" })).toEqual({ refuse: expect.stringContaining("ElevenLabs key") })
+    expect(await testLive(cfg("claude"), undefined, () => null)).toEqual({ ok: false, error: expect.stringContaining("ElevenLabs") })
+    expect(await testLive(cfg("claude"), undefined, () => "xi")).toEqual({ ok: true })
+  })
+
+  it("the agent run is the owner's, in the agent's voice chat, with the voice rules; a cut-in cancels that chat", async () => {
+    const seen: any[] = []
+    const cancels: string[] = []
+    const r = claudeVoiceRuns({
+      registry: {
+        execute: async (task, onDelta, _t, onEvent) => {
+          seen.push(task)
+          onEvent?.({ type: "tool_call", name: "Read" })
+          onDelta?.("Hi.")
+          return { content: "Hi." }
+        },
+        cancelChatTasks: (a, ch, id) => { cancels.push(`${a} ${ch} ${id}`); return 1 },
+      },
+      append: (a) => `voice rules for ${a}`,
+      owner: (ctx) => ({ ...ctx, owner: true }),
+      isQueued: (e) => e === "__queued__",
+    })
+    const text: string[] = []
+    let tools = 0
+    const ac = new AbortController()
+    expect(await r.ask("pm-agent", "hello", { onText: (t) => text.push(t), onTool: () => tools++ }, ac.signal)).toBe("Hi.")
+    expect(seen[0]).toMatchObject({ agentId: "pm-agent", message: "hello", systemPromptAppend: "voice rules for pm-agent", context: { ...claudeVoiceChat("pm-agent"), owner: true }, callerSignal: ac.signal })
+    expect(text).toEqual(["Hi."])
+    expect(tools).toBe(1)
+    r.cancel("pm-agent")
+    expect(cancels).toEqual(["pm-agent voice voice:pm-agent"])
+  })
+
+  it("a busy agent or a failed run throws, so the voice says so", async () => {
+    const mk = (out: { content?: string; error?: string }) => claudeVoiceRuns({
+      registry: { execute: async () => out, cancelChatTasks: () => 0 },
+      append: () => "", owner: (c) => c, isQueued: (e) => e === "__queued__",
+    })
+    const on = { onText: () => {}, onTool: () => {} }
+    await expect(mk({ error: "__queued__" }).ask("a", "m", on, new AbortController().signal)).rejects.toThrow(/busy/)
+    await expect(mk({ error: "spawn failed" }).ask("a", "m", on, new AbortController().signal)).rejects.toThrow(/spawn failed/)
+  })
+})

@@ -238,7 +238,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.readySound !== undefined && !VOICE_READY_SOUNDS.includes(g.readySound)) err("general.readySound", `Soft sound must be one of ${VOICE_READY_SOUNDS.join(", ")}`)
   if (g.listOnHover !== undefined && typeof g.listOnHover !== "boolean") err("general.listOnHover", "Open the list on hover must be on or off")
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
-  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic or qwen")
+  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen or claude")
   if (g.qwen !== undefined) {
     if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")
     else {

@@ -1,12 +1,12 @@
-// The orb's live talk with Qwen Live (#2796 PR 3), wired to the orb page.
-// A press starts it when Settings › Voice has the Qwen Live engine; the page
+// The orb's live talk (#2796 PR 3), wired to the orb page. A press starts
+// it when Settings › Voice has a live engine (Qwen Live or Claude voice); the page
 // streams the microphone and plays what comes back; a second press ends it.
 // Anything that keeps it from starting, or ends it early, is shown on the
 // pill and the orb goes on turn by turn (orb-voice.ts). The flow itself is
 // in orb-live-flow.ts.
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
-import { LiveLink, liveIsOn, liveText, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
+import { LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
 import { chosenAgentId, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
 
 export interface OrbLiveOptions {
@@ -18,18 +18,19 @@ export interface OrbLiveOptions {
   log: (message: string, err?: unknown) => void
 }
 
-const TITLE = "Qwen Live"
 const OFF: LiveStart = { ok: false, note: "" }
 
 export function setupOrbLive(o: OrbLiveOptions): void {
+  // The engine of the talk now (Qwen Live or Claude voice), for the pill's title.
+  let title = liveTitle("qwen")
   const link = new LiveLink({
     audio: (pcm) => o.send("orb:live-audio", pcm),
     flush: () => o.send("orb:live-flush"),
-    working: (tasks) => showView({ state: "listening", title: TITLE, text: liveText(tasks) }),
+    working: (tasks) => showView({ state: "listening", title, text: liveText(tasks) }),
     ended: (reason, fallback, text) => {
       o.send("orb:live-end")
       stopVoice()
-      if (text) note(TITLE, text, fallback ? "error" : "notice")
+      if (text) note(title, text, fallback ? "error" : "notice")
       else showView({ state: "idle" })
       if (fallback) o.log(`orb live: back to turn by turn (${reason})`)
     },
@@ -44,7 +45,9 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     }
     try {
       const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
-      const on = r.ok && liveIsOn(await r.json())
+      const engine = r.ok ? liveEngineOf(await r.json()) : null
+      if (engine) title = liveTitle(engine)
+      const on = engine !== null
       if (!on) o.log(`orb live: not used (${r.ok ? "Settings › Voice engine is classic" : `voice settings answered ${r.status}`})`)
       return on
     } catch (err) {
@@ -70,12 +73,12 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     try {
       if (!(await wanted())) return OFF
       newTurn()
-      showView({ state: "listening", title: TITLE, text: "Connecting…" })
+      showView({ state: "listening", title, text: "Connecting…" })
       // No dashboard.token on this daemon: the Hub page has none, and the
       // daemon lets this machine open the talk without one.
       const token = await ownerToken()
       const r = await link.start(liveUrlOf(o.daemonUrl, await chosenAgentId()), token)
-      if (r.ok) showView({ state: "listening", title: TITLE, text: liveText(0) })
+      if (r.ok) showView({ state: "listening", title, text: liveText(0) })
       return r
     } catch (err) {
       o.log("orb live: did not start (an error); talking turn by turn", err)

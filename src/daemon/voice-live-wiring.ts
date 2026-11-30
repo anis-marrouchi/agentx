@@ -11,6 +11,17 @@ import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/
 import type { LiveUsageStore } from "@/voice/live/usage-store"
 import { liveInstructions, personaOf, LIVE_HISTORY_TURNS, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
+import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import { elevenLabsPcmSpeaker, elevenLabsTranscriber } from "@/voice/live/elevenlabs-stream"
+import { elevenLabsKey } from "@/voice/speaker"
+import { startsToolCall } from "@/voice/first-line"
+import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
+
+/** A talk on /voice/live, whichever engine runs it. */
+export type LiveTalk = LiveSession | ClaudeVoiceSession
+
+/** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
+export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel">
 
 /** Qwen's settings when a live talk can open, or why it cannot. */
 export function liveConfigOf(config: DaemonConfig): QwenLiveConfig | { refuse: string } {
@@ -103,9 +114,14 @@ export function liveSessionFactory(o: {
   /** The agent's chat; none when the node has no SQLite. */
   chat?: (agent: string) => LiveChat | undefined
   ws?: WsFactory
+  /** The Claude voice engine's agent runs; without them that engine is refused. */
+  claude?: ClaudeVoiceRuns
+  /** The ElevenLabs key; tests swap it. */
+  elevenLabsKey?: () => string | null
 }) {
-  return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveSession | { refuse: string } => {
+  return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
+    if (cfg.voice.live?.engine === "claude") return claudeSession(socket, cfg, liveAgentOf(cfg, req.url), o)
     const qwen = liveConfigOf(cfg)
     if ("refuse" in qwen) return qwen
     const agent = liveAgentOf(cfg, req.url)
@@ -124,9 +140,66 @@ export function liveSessionFactory(o: {
   }
 }
 
+/** The chat a Claude voice talk runs in: the agent's voice conversation. */
+export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
+
+/** What claudeVoiceRuns needs from the agent registry. */
+export interface VoiceRunner {
+  execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string }>
+  cancelChatTasks(agentId: string, channel: string, chatId: string, reason?: string): number
+}
+
+/**
+ * The agent runs of a Claude voice talk: a normal run of the agent in its
+ * voice conversation, as the owner, with the voice-mode rules (`append`,
+ * the same ones /ask gives), streaming its text as it is written.
+ */
+export function claudeVoiceRuns(o: {
+  registry: VoiceRunner
+  append: (agent: string) => string
+  /** Marks the run as the owner's turn (operatorContext). */
+  owner: <T extends Record<string, unknown>>(ctx: T) => T
+  isQueued: (error: string | undefined) => boolean
+}): ClaudeVoiceRuns {
+  return {
+    ask: async (agent, message, on, signal) => {
+      const r = await o.registry.execute({
+        agentId: agent, message,
+        systemPromptAppend: o.append(agent),
+        context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
+        callerSignal: signal,
+      }, on.onText, undefined, (event) => { if (startsToolCall(event)) on.onTool() })
+      if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
+      if (r.error) throw new Error(r.error)
+      return r.content ?? ""
+    },
+    cancel: (agent) => {
+      const c = claudeVoiceChat(agent)
+      o.registry.cancelChatTasks(agent, c.channel, c.chatId, "cut in on Claude voice")
+    },
+  }
+}
+
+/** The Claude voice engine: ElevenLabs hears and speaks, the agent answers. */
+function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
+  usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; elevenLabsKey?: () => string | null
+}): ClaudeVoiceSession | { refuse: string } {
+  if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
+  const key = (o.elevenLabsKey ?? elevenLabsKey)()
+  if (!key) return { refuse: "Claude voice needs an ElevenLabs key (ELEVENLABS_API_KEY)." }
+  const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
+  return new ClaudeVoiceSession(socket, {
+    agent, ...o.claude,
+    transcribe: elevenLabsTranscriber(key),
+    speak: elevenLabsPcmSpeaker(key, { id: v.elevenlabsVoiceId || DEFAULT_VOICE_ID, rate: v.rate }),
+    usage: o.usage, log: o.log,
+  })
+}
+
 /** Settings › Voice › Test: opens a session and closes it at once. */
-export async function testLive(config: DaemonConfig, ws?: WsFactory): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function testLive(config: DaemonConfig, ws?: WsFactory, keyOf: () => string | null = elevenLabsKey): Promise<{ ok: true } | { ok: false; error: string }> {
   const live = config.voice.live
+  if (live?.engine === "claude") return keyOf() ? { ok: true } : { ok: false, error: "Claude voice needs an ElevenLabs key (ELEVENLABS_API_KEY)." }
   const q = live?.qwen
   if (!q?.apiKey || !q.workspace) return { ok: false, error: "Save the key and the workspace first." }
   const s = new QwenLive({ apiKey: q.apiKey, workspace: q.workspace, region: q.region, model: q.model }, {}, ws)

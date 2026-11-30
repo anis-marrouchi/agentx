@@ -1,7 +1,7 @@
 // --- Settings › Voice (#2796) ---
 //
-// How the orb talks: the engine (classic turn by turn, or Qwen Live full
-// duplex) and the voice that speaks classic answers (the Mac's or
+// How the orb talks: the engine (classic turn by turn, Qwen Live full
+// duplex, or Claude voice hands-free) and the voice that speaks classic answers (the Mac's or
 // ElevenLabs). Reads and saves go through the daemon's one voice settings
 // API (/voice/settings, voice-settings-api.ts), the one the Mac Voice
 // window uses. The Qwen key goes to .env (POST …/voice/key) and is never
@@ -20,7 +20,7 @@ const KEY = ["settings", "voice"] as const
 interface VoiceView {
   general: {
     provider: "system" | "elevenlabs"
-    engine: "classic" | "qwen"
+    engine: "classic" | "qwen" | "claude"
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
   }
 }
@@ -28,6 +28,7 @@ interface VoiceView {
 const ENGINES = [
   { value: "classic", label: "Classic, turn by turn" },
   { value: "qwen", label: "Qwen Live, full duplex" },
+  { value: "claude", label: "Claude voice, hands-free" },
 ]
 const PROVIDERS = [
   { value: "system", label: "Mac voices" },
@@ -65,6 +66,11 @@ export default function VoicePane() {
             {qwenMissing && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
                 Qwen Live needs its key and workspace below. Until then the orb talks turn by turn.
+              </p>
+            )}
+            {g.engine === "claude" && (
+              <p role="status" className="py-2.5 text-xs text-muted-foreground">
+                Claude voice listens hands-free and answers with the agent itself, each sentence in the agent's ElevenLabs voice as soon as it is written. It needs ELEVENLABS_API_KEY on this node.
               </p>
             )}
             <WriteNote note={w.note} />

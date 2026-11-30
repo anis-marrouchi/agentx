@@ -1,0 +1,244 @@
+// --- One talk with the Claude voice engine (#2796) ---
+//
+// The orb's "Claude voice": hands-free and quick to answer, as in the
+// Claude app's voice mode, with the agent itself as the brain. It uses the
+// orb's /voice/live socket and the same events as Qwen Live (session.ts),
+// so the app needs nothing new:
+//
+//   1. The orb streams the microphone (16 kHz PCM16). The endpointer finds
+//      where each spoken turn ends (endpointer.ts).
+//   2. The turn's audio is written down by ElevenLabs speech to text.
+//   3. The words go to the orb's agent as a normal agent run, with its own
+//      identity and voice-mode rules, in its voice conversation (`ask`).
+//   4. Each sentence of the answer, as the agent writes it, is said by
+//      ElevenLabs in the agent's own voice, as 24 kHz PCM16 to the orb.
+//
+// Cut-in: when the person starts speaking while the voice plays, the orb
+// drops what it has queued (flush) and this turn stops: no more sentences,
+// and its agent run is cancelled. Words said while the agent is still
+// thinking (nothing said yet) go with the next turn, so nothing is lost.
+// Every step's time is logged per turn ([voice-live] … timings), from the
+// end of speech: written down, first words of the agent, first audio sent.
+// No audio, words or keys are logged.
+
+import { randomUUID } from "crypto"
+import type { OrbSocket } from "./session"
+import { Endpointer, wavOf, type EndpointerOptions } from "./endpointer"
+import type { LiveUsageStore } from "./usage-store"
+import { SentenceCutter, speakable } from "../sentences"
+
+export const CLAUDE_VOICE_MODEL = "claude-voice"
+/** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
+const OUT_BYTES_PER_MS = 48
+/** The orb's own playback lags what was sent by about this much. */
+const PLAY_SLACK_MS = 300
+
+export interface ClaudeVoiceDeps {
+  agent: string
+  /** Writes a WAV recording down; "" when nothing was said. */
+  transcribe: (wav: Buffer, signal: AbortSignal) => Promise<string>
+  /** One agent run. `onText` gets the answer's text as it is written,
+   *  `onTool` each tool call. Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void }, signal: AbortSignal) => Promise<string>
+  /** Stops the agent's run of this talk (a cut-in). */
+  cancel: (agent: string) => void
+  /** Says one sentence: 24 kHz PCM16 chunks as they come. */
+  speak: (text: string, signal: AbortSignal, onPcm: (pcm: Buffer) => void) => Promise<void>
+  usage: LiveUsageStore
+  log: (line: string) => void
+  endpointer?: EndpointerOptions
+  now?: () => number
+}
+
+interface Turn {
+  n: number
+  ac: AbortController
+  words: string
+  /** Audio of this turn reached the orb. */
+  spoke: boolean
+  asking: boolean
+}
+
+export class ClaudeVoiceSession {
+  readonly id = `live-${randomUUID().slice(0, 8)}`
+  private ep: Endpointer
+  private turn: Turn | null = null
+  private turns = 0
+  private ended = false
+  private micBytes = 0
+  private playUntil = 0
+  private startedAt: number
+  private now: () => number
+
+  constructor(private orb: OrbSocket, private d: ClaudeVoiceDeps) {
+    this.now = d.now ?? Date.now
+    this.startedAt = this.now()
+    this.ep = new Endpointer(d.endpointer)
+    orb.on("message", (data, isBinary) => {
+      if (isBinary) { this.audio(data); return }
+      try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
+    })
+    orb.on("close", () => this.stop("close_requested"))
+  }
+
+  async start(): Promise<boolean> {
+    this.text({ type: "ready" })
+    this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice)`)
+    return true
+  }
+
+  stop(reason: string): void {
+    if (this.ended) return
+    this.ended = true
+    if (this.turn) this.abort(this.turn)
+    this.ep.reset()
+    this.text({ type: "end", reason, fallback: false })
+    try { this.orb.close(1000) } catch { /* already gone */ }
+    const seconds = Math.round(this.micBytes / (16_000 * 2))
+    try {
+      this.d.usage.record({
+        id: this.id, startedAt: new Date(this.startedAt).toISOString(), endedAt: new Date(this.now()).toISOString(),
+        seconds, model: CLAUDE_VOICE_MODEL, agent: this.d.agent, reason,
+      })
+    } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
+    }
+    this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${seconds} s of audio, ${this.turns} turn(s)`)
+  }
+
+  get open(): boolean { return !this.ended }
+
+  /** True while the orb is still playing the voice. */
+  private get playing(): boolean {
+    return this.now() < this.playUntil + PLAY_SLACK_MS
+  }
+
+  private audio(pcm: Buffer): void {
+    if (this.ended) return
+    this.micBytes += pcm.length
+    for (const ev of this.ep.push(pcm, this.playing)) {
+      if (ev.type === "start") {
+        if (this.playing && this.turn) this.cutIn(this.turn)
+      } else {
+        void this.run(ev.audio)
+      }
+    }
+  }
+
+  /** The person spoke over the voice: the orb drops its queue, the turn stops. */
+  private cutIn(t: Turn): void {
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} cut in`)
+    this.text({ type: "flush" })
+    this.playUntil = 0
+    this.abort(t)
+  }
+
+  private abort(t: Turn): void {
+    if (t.ac.signal.aborted) return
+    t.ac.abort()
+    if (t.asking) this.d.cancel(this.d.agent)
+    if (this.turn === t) this.turn = null
+  }
+
+  private async run(audio: Buffer): Promise<void> {
+    const endAt = this.now()
+    const prev = this.turn
+    // Said while the agent was still thinking: those words go with these.
+    const carried = prev && !prev.spoke ? prev.words : ""
+    if (prev) this.abort(prev)
+    const t: Turn = { n: ++this.turns, ac: new AbortController(), words: "", spoke: false, asking: false }
+    this.turn = t
+    const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
+    const times: string[] = []
+    const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
+
+    let heard = ""
+    try {
+      heard = await this.d.transcribe(wavOf(audio), t.ac.signal)
+    } catch (e: any) {
+      if (!live()) return
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} speech to text failed: ${String(e?.message ?? e).slice(0, 160)}`)
+      t.words = carried
+      await this.say(t, "Sorry, I didn't catch that. Say it again?")
+      if (this.turn === t) this.turn = null
+      return
+    }
+    if (!live()) return
+    mark("written down")
+    t.words = [carried, heard.trim()].filter(Boolean).join(" ")
+    if (!heard.trim()) {
+      // Nothing said (a cough, a door): the earlier words wait for more.
+      if (carried) t.words = carried
+      else this.turn = null
+      return
+    }
+
+    const cutter = new SentenceCutter()
+    let chain = Promise.resolve()
+    let streamed = false
+    let working = false
+    const queue = (sentence: string): void => {
+      const line = speakable(sentence)
+      if (!line) return
+      chain = chain.then(() => (live() ? this.say(t, line, () => { if (!t.spoke) mark("first audio") }) : undefined))
+    }
+    t.asking = true
+    try {
+      const answer = await this.d.ask(this.d.agent, t.words, {
+        onText: (delta) => {
+          if (!live() || !delta) return
+          if (!streamed) { streamed = true; mark("first words") }
+          for (const s of cutter.push(delta)) queue(s)
+        },
+        onTool: () => {
+          if (!live() || working) return
+          working = true
+          this.text({ type: "working", tasks: 1 })
+        },
+      }, t.ac.signal)
+      t.asking = false
+      if (!live()) return
+      // No text came as it was written (a tier without a stream): the whole answer.
+      for (const s of streamed ? cutter.flush() : new SentenceCutter().push(answer + "\n")) queue(s)
+      if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
+    } catch (e: any) {
+      t.asking = false
+      if (!live()) return
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} agent run failed: ${String(e?.message ?? e).slice(0, 160)}`)
+      queue("Sorry, the agent's run failed, so I have no answer. Ask me again.")
+    } finally {
+      if (working && !this.ended) this.text({ type: "working", tasks: 0 })
+    }
+    await chain
+    if (live()) {
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} timings: ${times.join(", ")}`)
+      this.turn = null
+    }
+  }
+
+  /** Says one line in this turn, unless the turn was stopped. */
+  private async say(t: Turn, line: string, first?: () => void): Promise<void> {
+    let odd: Buffer | null = null
+    try {
+      await this.d.speak(line, t.ac.signal, (pcm) => {
+        if (t.ac.signal.aborted || this.ended) return
+        // Whole samples only: a chunk may end mid-sample.
+        let b = odd ? Buffer.concat([odd, pcm]) : pcm
+        odd = b.length % 2 ? b.subarray(b.length - 1) : null
+        if (odd) b = b.subarray(0, b.length - 1)
+        if (!b.length) return
+        first?.()
+        t.spoke = true
+        this.playUntil = Math.max(this.playUntil, this.now()) + b.length / OUT_BYTES_PER_MS
+        try { this.orb.send(b) } catch { /* the orb is gone */ }
+      })
+    } catch (e: any) {
+      if (t.ac.signal.aborted) return
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} text to speech failed: ${String(e?.message ?? e).slice(0, 160)}`)
+    }
+  }
+
+  private text(ev: Record<string, unknown>): void {
+    try { this.orb.send(JSON.stringify(ev)) } catch { /* the orb is gone */ }
+  }
+}
