@@ -3315,7 +3315,9 @@ export const daemonConfigSchema = z.object({
       /** Replace the pushed landscape, chat history and cross-chat
        *  context with one line naming the tools that fetch them. */
       contextOnDemand: z.boolean().default(true),
-      /** Built-in Claude Code tools a lean session gets, passed as
+      /** Moved to `session.tools` (#2009 part 2); read for one release
+       *  when that is empty, with a warning at load.
+       *  Built-in Claude Code tools a lean session gets, passed as
        *  `--tools` next to `--strict-mcp-config` (#615). Empty, the
        *  default, keeps every built-in tool. The tool schemas are about
        *  14k tokens of a first turn, so a short list is what brings a lean
@@ -3375,8 +3377,22 @@ export const daemonConfigSchema = z.object({
      *  (#2009): a fresh start gets the [Context on demand] note instead of
      *  the landscape; history and other chats stay pushed. Separate from
      *  `lean.contextOnDemand`, which keeps its meaning for lean starts.
-     *  Off by default; takes a daemon restart. */
-    fullContextOnDemand: z.boolean().default(false),
+     *  On by default since #2009 part 2; `false` pushes the landscape
+     *  again. Takes a daemon restart. */
+    fullContextOnDemand: z.boolean().default(true),
+    /** Built-in Claude Code tools a claude-code session gets, passed as
+     *  `--tools` (#2009 part 2, Q2). Read by full and lean starts alike.
+     *  Empty, the default, keeps every built-in tool (no `--tools`). The
+     *  built-in tool schemas are about 12k tokens of a first turn; an
+     *  agent that lacks a tool it needs fails mid-task, so a list stays
+     *  opt-in and is set per node. ToolSearch is always added, so the MCP
+     *  tools stay deferred. Replaces `lean.tools`, which is still read for
+     *  one release when this is empty. */
+    tools: z.array(z.string().min(1)).default([]),
+    /** The same per channel; a channel's non-empty list wins over
+     *  `tools`. Replaces `lean.toolsByChannel` (still read for one
+     *  release; an entry here wins). */
+    toolsByChannel: z.record(z.array(z.string().min(1))).default({}),
     /** Resume or start fresh (#621, step 3). Before a claude-code session
      *  is resumed, compare what the coming turn costs when it replays the
      *  transcript with what a fresh lean start costs, and start fresh when
@@ -3598,10 +3614,22 @@ const REMOVED_SETTINGS: Record<string, string> = {
 }
 const warnedRemoved = new Set<string>()
 
-/** One line for each removed setting this raw agentx.json still has. */
+/** Settings under `session.lean` that moved up to `session` (#2009 part
+ *  2, Q2). Still read for one release; the loader says where they went. */
+const MOVED_LEAN_SETTINGS: Record<string, string> = {
+  tools: "session.lean.tools moved to session.tools (#2009); it is read for one more release only. Move the list.",
+  toolsByChannel: "session.lean.toolsByChannel moved to session.toolsByChannel (#2009); it is read for one more release only. Move the lists.",
+}
+
+/** One line for each removed or moved setting this raw agentx.json still has. */
 export function removedSettingNotes(raw: unknown): string[] {
   if (!raw || typeof raw !== "object") return []
-  return Object.keys(REMOVED_SETTINGS).filter((k) => k in (raw as Record<string, unknown>)).map((k) => REMOVED_SETTINGS[k])
+  const removed = Object.keys(REMOVED_SETTINGS).filter((k) => k in (raw as Record<string, unknown>)).map((k) => REMOVED_SETTINGS[k])
+  const lean = (raw as { session?: { lean?: unknown } }).session?.lean
+  const moved = lean && typeof lean === "object"
+    ? Object.keys(MOVED_LEAN_SETTINGS).filter((k) => k in (lean as Record<string, unknown>)).map((k) => MOVED_LEAN_SETTINGS[k])
+    : []
+  return [...removed, ...moved]
 }
 
 /** Secrets that must stay in .env, checked on agentx.json before `${VAR}`

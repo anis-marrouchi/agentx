@@ -315,9 +315,10 @@ When a conversation's memory is rotated or treated as stale.
 | `session.lean.mcpServers` | list of string | `["agentx"]` | Tool servers from the workspace's `.mcp.json` that a lean session keeps, by name. `agentx` is always kept. |
 | `session.lean.settingSources` | list of `"user"` \| `"project"` \| `"local"` | `["project", "local"]` | Which Claude Code settings a lean session reads. Without `user`, the global `CLAUDE.md`, user skills, plugins and user-level tool servers stay out. `project` is the agent's workspace. |
 | `session.lean.contextOnDemand` | boolean | `true` | Leave the agent landscape, the chat history and the cross-chat context out of the prompt, and name the tools that fetch them instead. `false` pushes them as a full session does. Lean sessions only; full sessions have `session.fullContextOnDemand`. |
-| `session.fullContextOnDemand` | boolean | `false` | Leave the agent landscape out of a new full `claude-code` session and name the tool that fetches it instead. History and other chats stay in the prompt. Takes a daemon restart; `false` puts the landscape back. See [The landscape on full sessions](#the-landscape-on-full-sessions). |
-| `session.lean.tools` | list of string | `[]` | Built-in Claude Code tools a lean session gets, such as `Bash`, `Read`, `Edit`. Empty keeps every built-in tool. A short list is what brings a lean start under 20k tokens; an agent that lacks a tool it needs fails mid-task. The `agentx` tools are not affected. `claude-code` agents only. See [Fewer built-in tools](#fewer-built-in-tools). |
-| `session.lean.toolsByChannel` | object of channel → list of string | `{}` | The same list per channel. A channel's own list wins over `session.lean.tools`; an empty list falls back to it. |
+| `session.fullContextOnDemand` | boolean | `true` | Leave the agent landscape out of a new full `claude-code` session and name the tool that fetches it instead. History and other chats stay in the prompt. Takes a daemon restart; `false` puts the landscape back. See [The landscape on full sessions](#the-landscape-on-full-sessions). |
+| `session.tools` | list of string | `[]` | Built-in Claude Code tools a session gets, full or lean, such as `Bash`, `Read`, `Edit`. Empty keeps every built-in tool. An agent that lacks a tool it needs fails mid-task. The `agentx` tools are not affected. `claude-code` agents only. See [Fewer built-in tools](#fewer-built-in-tools). |
+| `session.toolsByChannel` | object of channel → list of string | `{}` | The same list per channel. A channel's own list wins over `session.tools`; an empty list falls back to it. |
+| `session.lean.tools`, `session.lean.toolsByChannel` | | | Moved to `session.tools` and `session.toolsByChannel`. Still read for one release where the new keys say nothing; the daemon prints a warning at start. |
 | `session.lean.agentxTools` | list of string | `[]` | The `agentx_` tools a lean session is told about, such as `agentx_channel_reply`. Empty lists every `agentx` tool. Saves little while `ToolSearch` is on. A name that is not an `agentx` tool fails `agentx config check`. `agentx_approval`, `agentx_request`, `agentx_events`, `agentx_attach_next`, `agentx_workflow`, `agentx_waiting`, `agentx_job_state` and `agentx_situation` are always kept, and so are `agentx_agents`, `agentx_recent`, `agentx_wiki_query` and `agentx_lookup` while `session.lean.contextOnDemand` is on. `claude-code` agents only. See [Fewer agentx tools](#fewer-agentx-tools). |
 | `session.lean.agentxToolsByChannel` | object of channel → list of string | `{}` | The same list per channel. A channel's own list wins over `session.lean.agentxTools`; an empty list falls back to it. |
 | `session.midTurnMessages` | boolean | `true` | A message that arrives while an agent works in the same conversation is read by that run after its next step, instead of waiting for the next turn. `claude-code` agents only. See [Talk to an agent while it works](/jobs/talk-while-it-works). |
@@ -381,25 +382,23 @@ To see what a session on a channel is handed, before and after:
 
 #### Fewer built-in tools
 
-Even a lean session carries the descriptions of every built-in Claude Code tool, about 14k tokens of a first turn. The lowest first turn with every tool, and none of your own files loaded, measured about 27k tokens. Getting under 20k means giving the session a shorter list of tools. This is off until you set it, because an agent that needs a tool it does not have fails in the middle of its task.
+Every session, full or lean, carries the descriptions of every built-in Claude Code tool in its first turn. A shorter list makes every new session smaller: 13 tools instead of 25 saved about 3,100 tokens of a full session's first turn, measured on Claude Code 2.1.332. This is off until you set it, because an agent that needs a tool it does not have fails in the middle of its task.
 
-To give lean sessions a short tool list:
+To give sessions a short tool list:
 
 1. **Terminal:** look at what the agent's tasks on that channel use. Run `agentx trace show <taskId>` on a few recent runs; the `tool_use` steps name the tools.
-2. **Terminal:** open `agentx.json` and set the list, for all lean channels or for one:
+2. **Terminal:** open `agentx.json` and set the list, for all channels or for one:
 
    ```json
    "session": {
-     "lean": {
-       "tools": ["Bash", "Read", "Edit", "Write", "Grep", "Glob"],
-       "toolsByChannel": { "cron": ["Bash", "Read"] }
-     }
+     "tools": ["Bash", "Read", "Edit", "Write", "Agent", "WebFetch", "WebSearch", "Skill"],
+     "toolsByChannel": { "cron": ["Bash", "Read"] }
    }
    ```
 
-3. **Terminal:** run `agentx daemon restart --when-idle`. The daemon log line for the next lean session ends with `tools=Bash+Read+…`.
+3. **Terminal:** run `agentx daemon restart --when-idle`. The daemon log line for the next new session ends with `tools=Bash+Read+…`.
 
-The list applies to `claude-code` agents on lean channels only, and never to the `agentx` tools, which stay available. An empty list means every tool: there is no way to start a session with no tools at all, because Claude Code then loads every tool server's full description instead, which costs more, not less.
+The list applies to `claude-code` agents on every channel, full and lean, and never to the `agentx` tools, which stay available. Settings from before this change, `session.lean.tools` and `session.lean.toolsByChannel`, are read for one more release; move them. An empty list means every tool: there is no way to start a session with no tools at all, because Claude Code then loads every tool server's full description instead, which costs more, not less.
 
 AgentX always adds `ToolSearch` to the list, even when you leave it out. `ToolSearch` is the Claude Code tool that looks up a tool's full description when the agent first needs it. While it is there, the session starts with only the names of the `agentx` tools. Without it, Claude Code puts the full description of all `agentx` tools into every first turn: about 9k tokens, measured on Claude Code 2.1.291, which is more than a short list saves.
 
@@ -458,7 +457,7 @@ The cut keeps whole lines, in the list's own order, and ends with a line such as
 
 #### The landscape on full sessions
 
-The **landscape** is the list of the other agents and how to reach them. A lean session already fetches it with the `agentx_agents` tool when it needs it. A full `claude-code` session can do the same: turn on `session.fullContextOnDemand`. It is off by default, and separate from `session.lean.contextOnDemand`, which only changes lean sessions.
+The **landscape** is the list of the other agents and how to reach them. A lean session already fetches it with the `agentx_agents` tool when it needs it. A full `claude-code` session does the same while `session.fullContextOnDemand` is on. It is on by default, and separate from `session.lean.contextOnDemand`, which only changes lean sessions.
 
 With it on:
 
@@ -466,13 +465,13 @@ With it on:
 - A conversation that is picked up again gets neither: it already has the note.
 - Owner decisions stay in the prompt.
 
-To turn it on:
+To turn it off and push the landscape again:
 
-1. **Terminal:** open `agentx.json` and set `"session": { "fullContextOnDemand": true }`.
+1. **Terminal:** open `agentx.json` and set `"session": { "fullContextOnDemand": false }`.
 2. **Terminal:** run `agentx config check`. It prints `✓ Config valid`.
 3. **Terminal:** run `agentx daemon restart --when-idle`.
 
-To go back, set `session.fullContextOnDemand` to `false` (or remove it) and run `agentx daemon restart --when-idle`. Full sessions get the landscape pushed again; lean sessions are not affected.
+Lean sessions are not affected either way.
 
 The note ends with one line for a miss: "If you need a tool or fact that is not loaded, say which and look it up."
 
@@ -687,7 +686,7 @@ A process is not stopped for being quiet while it still has work of its own: a b
 - **The daemon log says `N agent(s) not packed`:** those agents do not run with `permissionMode: "bypassPermissions"`. They could not open a saved original, so they keep getting full results. This is by design; nothing to fix.
 - **An agent reads the same large file again and again in pages, or its edit fails with `old_string not found` right after a read:** the read was packed and the agent is fetching the lines it needs. That is expected once per file; if the agent spends most of a task on one large file, set `session.observationPack.tools` to `["Bash", "Grep", "WebFetch", "mcp__.*"]` and restart the daemon, so file reads stay whole.
 - **`session.observationPack.enabled` is on and nothing is packed:** restart the daemon; the hook is written into the workspaces at start. Then check that the agent's `tier` is `claude-code`, that its `permissionMode` is `bypassPermissions` and that the result was over `limitBytes`.
-- **A lean session with `session.lean.tools` set starts no smaller than one without it:** update AgentX. Versions up to 0.115.0 left `ToolSearch` out of the list, so Claude Code loaded every `agentx` tool description in full.
+- **A session with `session.tools` set starts no smaller than one without it:** update AgentX. Versions up to 0.115.0 left `ToolSearch` out of the list, so Claude Code loaded every `agentx` tool description in full.
 - **An agent on a lean channel says it has no tool to reply, label or send a message:** that `agentx` tool is not in `session.lean.agentxTools` (or the channel's own list). Add it, or empty the list, and run `agentx daemon restart --when-idle`.
 - **`agentx config check` says `not an agentx tool: …`:** a name in `session.lean.agentxTools` or `agentxToolsByChannel` is misspelt, or starts with `mcp__agentx__`. Use the name exactly as `agentx trace show` prints it after `mcp__agentx__`.
 - **The daemon log shows no `agentx-tools=` for a lean session with a list set:** the channel's own list in `session.lean.agentxToolsByChannel` and the shared list are both empty, or the agent's `tier` is not `claude-code`.

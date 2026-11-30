@@ -94,7 +94,7 @@ import { situationContextFor } from "@/situations/context"
 import { surfaceForTurn } from "@/situations/surfaces"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
-import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile } from "./session-profile"
+import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, startTools } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { resolve } from "path"
 import { homedir } from "os"
@@ -3680,7 +3680,7 @@ export class AgentRegistry {
     const isolated = task.isolated === true
     const leanOnDemand = !isolated && sessionProfile === "lean" && lean.contextOnDemand
     // A full Claude Code start can fetch the landscape on demand too
-    // (#2009), behind its own switch (off by default); its history and
+    // (#2009), behind its own switch (on by default since part 2); its history and
     // other chats stay pushed. Only Claude Code: the full profile adds the
     // agentx tools to it.
     const fullLandscapeOnDemand = !isolated && sessionProfile === "full" && runDef.tier === "claude-code" && this.config.session.fullContextOnDemand
@@ -4890,8 +4890,8 @@ export class AgentRegistry {
         ? isolatedClaudeArgs()
         : sessionProfile === "lean"
           ? leanClaudeArgs(state.def.workspace, lean, undefined, channel)
-          : fullClaudeArgs(state.def.workspace)
-    if (sessionProfile === "lean" && !isolated && !resumeSessionId) {
+          : fullClaudeArgs(state.def.workspace, undefined, startTools(this.config.session, channel))
+    if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length)) {
       this.log(`[${task.agentId}] session profile for ${channel}: ${describeProfile(sessionProfile, lean, channel)}`)
     }
 
