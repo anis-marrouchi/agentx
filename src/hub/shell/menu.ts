@@ -10,6 +10,7 @@
 import { haAskWords, haFace, haGroups, haStateIconName, type HaModel, type HaOpen, type HaRow, type HaState } from "../../daemon/ui/pages/hub-agents"
 
 import { shortAgo } from "../tasks"
+import type { ShellNavItem } from "../shell"
 
 export { haStateWord, type HaAsk, type HaModel, type HaOpen, type HaRow, type HaState, type HaWorker } from "../../daemon/ui/pages/hub-agents"
 import type { HaWorker } from "../../daemon/ui/pages/hub-agents"
@@ -210,6 +211,64 @@ export function readMenuFolds(store: Store | null = browserStore()): HaOpen {
 
 export function saveMenuFolds(open: HaOpen, store: Store | null = browserStore()): void {
   try { store?.setItem(MENU_FOLDS_KEY, JSON.stringify(open)) } catch { /* private mode: kept for this visit */ }
+}
+
+// --- The folds under the agents (#2808) ---
+//
+// Workspace, each saved-menu group (#2149), More and Other pages fold from
+// their header, as the Agents groups do, so the menu's end stays in reach.
+// Kept next to the Agents folds, under their own key: the old Hub has no
+// such groups. Open unless folded: a key is only saved once it is folded.
+
+export const MENU_GROUP_FOLDS_KEY = "agentx.hub.shell.groupFolds"
+/** The folded groups: "workspace", "more", "pages" or "group:<saved group id>" → true. */
+export type GroupFolds = Record<string, boolean>
+
+export const WORKSPACE_FOLD = "workspace"
+export const MORE_FOLD = "more"
+export const PAGES_FOLD = "pages"
+export const savedGroupFold = (id: string): string => "group:" + id
+
+export function readGroupFolds(store: Store | null = browserStore()): GroupFolds {
+  try {
+    const v = JSON.parse(store?.getItem(MENU_GROUP_FOLDS_KEY) || "{}")
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {}
+    const out: GroupFolds = {}
+    for (const [k, b] of Object.entries(v)) if (b === true) out[k] = true
+    return out
+  } catch { return {} }
+}
+
+export function saveGroupFolds(folds: GroupFolds, store: Store | null = browserStore()): void {
+  try { store?.setItem(MENU_GROUP_FOLDS_KEY, JSON.stringify(folds)) } catch { /* private mode: kept for this visit */ }
+}
+
+/** `folds` with group `key` folded (true) or open (false). */
+export function setGroupFold(folds: GroupFolds, key: string, folded: boolean): GroupFolds {
+  const next = { ...folds }
+  if (folded) next[key] = true
+  else delete next[key]
+  return next
+}
+
+/** Is group `key` open? A search opens every group (#2149): it shows every
+ *  matching item, folded or not; `searchFolds` are the folds made during
+ *  this search, dropped when it changes. */
+export function groupOpen(key: string, folds: GroupFolds, searching = false, searchFolds: GroupFolds = {}): boolean {
+  return searching ? !searchFolds[key] : !folds[key]
+}
+
+/** Workspace's items cut at the saved menu's group headers: the items
+ *  before the first header, then each header with the items under it. */
+export interface MenuChunk { head?: ShellNavItem; items: ShellNavItem[] }
+export function menuChunks(items: readonly ShellNavItem[]): MenuChunk[] {
+  const out: MenuChunk[] = []
+  for (const it of items) {
+    if (it.group) { out.push({ head: it, items: [] }); continue }
+    if (!out.length) out.push({ items: [] })
+    out[out.length - 1].items.push(it)
+  }
+  return out
 }
 
 export const MENU_SEEN_KEY = "agentx.hub.shell.seen"

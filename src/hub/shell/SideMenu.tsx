@@ -14,8 +14,12 @@
 //                                  the owner saves Settings › Menu (#2149),
 //                                  the saved items, in their order, with
 //                                  group headers; the pages left out are
-//                                  found by search, under Other pages
-//   Settings · Light / dark        pinned at the foot; Light / dark on a
+//                                  found by search, under Other pages.
+//                                  Workspace, each saved group, More and
+//                                  Other pages fold from their header with
+//                                  their count (#2808); a search shows every
+//                                  match, folded or not
+//   Settings · Light / dark       pinned at the foot; Light / dark on a
 //                                  phone only (it has no status bar)
 //
 // At 641-1180 px, and when folded on a computer, the menu is a 56 px icon
@@ -30,7 +34,9 @@ import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTri
 import { EngineMark } from "./EngineMark"
 import {
   STATE_ICON, WORKER_CAP, WORKER_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
-  workerHref, workerWho, workerWord, type HaModel, type HaOpen, type HaRow, type HaWorker, type MenuGroup, type MenuSeen,
+  workerHref, workerWho, workerWord,
+  MORE_FOLD, PAGES_FOLD, WORKSPACE_FOLD, groupOpen, menuChunks, readGroupFolds, saveGroupFolds, savedGroupFold, setGroupFold,
+  type GroupFolds, type HaModel, type HaOpen, type HaRow, type HaWorker, type MenuGroup, type MenuSeen,
 } from "./menu"
 
 /** The menu item each centre pane belongs to. */
@@ -82,6 +88,22 @@ export interface SideMenuProps {
 
 function GroupLabel({ children }: { children: ReactNode }) {
   return <p className="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-[.06em] text-muted-foreground">{children}</p>
+}
+
+/** A group label that folds its group (#2808): GroupLabel's words, with
+ *  the Agents groups' chevron before them and the item count after. A
+ *  button, so Enter and Space fold it too. */
+function FoldLabel({ id, label, count, open, onFold }: { id: string; label: string; count: number; open: boolean; onFold: () => void }) {
+  return (
+    <button
+      type="button" data-shell-fold={id} aria-expanded={open} onClick={onFold}
+      className={cn("flex w-full items-center gap-1.5 rounded-sm px-2 pt-1 pb-1.5 text-left text-[11px] font-medium uppercase tracking-[.06em] text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground cursor-pointer", ring)}
+    >
+      <Icon name="chevron-right" className={cn("size-3 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} />
+      <span className="flex-1 truncate">{label}</span>
+      <span className="font-normal tracking-normal tabular-nums">{count}</span>
+    </button>
+  )
 }
 
 /** The Agents header count (#2101 R1): need you / unread / working, on its
@@ -287,6 +309,19 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
   const more = nav.more.filter((i) => hit(i.label))
   // The pages the saved menu leaves out show only while searching.
   const pages = needle ? nav.hidden.filter((i) => hit(i.label)) : []
+  // Workspace, its saved groups, More and Other pages fold (#2808). A
+  // search shows every match, folded or not; a fold made while searching
+  // lasts for that search only.
+  const [groupFolds, setGroupFolds] = useState<GroupFolds>(() => readGroupFolds())
+  const [searchFolds, setSearchFolds] = useState<{ needle: string; folds: GroupFolds }>({ needle: "", folds: {} })
+  const liveSearchFolds = searchFolds.needle === needle ? searchFolds.folds : {}
+  const open = (key: string) => groupOpen(key, groupFolds, !!needle, liveSearchFolds)
+  const toggle = (key: string) => {
+    const folded = open(key)
+    if (needle) { setSearchFolds({ needle, folds: setGroupFold(liveSearchFolds, key, folded) }); return }
+    setGroupFolds((f) => { const n = setGroupFold(f, key, folded); saveGroupFolds(n); return n })
+  }
+  const links = (items: readonly { group?: boolean }[]) => items.filter((i) => !i.group).length
   // R1: an agent counts as read once it is open in the centre, and stays
   // read while it is open (its run can end while you watch).
   const [seen, setSeen] = useState<MenuSeen>(() => readMenuSeen())
@@ -302,7 +337,9 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
     if (e.key === "Escape" && q) { e.stopPropagation(); setQ(""); return }
     if (e.key !== "Enter") return
     e.preventDefault()
-    const hit = firstHit(onAgent ? groups : [], [...workspace, ...more, ...pages])
+    // As with the agents, a folded group's items are not what Enter opens.
+    const shown = [...(open(WORKSPACE_FOLD) ? workspace : []), ...(open(MORE_FOLD) ? more : []), ...(open(PAGES_FOLD) ? pages : [])]
+    const hit = firstHit(onAgent ? groups : [], shown)
     if (!hit) return
     if ("agent" in hit) { pick(hit.agent); return }
     location.href = hit.href
@@ -354,26 +391,38 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
         {local?.(needle, onDone)}
         {workspace.length ? (
           <section aria-label="Workspace" data-shell-group="workspace" className="mt-3.5 border-t border-border pt-3.5">
-            <GroupLabel>Workspace</GroupLabel>
-            <div className="flex flex-col gap-px">
-              {workspace.map((item) => item.group ? (
-                <div key={item.id} data-shell-menu-group={item.id} className="mt-2"><GroupLabel>{item.label}</GroupLabel></div>
-              ) : (
-                <MenuLink key={item.id} item={item} onOpen={onDone} active={isOn(item.id, pane, current)} count={item.id === "needs" ? needs : undefined} />
-              ))}
-            </div>
+            <FoldLabel id={WORKSPACE_FOLD} label="Workspace" count={links(workspace)} open={open(WORKSPACE_FOLD)} onFold={() => toggle(WORKSPACE_FOLD)} />
+            {open(WORKSPACE_FOLD) ? (
+              <div className="flex flex-col gap-px">
+                {menuChunks(workspace).map((chunk, n) => {
+                  const rows = chunk.items.map((item) => (
+                    <MenuLink key={item.id} item={item} onOpen={onDone} active={isOn(item.id, pane, current)} count={item.id === "needs" ? needs : undefined} />
+                  ))
+                  if (!chunk.head) return <div key={"top-" + n} className="contents">{rows}</div>
+                  const key = savedGroupFold(chunk.head.id)
+                  return (
+                    <div key={chunk.head.id} className="contents">
+                      <div data-shell-menu-group={chunk.head.id} className="mt-2">
+                        <FoldLabel id={key} label={chunk.head.label} count={chunk.items.length} open={open(key)} onFold={() => toggle(key)} />
+                      </div>
+                      {open(key) ? rows : null}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
           </section>
         ) : null}
         {more.length ? (
           <section aria-label="More" data-shell-group="more" className="mt-3.5">
-            <GroupLabel>More</GroupLabel>
-            <div className="flex flex-col gap-px">{more.map((item) => <MenuLink key={item.id} item={item} onOpen={onDone} active={isOn(item.id, pane, current)} />)}</div>
+            <FoldLabel id={MORE_FOLD} label="More" count={more.length} open={open(MORE_FOLD)} onFold={() => toggle(MORE_FOLD)} />
+            {open(MORE_FOLD) ? <div className="flex flex-col gap-px">{more.map((item) => <MenuLink key={item.id} item={item} onOpen={onDone} active={isOn(item.id, pane, current)} />)}</div> : null}
           </section>
         ) : null}
         {pages.length ? (
           <section aria-label="Other pages" data-shell-group="pages" className="mt-3.5">
-            <GroupLabel>Other pages</GroupLabel>
-            <div className="flex flex-col gap-px">{pages.map((item) => <MenuLink key={item.id} item={item} onOpen={onDone} />)}</div>
+            <FoldLabel id={PAGES_FOLD} label="Other pages" count={pages.length} open={open(PAGES_FOLD)} onFold={() => toggle(PAGES_FOLD)} />
+            {open(PAGES_FOLD) ? <div className="flex flex-col gap-px">{pages.map((item) => <MenuLink key={item.id} item={item} onOpen={onDone} />)}</div> : null}
           </section>
         ) : null}
       </div>

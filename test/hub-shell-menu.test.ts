@@ -10,7 +10,11 @@ import { resolveHubLayout } from "../src/hub/layout"
 import { SideMenu, SideRail, type SideMenuProps } from "../src/hub/shell/SideMenu"
 import {
   MENU_FOLDS_KEY, MENU_SEEN_KEY, firstHit, markSeen, menuGroups, menuHeader, readMenuFolds, readMenuSeen, saveMenuFolds, shellShortcut, type HaModel, type HaRow,
+  MENU_GROUP_FOLDS_KEY, groupOpen, menuChunks, readGroupFolds, saveGroupFolds, setGroupFold, type GroupFolds,
 } from "../src/hub/shell/menu"
+import { shellNav, type ShellMenu } from "../src/hub/shell"
+import { hubMenuCatalog } from "../src/daemon/ui/pages/wall"
+import type { MenuItem } from "../src/daemon/hub-menu"
 import { waitingCount, type WaitingReply } from "../src/hub/waiting"
 import { askLine, chatFilesSource, runArtifactsHtml, splitRunFiles, treeView } from "../src/hub/shell/FilesPanel"
 import { streamStep } from "../src/hub/shell/run-stream"
@@ -331,5 +335,88 @@ describe("the Agents header count: need you / unread / working (#2101 R1)", () =
     expect(html).not.toMatch(/data-shell="agents-count"[^>]*shrink-0/)
     expect(html).toContain('aria-label="3 need you, 0 unread, 1 working"')
     expect(menu({ model: undefined })).not.toContain('data-shell="agents-count"')
+  })
+})
+
+// #2808: every group under the agents folds, so the menu's end (Settings)
+// stays in reach; a search still shows every match.
+describe("the Workspace, saved groups, More and Other pages folds (#2808)", () => {
+  const full = resolveHubLayout({ layout: "full" })
+  const catalog = hubMenuCatalog()
+  const saved: ShellMenu = {
+    saved: true, catalog, menu: { items: [
+      { id: "g1", kind: "group", label: "Daily" },
+      { id: "m1", kind: "page", page: "needs" },
+      { id: "m2", kind: "page", page: "wall", label: "My work" },
+      { id: "g3", kind: "group", label: "Fleet" },
+      { id: "m4", kind: "page", page: "people" },
+    ] as MenuItem[] },
+  }
+  /** Draws the menu with `folds` saved in this browser. */
+  const withFolds = (folds: GroupFolds, p: Partial<SideMenuProps> = {}) => {
+    const s = memStore()
+    saveGroupFolds(folds, s)
+    const g = globalThis as { localStorage?: unknown }
+    const before = g.localStorage
+    g.localStorage = s
+    try { return menu(p) } finally { g.localStorage = before }
+  }
+
+  it("each group header is a fold button with its chevron, title, count and aria-expanded, open by default", () => {
+    const html = menu({ menu: saved })
+    for (const [id, label] of [["workspace", "Workspace"], ["group:g1", "Daily"], ["group:g3", "Fleet"]]) {
+      expect(html).toMatch(new RegExp(`<button type="button" data-shell-fold="${id}" aria-expanded="true"[^>]*>[\\s\\S]*?lucide-chevron-right[\\s\\S]*?${label}</span><span[^>]*>\\d+</span></button>`))
+    }
+    expect(html).toMatch(/data-shell-fold="group:g1"[\s\S]*?Daily<\/span><span[^>]*>3</)
+    expect(html).toContain('data-shell-item="people"')
+    // More has items only in the full layout.
+    const plain = menu({ view: full })
+    expect(plain).toMatch(/data-shell-fold="more" aria-expanded="true"/)
+  })
+  it("a folded group keeps its header and count, not its items; the others stay open", () => {
+    const html = withFolds({ "group:g3": true }, { menu: saved })
+    expect(html).toMatch(/data-shell-fold="group:g3" aria-expanded="false"[\s\S]*?Fleet<\/span><span[^>]*>1</)
+    expect(html).not.toContain('data-shell-item="people"')
+    expect(html).toContain('data-shell-item="needs"')
+    const all = withFolds({ workspace: true }, { menu: saved })
+    expect(all).toMatch(/data-shell-fold="workspace" aria-expanded="false"/)
+    expect(all).not.toContain('data-shell-menu-group="g1"')
+    expect(all).not.toContain('data-shell-item="needs"')
+    const more = withFolds({ more: true }, { view: full })
+    expect(more).toMatch(/data-shell-fold="more" aria-expanded="false"/)
+    // Settings stays at the foot, folded or not.
+    expect(all).toContain('data-shell-item="settings"')
+  })
+  it("the fold state is kept in this browser, next to the Agents folds, open unless folded", () => {
+    const s = memStore()
+    expect(MENU_GROUP_FOLDS_KEY).not.toBe(MENU_FOLDS_KEY)
+    let f = setGroupFold({}, "more", true)
+    f = setGroupFold(f, "group:g1", true)
+    f = setGroupFold(f, "more", false)
+    saveGroupFolds(f, s)
+    expect(readGroupFolds(s)).toEqual({ "group:g1": true })
+    s.setItem(MENU_GROUP_FOLDS_KEY, "[1]")
+    expect(readGroupFolds(s)).toEqual({})
+    s.setItem(MENU_GROUP_FOLDS_KEY, "{oops")
+    expect(readGroupFolds(s)).toEqual({})
+    s.setItem(MENU_GROUP_FOLDS_KEY, JSON.stringify({ more: "yes", pages: true }))
+    expect(readGroupFolds(s)).toEqual({ pages: true })
+  })
+  it("a search shows every match, folded or not; a fold made while searching is for that search only", () => {
+    const saved = { workspace: true, more: true, pages: true }
+    expect(groupOpen("workspace", saved)).toBe(false)
+    for (const k of Object.keys(saved)) expect(groupOpen(k, saved, true)).toBe(true)
+    expect(groupOpen("more", {}, true, { more: true })).toBe(false)
+    expect(groupOpen("more", {}, false, { more: true })).toBe(true)
+  })
+  it("Workspace's items are cut at the saved group headers", () => {
+    const nav = shellNav(simple, { owner: true, menu: saved })
+    const chunks = menuChunks(nav.main.filter((i) => i.id !== "search" && i.id !== "agents"))
+    expect(chunks.map((c) => [c.head?.id ?? null, c.items.map((i) => i.id)])).toEqual([["g1", ["needs", "hub", "tasks"]], ["g3", ["people"]]])
+    expect(menuChunks([{ id: "a", label: "A", icon: "" }]).map((c) => c.head)).toEqual([undefined])
+  })
+  it("the old pages' menu slot keeps its height, so the foot is not clipped", () => {
+    const css = readFileSync(join(__dirname, "../src/hub/styles.css"), "utf8")
+    expect(css).toMatch(/#hub-react-menu > \.ax-hub \{[^}]*min-height: 0/)
   })
 })
