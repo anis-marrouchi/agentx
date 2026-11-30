@@ -38,6 +38,7 @@ vi.mock("../src/agents/runtime", async (importOriginal) => {
 
 import { AgentRegistry } from "../src/agents/registry"
 import { daemonConfigSchema } from "../src/daemon/config"
+import { liveAskAllowed } from "../src/daemon/mesh-auth"
 
 let dir: string
 const prevCwd = process.cwd()
@@ -88,5 +89,38 @@ describe("a live voice task while the agent is at its run cap", () => {
     await busy.run
     r.cancelRunningTask(await plain.started, "done")
     await plain.run
+  })
+
+  it("live: true from another machine is ignored and the task waits", async () => {
+    // What POST /ask does with the body's live flag: a mesh peer, the phone,
+    // the widget or Siri cannot take the extra slot.
+    const extraSlot = liveAskAllowed(true, "192.168.1.40", "192.168.1.10")
+    expect(extraSlot).toBe(false)
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    const remote = start(r, "api", "api:phone", extraSlot)
+    expect(await Promise.race([remote.started, pending()])).toBe("pending")
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    r.cancelRunningTask(await remote.started, "done")
+    await remote.run
+  })
+})
+
+describe("who may set live: true on /ask", () => {
+  it("the daemon's own live session, on this machine", () => {
+    expect(liveAskAllowed(true, "127.0.0.1", "127.0.0.1")).toBe(true)
+    expect(liveAskAllowed(true, "::1", "::1")).toBe(true)
+    expect(liveAskAllowed(true, "::ffff:127.0.0.1", "::ffff:127.0.0.1")).toBe(true)
+    // Bound to one LAN address, the daemon calls itself on it.
+    expect(liveAskAllowed(true, "192.168.1.10", "192.168.1.10")).toBe(true)
+  })
+  it("no one else, and only a real true", () => {
+    expect(liveAskAllowed(true, "10.0.0.7", "10.0.0.2")).toBe(false)
+    expect(liveAskAllowed(true, "100.64.0.9", "100.64.0.1")).toBe(false)
+    expect(liveAskAllowed(true, "", "")).toBe(false)
+    expect(liveAskAllowed("true", "127.0.0.1", "127.0.0.1")).toBe(false)
+    expect(liveAskAllowed(undefined, "127.0.0.1", "127.0.0.1")).toBe(false)
   })
 })

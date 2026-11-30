@@ -260,7 +260,7 @@ import { execProcess } from "@/agents/spec-tests"
 import { issueState, moveRunOn, nodeNumbersOf, runOnChoices, type IssueState, type RunOnDeps } from "@/daemon/issue-run-on"
 import { issueOfChat, LOCAL_NODE } from "@/channels/run-on"
 import { sshIssueWorktreeState, sshReachable, sshServerOf } from "@/agents/ssh-run"
-import { decideMeshAuth, isLoopback, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
+import { decideMeshAuth, isLoopback, liveAskAllowed, isMeshGatedPath, isControlPost, isOwnerOnlyPost, ownerPostAllowed, collectAcceptedMeshTokens, workspaceFileAllowed, chatAllowed } from "@/daemon/mesh-auth"
 import { classifyBrowserRequest, isStateChangingOrPreflight } from "@/daemon/browser-origin"
 import { handleMemoryApi } from "@/daemon/memory-api"
 import { AGENT_PICTURE_PATH } from "@/pictures/pictures"
@@ -10280,7 +10280,7 @@ export class AgentXDaemon {
           let liveTask = false
           if (req.method === "POST") {
             const body = await readBody(req)
-            liveTask = body.live === true
+            liveTask = liveAskAllowed(body.live, req.socket?.remoteAddress || "", req.socket?.localAddress || "")
             message = (body.message as string) || (body.q as string) || message
             requestedAgent = (body.agent as string) || (body.agentId as string) || requestedAgent
             voiceSession = (body.session as string) || voiceSession
