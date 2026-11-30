@@ -1,0 +1,42 @@
+{
+  "target": "http://127.0.0.1:18931",
+  "checkedAt": "2026-11-30T17:52:33.462Z",
+  "results": [
+    {
+      "view": "settings-voice",
+      "size": "1440-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/v2796-box/out/after/settings-voice-1440-light.png",
+      "problems": []
+    },
+    {
+      "view": "settings-voice",
+      "size": "1180-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/v2796-box/out/after/settings-voice-1180-light.png",
+      "problems": []
+    },
+    {
+      "view": "settings-voice",
+      "size": "390-light",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/v2796-box/out/after/settings-voice-390-light.png",
+      "problems": []
+    },
+    {
+      "view": "settings-voice",
+      "size": "1440-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/v2796-box/out/after/settings-voice-1440-dark.png",
+      "problems": []
+    },
+    {
+      "view": "settings-voice",
+      "size": "1180-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/v2796-box/out/after/settings-voice-1180-dark.png",
+      "problems": []
+    },
+    {
+      "view": "settings-voice",
+      "size": "390-dark",
+      "screenshot": "/Users/macbookpro/Developer/coder-workspace/.tmp/orca-shots/v2796-box/out/after/settings-voice-390-dark.png",
+      "problems": []
+    }
+  ]
+}
