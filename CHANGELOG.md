@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.340.0](https://github.com/anis-marrouchi/agentx/compare/v0.339.0...v0.340.0) (2026-11-30)
+
+
+### Features
+
+* **settings:** connect a Telegram bot with no hand edit ([#2487](https://github.com/anis-marrouchi/agentx/issues/2487) C1) ([#2714](https://github.com/anis-marrouchi/agentx/issues/2714)) ([deae880](https://github.com/anis-marrouchi/agentx/commit/deae88014521caea5d4b81d64d715cc200bb4edf))
+
 ## [0.339.0](https://github.com/anis-marrouchi/agentx/compare/v0.338.0...v0.339.0) (2026-11-30)
 
 
