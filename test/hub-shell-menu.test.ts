@@ -282,6 +282,9 @@ describe("the Files tab", () => {
     const html = wrap(createElement(RightTabs, { threadId: null, inSheet: true }))
     expect(html).toContain("No files yet")
     expect(html).not.toContain("Open Projects")
+    // 390 px (#2777 review): the tab row ends before the sheet's close button.
+    expect(html).toContain("w-[calc(100%-2.5rem)]")
+    expect(html).not.toContain("pr-8")
   })
   it("a computer shows no right column until the chat in view has a thread (E3)", () => {
     const html = wrap(createElement(SimpleShell, { view: simple, owner: true, agents: [], width: "wide" }))

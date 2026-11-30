@@ -34,12 +34,20 @@ export interface RunFile {
   n: number
   /** The edits and writes, in order, when their input was whole enough. */
   changes: FileChange[]
+  /** Changed by a shell command (a `>` or `tee` in a Bash call, #2777):
+   *  the log keeps the command, not what it wrote. */
+  shell?: boolean
+  /** Found only by comparing the workspace and project before and after the
+   *  run (the record's changedFiles, #2777): the log does not say how. */
+  compared?: boolean
 }
 
 export interface RunFiles {
   files: RunFile[]
   artifacts: Array<{ filename: string; mime: string }>
   attached: string[]
+  /** The run's folder compare is still going (#2777): read the record again. */
+  comparing?: boolean
 }
 
 /** A tool's name to what it does to a file. Null: not a file tool. */
@@ -51,8 +59,9 @@ export function fileOpOf(name: string): FileOp | null {
   return null
 }
 
-/** The files a run's transcript and answer name, most changed first. */
-export function runFilesOf(transcript: string, answer: string): RunFiles {
+/** The files a run's transcript and answer name, most changed first, with
+ *  the files its record found changed by comparing folders (#2777). */
+export function runFilesOf(transcript: string, answer: string, changed?: Array<{ path: string; op: FileOp }> | null): RunFiles {
   const rank: Record<string, number> = { read: 0, edited: 1, wrote: 2 }
   const changes = (o: string) => (o === "read" ? 0 : 1)
   const field = (input: string, key: string): string => {
@@ -71,9 +80,37 @@ export function runFilesOf(transcript: string, answer: string): RunFiles {
     if (rank[op] > rank[f.op]) f.op = op
     if (change && f.changes.length < 20) f.changes.push(change)
   }
+  // The files a shell command writes (#2777): the targets of its output
+  // redirects (>, >>, &>, 2>) and of tee. A target must look like a path
+  // (a / or a .), so "a > b" in an echoed sentence or "x => y" in code is
+  // not a file; /dev/* and $VARS are left out.
+  const shellWrites = (cmd: string): Array<{ path: string; op: FileOp }> => {
+    const out: Array<{ path: string; op: FileOp }> = []
+    const target = `('[^']*'|"[^"]*"|[^\\s;&|<>()'"\`]+)`
+    const keep = (raw: string, op: FileOp) => {
+      const p = raw.replace(/^(['"])(.*)\1$/, "$2").trim()
+      if (!p || /^[$&\-]/.test(p) || p.startsWith("/dev/") || !/[./]/.test(p)) return
+      out.push({ path: p, op })
+    }
+    // A heredoc's body is the file's text, not the command's.
+    cmd = String(cmd || "").replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n\s*\2\s*(?=\n|$)|$)/g, "<<$3")
+    const redirect = new RegExp(`(?<![-=<>])(>>?)(?![>&=|])\\s*${target}`, "g")
+    let r: RegExpExecArray | null
+    while ((r = redirect.exec(cmd))) keep(r[2], r[1] === ">>" ? "edited" : "wrote")
+    const tee = new RegExp(`(?:^|[\\s|;&(])tee((?:\\s+-[A-Za-z-]+)*)\\s+${target}`, "g")
+    while ((r = tee.exec(cmd))) keep(r[2], /-a\b|--append/.test(r[1]) ? "edited" : "wrote")
+    return out
+  }
   for (const line of String(transcript || "").split("\n")) {
     const m = line.match(/^→ ([^\s(]+)\((.*?)\)?\s*$/)
     if (!m) continue
+    if (m[1] === "Bash") {
+      for (const w of shellWrites(field(m[2], "command"))) {
+        add(w.path, w.op, null)
+        byPath.get(w.path)!.shell = true
+      }
+      continue
+    }
     const op = fileOpOf(m[1])
     if (!op) continue
     const input = m[2]
@@ -99,6 +136,17 @@ export function runFilesOf(transcript: string, answer: string): RunFiles {
       else if (typeof obj.new_source === "string") change = { before: "", after: obj.new_source, isNew: false }
     }
     add(path, op, op === "read" ? null : change)
+  }
+  // The compare's paths are absolute; the log's may be the workspace's.
+  for (const c of changed || []) {
+    const cp = String(c && c.path || "")
+    if (!cp || (c.op !== "wrote" && c.op !== "edited")) continue
+    let known: RunFile | null = null
+    for (const f of byPath.values()) if (f.path === cp || cp.endsWith("/" + f.path.replace(/^\.\//, ""))) { known = f; break }
+    if (known && known.op !== "read") continue
+    if (known) { known.op = c.op; known.n = 1; known.compared = true; continue }
+    add(cp, c.op, null)
+    byPath.get(cp)!.compared = true
   }
   const artifacts: Array<{ filename: string; mime: string }> = []
   const tag = /<agentx-artifact>([\s\S]*?)<\/agentx-artifact>/gi
@@ -133,7 +181,9 @@ export function mergeRunFiles(all: RunFiles[]): RunFiles {
   for (const r of all || []) {
     for (const f of r.files) {
       const g = byPath.get(f.path)
-      if (!g) { byPath.set(f.path, { path: f.path, op: f.op, n: f.n, changes: f.changes.slice() }); continue }
+      if (!g) { byPath.set(f.path, { path: f.path, op: f.op, n: f.n, changes: f.changes.slice(), ...(f.shell ? { shell: true } : {}), ...(f.compared ? { compared: true } : {}) }); continue }
+      if (f.shell) g.shell = true
+      if (f.compared && g.op === "read") g.compared = true
       if (changes(f.op) > changes(g.op)) g.n = f.n
       else if (changes(f.op) === changes(g.op)) g.n += f.n
       if (rank[f.op] > rank[g.op]) g.op = f.op
@@ -199,7 +249,7 @@ export function runFileHtml(f: RunFile | null | undefined): string {
   if (!f) return `<p class="ax-wall__empty">This file is not in the list any more.</p>`
   const head = `<p class="wcx__at"><code>${esc(f.path)}</code> · ${esc(f.op)}${f.n > 1 ? ` in ${f.n} calls` : ""}</p>`
   if (!f.changes.length) {
-    return head + `<p class="ax-wall__empty">${f.op === "read" ? "Read by the run. Its log keeps the path, not the content." : "The change was too long to keep in the run's log."}</p>`
+    return head + `<p class="ax-wall__empty">${f.op === "read" ? "Read by the run. Its log keeps the path, not the content." : f.shell ? "Written by a shell command. The run's log keeps the command, not the content." : f.compared ? "Changed during the run: found by comparing the workspace and project before and after it. The run's log does not say how." : "The change was too long to keep in the run's log."}</p>`
   }
   const lines = (s: string, cls: string) => s.split("\n").map((l) => `<tr class="${cls}"><td class="wdf__c">${esc(l)}</td></tr>`).join("")
   return head + f.changes.map((c, i) =>

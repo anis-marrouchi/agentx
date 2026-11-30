@@ -96,6 +96,9 @@ import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
 import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { resolve } from "path"
+import { homedir } from "os"
+import { changedBetween, snapshotFolders, type ChangedFile, type FolderSnapshot } from "./run-file-snapshot"
+import { findProjectRoot } from "@/daemon/project-files-api"
 import { WorkflowStore, matchWorkflow } from "@/workflows"
 import { workflowHintText } from "@/workflows/follow-up"
 import { judgeFigures, recordUnsourcedFigure } from "@/gates/unsourced-figure"
@@ -330,6 +333,13 @@ export interface TaskRecord {
   transcriptStamps?: OutStamp[]
   /** The home the run held the lease on (#2084): counted per week. */
   home?: string
+  /** Files new or changed in the agent's workspace and project during the
+   *  run, by comparing folders before and after (run-file-snapshot.ts,
+   *  #2777). Absolute paths. */
+  changedFiles?: ChangedFile[]
+  /** "pending" while that compare runs: the record is saved again with
+   *  changedFiles when it ends. */
+  filesCompare?: "pending"
 }
 
 /** Outcome of AgentRegistry.continueFinishedTask. `taskId` is the new run's
@@ -1101,6 +1111,8 @@ export class AgentRegistry {
    *  context can carry a whole conversation history. Read by A2A
    *  delegation to find who started the caller's turn (#277). */
   private runningContexts = new Map<string, NonNullable<AgentTask["context"]>>()
+  /** Each running task's folder snapshot from its start (#2777). */
+  private runSnapshots = new Map<string, Promise<FolderSnapshot>>()
   /** Idempotent cleanup per running task id, for runs that end before their
    *  own `finally` can run. */
   private runReleases: Map<string, (response: AgentResponse | undefined) => void> = new Map()
@@ -3208,6 +3220,7 @@ export class AgentRegistry {
       else delete task.context.person
     }
     this.runningContexts.set(runningTask.id, task.context ?? {})
+    this.startRunSnapshot(runningTask.id, task.agentId, state.def.workspace)
     if (task.onStart) { try { task.onStart(runningTask.id) } catch { /* caller bug must not break the run */ } }
 
     // AbortController for operator stop / replace. Stored under the running
@@ -3518,7 +3531,11 @@ export class AgentRegistry {
           ...(output.stamps.length ? { transcriptStamps: output.stamps } : {}),
           ...(task.leaseHome ? { home: task.leaseHome } : {}),
         }
+        const before = this.runSnapshots.get(runningTask.id)
+        this.runSnapshots.delete(runningTask.id)
+        if (before) record.filesCompare = "pending"
         this.persistTaskRecord(record)
+        if (before) void this.finishRunSnapshot(record, before)
         // Stash a one-line summary so the dashboard card can show "what the
         // agent did last" without reading from disk on every snapshot.
         const rawSummary = (record.responseText || record.error || "").trim()
@@ -5608,6 +5625,38 @@ export class AgentRegistry {
     const file = resolve(dir, `${this.safe(record.id)}.json`)
     writeFileSync(file, JSON.stringify(record, null, 2), "utf-8")
     this.sessionIndex?.note(record)
+  }
+
+  /** Note the files in the agent's workspace and its project as the run
+   *  starts (run-file-snapshot.ts, #2777). Best effort. */
+  private startRunSnapshot(runId: string, agentId: string, workspace: string | undefined): void {
+    if (!workspace) return
+    try {
+      const ws = resolve(process.cwd(), workspace)
+      const worktreeRoots = Object.values(this.config.agents ?? {}).map((a: { worktrees?: { root?: string } }) => a.worktrees?.root).filter((r): r is string => !!r)
+      const project = findProjectRoot(workspace, "", {
+        record: (id) => this.getTaskRecord(agentId, id),
+        recent: () => this.listTaskHistory(agentId, 5).map((r) => r.id),
+      }, process.cwd(), homedir(), worktreeRoots)
+      const roots = project && project !== ws ? [ws, project] : [ws]
+      this.runSnapshots.set(runId, snapshotFolders(roots).catch(() => ({ roots, files: new Map(), partial: true })))
+    } catch (e: any) {
+      this.log(`[${agentId}] run file snapshot not taken: ${e?.message}`)
+    }
+  }
+
+  /** Compare the folders again and save the record with what changed. */
+  private async finishRunSnapshot(record: TaskRecord, before: Promise<FolderSnapshot>): Promise<void> {
+    let changed: ChangedFile[] = []
+    try {
+      const b = await before
+      changed = changedBetween(b, await snapshotFolders(b.roots))
+    } catch (e: any) {
+      this.log(`[${record.agentId}] run file compare failed: ${e?.message}`)
+    }
+    delete record.filesCompare
+    if (changed.length) record.changedFiles = changed
+    try { this.persistTaskRecord(record) } catch (e: any) { this.log(`[${record.agentId}] task history persist failed: ${e?.message}`) }
   }
 
   /** The runs that share a chat with one run (#2101 R4), read from the

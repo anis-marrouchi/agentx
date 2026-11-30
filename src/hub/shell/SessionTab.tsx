@@ -19,18 +19,32 @@ import {
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString()
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+/** The parts of a run's record (registry.ts TaskRecord) the files read. */
+interface RunRecord {
+  transcript?: string; responseText?: string; message?: string; endedAt?: string
+  changedFiles?: Array<{ path: string; op: "wrote" | "edited" }>; filesCompare?: "pending"
+}
+/** How long a pending compare is waited for: past it the node is taken to have
+ *  lost it (a restart), so the list stops asking. */
+const COMPARE_WAIT_MS = 2 * 60_000
+const comparing = (rec: RunRecord) =>
+  rec.filesCompare === "pending" && Date.now() - (Date.parse(rec.endedAt || "") || 0) < COMPARE_WAIT_MS
+
 /** A finished run's files, from its record (GET /api/task/history). One
  *  cache key for the Session tab and Run artifacts: a run is read once. */
 export function runFilesQuery(r: { node: string; agent: string; task: string }, attached: string[] = []) {
   return {
     queryKey: ["run-files", r.node, r.agent, r.task],
     queryFn: async (): Promise<RunFiles> => {
-      const rec = await apiGet<{ transcript?: string; responseText?: string; message?: string }>("/api/task/history?" + q({ node: r.node, agent: r.agent, task: r.task }))
-      const files = runFilesOf(rec.transcript || "", rec.responseText || "")
+      const rec = await apiGet<RunRecord>("/api/task/history?" + q({ node: r.node, agent: r.agent, task: r.task }))
+      const files = runFilesOf(rec.transcript || "", rec.responseText || "", rec.changedFiles)
       for (const a of [...attachedOf([rec.message || ""]), ...attached]) if (!files.attached.includes(a)) files.attached.push(a)
+      if (comparing(rec)) files.comparing = true
       return files
     },
     staleTime: 60_000,
+    // The node saves the record again when its folder compare ends (#2777).
+    refetchInterval: (query: { state: { data?: RunFiles } }) => (query.state.data?.comparing ? 2_000 : false),
   }
 }
 

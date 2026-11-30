@@ -106,20 +106,20 @@ export function projectRootOf(paths: string[], workspace: string, cwd = process.
 
 export interface ProjectRuns {
   /** The run in view: its record's transcript, or null while it has none. */
-  record: (taskId: string) => { transcript?: string } | null
+  record: (taskId: string) => { transcript?: string; changedFiles?: Array<{ path: string; op: "wrote" | "edited" }> } | null
   /** The agent's newest finished runs' ids, newest first. */
   recent: () => string[]
 }
 
 /** The repo the agent works in, for the run in view (see the head of this file). */
 export function findProjectRoot(workspace: string, taskId: string, runs: ProjectRuns, cwd = process.cwd(), home = homedir(), worktreeRoots: string[] = []): string | null {
-  const pathsIn = (transcript: string | undefined) => runFilesOf(transcript || "", "").files.map((f) => f.path)
+  const pathsIn = (rec: ReturnType<ProjectRuns["record"]>) => runFilesOf(rec?.transcript || "", "", rec?.changedFiles).files.map((f) => f.path)
   const own = taskId ? runs.record(taskId) : null
   if (own) {
-    const root = projectRootOf(pathsIn(own.transcript), workspace, cwd, home, worktreeRoots)
+    const root = projectRootOf(pathsIn(own), workspace, cwd, home, worktreeRoots)
     if (root) return root
   } else {
-    const paths = runs.recent().slice(0, RECENT_RUNS).flatMap((id) => pathsIn(runs.record(id)?.transcript))
+    const paths = runs.recent().slice(0, RECENT_RUNS).flatMap((id) => pathsIn(runs.record(id)))
     const root = projectRootOf(paths, workspace, cwd, home, worktreeRoots)
     if (root) return root
   }

@@ -34,6 +34,11 @@ import { SessionTab, runFilesQuery } from "./SessionTab"
 import { ChangesTab, FileTab, changesRequests, type ChangesPost, type OpenFile } from "./ChangesTab"
 import { TASKS_URL } from "../tasks"
 
+/** In the Files sheet the tab row ends before the sheet's close button
+ *  (32 px at 12 px from the edge, sheet.tsx): with Session and Changes the
+ *  tabs scroll inside that width, never under the button (390 px, #2777). */
+export const SHEET_TABS = "w-[calc(100%-2.5rem)]"
+
 /** GET /api/assistant/thread: the dashboard adds the node that holds it. */
 export interface ChatThreadReply {
   node?: string
@@ -189,7 +194,7 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
     // Run artifacts is always there (#2455), even before a conversation.
     return (
       <Tabs value="run" className="flex h-full min-h-0 flex-col px-3 pb-2" data-shell="tabs">
-        <TabsList variant="line" aria-label="Files" className={cn("shrink-0", inSheet && "pr-8")}>
+        <TabsList variant="line" aria-label="Files" className={cn("shrink-0", inSheet && SHEET_TABS)}>
           <TabsTrigger value="run" className="px-2 text-[13px]">Run artifacts</TabsTrigger>
         </TabsList>
         <TabsContent value="run" className="min-h-0 flex-1 overflow-y-auto pt-3">
@@ -279,7 +284,7 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex h-full min-h-0 flex-col px-3 pb-2" data-shell="tabs">
       {/* Line tabs, text only: the three fit the right column (orca-design). */}
-      <TabsList variant="line" aria-label="Files" className={cn("shrink-0", inSheet && "pr-8")}>
+      <TabsList variant="line" aria-label="Files" className={cn("shrink-0", inSheet && SHEET_TABS)}>
         <TabsTrigger value="run" className="px-2 text-[13px]">Run artifacts</TabsTrigger>
         {hasProject ? <TabsTrigger value="project" className="px-2 text-[13px]">Project</TabsTrigger> : null}
         <TabsTrigger value="workspace" className="px-2 text-[13px]">Workspace</TabsTrigger>
