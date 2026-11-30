@@ -195,10 +195,11 @@ The key goes to this machine's `.env` as `QWEN_LIVE_API_KEY`, and `agentx.json` 
 
 With **Qwen Live** picked, the desktop orb talks in full duplex:
 
-- Press the orb (or the talk key) once to start a live talk. You do not need to hold it: talk any time, and cut in while it speaks.
-- Ask for something that needs an agent: the voice says it is on it and keeps talking. When the agent's run ends, the voice tells you what it found.
-- Press the orb again to end the talk.
-- If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
+1. Press the orb (or the talk key) once to start a live talk. You do not need to hold it: talk any time, and cut in while it speaks.
+2. Ask for something that needs an agent. The voice says it is on it and keeps talking; when the agent's run ends, the voice tells you what it found.
+3. Press the orb again to end the talk.
+
+If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
 ## Boards
 
