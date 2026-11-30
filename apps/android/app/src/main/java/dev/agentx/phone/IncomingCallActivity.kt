@@ -71,7 +71,7 @@ class IncomingCallActivity : Activity() {
         }
         answer = button(R.string.call_answer) { answer() }
         decline = button(R.string.call_decline) {
-            TalkConnection.current?.takeIf { it.agentCall != null }?.end(DisconnectCause.REJECTED, R.string.call_declined, endedBy = "the phone (Decline)")
+            TalkConnection.current?.takeIf { it.agentCall != null }?.endIfRinging(DisconnectCause.REJECTED, R.string.call_declined, endedBy = "the phone (Decline)")
         }
         hangUp = button(R.string.talk_hang_up) { TalkService.hangUp(this) }
         val spacer = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) }

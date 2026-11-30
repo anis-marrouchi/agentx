@@ -20,6 +20,14 @@ class AgentCallLogicTest {
     }
 
     @Test
+    fun callIdKeepsTheComputersCallPrefix() {
+        // The computer's ids are "call-<8 hex>" and the push tag is "call-<id>" (#2727).
+        assertEquals("call-1a2b3c4d", AgentCallLogic.callIdFromTag("call-call-1a2b3c4d"))
+        assertEquals("call-1a2b3c4d", AgentCallLogic.callIdFromTag("p#https://mac.tail.ts.net#1call-call-1a2b3c4d"))
+        assertEquals("call-1a2b3c4d", AgentCallLogic.callIdFromTag("p#https://call-box.ts.net#1call-call-1a2b3c4d"))
+    }
+
+    @Test
     fun onlyThePushWithAnswerRings() {
         assertTrue(AgentCallLogic.isRinging(listOf("Answer", "Decline")))
         assertFalse(AgentCallLogic.isRinging(emptyList()))
