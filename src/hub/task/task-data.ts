@@ -234,19 +234,22 @@ export function statusLine(p: TaskPost, ownerName: string, now = Date.now()): st
 
 // --- The side panel's tabs (#2101 R18: R17's right column, a sheet on the phone) ---
 
-export type TaskTab = "plan" | "result" | "runs" | "facts" | "links"
+export type TaskTab = "run" | "plan" | "result" | "facts" | "links"
 
-/** The tabs that have something, in order, and the one open first: the
- *  result once there is one, else the plan, else the runs, else the facts.
- *  Facts is always there. */
-export function taskTabs(read: Pick<TaskRead, "post" | "plan">, pastRuns: number, links: number): { tabs: TaskTab[]; first: TaskTab } {
+/** The tabs that have something, in order, and the one open first. Run
+ *  (the run's artifacts, then the request's other runs) comes first and
+ *  opens first once the request has a run: Anis 2026-11-30, the side panel
+ *  of a job shows its run's artifacts and its earlier runs, as it used to.
+ *  Without a run: the result, else the plan, else the facts. Facts is
+ *  always there. `runs` counts every run of the request, the live one too. */
+export function taskTabs(read: Pick<TaskRead, "post" | "plan">, runs: number, links: number): { tabs: TaskTab[]; first: TaskTab } {
   const tabs: TaskTab[] = []
+  if (runs) tabs.push("run")
   if (read.plan.length) tabs.push("plan")
   if (read.post.result) tabs.push("result")
-  if (pastRuns) tabs.push("runs")
   tabs.push("facts")
   if (links) tabs.push("links")
-  const first = tabs.includes("result") ? "result" : tabs[0]
+  const first = runs ? "run" : tabs.includes("result") ? "result" : tabs[0]
   return { tabs, first }
 }
 

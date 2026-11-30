@@ -10,9 +10,10 @@
 //            live run as it streams (TaskRuns.tsx, T2).
 //   Composer the Hub chat's own (shell/Composer.tsx): a comment, or while a
 //            run goes, a steer, with Stop; Call, Hand to, Done, Drop below.
-//   Panel    Plan, Result, Runs (the past runs, each opening in place),
-//            Facts, Links as R17 tabs: a right column on a computer, a
-//            sheet from "Details" below 1181 px.
+//   Panel    Run (the run's artifacts, then the past runs, each opening
+//            in place: RunSide.tsx, open first once there is a run), Plan,
+//            Result, Facts, Links as R17 tabs: a right column on a
+//            computer, a sheet from "Details" below 1181 px.
 //
 // The thread is one 768 px column, as the feed. On `#page=task` (pages.ts, owner only):
 // the old post page (`#post=<id>`), the old run page and `/tasks/<id>` open
@@ -44,6 +45,7 @@ import {
 } from "./runs"
 
 const TaskRuns = lazy(() => import("./TaskRuns"))
+const RunSide = lazy(() => import("./RunSide"))
 
 const STATE_ICON: Record<string, { icon: string; tone: string }> = {
   in_progress: { icon: "loader-circle", tone: "text-primary" },
@@ -118,7 +120,7 @@ const usePanelWide = () => useSyncExternalStore(
   () => true,
 )
 
-const TAB_WORD: Record<TaskTab, string> = { plan: "Plan", result: "Result", runs: "Runs", facts: "Facts", links: "Links" }
+const TAB_WORD: Record<TaskTab, string> = { run: "Run", plan: "Plan", result: "Result", facts: "Facts", links: "Links" }
 
 function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot | undefined; now: number; run: string | null }) {
   const { post: p, plan, events } = read
@@ -185,14 +187,14 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
 
       {wide ? (
         <aside data-slot="task-panel" aria-label="Details" className="min-w-0 border-l border-border pl-4">
-          <TaskPanel read={read} live={live} now={now} run={run} nameOf={nameOf} runs={runs} past={view.past.length} openRuns={!!view.opened} links={links} watched={watched} onWatch={setWatched} />
+          <TaskPanel read={read} live={live} now={now} run={run} nameOf={nameOf} runs={runs} links={links} watched={watched} onWatch={setWatched} />
         </aside>
       ) : (
         <Sheet open={sheet} onOpenChange={setSheet}>
           <SheetContent side="right" closeLabel="Close details" aria-describedby={undefined}
             onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus() }}>
             <SheetTitle className="sr-only">Details</SheetTitle>
-            <TaskPanel read={read} live={live} now={now} run={run} nameOf={nameOf} runs={runs} past={view.past.length} openRuns={!!view.opened} links={links} watched={watched} onWatch={setWatched} inSheet />
+            <TaskPanel read={read} live={live} now={now} run={run} nameOf={nameOf} runs={runs} links={links} watched={watched} onWatch={setWatched} inSheet />
           </SheetContent>
         </Sheet>
       )}
@@ -200,16 +202,16 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
   )
 }
 
-/** Plan, Result, Runs, Facts, Links as R17 panel tabs (FilesPanel.tsx's
- *  look); the same panel in the phone's sheet. */
-function TaskPanel({ read, live, now, run, nameOf, runs, past, openRuns, links, watched, onWatch, inSheet = false }: {
+/** Run, Plan, Result, Facts, Links as R17 panel tabs (FilesPanel.tsx's
+ *  look); the same panel in the phone's sheet. Run opens first once the
+ *  request has a run, so a past run the address names opens there too. */
+function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch, inSheet = false }: {
   read: TaskRead; live: LiveSnapshot | undefined; now: number; run: string | null; nameOf: (id: string) => string
-  runs: RequestRun[]; past: number; openRuns: boolean; links: TaskLink[]; watched: string | null; onWatch: (id: string) => void; inSheet?: boolean
+  runs: RequestRun[]; links: TaskLink[]; watched: string | null; onWatch: (id: string) => void; inSheet?: boolean
 }) {
   const { post: p, plan } = read
-  const { tabs, first } = taskTabs(read, past, links.length)
-  // The address names a past run: open the Runs tab, where it opens in place.
-  const [tab, setTab] = useState<TaskTab>(() => (openRuns ? "runs" : first))
+  const { tabs, first } = taskTabs(read, runs.length, links.length)
+  const [tab, setTab] = useState<TaskTab>(first)
   const shown = tabs.includes(tab) ? tab : first
   return (
     <Tabs value={shown} onValueChange={(v) => setTab(v as TaskTab)} className={cn("flex h-full min-h-0 flex-col", inSheet && "px-3 pb-2 pt-1")} data-slot="task-tabs">
@@ -218,11 +220,16 @@ function TaskPanel({ read, live, now, run, nameOf, runs, past, openRuns, links, 
           <TabsTrigger key={t} value={t} className="px-2 text-[13px]">
             {TAB_WORD[t]}
             {t === "plan" && <span className="ml-1 text-muted-foreground tabular-nums">{planLabel(plan)}</span>}
-            {t === "runs" && <span className="ml-1 text-muted-foreground tabular-nums">{past}</span>}
+            {t === "run" && runs.length > 1 && <span className="ml-1 text-muted-foreground tabular-nums">{runs.length}</span>}
           </TabsTrigger>
         ))}
       </TabsList>
       <div className="min-h-0 flex-1 overflow-y-auto pt-3">
+        <TabsContent value="run">
+          <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-24 w-full rounded-xl" />}>
+            <RunSide runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} watched={watched} onWatch={onWatch} />
+          </Suspense>
+        </TabsContent>
         <TabsContent value="plan"><PlanSteps plan={plan} nameOf={nameOf} /></TabsContent>
         {p.result && (
           <TabsContent value="result" className="flex flex-col gap-2">
@@ -230,11 +237,6 @@ function TaskPanel({ read, live, now, run, nameOf, runs, past, openRuns, links, 
             <Prose text={p.result.text} className="px-1" />
           </TabsContent>
         )}
-        <TabsContent value="runs">
-          <Suspense fallback={<Skeleton aria-label="Loading the runs" className="h-24 w-full rounded-xl" />}>
-            <TaskRuns runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} part="past" watched={watched} onWatch={onWatch} />
-          </Suspense>
-        </TabsContent>
         <TabsContent value="facts"><FactList facts={taskFacts(p)} now={now} /></TabsContent>
         <TabsContent value="links"><LinkRow links={links} /></TabsContent>
       </div>
