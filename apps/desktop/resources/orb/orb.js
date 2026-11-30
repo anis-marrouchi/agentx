@@ -39,7 +39,7 @@
 // orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
 // Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
-// press starts a live talk that goes on hands-free: the microphone goes to
+// press (a tap is enough) starts a live talk that goes on hands-free: the microphone goes to
 // the app as 16 kHz PCM16 and the voice comes back as 24 kHz PCM16, played
 // in order; a cut-in drops what is queued. A press, the talk key or Escape
 // ends it. When it cannot start, the orb records turn by turn as before.
@@ -323,11 +323,12 @@
   let liveOpening = false // the app is opening the talk
   let liveHeld = false // still held while it opened: a failure goes on turn by turn
 
-  /** True when a live talk started (or is starting); false: record turn by turn. */
-  async function tryLive() {
+  /** True when a live talk started (or is starting); false: record turn by turn.
+   *  `held`: the press is still down; a tap (not held) never records turn by turn. */
+  async function tryLive(held = true) {
     if (!bridge || !bridge.liveStart) return false
     liveOpening = true
-    liveHeld = true
+    liveHeld = held
     stopPlaying(false)
     let r
     try {
@@ -698,7 +699,8 @@
   // --- The orb: hold to talk, drag to move, tap to stop ---
   // A move of more than 4 px drags the window; a press in idle records until
   // release; a press while the agent works or speaks stops it; a tap in idle
-  // while the pill shows a note puts the note away.
+  // while the pill shows a note puts the note away; any other tap in idle
+  // starts a live talk when Qwen Live is on (#2796).
   let press = null
   orb.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return
@@ -754,6 +756,10 @@
       stopReading()
       render({ state: "idle" })
       bridge?.cancel()
+    } else if (!press.dragging && press.before === "idle" && !press.stopped && !(live || liveOpening || rec || wanted)) {
+      // A tap in idle starts a live talk when Qwen Live is on (#2796: "press
+      // once, no need to hold"). With the classic engine a tap does nothing.
+      void tryLive(false)
     }
     bridge?.dragEnd()
     press = null

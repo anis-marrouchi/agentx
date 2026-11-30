@@ -59,6 +59,7 @@ export function attachVoiceLive(server: Server, deps: {
     wss.handleUpgrade(req, socket, head, (ws) => {
       const s = deps.session(ws, req)
       if ("refuse" in s) {
+        deps.log(`[voice-live] not started, back to turn by turn: ${s.refuse}`)
         ws.send(JSON.stringify({ type: "note", text: s.refuse }))
         ws.send(JSON.stringify({ type: "end", reason: "not_set_up", fallback: true }))
         ws.close(1000)

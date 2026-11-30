@@ -38,10 +38,15 @@ export function setupOrbLive(o: OrbLiveOptions): void {
 
   /** The daemon's voice settings say live, read fresh on each press: a change needs no restart. */
   async function wanted(): Promise<boolean> {
-    if (o.remote) return false
+    if (o.remote) {
+      o.log("orb live: not used (the daemon is on another machine); talking turn by turn")
+      return false
+    }
     try {
       const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
-      return r.ok && liveIsOn(await r.json())
+      const on = r.ok && liveIsOn(await r.json())
+      if (!on) o.log(`orb live: not used (${r.ok ? "Settings › Voice engine is classic" : `voice settings answered ${r.status}`})`)
+      return on
     } catch (err) {
       o.log("orb live: the daemon's voice settings did not answer; talking turn by turn", err)
       return false
@@ -56,6 +61,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     newTurn()
     showView({ state: "listening", title: TITLE, text: "Connecting…" })
     const token = await ownerToken()
+    if (!token) o.log("orb live: did not start (no owner token from the Hub); talking turn by turn")
     if (!token) return { ok: false, note: "Live voice needs the owner's token from the Hub. I'll carry on turn by turn." }
     const r = await link.start(liveUrlOf(o.daemonUrl, await chosenAgentId()), token)
     if (r.ok) showView({ state: "listening", title: TITLE, text: liveText(0) })
