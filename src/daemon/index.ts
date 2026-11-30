@@ -110,6 +110,7 @@ import { defaultNotifyChannel } from "@/notify/push-settings"
 import { pushToOwner } from "@/notify/owner-push"
 import { SensorRunner } from "@/sensors/runner"
 import { localAlert, localSettings, notify, readHold, writeCallHold, NotificationQueue, type Sender } from "@/notify"
+import { PlanHoldAlerts } from "@/agents/plan-hold-alert"
 import { DEFAULT_TELL_SETTINGS, OwnerGate, splitTitle, TOLD_KEEP_DAYS, toldOfBody, ToldLedger, type TellKind, type TellMeta } from "@/notify/told"
 import { attachReach, type AttachedReach } from "@/notify/reach-attach"
 import { DEFAULT_REACH_SETTINGS } from "@/notify/reach"
@@ -1186,6 +1187,24 @@ export class AgentXDaemon {
             log: this.log,
             signal: (agentId, ref, detail) => emitSignal({ kind: "waiting_step_unfiled", agentId, ref, detail }),
           }, run))
+          // retro:01M8K2QRYHGX0V5MD4QKZTPAM7 (#2712): one alert per plan-hold
+          // window that keeps open requests of claude-code agents from running.
+          const planHolds = new PlanHoldAlerts()
+          this.registry.setPlanHoldAlert((hold, account) => {
+            if (this.config.session.planHoldAlert === false) return
+            const now = Date.now()
+            const agents = this.config.agents as Record<string, { tier?: string }>
+            const openHeld = reqs.store.listOpen().filter((r) => agents[r.agentId]?.tier === "claude-code").length
+            const alert = planHolds.take({
+              account, reason: hold.reason, openHeld, now,
+              ...(hold.resetsAt !== undefined ? { resetsAt: hold.resetsAt } : {}),
+              ...(hold.thresholdKey ? { thresholdKey: hold.thresholdKey } : {}),
+            })
+            if (!alert) return
+            this.log(`[plan-hold] ${alert.title}`)
+            void this.notifyOwner(alert.title, alert.text, "plan-hold", 4, { key: `plan-hold:${account}:${hold.resetsAt ?? now}` })
+              .catch((e: any) => this.log(`[plan-hold] alert not sent: ${e?.message ?? e}`))
+          })
         }
         // Request status was removed (#1950): its old tables leave the
         // database once, their rows exported to .agentx first.
