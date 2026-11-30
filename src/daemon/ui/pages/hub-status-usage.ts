@@ -265,6 +265,11 @@ export function hubAgentsShown(): number {
 }
 
 /** A list of usage rows with their bars and resets, and when they were read. */
+/** #2113 F2: an account with no reading says so, instead of an empty section. */
+export function hubAccountRowsHtml(rows: HubUseView[], source: string, now: number, esc: (s: unknown) => string): string {
+  return rows.length ? hubRowsHtml(rows, source, now, esc) : '<p class="hsu__read">No limits read yet</p>'
+}
+
 export function hubRowsHtml(rows: HubUseView[], source: string, now: number, esc: (s: unknown) => string): string {
   const newest = rows.length ? Math.max(...rows.map((r) => r.at)) : 0
   const read = !newest ? ""
@@ -326,7 +331,7 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
     // R28d: a section per account, the one new runs use first.
     const accts = use.accounts.filter((a) => a.active).concat(use.accounts.filter((a) => !a.active))
     body = accts.map((a) => '<p class="hsu__acct"><b>' + esc(a.label || a.name) + "</b>" + (a.active ? '<span class="hsu__in">In use</span>' : "") + "</p>" +
-      (a.signedOut ? '<p class="hsu__read">Signed out</p>' : hubRowsHtml(a.active ? rows : hubUsageRows(a.rows, now), a.source, now, esc))).join("")
+      (a.signedOut ? '<p class="hsu__read">Signed out</p>' : hubAccountRowsHtml(a.active ? rows : hubUsageRows(a.rows, now), a.source, now, esc))).join("")
   } else {
     // #2594: an engine AgentX has no reader for says why, from its registry entry.
     const why = !rows.length && !(use && use.unread) && info && info.unread

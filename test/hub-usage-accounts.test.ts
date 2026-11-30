@@ -207,6 +207,16 @@ describe("hubUsageFromPlan: accounts (R28d) and the #2314 review notes", () => {
     ])
   })
 
+  it("a Codex reading the CLI was asked for is labelled Read, not as of the last run (#2113 F2)", () => {
+    const u = hubUsageFromPlan({
+      codex: { readAt: now, source: "asked", windows: [{ window: "five_hour", utilization: 0.1 }] },
+      accounts: { codex: [{ name: "default", active: true }, { name: "codex-3", active: false, readAt: now, source: "asked", windows: [{ window: "seven_day", utilization: 0.16 }] }, { name: "codex-2", active: false, readAt: now, source: "session", windows: [{ window: "seven_day", utilization: 0.2 }] }] },
+    }, now)
+    const codex = u.engines.find((e) => e.engine === "codex-cli")!
+    expect(codex.source).toBe("plan")
+    expect(codex.accounts!.map((a) => [a.name, a.source])).toEqual([["default", "plan"], ["codex-3", "plan"], ["codex-2", "session"]])
+  })
+
   it("keeps an engine with added accounts even when the account in use has no reading", () => {
     const u = hubUsageFromPlan({ accounts: { codex: [{ name: "default", active: true }, { name: "team", active: false, readAt: now, windows: [{ window: "five_hour", utilization: 0.5 }] }] } }, now)
     expect(u.engines).toEqual([{
@@ -370,6 +380,12 @@ describe("status bar: a section per account (R28d)", () => {
     expect(html).toContain("Read 3 min ago")
     expect(html).toContain('<p class="hsu__acct"><b>out</b></p><p class="hsu__read">Signed out</p>')
     expect(html).not.toContain("not known")
+  })
+
+  it("an account with no reading says so instead of an empty section (#2113 F2)", () => {
+    const blank = { ...use, accounts: [...use.accounts, { name: "codex-3", active: false, rows: [], readAt: null, source: "session" }] }
+    const html = hubEnginePopHtml("claude-code", blank, active, [], now, esc, icon, true)
+    expect(html).toContain('<p class="hsu__acct"><b>codex-3</b></p><p class="hsu__read">No limits read yet</p>')
   })
 
   it("with one account, no account headings", () => {
