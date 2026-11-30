@@ -35,13 +35,27 @@ export function liveAgentOf(config: DaemonConfig, url: string | undefined): stri
   return config.node.defaultAgent || Object.keys(config.agents)[0] || ""
 }
 
+/** Qwen Live voices of each sound, checked on the live endpoint 2026-11-30
+ *  (3.1 realtime-flash): median pitch daniel 117 Hz, hannah 195 Hz. Sent
+ *  nothing, Qwen speaks longanqian_v3.1, a woman's voice (261 Hz). */
+export const QWEN_LIVE_MALE_VOICE = "daniel"
+export const QWEN_LIVE_FEMALE_VOICE = "hannah"
+
+/** The voice an agent speaks with in a live talk: its own `voice.qwen`,
+ *  else a woman's voice when its `voice.gender` is female, else a man's. */
+export function liveVoiceOf(config: DaemonConfig, agent: string): string {
+  const v = config.agents[agent]?.voice
+  if (v?.qwen) return v.qwen
+  return v?.gender === "female" ? QWEN_LIVE_FEMALE_VOICE : QWEN_LIVE_MALE_VOICE
+}
+
 /** One task, run through this daemon's own /ask: the orb's call path. */
 export function askVia(askUrl: string) {
   return async (agent: string, message: string, signal: AbortSignal): Promise<string> => {
     const r = await fetch(askUrl, {
       method: "POST", signal,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, agent, session: "voice-live" }),
+      body: JSON.stringify({ message, agent, session: "voice-live", live: true }),
     })
     const data: any = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(typeof data?.error === "string" ? data.error : `ask answered ${r.status}`)
@@ -104,7 +118,7 @@ export function liveSessionFactory(o: {
     const name = a?.name || agent
     const instructions = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
     return new LiveSession(socket, {
-      qwen: { ...qwen, instructions }, agent, ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       ...(chat ? { record: chat.record } : {}),
     })
   }

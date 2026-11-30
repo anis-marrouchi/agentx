@@ -189,6 +189,11 @@ export interface AgentTask {
    *  open. A queued /send/agent has no such caller and waits longer, so
    *  its message is not dropped behind long runs (#1258). */
   slotWaitMs?: number
+  /** A task the live voice handed over while the person waits in the talk
+   *  (#2796): it may take one slot over the agent's maxConcurrent, so it
+   *  does not wait for the agent's other runs to end. The node's own cap
+   *  (admission) still holds. */
+  extraSlot?: boolean
   /** How to re-enter this run if a restart cuts it off (agents/resume).
    *  Absent: recorded as a direct run with this task's context. */
   origin?: import("./resume/origin").RunOrigin

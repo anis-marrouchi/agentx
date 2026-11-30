@@ -239,6 +239,10 @@ const voiceSchema = z.object({
   fallbacks: z.array(z.string().min(1)).optional(),
   elevenlabsVoiceId: z.string().optional(),
   gender: z.enum(["female", "male", "neutral"]).optional(),
+  /** The Qwen Live voice of this agent in a live talk (#2796), e.g.
+   *  "daniel", "eric_v3.1", "hannah". Unset: a man's voice, or a woman's
+   *  when gender is female. Qwen's error lists the voices it accepts. */
+  qwen: z.string().min(1).optional(),
   /** A few words on manner, e.g. "warm, upbeat, a little playful". */
   style: z.string().optional(),
   /** The one-line self-introduction used on first contact. */
