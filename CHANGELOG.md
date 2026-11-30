@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.342.2](https://github.com/anis-marrouchi/agentx/compare/v0.342.1...v0.342.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **desktop:** orb pill phrases follow the spoken voice ([#2708](https://github.com/anis-marrouchi/agentx/issues/2708)) ([#2735](https://github.com/anis-marrouchi/agentx/issues/2735)) ([c3cf619](https://github.com/anis-marrouchi/agentx/commit/c3cf619556d573f9e64d9eaec26a7e4ffe1a53ea))
+
 ## [0.342.1](https://github.com/anis-marrouchi/agentx/compare/v0.342.0...v0.342.1) (2026-11-30)
 
 
