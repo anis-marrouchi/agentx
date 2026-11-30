@@ -34,3 +34,15 @@ The parts never fetch anything. A page reads its data and passes it through `src
 ## Sources
 
 `ToolCall`, `Reasoning` and `ApprovalCard` follow the matching parts of shadcn/ui AI Elements (MIT). `AgentPlan` and the state set are AgentX's own. The notice is in `src/hub/ui/NOTICE.md`.
+
+## Check it worked
+
+1. **Browser:** open the Hub as its owner and go to `#page=catalog`.
+2. Scroll to **Agent parts**. Each of the four parts shows in every state, with the same icon and word for a state.
+3. Open a task that has a plan and select the **Plan** tab. Its checklist looks like the `AgentPlan` in the catalog, and the header reads how many steps are done out of all of them.
+
+## If something is wrong
+
+- **`#page=catalog` does not open:** the catalog is for the Hub's owner only. Sign in as the owner.
+- **A state shows a different icon or word on one page:** that page draws the state itself instead of using the parts. File an issue naming the page.
+- **The Plan tab is empty:** the request has no plan yet. Plans appear once an agent writes one; see [Tracked plans](../jobs/tracked-plans.md).
