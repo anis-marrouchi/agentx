@@ -41,7 +41,7 @@ export function DataView({ name, title, summary, tone, table, children, classNam
 }) {
   const [asTable, setAsTable] = useState(false)
   return (
-    <section data-slot="data-view" data-view={name} aria-label={title} className={cn("flex w-full min-w-0 flex-col gap-3 rounded-xl border border-border bg-card/50 p-4 shadow-xs", className)}>
+    <section data-slot="data-view" data-view-name={name} aria-label={title} className={cn("flex w-full min-w-0 flex-col gap-3 rounded-xl border border-border bg-card/50 p-4 shadow-xs", className)}>
       <header className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="text-[13px] font-medium">{title}</h3>

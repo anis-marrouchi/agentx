@@ -1,6 +1,8 @@
 // Data views (#2755, orca-design advanced-components.md): the adapters turn
 // daemon records into the views' input, and each view says its answer in its
 // summary line and gives a table. Invented data.
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -158,5 +160,27 @@ describe("views", () => {
     expect(out).toContain(">20%<")
     expect(out).toContain('data-slot="daily-tokens-cache" aria-pressed="false"')
     expect(html(createElement(DailyTokens, { days, agents: [{ name: "Coder", tokens: 75 }], agentsTotal: 300 }))).toContain(">25%<")
+  })
+
+  it("carries no attribute the Hub's page-wide click handler acts on, so a switch changes only the view", () => {
+    // wall.client.ts answers clicks on any element matching this list (data-view
+    // there means Feed/List and rewrote the address to an empty feed).
+    const src = readFileSync(join(__dirname, "../src/daemon/ui/pages/wall.client.ts"), "utf8")
+    const list = src.match(/ev\.target\.closest\('(\[data-act\][^']*)'\)/)?.[1]
+    expect(list).toBeTruthy()
+    const caught = [...list!.matchAll(/\[(data-[a-z-]+)\]/g)].map((m) => m[1])
+    expect(caught).toContain("data-view")
+    const lanes = laneParts([{ idx: 1, name: "Build", agentId: "dev", state: "done", dispatchedAt: 0, updatedAt: H }], (id) => id)
+    const run = waterfallParts([{ nodeId: "a", status: "failed", startedAt: "2026-01-01T00:00:00.000Z", at: "2026-01-01T00:00:01.000Z", durationMs: 1000 }])
+    const windows = usageParts([{ name: "Claude", active: true, rows: [{ window: "seven_day", utilization: 0.6, resetsAt: 7 * D }] }])
+    const days = dayParts([{ day: "2026-01-01", tasks: 1, input: 0, output: 5, cacheRead: 20, cacheCreate: 0 }])
+    const out = [
+      html(createElement(RequestLanes, { steps: lanes, now: H })),
+      html(createElement(RunWaterfall, { steps: run, onRetry: () => {} })),
+      html(createElement(UsageMeter, { windows, now: 3.5 * D, onSwitch: () => {} })),
+      html(createElement(DailyTokens, { days, agents: [{ name: "Coder", tokens: 25 }], today: "2026-01-01" })),
+    ].join("")
+    expect(out.match(/data-slot="data-view"/g)).toHaveLength(4)
+    for (const attr of caught) expect(out).not.toMatch(new RegExp(`\\s${attr}=`))
   })
 })
