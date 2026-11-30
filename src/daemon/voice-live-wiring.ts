@@ -9,6 +9,8 @@ import type { DaemonConfig } from "./config"
 import { LiveSession, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
+import { liveInstructions, personaOf, LIVE_HISTORY_TURNS, type LiveTurn } from "@/voice/live/context"
+import type { AssistantStore } from "./assistant-store"
 
 /** Qwen's settings when a live talk can open, or why it cannot. */
 export function liveConfigOf(config: DaemonConfig): QwenLiveConfig | { refuse: string } {
@@ -47,18 +49,64 @@ export function askVia(askUrl: string) {
   }
 }
 
+/** One agent's chat as a live talk sees it: what was said, and where a
+ *  talk's own exchanges are kept. */
+export interface LiveChat {
+  history: LiveTurn[]
+  record: (said: string, answer: string) => void
+}
+
+/**
+ * The agent's newest Hub chat, the one the classic orb and the Hub chat
+ * reopen (#2101): its last turns go into the voice's instructions, and each
+ * spoken exchange is added to it. With no chat yet, the first exchange
+ * starts one.
+ */
+export function assistantChat(store: AssistantStore, agent: string): LiveChat {
+  let threadId = store.listThreads(1, agent)[0]?.id
+  const history: LiveTurn[] = threadId
+    ? store.messages(threadId)
+      .filter((m) => m.status === "done" && m.content && !m.notice)
+      .slice(-LIVE_HISTORY_TURNS)
+      .map((m) => ({ role: m.role, content: m.content }))
+    : []
+  return {
+    history,
+    record: (said, answer) => {
+      const question = said || "(spoken)"
+      if (!threadId) threadId = store.createThread(agent, null, question).id
+      const seq = store.appendTurn(threadId, question)
+      store.resolve(threadId, seq, answer || "(no answer)", "done")
+    },
+  }
+}
+
 export function liveSessionFactory(o: {
   config: () => DaemonConfig
   askUrl: string
   usage: LiveUsageStore
   log: (line: string) => void
+  /** The agent's chat; none when the node has no SQLite. */
+  chat?: (agent: string) => LiveChat | undefined
   ws?: WsFactory
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveSession | { refuse: string } => {
     const cfg = o.config()
     const qwen = liveConfigOf(cfg)
     if ("refuse" in qwen) return qwen
-    return new LiveSession(socket, { qwen, agent: liveAgentOf(cfg, req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws })
+    const agent = liveAgentOf(cfg, req.url)
+    let chat: LiveChat | undefined
+    try { chat = o.chat?.(agent) } catch (e: any) {
+      // The talk still opens, as the agent but without the chat so far.
+      o.log(`[voice-live] chat of ${agent} not read: ${e?.message ?? e}`)
+    }
+    const a = cfg.agents[agent]
+    const name = a?.name || agent
+    const instructions = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
+    return new LiveSession(socket, {
+      qwen: { ...qwen, instructions }, agent, ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      ...(chat ? { record: chat.record } : {}),
+    })
   }
 }
 

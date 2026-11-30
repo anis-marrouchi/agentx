@@ -38,6 +38,9 @@ export interface LiveSessionDeps {
   usage: LiveUsageStore
   log: (line: string) => void
   ws?: WsFactory
+  /** Keeps one exchange (the person's words, the voice's answer) in the
+   *  agent's chat, so the Hub and the next talk know what was said. */
+  record?: (said: string, answer: string) => void
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
   now?: () => number
@@ -66,16 +69,23 @@ export class LiveSession {
   private flushed = false
   private tasks = new Map<string, AbortController>()
   private ended = false
+  /** The exchange being heard and said, until the person speaks again. */
+  private heard = ""
+  private said = ""
 
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = d.now ?? Date.now
     this.startedAt = now()
     this.q = new QwenLive(d.qwen, {
       audio: (pcm) => { this.lastAudioAt = now(); this.flushed = false; this.orb.send(pcm) },
-      userSpeech: () => {
+      userSpeech: (words) => {
         // The person spoke over the voice: the orb drops what it has queued.
         if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) { this.flushed = true; this.text({ type: "flush" }) }
+        // The person speaks again after an answer: that exchange is over.
+        if (this.said.trim()) this.keepExchange()
+        this.heard += words
       },
+      voiceSpeech: (words) => { this.said += words },
       delegation: (t) => void this.runTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n")),
       usage: (s) => { this.seconds = s },
       closed: (reason) => this.end(reason, true),
@@ -134,9 +144,24 @@ export class LiveSession {
     this.text({ type: "working", tasks: this.tasks.size })
   }
 
+  /** Writes the finished exchange to the chat. A failure is logged, never
+   *  said: the talk goes on without the record. */
+  private keepExchange(): void {
+    const said = this.heard.trim(), answer = this.said.trim()
+    this.heard = ""
+    this.said = ""
+    if (!this.d.record || (!said && !answer)) return
+    try {
+      this.d.record(said, answer)
+    } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} exchange not kept in the chat: ${e?.message ?? e}`)
+    }
+  }
+
   private end(reason: string, fromUpstream: boolean): void {
     if (this.ended) return
     this.ended = true
+    this.keepExchange()
     for (const ac of this.tasks.values()) ac.abort()
     const note = fromUpstream ? CLOSED_NOTES[reason] : undefined
     if (note) this.text({ type: "note", text: note })
