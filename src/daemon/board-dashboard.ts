@@ -54,7 +54,8 @@ import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
 import { changeCliAccounts, cliAccountsView } from "@/agents/cli-accounts"
-import { sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
+import { pendingLogin, sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
+import { startNewAccount } from "@/agents/cli-account-add"
 import { markUsageOff } from "@/agents/claude-plan-usage"
 import { renderMeshPage } from "./ui/pages/mesh"
 import { fetchMeshAnalytics, fetchMeshDay, proxyNodeAnalytics, type NodeTarget } from "./mesh-analytics-api"
@@ -1189,6 +1190,8 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   //   GET  /api/admin/hub/accounts
   //   POST /api/admin/hub/accounts {provider, action: use|add|remove|auto, name, dir?, on?}
   //   POST /api/admin/hub/accounts {provider, action: login|code|cancel, name, code?}
+  //   POST /api/admin/hub/accounts {provider, action: add} (no name): sign in a new account (#2113 D1)
+  // Login emails leave here only, for the owner (#2113 D2, condition 4).
   // login runs the CLI's own sign-in in the account's folder (#2113 A3,
   // agents/cli-account-login.ts); code passes the sign-in page's code to it.
   if (path === "/api/admin/hub/accounts" && (method === "GET" || method === "POST")) {
@@ -1197,7 +1200,17 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
       const notes: string[] = []
       if (method === "POST") {
         const body = await readJson(req)
-        if (body?.action === "login" || body?.action === "code" || body?.action === "cancel") {
+        const adding = body?.provider && cliAccountsView().some((x) => x.provider === body.provider) ? pendingLogin(body.provider) : null
+        if (body?.action === "add" && !body.name && !body.dir) {
+          // Add account (#2113 D1): sign in first; the account is kept only once that worked.
+          const p = cliAccountsView().find((x) => x.provider === body.provider)
+          if (!p) { sendJson(res, 400, { error: "unknown provider" }); return }
+          await startNewAccount(p.provider)
+        } else if ((body?.action === "code" || body?.action === "cancel") && adding && adding.name === body.name) {
+          // The pop-up's code box and Cancel for the new account, which has no profile yet.
+          if (body.action === "code") sendLoginCode(adding.provider, adding.name, String(body.code ?? ""))
+          else stopLogin(adding.provider, adding.name)
+        } else if (body?.action === "login" || body?.action === "code" || body?.action === "cancel") {
           const p = cliAccountsView().find((x) => x.provider === body.provider)
           const prof = p?.profiles.find((x) => x.name === body.name)
           if (!p || !prof) { sendJson(res, 404, { error: `no ${String(body.provider)} account named ${String(body.name)}` }); return }

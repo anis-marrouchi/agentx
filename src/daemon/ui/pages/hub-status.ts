@@ -10,6 +10,12 @@ import { tip } from "../components"
 import { HUB_USAGE_POP_HTML } from "./hub-status-usage"
 import { hubPanelResetHtml } from "./hub-panels"
 
+/** A CLI sign-in under way or just ended (cli-account-login.ts LoginView). */
+export interface HubAccountLogin {
+  name: string; state: "running" | "done" | "failed"; url?: string; wantsCode: boolean; error?: string
+  pending?: boolean; added?: string; email?: string; terminal?: string
+}
+
 /** One provider row of the account picker (#2101 P9b): what GET /api/admin/hub/accounts returns. */
 export interface HubAccountsProvider {
   provider: string; label: string; envVar: string; signIn: string; active: string
@@ -17,11 +23,15 @@ export interface HubAccountsProvider {
   inAppSignIn?: boolean
   profiles: Array<{
     name: string; dir: string; exists: boolean
+    /** #2113 D2: the login email and plan, from the CLI (owner only). */
+    email?: string; plan?: string
     /** #2113 A2: from the CLI, read when the picker opens (5-min cache). */
     signIn?: "signed-in" | "signed-out" | "unknown"
     /** #2113 A3: the CLI's sign-in under way for this account, if any. */
-    login?: { state: "running" | "done" | "failed"; url?: string; wantsCode: boolean; error?: string } | null
+    login?: HubAccountLogin | null
   }>
+  /** #2113 D1: the new account being signed in from Add account, shown in the pop-up. */
+  adding?: HubAccountLogin | null
   /** Auto switch (#2351): on, offered for this provider, and the last switch AgentX made. */
   auto?: boolean; autoAvailable?: boolean
   /** Plan usage reading is off: the auto switch cannot tell which account has room (#2634 review S4). */
@@ -45,14 +55,14 @@ export function hubAccountsText(view: HubAccountsProvider[]): string {
 
 /** Some account's sign-in is waiting on the browser: the picker reads again soon. */
 export function hubAccountsLoginRunning(view: HubAccountsProvider[]): boolean {
-  return view.some((p) => p.profiles.some((x) => x.login?.state === "running"))
+  return view.some((p) => p.adding?.state === "running" || p.profiles.some((x) => x.login?.state === "running"))
 }
 
 /** The owner is typing in the picker (a sign-in code, a new account): a read
  *  that comes back on its own must not repaint over it (#2629 review B1). */
 export function hubAccountsTyping(pop: { contains(n: unknown): boolean; querySelectorAll(sel: string): ArrayLike<{ value?: string }> }, active: { tagName?: string; type?: string } | null): boolean {
   if (active && active.tagName === "INPUT" && active.type !== "radio" && pop.contains(active)) return true
-  const typed = pop.querySelectorAll("[data-hsa-code] input, [data-hsa-add] input")
+  const typed = pop.querySelectorAll("[data-hsa-code] input")
   for (let i = 0; i < typed.length; i++) if (typed[i].value) return true
   return false
 }
@@ -70,28 +80,66 @@ export function hubAccountLoginHtml(provider: string, x: HubAccountsProvider["pr
     '<button type="button" class="hsa__rm" data-hsa-cancel' + who + ">Cancel</button></div>"
 }
 
-/** The picker: per provider, one radio per account with its sign-in state, Sign in and Remove, and an add form. */
-export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) => string): string {
-  return '<p class="hsa__lead">New runs use the account picked here. A run already going keeps its account. Add account makes its own folder and opens the sign-in; AgentX never reads the token.</p>' +
-    view.map((p) => '<fieldset class="hsa__p"><legend>' + esc(p.label) + ' <small>' + esc(p.envVar) + '</small></legend>' +
-      p.profiles.map((x) => {
-        const running = x.login?.state === "running"
-        const state = x.signIn === "signed-in" ? ' <span class="hsa__in">Signed in</span>' : x.signIn === "signed-out" ? ' <em class="hsa__miss">Signed out</em>' : ""
-        return '<label class="hsa__row"><input type="radio" name="hsa-' + esc(p.provider) + '" data-hsa-use="' + esc(p.provider) + '" value="' + esc(x.name) + '"' + (x.name === p.active ? " checked" : "") + '>' +
-          '<span><b>' + esc(x.name) + '</b>' + state + ' <code>' + esc(x.dir) + '</code></span>' +
-          '<span class="hsa__acts">' +
-          (x.signIn === "signed-out" && !running && p.inAppSignIn !== false ? '<button type="button" class="hsa__rm" data-hsa-login data-hsa-p="' + esc(p.provider) + '" data-name="' + esc(x.name) + '">Sign in</button>' : "") +
-          (x.name === "default" ? "" : '<button type="button" class="hsa__rm" data-hsa-rm="' + esc(p.provider) + '" data-name="' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">Remove</button>') +
-          '</span></label>' + hubAccountLoginHtml(p.provider, x, esc) +
-          (x.signIn === "signed-out" && p.inAppSignIn === false ? '<p class="hsa__note">Sign in from a terminal: <code>' + esc(p.signIn.replace("<dir>", x.dir)) + '</code></p>' : "")
-      }).join("") +
-      '<form class="hsa__add" data-hsa-add="' + esc(p.provider) + '"><input name="name" placeholder="work" maxlength="40" aria-label="Account name" required><input name="dir" placeholder="Folder (optional, made for you)" aria-label="Config folder, optional"><button type="submit" class="ax-btn ax-btn--ghost">Add account</button></form>' +
-      (p.autoAvailable ? '<label class="hsa__auto"><input type="checkbox" data-hsa-auto="' + esc(p.provider) + '"' + (p.auto ? " checked" : "") + '>' +
-        '<span>Switch automatically when this account is held, to another signed-in account with room</span></label>' +
-        (p.usageOff ? '<p class="hsa__note is-wait">Plan usage reading is off in Settings, so AgentX cannot tell which account has room: no automatic switch happens.</p>' : "") +
-        (hubAutoSwitchText(p) ? '<p class="hsa__note">' + esc(hubAutoSwitchText(p)) + '</p>' : "") : "") +
-      '</fieldset>').join("") +
+/** The icons the picker draws, by name (hubIconMap in the page script). */
+export type HubAccountIcons = Partial<Record<"check" | "plus" | "external-link" | "loader-circle", string>>
+
+/**
+ * The picker (#2113 D1–D4): per vendor, the account in use first and marked,
+ * each other account one click away, its login email as the row's name.
+ * Folders and variable names wait behind Details. Add account opens the
+ * sign-in pop-up (hubAccountDialogHtml); no name or folder is asked.
+ */
+export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) => string, ic: HubAccountIcons = {}): string {
+  return '<p class="hsa__lead">New runs use the account in use. A run already going keeps its account. AgentX never reads the token.</p>' +
+    view.map((p) => {
+      const rows = p.profiles.slice().sort((a, b) => (b.name === p.active ? 1 : 0) - (a.name === p.active ? 1 : 0))
+      return '<section class="hsa__p" aria-label="' + esc(p.label) + ' accounts"><div class="hsa__h"><b>' + esc(p.label) + '</b>' +
+        (p.inAppSignIn !== false ? '<button type="button" class="ax-btn ax-btn--ghost hsa__new" data-hsa-new="' + esc(p.provider) + '">' + (ic.plus || "") + 'Add account</button>' : "") + '</div>' +
+        rows.map((x) => {
+          const on = x.name === p.active, running = x.login?.state === "running"
+          const sub = [on ? "In use" : "", x.plan ? x.plan.charAt(0).toUpperCase() + x.plan.slice(1) : "", x.signIn === "signed-in" && !x.email ? "Signed in" : ""].filter(Boolean).join(" · ")
+          return '<div class="hsa__row"' + (on ? " data-active" : "") + '>' +
+            '<button type="button" class="hsa__pick" data-hsa-use="' + esc(p.provider) + '" data-name="' + esc(x.name) + '" aria-pressed="' + on + '"' + (on ? ' aria-current="true"' : "") + ' title="' + (on ? "In use for new runs" : "Use for new runs") + '">' +
+            '<span class="hsa__mark">' + (on ? ic.check || "" : "") + '</span>' +
+            '<span class="hsa__who"><span class="hsa__email">' + esc(x.email || x.name) + '</span>' +
+            (sub || x.signIn === "signed-out" ? '<span class="hsa__sub">' + esc(sub) + (x.signIn === "signed-out" ? (sub ? " · " : "") + '<em class="hsa__miss">Signed out</em>' : "") + '</span>' : "") +
+            '</span></button>' +
+            '<span class="hsa__acts">' +
+            (x.signIn === "signed-out" && !running && p.inAppSignIn !== false ? '<button type="button" class="hsa__rm" data-hsa-login data-hsa-p="' + esc(p.provider) + '" data-name="' + esc(x.name) + '">Sign in</button>' : "") +
+            (x.name === "default" ? "" : '<button type="button" class="hsa__rm hsa__rm--quiet" data-hsa-rm="' + esc(p.provider) + '" data-name="' + esc(x.name) + '" aria-label="Remove ' + esc(x.email || x.name) + '">Remove</button>') +
+            '</span></div>' + hubAccountLoginHtml(p.provider, x, esc) +
+            (x.signIn === "signed-out" && p.inAppSignIn === false ? '<p class="hsa__note">Sign in from a terminal: <code>' + esc(p.signIn.replace("<dir>", x.dir)) + '</code></p>' : "")
+        }).join("") +
+        '<details class="hsa__det"><summary>Details</summary><p class="hsa__note">Each account is a folder the CLI keeps its sign-in in, set with <code>' + esc(p.envVar) + '</code>.</p><dl>' +
+        rows.map((x) => '<dt>' + esc(x.name) + '</dt><dd><code>' + esc(x.dir) + '</code></dd>').join("") + '</dl></details>' +
+        (p.autoAvailable ? '<label class="hsa__auto"><input type="checkbox" data-hsa-auto="' + esc(p.provider) + '"' + (p.auto ? " checked" : "") + '>' +
+          '<span>Switch automatically when this account is held, to another signed-in account with room</span></label>' +
+          (p.usageOff ? '<p class="hsa__note is-wait">Plan usage reading is off in Settings, so AgentX cannot tell which account has room: no automatic switch happens.</p>' : "") +
+          (hubAutoSwitchText(p) ? '<p class="hsa__note">' + esc(hubAutoSwitchText(p)) + '</p>' : "") : "") +
+        '</section>'
+    }).join("") +
     '<p class="hsa__note" id="hsa-note" role="status"></p>'
+}
+
+/**
+ * The sign-in pop-up's body for a new account (#2113 D1, D2): the link to
+ * open, a code box when the CLI asks, Cancel. Done closes the pop-up (the
+ * page script does that); failed says why with Try again.
+ */
+export function hubAccountDialogHtml(p: Pick<HubAccountsProvider, "provider" | "label">, l: HubAccountLogin | null | undefined, esc: (s: string) => string, ic: HubAccountIcons = {}): string {
+  const who = ' data-hsa-p="' + esc(p.provider) + '" data-name="' + esc(l ? l.name : "") + '"'
+  const head = '<h2 class="ax-dialog__t" id="hsa-dlg-t">Sign in to ' + esc(p.label) + '</h2>'
+  const cancel = '<button type="button" class="ax-btn ax-btn--ghost" data-hsa-dlg-cancel' + who + '>Cancel</button>'
+  if (!l) return head + '<p class="ax-dialog__d hsa-dlg__wait">' + (ic["loader-circle"] || "") + 'Opening the sign-in…</p><div class="ax-dialog__f">' + cancel + '</div>'
+  if (l.state === "failed") return head + '<p class="ax-dialog__d is-err" role="alert">Not signed in: ' + esc(l.error || "the sign-in ended") + '.</p>' +
+    '<div class="ax-dialog__f"><button type="button" class="ax-btn ax-btn--ghost" data-hsa-dlg-close>Close</button><button type="button" class="ax-btn ax-btn--primary" data-hsa-new="' + esc(p.provider) + '">Try again</button></div>'
+  if (l.state === "done") return head + '<p class="ax-dialog__d is-ok" role="status">Signed in' + (l.email ? " as " + esc(l.email) : "") + '.</p>'
+  return head +
+    '<p class="ax-dialog__d">' + (l.url ? "Finish signing in on the page that opens. This closes by itself when you are done." : l.terminal ? "This CLI signs in only in a terminal. Run this, sign in, and this closes by itself:" : "Opening the sign-in…") + '</p>' +
+    (l.terminal && !l.url ? '<pre class="hsa-dlg__cmd"><code>' + esc(l.terminal) + '</code></pre>' : "") +
+    (l.wantsCode ? '<form class="hsa__code hsa-dlg__code" data-hsa-code' + who + '><input name="code" autocomplete="off" spellcheck="false" placeholder="Code from the sign-in page" aria-label="Code from the sign-in page" required><button type="submit" class="ax-btn ax-btn--ghost">Send code</button></form>' : "") +
+    '<p class="hsa__note is-wait hsa-dlg__wait">' + (ic["loader-circle"] || "") + 'Waiting for you to finish in the browser…</p>' +
+    '<div class="ax-dialog__f">' + cancel + (l.url ? '<a class="ax-btn ax-btn--primary" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + (ic["external-link"] || "") + 'Open sign-in page</a>' : "") + '</div>'
 }
 
 /** The engines an agent can run on, as Settings names them (wall-settings.client.ts
@@ -225,9 +273,40 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 @media (min-width: 1181px) { .wcx { height: calc(100vh - 30px); } }
 .hs__acct { font: inherit; color: var(--ax-text-2); background: none; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); padding: 1px 10px; cursor: pointer; }
 .hs__acct[aria-expanded="true"] { border-color: var(--ax-accent); color: var(--ax-text); }
-.hsa__p legend small { color: var(--ax-muted); font-weight: 400; font-family: var(--ax-mono); }
-.hsa__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 0; }
+/* Account rows (#2113 D3, D4): the account in use is marked; a click on another row switches. */
+.hsa__h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.hsa__new { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ax-fs-xs); padding: 2px 8px; }
+.hsa__new svg, .hsa__mark svg, .hsa-dlg__wait svg, .ax-dialog__f .ax-btn svg { width: 14px; height: 14px; flex: none; }
+.hsa__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; border-radius: var(--ax-radius-md); }
+.hsa__pick { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: center; min-width: 0; padding: 5px 6px; font: inherit; font-size: 13px; text-align: left; color: var(--ax-text); background: none; border: 0; border-radius: var(--ax-radius-md); cursor: pointer; }
+.hsa__row[data-active] .hsa__pick { cursor: default; }
+@media (hover: hover) { .hsa__row:not([data-active]) .hsa__pick:hover { background: var(--ax-surface-3); } }
+.hsa__pick:focus-visible { outline: 2px solid var(--ax-accent); outline-offset: 1px; }
+.hsa__mark { display: inline-flex; color: var(--ax-text); }
+.hsa__who { display: flex; flex-direction: column; min-width: 0; }
+.hsa__email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hsa__row[data-active] .hsa__email { font-weight: 600; }
+.hsa__sub { color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .hsa__row code { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
+/* Remove is rare: shown on row hover or focus, always on touch (orca-design P3). */
+@media (hover: hover) { .hsa__rm--quiet { opacity: 0; } .hsa__row:hover .hsa__rm--quiet, .hsa__row:focus-within .hsa__rm--quiet { opacity: 1; } }
+.hsa__det { margin: 4px 0 2px; font-size: var(--ax-fs-xs); color: var(--ax-muted); }
+.hsa__det summary { cursor: pointer; width: max-content; }
+.hsa__det dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 4px 0 0; }
+.hsa__det dt { color: var(--ax-text-2); }
+.hsa__det dd { margin: 0; }
+.hsa__det code { font-family: var(--ax-mono); overflow-wrap: anywhere; }
+/* The sign-in pop-up (#2113 D1): the daemon UI's ax-dialog, one primary action. */
+.hsa-dlg .ax-dialog__d { margin-bottom: 10px; }
+.hsa-dlg .is-err { color: var(--ax-red-ink); }
+.hsa-dlg .is-ok { color: var(--ax-green-d); }
+.hsa-dlg__wait { display: flex; align-items: center; gap: 6px; }
+.hsa-dlg__wait svg { animation: hsa-spin 1s linear infinite; }
+@keyframes hsa-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hsa-dlg__wait svg { animation: none; } }
+.hsa-dlg__cmd { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); font-family: var(--ax-mono); font-size: var(--ax-fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hsa-dlg__code { margin: 0 0 10px; }
+.hsa-dlg .ax-dialog__f .ax-btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .hsa__miss { color: var(--ax-amber-ink); font-style: normal; }
 .hsa__in { color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .hsa__acts { display: inline-flex; gap: 8px; }
@@ -237,8 +316,6 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 .hsa__code input { font: inherit; font-family: var(--ax-mono); padding: 4px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); color: var(--ax-text); }
 .hsa__auto { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 0 2px; font-size: var(--ax-fs-sm); }
 .hsa__rm { font: inherit; font-size: var(--ax-fs-xs); background: none; border: 0; color: var(--ax-muted); cursor: pointer; text-decoration: underline; }
-.hsa__add { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 6px; margin: 6px 0; }
-.hsa__add input { font: inherit; padding: 4px 8px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-md); background: var(--ax-surface); color: var(--ax-text); }
 /* Up to 1180 px (the icon nav), everything still fits on one line down to
    900 px: the CLI button shortens with an ellipsis (the CLI drop-down names
    the agent), Accounts is its one word (the full words stay in its title),

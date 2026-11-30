@@ -6,13 +6,15 @@ import { handlePlanUsageApi } from "../src/daemon/plan-usage-api"
 import { accountReport } from "../src/node-env"
 
 // #2113 C4: what leaves the accounts module names an account, never its
-// folder, its login token or the home it sits in. /usage/plan is read by the
+// folder, its login token, its login email or the home it sits in. /usage/plan is read by the
 // Hub and the CLI; the node report goes to agents and mesh peers.
 
 const T0 = Date.UTC(2026, 10, 29, 9, 0, 0)
 const FOLDER = "/Users/someone/.agentx/accounts/claude-side"
 const TOKEN = "sk-ant-oat01-not-a-real-token"
-const state = { claude: { profiles: [{ name: "work", dir: "/Users/someone/work-claude" }, { name: "side", dir: FOLDER }], active: "work" } }
+// The login email is owner-only (#2113 D2, condition 4): only the Hub's accounts API gives it.
+const EMAIL = "side.person@example.test"
+const state = { claude: { profiles: [{ name: "work", dir: "/Users/someone/work-claude" }, { name: "side", dir: FOLDER, email: EMAIL }], active: "work" } }
 
 const reader = () => new PlanUsageReader({
   now: () => T0,
@@ -31,7 +33,7 @@ afterEach(() => {
 })
 
 function leaks(json: string): string[] {
-  return [FOLDER, "/Users/someone", TOKEN].filter((s) => json.includes(s))
+  return [FOLDER, "/Users/someone", TOKEN, EMAIL].filter((s) => json.includes(s))
 }
 
 describe("account facts that leave the daemon (C4)", () => {

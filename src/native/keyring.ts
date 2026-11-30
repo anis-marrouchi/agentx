@@ -113,3 +113,15 @@ export function readClaudeCodeKeychainEntry(service: string, account?: string, p
     })
   })
 }
+
+/**
+ * Whether the keychain holds an item of `service` and `account`. Attributes
+ * only: without -w or -g `security` prints no secret, and its output is
+ * dropped anyway. False off macOS.
+ */
+export function keychainHasEntry(service: string, account: string, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  if (platform !== "darwin") return Promise.resolve(false)
+  return new Promise((done) => {
+    execFile("/usr/bin/security", ["find-generic-password", "-s", service, "-a", account], { timeout: 5_000 }, (e) => done(!e))
+  })
+}
