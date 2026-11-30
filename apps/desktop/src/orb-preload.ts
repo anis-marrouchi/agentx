@@ -83,6 +83,25 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   onPlay: (cb: (play: OrbPlay) => void) => {
     ipcRenderer.on("orb:play", (_e, play: OrbPlay) => cb(play))
   },
+  /** Qwen Live (#2796): starts a live talk when Settings › Voice has it on.
+   *  `ok: false` means talk turn by turn; `note`, when set, says why. */
+  liveStart: (): Promise<{ ok: boolean; note?: string }> => ipcRenderer.invoke("orb:live-start"),
+  /** 16 kHz mono PCM16 from the microphone, during a live talk. */
+  liveAudio: (pcm: ArrayBuffer) => ipcRenderer.send("orb:live-audio", pcm),
+  /** The person ended the live talk. */
+  liveStop: () => ipcRenderer.send("orb:live-stop"),
+  /** 24 kHz mono PCM16 to play. */
+  onLiveAudio: (cb: (pcm: ArrayBuffer) => void) => {
+    ipcRenderer.on("orb:live-audio", (_e, pcm: ArrayBuffer) => cb(pcm))
+  },
+  /** The person cut in: drop the audio queued to play. */
+  onLiveFlush: (cb: () => void) => {
+    ipcRenderer.on("orb:live-flush", () => cb())
+  },
+  /** The live talk ended on the far side: stop the microphone and the playing. */
+  onLiveEnd: (cb: () => void) => {
+    ipcRenderer.on("orb:live-end", () => cb())
+  },
   /** The "Orb sounds" setting (#2626): asked once, then sent on every change. */
   sounds: (): Promise<boolean> => ipcRenderer.invoke("orb:sounds"),
   onSounds: (cb: (on: boolean) => void) => {

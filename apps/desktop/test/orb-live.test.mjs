@@ -1,0 +1,128 @@
+// The orb's live talk link (src/orb-live-flow.ts, #2796 PR 3) against a fake
+// /voice/live socket. Run with `npm test` (compiles src/ to dist/ first).
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import flow from "../dist/orb-live-flow.js"
+
+const { LiveLink, liveIsOn, liveUrlOf, liveText } = flow
+const TOKEN = "owner-token-2796"
+
+class FakeWs {
+  constructor(url, headers) {
+    this.url = url
+    this.headers = headers
+    this.readyState = 1
+    this.binaryType = "blob"
+    this.sent = []
+    this.closed = false
+  }
+  send(d) { this.sent.push(d) }
+  close() { this.closed = true }
+  text(ev) { this.onmessage?.({ data: JSON.stringify(ev) }) }
+}
+
+function link(limitMs = 1_000) {
+  const seen = { audio: [], flush: 0, working: [], ended: [], logs: [] }
+  let ws
+  const l = new LiveLink({
+    audio: (b) => seen.audio.push(b),
+    flush: () => seen.flush++,
+    working: (n) => seen.working.push(n),
+    ended: (reason, fallback, note) => seen.ended.push({ reason, fallback, note }),
+    log: (m) => seen.logs.push(m),
+  }, (url, headers) => (ws = new FakeWs(url, headers)), limitMs)
+  return { l, seen, ws: () => ws }
+}
+
+test("the address is the daemon's /voice/live, the token only in the header", async () => {
+  assert.equal(liveUrlOf("http://127.0.0.1:4200", "coder"), "ws://127.0.0.1:4200/voice/live?agent=coder")
+  assert.equal(liveUrlOf("https://box.local:4200/", ""), "wss://box.local:4200/voice/live")
+  const { l, ws, seen } = link()
+  const started = l.start(liveUrlOf("http://127.0.0.1:4200", "coder"), TOKEN)
+  assert.deepEqual(ws().headers, { Authorization: `Bearer ${TOKEN}` })
+  assert.ok(!ws().url.includes(TOKEN))
+  assert.equal(ws().binaryType, "arraybuffer")
+  ws().text({ type: "ready" })
+  assert.deepEqual(await started, { ok: true })
+  assert.ok(seen.logs.every((m) => !m.includes(TOKEN)), "the token is never logged")
+})
+
+test("live is on only with engine qwen, a key and a workspace", () => {
+  assert.equal(liveIsOn({ general: { engine: "qwen", qwen: { keySet: true, workspace: "llm-cqa1example" } } }), true)
+  assert.equal(liveIsOn({ general: { engine: "classic", qwen: { keySet: true, workspace: "llm-x" } } }), false)
+  assert.equal(liveIsOn({ general: { engine: "qwen", qwen: { keySet: false, workspace: "llm-x" } } }), false)
+  assert.equal(liveIsOn({ general: { engine: "qwen", qwen: { keySet: true, workspace: "" } } }), false)
+  assert.equal(liveIsOn(null), false)
+})
+
+test("open: audio both ways, cut-in flush, agent runs shown", async () => {
+  const { l, ws, seen } = link()
+  const started = l.start("ws://x/voice/live", TOKEN)
+  ws().text({ type: "ready" })
+  await started
+  const mic = new Uint8Array([1, 2, 3, 4]).buffer
+  l.audio(mic)
+  assert.equal(ws().sent[0], mic)
+  const voice = new Uint8Array([9, 9]).buffer
+  ws().onmessage({ data: voice })
+  assert.deepEqual(seen.audio, [voice])
+  ws().text({ type: "flush" })
+  ws().text({ type: "working", tasks: 1 })
+  ws().text({ type: "working", tasks: 0 })
+  assert.equal(seen.flush, 1)
+  assert.deepEqual(seen.working, [1, 0])
+  assert.match(liveText(1), /agent is on it/)
+})
+
+test("refused before ready: turn by turn, with the daemon's reason", async () => {
+  const { l, ws, seen } = link()
+  const started = l.start("ws://x/voice/live", TOKEN)
+  ws().text({ type: "note", text: "Qwen Live refused the key. I'll carry on turn by turn." })
+  ws().text({ type: "end", reason: "open_failed", fallback: true })
+  assert.deepEqual(await started, { ok: false, note: "Qwen Live refused the key. I'll carry on turn by turn." })
+  assert.equal(l.busy, false)
+  assert.ok(ws().closed)
+  assert.deepEqual(seen.ended, [], "a talk that never started does not end")
+})
+
+test("a refused upgrade (401) or no answer in time: turn by turn", async () => {
+  const a = link()
+  const s1 = a.l.start("ws://x/voice/live", TOKEN)
+  a.ws().onclose({ code: 1006 })
+  assert.equal((await s1).ok, false)
+  const b = link(20)
+  const s2 = b.l.start("ws://x/voice/live", TOKEN)
+  const r = await s2
+  assert.equal(r.ok, false)
+  assert.match(r.note, /did not answer in time/)
+  assert.ok(b.ws().closed)
+})
+
+test("dropped after it started: ended with fallback and a note; the person's stop: no note", async () => {
+  const a = link()
+  const s1 = a.l.start("ws://x/voice/live", TOKEN)
+  a.ws().text({ type: "ready" })
+  await s1
+  a.ws().text({ type: "note", text: "Qwen Live dropped the connection. I'll carry on turn by turn." })
+  a.ws().text({ type: "end", reason: "connection_lost", fallback: true })
+  assert.deepEqual(a.seen.ended, [{ reason: "connection_lost", fallback: true, note: "Qwen Live dropped the connection. I'll carry on turn by turn." }])
+
+  const b = link()
+  const s2 = b.l.start("ws://x/voice/live", TOKEN)
+  b.ws().text({ type: "ready" })
+  await s2
+  b.ws().onclose({ code: 1006 }) // the daemon restarted
+  assert.equal(b.seen.ended[0].reason, "connection_lost")
+  assert.equal(b.seen.ended[0].fallback, true)
+
+  const c = link()
+  const s3 = c.l.start("ws://x/voice/live", TOKEN)
+  c.ws().text({ type: "ready" })
+  await s3
+  c.l.stop()
+  assert.deepEqual(c.ws().sent, [JSON.stringify({ type: "stop" })])
+  assert.deepEqual(c.seen.ended, [])
+  assert.equal(c.l.busy, false)
+  c.l.audio(new ArrayBuffer(4))
+  assert.equal(c.ws().sent.length, 1, "no audio after the stop")
+})

@@ -8,7 +8,7 @@ import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/
 import { LiveSession, RESULT_MAX_CHARS, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { attachVoiceLive, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
-import { liveAgentOf, liveConfigOf, testLive } from "../src/daemon/voice-live-wiring"
+import { liveAgentOf, liveConfigOf, liveSettingsChanged, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { isControlPost } from "../src/daemon/mesh-auth"
 
@@ -306,6 +306,12 @@ describe("which settings and agent a talk opens with", () => {
     expect(liveConfigOf(cfg())).toEqual({ refuse: expect.stringMatching(/classic engine/) })
     expect(liveConfigOf(cfg({ engine: "qwen", qwen: { apiKey: KEY } }))).toEqual({ refuse: expect.stringMatching(/key and workspace/) })
     expect(liveConfigOf(cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } }))).toEqual(QCFG)
+  })
+  it("a reload with a new key in .env ends open talks; an unrelated reload does not (N1)", () => {
+    const before = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "llm-abc123" } })
+    expect(liveSettingsChanged(before, cfg({ engine: "qwen", qwen: { apiKey: "sk-new-key", workspace: "llm-abc123" } }))).toBe(true)
+    expect(liveSettingsChanged(before, cfg({ engine: "classic", qwen: { apiKey: KEY, workspace: "llm-abc123" } }))).toBe(true)
+    expect(liveSettingsChanged(before, cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "llm-abc123" } }))).toBe(false)
   })
   it("tasks go to the orb's chosen agent when it is ours, else the default", () => {
     expect(liveAgentOf(cfg(), "/voice/live?agent=pm")).toBe("pm")

@@ -19,6 +19,13 @@ export function liveConfigOf(config: DaemonConfig): QwenLiveConfig | { refuse: s
   return { apiKey: q.apiKey, workspace: q.workspace, region: q.region, model: q.model }
 }
 
+/** True when a reload must end open talks (C5): the engine, key, workspace,
+ *  region or model changed. The key is compared as loaded, so a new key in
+ *  .env behind the same `${QWEN_LIVE_API_KEY}` counts too (Hakim's N1). */
+export function liveSettingsChanged(prev: DaemonConfig, next: DaemonConfig): boolean {
+  return JSON.stringify(prev.voice?.live ?? null) !== JSON.stringify(next.voice?.live ?? null)
+}
+
 /** The orb's chosen agent (?agent=), when it is one of ours; else the node's default. */
 export function liveAgentOf(config: DaemonConfig, url: string | undefined): string {
   const asked = new URL(url ?? "/", "http://x").searchParams.get("agent") ?? ""

@@ -1,0 +1,205 @@
+// The orb's live talk (#2796 PR 3), app side, without Electron so it is
+// tested on its own. The daemon's /voice/live socket carries the talk:
+//
+//   app → daemon   binary: 16 kHz mono PCM16LE from the microphone
+//                  text:   {"type":"stop"}
+//   daemon → app   binary: 24 kHz mono PCM16LE to play
+//                  text:   ready | flush | working{tasks} | note{text} | end{reason,fallback}
+//
+// (src/voice/live/session.ts holds the daemon's side.) The socket opens
+// with the owner's token as an Authorization header, never in the address.
+// Until "ready" comes the talk has not started: anything else (a refusal,
+// a note, a closed socket, no answer in OPEN_LIMIT_MS) means the orb goes
+// on turn by turn, with the reason to show. No audio, words or token are
+// logged.
+
+/** Longer than the daemon's own 10 s wait for Qwen, so its reason comes first. */
+export const LIVE_OPEN_LIMIT_MS = 12_000
+
+/** The WebSocket the link needs: Node's global one (Electron 45) fits. */
+export interface LiveWs {
+  binaryType: string
+  readyState: number
+  send(data: string | ArrayBuffer | Uint8Array): void
+  close(code?: number): void
+  onopen: ((e: unknown) => void) | null
+  onmessage: ((e: { data: unknown }) => void) | null
+  onerror: ((e: unknown) => void) | null
+  onclose: ((e: unknown) => void) | null
+}
+export type LiveWsFactory = (url: string, headers: Record<string, string>) => LiveWs
+
+export const defaultLiveWs: LiveWsFactory = (url, headers) =>
+  new (globalThis as any).WebSocket(url, { headers }) as LiveWs
+
+/** ws://<daemon>/voice/live?agent=<id>, from the daemon's http address. */
+export function liveUrlOf(daemonUrl: string, agent: string): string {
+  const u = new URL("/voice/live", daemonUrl)
+  u.protocol = u.protocol === "https:" ? "wss:" : "ws:"
+  if (agent) u.searchParams.set("agent", agent)
+  return u.toString()
+}
+
+/** True when GET /voice/settings says the orb talks live: engine qwen, key and workspace set. */
+export function liveIsOn(settings: unknown): boolean {
+  const g = (settings as { general?: { engine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } } } | null)?.general
+  return g?.engine === "qwen" && g.qwen?.keySet === true && typeof g.qwen.workspace === "string" && g.qwen.workspace.length > 0
+}
+
+/** What the pill says during a live talk. */
+export function liveText(tasks: number): string {
+  return tasks > 0 ? "An agent is on it. Keep talking; you'll hear what it finds." : "Talk any time. Press the orb to end."
+}
+
+export interface LiveHooks {
+  /** 24 kHz PCM16 to play. */
+  audio(pcm: ArrayBuffer): void
+  /** The person cut in: drop the audio queued to play. */
+  flush(): void
+  /** Agent runs under way. */
+  working(tasks: number): void
+  /** The talk ended after it started. `note`: why, to show; `fallback`: it failed, the orb goes on turn by turn. */
+  ended(reason: string, fallback: boolean, note: string): void
+  log(message: string): void
+}
+
+export type LiveStart = { ok: true } | { ok: false; note: string }
+
+const LOST_NOTE = "The live link to AgentX closed. I'll carry on turn by turn."
+
+/** One live talk at a time, over the daemon's /voice/live. */
+export class LiveLink {
+  private ws: LiveWs | null = null
+  private state: "idle" | "opening" | "open" = "idle"
+  private lastNote = ""
+
+  constructor(private h: LiveHooks, private make: LiveWsFactory = defaultLiveWs, private limitMs = LIVE_OPEN_LIMIT_MS) {}
+
+  /** True from start() until the talk ends. */
+  get busy(): boolean {
+    return this.state !== "idle"
+  }
+
+  get open(): boolean {
+    return this.state === "open"
+  }
+
+  /** Opens the talk; resolves once the voice listens, or with why it did not. */
+  start(url: string, token: string): Promise<LiveStart> {
+    if (this.state !== "idle") return Promise.resolve({ ok: false, note: "A live talk is already on." })
+    this.state = "opening"
+    this.lastNote = ""
+    let ws: LiveWs
+    try {
+      ws = this.make(url, { Authorization: `Bearer ${token}` })
+    } catch {
+      this.state = "idle"
+      return Promise.resolve({ ok: false, note: "Live voice could not reach AgentX. I'll carry on turn by turn." })
+    }
+    ws.binaryType = "arraybuffer"
+    this.ws = ws
+    return new Promise<LiveStart>((resolve) => {
+      let settled = false
+      const fail = (why: string, note: string): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(limit)
+        this.h.log(`orb live: did not start (${why})`)
+        this.drop()
+        resolve({ ok: false, note })
+      }
+      const limit = setTimeout(() => fail("no answer in time", "Qwen Live did not answer in time. I'll carry on turn by turn."), this.limitMs)
+      ws.onmessage = (e) => {
+        const bin = binaryOf(e.data)
+        if (bin) {
+          if (this.state === "open") this.h.audio(bin)
+          return
+        }
+        const ev = eventOf(e.data)
+        if (!ev) return
+        if (ev.type === "ready" && !settled) {
+          settled = true
+          clearTimeout(limit)
+          this.state = "open"
+          this.h.log("orb live: the talk is open")
+          resolve({ ok: true })
+          return
+        }
+        if (ev.type === "note") {
+          this.lastNote = typeof ev.text === "string" ? ev.text : ""
+          return
+        }
+        if (ev.type === "end") {
+          const reason = typeof ev.reason === "string" ? ev.reason : "ended"
+          if (!settled) return fail(reason, this.lastNote || "Qwen Live did not start. I'll carry on turn by turn.")
+          return this.finish(reason, ev.fallback === true, this.lastNote)
+        }
+        if (this.state !== "open") return
+        if (ev.type === "flush") this.h.flush()
+        else if (ev.type === "working") this.h.working(Math.max(0, Number(ev.tasks) || 0))
+      }
+      ws.onerror = () => {
+        if (!settled) fail("socket error", "Live voice could not reach AgentX. I'll carry on turn by turn.")
+      }
+      ws.onclose = (e) => {
+        const code = (e as { code?: unknown } | null)?.code
+        if (!settled) return fail(`closed ${code ?? ""}`.trim(), this.lastNote || "AgentX refused the live talk. I'll carry on turn by turn.")
+        // Closed with no end event: the daemon went away (a restart).
+        this.finish("connection_lost", true, this.lastNote || LOST_NOTE)
+      }
+    })
+  }
+
+  /** Microphone audio, 16 kHz PCM16, while the talk is open. */
+  audio(pcm: ArrayBuffer | Uint8Array): void {
+    if (this.state === "open" && this.ws && this.ws.readyState === 1) this.ws.send(pcm)
+  }
+
+  /** The person ended the talk: told to the daemon, no note. */
+  stop(): void {
+    if (this.state === "idle") return
+    try {
+      if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "stop" }))
+    } catch {
+      // already gone
+    }
+    this.h.log("orb live: ended by the person")
+    this.drop()
+  }
+
+  private finish(reason: string, fallback: boolean, note: string): void {
+    if (this.state === "idle") return
+    this.h.log(`orb live: ended (${reason})`)
+    this.drop()
+    this.h.ended(reason, fallback, note)
+  }
+
+  private drop(): void {
+    this.state = "idle"
+    const ws = this.ws
+    this.ws = null
+    if (!ws) return
+    ws.onmessage = ws.onerror = ws.onclose = null
+    try {
+      ws.close(1000)
+    } catch {
+      // already closed
+    }
+  }
+}
+
+function binaryOf(data: unknown): ArrayBuffer | null {
+  if (data instanceof ArrayBuffer) return data
+  if (ArrayBuffer.isView(data)) return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+  return null
+}
+
+function eventOf(data: unknown): Record<string, unknown> | null {
+  if (typeof data !== "string") return null
+  try {
+    const v = JSON.parse(data) as unknown
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}

@@ -46,6 +46,7 @@ describe("/voice/settings: engine and qwen (C1)", () => {
   it("accepts the engine and Qwen's place and model", () => {
     const cfg = parse(rawConfig())
     expect(checkVoiceSettings({ general: { engine: "qwen", provider: "elevenlabs", qwen: { workspace: "ws-abc123", region: "cn-beijing", model: "qwen-audio-3.1-live" } } }, cfg)).toEqual([])
+    expect(checkVoiceSettings({ general: { qwen: { workspace: "llm-cqa1example" } } }, cfg)).toEqual([])
   })
 
   it("refuses a bad engine, region or workspace, and a key sent as a setting", () => {
@@ -127,6 +128,13 @@ describe("the Qwen key goes to .env and can be replaced (C2)", () => {
     expect(text).not.toContain(KEY)
   })
 
+  it("a failed .env write leaves agentx.json without the reference (N2)", async () => {
+    const failing: LiveKeyDeps = { ...deps(), writeSecret: () => { throw new Error("disk full") } }
+    await expect(saveQwenLiveKey({ value: KEY }, failing)).rejects.toThrow("disk full")
+    expect(qwenKeyEnvName(cfg)).toBeNull()
+    expect(reloads).toBe(0)
+  })
+
   it("keeps the variable agentx.json already names", async () => {
     cfg.voice = { live: { qwen: { apiKey: "${MY_QWEN}" } } }
     expect(qwenKeyEnvName(cfg)).toBe("MY_QWEN")
@@ -169,11 +177,15 @@ describe("Settings › Voice pane", () => {
     expect(set).toContain(">Replace<")
   })
 
-  it("says what is missing and that the orb switches in the next release", () => {
-    expect(render(base)).not.toContain("next release")
+  it("says what is missing; once set, no note: the orb talks live", () => {
+    expect(render(base)).not.toContain("needs its key")
     expect(render({ ...base, engine: "qwen" })).toContain("Qwen Live needs its key and workspace below.")
-    const ready = render({ ...base, engine: "qwen", qwen: { ...base.qwen, keySet: true, workspace: "ws-abc123" } })
+    const ready = render({ ...base, engine: "qwen", qwen: { ...base.qwen, keySet: true, workspace: "llm-cqa1example" } })
     expect(ready).not.toContain("needs its key")
-    expect(ready).toContain("The orb switches to Qwen Live in the next release")
+    expect(ready).not.toContain("next release")
+  })
+
+  it("the workspace hint names both id forms, llm- and ws-", () => {
+    expect(render(base)).toContain('placeholder="llm-… or ws-…"')
   })
 })

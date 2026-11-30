@@ -14,6 +14,7 @@ import { cliArgs, daemonTarget, isLoopbackUrl, managedService, readStatus, resta
 import type { TrayActions, TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
+import { setupOrbLive } from "./orb-live.js"
 import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState } from "./orb-window.js"
 import { nodeDefault, orbAgents, setupOrbVoice } from "./orb-voice.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
@@ -406,6 +407,8 @@ if (!app.requestSingleInstanceLock()) {
         send: sendToOrb,
         log,
       })
+      // Qwen Live in the orb (#2796): only with a daemon on this machine.
+      setupOrbLive({ daemonUrl: DAEMON.url, remote: DAEMON_REMOTE, isOrb: (e) => isOrbContents(e.sender), send: sendToOrb, log })
       // A locked screen counts as away: each poll says so, as the Swift widget did (#2726).
       let screenLocked = false
       powerMonitor.on("lock-screen", () => (screenLocked = true))

@@ -47,7 +47,7 @@ function el() {
 }
 
 /** Loads the page; the microphone answers only when the test says so. */
-function page() {
+function page(opts = {}) {
   const els = {}
   const calls = []
   const on = {}
@@ -56,6 +56,13 @@ function page() {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
   for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush"]) bridge[k] = (cb) => (on[k] = cb)
+  // Qwen Live (#2796): only when the test gives the app's answer to a press.
+  const audio = { procs: [], sources: [], contexts: [] }
+  if (opts.liveStart) {
+    bridge.liveStart = () => (calls.push(["liveStart"]), opts.liveStart())
+    for (const k of ["liveAudio", "liveStop"]) bridge[k] = (...a) => calls.push([k, ...a])
+    for (const k of ["onLiveAudio", "onLiveFlush", "onLiveEnd"]) bridge[k] = (cb) => (on[k] = cb)
+  }
   // The ring tone (#2523, orb-ring.js): on or off, in order.
   const rings = []
   // What the microphone meter reads (#2523 hands-free): see the analyser below.
@@ -108,6 +115,27 @@ function page() {
     location: { search: "" },
     MediaRecorder,
     AudioContext: class {
+      constructor(o) {
+        this.sampleRate = o?.sampleRate
+        this.currentTime = 0
+        this.destination = {}
+        this.closed = false
+        audio.contexts.push(this)
+      }
+      createScriptProcessor(size) {
+        const proc = { size, connect() {}, disconnect() { this.off = true } }
+        audio.procs.push(proc)
+        return proc
+      }
+      createBuffer(_ch, length, rate) {
+        const data = new Float32Array(length)
+        return { duration: length / rate, getChannelData: () => data }
+      }
+      createBufferSource() {
+        const src = { connect() {}, start(at) { this.at = at }, stop() { this.stopped = true } }
+        audio.sources.push(src)
+        return src
+      }
       createAnalyser() {
         // Unset: every sample reads 0, the loudest the meter shows. 128 is quiet.
         return { fftSize: 512, getByteTimeDomainData: (buf) => sample.value !== undefined && buf.fill(sample.value) }
@@ -116,6 +144,7 @@ function page() {
         return { connect() {} }
       }
       close() {
+        this.closed = true
         return Promise.resolve()
       }
     },
@@ -129,6 +158,10 @@ function page() {
     Blob,
     URLSearchParams,
     Uint8Array,
+    Int16Array,
+    Float32Array,
+    ArrayBuffer,
+    Set,
     Math,
     Number,
     String,
@@ -161,6 +194,7 @@ function page() {
       return due.map(([, t]) => t.ms)
     },
     timers,
+    audio,
   }
 }
 
@@ -829,4 +863,79 @@ test("#2723: the next state (the answer) drops the whole request", () => {
   assert.equal(p.els.text.attrs.tabindex, undefined)
   p.els.text.listeners.mouseenter()
   assert.equal(p.text(), "Yes, every field is quoted.")
+})
+
+// --- Qwen Live (#2796 PR 3) ---
+
+test("#2796: with Qwen Live on, a press opens a live talk that streams 16 kHz PCM16 and outlives the release", async () => {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.on.onTalk("start")
+  await settle()
+  p.on.onTalk("stop") // let go: the live talk goes on
+  p.mic.requests[0].grant()
+  await settle()
+  assert.equal(p.calls.filter((c) => c[0] === "begin").length, 0, "no turn-by-turn take")
+  assert.equal(p.audio.contexts[0].sampleRate, 16000)
+  assert.equal(p.audio.contexts[1].sampleRate, 24000)
+  const proc = p.audio.procs[0]
+  proc.onaudioprocess({ inputBuffer: { getChannelData: () => Float32Array.from([0, 0.5, -1, 2]) } })
+  const sent = p.calls.find((c) => c[0] === "liveAudio")
+  assert.equal(sent[1].byteLength, 8)
+  assert.deepEqual([...new Int16Array(sent[1])], [0, 16383, -32768, 32767], "clipped PCM16")
+  p.on.onTalk("start") // the next press ends it
+  assert.equal(p.calls.filter((c) => c[0] === "liveStop").length, 1)
+  assert.equal(p.mic.stopped, 1)
+  assert.ok(proc.off, "the microphone stops feeding the talk")
+})
+
+test("#2796: the voice plays in order, and a cut-in drops what is queued", async () => {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.on.onTalk("start")
+  await settle()
+  p.mic.requests[0].grant()
+  await settle()
+  const pcm = new Int16Array(2400) // 100 ms at 24 kHz
+  p.on.onLiveAudio(pcm.buffer)
+  p.on.onLiveAudio(pcm.buffer)
+  const [a, b] = p.audio.sources
+  assert.ok(Math.abs(b.at - (a.at + 0.1)) < 1e-9, "the second piece starts where the first ends")
+  p.on.onLiveFlush()
+  assert.ok(a.stopped && b.stopped)
+  p.on.onLiveAudio(pcm.buffer)
+  assert.ok(p.audio.sources[2].at < b.at, "after a flush the queue starts again now")
+})
+
+test("#2796: the talk ended on the far side: the microphone stops, the app is not told back", async () => {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.on.onTalk("start")
+  await settle()
+  p.mic.requests[0].grant()
+  await settle()
+  p.on.onLiveEnd()
+  assert.equal(p.mic.stopped, 1)
+  assert.equal(p.calls.filter((c) => c[0] === "liveStop").length, 0)
+  assert.ok(p.audio.contexts.every((c) => c.closed))
+})
+
+test("#2796: live off or failed while still held: the orb records turn by turn", async () => {
+  const p = page({ liveStart: async () => ({ ok: false, note: "" }) })
+  p.on.onTalk("start")
+  await settle()
+  assert.equal(p.calls.filter((c) => c[0] === "begin").length, 1)
+  assert.equal(p.state(), "listening")
+  assert.equal(p.mic.requests.length, 1)
+})
+
+test("#2796: let go while live failed to open: the reason is shown, nothing is recorded", async () => {
+  let answer
+  const p = page({ liveStart: () => new Promise((r) => (answer = r)) })
+  p.on.onTalk("start")
+  await settle()
+  p.on.onTalk("stop")
+  answer({ ok: false, note: "Qwen Live refused the key. I'll carry on turn by turn." })
+  await settle()
+  assert.equal(p.calls.filter((c) => c[0] === "begin").length, 0)
+  assert.equal(p.mic.requests.length, 0)
+  assert.equal(p.state(), "idle")
+  assert.match(p.text(), /refused the key/)
 })

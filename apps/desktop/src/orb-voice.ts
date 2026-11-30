@@ -261,6 +261,22 @@ export async function nodeDefault(): Promise<string> {
   }
 }
 
+/** The owner's token, as read from the Hub page; "" when there is none (#2796 live talk). */
+export async function ownerToken(): Promise<string> {
+  const h = await authHeaders()
+  return (h.Authorization || "").replace(/^Bearer /, "")
+}
+
+/** The agent the orb talks to now, "" when none answers (#2796 live talk). */
+export async function chosenAgentId(): Promise<string> {
+  try {
+    return (await agentNow())?.id || ""
+  } catch (err) {
+    o.log("orb: no agent for the live talk; the daemon picks its default", err)
+    return ""
+  }
+}
+
 /** The node's agents, for the tray's "Orb talks to"; empty when the dashboard does not answer. */
 export async function orbAgents(): Promise<{ id: string; name: string }[]> {
   try {
