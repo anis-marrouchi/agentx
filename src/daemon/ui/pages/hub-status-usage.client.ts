@@ -183,16 +183,12 @@ export const HUB_USAGE_SCRIPT = String.raw`
     HSU.note = (typeof AGM !== 'undefined' && AGM.flash) || (pause ? 'Paused.' : 'Resumed.'); HSU.noteAt = Date.now();
     hsuPaintPop();
   }
-  /** R28c: the accounts form (#2206), open at this engine's add row. */
+  /** R28c: Add account opens the same sign-in pop-up as the Accounts picker (#2113 D1). */
   function hsuAddAccount(provider) {
     hsuOpen('');
-    var pop = $('hs-acct-pop'), b = $('hs-acct');
-    if (!pop || !b || b.hidden) return;
-    if (pop.hidden) b.click();
-    var f = pop.querySelector('[data-hsa-add="' + provider + '"]');
-    if (!f) return;
-    f.scrollIntoView({ block: 'nearest' });
-    if (f.elements.name) f.elements.name.focus();
+    var b = $('hs-acct');
+    if (!b || b.hidden || typeof hsDlgOpen !== 'function') return;
+    hsDlgOpen(provider);
   }
   window.addEventListener('resize', function () { if (HSU.open) hsuPlace(document.querySelector('[data-hsu-pop="' + HSU.open + '"]')); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) hsuLoad(); });

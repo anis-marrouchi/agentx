@@ -62,7 +62,7 @@ export function hubAccountsLoginRunning(view: HubAccountsProvider[]): boolean {
  *  that comes back on its own must not repaint over it (#2629 review B1). */
 export function hubAccountsTyping(pop: { contains(n: unknown): boolean; querySelectorAll(sel: string): ArrayLike<{ value?: string }> }, active: { tagName?: string; type?: string } | null): boolean {
   if (active && active.tagName === "INPUT" && active.type !== "radio" && pop.contains(active)) return true
-  const typed = pop.querySelectorAll("[data-hsa-code] input, [data-hsa-add] input")
+  const typed = pop.querySelectorAll("[data-hsa-code] input")
   for (let i = 0; i < typed.length; i++) if (typed[i].value) return true
   return false
 }
