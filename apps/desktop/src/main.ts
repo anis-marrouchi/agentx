@@ -16,6 +16,7 @@ import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./se
 import { createTray, updateTray } from "./tray.js"
 import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState } from "./orb-window.js"
 import { nodeDefault, orbAgents, setupOrbVoice } from "./orb-voice.js"
+import { setupOrbCalls } from "./orb-calls.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
@@ -391,6 +392,15 @@ if (!app.requestSingleInstanceLock()) {
         agent: () => settings.orbAgent,
         isOrb: (e) => isOrbContents(e.sender),
         show: showOrbState,
+        send: sendToOrb,
+        log,
+      })
+      // Agent calls ring on the orb while it is open, as on the old widget (#2523).
+      setupOrbCalls({
+        daemonUrl: DAEMON.url,
+        orbOpen: orbVisible,
+        nameOf: (id) => agents.find((a) => a.id === id)?.name || "",
+        isOrb: (e) => isOrbContents(e.sender),
         send: sendToOrb,
         log,
       })

@@ -1,0 +1,298 @@
+// Agent calls on the orb (#2523 item 0): the orb takes the old Swift
+// widget's place. It talks to the daemon as the widget did:
+//
+//   GET  /calls/ringing?busy=1&showing=<id>  every 2 s while the orb is open:
+//                                  the poll is how the daemon knows a widget
+//                                  is there (widgetAlive, WIDGET_FRESH_MS 10 s)
+//                                  and whether it can ring now
+//   POST /calls/:id/answer         {call, opener}: the opener goes through /ask
+//                                  so the agent speaks first
+//   POST /calls/:id/decline | later | hangup
+//   POST /ask                      each turn of the call, to the calling agent
+//                                  (chat voice:<agent>, the one its summary reads)
+//   POST /voice/speak              the agent's words, in its voice
+//
+// With the orb closed nothing polls, so the daemon falls back to the push
+// notice as before. Closing the orb declines a ringing call and hangs up one
+// in progress. The rules are in orb-call-flow.ts. Nothing said is logged.
+
+import { spawn, type ChildProcess } from "child_process"
+import { existsSync } from "fs"
+import { ipcMain } from "electron"
+import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQuery, ringingTitle, safeSoundName, type IncomingCall } from "./orb-call-flow.js"
+import { newestPhrase, readingMs, readingOf } from "./orb-flow.js"
+import type { OrbView } from "./orb-preload.js"
+// The pill is shown through orb-voice, so every view gets the call's flag.
+import { markPlaying, newTurn, note, setCallHooks, showView, voiceBusy } from "./orb-voice.js"
+
+export interface OrbCallsOptions {
+  daemonUrl: string
+  /** True while the orb window is open: only an open orb polls and rings. */
+  orbOpen: () => boolean
+  /** An agent's name for the pill, "" when not known. */
+  nameOf: (agentId: string) => string
+  isOrb: (e: Electron.IpcMainEvent) => boolean
+  send: (channel: string, ...args: unknown[]) => void
+  log: (message: string, err?: unknown) => void
+  /** Tests swap these. */
+  fetch?: typeof fetch
+  platform?: NodeJS.Platform
+}
+
+/** An /ask turn may wait for room on the machine; the daemon always ends it itself. */
+const ASK_LIMIT_MS = 10 * 60_000
+
+let o: OrbCallsOptions
+let timer: NodeJS.Timeout | null = null
+let polling = false
+/** The call ringing on the orb now. */
+let ringing: IncomingCall | null = null
+/** The call being answered, until the daemon has the answer: polls keep saying it shows. */
+let answering: string | null = null
+/** The call in progress: every turn goes to its agent until hang-up. */
+let active: (IncomingCall & { name: string }) | null = null
+let ringer: { stop: () => void } | null = null
+
+const http = (): typeof fetch => o.fetch ?? fetch
+
+/** A new call can ring: no call in progress, no turn, microphone closed. */
+function canRing(): boolean {
+  return !active && !answering && !voiceBusy()
+}
+
+/** One poll of /calls/ringing (the timer runs it every 2 s; tests call it). */
+export async function poll(): Promise<void> {
+  if (polling) return
+  if (!o.orbOpen()) return closed()
+  polling = true
+  try {
+    const showing = ringing?.id ?? answering
+    const r = await http()(`${o.daemonUrl}/calls/ringing${pollQuery(showing, canRing())}`, { signal: AbortSignal.timeout(3_000) })
+    if (!r.ok) return
+    const state = parseRinging(await r.json())
+    if (!state || !o.orbOpen()) return
+    const next = callAction(ringing?.id ?? null, state.calls, canRing())
+    if (next.kind === "stop") {
+      o.log("orb call: stopped ringing")
+      stopRinging()
+      showView({ state: "idle" })
+    } else if (next.kind === "ring") ring(next.call, state.ringSound, state.ringSeconds)
+  } catch {
+    // The daemon is down or restarting: the next poll tries again.
+  } finally {
+    polling = false
+  }
+}
+
+/** The orb was closed: a ringing call is declined, a call in progress ends. */
+function closed(): void {
+  if (ringing) void post(ringing.id, "decline")
+  stopRinging()
+  if (active) hangUp()
+}
+
+function ringView(call: IncomingCall): OrbView {
+  return { state: "callback", title: ringingTitle(o.nameOf(call.agentId)), text: call.reason, phrases: readingOf(call.reason) }
+}
+
+function ring(call: IncomingCall, sound: string, seconds: number): void {
+  o.log(`orb call: ${call.agentId} is calling (${call.id})`)
+  ringing = call
+  // A note still lingering from the last turn must not put the ringing pill away.
+  newTurn()
+  showView(ringView(call))
+  ringer?.stop()
+  ringer = startRinger(sound, seconds)
+}
+
+function stopRinging(): void {
+  ringing = null
+  ringer?.stop()
+  ringer = null
+}
+
+/**
+ * The ring: on macOS the configured system sound (Ring Sound in calls
+ * config), played again every 2.5 s as the widget did; elsewhere, or when
+ * the sound is not there, a ring tone the orb page makes. It stops after
+ * `seconds` even if no poll said so.
+ */
+function startRinger(sound: string, seconds: number): { stop: () => void } {
+  const name = safeSoundName(sound)
+  const file = name ? `/System/Library/Sounds/${name}.aiff` : ""
+  const platform = o.platform ?? process.platform
+  let stopped = false
+  let child: ChildProcess | null = null
+  let every: NodeJS.Timeout | null = null
+  const useFile = platform === "darwin" && !!file && existsSync(file)
+  if (useFile) {
+    const play = (): void => {
+      if (stopped || child) return
+      child = spawn("afplay", [file], { stdio: "ignore" })
+      child.on("error", (err) => o.log("orb call: the ring sound could not play", err))
+      child.on("exit", () => (child = null))
+    }
+    play()
+    every = setInterval(play, RING_EVERY_MS)
+  } else o.send("orb:ring", true)
+  const stop = (): void => {
+    if (stopped) return
+    stopped = true
+    clearTimeout(cap)
+    if (every) clearInterval(every)
+    child?.kill()
+    if (!useFile) o.send("orb:ring", false)
+  }
+  const cap = setTimeout(stop, Math.max(5, seconds) * 1000)
+  return { stop }
+}
+
+/** POST /calls/:id/<action>; the reply body on 200, else null. */
+async function post(id: string, action: string, body: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> {
+  try {
+    const r = await http()(`${o.daemonUrl}/calls/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (r.status !== 200) {
+      o.log(`orb call: ${action} ${id} answered HTTP ${r.status}`)
+      return null
+    }
+    return (await r.json()) as Record<string, unknown>
+  } catch (err) {
+    o.log(`orb call: ${action} ${id} did not reach the daemon`, err)
+    return null
+  }
+}
+
+/** Answer: the daemon gives the opener, and the agent speaks first. */
+export async function answer(): Promise<void> {
+  const call = ringing
+  if (!call || active) return
+  stopRinging()
+  answering = call.id
+  const name = o.nameOf(call.agentId) || call.agentId
+  showView({ state: "thinking", title: name, text: "Connecting…" })
+  const d = await post(call.id, "answer")
+  answering = null
+  const opener = typeof d?.opener === "string" ? d.opener : ""
+  if (!opener) return note("The call ended", "It was answered somewhere else, or it stopped ringing.")
+  o.log(`orb call: answered ${call.id}`)
+  active = { ...call, name }
+  await turn(opener, newTurn())
+}
+
+/** Decline, or "call back later" (the daemon's default, 10 min). */
+export function dismiss(action: "decline" | "later"): void {
+  const call = ringing
+  if (!call) return
+  stopRinging()
+  showView({ state: "idle" })
+  void post(call.id, action)
+}
+
+/** Hang up: the button, "bye", or closing the orb during a call. */
+export function hangUp(): void {
+  const call = active
+  if (!call) return
+  o.log(`orb call: hung up ${call.id}`)
+  active = null
+  newTurn() // whatever the call was doing drops its result
+  o.send("orb:hush")
+  showView({ state: "idle" })
+  void post(call.id, "hangup")
+}
+
+/** One turn of the call: the words to the agent, its answer said back. */
+async function turn(message: string, live: () => boolean): Promise<void> {
+  const call = active
+  if (!call) return
+  showView({ state: "thinking", title: call.name, text: message.startsWith("[Call answered]") ? "Connecting…" : newestPhrase(message) })
+  try {
+    const r = await http()(`${o.daemonUrl}/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, agent: call.agentId, session: `orb-call-${call.id}`, handsFree: true }),
+      signal: AbortSignal.timeout(ASK_LIMIT_MS),
+    })
+    const d = (await r.json().catch(() => ({}))) as { text?: unknown; full?: unknown; error?: unknown; dropped?: unknown }
+    if (!live() || active !== call) return
+    // The floor's sound was heard, not the owner (#924): rest on the call and listen again.
+    if (d.dropped) {
+      showView({ state: "idle" })
+      return o.send("orb:listen")
+    }
+    const text = typeof d.text === "string" && d.text.trim() ? d.text.trim() : typeof d.full === "string" ? d.full.trim() : ""
+    if (!r.ok || !text) return note(`${call.name} did not answer`, typeof d.error === "string" ? d.error : "Say it again, or hang up.", "error")
+    await say(call, text, live)
+  } catch (err) {
+    if (!live() || active !== call) return
+    o.log("orb call: the turn did not reach the daemon", err)
+    note("AgentX is not answering", "The call is still on. Try again, or hang up.", "error")
+  }
+}
+
+/** The agent's words in its voice (daemon /voice/speak), else the system's own voice. */
+async function say(call: IncomingCall & { name: string }, text: string, live: () => boolean): Promise<void> {
+  const phrases = readingOf(text)
+  showView({ state: "speaking", title: call.name, text, phrases })
+  let r: Response | null = null
+  try {
+    r = await http()(`${o.daemonUrl}/voice/speak`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent: call.agentId, text: text.slice(0, 8000) }),
+      signal: AbortSignal.timeout(90_000),
+    })
+  } catch (err) {
+    o.log("orb call: no voice from the daemon; the system voice says it", err)
+  }
+  if (!live() || active !== call) return
+  const type = r?.headers.get("content-type") || ""
+  markPlaying(readingMs(phrases))
+  if (r?.ok && type.startsWith("audio/")) {
+    const audio = await r.arrayBuffer()
+    if (!live() || active !== call) return
+    return o.send("orb:play", { audio, type, text })
+  }
+  o.send("orb:play", { text, system: true })
+}
+
+export function setupOrbCalls(opts: OrbCallsOptions): void {
+  o = opts
+  setCallHooks({
+    active: () => !!active,
+    decorate: (view) => {
+      if (!active) return view
+      // At rest on a call: the pill says so, with Hang up.
+      const rest = view.state === "idle" && !view.title && !view.text
+      return rest ? { ...view, title: active.name, text: "On the call. Speak, or say bye to hang up.", call: true } : { ...view, call: true }
+    },
+    words: async (words, live) => {
+      if (isHangUp(words)) return hangUp()
+      await turn(words, live)
+    },
+    played: () => o.send("orb:listen"),
+  })
+  ipcMain.on("orb:call", (e, action: unknown) => {
+    if (!o.isOrb(e)) return
+    if (action === "answer") void answer()
+    else if (action === "decline" || action === "later") dismiss(action)
+    else if (action === "hangup") hangUp()
+  })
+  if (timer) clearInterval(timer)
+  timer = setInterval(() => void poll(), CALL_POLL_MS)
+  void poll()
+}
+
+/** Stops polling and ringing (tests; the app polls for its whole life). */
+export function stopOrbCalls(): void {
+  if (timer) clearInterval(timer)
+  timer = null
+  stopRinging()
+  ringing = null
+  answering = null
+  active = null
+}

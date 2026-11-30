@@ -15,6 +15,8 @@ export interface OrbView {
   /** The text as timed phrases (#2597): the page reads them out one by one,
    *  with a fade between, instead of showing `text` at once. */
   phrases?: { text: string; ms: number }[]
+  /** An agent call is on (#2523): the pill shows Hang up. */
+  call?: boolean
 }
 
 /** The answer to say: audio from the node, or text for the system's own voice. */
@@ -35,6 +37,20 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   final: (bytes: ArrayBuffer, type: string, ms: number) => ipcRenderer.send("orb:final", bytes, type, ms),
   cancel: () => ipcRenderer.send("orb:cancel"),
   played: () => ipcRenderer.send("orb:played"),
+  /** An agent call's buttons (#2523): "answer", "later", "decline" or "hangup". */
+  call: (action: "answer" | "later" | "decline" | "hangup") => ipcRenderer.send("orb:call", action),
+  /** The page's own ring tone, where the app has no system sound: on or off. */
+  onRing: (cb: (on: boolean) => void) => {
+    ipcRenderer.on("orb:ring", (_e, on: boolean) => cb(on === true))
+  },
+  /** On a call, after the agent spoke: listen hands-free for the answer. */
+  onListen: (cb: () => void) => {
+    ipcRenderer.on("orb:listen", () => cb())
+  },
+  /** The call ended: stop listening and playing, send nothing. */
+  onHush: (cb: () => void) => {
+    ipcRenderer.on("orb:hush", () => cb())
+  },
   onState: (cb: (view: OrbView) => void) => {
     ipcRenderer.on("orb:state", (_e, view: OrbView) => cb(view))
   },

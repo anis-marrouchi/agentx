@@ -40,6 +40,13 @@ let thread: { id: string; node?: string; agent: string } | null = null
 // "mlx-whisper"...), null until one answered: the pill says when it is this
 // computer's slower one.
 let lastEngine: string | null = null
+// An agent call on the orb (#2523 item 0, orb-calls.ts): while one is on,
+// the words go to the calling agent and the pill shows the call.
+let hooks: CallHooks | null = null
+// What the pill shows now, and whether the page records: a call rings only
+// on a free orb (orb-calls.ts canRing).
+let shownState: OrbView["state"] = "idle"
+let recording = false
 // C11: one speech-to-text pass at a time, rolling or final.
 const stt = oneAtATime()
 // Each turn has a number; a newer press (or a stop) makes older work drop its result.
@@ -52,6 +59,45 @@ let readUntil = 0
 // The turn whose answer the page is playing; -1 when none. orb:played from
 // any other turn is a late end of an older play and is ignored.
 let playTurn = -1
+
+/** How orb-calls.ts joins the talk loop while a call is on. */
+export interface CallHooks {
+  /** True while a call is answered on the orb. */
+  active: () => boolean
+  /** Every view on its way to the pill: the call's flag and resting words. */
+  decorate: (view: OrbView) => OrbView
+  /** Words heard during the call: they go to the calling agent. */
+  words: (words: string, live: () => boolean) => Promise<void>
+  /** The agent finished speaking during the call. */
+  played: () => void
+}
+
+export function setCallHooks(h: CallHooks | null): void {
+  hooks = h
+}
+
+/** A view for the pill, as every view goes: with the call's flag when one is on. */
+export function showView(view: OrbView): void {
+  o.show(view)
+}
+
+/** True while the orb records or a turn runs (thinking, speaking). */
+export function voiceBusy(): boolean {
+  return recording || shownState === "thinking" || shownState === "speaking" || shownState === "listening"
+}
+
+/** A new turn: older work drops its result. Returns this turn's live check. */
+export function newTurn(): () => boolean {
+  const mine = ++turn
+  clearRest()
+  return () => mine === turn
+}
+
+/** The page is about to play this turn's answer; the pill reads for `readMs`. */
+export function markPlaying(readMs: number): void {
+  playTurn = turn
+  readUntil = Date.now() + readMs
+}
 
 function clearRest(): void {
   if (restTimer) clearTimeout(restTimer)
@@ -129,7 +175,7 @@ async function transcribe(bytes: ArrayBuffer, type: string, ms: number, limitMs:
 /** A note on the pill, then back to rest. `text` is the whole message,
  *  never cut (#2598); `tone` tells a calm notice from an error. The pill
  *  reads it phrase by phrase and rests only once all of it was shown (#2597). */
-function note(title: string, text = "", tone: OrbNote["tone"] = "notice"): void {
+export function note(title: string, text = "", tone: OrbNote["tone"] = "notice"): void {
   clearRest()
   const phrases = readingOf(text)
   o.show({ state: "idle", title, text, tone, phrases })
@@ -195,6 +241,8 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
     const words = await stt.run(() => transcribe(bytes, type, ms, FINAL_STT_LIMIT_MS)).finally(() => clearTimeout(slow))
     if (!live()) return
     if (!words) return note("Nothing was heard.", "Try again a little closer to the microphone.")
+    // On a call, the calling agent hears it (#2523), not the Hub chat.
+    if (hooks?.active()) return await hooks.words(words, live)
     const agent = await agentNow()
     if (!live()) return
     if (!agent) return note("No agent to talk to.", "Add an agent on this node first.")
@@ -277,7 +325,14 @@ async function speak(name: string, text: string, live: () => boolean): Promise<v
 }
 
 export function setupOrbVoice(opts: OrbVoiceOptions): void {
-  o = opts
+  o = {
+    ...opts,
+    show: (view) => {
+      const v = hooks ? hooks.decorate(view) : view
+      shownState = v.state
+      opts.show(v)
+    },
+  }
   // A rolling pass (C11). Every ask gets one reply, with the page's pass id,
   // so the page is never left waiting: the words, or null when the pass was
   // dropped (another pass still runs), failed, or belongs to an older turn.
@@ -296,13 +351,16 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     )
   })
   ipcMain.on("orb:final", (e, bytes: unknown, type: unknown, ms: unknown) => {
-    if (!o.isOrb(e) || !(bytes instanceof ArrayBuffer) || typeof type !== "string" || !Number.isFinite(ms)) return
+    if (!o.isOrb(e)) return
+    recording = false
+    if (!(bytes instanceof ArrayBuffer) || typeof type !== "string" || !Number.isFinite(ms)) return
     void finalTake(bytes, type, ms as number)
   })
   // The person pressed again, or tapped the orb to stop: older work drops its result.
   ipcMain.on("orb:cancel", (e) => {
     if (!o.isOrb(e)) return
     turn++
+    recording = false
     clearRest()
     o.show({ state: "idle" })
   })
@@ -310,6 +368,7 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
   ipcMain.on("orb:begin", (e) => {
     if (!o.isOrb(e)) return
     turn++
+    recording = true
     clearRest()
   })
   // The voice ended. The pill may still be reading (speech is slower than
@@ -320,6 +379,12 @@ export function setupOrbVoice(opts: OrbVoiceOptions): void {
     // play must not rest a newer turn (#2597).
     if (playTurn !== turn) return
     playTurn = -1
+    // On a call the pill rests on the call and the orb listens again (#2523).
+    if (hooks?.active()) {
+      clearRest()
+      o.show({ state: "idle" })
+      return hooks.played()
+    }
     const left = readUntil - Date.now()
     if (left > 0) restIn(left + NOTE_LINGER_MS)
     else {
