@@ -50,19 +50,20 @@ export function attachFor(store: PrecedentStore, brief: Brief): Attached {
   if (!areas.length) return { areas, cards: [], issues: [], namedClosed: 0 }
   const self = brief.self ?? null
   const all = store.all().filter((c) => brief.before == null || c.at < brief.before)
-  const sameProject = (c: PrecedentCard) => !brief.project || !c.project || c.project === brief.project
-  const work = rank(all.filter((c) => c.kind !== "rule" && c.ref !== self && sameProject(c)), areas)
+  // A brief with no project gets no cards: a client chat must never see
+  // another project's PR or request headlines (#2789 review B1).
+  if (!brief.project) return { areas, cards: [], issues: [], namedClosed: 0 }
+  const own = all.filter((c) => c.project === brief.project)
+  const work = rank(own.filter((c) => c.kind !== "rule" && c.ref !== self), areas)
   // Founding rules reach only briefs of their own project (C4).
-  const rules = brief.project ? rank(all.filter((c) => c.kind === "rule" && c.project === brief.project), areas) : []
+  const rules = rank(own.filter((c) => c.kind === "rule"), areas)
   const ruleTake = Math.min(MAX_RULES, rules.length)
   const cards = [...work.slice(0, MAX_CARDS - ruleTake), ...rules.slice(0, ruleTake)]
   const selfNumber = self ? Number(self.split("#")[1]) : NaN
-  const issues = brief.project
-    ? store.openIssues(brief.project)
-      .filter((i) => i.number !== selfNumber && overlap(i.areas, areas) > 0)
-      .sort((x, y) => overlap(y.areas, areas) - overlap(x.areas, areas) || y.number - x.number)
-      .slice(0, MAX_ISSUES)
-    : []
+  const issues = store.openIssues(brief.project)
+    .filter((i) => i.number !== selfNumber && overlap(i.areas, areas) > 0)
+    .sort((x, y) => overlap(y.areas, areas) - overlap(x.areas, areas) || y.number - x.number)
+    .slice(0, MAX_ISSUES)
   const namedClosed = cards.filter((c) => c.kind !== "rule" && names(brief.text, c)).length
   return { areas, cards, issues, namedClosed }
 }

@@ -8,7 +8,7 @@ Agents start each session fresh, so a new piece of work can quietly undo somethi
 
 - **A merged pull request** on a repository you list. The card holds the pull request's title, its link, and the **areas** (parts of the product) its changed files touch.
 - **A closed request.** The line starts with how it ended: `Done:`, `Declined:` or `Dropped:`. A dropped request never reads as a decision that was taken.
-- **A founding rule**: every `##` section of the repository's `CLAUDE.md` whose heading names a rule.
+- **A founding rule**: every `##` section of the repository's `CLAUDE.md` whose heading contains the word "Rule". Other headings, and `###` or deeper headings, do not become cards.
 
 AgentX writes a card as soon as the merge or close happens. Once a minute after it starts, and then once a day, it also looks for merges and closes it missed (for example while it was restarting) and writes those cards too. The first time it does this, it reads the last 30 days, so the cards are not empty on day one.
 
@@ -18,7 +18,7 @@ AgentX writes a card as soon as the merge or close happens. Once a minute after 
 2. It picks up to 6 cards from those areas, newest first. At most 2 of the 6 are founding rules, and rules are only shown for work on their own repository.
 3. It adds up to 5 open issues from the same areas, never the issue being worked on.
 
-Scheduled jobs are not given cards: they are not new work.
+Only work on a repository listed in `precedents.repos` is given cards, and only the cards of that repository. A chat with no project, or with a project that is not listed (a client chat, for example), gets none. Scheduled jobs are not given cards either: they are not new work.
 
 ## Turn it on
 

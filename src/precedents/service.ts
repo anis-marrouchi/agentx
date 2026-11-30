@@ -124,7 +124,10 @@ export class PrecedentService {
     const s = this.deps.settings()
     if (!s.enabled || !s.briefs || NOT_BRIEFS.has(input.channel) || !input.text.trim()) return undefined
     try {
+      // Only briefs of a listed repository get cards: a client chat or an
+      // unlisted project gets no block (#2789 review B1).
       const project = projectOf(input)
+      if (!project || !s.repos.includes(project)) return undefined
       const issue = /^([^:]+\/[^:]+):issue:(\d+)$/.exec(input.chatId)
       const self = issue ? `${issue[1]}#${issue[2]}` : null
       return attachAndLog(this.deps.store, { ref: `${input.channel}:${input.chatId}`, text: input.text, project, self }, this.now()) || undefined

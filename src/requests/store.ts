@@ -10,6 +10,7 @@ import type { QaFilter, QaRecord, QaVerdict } from "./qa"
 import type { GoalRequest, GoalSummary, RequestGoal } from "./goals"
 import { readStanding, type StandingOrder } from "./standing"
 import { projectOf } from "./project"
+import { logger } from "@/utils/logger"
 
 // --- Open requests: what a person asked for that is not finished (#356) ---
 //
@@ -986,7 +987,8 @@ export class RequestStore {
     if (!this.closedHooks.size) return
     const r = this.get(id)
     if (r) for (const fn of this.closedHooks) {
-      try { fn(r) } catch { /* a hook never undoes the close */ }
+      // A hook never undoes the close; its failure is logged, not hidden.
+      try { fn(r) } catch (e: any) { logger.warn(`[requests] close hook failed for ${id}: ${e?.message ?? e}`) }
     }
   }
 

@@ -202,6 +202,25 @@ describe("the daemon side", () => {
     expect(svc.brief({ channel: "cron", chatId: "cron:x", text: WARM_SESSION_BRIEF })).toBeUndefined()
     expect(svc.brief({ channel: "github", chatId: `${REPO}:issue:2010`, text: WARM_SESSION_BRIEF })).toContain("swap hold")
   })
+
+  it("gives no block to a brief with no project or a project not listed (review B1)", () => {
+    store.add(prCard(swapHold))
+    store.add({ kind: "request", ref: "req-c", link: "request:req-c", decision: "Done: warm session hold for client A", areas: ["sessions"], paths: [], project: null, at: NOW })
+    store.add({ kind: "request", ref: "req-d", link: "request:req-d", decision: "Done: warm session hold for client B", areas: ["sessions"], paths: [], project: "client/app", at: NOW })
+    const svc = new PrecedentService({ store, github: null, closedRequests: null, settings: () => settings(), log: () => {}, now: () => NOW })
+    // A client WhatsApp chat: no project.
+    expect(svc.brief({ channel: "whatsapp", chatId: "216xxxx@c.us", text: WARM_SESSION_BRIEF })).toBeUndefined()
+    // A client project not in precedents.repos.
+    expect(svc.brief({ channel: "gitlab", chatId: "client/app:issue:5", text: WARM_SESSION_BRIEF })).toBeUndefined()
+    expect(store.attaches(0)).toHaveLength(0)
+    // attachFor itself: no project, no cards; a project sees only its own request cards.
+    expect(attachFor(store, { ref: "w", text: WARM_SESSION_BRIEF, project: null }).cards).toEqual([])
+    const client = attachFor(store, { ref: "g", text: WARM_SESSION_BRIEF, project: "client/app" })
+    expect(client.cards.map((c) => c.ref)).toEqual(["req-d"])
+    const own = attachFor(store, { ref: "a", text: WARM_SESSION_BRIEF, project: REPO })
+    expect(own.cards.map((c) => c.ref)).not.toContain("req-c")
+    expect(own.cards.map((c) => c.ref)).not.toContain("req-d")
+  })
 })
 
 describe("counts", () => {
