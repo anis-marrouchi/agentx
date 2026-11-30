@@ -247,7 +247,7 @@ export const WALL_CONTEXT_SCRIPT = String.raw`
       s.loading = false;
       if (s.runs.length && !got.length) { s.error = why || 'no run record'; s.data = null; }
       else {
-        var all = mergeRunFiles(got.map(function (rec) { return runFilesOf(rec.transcript || '', rec.responseText || ''); }));
+        var all = mergeRunFiles(got.map(function (rec) { return runFilesOf(rec.transcript || '', rec.responseText || '', rec.changedFiles); }));
         attachedOf(got.map(function (rec) { return rec.message || ''; })).concat(s.attached).forEach(function (a) { if (all.attached.indexOf(a) < 0) all.attached.push(a); });
         s.data = all;
       }

@@ -37,12 +37,17 @@ export interface RunFile {
   /** Changed by a shell command (a `>` or `tee` in a Bash call, #2777):
    *  the log keeps the command, not what it wrote. */
   shell?: boolean
+  /** Found only by comparing the workspace and project before and after the
+   *  run (the record's changedFiles, #2777): the log does not say how. */
+  compared?: boolean
 }
 
 export interface RunFiles {
   files: RunFile[]
   artifacts: Array<{ filename: string; mime: string }>
   attached: string[]
+  /** The run's folder compare is still going (#2777): read the record again. */
+  comparing?: boolean
 }
 
 /** A tool's name to what it does to a file. Null: not a file tool. */
@@ -54,8 +59,9 @@ export function fileOpOf(name: string): FileOp | null {
   return null
 }
 
-/** The files a run's transcript and answer name, most changed first. */
-export function runFilesOf(transcript: string, answer: string): RunFiles {
+/** The files a run's transcript and answer name, most changed first, with
+ *  the files its record found changed by comparing folders (#2777). */
+export function runFilesOf(transcript: string, answer: string, changed?: Array<{ path: string; op: FileOp }> | null): RunFiles {
   const rank: Record<string, number> = { read: 0, edited: 1, wrote: 2 }
   const changes = (o: string) => (o === "read" ? 0 : 1)
   const field = (input: string, key: string): string => {
@@ -131,6 +137,17 @@ export function runFilesOf(transcript: string, answer: string): RunFiles {
     }
     add(path, op, op === "read" ? null : change)
   }
+  // The compare's paths are absolute; the log's may be the workspace's.
+  for (const c of changed || []) {
+    const cp = String(c && c.path || "")
+    if (!cp || (c.op !== "wrote" && c.op !== "edited")) continue
+    let known: RunFile | null = null
+    for (const f of byPath.values()) if (f.path === cp || cp.endsWith("/" + f.path.replace(/^\.\//, ""))) { known = f; break }
+    if (known && known.op !== "read") continue
+    if (known) { known.op = c.op; known.n = 1; known.compared = true; continue }
+    add(cp, c.op, null)
+    byPath.get(cp)!.compared = true
+  }
   const artifacts: Array<{ filename: string; mime: string }> = []
   const tag = /<agentx-artifact>([\s\S]*?)<\/agentx-artifact>/gi
   let t: RegExpExecArray | null
@@ -164,8 +181,9 @@ export function mergeRunFiles(all: RunFiles[]): RunFiles {
   for (const r of all || []) {
     for (const f of r.files) {
       const g = byPath.get(f.path)
-      if (!g) { byPath.set(f.path, { path: f.path, op: f.op, n: f.n, changes: f.changes.slice(), ...(f.shell ? { shell: true } : {}) }); continue }
+      if (!g) { byPath.set(f.path, { path: f.path, op: f.op, n: f.n, changes: f.changes.slice(), ...(f.shell ? { shell: true } : {}), ...(f.compared ? { compared: true } : {}) }); continue }
       if (f.shell) g.shell = true
+      if (f.compared && g.op === "read") g.compared = true
       if (changes(f.op) > changes(g.op)) g.n = f.n
       else if (changes(f.op) === changes(g.op)) g.n += f.n
       if (rank[f.op] > rank[g.op]) g.op = f.op
@@ -231,7 +249,7 @@ export function runFileHtml(f: RunFile | null | undefined): string {
   if (!f) return `<p class="ax-wall__empty">This file is not in the list any more.</p>`
   const head = `<p class="wcx__at"><code>${esc(f.path)}</code> · ${esc(f.op)}${f.n > 1 ? ` in ${f.n} calls` : ""}</p>`
   if (!f.changes.length) {
-    return head + `<p class="ax-wall__empty">${f.op === "read" ? "Read by the run. Its log keeps the path, not the content." : f.shell ? "Written by a shell command. The run's log keeps the command, not the content." : "The change was too long to keep in the run's log."}</p>`
+    return head + `<p class="ax-wall__empty">${f.op === "read" ? "Read by the run. Its log keeps the path, not the content." : f.shell ? "Written by a shell command. The run's log keeps the command, not the content." : f.compared ? "Changed during the run: found by comparing the workspace and project before and after it. The run's log does not say how." : "The change was too long to keep in the run's log."}</p>`
   }
   const lines = (s: string, cls: string) => s.split("\n").map((l) => `<tr class="${cls}"><td class="wdf__c">${esc(l)}</td></tr>`).join("")
   return head + f.changes.map((c, i) =>
