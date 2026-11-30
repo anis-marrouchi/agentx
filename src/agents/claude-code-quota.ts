@@ -376,6 +376,12 @@ export interface QuotaGateAbort {
   /** When a cold dispatch can go again (ms), when known: the plan window's
    *  reset, or when the oldest counted dispatch leaves the local window. */
   retryAt?: number
+  /** When the hold's window resets (ms), when known; unlike retryAt it
+   *  is not cut short for a re-check. retro:01M8K2QRYHGX0V5MD4QKZTPAM7 (#2712) */
+  resetsAt?: number
+  /** The agentx.json key that sets the threshold that held it; none for a
+   *  window Claude itself rejected. retro:01M8K2QRYHGX0V5MD4QKZTPAM7 (#2712) */
+  thresholdKey?: string
 }
 
 const PRIORITY_RECHECK_MS = 15 * 60_000
@@ -445,6 +451,7 @@ export function preflightQuotaGate(hasWarmSession: boolean, now: number = Date.n
         `To try again now, run: agentx usage plan --lift --account ${account}`,
       usage,
       retryAt: hold.resetsAt,
+      ...(hold.resetsAt !== undefined ? { resetsAt: hold.resetsAt } : {}),
     }
   }
   if (priority) {
@@ -460,6 +467,8 @@ export function preflightQuotaGate(hasWarmSession: boolean, now: number = Date.n
         usage,
         // A rolling window frees up before its reset: look again soon.
         retryAt: Math.min(held.resetsAt ?? Infinity, now + PRIORITY_RECHECK_MS),
+        ...(held.resetsAt !== undefined ? { resetsAt: held.resetsAt } : {}),
+        thresholdKey: `session.planPriority.${priority}.${held.window === "five_hour" ? "fiveHour" : "weekly"}`,
       }
     }
   }
@@ -476,6 +485,7 @@ export function preflightQuotaGate(hasWarmSession: boolean, now: number = Date.n
         `Raise or remove session.maxClaudeCodeDispatchesPerHour in agentx.json (applies on save).`,
       usage,
       retryAt: capFreesAt(usage.maxPerHour, ONE_H_MS),
+      thresholdKey: "session.maxClaudeCodeDispatchesPerHour",
     }
   }
   if (usage.maxPer5h && usage.last5h >= usage.maxPer5h) {
@@ -488,6 +498,7 @@ export function preflightQuotaGate(hasWarmSession: boolean, now: number = Date.n
         `Raise or remove session.maxClaudeCodeDispatchesPer5h in agentx.json (applies on save).`,
       usage,
       retryAt: capFreesAt(usage.maxPer5h, FIVE_H_MS),
+      thresholdKey: "session.maxClaudeCodeDispatchesPer5h",
     }
   }
   return null

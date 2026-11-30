@@ -81,7 +81,8 @@ import { getProcessRegistry } from "./process-registry-instance"
 import { getMessageRouter } from "@/channels/router-instance"
 import { autoSwitchClaudeAccount } from "./account-auto-switch"
 import { effectiveEngine, guardedInMovedChat, isGuardedTask, providerOfTier } from "./engine-move"
-import { activeProviderHold, preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget } from "./claude-code-quota"
+import { activeProviderHold, preflightQuotaGate, recordClaudeCodeDispatch, recordRateLimitEvent, recordSessionInit, warnIfNearingCap, setDispatchBudget, type QuotaGateAbort } from "./claude-code-quota"
+import { activeCliAccountName } from "./cli-accounts"
 import { priorityOfTask, setPlanPriority } from "./plan-priority"
 import { budgetConfigFrom, budgetProjectOf, preflightBudgetGate, setAgentBudgets, setBudgetProjectResolver } from "./agent-budget"
 import { holdMessage, holdsRoot } from "./holds"
@@ -998,6 +999,8 @@ export class AgentRegistry {
     run: { agentId: string; channel: string; chatId: string; runIds: string[]; startedAt: number; reply: string },
     askAgent: (text: string) => Promise<{ reply?: string; error?: string }>,
   ) => Promise<unknown>
+  /** See setPlanHoldAlert. retro:01M8K2QRYHGX0V5MD4QKZTPAM7 */
+  private planHoldHook?: (hold: QuotaGateAbort, account: string) => void
   /** See setWaitingStepHook. retro:01M8AG6YTMQG790EQXF01DFG00 */
   private waitingStepHook?: (run: import("@/requests/waiting-step").WaitingStepRun) => unknown
   /** Workflow auto-runner — invoked when workflow matching is in `mode: "auto"`
@@ -1286,6 +1289,14 @@ export class AgentRegistry {
    *  check. */
   setWaitingStepHook(fn: AgentRegistry["waitingStepHook"]): void {
     this.waitingStepHook = fn
+  }
+
+  /** Wire what hears each cold run the plan quota gate holds (#2712): the
+   *  daemon tells the owner once per hold window when open requests are
+   *  held (agents/plan-hold-alert.ts). retro:01M8K2QRYHGX0V5MD4QKZTPAM7:
+   *  remove with that file. Unset: nothing is told. */
+  setPlanHoldAlert(fn: AgentRegistry["planHoldHook"]): void {
+    this.planHoldHook = fn
   }
 
   /** Wire the check a queued message goes through when its turn comes
@@ -5057,6 +5068,16 @@ export class AgentRegistry {
         const abort = gates.find((g) => g && g.abort)
         if (abort) {
           this.log(`[${task.agentId}] skipping cold dispatch — ${abort.reason}`)
+          // retro:01M8K2QRYHGX0V5MD4QKZTPAM7 (#2712): a plan hold is told
+          // to the owner once per window; the hook never stops the run's
+          // own answer.
+          if (abort === quota && this.planHoldHook) {
+            try {
+              this.planHoldHook(quota, claudeAccount?.account ?? activeCliAccountName("claude"))
+            } catch (e: any) {
+              this.log(`[${task.agentId}] plan hold alert failed (non-fatal): ${e?.message ?? e}`)
+            }
+          }
           const preflightResponse: AgentResponse = {
             content: "",
             error: abort.message,

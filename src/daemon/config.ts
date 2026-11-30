@@ -3270,6 +3270,10 @@ export const daemonConfigSchema = z.object({
       agent: planThresholdsSchema.optional(),
       background: planThresholdsSchema.optional(),
     }).optional(),
+    /** Tell the owner once per plan-hold window when the plan hold keeps
+     *  open requests from running (#2712, agents/plan-hold-alert.ts).
+     *  retro:01M8K2QRYHGX0V5MD4QKZTPAM7: remove with that file. */
+    planHoldAlert: z.boolean().default(true),
     /** Read the plan's 5-hour and weekly use from Claude with the login
      *  Claude Code already stores on this node (#2161). AgentX never renews
      *  that login. Applies on save. */
