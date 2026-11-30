@@ -502,7 +502,10 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
       if (out && typeof out === "object" && !Array.isArray(out)) out.node = node.url
       sendJson(res, r.status, out)
     } catch (e: any) {
-      sendJson(res, 502, { error: "could not reach the node", message: e?.message || String(e) })
+      // `code` (ECONNREFUSED…) tells a request that never reached the node
+      // from one cut off after it did: the orb resends only the first (#2731).
+      const code = typeof e?.cause?.code === "string" ? e.cause.code : typeof e?.code === "string" ? e.code : undefined
+      sendJson(res, 502, { error: "could not reach the node", message: e?.message || String(e), ...(code ? { code } : {}) })
     }
     return
   }

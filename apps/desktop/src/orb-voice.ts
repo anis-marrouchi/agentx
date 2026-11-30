@@ -14,6 +14,7 @@
 import { ipcMain, type IpcMainEvent } from "electron"
 import { answerOf, failureNote, FINAL_STT_LIMIT_MS, MIN_TALK_MS, ROLLING_STT_LIMIT_MS, SLOW_STT_MS, writingNote, newestPhrase, oneAtATime, pageTokenOf, pickAgent, readingMs, readingOf, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
+import { awayNote, errorCode, gaveUpNote, untilBack, type AwayWhile, type Failure } from "./orb-retry.js"
 
 export interface OrbVoiceOptions {
   base: string
@@ -26,6 +27,8 @@ export interface OrbVoiceOptions {
   /** Sends a message to the orb page. */
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
+  /** The wait between tries while AgentX restarts (#2731); tests swap it. */
+  sleep?: (ms: number) => Promise<void>
 }
 
 const POLL_MS = 1_500
@@ -136,22 +139,30 @@ async function authHeaders(extra: Record<string, string> = {}): Promise<Record<s
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra
 }
 
-/** A request the dashboard did not take, with the plain words for the pill (#2598). */
+/** A request the dashboard did not take, with the plain words for the pill
+ *  (#2598) and, when it may be a restart, why for the retry rules (#2731). */
 class NotTaken extends Error {
-  constructor(readonly note: OrbNote) {
+  constructor(readonly note: OrbNote, readonly failure?: Failure) {
     super(`${note.title}: ${note.text}`)
   }
 }
 
 async function call(path: string, init: { method?: string; headers?: Record<string, string>; body?: BodyInit; signal?: AbortSignal } = {}): Promise<Response> {
+  // Logged with its status and time (#2731), never the words, audio or token.
+  // Reads repeat every 1.5 s while the agent works: only a failed one is logged.
+  const what = `${init.method || "GET"} ${path.split("?")[0]}`
+  const quiet = !init.method || init.method === "GET"
+  const t0 = Date.now()
+  if (!quiet) o.log(`orb: ${what} sent`)
   const send = async (): Promise<Response> => {
     try {
       return await fetch(o.base + path, { ...init, headers: await authHeaders(init.headers) })
     } catch (err) {
+      const code = errorCode(err)
+      o.log(`orb: ${what} failed after ${Date.now() - t0} ms (${code})`)
       // The dashboard did not answer at all: say so, not "fetch failed".
       if (init.signal?.aborted) throw err
-      o.log(`orb: the dashboard did not answer ${path}`, err)
-      throw new NotTaken(failureNote(0))
+      throw new NotTaken(failureNote(0), { status: 0, code })
     }
   }
   let r = await send()
@@ -159,12 +170,52 @@ async function call(path: string, init: { method?: string; headers?: Record<stri
     token = null // rotated: read it again once
     r = await send()
   }
+  if (!quiet || !r.ok) o.log(`orb: ${what} answered HTTP ${r.status} in ${Date.now() - t0} ms`)
   return r
 }
 
 async function errorOf(r: Response): Promise<NotTaken> {
   const d = (await r.json().catch(() => ({}))) as Record<string, unknown>
-  return new NotTaken(failureNote(r.status, d))
+  return new NotTaken(failureNote(r.status, d), { status: r.status, body: d })
+}
+
+/**
+ * `run`, sent again while AgentX restarts or upgrades (#2731): the pill says
+ * the question is kept, calm, so the waiting sound stops; tapping the orb
+ * still stops it. `idempotent`: sending it twice does no harm. `taken`:
+ * looks whether an unsure send was taken after all. Null when the turn ended
+ * or the send was taken; past the cap the pill says it was not sent.
+ */
+async function kept<T>(run: () => Promise<T>, live: () => boolean, opts: { idempotent: boolean; during?: AwayWhile; taken?: () => Promise<boolean>; onAway?: () => void; back?: () => void }): Promise<{ value: T } | null> {
+  let shown = ""
+  const r = await untilBack(run, {
+    idempotent: opts.idempotent,
+    taken: opts.taken,
+    live,
+    sleep: o.sleep,
+    failureOf: (err) => (err instanceof NotTaken ? err.failure ?? null : null),
+    onAway: (f, waited) => {
+      opts.onAway?.()
+      const n = awayNote(f, opts.during)
+      if (n.text === shown) return
+      shown = n.text
+      o.log(`orb: AgentX is away (${f.status ? `HTTP ${f.status}` : f.code}); the request is kept and tried again (waited ${Math.round(waited / 1000)} s)`)
+      o.show({ state: "thinking", title: n.title, text: n.text, tone: n.tone, phrases: readingOf(n.text) })
+    },
+  })
+  if (r.kind === "ok") {
+    if (shown) {
+      o.log("orb: AgentX answers again; the request went through")
+      if (live()) opts.back?.()
+    }
+    return { value: r.value }
+  }
+  if (r.kind === "gave-up") {
+    o.log("orb: AgentX stayed away past the limit; the request was not sent", r.err)
+    throw new NotTaken(gaveUpNote(opts.during))
+  }
+  if (r.kind === "taken") o.log("orb: the message was taken before the restart; reading its answer")
+  return null
 }
 
 async function transcribe(bytes: ArrayBuffer, type: string, ms: number, limitMs: number): Promise<string> {
@@ -247,28 +298,42 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
   const slow = setTimeout(() => { if (live()) o.show({ state: "thinking", ...writingNote(lastEngine, SLOW_STT_MS) }) }, SLOW_STT_MS)
   try {
     // Waits for a rolling pass still running, so two never run at once (C11).
-    const words = await stt.run(() => transcribe(bytes, type, ms, FINAL_STT_LIMIT_MS)).finally(() => clearTimeout(slow))
-    if (!live()) return
+    // Writing a recording down twice does no harm: kept through a restart (#2731).
+    const heard = await kept(() => stt.run(() => transcribe(bytes, type, ms, FINAL_STT_LIMIT_MS)), live, { idempotent: true, onAway: () => clearTimeout(slow) }).finally(() => clearTimeout(slow))
+    if (!heard || !live()) return
+    const words = heard.value
     if (!words) return note("Nothing was heard.", "Try again a little closer to the microphone.")
     // On a call, the calling agent hears it (#2523), not the Hub chat.
     if (hooks?.active()) return await hooks.words(words, live)
-    const agent = await agentNow()
-    if (!live()) return
+    const picked = await kept(agentNow, live, { idempotent: true })
+    if (!picked || !live()) return
+    const agent = picked.value
     if (!agent) return note("No agent to talk to.", "Add an agent on this node first.")
     // The same conversation while the orb talks to the same agent.
     if (thread && thread.agent !== agent.id) thread = null
-    const before = (await readThread()).length
+    const read = await kept(readThread, live, { idempotent: true })
+    if (!read || !live()) return
+    const before = read.value.length
     // Its newest phrase; all of it on hover or focus (#2723).
     o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words })
-    const r = await call("/api/assistant", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true }),
-    })
-    if (!r.ok) throw await errorOf(r)
-    const d = (await r.json()) as { threadId?: string; node?: string; error?: string }
-    if (d.error || !d.threadId) throw new Error(d.error || "The node gave no conversation.")
-    thread = { id: d.threadId, node: d.node || thread?.node, agent: agent.id }
+    const sendWords = async (): Promise<void> => {
+      const r = await call("/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ threadId: thread?.id, agentId: agent.id, node: thread?.node, message: words, spoken: true }),
+      })
+      if (!r.ok) throw await errorOf(r)
+      const d = (await r.json()) as { threadId?: string; node?: string; error?: string }
+      if (d.error || !d.threadId) throw new Error(d.error || "The node gave no conversation.")
+      thread = { id: d.threadId, node: d.node || thread?.node, agent: agent.id }
+    }
+    // Sent again only when it cannot have been taken; an unsure send in a
+    // known conversation is looked for there first, so it never goes twice.
+    const taken = thread
+      ? async (): Promise<boolean> => (await readThread()).slice(before).some((m) => m.role === "user" && String(m.content || "").trim() === words)
+      : undefined
+    const sent = await kept(sendWords, live, { idempotent: false, taken, back: () => o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words }) })
+    if (!live() || (!sent && !taken)) return
     await answer(agent.name, before, live)
   } catch (err) {
     if (!live()) return
@@ -286,7 +351,13 @@ async function answer(name: string, before: number, live: () => boolean): Promis
   while (live() && Date.now() - t0 < ANSWER_LIMIT_MS) {
     await new Promise((r) => setTimeout(r, POLL_MS))
     if (!live()) return
-    const a = answerOf(await readThread(), before + 1)
+    // A restart while the agent works: reads wait for AgentX, then go on (#2731).
+    const read = await kept(readThread, live, { idempotent: true, during: "answer", back: () => {
+      noticeShown = ""
+      o.show({ state: "thinking", title: name })
+    } })
+    if (!read || !live()) return
+    const a = answerOf(read.value, before + 1)
     // The server's plain line, whole (#2598): never the tail of it.
     if (a.kind === "failed") return note(`${name} could not answer`, a.why, "error")
     if (a.kind === "notice") return note(name, a.text, "notice")
@@ -312,21 +383,27 @@ async function speak(name: string, text: string, live: () => boolean): Promise<v
   // All of the answer, phrase by phrase (#2597), in step with the voice
   // (#2708): the page holds the first phrase until the audio starts.
   o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true })
-  const r = await call("/api/assistant/voice/speak", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ threadId: thread?.id, node: thread?.node, text: text.slice(0, 8000) }),
-  })
+  let r: Response | null = null
+  try {
+    r = await call("/api/assistant/voice/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ threadId: thread?.id, node: thread?.node, text: text.slice(0, 8000) }),
+    })
+  } catch (err) {
+    // The dashboard went away after the answer came (#2731): the system's voice says it.
+    if (!(err instanceof NotTaken)) throw err
+  }
   if (!live()) return
-  const type = r.headers.get("content-type") || ""
-  if (r.ok && type.startsWith("audio/")) {
+  const type = r?.headers.get("content-type") || ""
+  if (r?.ok && type.startsWith("audio/")) {
     const audio = await r.arrayBuffer()
     if (!live()) return
     playTurn = turn
     o.send("orb:play", { audio, type, text })
     return
   }
-  const d = (await r.json().catch(() => ({}))) as { fallback?: string; text?: string }
+  const d = ((await r?.json().catch(() => ({}))) ?? {}) as { fallback?: string; text?: string }
   if (!live()) return
   // No voice on the node: the system's own voice says it (orb page).
   playTurn = turn

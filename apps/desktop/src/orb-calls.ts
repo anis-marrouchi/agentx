@@ -22,6 +22,7 @@ import { ipcMain } from "electron"
 import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQuery, ringingTitle, safeSoundName, type IncomingCall } from "./orb-call-flow.js"
 import { newestPhrase, readingOf } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
+import { awayKind, awayNote, errorCode, gaveUpNote, untilBack, type Failure } from "./orb-retry.js"
 // The pill is shown through orb-voice, so every view gets the call's flag.
 import { markPlaying, newTurn, note, setCallHooks, showView, stopVoice, voiceBusy } from "./orb-voice.js"
 
@@ -39,6 +40,8 @@ export interface OrbCallsOptions {
   /** Tests swap these. */
   fetch?: typeof fetch
   platform?: NodeJS.Platform
+  /** The wait between tries while AgentX restarts (#2731). */
+  sleep?: (ms: number) => Promise<void>
 }
 
 /** An /ask turn may wait for room on the machine; the daemon always ends it itself. */
@@ -222,20 +225,70 @@ export function hangUp(): void {
   void post(call.id, "hangup")
 }
 
+/** A turn the daemon did not take because it restarts (#2731). */
+class Away extends Error {
+  constructor(readonly failure: Failure) {
+    super(`AgentX is away (${failure.status ? `HTTP ${failure.status}` : failure.code})`)
+  }
+}
+
 /** One turn of the call: the words to the agent, its answer said back. */
 async function turn(message: string, live: () => boolean): Promise<void> {
   const call = active
   if (!call) return
-  showView({ state: "thinking", title: call.name, text: message.startsWith("[Call answered]") ? "Connecting…" : newestPhrase(message) })
-  try {
-    const r = await http()(`${o.daemonUrl}/ask`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, agent: call.agentId, session: `orb-call-${call.id}`, handsFree: true }),
-      signal: AbortSignal.timeout(ASK_LIMIT_MS),
-    })
+  const shown = (): OrbView => ({ state: "thinking", title: call.name, text: message.startsWith("[Call answered]") ? "Connecting…" : newestPhrase(message) })
+  showView(shown())
+  const still = (): boolean => live() && active === call
+  // One /ask, logged with its status and time; nothing said is logged.
+  const ask = async (): Promise<{ r: Response; d: { text?: unknown; full?: unknown; error?: unknown; dropped?: unknown } }> => {
+    const t0 = Date.now()
+    o.log(`orb call: POST /ask sent (${call.id})`)
+    let r: Response
+    try {
+      r = await http()(`${o.daemonUrl}/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, agent: call.agentId, session: `orb-call-${call.id}`, handsFree: true }),
+        signal: AbortSignal.timeout(ASK_LIMIT_MS),
+      })
+    } catch (err) {
+      const code = errorCode(err)
+      o.log(`orb call: POST /ask failed after ${Date.now() - t0} ms (${code})`)
+      throw Object.assign(new Away({ status: 0, code }), { cause: err })
+    }
+    o.log(`orb call: POST /ask answered HTTP ${r.status} in ${Date.now() - t0} ms`)
     const d = (await r.json().catch(() => ({}))) as { text?: unknown; full?: unknown; error?: unknown; dropped?: unknown }
-    if (!live() || active !== call) return
+    // The daemon drains for a restart and took nothing: the turn waits for it.
+    if (r.status === 503 && awayKind({ status: 503, body: d }) === "restarting") throw new Away({ status: 503, body: d })
+    return { r, d }
+  }
+  try {
+    // Kept through a restart: sent again only when the daemon cannot have
+    // taken it (refused connection, or its own "restarting"); an unsure
+    // failure is not sent twice (#2731).
+    let away = ""
+    const res = await untilBack(ask, {
+      idempotent: false,
+      live: still,
+      failureOf: (err) => (err instanceof Away ? err.failure : null),
+      sleep: o.sleep,
+      onAway: (f) => {
+        const n = awayNote(f, "call")
+        if (n.text === away) return
+        away = n.text
+        o.log(`orb call: AgentX is away; the turn of ${call.id} is kept and tried again`)
+        showView({ state: "thinking", title: n.title, text: n.text, tone: n.tone, phrases: readingOf(n.text) })
+      },
+    })
+    if (res.kind === "dropped" || res.kind === "taken") return
+    if (res.kind === "gave-up") {
+      if (!still()) return
+      const n = gaveUpNote("call")
+      return note(n.title, n.text, n.tone)
+    }
+    if (away && still()) showView(shown())
+    const { r, d } = res.value
+    if (!still()) return
     // The floor's sound was heard, not the owner (#924): rest on the call and listen again.
     if (d.dropped) {
       showView({ state: "idle" })
@@ -247,7 +300,8 @@ async function turn(message: string, live: () => boolean): Promise<void> {
   } catch (err) {
     if (!live() || active !== call) return
     o.log("orb call: the turn did not reach the daemon", err)
-    note("AgentX is not answering", "The call is still on. Try again, or hang up.", "error")
+    // Cut off after the daemon may have taken it: not sent again (#2731).
+    note("AgentX is not answering", "It may be restarting. The call is still on: say it again in a minute, or hang up.", "error")
   }
 }
 
