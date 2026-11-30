@@ -18,6 +18,9 @@ function el() {
     setAttribute(k, v) {
       this.attrs[k] = v
     },
+    removeAttribute(k) {
+      delete this.attrs[k]
+    },
     addEventListener(k, fn) {
       this.listeners[k] = fn
     },
@@ -757,4 +760,60 @@ test("#2722: the voice follows the words said, not the marks", () => {
   a.ontimeupdate()
   p.tick()
   assert.equal(p.text(), "bbbbbbbbbb")
+})
+
+// --- The whole request on hover or focus (#2723) ---
+
+const asked = "Please look at the invoices table and tell me whether the CSV export quotes every field. Also check the tests."
+const sent = { state: "thinking", title: "Coder", text: "Also check the tests.", full: asked }
+
+test("#2723: a sent request shows its newest phrase; pointing at it opens all of it", () => {
+  const p = page()
+  p.on.onState(sent)
+  assert.equal(p.text(), "Also check the tests.")
+  assert.equal(p.els.text.attrs.tabindex, "0", "reachable from the keyboard")
+  assert.equal(p.els.text.attrs["aria-label"], asked, "a screen reader hears all of it")
+  p.els.text.listeners.mouseenter()
+  assert.equal(p.text(), asked)
+  assert.ok(p.els.text.classes.has("is-full"))
+  assert.ok(p.calls.some((c) => c[0] === "resize"), "the window grows with it")
+  p.els.text.listeners.mouseleave()
+  assert.equal(p.text(), "Also check the tests.")
+  assert.ok(!p.els.text.classes.has("is-full"))
+})
+
+test("#2723: keyboard focus opens it; Escape and Tab away put the phrase back", () => {
+  const p = page()
+  p.on.onState(sent)
+  p.els.text.listeners.focus()
+  assert.equal(p.text(), asked)
+  let stopped = false
+  p.els.text.listeners.keydown({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true } })
+  assert.equal(p.text(), "Also check the tests.")
+  assert.ok(stopped, "the Escape does not also stop the turn")
+  p.els.text.listeners.focus()
+  p.els.text.listeners.blur()
+  assert.equal(p.text(), "Also check the tests.")
+})
+
+test("#2723: a request that fits in one phrase opens nothing", () => {
+  for (const view of [{ state: "thinking", title: "Coder", text: "Hello there." }, { state: "thinking", title: "Coder", text: "Hello there.", full: "Hello there." }]) {
+    const p = page()
+    p.on.onState(view)
+    assert.equal(p.els.text.attrs.tabindex, undefined)
+    assert.equal(p.els.text.attrs["aria-label"], undefined)
+    p.els.text.listeners.mouseenter()
+    assert.equal(p.text(), "Hello there.")
+  }
+})
+
+test("#2723: the next state (the answer) drops the whole request", () => {
+  const p = page()
+  p.on.onState(sent)
+  p.els.text.listeners.mouseenter()
+  p.on.onState({ state: "speaking", title: "Coder", text: "Yes, every field is quoted." })
+  assert.equal(p.text(), "Yes, every field is quoted.")
+  assert.equal(p.els.text.attrs.tabindex, undefined)
+  p.els.text.listeners.mouseenter()
+  assert.equal(p.text(), "Yes, every field is quoted.")
 })

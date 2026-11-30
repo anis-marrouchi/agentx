@@ -258,7 +258,8 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
     // The same conversation while the orb talks to the same agent.
     if (thread && thread.agent !== agent.id) thread = null
     const before = (await readThread()).length
-    o.show({ state: "thinking", title: agent.name, text: newestPhrase(words) })
+    // Its newest phrase; all of it on hover or focus (#2723).
+    o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words })
     const r = await call("/api/assistant", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
