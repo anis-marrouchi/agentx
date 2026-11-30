@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import flow from "../dist/orb-flow.js"
 
-const { livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
+const { mdSpans, mdPlain, withSpans, livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
 
 test("C11: one rolling pass at a time, not too often, none past the 30 s cap", () => {
   assert.equal(LIVE_WORDS_CAP_MS, 30_000)
@@ -197,4 +197,74 @@ test("the pill says when this Mac writes it down, slower, and never looks stuck 
   // and gives up before the dashboard's 180 s.
   assert.ok(FINAL_STT_LIMIT_MS > 120_000 && FINAL_STT_LIMIT_MS < 180_000)
   assert.equal(ROLLING_STT_LIMIT_MS, 60_000)
+})
+
+// --- Markdown on the pill (#2722) ---
+
+test("#2722: spans for bold, italics, code and http links; the marks are gone", () => {
+  assert.deepEqual(mdSpans("Done: **Export** and *quoted* in `csv.ts`, see [the PR](https://example.com/pull/42)."), [
+    { text: "Done: " }, { text: "Export", b: true }, { text: " and " }, { text: "quoted", i: true }, { text: " in " },
+    { text: "csv.ts", code: true }, { text: ", see " }, { text: "the PR", link: "https://example.com/pull/42" }, { text: "." },
+  ])
+  assert.deepEqual(mdSpans("__bold__ _it_"), [{ text: "bold", b: true }, { text: " " }, { text: "it", i: true }])
+  assert.deepEqual(mdSpans("***both*** done"), [{ text: "both", b: true, i: true }, { text: " done" }])
+  assert.deepEqual(mdSpans("**bold *and it* end**"), [{ text: "bold ", b: true }, { text: "and it", b: true, i: true }, { text: " end", b: true }])
+  assert.equal(mdPlain("***both*** done"), "both done")
+})
+
+test("#2722: what is not Markdown stays as it is", () => {
+  assert.deepEqual(mdSpans("5 * 3 = 15, snake_case_name, a_b"), [{ text: "5 * 3 = 15, snake_case_name, a_b" }])
+  assert.deepEqual(mdSpans("**never closed"), [{ text: "**never closed" }])
+  assert.deepEqual(mdSpans("<script>alert(1)</script>"), [{ text: "<script>alert(1)</script>" }])
+})
+
+test("#2722: a link that is not http or https is its words only", () => {
+  assert.deepEqual(mdSpans("[click](javascript:alert(1))"), [{ text: "click" }])
+  assert.deepEqual(mdSpans("[wiki](https://e.com/a_(b))"), [{ text: "wiki", link: "https://e.com/a_(b)" }])
+  assert.deepEqual(mdSpans("[mail](mailto:a@example.com)"), [{ text: "mail" }])
+})
+
+test("#2722: no stand-in character from the answer survives", () => {
+  assert.equal(mdPlain("a\uE000\uE100b"), "ab")
+})
+
+test("#2722: headings, bullets and numbered items are their own phrases, without block marks", () => {
+  const md = "## CSV export\n\n**Done so far:**\n\n- Added the **Export** button to the invoices table.\n- Wrote the CSV writer with quoted fields.\n\n1. Tests: 14 pass, 0 fail.\n\n```\nnpm test\n```"
+  const ps = phrasesOf(md)
+  for (const p of ps) assert.ok(!/^#|```/.test(p), p)
+  assert.ok(ps.some((p) => p.includes("• Added the **Export** button")), ps.join(" | "))
+  assert.ok(ps.some((p) => p.includes("1. Tests: 14 pass, 0 fail.")), ps.join(" | "))
+  assert.deepEqual(phrasesOf("A line that wraps\nin the middle of a sentence."), ["A line that wraps in the middle of a sentence."])
+  assert.deepEqual(phrasesOf("Steps:\n\n1. Added the Export button to the table.\n2. Wrote the CSV writer with quoted fields."), ["Steps: 1. Added the Export button to the table.", "2. Wrote the CSV writer with quoted fields."])
+})
+
+test("#2722: a phrase never shows half a mark: runs are closed and opened again", () => {
+  const long = "**" + "This bold sentence keeps going, " + "and going on and on with more words, ".repeat(3) + "until it ends.**"
+  const ps = phrasesOf(long, 60)
+  assert.ok(ps.length > 1)
+  for (const p of ps) {
+    assert.ok(p.startsWith("**") && p.endsWith("**"), p)
+    assert.ok(mdSpans(p).every((x) => x.b), "every word of every phrase is bold")
+  }
+  assert.equal(ps.map(mdPlain).join(" "), mdPlain(long))
+})
+
+test("#2722: a code span or a link is never cut, however long", () => {
+  const md = "Run `npm run build --workspace apps/desktop --if-present` then open [the release notes page for this version](https://example.com/notes) now."
+  for (const p of phrasesOf(md, 30)) {
+    assert.equal((p.match(/`/g) || []).length % 2, 0, p)
+    assert.ok(!/\[[^\]]*$/.test(p) && !/^[^\[]*\]\(/.test(p), p)
+  }
+})
+
+test("#2722: reading time counts the words shown, not the marks", () => {
+  assert.equal(readMs("**a** *b* `c` [d](https://example.com/x)"), readMs("a b c d"))
+})
+
+test("#2722: a view goes to the page with its text and phrases as spans", () => {
+  const v = withSpans({ state: "speaking", title: "**Coder**", text: "**Hi**", phrases: [{ text: "*a*", ms: 1 }] })
+  assert.equal(v.title, "**Coder**", "the title stays as it is")
+  assert.deepEqual(v.spans, [{ text: "Hi", b: true }])
+  assert.deepEqual(v.phrases, [{ text: "*a*", ms: 1, spans: [{ text: "a", i: true }] }])
+  assert.deepEqual(withSpans({ state: "idle" }), { state: "idle" })
 })

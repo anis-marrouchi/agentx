@@ -23,6 +23,12 @@
 // the voice pauses. Where neither is known (no duration, no word events) the
 // phrases go at reading speed from the moment the voice starts.
 //
+// Rich text (#2722): the app sends the answer's Markdown as flat spans
+// (orb-flow.ts mdSpans) with the text and each phrase. The page builds them
+// from text nodes and fixed tags (strong, em, code, a link-styled span with
+// the address in its tooltip) and never puts the answer in as HTML. Without
+// spans the text goes in as plain text.
+//
 // For screenshots and checks the state can also come from the address:
 // orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
 //
@@ -60,7 +66,7 @@
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
     $("title").textContent = s.title || ""
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
-    read(phrases.length ? phrases : null, s.text || "", s.voiced === true && state === "speaking")
+    read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     $("pill").hidden = !s.title && !s.text && !phrases.length
     $("actions").hidden = state !== "callback"
     // An agent call in progress (#2523): Hang up stays on the pill.
@@ -74,6 +80,32 @@
     if (s.level !== undefined) level(s.level)
     fit()
   }
+  // --- Rich text (#2722) ---
+  /** One span as a node: text, wrapped in code, a link look, em and strong as the span says. */
+  function spanNode(sp) {
+    let n = document.createTextNode(String(sp.text || ""))
+    const wrap = (tag, cls) => {
+      const e = document.createElement(tag)
+      if (cls) e.className = cls
+      e.append(n)
+      n = e
+      return e
+    }
+    if (sp.code) wrap("code")
+    if (typeof sp.link === "string" && /^https?:\/\//i.test(sp.link)) wrap("span", "md-link").title = sp.link
+    if (sp.i) wrap("em")
+    if (sp.b) wrap("strong")
+    return n
+  }
+  /** Puts a phrase ({ text, spans? }) on the pill: rich when it has spans. */
+  function put(p) {
+    const el = $("text")
+    if (Array.isArray(p.spans) && p.spans.length && typeof document.createElement === "function") el.replaceChildren(...p.spans.map(spanNode))
+    else el.textContent = p.text
+  }
+  /** How much a phrase says, for following the voice: its words without marks. */
+  const sayLen = (p) => (Array.isArray(p.spans) ? p.spans.reduce((n, sp) => n + String(sp.text || "").length, 0) : p.text.length)
+
   // --- The phrase reader (#2597) ---
   let reading = 0 // the current reading; a newer render stops older timers
   let readTimers = []
@@ -85,23 +117,23 @@
     voice = null
     $("text").classList.remove("fading")
   }
-  /** Shows `text` at once, reads `phrases` out one by one, or (`voiced`)
-   *  holds the first phrase for the voice to move on (#2708). */
-  function read(phrases, text, voiced) {
+  /** Shows `whole` ({ text, spans? }) at once, reads `phrases` out one by
+   *  one, or (`voiced`) holds the first phrase for the voice to move on (#2708). */
+  function read(phrases, whole, voiced) {
     stopReading()
     if (!phrases) {
-      $("text").textContent = text
+      put(whole)
       return
     }
     if (voiced) {
-      $("text").textContent = phrases[0].text
+      put(phrases[0])
       voice = voicedOf(phrases)
       return
     }
     const mine = reading
     const at = (ms, fn) => readTimers.push(setTimeout(() => mine === reading && fn(), ms))
     const show = (i) => {
-      $("text").textContent = phrases[i].text
+      put(phrases[i])
       $("text").classList.remove("fading")
       fit()
       if (i + 1 >= phrases.length) return // the last one stays
@@ -116,9 +148,9 @@
   // --- Following the voice (#2708) ---
   let voice = null // { phrases, ends, at, mine, fading, timers, words }
   function voicedOf(phrases) {
-    const total = phrases.reduce((n, p) => n + p.text.length, 0) || 1
+    const total = phrases.reduce((n, p) => n + sayLen(p), 0) || 1
     let sum = 0
-    return { phrases, ends: phrases.map((p) => (sum += p.text.length) / total), at: 0, mine: reading, fading: false, timers: [], words: false }
+    return { phrases, ends: phrases.map((p) => (sum += sayLen(p)) / total), at: 0, mine: reading, fading: false, timers: [], words: false }
   }
   /** The phrase being said once `share` (0 to 1) of the voice is done. */
   function phraseAt(ends, share) {
@@ -136,7 +168,7 @@
       setTimeout(() => {
         if (v !== voice) return
         v.fading = false
-        $("text").textContent = v.phrases[v.at].text
+        put(v.phrases[v.at])
         $("text").classList.remove("fading")
         fit()
       }, FADE_MS),
