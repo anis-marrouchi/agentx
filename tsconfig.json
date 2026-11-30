@@ -21,7 +21,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "ink": ["./node_modules/ink/build/index.d.ts"]
+      "ink": ["./node_modules/ink/build/index.d.ts"],
+      "@ui-sdk/core/text-match": ["./node_modules/@ui-sdk/core/dist/foundation/text/text-match.d.ts"]
     },
     "jsx": "react-jsx"
   },

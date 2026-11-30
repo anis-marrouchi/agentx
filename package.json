@@ -101,6 +101,7 @@
     "@streamdown/code": "^2.0.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/js-yaml": "^4.0.9",
+    "@ui-sdk/core": "0.1.0-beta.20",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "@xyflow/react": "^12.10.2",
     "better-sqlite3": "^12.9.0",

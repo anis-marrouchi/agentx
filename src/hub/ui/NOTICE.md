@@ -51,3 +51,8 @@ Icons are [Lucide](https://lucide.dev) (`lucide-static`, used as a package),
 under the ISC licence: Copyright (c) 2026 Lucide Icons and Contributors.
 Some Lucide icons derive from Feather (MIT, Copyright (c) 2013-2023 Cole
 Bemis). The full text is in the package's LICENSE file.
+
+The composer's context card (`../shell/ContextCard.tsx`, #2755) marks typed
+letters with the text match of [UI SDK](https://github.com/vercel-labs/ui)
+(`@ui-sdk/core`, Apache-2.0, Copyright 2026 Vercel, Inc.), used as a package and
+not copied. The card's look and code are ours.
