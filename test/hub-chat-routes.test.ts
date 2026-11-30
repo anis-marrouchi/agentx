@@ -41,6 +41,8 @@ function buildDaemon() {
       list: () => [{ id: "helper", workspace }, { id: "other", workspace: join(tmp, "other") }],
       getAgent: (id: string) => (id === "helper" ? { workspace } : id === "other" ? { workspace: join(tmp, "other") } : undefined),
       execute: async (a: { message: string }) => { executed.push(a.message); return { content: "answer" } },
+      // The task routes take a run id or a trace id (#2101 R18); these runs are named by their run id.
+      resolveRunId: (id: string) => id,
     },
   })
 }
