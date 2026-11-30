@@ -12,7 +12,7 @@ Not sure which to get, or what it costs? See [Choose a model account](./help/cos
 The setup page takes you from nothing to a first answer in three steps, all in the browser. You don't edit any file by hand: AgentX writes `agentx.json` and `.env` for you.
 
 1. **Terminal:** run `npx agentix-cli start` (or `agentx start` if you installed the `agentx` command). On a first run it opens the setup page in your browser. To open it yourself, go to `/setup` on your dashboard, for example `http://127.0.0.1:4202/setup`.
-2. **Browser:** under **Connect your AI model account**, read what AgentX found on this computer:
+2. **Browser:** under **Connect your AI model account**, read what AgentX found on this computer. Under the message, each account it found has its own line, by name: **answered a test request**, **did not answer a test request**, **not signed in** (that account is never used or offered) or **found, not tested yet**.
    - **Sending it a short test request:** AgentX found an account (Claude Code, Codex CLI or an API key) and checks that it really answers. This takes up to 90 seconds.
    - **… answered a test request. It is connected.** The step names the account, for example `Claude Code (signed in as you@example.com, max plan)`. Nothing to do, go on to the next step.
    - **… did not answer a test request:** the account isn't signed in, or its key is wrong. The step shows the sign-in command and the key field together.
@@ -55,6 +55,6 @@ Every step shows a red message saying what went wrong and what to do next. The c
 - **AgentX can't write to the folder:** choose a folder inside your home folder, or leave **Its folder** empty.
 - **Port 18800 is used by another AgentX install** (or another program): stop the other one, or run this install on other ports: `agentx start --port 18810 --dashboard-port 4212`.
 - **Your API account has no credits left:** add a payment method and buy credits in the provider's console. See [Choose a model account](./help/costs.md#choose-a-model-account).
-- **The model account refused the request:** the CLI isn't signed in or the key is wrong. Step 1 opens again by itself: run the sign-in command it shows, or paste an Anthropic API key, then select **Try again**. In the Hub the same error says which command signs you in again (`claude`, or `codex login` for Codex).
+- **The model account (Claude Code, Codex CLI or Anthropic API key) refused the request:** the account named isn't signed in, or the key is wrong. Step 1 opens again by itself: run the sign-in command it shows, or paste an Anthropic API key, then select **Try again**. In the Hub the same error says which command signs you in again (`claude`, or `codex login` for Codex).
 - **AgentX's background service did not start** (or did not load your agent): the message names the log file, `.agentx/daemon.log`. **Terminal:** run `agentx daemon restart`, then select **Try again**. Then see [It's not answering](./help/its-not-answering.md).
 - **Docker:** the daemon runs in its own container, so the setup page can't restart it. **Terminal:** run `docker compose restart daemon dashboard`, then select **Try again**.

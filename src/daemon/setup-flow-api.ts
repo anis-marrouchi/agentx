@@ -5,6 +5,7 @@ import {
   accountCandidates, accountFailure, checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
   SetupError, type SetupEngine, type SetupEnv, type TestResult,
 } from "./setup-flow"
+import { listAccounts } from "./setup-accounts"
 
 // --- The guided first run, over HTTP (#2143) ---
 //
@@ -115,7 +116,7 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
   const route = `${method} ${url.pathname}`
   const routes: Record<string, () => Promise<unknown>> = {
     "GET /api/setup/state": async () => ({
-      model: checkModel(deps), agent: firstAgent(deps.dir), daemon: (await deps.daemon.probe()) === "ours", hubChat: `${HUB_PATH}#chat=open`,
+      model: { ...checkModel(deps), accounts: listAccounts(deps) }, agent: firstAgent(deps.dir), daemon: (await deps.daemon.probe()) === "ours", hubChat: `${HUB_PATH}#chat=open`,
     }),
     "POST /api/setup/test": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
@@ -183,7 +184,7 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
       if (message.length > 4000) throw new SetupError(400, "Keep the first task under 4,000 characters.")
       await ensureDaemon(deps, { reload: false, agentId: agent.id })
       const r = await deps.assistant("POST", "/api/assistant", { agentId: agent.id, message })
-      if (r.status >= 400 || r.body?.error) throw new SetupError(502, plainError(r.body?.error || `HTTP ${r.status}`))
+      if (r.status >= 400 || r.body?.error) throw new SetupError(502, plainError(r.body?.error || `HTTP ${r.status}`, agent.engine))
       return { threadId: r.body.threadId, node: deps.daemon.url, agent: agent.id }
     },
     "GET /api/setup/first-task": async () => {
@@ -197,7 +198,7 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
       if (last.status === "error") {
         const reconnect = isAccountError(last.content)
         if (reconnect) deps.forgetTests?.()
-        return { status: "error", error: plainError(last.content), reconnect }
+        return { status: "error", error: plainError(last.content, firstAgent(deps.dir)?.engine), reconnect }
       }
       return { status: "done", answer: String(last.content || "") }
     },

@@ -41,6 +41,7 @@ export function renderSetupPage(state: WizardState, localToken?: string): string
 
   const step1 = stepCard(1, "Connect your AI model account", `
     <p class="sw-status" id="m-status" role="status">Checking this computer…</p>
+    <ul class="sw-accounts" id="m-accounts" aria-label="Accounts found on this computer" hidden></ul>
     <div class="sw-cmd" id="m-cmd" hidden>
       <p class="sw-hint">Open the Terminal app, paste this command and press Return:</p>
       <div class="sw-cmd__row"><code id="m-cmd-text"></code>${btn("Copy", { id: "m-copy" })}</div>
@@ -119,6 +120,15 @@ const SETUP_PAGE_CSS = `
 .sw-cmd { margin: 8px 0 12px; }
 .sw-cmd__row { display: flex; gap: 8px; align-items: center; }
 .sw-cmd__row code { flex: 1; background: var(--ax-surface-2); padding: 8px 10px; border-radius: 4px; font-family: var(--ax-mono); font-size: var(--ax-fs-sm); overflow-x: auto; white-space: nowrap; }
+.sw-accounts { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; font-size: var(--ax-fs-sm); }
+.sw-accounts li { display: flex; gap: 8px; align-items: baseline; }
+.sw-accounts li::before { content: "·"; width: 1em; text-align: center; color: var(--ax-muted); }
+.sw-accounts li[data-state="answered"]::before { content: "✓"; color: var(--ax-accent); }
+.sw-accounts li[data-state="failed"]::before { content: "✕"; color: var(--ax-err); }
+.sw-accounts li[data-state="not-signed-in"]::before { content: "–"; }
+.sw-accounts b { font-weight: 600; color: var(--ax-text); }
+.sw-accounts span { color: var(--ax-muted); }
+.sw-accounts li[data-state="failed"] span { color: var(--ax-err); }
 .sw-key { margin: 8px 0; }
 .sw-actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .sw-err { margin: 10px 0 0; padding: 10px 14px; border-radius: var(--ax-radius); line-height: 1.5;
@@ -154,10 +164,24 @@ const SETUP_SCRIPT = `
   // The ✓ and the next steps wait for a real test request (m.tested), not
   // for a CLI that is only installed (CX first-run test, #2640).
   function connected(m) { return !!(m && m.ready && m.tested); }
+  // Every account found, by name, and what is known of it (#2743). Only an
+  // account that answered a test is ever offered (the switch button).
+  var ACCOUNT_STATE = { answered: 'answered a test request', failed: 'did not answer a test request', 'not-signed-in': 'not signed in', found: 'found, not tested yet' };
+  function paintAccounts(list) {
+    var ul = $('m-accounts'); ul.textContent = '';
+    (list || []).forEach(function (a) {
+      var li = document.createElement('li'); li.setAttribute('data-state', a.state);
+      var b = document.createElement('b'); b.textContent = a.name + (a.account ? ' (' + a.account + ')' : '');
+      var s = document.createElement('span'); s.textContent = ACCOUNT_STATE[a.state] || a.state;
+      li.appendChild(b); li.appendChild(s); ul.appendChild(li);
+    });
+    ul.hidden = !(list && list.length);
+  }
   function paintModel(m) {
     model = m;
     var ok = connected(m);
     status('m-status', m.message, ok);
+    if (m.accounts) paintAccounts(m.accounts);
     $('m-cmd').hidden = ok || !m.command;
     $('m-cmd-text').textContent = m.command || '';
     $('m-key').hidden = ok || !m.keyVar;
@@ -221,12 +245,18 @@ const SETUP_SCRIPT = `
     var box = $('t-answer'); box.hidden = false; box.classList.toggle('is-pending', !!pending);
     try { box.innerHTML = markdownToHtml(text || ''); } catch (e) { box.textContent = text || ''; }
   }
+  // A provider retry streams one "[error] …" line per try (ten in the CX
+  // test, #2744). The answer box leaves them out: the error is said once,
+  // as a plain sentence, when the task ends.
+  function withoutErrors(t) {
+    return t.split('\\n').filter(function (l) { return l.indexOf('[error] ') !== 0; }).join('\\n');
+  }
   function closeStream() { if (es) { try { es.close(); } catch (e) { /* closed */ } } es = null; }
   function stream(taskId) {
     if (es || !taskId || !window.EventSource || !node || !agent) return;
     try { es = new EventSource('/api/task/stream?node=' + encodeURIComponent(node) + '&agent=' + encodeURIComponent(agent.id) + '&task=' + encodeURIComponent(taskId)); } catch (e) { return; }
     es.addEventListener('chunk', function (ev) {
-      try { var t = JSON.parse(ev.data).text || ''; if (t && t.indexOf('[task finished]') < 0) { live += t; paintAnswer(live, true); } } catch (e) { /* skip */ }
+      try { var t = withoutErrors(JSON.parse(ev.data).text || ''); if (t && t.indexOf('[task finished]') < 0) { live += t; paintAnswer(live, true); } } catch (e) { /* skip */ }
     });
     es.addEventListener('end', function () { closeStream(); check(); });
     es.addEventListener('error', closeStream);

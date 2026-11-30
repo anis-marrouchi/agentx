@@ -7,6 +7,7 @@ import { mutateAgentxConfig } from "./config-mutate"
 import { readDotenv, setDotenvKey } from "@/utils/dotenv"
 import { existingConfigPath, pickAgent } from "@/commands/start-plan"
 import { HUB_PATH } from "./ui/hub-name"
+import { ACCOUNT_NAME, listAccounts, type AccountEngine, type AccountRow } from "./setup-accounts"
 
 // --- The guided first run: model account → first agent → first answer (#2143) ---
 //
@@ -39,6 +40,8 @@ export interface ModelCheck {
   tested?: boolean
   /** Which account answered, in words ("Claude Code, signed in as …"). */
   account?: string
+  /** Every account found on this computer and what its test said (#2743). */
+  accounts?: AccountRow[]
 }
 
 /** What one real request to the model said (setup-flow-daemon.ts runs it). */
@@ -163,6 +166,19 @@ const LOGIN_COMMAND: Partial<Record<SetupEngine, string>> = { "claude-code": "cl
  *  with the sign-in command and the key field, and offers only another
  *  account that answers too. */
 export async function testModel(e: SetupEnv): Promise<ModelCheck> {
+  const tested: Partial<Record<AccountEngine, TestResult>> = {}
+  const testCall = e.testCall
+  const run = testCall && (async (engine: SetupEngine): Promise<TestResult> => {
+    const r = await testCall(engine).catch((err): TestResult => ({ ok: false, error: String(err?.message ?? err) }))
+    if (engine !== "other") tested[engine] = r
+    return r
+  })
+  const m = await testOnce({ ...e, testCall: run })
+  // Every account found, by name, with what its test said (#2743).
+  return { ...m, accounts: listAccounts(e, tested) }
+}
+
+async function testOnce(e: SetupEnv): Promise<ModelCheck> {
   const c = checkModel(e)
   if (!c.ready || !c.engine || !e.testCall) return c
   // An agent on another kind of model (not Claude Code, Codex or an
@@ -326,14 +342,16 @@ export function setupRedirect(path: string, state: { configExists: boolean; agen
 
 /** A failure from the daemon or the model, as one plain sentence with the
  *  next step. Never a stack trace: only the first line of an unknown error. */
-export function plainError(raw: unknown): string {
+export function plainError(raw: unknown, engine?: SetupEngine): string {
   const s = String((raw as any)?.message ?? raw ?? "").trim()
   if (/ENOENT.*\b(claude|codex|opencode)\b|\b(claude|codex|opencode)\b.*(not found|ENOENT)|spawn (claude|codex|opencode)/i.test(s)) {
     return `The agent's model program is not installed. In Terminal, run: ${CLAUDE_INSTALL} — then press Try again.`
   }
   if (/credit balance/i.test(s)) return "Your API account has no credits left. Add credits at console.anthropic.com, then press Try again."
   if (isAccountError(s)) {
-    return "The model account refused the request: it is not signed in, or the key is wrong. Step 1 is open again: sign in or paste a key there."
+    // Name the account that refused (#2744): the person may have several.
+    const who = engine && engine !== "other" ? `The model account (${ACCOUNT_NAME[engine]})` : "The model account"
+    return `${who} refused the request: it is not signed in, or the key is wrong. Step 1 is open again: sign in or paste a key there.`
   }
   if (/ECONNREFUSED|fetch failed|could not reach|socket hang up|did not answer/i.test(s)) {
     return "AgentX's background service is not running. Press Try again to start it, or run agentx start in Terminal."
