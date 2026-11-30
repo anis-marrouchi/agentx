@@ -187,6 +187,10 @@ To change how often peers are checked:
 - **Speaking voice:** **Mac voices** or **ElevenLabs**, for classic answers, narration and calls. Saved as `voice.provider`.
 - **Qwen Live:** the **API key**, the **Workspace** (the first part of your Model Studio endpoint address) and the **Region**. **Model** is under **Advanced**.
 
+**Test the connection** opens a Qwen Live session with the saved settings, then closes it, and says **Connected** or why it failed.
+
+Each live talk's audio seconds are kept in `~/.agentx/voice-live-usage.jsonl` for 90 days. Saving a new engine, key or region ends any live talk that is open; the next one uses the new settings.
+
 The key goes to this machine's `.env` as `QWEN_LIVE_API_KEY`, and `agentx.json` refers to it as `"${QWEN_LIVE_API_KEY}"`. The page only shows whether a key is set. To change it, select **Replace**. A key typed straight into `agentx.json` is refused when the daemon loads.
 
 > **Note:** in this release the orb still talks turn by turn when **Qwen Live** is picked. The orb switches to Qwen Live in the next release.
@@ -327,5 +331,6 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 - **An action shows Failed:** read the output under **Run now**. For `shell` actions, run the same command in a terminal on the daemon's machine to see the full error.
 - **Advanced says the text is not valid JSON:** the text has a typo, often a missing comma or quote. Fix it, or select **Reload from disk** to start again.
 - **Voice says Qwen Live needs its key and workspace:** paste the key from Model Studio and type the workspace. The line goes away once both are saved.
+- **Test says Qwen Live refused the key:** the key must come from the same region as the one picked. Paste it again with **Replace**, or change the region.
 - **Saving the Qwen key says it is already set:** select **Replace** first. The old key is overwritten.
 - **Lost a token:** it can't be shown again. Make a new one, then select **Revoke** on the old one.

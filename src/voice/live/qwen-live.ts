@@ -1,0 +1,191 @@
+// --- Qwen Live: the upstream full-duplex voice session (#2796 PR 2) ---
+//
+// One WebSocket to Model Studio's Live endpoint, in client mode: the voice
+// model talks with the person, and when it needs work done it hands the
+// task to us (session.delegation.created). We run it as an agent run and
+// send the result back (session.commentary.append); the voice then tells
+// the person, without the talk stopping. Event names are from the Live
+// reference (help.aliyun.com/en/model-studio/qwen-audio-live-client-events
+// and -server-events, read 2026-11-30).
+//
+// The key is sent only in the Authorization header of the upgrade. It is
+// never logged, and every error message is passed through mask() first.
+
+import type { QwenLiveRegion } from "@/voice/live-settings"
+
+export interface QwenLiveConfig {
+  apiKey: string
+  workspace: string
+  region: QwenLiveRegion
+  model: string
+}
+
+/** The WebSocket the client needs: Node 22's global one fits. */
+export interface WsLike {
+  readyState: number
+  send(data: string): void
+  close(code?: number, reason?: string): void
+  onopen: ((e: unknown) => void) | null
+  onmessage: ((e: { data: unknown }) => void) | null
+  onerror: ((e: unknown) => void) | null
+  onclose: ((e: { code: number; reason: string }) => void) | null
+}
+export type WsFactory = (url: string, headers: Record<string, string>) => WsLike
+
+export const defaultWs: WsFactory = (url, headers) =>
+  new (globalThis as any).WebSocket(url, { headers }) as WsLike
+
+export interface Delegation { id: string; summary: string; context: string }
+
+export interface QwenLiveEvents {
+  audio?: (pcm24k: Buffer) => void
+  /** The person's words as heard: the first one while the voice talks means a cut-in. */
+  userSpeech?: (text: string) => void
+  delegation?: (d: Delegation) => void
+  /** Seconds of audio billed so far in this session. */
+  usage?: (seconds: number) => void
+  closed?: (reason: string) => void
+}
+
+/** Why a session could not open, in words a person can act on. */
+export class QwenLiveError extends Error {
+  constructor(message: string, readonly kind: "auth" | "rate" | "config" | "network" | "server") { super(message) }
+}
+
+export function qwenLiveUrl(c: Pick<QwenLiveConfig, "workspace" | "region" | "model">): string {
+  return `wss://${c.workspace}.${c.region}.maas.aliyuncs.com/api-ws/v1/live?model=${encodeURIComponent(c.model)}`
+}
+
+/** What the voice is told about itself, and that it hands work over. */
+export const LIVE_INSTRUCTIONS =
+  "You are the voice of the user's AgentX assistant. Keep replies short and spoken. " +
+  "When the user asks for something that needs their agents, files, issues or the web, hand it over as a task and say in a few words that it is being worked on, then keep talking. " +
+  "When a task's result arrives, tell the user what was found. Never invent figures or status; say you would have to check."
+
+const OPEN_MS = 10_000
+
+export class QwenLive {
+  private ws: WsLike | null = null
+  /** Why it ended, once known: the server's session.closed reason, ours, or an error. */
+  private closedReason: string | null = null
+  private done = false
+
+  constructor(private cfg: QwenLiveConfig, private on: QwenLiveEvents = {}, private makeWs: WsFactory = defaultWs) {}
+
+  /** Connect and configure. Resolves once the session is set up. */
+  open(): Promise<void> {
+    const ws = this.makeWs(qwenLiveUrl(this.cfg), { Authorization: `Bearer ${this.cfg.apiKey}` })
+    this.ws = ws
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const fail = (e: QwenLiveError) => { if (!settled) { settled = true; clearTimeout(timer); reject(e) } }
+      const timer = setTimeout(() => { fail(new QwenLiveError("Qwen Live did not answer within 10 seconds.", "network")); this.close() }, OPEN_MS)
+      ws.onopen = () => ws.send(JSON.stringify({
+        type: "session.update",
+        session: {
+          instructions: LIVE_INSTRUCTIONS,
+          turn_detection: { type: "duplex" },
+          input_audio_format: "pcm",
+          output_audio_format: "pcm",
+          delegation: { type: "client" },
+        },
+      }))
+      ws.onerror = () => fail(new QwenLiveError("Could not reach Qwen Live. Check the workspace and region.", "network"))
+      ws.onclose = (e) => {
+        const why = this.mask(e?.reason || "")
+        if (!settled) {
+          // The upgrade's 401/403 (a wrong key) reaches a WebSocket client only as a close.
+          fail(e?.code === 1008 || /401|403|unauthori|forbidden|apikey|api key/i.test(why)
+            ? new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
+            : new QwenLiveError(`Qwen Live closed before the session started${why ? `: ${why}` : ""}.`, "network"))
+          return
+        }
+        this.finish("connection_lost")
+      }
+      ws.onmessage = (m) => {
+        const ev = parse(m.data)
+        if (!ev) return
+        if (!settled && (ev.type === "session.updated" || ev.type === "session.created")) {
+          if (ev.type === "session.updated") { settled = true; clearTimeout(timer); resolve() }
+          return
+        }
+        if (ev.type === "error") {
+          const err = errorOf(ev, (s) => this.mask(s))
+          if (!settled) { fail(err); this.close(); return }
+          // A client error keeps the connection open; a server error ends it.
+          if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
+          return
+        }
+        this.handle(ev)
+      }
+    })
+  }
+
+  /** 16 kHz mono PCM16LE from the microphone. */
+  sendAudio(pcm16k: Buffer): void {
+    this.send({ type: "session.input_audio.append", audio: pcm16k.toString("base64") })
+  }
+
+  /** A task's result, for the voice to tell. */
+  sendResult(delegationId: string, content: string): void {
+    this.send({ type: "session.commentary.append", delegation_id: delegationId, content })
+  }
+
+  close(): void {
+    if (!this.ws) return
+    this.closedReason ??= "close_requested"
+    try { this.send({ type: "session.close" }); this.ws.close(1000) } catch { /* already gone */ }
+  }
+
+  get isOpen(): boolean { return !!this.ws && this.ws.readyState === 1 && !this.closedReason }
+
+  private handle(ev: any): void {
+    switch (ev.type) {
+      case "session.output_audio.delta":
+        if (typeof ev.delta === "string") this.on.audio?.(Buffer.from(ev.delta, "base64"))
+        break
+      case "session.input_transcript.delta":
+        if (typeof ev.delta === "string") this.on.userSpeech?.(ev.delta)
+        break
+      case "session.delegation.created":
+        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: String(ev.context ?? "") })
+        break
+      case "session.usage.updated":
+        if (typeof ev.usage?.seconds === "number") this.on.usage?.(ev.usage.seconds)
+        break
+      case "session.closed":
+        this.closedReason = String(ev.reason ?? "closed")
+        break
+    }
+  }
+
+  private finish(fallback: string): void {
+    if (this.done) return
+    this.done = true
+    this.on.closed?.(this.closedReason ?? fallback)
+  }
+
+  private send(ev: unknown): void {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(ev))
+  }
+
+  /** Takes the key out of any text before it is shown or logged. */
+  private mask(s: string): string {
+    return this.cfg.apiKey ? s.split(this.cfg.apiKey).join("[key]") : s
+  }
+}
+
+function parse(data: unknown): any {
+  try { return JSON.parse(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8")) } catch { return null }
+}
+
+/** The Live reference documents the error shape but not a rate-limit code,
+ *  so a limit is recognised by its code or message words. */
+function errorOf(ev: any, mask: (s: string) => string): QwenLiveError {
+  const code = String(ev.error?.code ?? "")
+  const msg = mask(String(ev.error?.message ?? "unknown error"))
+  if (/throttl|rate|limit|429|quota/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live is at its request limit. Try again in a minute.", "rate")
+  if (/auth|key|401|403|forbidden/i.test(code + " " + msg)) return new QwenLiveError("Qwen Live refused the key. Check it is from the same region.", "auth")
+  if (ev.error?.type === "invalid_request_error") return new QwenLiveError(`Qwen Live refused the settings: ${msg}`, "config")
+  return new QwenLiveError(`Qwen Live failed: ${msg}`, "server")
+}

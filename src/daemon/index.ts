@@ -345,6 +345,9 @@ import { meshAddressables, resolveAddress } from "@/voice/address"
 import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
+import { attachVoiceLive, type VoiceLiveRoute } from "@/daemon/voice-live-route"
+import { liveSessionFactory, testLive } from "@/daemon/voice-live-wiring"
+import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
 import { VoiceTalkService } from "@/daemon/voice-talk-api"
@@ -447,6 +450,9 @@ export class AgentXDaemon {
   private stopAllReporter!: StopAllReporter
   private business?: BusinessLayer
   private httpServer?: ReturnType<typeof createServer>
+  /** The orb's live talks (#2796): /voice/live, and the seconds they used. */
+  private voiceLive: VoiceLiveRoute | null = null
+  private liveUsage = new LiveUsageStore()
   private attachSweep?: ReturnType<typeof setInterval>
   /** Sends notices no run picked up within the hour (agents/notices.ts). */
   private noticeSweep?: ReturnType<typeof setInterval>
@@ -2964,6 +2970,11 @@ export class AgentXDaemon {
     //    reflect it, and router send-side paths see fresh channel config.
     const screenChanged = JSON.stringify(this.config.screen) !== JSON.stringify(next.screen)
     const remindersChanged = JSON.stringify(this.config.reminders) !== JSON.stringify(next.reminders)
+    // A changed engine, key or region ends open live talks (#2796 C5).
+    if (JSON.stringify(this.config.voice.live) !== JSON.stringify(next.voice.live)) {
+      const n = this.voiceLive?.closeAll("settings_changed") ?? 0
+      applied.push(n ? `voice-live (${n} talk${n === 1 ? "" : "s"} closed)` : "voice-live")
+    }
     this.config = next
     getAgentEventBus().configure({ node: next.node.name || next.node.id, ringSize: next.events.ringSize })
     setFetchAllow(fetchAllowFromConfig(next))
@@ -5318,6 +5329,18 @@ export class AgentXDaemon {
       }
 
       await this.handleHttp(req, res)
+    })
+
+    const askHost = host && host !== "0.0.0.0" && host !== "::" ? host : "127.0.0.1"
+    this.voiceLive = attachVoiceLive(this.httpServer, {
+      ownerToken: () => this.config.dashboard?.token,
+      session: liveSessionFactory({
+        config: () => this.config,
+        askUrl: `http://${askHost}:${port}/ask`,
+        usage: this.liveUsage,
+        log: (line) => this.log(line),
+      }),
+      log: (line) => this.log(line),
     })
 
     this.httpServer.on("error", (err: any) => {
@@ -10193,6 +10216,18 @@ export class AgentXDaemon {
             restartRequired: reloaded.restartRequired,
             settings: voiceSettingsView(this.config, listSystemVoices()),
           })
+          break
+        }
+
+        // Settings › Voice (#2796): seconds used by recent live talks, and
+        // the Test button, which opens a Qwen Live session and closes it.
+        case "GET /voice/live/usage": {
+          this.json(res, 200, { sessions: this.liveUsage.list(20), last30DaysSeconds: this.liveUsage.total() })
+          break
+        }
+
+        case "POST /voice/live/test": {
+          this.json(res, 200, await testLive(this.config))
           break
         }
 
