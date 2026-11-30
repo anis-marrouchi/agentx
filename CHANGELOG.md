@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.345.0](https://github.com/anis-marrouchi/agentx/compare/v0.344.0...v0.345.0) (2026-11-30)
+
+
+### Features
+
+* **desktop:** the whole spoken request on hover or focus ([#2723](https://github.com/anis-marrouchi/agentx/issues/2723)) ([#2754](https://github.com/anis-marrouchi/agentx/issues/2754)) ([a2faa42](https://github.com/anis-marrouchi/agentx/commit/a2faa42bd38b64897bc547f90bd8ba288e135ab0))
+
+
+### Bug Fixes
+
+* **demo:** no stalled line, and the MR waits for approval ([#2746](https://github.com/anis-marrouchi/agentx/issues/2746)) ([#2753](https://github.com/anis-marrouchi/agentx/issues/2753)) ([589c475](https://github.com/anis-marrouchi/agentx/commit/589c4753410554c3dfe87e0d48b0150a2c8b1370))
+
 ## [0.344.0](https://github.com/anis-marrouchi/agentx/compare/v0.343.0...v0.344.0) (2026-11-30)
 
 
