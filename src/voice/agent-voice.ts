@@ -340,8 +340,10 @@ export const VOICE_MODE_INSTRUCTION =
 export interface RemoteVoiceTurn { introduce?: boolean; intro?: string; style?: string }
 
 /** The system append for a voice turn that arrived over the mesh, or
- *  undefined when the task is not a voice turn. */
-export function remoteVoiceAppend(context: unknown): string | undefined {
+ *  undefined when the task is not a voice turn. `persistent`: the agent
+ *  keeps one warm process, whose system prompt is fixed when it starts,
+ *  so a one-turn introduction would be asked again on every later turn. */
+export function remoteVoiceAppend(context: unknown, persistent = false): string | undefined {
   const ctx = context as { channel?: unknown; voice?: RemoteVoiceTurn } | undefined
   if (ctx?.channel !== "voice" || !ctx.voice || typeof ctx.voice !== "object") return undefined
   const clip = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, " ").slice(0, 200) : "")
@@ -352,5 +354,5 @@ export function remoteVoiceAppend(context: unknown): string | undefined {
     style: clip(ctx.voice.style) || null,
     intro: intro || "Hello.",
   }
-  return `${VOICE_MODE_INSTRUCTION}\n${introInstruction(voice, ctx.voice.introduce === true && !!intro)}`
+  return `${VOICE_MODE_INSTRUCTION}\n${introInstruction(voice, ctx.voice.introduce === true && !!intro && !persistent)}`
 }

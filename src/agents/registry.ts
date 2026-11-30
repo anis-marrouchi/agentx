@@ -4650,6 +4650,10 @@ export class AgentRegistry {
       projectClaudeMd,
       projectRunbook,
       bootstrapContextText || "",
+      // The caller's own append, last: the voice-mode rules of /ask, a
+      // guest grant's brief, /chat's system text.
+      // This list used to replace it, so none of them reached the agent.
+      task.systemPromptAppend || "",
     ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
 
     // Read here, after the planner may have dropped the session above.
