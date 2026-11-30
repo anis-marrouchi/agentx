@@ -1,5 +1,14 @@
 # Phone app
 
+::: warning Advanced
+What you need first:
+
+- AgentX already running on a computer that stays on, with the dashboard opening in a browser. If not, start with [Install](../install.md).
+- [Tailscale](https://tailscale.com/kb/1017/install) on that computer and on the phone, signed in to the same account, with HTTPS turned on. The phone pairs over Tailscale, never over the public internet.
+
+You don't need the phone app to use AgentX: everyday work happens in the browser dashboard.
+:::
+
 ::: tip Is there an app to download?
 No. There is no AgentX app in the App Store or Google Play.
 

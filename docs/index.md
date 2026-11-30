@@ -6,9 +6,17 @@
 2. **It works in your team's tools.** WhatsApp, Telegram, GitLab, GitHub and schedules, on a machine you own.
 3. **You check the result and decide.** The browser dashboard shows what was done and what still needs you.
 
-New here? [Before you start](requirements.md) lists what you need, how to install it, and how to check it works.
+**[Try it in your browser](./try.md).** Nothing to install, no account, no terminal.
 
-AgentX runs AI agents for a team. Connect a channel (a chat or work tool such as Telegram or GitLab), give an agent a job, and see what happened in the browser dashboard. A technical teammate installs it on a machine you control; operators can then use the browser for everyday work.
+## Start here
+
+- **Not technical:** [try it in your browser](./try.md), then read [what AgentX is](./what-it-is.md). You don't install anything: a technical teammate installs AgentX once, and you then work in the browser dashboard.
+- **A bit technical:** read [Before you start](./requirements.md). It lists what you need and how to check each part works, then takes you to the install.
+- **Developer:** go to [Install](./install.md). One command: `npx agentix-cli start`.
+
+The [desktop app](./guides/desktop-app.md) (an unsigned preview build) and the [phone app](./dashboard/mobile-app.md) (pairing over Tailscale) are **advanced**. Set them up after AgentX runs in the browser.
+
+AgentX runs AI agents for a team. Connect a channel (a chat or work tool such as Telegram or GitLab), give an agent a job, and see what happened in the browser dashboard.
 
 AgentX has two parts that run side by side:
 
@@ -17,7 +25,7 @@ AgentX has two parts that run side by side:
 
 ![The Hub in the demo: the nav on the left and every task as a post](/screenshots/wall/wall.png)
 
-## Where to start
+## Install, for those who use a terminal
 
 - **Try it without a model account:** [see the demo](./see-it-first.md). It uses real AgentX daemons and scripted model replies, so it makes no paid model calls.
 - **Know what leaves your machine:** [Your data](./your-data.md) lists what goes to the model provider and other services, and how to keep it at home.
