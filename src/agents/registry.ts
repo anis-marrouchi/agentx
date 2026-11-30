@@ -1330,6 +1330,13 @@ export class AgentRegistry {
     this.openRequestOnIssue = fn
   }
 
+  /** The precedent cards a fresh run's brief is given (#2619). */
+  private precedentBrief?: (input: { channel: string; chatId: string; text: string }) => string | undefined
+
+  setPrecedentBrief(fn: AgentRegistry["precedentBrief"]): void {
+    this.precedentBrief = fn
+  }
+
   /** Where an issue's runs go (#2104 B1): the placement store and a
    *  request's home. Read at the start of every execute. */
   setPlacements(deps: RunNodeDeps): void {
@@ -4305,6 +4312,12 @@ export class AgentRegistry {
       } catch { /* the block is optional */ }
     }
 
+    // Decisions already taken in the areas this brief touches, and the open
+    // issues there (#2619). Fresh sessions only: a resumed one saw them.
+    const precedents = !resumeSessionId
+      ? this.precedentBrief?.({ channel, chatId, text: task.requestText?.trim() || task.message || "" })
+      : undefined
+
     // Lean sessions fetch earlier turns with agentx_recent instead.
     const sessionHistory = !resumeSessionId && !leanOnDemand
       ? this.sessions.buildHistoryContext(
@@ -4753,6 +4766,7 @@ export class AgentRegistry {
       // Kept on an isolated run too: it is about this run, not its context.
       rotationMemo,
       ownerDecisions,
+      precedents,
       rulesBlock: runRules.block,
       // Checked here, after the planner may have dropped the session.
       eventDigest: !resumeSessionId ? buildEventDigest(task.agentId, this.config.agents[task.agentId]?.subscriptions ?? state.def.subscriptions) : undefined,

@@ -372,6 +372,7 @@ import { homeOfBody } from "@/a2a/home"
 import { ChainBudget } from "@/a2a/chain-budget"
 import { RECENT_RUNS_CAP, RecentRuns, withWorkers } from "@/agents/run-workers"
 import { PARENT_RUN_BUILTINS, withParentRun } from "@/actions/builtin/parent-run"
+import { attachPrecedents, type AttachedPrecedents } from "@/daemon/precedents-wiring"
 import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { getAttachRegistry, isDeliveryMode, cursorAtEnd, parseWatchSubscriptions } from "@/attach"
@@ -996,6 +997,20 @@ export class AgentXDaemon {
           this.attachStepTurnCheck(this.requests)
         } catch (e: any) {
           this.log(`  Requests: not available (${e?.message ?? e})`)
+        }
+        // Precedent cards (#2619): a card per PR merge and request close,
+        // given to new briefs of the same area.
+        try {
+          this.precedents = attachPrecedents({
+            db,
+            settings: () => this.config.precedents,
+            requests: this.requests?.store ?? null,
+            tokenFor: async (repo) => this.github?.getTokenForRepo(repo),
+            registry: this.registry,
+            log: (msg) => this.log(msg),
+          })
+        } catch (e: any) {
+          this.log(`  Precedents: not available (${e?.message ?? e})`)
         }
         // The courtesy-close gate (#1892): one record per chat, judged
         // before the pre:channel-message hook; the send path marks the
@@ -1959,6 +1974,7 @@ export class AgentXDaemon {
     if (this.midnightTimer) clearTimeout(this.midnightTimer)
     if (this.approvalsTimer) clearInterval(this.approvalsTimer)
     if (this.reachTimer) clearInterval(this.reachTimer)
+    this.precedents?.stop()
     this.rulesSync?.stop()
     this.reach?.detach()
     if (this.qualityTimer) clearInterval(this.qualityTimer)
@@ -3062,6 +3078,7 @@ export class AgentXDaemon {
   /** Where the owner is and did it land (#1138 step B). Null without a database. */
   private reach: AttachedReach | null = null
   private reachTimer?: ReturnType<typeof setInterval>
+  private precedents: AttachedPrecedents | null = null
   private toldPrunedAt = 0
   /** Guest meshes (#380): the grants this node opened, and the join limiter. */
   private guestStore = new GuestStore(process.cwd())
@@ -4678,8 +4695,18 @@ export class AgentXDaemon {
       this.github.onPullRequestEvent((event) => {
         void this.reviewGate?.onPullRequest(event)
         void this.mergePolicy?.onPullRequest(event)
+        void this.precedents?.service.onPullRequest(event)
       })
-      this.github.onPullRequestReviewEvent((event) => { void this.mergePolicy?.onReview(event) })
+      this.github.onPullRequestReviewEvent((event) => {
+        void this.mergePolicy?.onReview(event)
+        if (event.action === "submitted") {
+          this.precedents?.service.onReviewText({ key: `review:${event.id}`, repo: event.repo, number: event.number, text: event.body, state: event.state })
+        }
+      })
+      this.github.onIssueEvent((event) => this.precedents?.service.onIssue(event))
+      this.github.onIssueCommentEvent((event) => {
+        if (event.action === "created") this.precedents?.service.onReviewText({ key: `comment:${event.id}`, repo: event.repo, number: event.number, text: event.body })
+      })
       // YES answers from the last day: one given while the daemon was down,
       // or that GitHub failed to hear, still reaches the PR's status.
       const since = new Date(Date.now() - 86_400_000).toISOString()

@@ -3562,6 +3562,48 @@ One-off smoke test against a backend (does not record).
 | `--choice <labels>` | — | Comma-separated options for a choice question. |
 | `--noul <question>` | — | A yes/no question. |
 
+## precedents (advanced)
+
+`agentx precedents`: Decisions already taken (merged pull requests, closed requests, founding rules) and what new briefs are shown. See [Show agents what was already decided](../jobs/precedent-cards.md). **Advanced.**
+
+### `agentx precedents list`
+
+The newest cards.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `-n, --limit <n>` | `10` | How many. |
+
+### `agentx precedents replay <ref>`
+
+Show the block a brief would be given, without starting a run (ref: `owner/repo#12`).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--text <text>` | — | The brief's words, instead of reading the issue from GitHub. |
+| `--before <date>` | — | Use only the cards written before this date (YYYY-MM-DD or ISO time), as when the issue was opened. |
+
+### `agentx precedents counts`
+
+The weekly counts (approximate).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--since <date>` | 7 days ago | From this date (YYYY-MM-DD). |
+| `--json` | — | As JSON. |
+
+### `agentx precedents export`
+
+Write merged pull request and rule cards to `docs/precedents/` in a repo checkout (request cards stay in the daemon).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--dir <dir>` | `docs/precedents` | The folder to write. |
+
+### `agentx precedents sweep`
+
+Write the cards the daemon missed now, as its daily sweep does (reads GitHub with `GITHUB_TOKEN`).
+
 ## trace (advanced)
 
 `agentx trace`: Inspect per-task execution traces (.agentx/db.sqlite). **Advanced.**

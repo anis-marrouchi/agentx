@@ -149,6 +149,8 @@ export interface ContextInput {
   groupHistory?: string              // from GroupLog.buildContext()
   sessionHistory?: string            // from SessionStore.buildHistoryContext()
   ownerDecisions?: string            // from buildOwnerDecisions() — fresh sessions only
+  /** Precedent cards of the areas the brief touches (#2619). Fresh sessions only. */
+  precedents?: string
   /** The Rules Registry rows that fit this run (rules-registry.ts, #809).
    *  Already fitted to its own budget by the builder. */
   rulesBlock?: string
@@ -494,6 +496,18 @@ function buildLayers(input: ContextInput, config: ContextConfig): ContextLayer[]
       maxTokens: budget("owner-decisions", 1500),
       content: input.ownerDecisions,
       tags: ["owner", "decisions", "wiki"],
+    })
+  }
+
+  // 2.8 Precedent cards — what was already decided in the areas this brief
+  //     touches, and the open issues there (src/precedents, #2619).
+  if (input.precedents) {
+    layers.push({
+      name: "precedents",
+      priority: 2.8,
+      maxTokens: budget("precedents", 1200),
+      content: input.precedents,
+      tags: ["precedents", "decisions"],
     })
   }
 

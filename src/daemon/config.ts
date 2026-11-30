@@ -1773,6 +1773,19 @@ export const mergePolicyConfigSchema = z.object({
    *  unapproved core commit; YES approves that commit. */
   ownerCard: z.boolean().default(true),
 }).default({})
+/** Precedent cards (#2619, src/precedents). Inert until `repos` names a
+ *  repository: request cards are written either way while enabled. */
+export const precedentsConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  /** GitHub repositories (`owner/repo`) whose merged PRs, CLAUDE.md rules
+   *  and open issues are kept. */
+  repos: z.array(z.string().regex(/^[\w.-]+\/[\w.-]+$/)).default([]),
+  /** How far back the first sweep (the seed) reads, in days. */
+  seedDays: z.number().int().min(1).max(365).default(30),
+  /** Give fresh runs the cards of the areas their brief touches. */
+  briefs: z.boolean().default(true),
+}).default({})
+
 /** The Approvals inbox (src/approvals). Decision cards agents raise, and
  *  when the operator hears about what is waiting. */
 export const requestsConfigSchema = z.object({
@@ -2807,6 +2820,9 @@ export const daemonConfigSchema = z.object({
    *  is recorded and followed until it is done, declined or dropped. Off
    *  by default. */
   requests: requestsConfigSchema,
+  /** Precedent cards (#2619): one line per merged PR, closed request and
+   *  founding rule, shown to new briefs of the same area. */
+  precedents: precedentsConfigSchema,
   numbers: numbersConfigSchema,
   people: peopleConfigSchema,
   members: membersConfigSchema,
