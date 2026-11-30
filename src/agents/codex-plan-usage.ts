@@ -13,10 +13,20 @@
 // So a reading is only as fresh as the last Codex run on this machine: the
 // Hub shows its age. Only the newest few files are opened, and only their
 // tail is read. AgentX only reads these files, never writes them.
+//
+// An account that has not run yet has no such file (#2113 F2: codex-3 showed
+// no limits). So Codex is also asked directly: `codex app-server` answers
+// `account/rateLimits/read` with the same windows for the login in its
+// CODEX_HOME. That starts a process and calls OpenAI, so it is asked at most
+// every 5 minutes per account; between asks a run's newer file reading wins.
 
 import { open, readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import type { PlanWindowReading } from "./claude-plan-usage"
+import { codexAppServerCall } from "./cli-account-who"
+import { CLI_PROVIDERS } from "./cli-accounts"
+import { findBinary } from "@/voice/transcribe"
+import { withToolPath } from "@/utils/workspace-env"
 
 export interface CodexPlanUsage {
   windows: PlanWindowReading[]
@@ -24,6 +34,8 @@ export interface CodexPlanUsage {
   readAt: number
   /** "plus", "pro", … as Codex names the plan, when it does. */
   plan?: string
+  /** Where it came from: a run's session file, or Codex asked directly. */
+  source?: "session" | "asked"
 }
 
 /** How much of the end of a session file is read. */
@@ -67,7 +79,7 @@ export function codexRateLimitsFromLine(line: string, fallbackAt = 0): CodexPlan
   const at = Date.parse(e.timestamp) || fallbackAt
   const windows = [codexWindow(rl.primary, "five_hour", at), codexWindow(rl.secondary, "seven_day", at)].filter((w): w is PlanWindowReading => !!w)
   if (!windows.length) return null
-  return { windows, readAt: at, ...(typeof rl.plan_type === "string" && rl.plan_type && { plan: rl.plan_type }) }
+  return { windows, readAt: at, source: "session", ...(typeof rl.plan_type === "string" && rl.plan_type && { plan: rl.plan_type }) }
 }
 
 /** The last reading in a file's text: the bottom-most line that has one. */
@@ -137,20 +149,82 @@ export async function readCodexPlanUsage(codexHome: string, maxFiles = MAX_FILES
   return best
 }
 
-const cache = new Map<string, { at: number; value: Promise<CodexPlanUsage | null> }>()
+/** The plan limits in an app-server `account/rateLimits/read` result, or null. */
+export function codexRateLimitsFromResult(result: unknown, at: number): CodexPlanUsage | null {
+  const r = result as any
+  const snap = r?.rateLimitsByLimitId?.codex ?? r?.rateLimits
+  if (!snap || typeof snap !== "object") return null
+  const w = (x: any, fallback: string) => x && typeof x === "object"
+    ? codexWindow({ used_percent: x.usedPercent, window_minutes: x.windowDurationMins, resets_at: x.resetsAt }, fallback, at)
+    : null
+  const windows = [w(snap.primary, "five_hour"), w(snap.secondary, "seven_day")].filter((x): x is PlanWindowReading => !!x)
+  if (!windows.length) return null
+  return { windows, readAt: at, source: "asked", ...(typeof snap.planType === "string" && snap.planType && { plan: snap.planType }) }
+}
+
+export interface CodexAskDeps {
+  bin?: (name: string) => string | null
+  call?: typeof codexAppServerCall
+  now?: () => number
+}
 
 /**
- * readCodexPlanUsage, kept CODEX_USAGE_CACHE_MS per Codex home: the Hub's
- * footer polls GET /usage/plan, and each read walks folders and opens files.
- * Calls that come while a read runs share it.
+ * Ask the Codex CLI for the plan limits of the login in `codexHome`. Null
+ * when Codex is not installed, the folder is signed out or an API-key login
+ * (no plan), or it does not answer in time.
  */
-export function readCodexPlanUsageCached(codexHome: string, now = Date.now()): Promise<CodexPlanUsage | null> {
-  const hit = cache.get(codexHome)
-  if (hit && now - hit.at < CODEX_USAGE_CACHE_MS) return hit.value
-  const value = readCodexPlanUsage(codexHome).catch(() => null)
-  cache.set(codexHome, { at: now, value })
-  return value
+export async function askCodexPlanUsage(codexHome: string, deps: CodexAskDeps = {}): Promise<CodexPlanUsage | null> {
+  const bin = (deps.bin ?? findBinary)(CLI_PROVIDERS.codex.command)
+  if (!bin) return null
+  const env = withToolPath({ ...process.env, [CLI_PROVIDERS.codex.envVar]: codexHome })
+  const result = await (deps.call ?? codexAppServerCall)(bin, env, "account/rateLimits/read", { excludeResetCreditDetails: true })
+  return result ? codexRateLimitsFromResult(result, (deps.now ?? Date.now)()) : null
+}
+
+/** How long an asked reading is kept before Codex is asked again. */
+export const CODEX_ASK_CACHE_MS = 5 * 60_000
+/** How long a caller waits for an ask under way; a slower one lands on the next poll. */
+const ASK_WAIT_MS = 2_000
+
+const cache = new Map<string, { at: number; value: Promise<CodexPlanUsage | null> }>()
+const asks = new Map<string, { at: number; value: CodexPlanUsage | null; pending?: Promise<void> }>()
+
+function asked(codexHome: string, now: number, ask: (home: string) => Promise<CodexPlanUsage | null>): Promise<CodexPlanUsage | null> {
+  let e = asks.get(codexHome)
+  if (!e) { e = { at: -Infinity, value: null }; asks.set(codexHome, e) }
+  const entry = e
+  if (now - entry.at >= CODEX_ASK_CACHE_MS && !entry.pending) {
+    entry.at = now
+    // A failed ask keeps the last good reading: the Hub shows its age.
+    entry.pending = ask(codexHome).catch(() => null).then((v) => { if (v) entry.value = v }).finally(() => { entry.pending = undefined })
+  }
+  if (!entry.pending) return Promise.resolve(entry.value)
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([
+    entry.pending,
+    new Promise<void>((r) => { timer = setTimeout(r, ASK_WAIT_MS); timer.unref?.() }),
+  ]).then(() => { clearTimeout(timer); return entry.value })
+}
+
+/**
+ * The newest plan reading for `codexHome`: its session files (kept
+ * CODEX_USAGE_CACHE_MS, as the Hub's footer polls GET /usage/plan) or what
+ * Codex answered when asked (kept CODEX_ASK_CACHE_MS). Calls that come while
+ * a read runs share it.
+ */
+export function readCodexPlanUsageCached(
+  codexHome: string,
+  now = Date.now(),
+  ask: (home: string) => Promise<CodexPlanUsage | null> = askCodexPlanUsage,
+): Promise<CodexPlanUsage | null> {
+  let hit = cache.get(codexHome)
+  if (!hit || now - hit.at >= CODEX_USAGE_CACHE_MS) {
+    hit = { at: now, value: readCodexPlanUsage(codexHome).catch(() => null) }
+    cache.set(codexHome, hit)
+  }
+  return Promise.all([hit.value, asked(codexHome, now, ask)]).then(([files, direct]) =>
+    files && direct ? (files.readAt >= direct.readAt ? files : direct) : files ?? direct)
 }
 
 /** For tests. */
-export function clearCodexPlanUsageCache(): void { cache.clear() }
+export function clearCodexPlanUsageCache(): void { cache.clear(); asks.clear() }

@@ -488,7 +488,7 @@ The daemon log has one line for each change, for example `[coder-agent] cli swit
 
 An agent can ask for its next new session to run on another CLI with `agentx_node` and `move: "codex"`. The request goes through the same checks, and a refusal gives the reason. An agent has at most one pending move. A new request replaces it, and it expires after an hour.
 
-The Codex usage comes from the session files Codex writes on this computer, for the last 14 days. Codex use on another computer is not seen. If Codex refuses a run for its limit, AgentX marks it full until its reset (or for an hour) and does not move to it again until then.
+AgentX asks Codex for each account's usage (at most every 5 minutes per account), so an account that has not run yet still shows its 5-hour and weekly limits. Between asks, the session files Codex writes on this computer (last 14 days) give a newer reading after each run. An account Codex cannot answer for, such as one that is signed out, shows **No limits read yet**. If Codex refuses a run for its limit, AgentX marks it full until its reset (or for an hour) and does not move to it again until then.
 
 **Rollback:** an AgentX version older than this one ignores `limitSwitch`, and its next account change deletes the key from the file. That reads as off with no agent allowed, so nothing moves. A chat that had moved starts a new Claude Code session. After you upgrade again, add the settings back.
 

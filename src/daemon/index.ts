@@ -8758,9 +8758,9 @@ export class AgentXDaemon {
 
       if (PLAN_USAGE_API_PATHS.has(path)) {
         if (!this.checkMeshAuth(req, res, path)) return
-        // Codex's limits as its last run on this machine wrote them, for the
-        // account new runs use (#2101 R28b). Read only on the GET, at most
-        // once a minute (codex-plan-usage.ts CODEX_USAGE_CACHE_MS).
+        // Codex's limits for the account new runs use (#2101 R28b): its last
+        // run's session file, or Codex asked directly (#2113 F2). Read only on
+        // the GET (codex-plan-usage.ts CODEX_USAGE_CACHE_MS, CODEX_ASK_CACHE_MS).
         const isGet = path === "/usage/plan" && (req.method || "GET").toUpperCase() === "GET"
         const codex = isGet ? await readCodexPlanUsageCached(activeCliDir("codex")) : undefined
         // Each added CLI account's own reading (#2101 R28d, plan-usage-accounts.ts).

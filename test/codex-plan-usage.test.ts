@@ -7,6 +7,8 @@ import { clearCodexPlanUsageCache, CODEX_USAGE_CACHE_MS, codexRateLimitsFromLine
 // #2101 R28b: Codex's plan limits, read from its own session files.
 const at = "2026-11-25T06:50:00.000Z"
 const atMs = Date.parse(at)
+/** The direct ask is covered in codex-plan-usage-ask.test.ts; here only the files count. */
+const noAsk = async () => null
 const line = (rl: unknown, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ timestamp: at, type: "event_msg", payload: { type: "token_count", info: null, rate_limits: rl }, ...extra })
 const limits = (p: number, s: number) => ({
@@ -23,6 +25,7 @@ describe("codexRateLimitsFromLine", () => {
         { window: "seven_day", utilization: 0.19, resetsAt: 1796000000000 },
       ],
       readAt: atMs,
+      source: "session",
       plan: "plus",
     })
   })
@@ -113,10 +116,10 @@ describe("readCodexPlanUsage", () => {
   it("keeps a reading for a minute, then reads the files again", async () => {
     clearCodexPlanUsageCache()
     put("2026/11/25/rollout-a.jsonl", line(limits(10, 20)) + "\n")
-    expect((await readCodexPlanUsageCached(home, 1_000))?.windows[0].utilization).toBe(0.1)
+    expect((await readCodexPlanUsageCached(home, 1_000, noAsk))?.windows[0].utilization).toBe(0.1)
     put("2026/11/25/rollout-a.jsonl", line(limits(50, 60)) + "\n")
-    expect((await readCodexPlanUsageCached(home, 1_000 + CODEX_USAGE_CACHE_MS - 1))?.windows[0].utilization).toBe(0.1)
-    expect((await readCodexPlanUsageCached(home, 1_000 + CODEX_USAGE_CACHE_MS))?.windows[0].utilization).toBe(0.5)
+    expect((await readCodexPlanUsageCached(home, 1_000 + CODEX_USAGE_CACHE_MS - 1, noAsk))?.windows[0].utilization).toBe(0.1)
+    expect((await readCodexPlanUsageCached(home, 1_000 + CODEX_USAGE_CACHE_MS, noAsk))?.windows[0].utilization).toBe(0.5)
     clearCodexPlanUsageCache()
   })
 })

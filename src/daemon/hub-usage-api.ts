@@ -133,7 +133,7 @@ export function hubUsageFromPlan(plan: any, now: number = Date.now()): HubUsage 
   const cr = codexAt ? readingRows(codex.windows, codexAt) : []
   const codexAccounts = plan?.accounts?.codex
   if (cr.length || Array.isArray(codexAccounts)) {
-    engines.push(withAccounts({ engine: "codex-cli", rows: cr, readAt: cr.length ? codexAt! : null, source: "session", ...(cr.length > 0 && typeof codex.plan === "string" && { plan: codex.plan }) }, codexAccounts, Infinity, now))
+    engines.push(withAccounts({ engine: "codex-cli", rows: cr, readAt: cr.length ? codexAt! : null, source: codex?.source === "asked" ? "plan" : "session", ...(cr.length > 0 && typeof codex.plan === "string" && { plan: codex.plan }) }, codexAccounts, Infinity, now))
   }
   const windows = rows.filter((r) => r.utilization !== undefined).map((r) => ({ window: r.window, utilization: r.utilization!, ...(r.resetsAt && { resetsAt: r.resetsAt }) }))
   return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null, registry: usageEngines() }
@@ -169,7 +169,7 @@ function withAccounts(e: HubEngineUsage, list: unknown, maxAge: number, now: num
     const at = num(a.readAt)
     const rows = at && now - at <= maxAge ? readingRows(a.windows, at) : []
     accounts.push({
-      name: a.name, active: false, rows, readAt: rows.length ? at! : null, source: e.source === "session" ? "session" : "plan",
+      name: a.name, active: false, rows, readAt: rows.length ? at! : null, source: e.engine === "codex-cli" ? (a.source === "asked" ? "plan" : "session") : "plan",
       ...(rows.length > 0 && typeof a.plan === "string" && { plan: a.plan }),
       ...((a.error === "signed-out" || a.error === "no-login") && { signedOut: true as const }),
     })

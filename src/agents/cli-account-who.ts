@@ -68,16 +68,25 @@ const CODEX_READ_MS = 10_000
 /**
  * Ask `codex app-server` (run with the account's CODEX_HOME in `env`) who is
  * signed in. Null when it is signed out, does not answer in time, or fails.
- * The app-server is ended in every case: answer, timeout, error or exit.
  */
-export function readCodexAccount(bin: string, env: NodeJS.ProcessEnv, deps: CodexReadDeps = {}): Promise<AccountWho | null> {
+export async function readCodexAccount(bin: string, env: NodeJS.ProcessEnv, deps: CodexReadDeps = {}): Promise<AccountWho | null> {
+  const result = await codexAppServerCall(bin, env, "account/read", { refreshToken: false }, deps)
+  return result ? codexWho(result) : null
+}
+
+/**
+ * One read-only request to `codex app-server`: its result, or null when it
+ * answers with an error, does not answer in time, or fails. The app-server
+ * is ended in every case: answer, timeout, error or exit.
+ */
+export function codexAppServerCall(bin: string, env: NodeJS.ProcessEnv, method: string, params: object, deps: CodexReadDeps = {}): Promise<unknown | null> {
   return new Promise((done) => {
     let child: ChildProcess
     try {
       child = (deps.spawn ?? ((b, a, e) => spawn(b, a, { env: e, stdio: ["pipe", "pipe", "ignore"] })))(bin, ["app-server"], env)
     } catch { done(null); return }
     let out = "", settled = false
-    const finish = (v: AccountWho | null) => {
+    const finish = (v: unknown | null) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -98,13 +107,13 @@ export function readCodexAccount(bin: string, env: NodeJS.ProcessEnv, deps: Code
         out = out.slice(nl + 1)
         let msg: any
         try { msg = JSON.parse(line) } catch { continue }
-        if (msg?.id === 2) { finish(msg.result ? codexWho(msg.result) : null); return }
+        if (msg?.id === 2) { finish(msg.result ?? null); return }
       }
     })
     const send = (o: object) => child.stdin?.write(JSON.stringify(o) + "\n")
     send({ id: 1, method: "initialize", params: { clientInfo: { name: "agentx", version: "0" } } })
     send({ method: "initialized" })
-    send({ id: 2, method: "account/read", params: { refreshToken: false } })
+    send({ id: 2, method, params })
   })
 }
 

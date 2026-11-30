@@ -8,8 +8,8 @@
 //           5 minutes (15 after the endpoint says "rate limited"), with the
 //           login that folder's Claude Code stored. Read only, as for the
 //           account in use (claude-plan-usage.ts).
-//   Codex:  that account's last session file (codex-plan-usage.ts), cached
-//           a minute per folder, and whether its folder has a login
+//   Codex:  that account's last session file, or Codex asked directly
+//           when newer (codex-plan-usage.ts), and whether its folder has a login
 //           (codex-login.ts): none gives error "signed-out".
 //
 // The account in use is listed with no reading of its own: the daemon's
@@ -29,6 +29,8 @@ export interface AccountPlanReading {
   windows?: PlanWindowReading[]
   readAt?: number
   plan?: string
+  /** Codex only: a run's session file, or Codex asked directly (codex-plan-usage.ts). */
+  source?: "session" | "asked"
   /** Why the last read failed, when it did. */
   error?: PlanUsageErrorKind
 }
@@ -158,7 +160,7 @@ export async function readAccountsPlanUsage(deps: AccountsReadDeps = {}): Promis
       ])
       return {
         name, active: false,
-        ...(r && { windows: r.windows, readAt: r.readAt, ...(r.plan && { plan: r.plan }) }),
+        ...(r && { windows: r.windows, readAt: r.readAt, ...(r.plan && { plan: r.plan }), ...(r.source && { source: r.source }) }),
         ...(login === "signed-out" && { error: "signed-out" as const }),
       }
     }))
