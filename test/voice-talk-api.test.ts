@@ -66,3 +66,46 @@ describe("VoiceTalkService", () => {
     expect(svc.narrator.enabled("secretary-agent", "gitlab", "t1")).toBe(false)
   })
 })
+
+// #2734 review B1: a turn's early first line is not said once the listener
+// stopped or spoke over the turn; the app drops that turn's answer then.
+describe("a running turn's early line (turnLine)", () => {
+  function host() {
+    const play = () => { const p = new EventEmitter() as ChildProcess; setTimeout(() => p.emit("close", 0), 10); (p as any).kill = () => p.emit("close", null); return p }
+    const speech = new SpeechOut(async () => null, play)
+    const svc = new VoiceTalkService(() => agents, new VoiceIntroTracker(), () => {}, { speech, model: () => new Model("x"), stopSpeakers: () => {} })
+    const played: Array<Promise<boolean>> = []
+    const enqueue = speech.enqueue.bind(speech)
+    speech.enqueue = (u, front) => { const r = enqueue(u, front); played.push(r.done); return r }
+    return { svc, speech, played }
+  }
+  const line = { voice: { elevenlabs: "sarah" }, text: "I'll check your calendar.", agentId: "secretary-agent", kind: "answer" as const }
+
+  it("is said when nothing cut the turn", async () => {
+    const { svc, played } = host()
+    expect(svc.turnLine(line, svc.cuts)).toBe(true)
+    expect(await played[0]).toBe(true)
+  })
+
+  it("is not queued after a stop or a hush since the turn began", () => {
+    const { svc, speech } = host()
+    const mark = svc.cuts
+    svc.handle("POST", "/voice/stop", {})
+    expect(svc.turnLine(line, mark)).toBe(false)
+    const hushed = svc.cuts
+    svc.handle("POST", "/voice/hush", {})
+    expect(svc.turnLine(line, hushed)).toBe(false)
+    expect(speech.view().waiting).toEqual([])
+    expect(speech.view().playing).toBeNull()
+  })
+
+  it("already queued, is dropped by the next hush and does not play again on resume", async () => {
+    const { svc, speech, played } = host()
+    expect(svc.turnLine(line, svc.cuts)).toBe(true)
+    svc.handle("POST", "/voice/hush", {})
+    svc.handle("POST", "/voice/door", { text: "what about tomorrow" })
+    expect(await played[0]).toBe(false)
+    expect(speech.view().waiting).toEqual([])
+    expect(speech.view().playing).toBeNull()
+  })
+})

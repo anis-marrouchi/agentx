@@ -4697,6 +4697,10 @@ export class AgentRegistry {
       projectClaudeMd,
       projectRunbook,
       bootstrapContextText || "",
+      // The caller's own append, last: the voice-mode rules of /ask, a
+      // guest grant's brief, /chat's system text.
+      // This list used to replace it, so none of them reached the agent.
+      task.systemPromptAppend || "",
     ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
 
     // Read here, after the planner may have dropped the session above.
@@ -4953,6 +4957,9 @@ export class AgentRegistry {
 
     const taskWithSystemPrompt: AgentTask = {
       ...task, systemPromptAppend,
+      // The caller's own append, apart: a warm process keeps the system
+      // prompt it started with, so another one needs a new process.
+      callerAppend: task.systemPromptAppend || "",
       ...(claudeArgs ? { claudeArgs } : {}),
       ...(ownClaudeMd ? { ownClaudeMd } : {}),
       ...(turnModel ? { model: turnModel } : {}),

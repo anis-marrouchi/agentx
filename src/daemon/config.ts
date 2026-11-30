@@ -3007,6 +3007,13 @@ export const daemonConfigSchema = z.object({
      *  keeps a cut answer over the 280 characters the Mac pill opens
      *  at (AnswerView.isWorthShowing), so "on screen" stays true. */
     spokenMaxChars: z.number().int().min(300).max(1500).default(SPOKEN_MAX_CHARS),
+    /** A voice turn that runs tools says its first sentence (the answer,
+     *  or what the agent is about to do) as soon as the agent writes it,
+     *  before the work is done (src/voice/first-line.ts). The AgentX Voice
+     *  app hears it when the answer would play at once (a call, or
+     *  `answers: "play"`); the desktop orb shows it on its pill. false:
+     *  the whole answer at the end only, as before. */
+    firstLine: z.boolean().default(true),
     /** A transcript with no words (empty, or only bracketed markers such
      *  as "[background noise]") gets a fixed reply from /ask and wakes no
      *  agent. `markers` is what counts as a marker, without the brackets. */

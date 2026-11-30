@@ -325,6 +325,19 @@ Point at a small orb to see the agent's name and the computer it runs on. Click 
 
 Prefer the old way, where each answer plays as soon as it is back? Tick **Play answers at once** in the menu, or set **When an answer is ready** to **Play it at once** in **Settings… › General**. To open the list only with a click or **Command–Option–O**, turn off **Open the list on hover** there. More rules are in [Ask several agents at once](../dashboard/voice.md#ask-several-agents-at-once).
 
+### Hear the first words sooner
+
+Some questions make the agent look things up first, which can take a minute or two. So that you are not left waiting in silence, the agent first writes one short sentence: the answer, if it already knows it, or what it is about to do. You hear that sentence as soon as the agent writes it. The full answer follows when the work is done, without repeating it.
+
+- **AgentX Voice:** you hear the first sentence during a call, and when **Play answers at once** is ticked. When answers wait in the list, nothing is said early; the written answer in the list starts with that sentence.
+- **The desktop app's orb:** the first sentence shows under the orb while the agent works. The spoken answer at the end starts with it.
+- **A question the agent answers without looking anything up:** nothing changes. You hear the whole answer once, when it is ready.
+
+This is on unless you turn it off. To turn it off:
+
+1. **Terminal:** in the folder with `agentx.json`, run `agentx config set voice.firstLine false`.
+2. **Terminal:** run `agentx daemon restart`, so agents start again without the first-sentence rule.
+
 ### Interrupt or stop
 
 - **Interrupt:** hold **Option–Space** while an agent is speaking. It goes quiet at once and listens to you.
@@ -408,6 +421,7 @@ The settings window writes most of these for you. You can also edit `agentx.json
 | `voice.localStt` | `"mlx-whisper"` | The engine on this Mac: `"mlx-whisper"` or `"parakeet"` |
 | `voice.endOfTurn` | `"vad"` | How a hands-free turn ends: `"vad"` (voice detection) or `"volume"` |
 | `voice.spokenMaxChars` | `500` | Longest answer read aloud, in characters, `300` to `1500`. A longer answer stops at the end of a sentence and says the rest is on screen. The written answer is always shown whole |
+| `voice.firstLine` | `true` | When answering takes work, the agent first writes one short sentence and you hear it at once (during a call, or with **Play answers at once**). The desktop orb shows it while the agent works. `false`: only the whole answer, at the end. See [Hear the first words sooner](#hear-the-first-words-sooner) |
 | `voice.noiseFilter.enabled` | `true` | A transcript with no words (empty, or only a marker such as `[background noise]`) gets the reply "I didn't catch that." and starts no agent turn. `false` sends every transcript to the agent |
 | `voice.noiseFilter.markers` | `["background noise", "noise", "mumbling", "babbling", "unintelligible", "inaudible", "muffled speech", "pause", "silence", "music", "outro jingle", "blank audio"]` | What counts as a marker, written without the brackets. Capitals do not matter. Your list replaces the default one |
 | `voice.hotkeys.talk` | `"opt+space"` | Hold to talk |
@@ -519,6 +533,8 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 9. **Mac:** open **History…** from the menu. Your questions are listed under **Today**.
 10. **Mac:** open **Settings…**, pick an agent, change its **Mac voice**, and choose **Preview**. The sample plays in the new voice.
 11. **Terminal:** run `agentx voice pronounce "Okafor" "Oh-kah-for"`, then ask an agent to say "Okafor". You hear the new form and the pill shows "Okafor".
+12. **Mac:** tick **Play answers at once** in the menu, then ask an agent something it must look up, such as "What are my open pull requests?". You hear one short sentence within a few seconds, and the full answer later.
+13. **Terminal:** run `agentx daemon logs` and look for a line that starts with `[voice] first line`. It says how long the first sentence took, in milliseconds.
 
 ## If something is wrong
 
@@ -530,6 +546,8 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 - **The menu says the daemon isn't reachable:** **Terminal:** run `agentx daemon status` and start the daemon, then choose **Retry** in the menu.
 - **Nothing is heard, or "Sorry, I didn't hear that":** check **System Settings › Privacy & Security › Microphone** allows **AgentX Voice**, and keep holding the keys while you speak. If it still fails, speech to text isn't working: check your ElevenLabs key, or run `agentx doctor` to check Whisper and `ffmpeg` on this Mac. After installing `ffmpeg`, run `agentx desktop install` again.
 - **The pill says "Too short — hold while speaking":** you let go before saying anything. Keep holding **Option–Space** until you have finished.
+- **No first sentence before a long answer:** it is said only during a call or with **Play answers at once**, and only when the agent looks something up after writing it. Check the setting: **Terminal:** run `agentx config get voice.firstLine`; it should print `true`. Agents that were already running before the setting changed pick it up after `agentx daemon restart`. If the log has no `[voice] first line` line for the question, the agent started looking things up without writing a sentence first.
+- **The first sentence is said twice:** the agent repeated it at the start of its answer in other words. Turn the first sentence off with `agentx config set voice.firstLine false`, then `agentx daemon restart`.
 - **Parakeet is picked but answers are still slow:** it is still downloading (483 MB) or loading for the first time; Whisper answers meanwhile. Parakeet has no Arabic: for Arabic, set **On-this-Mac engine** back to Whisper. See [Switch to Parakeet](../dashboard/voice.md#switch-to-parakeet).
 - **An answer is never spoken:** answers wait until you pick them. Point at the pill, or press **Command–Option–O**, and pick the row that says **Waiting on you**. To hear them as soon as they are back, tick **Play answers at once** in the menu.
 - **The list of requests is empty after the app restarts:** the app keeps the list for now, not the daemon. Your questions and answers are in [History](#history).

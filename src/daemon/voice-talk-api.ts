@@ -31,7 +31,7 @@
 import type { DaemonConfig } from "@/daemon/config"
 import { Talk, isStop, type TalkSpeaker } from "@/voice/talk"
 import { Narrator } from "@/voice/narrator"
-import { stopAllSpeakers } from "@/voice/speaker"
+import { stopAllSpeakers, type Utterance } from "@/voice/speaker"
 import { SpeechOut, type QueueView } from "@/voice/speaking-queue"
 import { createLineModel, type LineModel } from "@/voice/talk-model"
 import { resolveAgentVoice, talkSpeaker, voiceRef, type VoiceIntroTracker, type VoiceSettings } from "@/voice/agent-voice"
@@ -83,6 +83,11 @@ export class VoiceTalkService {
   private hushed: { taskId: string; agentId: string } | null = null
   /** The last hush held queued lines: a bare "stop" then drops them. */
   private heldQueue = false
+  /** Bumped by every hush and stop: the listener spoke over what was
+   *  running. A turn's early line (turnLine) from before it is not said. */
+  private cutCount = 0
+  /** Early lines queued for a turn still running: the next cut drops them. */
+  private turnLines = new Set<string>()
   private model: (system: string) => LineModel
   private remote: NonNullable<VoiceTalkDeps["remote"]>
   private settings: () => VoiceSettings
@@ -202,6 +207,7 @@ export class VoiceTalkService {
    *  that follow are for it, and only "stop" or /voice/stop ends it. A
    *  lesson no words follow ends by itself (see LiveTeach.waitOutHush). */
   hush(): Reply {
+    this.cut()
     const live = this.live
     live?.hush()
     const queued = this.speech.view()
@@ -215,6 +221,28 @@ export class VoiceTalkService {
     const agentId = live ? this.agentOf(live) : narrated?.agentId ?? line?.agentId ?? null
     this.log(`[door] hush → ${kind ? `${kind}${agentId ? ` (${agentId})` : ""}` : "nothing was speaking"}`)
     return { status: 200, body: { active: !!live && live.state !== "ended", kind, agentId } }
+  }
+
+  /** The mark of a turn starting now, for turnLine. */
+  get cuts(): number { return this.cutCount }
+
+  /** Queue a line a running turn says before its answer (a voice turn's
+   *  first line, src/voice/first-line.ts). Not said when the listener has
+   *  hushed or stopped since `since` (this.cuts when the turn began): the
+   *  app then drops the turn's answer, so its first line goes too. A line
+   *  already queued is dropped by the next cut. False when not queued. */
+  turnLine(u: Utterance, since: number): boolean {
+    if (since !== this.cutCount) return false
+    const { item, done } = this.speech.enqueue(u)
+    this.turnLines.add(item.id)
+    void done.finally(() => this.turnLines.delete(item.id))
+    return true
+  }
+
+  private cut(): void {
+    this.cutCount++
+    for (const id of this.turnLines) this.speech.skip(id)
+    this.turnLines.clear()
   }
 
   /** What the listener said through the door. */
