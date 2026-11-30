@@ -31,6 +31,7 @@ appCmd
   .option("--url <origin>", "address the phone opens, e.g. https://my-mac.tailnet-name.ts.net (default: this machine's Tailscale name)")
   .option("--live", "let this phone follow running tasks and Stop or send to them (scope app:live)")
   .option("--agents", "let this phone create, edit, pause and remove agents (scope app:agents)")
+  .option("--ideas", "let this phone read and add to the Ideas inbox (scope app:ideas)")
   .action(async (opts) => {
     try {
       const exposed = exposedDashboardMounts(tailscaleServeStatus(), dashboardPort())
@@ -45,7 +46,7 @@ appCmd
       }
       const origin = (opts.url ? String(opts.url) : tailscaleOrigin()).replace(/\/+$/, "")
       if (!/^https?:\/\/[^/]+$/.test(origin)) throw new Error(`--url must be an origin like https://host.example.ts.net, got: ${origin}`)
-      const { token: secret, record } = new TokenStore().create({ name: String(opts.name), scopes: ["app", ...(opts.live ? ["app:live"] : []), ...(opts.agents ? ["app:agents"] : [])] })
+      const { token: secret, record } = new TokenStore().create({ name: String(opts.name), scopes: ["app", ...(opts.live ? ["app:live"] : []), ...(opts.agents ? ["app:agents"] : []), ...(opts.ideas ? ["app:ideas"] : [])] })
       // The code redeems this same device token, so the QR link (browser)
       // and the code (installed app) end up as one device.
       const { code } = new PairCodeStore().create({ token: secret, tokenId: record.id, name: record.name })
@@ -80,7 +81,8 @@ appCmd
       const status = d.revokedAt ? chalk.red("revoked") : chalk.green("active")
       const live = d.scopes.includes("app:live") ? chalk.green("  live control on") : ""
       const agents = d.scopes.includes("app:agents") ? chalk.green("  manages agents") : ""
-      console.log(`  ${chalk.cyan(d.id)}  ${status}  ${d.name}${live}${agents}`)
+      const ideas = d.scopes.includes("app:ideas") ? chalk.green("  ideas inbox") : ""
+      console.log(`  ${chalk.cyan(d.id)}  ${status}  ${d.name}${live}${agents}${ideas}`)
       console.log(chalk.dim(`    paired: ${d.createdAt}${d.lastUsedAt ? `  last used: ${d.lastUsedAt}` : ""}`))
     }
     if (relayed.length > 0) {
@@ -133,6 +135,34 @@ appCmd
     }
     console.log(chalk.green(`\n  ✓ ${result.message}\n`))
   })
+
+appCmd
+  .command("ideas <id> <state>")
+  .description("let a paired phone read and add to the Ideas inbox (on), or take that away (off)")
+  .action((id: string, state: string) => {
+    const result = setIdeasAccess(new TokenStore(), id, state)
+    if (!result.ok) {
+      console.log(chalk.red(`  ${result.error}`))
+      process.exit(1)
+    }
+    console.log(chalk.green(`\n  ✓ ${result.message}\n`))
+  })
+
+/** `agentx app ideas <id> on|off` (#2156 C2), as `app agents` below. */
+export function setIdeasAccess(store: TokenStore, id: string, state: string): { ok: true; message: string } | { ok: false; error: string } {
+  const s = String(state).toLowerCase()
+  if (s !== "on" && s !== "off") return { ok: false, error: `State must be on or off, got: ${state}` }
+  const device = store.list().find((r) => r.id === id && r.scopes.includes("app"))
+  if (!device) return { ok: false, error: `No paired phone with id ${id}. See \`agentx app devices\`.` }
+  if (device.revokedAt) return { ok: false, error: `${id} (${device.name}) is unpaired. Pair it again with \`agentx app pair --ideas\`.` }
+  store.setScope(id, "app:ideas", s === "on")
+  return {
+    ok: true,
+    message: s === "on"
+      ? `Ideas on for ${id} (${device.name}): it can read, add, start and drop ideas.`
+      : `Ideas off for ${id} (${device.name}): it no longer sees the Ideas inbox.`,
+  }
+}
 
 appCmd
   .command("agents <id> <state>")

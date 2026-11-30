@@ -226,3 +226,35 @@ describe("Wall owner-only write guard (#1454)", () => {
     expect(await post(withToken, "/api/workflows/deploy/validate", auth)).toBe(200)
   })
 })
+
+// #2156 C1: isWallWrite leaves reads alone, so the Ideas inbox checks its
+// own reads; its writes are under the guard like every Wall write.
+describe("the Ideas inbox is the owner's, reads included (#2156)", () => {
+  const READS = ["/api/admin/wall/ideas", "/api/admin/wall/ideas/idea_aaaaaaaaaaaa"]
+  it("refuses a read without the owner's token", async () => {
+    const open: string[] = []
+    for (const p of READS) {
+      for (const headers of [{}, { Authorization: "Bearer wrong" }]) {
+        const status = (await fetch(withToken + p, { headers })).status
+        if (status !== 401) open.push(`GET ${p} ${JSON.stringify(headers)} → ${status}`)
+      }
+      const off = (await fetch(noToken + p, { headers: { "X-Forwarded-For": "203.0.113.7" } })).status
+      if (off !== 401) open.push(`GET ${p} off the machine, no token set → ${off}`)
+    }
+    expect(open).toEqual([])
+  })
+  it("refuses a write without the owner's token", async () => {
+    for (const p of ["/api/admin/wall/ideas", "/api/admin/wall/ideas/idea_aaaaaaaaaaaa", "/api/admin/wall/ideas/idea_aaaaaaaaaaaa/start"]) {
+      for (const headers of [{}, { Authorization: "Bearer wrong" }]) expect(await post(withToken, p, headers)).toBe(401)
+    }
+  })
+  it("lets the owner's token through", async () => {
+    const auth = { Authorization: "Bearer tok-wall" }
+    const r = await fetch(`${withToken}/api/admin/wall/ideas`, { headers: auth })
+    expect(r.status).toBe(200)
+    expect((await r.json()).ideas).toEqual([])
+    expect((await fetch(`${withToken}/api/admin/wall/ideas/idea_aaaaaaaaaaaa`, { headers: auth })).status).toBe(404)
+    // An empty body: the route answered, so the guard let it pass.
+    expect(await post(withToken, "/api/admin/wall/ideas", auth)).toBe(400)
+  })
+})

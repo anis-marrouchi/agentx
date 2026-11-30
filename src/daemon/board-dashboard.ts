@@ -48,6 +48,7 @@ import { handleAgentPageGet, handleAgentApi } from "./agent-panel"
 import { handleSituationsPanel } from "./situations-panel"
 import { hubMenuCatalog, renderWallPage, WALL_LIVE_HREF } from "./ui/pages/wall"
 import { handleHubMenu, hubMenuDeps, isHubMenuPath } from "./hub-menu-routes"
+import { handleHubIdeas, ideasDeps, isHubIdeasPath } from "./hub-ideas-routes"
 import { WALL_COST_HREF } from "./ui/pages/wall-cost"
 import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
@@ -344,7 +345,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     node: localNodeName(ctx.config), dashboardToken: ctx.token,
     posts: (days) => buildWallFleet(new URLSearchParams({ days: String(days) }), ctx) as Promise<any>,
   })) return
-  if (await handleAppRequest(req, res, path, method, { nodeName: ctx.config.node?.name, fleet: appFleetDeps(ctx.config), desk: appDeskDeps(ctx.config), push: appPushDeps(ctx.config), announce: appAnnounceDeps(ctx.config), chat: appChatDeps(ctx.config), voice: appVoiceDeps(ctx.config), camera: appCameraDeps(ctx.config), places: appPlacesDeps(ctx.config), pins: pinsDeps(ctx.config, process.cwd()), changes: { wall: () => ({ inbox: { root: process.cwd() }, daemon: wallDaemon(ctx.config), diff: wallDiffDeps(ctx.config) }), open: () => requestStoreFor({ root: process.cwd() })?.listOpen() ?? [] }, agents: { rows: (dayStart, now) => hubAgentsNow(ctx.config, dayStart, now) }, manage: appManageDeps(ctx.config), requests: { cards: appRequestCards }, reach: appReach(), assetLinks: () => assetLinks(ctx.config) })) return
+  if (await handleAppRequest(req, res, path, method, { nodeName: ctx.config.node?.name, fleet: appFleetDeps(ctx.config), desk: appDeskDeps(ctx.config), push: appPushDeps(ctx.config), announce: appAnnounceDeps(ctx.config), chat: appChatDeps(ctx.config), voice: appVoiceDeps(ctx.config), camera: appCameraDeps(ctx.config), places: appPlacesDeps(ctx.config), pins: pinsDeps(ctx.config, process.cwd()), changes: { wall: () => ({ inbox: { root: process.cwd() }, daemon: wallDaemon(ctx.config), diff: wallDiffDeps(ctx.config) }), open: () => requestStoreFor({ root: process.cwd() })?.listOpen() ?? [] }, agents: { rows: (dayStart, now) => hubAgentsNow(ctx.config, dayStart, now) }, manage: appManageDeps(ctx.config), requests: { cards: appRequestCards }, ideas: ideasDeps(process.cwd()), reach: appReach(), assetLinks: () => assetLinks(ctx.config) })) return
 
   // The AX symbol as favicon and touch icon. Public: browsers fetch icons
   // without credentials, and they hold no data.
@@ -1095,6 +1096,13 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   if (isHubMenuPath(path)) {
     if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
     await handleHubMenu(req, res, path, method, hubMenuDeps(ctx.config, process.cwd(), hubMenuCatalog()))
+    return
+  }
+  // The Ideas inbox (#2156): the owner's, read and written. Writes are past
+  // the Wall's owner guard above; every read is checked here (C1).
+  if (isHubIdeasPath(path)) {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    await handleHubIdeas(req, res, path, method, ideasDeps(process.cwd()))
     return
   }
   if (isWallActionPath(path)) {
