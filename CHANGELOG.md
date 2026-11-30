@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.346.1](https://github.com/anis-marrouchi/agentx/compare/v0.346.0...v0.346.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **hub:** hide dot names in the old chat Files panel ([#2455](https://github.com/anis-marrouchi/agentx/issues/2455)) ([#2785](https://github.com/anis-marrouchi/agentx/issues/2785)) ([2999a0f](https://github.com/anis-marrouchi/agentx/commit/2999a0f89e8f75ebe10c65aaf54231c77ff3936a))
+
 ## [0.346.0](https://github.com/anis-marrouchi/agentx/compare/v0.345.4...v0.346.0) (2026-11-30)
 
 
