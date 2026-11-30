@@ -274,6 +274,7 @@ export async function runUpgrade(o: UpgradeRunOptions): Promise<number> {
   const loaded = await reloadJob(daemon, daemonPlist, { drainLimitMs: drain, log })
   const up = loaded ? await waitHealth(base, bootMs, (h) => healthIsUpgraded(h, { version, oldPid })) : null
   if (up) {
+    Object.assign(stop, { stage: "upgraded", version })
     log(`daemon answers: ${version} PID ${up.pid ?? "?"} after ${Math.round((Date.now() - t0) / 1000)}s`)
     // The old daemon wrote this under its own process.cwd(), which `cwd`
     // is: GET /daemon/restart reported it (a daemon that did not answer

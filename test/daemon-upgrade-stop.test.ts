@@ -37,6 +37,16 @@ describe("stopRunner", () => {
     expect(r).toContain("may be down")
   })
 
+  it("after the new daemon answers: says it is up, files stay, the rest did not finish", () => {
+    let restored = 0
+    const r = stopRunner("SIGTERM", { stage: "upgraded", label: "tn.noqta.agentx", version: "0.337.0", newDir: "/rel/b", backupDir: "/bak", restore: () => { restored++ } })
+    expect(restored).toBe(0)
+    expect(r).toContain("the daemon (tn.noqta.agentx) answers 0.337.0 on /rel/b")
+    expect(r).toContain("settings files stay on it")
+    expect(r).toContain("desktop app did not finish")
+    expect(r).not.toContain("may be down")
+  })
+
   it("during the roll-back: files already restored", () => {
     expect(stopRunner("SIGINT", { stage: "rolling-back", oldDir: "/rel/a" })).toContain("settings files restored to /rel/a")
   })

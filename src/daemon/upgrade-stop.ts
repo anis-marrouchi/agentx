@@ -11,9 +11,12 @@ import { RUNNER_STOP_SIGNALS } from "./upgrade"
  *   Safe to put the backups back: nothing runs from the new files.
  * - restarting: the daemon reload began. The daemon may already run the new
  *   release, so the files are left as they are and the reason names them.
+ * - upgraded: the new daemon answers /health. The files stay on the new
+ *   release; what is left (other jobs, peer and Hub checks, prune, desktop
+ *   app) did not finish.
  * - rolling-back: the backups were put back; the old daemon is reloading.
  */
-export type RunnerStage = "before-switch" | "switched" | "restarting" | "rolling-back"
+export type RunnerStage = "before-switch" | "switched" | "restarting" | "upgraded" | "rolling-back"
 
 export interface RunnerStopState {
   stage: RunnerStage
@@ -21,6 +24,8 @@ export interface RunnerStopState {
   label?: string
   oldDir?: string
   newDir?: string
+  /** Version the new daemon answered with (stage upgraded). */
+  version?: string
   /** Where the backups of the settings files are. */
   backupDir?: string
   /** Puts the backups back over the settings files (stage switched). */
@@ -45,6 +50,8 @@ export function stopRunner(sig: string, s: RunnerStopState): string {
       }
     case "restarting":
       return `runner got ${sig} while ${daemon} was restarting; settings files point to ${s.newDir ?? "the new release"}, ${daemon} may be down, check it first.${back}`
+    case "upgraded":
+      return `runner got ${sig} after the upgrade; ${daemon} answers ${s.version ?? "the new version"} on ${s.newDir ?? "the new release"}, settings files stay on it; the other jobs, peer and Hub checks, release prune or desktop app did not finish`
     case "rolling-back":
       return `runner got ${sig} during the roll-back; settings files restored to ${s.oldDir ?? "the old release"}, ${daemon} may be down, check it first`
   }
