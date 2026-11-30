@@ -38,7 +38,7 @@
 export interface HubUseRow { window: string; utilization?: number; resetsAt?: number; status?: string; at: number }
 
 /** One CLI account's usage (R28d), as /api/admin/hub/usage gives it. */
-export interface HubAccountUse { name: string; active: boolean; rows: HubUseRow[]; readAt: number | null; source: string; plan?: string; signedOut?: boolean }
+export interface HubAccountUse { name: string; label?: string; active: boolean; rows: HubUseRow[]; readAt: number | null; source: string; plan?: string; signedOut?: boolean }
 
 /** One engine's usage, as /api/admin/hub/usage gives it. */
 export interface HubEngineUse { engine: string; rows: HubUseRow[]; readAt: number | null; source: string; plan?: string; accounts?: HubAccountUse[]; unread?: string }
@@ -289,6 +289,14 @@ export function hubUnreadHtml(unread: string | undefined): string {
     : unread === "rate-limited" ? '<p class="hsu__read">Plan usage not read yet: Claude\'s usage service asked to wait. It is read again by itself.</p>' : ""
 }
 
+/** Each account section titled by its login email (#2113 D7): `label` comes
+ *  from the owner's accounts list; without it (not the owner) the name stays. */
+export function hubUseWithEmails(engine: string, use: HubEngineUse | null, label: (provider: string, name: string) => string): HubEngineUse | null {
+  const provider = engine === "codex-cli" ? "codex" : engine === "claude-code" ? "claude" : ""
+  if (!use || !use.accounts || !provider) return use
+  return { ...use, accounts: use.accounts.map((a) => ({ ...a, label: label(provider, a.name) })) }
+}
+
 /** The engine's hover drop-down (R28b, c, d, e, g, h). `spend` is for an API engine. */
 export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows: HubUseView[], agents: HubUseAgent[], now: number,
   esc: (s: unknown) => string, icon: (tier: string) => string, canAdd: boolean, spend?: HubSpendView | null,
@@ -317,7 +325,7 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
   } else if (use && use.accounts && use.accounts.length > 1) {
     // R28d: a section per account, the one new runs use first.
     const accts = use.accounts.filter((a) => a.active).concat(use.accounts.filter((a) => !a.active))
-    body = accts.map((a) => '<p class="hsu__acct"><b>' + esc(a.name) + "</b>" + (a.active ? '<span class="hsu__in">In use</span>' : "") + "</p>" +
+    body = accts.map((a) => '<p class="hsu__acct"><b>' + esc(a.label || a.name) + "</b>" + (a.active ? '<span class="hsu__in">In use</span>' : "") + "</p>" +
       (a.signedOut ? '<p class="hsu__read">Signed out</p>' : hubRowsHtml(a.active ? rows : hubUsageRows(a.rows, now), a.source, now, esc))).join("")
   } else {
     // #2594: an engine AgentX has no reader for says why, from its registry entry.

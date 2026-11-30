@@ -53,7 +53,8 @@ export const HUB_USAGE_SCRIPT = String.raw`
   /** #2594: every engine in use, with its reading, rows, agents and spend. */
   function hsuSections(now) {
     return hubEnginesInUse(hsuNodes(), hsuRead(now), hsuReg()).map(function (e) {
-      var u = hsuUse(e.engine);
+      // #2113 D7: account sections say the login email (hsAcct, the owner's accounts list).
+      var u = hubUseWithEmails(e.engine, hsuUse(e.engine), function (p, n) { return hubAccountLabel(typeof hsAcct !== 'undefined' ? hsAcct : null, p, n); });
       return { engine: e.engine, use: u, rows: hubUsageRows(u && u.rows, now), agents: e.agents, spend: hsuSpend(e) };
     });
   }

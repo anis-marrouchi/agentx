@@ -153,7 +153,10 @@ export const HUB_STATUS_SCRIPT = String.raw`
     if (a.l && a.l.state === 'done') {
       d.close();
       var n = $('hsa-note');
-      if (n) n.textContent = 'Added ' + (a.l.email || a.l.added || 'the account') + '. Click it to use it for new runs.';
+      // #2113 D8: a login already listed adds no row; that row is now in use.
+      if (n) n.textContent = a.l.already
+        ? (a.l.email || a.l.added || 'This account') + ' is already connected, so no new row was added. It is now in use for new runs.'
+        : 'Added ' + (a.l.email || a.l.added || 'the account') + '. Click it to use it for new runs.';
       return;
     }
     // Do not repaint over a code the owner is typing.
@@ -196,7 +199,12 @@ export const HUB_STATUS_SCRIPT = String.raw`
   function hsAccounts(body) {
     return fetch('/api/admin/hub/accounts', body ? { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers()), body: JSON.stringify(body) } : { headers: headers() })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
-      .then(function (d) { hsAcct = d.providers || []; hsAcctNote = d.note || ''; hsPaintAccounts(!!body); hsLoginPoll(); return true; })
+      .then(function (d) {
+        hsAcct = d.providers || []; hsAcctNote = d.note || ''; hsPaintAccounts(!!body); hsLoginPoll();
+        // A read that merged duplicate accounts says so (#2113 D9); an action's note is shown by its click.
+        var n = $('hsa-note'); if (!body && hsAcctNote && n) n.textContent = hsAcctNote;
+        return true;
+      })
       .catch(function (e) { var n = $('hsa-note'); if (n) n.textContent = 'Not changed: ' + e.message; return false; });
   }
   // While a CLI sign-in waits on the browser (#2113 A3), read again every 3 s

@@ -142,6 +142,8 @@ export interface LoginView {
   /** The name it was kept under once signed in, and its login email (owner only). */
   added?: string
   email?: string
+  /** The login was already listed under `added` (#2113 D8): no new row was made. */
+  already?: boolean
   /** No link came: the command to run in a terminal instead (#2113 D5 fallback). */
   terminal?: string
 }
@@ -164,7 +166,7 @@ export interface LoginDeps {
 export interface LoginOpts {
   /** A new account: kept by onSignedIn once the CLI signed in; onFailed undoes it. */
   pending?: boolean
-  onSignedIn?: () => Promise<{ name: string; email?: string }>
+  onSignedIn?: () => Promise<{ name: string; email?: string; already?: boolean }>
   onFailed?: () => void
 }
 
@@ -245,7 +247,7 @@ export function startLogin(provider: CliProvider, name: string, dir: string, dep
     if (!ok) { view.state = "failed"; view.error ??= why; s.onFailed?.(); s.onFailed = undefined; return }
     if (!opts.onSignedIn) { view.state = "done"; return }
     opts.onSignedIn().then(
-      (r) => { if (view.state !== "running") return; view.state = "done"; view.added = r.name; if (r.email) view.email = r.email; s.onFailed = undefined },
+      (r) => { if (view.state !== "running") return; view.state = "done"; view.added = r.name; if (r.email) view.email = r.email; if (r.already) view.already = true; s.onFailed = undefined },
       (e) => { view.state = "failed"; view.error = e?.message || "the sign-in did not finish"; s.onFailed?.(); s.onFailed = undefined },
     )
   }
