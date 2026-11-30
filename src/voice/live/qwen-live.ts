@@ -64,6 +64,17 @@ export const LIVE_INSTRUCTIONS =
 
 const OPEN_MS = 10_000
 
+/**
+ * The voice model inside a Live session. session.update must name it, and
+ * duplex turn-taking needs this one (client-events reference, read
+ * 2026-11-30). Without it Live answers "Invalid client event".
+ */
+export const QWEN_LIVE_VOICE_MODEL = "qwen-audio-4.0-realtime-preview"
+
+let seq = 0
+/** session.update and session.close need a non-empty event_id (max 128 chars). */
+const eventId = (): string => `evt_${Date.now().toString(36)}_${(++seq).toString(36)}`
+
 export class QwenLive {
   private ws: WsLike | null = null
   /** Why it ended, once known: the server's session.closed reason, ours, or an error. */
@@ -82,7 +93,9 @@ export class QwenLive {
       const timer = setTimeout(() => { fail(new QwenLiveError("Qwen Live did not answer within 10 seconds.", "network")); this.close() }, OPEN_MS)
       ws.onopen = () => ws.send(JSON.stringify({
         type: "session.update",
+        event_id: eventId(),
         session: {
+          model: QWEN_LIVE_VOICE_MODEL,
           instructions: LIVE_INSTRUCTIONS,
           turn_detection: { type: "duplex" },
           input_audio_format: "pcm",
@@ -165,8 +178,8 @@ export class QwenLive {
     this.on.closed?.(this.closedReason ?? fallback)
   }
 
-  private send(ev: unknown): void {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(ev))
+  private send(ev: Record<string, unknown>): void {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ ...ev, event_id: eventId() }))
   }
 
   /** Takes the key out of any text before it is shown or logged. */
