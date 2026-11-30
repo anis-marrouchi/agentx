@@ -1423,6 +1423,10 @@ const TOOLS = [
           type: "string",
           description: "The question to answer from the wiki, in natural language.",
         },
+        query: {
+          type: "string",
+          description: "Another name for `question`. Used only when `question` is empty.",
+        },
         agent: {
           type: "string",
           description: "Which agent's wiki to search first (default: the calling agent, else the first agent with a catalog). Each agent has its own wiki dir under .agentx/wiki/agents/<id>/; the shared wiki (other agents' readable articles) is always searched too.",
@@ -1437,7 +1441,8 @@ const TOOLS = [
           default: 2,
         },
       },
-      required: ["question"],
+      // Not `required`: a call that names it `query` must reach the
+      // handler, which takes either name and errors when both are empty (#1062).
     },
   },
   {
@@ -2324,10 +2329,8 @@ async function handleToolCall(
     }
 
     case "agentx_wiki_query": {
-      const question = String(args.question || "").trim()
-      if (!question) {
-        return { content: [{ type: "text", text: "Error: `question` is required." }] }
-      }
+      // `query` is taken as another name for `question` (#1062).
+      const question = String(args.question || args.query || "").trim()
       const { WikiHub } = await import("@/wiki")
       const { agenticQuery, sharedQueryEnabled } = await import("@/wiki/query")
       const { loadQuerySettings, toolNoteSourceFor } = await import("@/wiki/query-settings")
@@ -2356,6 +2359,12 @@ async function handleToolCall(
       // sees the queries agents make through this tool too.
       const { QUERY_RUNS_FILE, recordQueryRun, timedQuery } = await import("@/wiki/query-runs")
       const runsFile = resolve(hub.getBaseDir(), QUERY_RUNS_FILE)
+      if (!question) {
+        // A tool error, counted like the other failures, so a caller that
+        // sends the wrong argument shows in `wiki query-runs` (#1062).
+        recordQueryRun(runsFile, { at: new Date().toISOString(), agent: agentId, status: "no-question", source: "tool", wallMs: 0 })
+        return { content: [{ type: "text", text: "Error: `question` is required (the question to answer from the wiki)." }], isError: true }
+      }
       if (!agentId) {
         recordQueryRun(runsFile, { at: new Date().toISOString(), agent: "", status: "no-catalog", source: "tool", wallMs: 0 })
         return { content: [{ type: "text", text: "Error: no agent has a wiki catalog yet. Run `agentx wiki absorb` first." }], isError: true }

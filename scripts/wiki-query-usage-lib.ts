@@ -94,10 +94,11 @@ export function questionOf(kind: WikiCallKind, input: string | null): string | n
   if (!input) return null
   if (kind === "tool") {
     try {
-      const q = JSON.parse(input)?.question
+      const parsed = JSON.parse(input)
+      const q = parsed?.question || parsed?.query
       return typeof q === "string" && q.trim() ? q.trim() : null
     } catch {
-      const m = input.match(/"question"\s*:\s*"((?:[^"\\]|\\.)*)"/)
+      const m = input.match(/"(?:question|query)"\s*:\s*"((?:[^"\\]|\\.)*)"/)
       return m ? m[1].replace(/\\"/g, '"').trim() : null
     }
   }

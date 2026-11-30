@@ -522,7 +522,7 @@ export function buildWikiContext(
       `Titles are not listed here. To find a page: \`node ${cli} wiki search "words" --dir ${wikiDir} --agent ${agentId}\`.`,
     ]),
     "",
-    `For the contents of an article, or any question spanning several, run:\n  node ${cli} wiki query "the question" --dir ${wikiDir} --agent ${agentId}`,
+    `For the contents of an article, or any question spanning several, call the \`agentx_wiki_query\` tool with \`question\`. Where that tool is not loaded, run:\n  node ${cli} wiki query "the question" --dir ${wikiDir} --agent ${agentId}`,
     "",
     "It walks the catalog and the wikilink graph and returns a cited answer. Ask it before you grep the workspace or answer from your own recollection.",
     "",
