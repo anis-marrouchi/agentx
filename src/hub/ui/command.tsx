@@ -26,7 +26,8 @@ export const CommandInput = React.forwardRef<
       ref={ref}
       data-slot="command-input"
       className={cn(
-        "flex h-full w-full bg-transparent py-2 text-base outline-none md:text-sm",
+        // No ring, as in shadcn: the old Hub's `:root :focus-visible` box-shadow drew one round the box.
+        "flex h-full w-full bg-transparent py-2 text-base outline-none focus-visible:shadow-none md:text-sm",
         "placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}

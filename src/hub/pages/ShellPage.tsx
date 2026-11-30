@@ -29,6 +29,7 @@ import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQu
 import { liveAnswer, storedAnswer, useTaskStream } from "../shell/chat-stream"
 import { hubAgentsUrl, idleModel, readMenuRail, saveMenuRail, shellShortcut, type HaAsk, type HaModel, type HaRow } from "../shell/menu"
 import { LatestConversation } from "../shell/LatestConversation"
+import { AgentSwitch, answeringAgent, useAgentPictures } from "../shell/AgentSwitch"
 import { PanelGrip, useHistoryNav, useShellPanels, useViewport } from "../shell/PanelGrip"
 import { shellPanelRange, shellWidths, type HubPanelId } from "../shell/panels"
 import { callNote } from "@/calls/call-note"
@@ -129,13 +130,15 @@ function CopyAnswer({ text }: { text: string }) {
 }
 
 /** One turn of the chat. A failed answer shows its error with Try again,
- *  which sends the question before it again (P10). */
-export function ChatTurn({ m, live = "", last = false, onRetry }: { m: ChatMessage; live?: string; last?: boolean; onRetry?: () => void }) {
+ *  which sends the question before it again (P10). `who`: the answering
+ *  agent's label, above every answer (#2721). */
+export function ChatTurn({ m, live = "", last = false, onRetry, who }: { m: ChatMessage; live?: string; last?: boolean; onRetry?: () => void; who?: ReactNode }) {
   // The daemon's own call prompt is not the owner's message (#2101): a system line.
   const note = m.role === "user" ? callNote(m.content) : ""
   if (note) return <div data-role="system" data-shell="call-note" className="self-center rounded-full bg-muted px-3 py-0.5 text-xs text-muted-foreground">{note}</div>
   return (
     <div data-role={m.role} className={cn("text-sm", m.role === "user" ? "self-end max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2" : "min-w-0")}>
+      {who && m.role === "assistant" ? <div className="mb-1.5 flex min-w-0" data-shell="answered-by">{who}</div> : null}
       {m.status === "pending" ? <PendingAnswer text={live} />
         : m.status === "error" ? (
           <div className="flex flex-col items-start gap-2" data-shell="turn-error">
@@ -157,8 +160,11 @@ export function ChatTurn({ m, live = "", last = false, onRetry }: { m: ChatMessa
 /** Ideas for an empty chat (A14): a pill sends its words. */
 const SUGGESTIONS = ["What are you working on?", "What did you get done today?", "Is anything waiting on me?"]
 
-/** The centre: the agent in view's newest conversation and the writing box. */
-export function ShellChat({ agent, asks, phoneBar, onThread }: { agent?: ShellAgent; asks?: HaAsk[]; phoneBar?: ReactNode; onThread?: (id: string | null) => void }) {
+/** The centre: the agent in view's newest conversation and the writing box.
+ *  `agents` and `onSwitch`: the answer labels' agent picker (#2721). */
+export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }: {
+  agent?: ShellAgent; agents?: ShellAgent[]; onSwitch?: (id: string) => void; asks?: HaAsk[]; phoneBar?: ReactNode; onThread?: (id: string | null) => void
+}) {
   const client = useQueryClient()
   // An agent that waits on the owner opens on its questions (#2505); its
   // thread is about something else and opens with "Whole chat".
@@ -256,6 +262,11 @@ export function ShellChat({ agent, asks, phoneBar, onThread }: { agent?: ShellAg
   }, [thread.data, threadId])
 
   const messages = thread.data?.messages ?? []
+  // Who answers: the thread's own agent, so the label never names another
+  // one (#2721); the agent in view until the thread is read.
+  const pictures = useAgentPictures()
+  const answering = answeringAgent(thread.data?.thread?.agentId, agent, agents)
+  const who = answering ? <AgentSwitch agent={answering} agents={agents} pictures={pictures} onSwitch={onSwitch} /> : null
   const machine = thread.data?.thread?.node || "This computer"
   const lastSeq = messages[messages.length - 1]?.seq
   // Try again sends the question before the failed answer once more.
@@ -274,7 +285,9 @@ export function ShellChat({ agent, asks, phoneBar, onThread }: { agent?: ShellAg
     <section aria-label="Chat" data-shell="chat" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
-        <h1 className="truncate text-sm font-medium">{agent ? agent.name : "Chat"}</h1>
+        <h1 className="flex min-w-0 flex-1 items-center text-sm font-medium">
+          {agent ? <AgentSwitch agent={agent} agents={agents} pictures={pictures} onSwitch={onSwitch} size="title" /> : "Chat"}
+        </h1>
       </header>
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto">
@@ -296,7 +309,7 @@ export function ShellChat({ agent, asks, phoneBar, onThread }: { agent?: ShellAg
             ) : messages.map((m, i) => (
               <ChatTurn
                 key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
-                onRetry={m.status === "error" ? retry(i) : undefined}
+                onRetry={m.status === "error" ? retry(i) : undefined} who={who}
               />
             ))}
           </div>
@@ -341,11 +354,14 @@ export interface SimpleShellProps extends SideMenuProps {
   openTask?: string | null
   /** The project picked in Tasks (`project=` in the hash). */
   project?: string | null
+  /** Switch the chat to this agent from an answer's label (#2721): always
+   *  the chat with it, on the same page, never its live run. */
+  onSwitch?: (id: string) => void
 }
 
 /** The centre for this pane. An agent of another machine is in the menu
  *  but not in /api/agents: the chat still opens for it. */
-function Centre({ props, bar, onThread }: { props: SimpleShellProps; bar: ReactNode; onThread: (id: string | null) => void }) {
+function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; bar: ReactNode; onThread: (id: string | null) => void; switched: string | null }) {
   const row = props.model?.rows.find((r) => r.id === props.agent)
   const current = props.agents?.find((a) => a.id === props.agent) ?? (row ? { id: row.id, name: row.name } : undefined)
   switch (props.pane) {
@@ -358,7 +374,12 @@ function Centre({ props, bar, onThread }: { props: SimpleShellProps; bar: ReactN
     case "workflows": return <WorkflowsPane owner={props.owner} open={props.openTask ?? null} phoneBar={bar} />
     case "org": return <OrgPane phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
-    default: return <AgentPane key={current?.id} agent={current} row={row} phoneBar={bar} onThread={onThread} />
+    default: return (
+      <AgentPane
+        key={current?.id} agent={current} row={row} phoneBar={bar} onThread={onThread}
+        agents={props.agents} onSwitch={props.onSwitch} chatFirst={!!current && switched === current.id}
+      />
+    )
   }
 }
 
@@ -366,16 +387,21 @@ function Centre({ props, bar, onThread }: { props: SimpleShellProps; bar: ReactN
  *  questions opens on its latest conversation, read only, until New Hub
  *  chat; the others open the Hub chat. A working agent never gets here: its
  *  row opens its live run (ShellPage onAgent). */
-function AgentPane({ agent, row, phoneBar, onThread }: { agent?: ShellAgent; row?: HaRow; phoneBar: ReactNode; onThread: (id: string | null) => void }) {
-  const [hub, setHub] = useState(false)
+function AgentPane({ agent, row, phoneBar, onThread, agents, onSwitch, chatFirst = false }: {
+  agent?: ShellAgent; row?: HaRow; phoneBar: ReactNode; onThread: (id: string | null) => void
+  agents?: ShellAgent[]; onSwitch?: (id: string) => void
+  /** Picked from an answer's label: the next message goes to it, so the chat opens (#2721). */
+  chatFirst?: boolean
+}) {
+  const [hub, setHub] = useState(chatFirst)
   // Decided when the agent is picked: a refresh of the rows does not swap the pane.
   const [opens] = useState(() => rowOpens(row))
-  const chat = <ShellChat agent={agent} asks={row?.state === "needs" ? row.asks : undefined} phoneBar={phoneBar} onThread={onThread} />
+  const chat = <ShellChat agent={agent} agents={agents} onSwitch={onSwitch} asks={row?.state === "needs" ? row.asks : undefined} phoneBar={phoneBar} onThread={onThread} />
   if (!agent || !row || hub || opens !== "latest") return chat
   return (
     <LatestConversation
       agent={agent} nodeUrl={row.nodeUrl} node={row.node} phoneBar={phoneBar} hub={chat} onNewChat={() => setHub(true)}
-      turn={(m, last) => <ChatTurn m={m} last={last} />}
+      turn={(m, last) => <ChatTurn m={m} last={last} who={<AgentSwitch agent={agent} />} />}
     />
   )
 }
@@ -414,7 +440,15 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
   const [threadId, setThreadId] = useState<string | null>(null)
   const chatThread = props.pane === undefined || props.pane === "chat" ? threadId : null
   const model = props.model ?? (props.agents ? idleModel(props.agents) : undefined)
-  const menu = { ...props, model }
+  // The agent last picked from an answer's label opens on its chat (#2721);
+  // a pick in the side menu goes back to the menu's own rule.
+  const [switched, setSwitched] = useState<string | null>(null)
+  const onSwitch = props.onSwitch ?? props.onAgent
+  const menu = {
+    ...props, model,
+    onAgent: props.onAgent && ((id: string) => { setSwitched(null); props.onAgent!(id) }),
+    onSwitch: onSwitch && ((id: string) => { setSwitched(id); onSwitch(id) }),
+  }
   const rail = width === "rail" || (width === "wide" && folded)
   // On a computer the right column shows once the chat in view has a thread:
   // until then it would only hold an empty state (E3). It can be folded
@@ -498,7 +532,7 @@ export function SimpleShell(props: SimpleShellProps & { width?: ShellWidth }) {
         </aside>
       )}
       <main className="min-h-0">
-        <Centre props={menu} bar={bar} onThread={setThreadId} />
+        <Centre props={menu} bar={bar} onThread={setThreadId} switched={switched} />
       </main>
       {right ? (
         <aside
@@ -577,6 +611,9 @@ export default function ShellPage({ params }: HubPageProps) {
     if (row && rowOpens(row) === "run") { location.hash = runHref(row); return }
     setAgent(id); if (pane !== "chat") navigate({ page: SHELL_PAGE })
   }
+  // From an answer's label (#2721): the chat with the agent picked, even a
+  // working one, on the same page.
+  const onSwitch = (id: string) => setAgent(id)
   // Waiting on you's count: the same read as its pane (ShellWaiting.tsx).
   const waiting = useQuery({ queryKey: ["shell-waiting"], queryFn: () => apiGet<WaitingReply>(WAITING_URL), refetchInterval: 15_000 })
   const needs = waitingCount(waiting.data)
@@ -591,7 +628,7 @@ export default function ShellPage({ params }: HubPageProps) {
   const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} agent={agent} onAgent={onAgent} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
       pane={pane} openTask={open} project={project} tasksView={tasksView} onTasksView={onTasksView}
     />
   )
