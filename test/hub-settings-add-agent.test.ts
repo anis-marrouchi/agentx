@@ -141,6 +141,13 @@ function renderForm(computers: { id: string; name: string; here?: boolean }[]): 
 }
 
 describe("the Add agent form", () => {
+  it("starts with a blank form and keeps the template details hidden", () => {
+    const html = renderForm([{ id: "", name: "This computer", here: true }])
+    expect(html).toContain("Start from a template")
+    expect(html).toContain("Blank")
+    expect(html).not.toContain("After you add it")
+  })
+
   it("shows the picture and computer fields between the name and the wake words", () => {
     const html = renderForm([{ id: "", name: "studio", here: true }, { id: "http://vps-1:18800", name: "vps-1" }])
     expect(html).toContain('data-field="picture"')
