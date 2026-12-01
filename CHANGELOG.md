@@ -2,6 +2,21 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.365.0](https://github.com/anis-marrouchi/agentx/compare/v0.364.3...v0.365.0) (2026-12-01)
+
+
+### Features
+
+* **accounts:** switch Codex accounts automatically on their limit ([#2351](https://github.com/anis-marrouchi/agentx/issues/2351)) ([#2869](https://github.com/anis-marrouchi/agentx/issues/2869)) ([2c0a5dc](https://github.com/anis-marrouchi/agentx/commit/2c0a5dc3710733325cbd311eeed92ca2761309fb))
+* **settings:** Switch on low limit in Settings and last move in the bottom bar ([#2351](https://github.com/anis-marrouchi/agentx/issues/2351) PR 4) ([#2868](https://github.com/anis-marrouchi/agentx/issues/2868)) ([87b0cdc](https://github.com/anis-marrouchi/agentx/commit/87b0cdcfb96ffc80e82ba2ca7015e02737d6666f))
+* **voice:** one provider interface for live talk, speech to text and text to speech ([#2859](https://github.com/anis-marrouchi/agentx/issues/2859)) ([#2864](https://github.com/anis-marrouchi/agentx/issues/2864)) ([3a41910](https://github.com/anis-marrouchi/agentx/commit/3a4191005125b4f9a039dde5b031f1787e92f119))
+
+
+### Bug Fixes
+
+* **calls:** held call-backs no longer fill calls.maxPerHour ([#2883](https://github.com/anis-marrouchi/agentx/issues/2883)) ([#2884](https://github.com/anis-marrouchi/agentx/issues/2884)) ([01c440f](https://github.com/anis-marrouchi/agentx/commit/01c440fad8b46a0c79706b3ffdecc138e49c3980))
+* **requests:** a plan step's proof is never the request's home, and a done step can take a new one ([#2881](https://github.com/anis-marrouchi/agentx/issues/2881)) ([fc5a3ab](https://github.com/anis-marrouchi/agentx/commit/fc5a3abd330db95fa9c93629828f7f7b7e14b426))
+
 ## [0.364.3](https://github.com/anis-marrouchi/agentx/compare/v0.364.2...v0.364.3) (2026-12-01)
 
 
