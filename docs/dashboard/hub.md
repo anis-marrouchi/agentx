@@ -463,7 +463,17 @@ What it does not do:
 - It does not switch back by itself. The new account stays in use until it is held in turn, or until you pick an account yourself. Your pick clears the **Switched** line.
 - It does not move an agent whose `.env` sets its own `CLAUDE_CONFIG_DIR`, or a run already going.
 - When no other account has room, the run is held as before. An account whose usage was not read lately is read then, so the run's next try can switch to it.
-- Codex accounts do not switch automatically yet.
+
+### Switch Codex accounts automatically
+
+With two or more Codex accounts, tick the same box under Codex. Codex has no hold before a run: its limit shows when a run fails with **You've hit your usage limit**. Then:
+
+- That account is marked full until the reset time Codex gave (an hour when it gave none), and the least used other Codex account with room becomes the account in use. The next Codex run starts there. The daemon log says `codex account default hit its limit, switched to codex-3`.
+- Before a Codex run, an account marked full, or whose own reading shows a window used up, is switched away from the same way.
+- An account counts as having room when its reading (its session files, or Codex asked directly) shows every window under 100 %, or past its reset. No reading, no switch to it.
+- Each account keeps its own chats in its own `sessions/` folder. A switch only changes which account is in use: no chat is moved, linked or removed. A chat whose session is not in the new account's folder starts a new session there.
+- The node report's **This run** reads `switch accounts: codex on` only when the box is ticked and there is a second Codex account to switch to.
+- An agent whose `.env` sets its own `CODEX_HOME` is never switched.
 
 ### Move an agent to another CLI when Claude Code is held
 

@@ -163,11 +163,11 @@ describe("review fixes (#2634)", () => {
 })
 
 describe("the setting", () => {
-  it("turns on and off for Claude, refuses Codex and a missing on", () => {
+  it("turns on and off for Claude, refuses Antigravity and a missing on", () => {
     expect(on().claude!.auto).toBe(true)
     expect(changeCliAccounts({ provider: "claude", action: "auto", on: false }, file, dir).claude!.auto).toBeUndefined()
     const bad = (b: any) => { try { changeCliAccounts(b, file, dir); throw new Error("no throw") } catch (e: any) { expect(e.status).toBe(400) } }
-    bad({ provider: "codex", action: "auto", on: true })
+    bad({ provider: "antigravity", action: "auto", on: true })
     bad({ provider: "claude", action: "auto" })
   })
 
@@ -181,12 +181,13 @@ describe("the setting", () => {
 })
 
 describe("the picker", () => {
-  it("shows the box for Claude only, the bar says (auto), and the last switch in words", () => {
+  it("shows the box for Claude and Codex (#2351), the bar says (auto), and the last switch in words", () => {
     on()
     autoSwitchClaudeAccount("default", held(), {}, { file, now: T0, hasReading: allRead, gate: noHold, fullest: (a) => (a === "work" ? 0 : 1) })
     const view = cliAccountsView(readCliAccounts(file), dir)
     const html = hubAccountsHtml(view as any, esc)
-    expect(html.match(/data-hsa-auto=/g)).toHaveLength(1)
+    expect(html.match(/data-hsa-auto=/g)).toHaveLength(2)
+    expect(html).toContain('data-hsa-auto="codex">')
     expect(html).toContain('data-hsa-auto="claude" checked')
     expect(hubAccountsText(view as any)).toContain("work (auto)")
     expect(hubAutoSwitchText(view[0] as any)).toMatch(/^Switched default → work at .+: plan window used up\.$/)

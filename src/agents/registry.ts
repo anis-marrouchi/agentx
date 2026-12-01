@@ -132,6 +132,8 @@ import { changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts
 import { turnEngine, type TurnEngine } from "./limit-switch-turn"
 import { fitLosses } from "./limit-switch-fit"
 import { markCliFull } from "./limit-switch"
+import { usageLimitHold } from "@/a2a/usage-hold"
+import { autoSwitchCodexAccount, codexAccountFull, codexSessionInDir, markCodexAccountFull } from "./codex-account-switch"
 import { runSensor } from "@/node-env/run-sensor"
 
 /** Own limit for each preparation step, in ms. The run's pre-spawn
@@ -3677,6 +3679,25 @@ export class AgentRegistry {
     const runDef = effectiveEngine(state.def, engineMove, guardedTurn)
     const outsideMovedSession = guardedInMovedChat(engineMove, guardedTurn)
     const isCodexCli = runDef.tier === "codex-cli"
+    // The Codex account this run uses (#2351): an account marked full, or
+    // whose reading is used up, is switched away from first when auto switch
+    // is on for Codex. A workspace's own CODEX_HOME is never switched.
+    const codexAccounts = isCodexCli ? readCliAccounts().codex : undefined
+    let codexAccount = isCodexCli ? cliAccountOfWorkspace("codex", state.def.workspace, task.agentId) : undefined
+    if (codexAccount && !codexAccount.account.startsWith("env:") && codexAccounts?.auto) {
+      try {
+        if (await codexAccountFull(codexAccount.account)) {
+          const moved = await autoSwitchCodexAccount(codexAccount.account, "full before the run")
+          if (moved) {
+            this.log(`[${task.agentId}] codex account switch: ${moved.from} → ${moved.to} (${moved.why})`)
+            codexAccount = cliAccountOfWorkspace("codex", state.def.workspace, task.agentId)
+          }
+        }
+      } catch (e: any) {
+        // The switch never stops a run: it goes on the account it had.
+        this.log(`[${task.agentId}] codex account switch check failed: ${e?.message ?? e}`)
+      }
+    }
 
     // Session profile (#615): what this channel's sessions get up front.
     // `lean` (github, a2a, workflow, cron by default) hands the landscape,
@@ -3950,6 +3971,14 @@ export class AgentRegistry {
     // default folder is where sessions always were, so it is not checked.
     if (resumeSessionId && runDef.tier === "claude-code" && claudeAccount && claudeAccount.account !== DEFAULT_PROFILE && claudeSessionInDir(claudeAccount.dir, resumeSessionId) === false) {
       this.log(`[${task.agentId}] session ${resumeSessionId.slice(0, 8)} is not in claude account ${claudeAccount.account} (${claudeAccount.dir}), starting fresh`)
+      this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
+      resumeSessionId = undefined
+    }
+    // The same for Codex (#2351): each account keeps its chats in its own
+    // sessions/, which is only read here, never linked or removed (#2790).
+    // With one Codex account, every session is in its folder: not checked.
+    if (resumeSessionId && isCodexCli && codexAccount && codexAccounts?.profiles.length && codexSessionInDir(codexAccount.dir, resumeSessionId) === false) {
+      this.log(`[${task.agentId}] session ${resumeSessionId.slice(0, 8)} is not in codex account ${codexAccount.account} (${codexAccount.dir}), starting fresh`)
       this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
       resumeSessionId = undefined
     }
@@ -5380,6 +5409,21 @@ export class AgentRegistry {
         if (movedCli && response.errorKind === "rate_limit") {
           markCliFull(movedCli, Date.now(), typeof response.retryAt === "number" ? response.retryAt : undefined)
           this.log(`[${task.agentId}] cli switch: ${movedCli} hit its own limit, marked full`)
+        }
+        // A Codex account hit its limit (#2351): mark it full and make
+        // another Codex account with room the active one for the next run.
+        const codexLimit = codexAccount && !codexAccount.account.startsWith("env:")
+          ? (response.errorKind === "rate_limit" ? {} : usageLimitHold(response))
+          : null
+        if (codexAccount && codexLimit) {
+          const failedOn = codexAccount.account
+          markCodexAccountFull(failedOn, Date.now(), codexLimit.until ?? (typeof response.retryAt === "number" ? response.retryAt : undefined))
+          try {
+            const moved = await autoSwitchCodexAccount(failedOn, "hit its limit")
+            this.log(`[${task.agentId}] codex account ${failedOn} hit its limit${moved ? `, switched to ${moved.to}` : ", no other account with room"}`)
+          } catch (e: any) {
+            this.log(`[${task.agentId}] codex account switch failed: ${e?.message ?? e}`)
+          }
         }
       } else {
         // Record agent response in session

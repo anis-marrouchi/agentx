@@ -63,6 +63,10 @@ export function newAccountDir(provider: CliProvider, name: string, home = homedi
 }
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i
+/** The vendors whose accounts AgentX switches by itself (#2351): Claude at its plan gate
+ *  (account-auto-switch.ts), Codex on its limit (codex-account-switch.ts). */
+export const AUTO_SWITCH_PROVIDERS: readonly CliProvider[] = ["claude", "codex"]
+
 /** "default" is the CLI's own directory: always there, never stored. */
 export const DEFAULT_PROFILE = "default"
 
@@ -176,7 +180,7 @@ export function cliAccountsView(state: CliAccounts = readCliAccounts(), home = h
     return {
       provider: p, label: CLI_PROVIDERS[p].label, envVar: CLI_PROVIDERS[p].envVar, signIn: CLI_PROVIDERS[p].signIn,
       active: s.active,
-      auto: s.auto === true, autoAvailable: p === "claude",
+      auto: s.auto === true, autoAvailable: AUTO_SWITCH_PROVIDERS.includes(p),
       ...(s.lastSwitch && { lastSwitch: s.lastSwitch }),
       // False: the CLI cannot sign in from the Hub; the row shows signIn instead of a button.
       inAppSignIn: !!(CLI_PROVIDERS[p].loginArgs || CLI_PROVIDERS[p].loginPty),
@@ -382,7 +386,7 @@ export function changeCliAccounts(
     // The owner's pick replaces the record of an automatic one.
     delete s.lastSwitch
   } else if (body.action === "auto") {
-    if (p !== "claude") throw Object.assign(new Error("auto switch is for Claude Code accounts for now"), { status: 400 })
+    if (!AUTO_SWITCH_PROVIDERS.includes(p)) throw Object.assign(new Error("auto switch is for Claude Code and Codex accounts"), { status: 400 })
     if (typeof body.on !== "boolean") throw Object.assign(new Error("on must be true or false"), { status: 400 })
     if (body.on) s.auto = true
     else delete s.auto

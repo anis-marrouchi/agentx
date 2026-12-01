@@ -23,7 +23,7 @@ const agents = {
 
 const deps = (over: Record<string, unknown> = {}) => ({
   now: T0,
-  accounts: () => ({ claude: { profiles: [], active: "default", auto: true } }),
+  accounts: () => ({ claude: { profiles: [{ name: "work", dir: "/tmp/claude-work" }], active: "default", auto: true } }),
   claude: () => claudeState(),
   codex: async () => ({ windows: [{ window: "five_hour", utilization: 0.3, resetsAt: T0 - H }, { window: "seven_day", utilization: 0.2, resetsAt: T0 + 90 * H }], readAt: T0 - 3 * H }),
   codexLogin: async () => "signed-in" as const,
@@ -62,6 +62,14 @@ describe("usage sensor: This run", () => {
     expect(r.current).toMatchObject({ engine: "claude-code", account: "default", installed: true, signedIn: true, reading: "ok", model: "claude-opus-5-5" })
     expect(r.current.windows[0]).toEqual({ window: "five_hour", usedPercent: 96, resetsAt: new Date(T0 + H).toISOString() })
     expect(r.switch).toEqual({ accounts: { claude: true }, cli: "off" })
+  })
+
+  it("reads codex on only when auto is on and there is a second account to switch to", async () => {
+    const two = { profiles: [{ name: "codex-3", dir: "/tmp/codex-3" }], active: "default" }
+    const read = async (codex: object) => (await runSensor("coder", agents, deps({ accounts: () => ({ codex }) })))!.switch.accounts.codex
+    expect(await read({ ...two, auto: true })).toBe(true)
+    expect(await read(two)).toBe(false)
+    expect(await read({ profiles: [], active: "default", auto: true })).toBe(false)
   })
 
   it("lists the other CLIs with their use and the model this agent would use there", async () => {
