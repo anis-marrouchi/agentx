@@ -342,7 +342,13 @@ export type CloseKind = "handoff" | "done" | "drop"
 export function closeConfirmText(kind: CloseKind, title: string, agentName: string, said: boolean): string {
   const t = "“" + title + "”"
   const lead = kind === "handoff" ? "Hand " + t + " to " + agentName + "." : kind === "done" ? "Close " + t + " as done." : "Drop " + t + "."
-  return lead + (said ? " Your words above go with it." : "") + " It cannot be taken back."
+  return lead + (said ? " Your note goes with it." : "") + " It cannot be taken back."
+}
+
+/** The note field's label in the confirm: what the note becomes on the
+ *  request (handoff note, done evidence, drop reason; closeCall). */
+export function closeNoteLabel(kind: CloseKind): string {
+  return kind === "handoff" ? "Note for the new owner (optional)" : kind === "done" ? "Proof or note (optional)" : "Why drop it (optional)"
 }
 
 /** The call each one makes, sent to the node that keeps the request. */

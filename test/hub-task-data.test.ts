@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  allAgents, closeCall, closeConfirmText, dueWord, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
+  allAgents, closeCall, closeConfirmText, closeNoteLabel, dueWord, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
   shortAgo, stateWord, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
   statusLine, taskStages, taskTabs, taskThreadPath, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
 } from "../src/hub/task/task-data"
@@ -139,8 +139,13 @@ describe("the thread", () => {
 describe("actions", () => {
   it("says what Hand off, Done and Drop do", () => {
     expect(closeConfirmText("handoff", "Ship", "QA", false)).toBe("Hand “Ship” to QA. It cannot be taken back.")
-    expect(closeConfirmText("done", "Ship", "", true)).toBe("Close “Ship” as done. Your words above go with it. It cannot be taken back.")
+    expect(closeConfirmText("done", "Ship", "", true)).toBe("Close “Ship” as done. Your note goes with it. It cannot be taken back.")
     expect(closeConfirmText("drop", "Ship", "", false)).toBe("Drop “Ship”. It cannot be taken back.")
+  })
+  it("names what the close note becomes", () => {
+    expect(closeNoteLabel("handoff")).toBe("Note for the new owner (optional)")
+    expect(closeNoteLabel("done")).toBe("Proof or note (optional)")
+    expect(closeNoteLabel("drop")).toBe("Why drop it (optional)")
   })
   it("makes the old page's calls", () => {
     expect(closeCall("handoff", "r", "qa", "n")).toEqual({ path: "/api/admin/wall/request/handoff", body: { id: "r", agentId: "qa", note: "n" } })
