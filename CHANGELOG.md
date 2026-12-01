@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.364.1](https://github.com/anis-marrouchi/agentx/compare/v0.364.0...v0.364.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **voice:** live turn skips the session cap, and speech over the voice cuts in ([#2839](https://github.com/anis-marrouchi/agentx/issues/2839)) ([#2870](https://github.com/anis-marrouchi/agentx/issues/2870)) ([55bb8f2](https://github.com/anis-marrouchi/agentx/commit/55bb8f2e2ed18cf74f6e5c35b78cf8add363c399))
+
 ## [0.364.0](https://github.com/anis-marrouchi/agentx/compare/v0.363.1...v0.364.0) (2026-12-01)
 
 
