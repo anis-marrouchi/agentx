@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.360.0](https://github.com/anis-marrouchi/agentx/compare/v0.359.0...v0.360.0) (2026-12-01)
+
+
+### Features
+
+* **voice:** show what the agent is doing on the orb while it is silent ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838) PR 1) ([#2841](https://github.com/anis-marrouchi/agentx/issues/2841)) ([faa132a](https://github.com/anis-marrouchi/agentx/commit/faa132a43ef7678cca5fd3f6bc6bf9cda6f1c1f8))
+
 ## [0.359.0](https://github.com/anis-marrouchi/agentx/compare/v0.358.1...v0.359.0) (2026-12-01)
 
 
