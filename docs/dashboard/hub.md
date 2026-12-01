@@ -469,7 +469,12 @@ What it does not do:
 
 When every Claude Code account is held, AgentX can run an agent's new chats on another CLI, such as Codex, with the same model or the closest one. It is off by default, and no agent may move until you allow it.
 
-The Settings page for it comes in a later release. Until then, add this to `~/.agentx/cli-accounts.json`, next to the account entries:
+1. Open **Settings › Machine**. The first group is **Switch on low limit**.
+2. Turn on **Move to another CLI**.
+3. Under **Agents that may move**, find the agent (agents not allowed yet are under **Other Claude Code agents**) and turn on the CLI it may move to, for example **Codex**. Its line says what that CLI would not load for it.
+4. If the line says **Not moved until you tick**, turn on **May lose these** to allow the move anyway.
+
+**Smaller model when no CLI has room** is the `mayDropModel` setting below. The settings are kept in `~/.agentx/cli-accounts.json`, next to the account entries, and look like this:
 
 ```json
 "limitSwitch": {
@@ -490,13 +495,13 @@ A moved chat keeps running on that CLI, and resumes its session there, across tu
 
 With `mayDropModel` on, when no CLI has room and the hold is a model's own weekly window (for example `seven_day_opus`), the run uses the next smaller model on Claude Code instead. A 5-hour or shared weekly hold never does this.
 
-The daemon log has one line for each change, for example `[coder-agent] cli switch telegram:123: moved to codex on gpt-6.2-astra (closest model): claude held (five_hour)`, and a line for each refusal giving the reason for every CLI it tried. `lastMove` in the file records each agent's last move, with names only.
+The daemon log has one line for each change, for example `[coder-agent] cli switch telegram:123: moved to codex on gpt-6.2-astra (closest model): claude held (five_hour)`, and a line for each refusal giving the reason for every CLI it tried. `lastMove` in the file records each agent's last move, with names only. The bottom bar shows the newest one, for example **coder-agent on Codex (auto), 2h ago**. Its tooltip and the **Accounts** drop-down say why and when. The agent's line in Settings shows its own last move.
 
 An agent can ask for its next new session to run on another CLI with `agentx_node` and `move: "codex"`. The request goes through the same checks, and a refusal gives the reason. An agent has at most one pending move. A new request replaces it, and it expires after an hour.
 
 AgentX asks Codex for each account's usage (at most every 5 minutes per account), so an account that has not run yet still shows its 5-hour and weekly limits. Between asks, the session files Codex writes on this computer (last 14 days) give a newer reading after each run. An account Codex cannot answer for, such as one that is signed out, shows **No limits read yet**. If Codex refuses a run for its limit, AgentX marks it full until its reset (or for an hour) and does not move to it again until then.
 
-**Rollback:** an AgentX version older than this one ignores `limitSwitch`, and its next account change deletes the key from the file. That reads as off with no agent allowed, so nothing moves. A chat that had moved starts a new Claude Code session. After you upgrade again, add the settings back.
+**Rollback:** an AgentX version older than this one ignores `limitSwitch`, and its next account change deletes the key from the file. That reads as off with no agent allowed, so nothing moves. A chat that had moved starts a new Claude Code session. After you upgrade again, turn the settings back on in Settings › Machine.
 
 ### Check the account switch worked
 
