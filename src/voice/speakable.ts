@@ -5,6 +5,7 @@
 // unchanged, with the length cap as a parameter.
 
 import { detectLanguage, type Language } from "./language"
+import { sayNumbers } from "./spoken-numbers"
 
 /** voice.spokenMaxChars' default: about three short sentences, half a
  *  minute of speech. */
@@ -92,5 +93,7 @@ export function toSpeakable(text: string, max = SPOKEN_MAX_CHARS): string {
     s = (end >= max / 2 ? head.slice(0, end) : head.replace(/\s+\S*$/, "") + "...") + " " + MORE[detectLanguage(head) ?? "en"]
   }
 
-  return s
+  // Numbers as words last, so the cap above still counts the written
+  // answer (#2856).
+  return sayNumbers(s).replace(/\s+/g, " ").trim()
 }

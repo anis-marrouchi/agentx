@@ -6,6 +6,8 @@
 // abbreviations ("e.g.", "Dr.") would split early; a spoken turn rarely
 // has them, and splitting early costs only a slightly odd pause.
 
+import { sayNumbers } from "./spoken-numbers"
+
 const END = /([.!?…]+["')\]]*\s+|\n+)/g
 
 export class SentenceCutter {
@@ -34,12 +36,14 @@ export class SentenceCutter {
   }
 }
 
-/** Make a line fit for speech: no markdown, links, emoji or stage cues. */
+/** Make a line fit for speech: no markdown, links, emoji or stage cues,
+ *  and numbers said as words (#2856). */
 export function speakable(text: string): string {
-  return text
+  const plain = text
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "")
+  return sayNumbers(plain)
     .replace(/[*_`#>]+/g, "")
     .replace(/\p{Extended_Pictographic}️?/gu, "")
     .replace(/\s+/g, " ")
