@@ -7,6 +7,7 @@ import { missingProviders, providersFor, voiceProvider, VOICE_PROVIDER_IDS, VOIC
 import { liveJob, liveSttJob, liveTtsJob } from "../src/voice/providers/jobs"
 import { providerKey, providerKeyEnvName, saveProviderKey, type ProviderKeyDeps } from "../src/voice/providers/keys"
 import { QWEN_LIVE_VOICE_MODEL } from "../src/voice/live/qwen-live"
+import { isMeshGatedPath } from "../src/daemon/mesh-auth"
 
 // #2859 PR 1: one interface for every voice provider, a pick per job, and
 // a node that never saved the new keys running exactly as before.
@@ -155,6 +156,9 @@ describe("models and voices for Settings", () => {
     expect(await err(providerOptions(parse(), "gemini", "tts"))).toEqual([404, 'There is no voice provider "gemini".'])
     expect(await err(providerOptions(parse(), "qwen", "tts", keys({ qwen: KEY })))).toEqual([400, "Qwen Live cannot do text to speech."])
     expect(await err(providerOptions(parse(), "openai", "tts", keys({})))).toEqual([409, "Save the OpenAI key first."])
+  })
+  it("the list route needs a mesh token off this host", () => {
+    expect(isMeshGatedPath("/voice/providers/options")).toBe(true)
   })
   it("a provider error comes back without the key", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("bad key", { status: 401 })))

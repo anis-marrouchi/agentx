@@ -44,6 +44,9 @@ export function isMeshGatedPath(path: string): boolean {
     // The Hub's Voice thread (#2108): voice questions and answers, typed
     // turns, like /voice/history.
     path === "/api/hub/voice-thread" ||
+    // A voice provider's models and voices (#2859): read with this node's
+    // key, and an ElevenLabs list names the account's own voices.
+    path === "/voice/providers/options" ||
     // A run's session (#2101 R4): every turn asked and answered in its chat.
     /^\/agents\/[^/]+\/tasks\/[^/]+\/session$/.test(path) ||
     // An agent's workspace, read only (#2101 R17): its folders and text files.
