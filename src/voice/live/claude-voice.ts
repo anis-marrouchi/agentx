@@ -397,4 +397,4 @@ export class ClaudeVoiceSession {
   }
 }
 
-const peakText = (p: PlayPeak): string => `mic peak ${p.peak.toFixed(3)}, gate ${p.gate.toFixed(3)}, loud for ${p.runMs} of ${p.needMs} ms`
+const peakText = (p: PlayPeak): string => `mic peak ${p.peak.toFixed(3)}, gate ${p.gate.toFixed(3)}, loud for ${p.runMs} of ${p.needMs} ms (${p.allMs} ms in all)`
