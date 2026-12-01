@@ -825,6 +825,24 @@ export function handleRequestsApi(
       return { status: 409, body: { error: `request "${request.id}" is already closed (${request.state})` } }
     }
 
+    // A promise owed to an agent (#2835): asked whether its close as
+    // superseded stands, the agent it is owed to answers, as the owner
+    // would. Its done or decline is the yes: the close stands as it was.
+    if (request.promise && request.owedTo === agentId && request.agentId !== agentId
+      && request.state === "waiting_owner" && request.ownerCheck === OWNER_ASKED) {
+      if (action !== "done" && action !== "decline") {
+        return { status: 409, body: { error: `Not changed: you are asked whether this close as superseded stands ("${request.question ?? "Agree?"}"). Agree with done or decline; to send it back, tell ${request.agentId}.`, ownerAsked: true } }
+      }
+      const said = str(input.reason) || str(input.evidence)
+      const link = request.closeKind === "superseded" && request.proof?.kind === "link" ? request.proof : null
+      const detail = `${agentId} agreed${said ? `: ${said}` : ""} (${request.closeReason ?? "superseded"})`
+      if (!store.close(request.id, "declined", detail, now, link, agentId, link ? "superseded" : null)) {
+        return { status: 409, body: { error: `request "${request.id}" could not be closed` } }
+      }
+      store.setOwnerCheck(request.id, "match", `agreed by ${agentId}, the agent it is owed to`, now)
+      return { status: 200, body: { request: store.get(request.id), agreed: true } }
+    }
+
     // Every request carries the kind of work it was (Anis 2026-11-25): an
     // accept says it, and a done on a request that never said it does too.
     // Checked before anything is written, so a refused call changes nothing.

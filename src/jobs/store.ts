@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3"
 import { ensureColumns } from "@/storage/sqlite"
-import { ensureRequestTables, HOME_LINK_MAX, TEXT_MAX, type RequestHome } from "@/requests/store"
+import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
 
 // --- The job ledger (#1861) ---
 //
@@ -433,7 +433,10 @@ export class JobStore {
   /** Jobs whose wake time has come, oldest wake first. */
   dueWakes(now: number, limit = 20): JobRecord[] {
     return this.db.prepare(
-      `${SELECT} WHERE wake_at IS NOT NULL AND wake_at <= ? AND job_state = 'continue' AND ${OPEN_ROW} ORDER BY wake_at, rowid LIMIT ?`,
+      // Not while the owner (or the agent a promise is owed to) is asked
+      // whether its close as superseded stands (#2835): nothing to do yet.
+      `${SELECT} WHERE wake_at IS NOT NULL AND wake_at <= ? AND job_state = 'continue' AND ${OPEN_ROW}
+         AND NOT (state = 'waiting_owner' AND COALESCE(owner_check, '') = '${OWNER_ASKED}') ORDER BY wake_at, rowid LIMIT ?`,
     ).all(now, limit).map(toJob)
   }
 
