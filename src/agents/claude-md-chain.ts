@@ -11,7 +11,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join, parse, resolve } from "node:path"
+import { dirname, join, parse, resolve, sep } from "node:path"
 import { trimMemoryIndex } from "./agent-memory"
 
 /** Claude Code 2.1.329: when set, no CLAUDE.md, rule, import or MEMORY.md
@@ -85,7 +85,12 @@ export function claudeMdFiles(cwd: string, sources: SettingSource[], home = home
   const seen = new Set<string>()
   if (sources.includes("user")) addWithImports(join(home, ".claude", "CLAUDE.md"), home, seen, out)
   const dirs: string[] = []
+  // Inside the home folder, the walk stops below it: $HOME/CLAUDE.md and
+  // $HOME/.claude/CLAUDE.md are the user's files, never a project's (#2891).
+  const homeDir = resolve(home)
+  const underHome = resolve(cwd).startsWith(homeDir + sep)
   for (let d = resolve(cwd); ; d = dirname(d)) {
+    if (underHome && (d === homeDir || !d.startsWith(homeDir + sep))) break
     dirs.unshift(d)
     if (d === parse(d).root) break
   }

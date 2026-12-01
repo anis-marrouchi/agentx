@@ -1405,20 +1405,17 @@ describe("topic sessions: one issue named in the message (#2010)", () => {
 })
 
 describe("a run that ends to wait is not done (#1100)", () => {
-  it("is reported as waiting, with what for and until when, for an agent's send", async () => {
-    const h = harness()
+  it("leaves an agent's send that ends waiting as a notice, not a callback turn (#2891)", async () => {
+    const notes: any[] = []
+    const h = harness({ notify: (rec, result) => { notes.push({ id: rec.id, ...result }) } })
     const { taskId } = h.mgr.start({ caller: AGENT_TURN, callee: "builder", message: "Build S07", kind: "send" })
     const due = Date.parse("2030-01-01T12:00:00Z")
     expect(h.mgr.markWaiting("callee-run-1", { on: "the S07 build to finish", dueAt: due })?.id).toBe(taskId)
     h.local.resolve({ content: "Started the build; the monitor will tell me when it ends." })
     await flush()
-    expect(h.injected).toHaveLength(1)
-    const msg = h.injected[0].message
-    expect(msg).toContain("status=waiting")
-    expect(msg).toContain("is NOT finished")
-    expect(msg).toContain("the S07 build to finish, expected by 2030-01-01 12:00 UTC")
-    expect(msg).toContain("Do not count it as done")
-    expect(h.injected[0].context).toMatchObject({ delegation: { status: "waiting" } })
+    expect(h.injected).toHaveLength(0)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ id: taskId, status: "waiting", waiting: { on: "the S07 build to finish", dueAt: due } })
   })
 
   it("tells a person-started caller to say it is under way, and its fallback says not finished", async () => {

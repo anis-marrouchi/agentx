@@ -1191,6 +1191,15 @@ export class DelegationManager {
       emitSignal({ kind: "delegation_failed", agentId: rec.caller, ref: id, detail: `${rec.callee}${rec.peer ? `@${rec.peer}` : ""} ${result.status}: ${result.text.slice(0, 160)}` })
     }
 
+    // An agent's send that ends waiting (#2891): nothing new to act on yet,
+    // and no person waits on it. A notice on the asker's next run instead
+    // of a whole turn; the work's real end, or its due time, wakes it.
+    if (rec.kind === "send" && result.status === "waiting" && !written) {
+      this.journal("clear the pending callback", (s) => s.clearPending([id], this.now()), undefined)
+      this.deps.log(`[delegation ${id}] ${rec.callee} ended waiting; ${rec.caller} gets a notice, no callback turn`)
+      this.settleNone(rec, result)
+      return true
+    }
     if (repeat) {
       this.deps.log(`[delegation ${id}] ${rec.callee}'s end repeats what it already wrote to ${rec.caller}; no callback turn`)
       emitSignal({ kind: "callback_repeat_skipped", agentId: rec.callee, ref: id, detail: `wrote to ${rec.caller}, then ended with the same answer` })
