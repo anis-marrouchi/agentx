@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.366.1](https://github.com/anis-marrouchi/agentx/compare/v0.366.0...v0.366.1) (2026-12-01)
+
+
+### Performance Improvements
+
+* **tokens:** fewer wakes, no turn for a send that ends waiting, no home-folder CLAUDE.md as project ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) part 1) ([#2898](https://github.com/anis-marrouchi/agentx/issues/2898)) ([a075fe6](https://github.com/anis-marrouchi/agentx/commit/a075fe6c6c78c6f39ca6c8caffb5a1736e60ef88))
+
 ## [0.366.0](https://github.com/anis-marrouchi/agentx/compare/v0.365.0...v0.366.0) (2026-12-01)
 
 
