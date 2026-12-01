@@ -1,0 +1,682 @@
+{
+  "shots": {
+    "1-01a-default-talk-1280-light.png": {
+      "target": "[aria-label=\"Talk engine\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "1-01b-default-service-keys-1280-light.png": {
+      "target": "[aria-label=\"ElevenLabs API key\"], [aria-label=\"OpenAI API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "1-01c-default-qwen-1280-light.png": {
+      "target": "[aria-label=\"Qwen Live API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "1-02a-default-talk-1280-dark.png": {
+      "target": "[aria-label=\"Talk engine\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "1-02b-default-service-keys-1280-dark.png": {
+      "target": "[aria-label=\"ElevenLabs API key\"], [aria-label=\"OpenAI API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "1-02c-default-qwen-1280-dark.png": {
+      "target": "[aria-label=\"Qwen Live API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "1-03a-default-talk-390-light.png": {
+      "target": "[aria-label=\"Talk engine\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "1-03b-default-service-keys-390-light.png": {
+      "target": "[aria-label=\"ElevenLabs API key\"], [aria-label=\"OpenAI API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "1-03c-default-qwen-390-light.png": {
+      "target": "[aria-label=\"Qwen Live API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "1-04a-default-talk-390-dark.png": {
+      "target": "[aria-label=\"Talk engine\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "1-04b-default-service-keys-390-dark.png": {
+      "target": "[aria-label=\"ElevenLabs API key\"], [aria-label=\"OpenAI API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "1-04c-default-qwen-390-dark.png": {
+      "target": "[aria-label=\"Qwen Live API key\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "2-01-claude-jobs-1280-light.png": {
+      "target": "[aria-label=\"Hears with\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "3-01-ready": true,
+    "3-01-speaks-with-open-1280-light.png": {
+      "target": null,
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [
+        "ElevenLabs",
+        "\n\n  \n\nOpenAI"
+      ],
+      "theme": "light"
+    },
+    "2-02-claude-jobs-1280-dark.png": {
+      "target": "[aria-label=\"Hears with\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "3-02-ready": true,
+    "3-02-speaks-with-open-1280-dark.png": {
+      "target": null,
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [
+        "ElevenLabs",
+        "\n\n  \n\nOpenAI"
+      ],
+      "theme": "dark"
+    },
+    "2-03-claude-jobs-390-light.png": {
+      "target": "[aria-label=\"Hears with\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "light"
+    },
+    "3-03-ready": true,
+    "3-03-speaks-with-open-390-light.png": {
+      "target": null,
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [
+        "ElevenLabs",
+        "\n\n  \n\nOpenAI"
+      ],
+      "theme": "light"
+    },
+    "2-04-claude-jobs-390-dark.png": {
+      "target": "[aria-label=\"Hears with\"]",
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [],
+      "theme": "dark"
+    },
+    "3-04-ready": true,
+    "3-04-speaks-with-open-390-dark.png": {
+      "target": null,
+      "found": true,
+      "h1": "General",
+      "labels": [
+        "Talking with the orb",
+        "Talk engine",
+        "Hears with",
+        "Speaks with",
+        "Speaking voice",
+        "Service keys",
+        "ElevenLabs API key",
+        "OpenAI API key",
+        "Qwen Live API key",
+        "Region",
+        "Model",
+        "Model",
+        "Record a voice message",
+        "Usage of every engine"
+      ],
+      "notes": [
+        "ElevenLabs needs its key under Service keys.",
+        "OpenAI needs its key under Service keys.",
+        "Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.",
+        "Connection lost. Reconnecting…",
+        ""
+      ],
+      "listbox": true,
+      "options": [
+        "ElevenLabs",
+        "\n\n  \n\nOpenAI"
+      ],
+      "theme": "dark"
+    }
+  },
+  "hash": "#page=settings-preview&section=voice",
+  "before": {
+    "engine": "classic",
+    "jobs": {
+      "live": {
+        "provider": "system",
+        "model": "classic",
+        "set": false
+      },
+      "stt": {
+        "provider": "elevenlabs",
+        "model": "scribe_v1",
+        "set": false
+      },
+      "tts": {
+        "provider": "elevenlabs",
+        "model": "eleven_flash_v2_5",
+        "set": false
+      }
+    },
+    "providers": [
+      {
+        "id": "system",
+        "jobs": [
+          "live",
+          "stt",
+          "tts"
+        ],
+        "inTalk": []
+      },
+      {
+        "id": "claude",
+        "jobs": [
+          "live"
+        ],
+        "inTalk": []
+      },
+      {
+        "id": "qwen",
+        "keySet": false,
+        "jobs": [
+          "live"
+        ],
+        "inTalk": []
+      },
+      {
+        "id": "elevenlabs",
+        "keySet": false,
+        "jobs": [
+          "stt",
+          "tts"
+        ],
+        "inTalk": [
+          "stt",
+          "tts"
+        ]
+      },
+      {
+        "id": "openai",
+        "keySet": false,
+        "jobs": [
+          "stt",
+          "tts"
+        ],
+        "inTalk": [
+          "stt",
+          "tts"
+        ]
+      }
+    ]
+  },
+  "defaultReady": true,
+  "save": {
+    "status": 200,
+    "body": "{\"ok\":true,\"applied\":[\"voice-live\"],\"restartRequired\":[],\"settings\":{\"general\":{\"provider\":\"system\",\"fallback\":\"system\",\"stt\":\"auto\",\"localStt\":\"mlx-whisper\",\"endOfTurn\":\"vad\",\"hotkeys\":{\"talk\":\"opt+space\",\"stop\":\"cmd+opt+period\",\"paste\":\"cmd+opt+v\"},\"card\":{\"timeout\":30,\"maxHeight\":320},\"look\":\"orb\",\"startReduced\":true,\"stroll\":false,\"animations\":\"sometimes\",\"answers\":\"wait\",\"readySound\":\"Pop\",\"readySounds\":[\"Pop\",\"Tink\",\"Glass\",\"Ping\",\"Purr\",\"Bottle\",\"Blow\",\"Frog\",\"Funk\",\"Hero\",\"Morse\",\"Submarine\",\"Basso\",\"Sosumi\"],\"listOnHover\":true,\"pronunciations\":[],\"engine\":\"claude\",\"qwen\":{\"workspace\":"
+  },
+  "after": {
+    "engine": "claude",
+    "jobs": {
+      "live": {
+        "provider": "claude",
+        "model": "agent",
+        "set": true
+      },
+      "stt": {
+        "provider": "elevenlabs",
+        "model": "scribe_v1",
+        "set": false
+      },
+      "tts": {
+        "provider": "openai",
+        "model": "gpt-4o-mini-tts",
+        "voice": "nova",
+        "set": true
+      }
+    }
+  },
+  "errorsBefore2": {
+    "page": 0,
+    "console": 0
+  },
+  "claudeReady": true
+}
