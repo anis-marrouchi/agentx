@@ -12,7 +12,7 @@
 // times only: never a folder or a token.
 
 import { planUsageReader, type PlanUsageState, type PlanWindowReading } from "@/agents/claude-plan-usage"
-import { activeCliAccountName, activeCliDir, readCliAccounts, type CliAccounts, type CliProvider } from "@/agents/cli-accounts"
+import { activeCliAccountName, activeCliDir, AUTO_SWITCH_PROVIDERS, readCliAccounts, type CliAccounts, type CliProvider } from "@/agents/cli-accounts"
 import { readCodexLoginState, type CodexLoginState } from "@/agents/codex-login"
 import { readCodexPlanUsageCached, type CodexPlanUsage } from "@/agents/codex-plan-usage"
 import { cliEngines } from "@/agents/conventions"
@@ -137,7 +137,9 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
   const accounts: Partial<Record<CliProvider, boolean>> = {}
   for (const e of engines) {
     const p = e.cli.account?.provider as CliProvider | undefined
-    if (p && state[p]) accounts[p] = state[p]?.auto === true
+    // "on" only when a switch can happen: auto on for a vendor AgentX
+    // switches, with a second account to move to (#2351).
+    if (p && state[p]) accounts[p] = state[p]?.auto === true && AUTO_SWITCH_PROVIDERS.includes(p) && (state[p]?.profiles.length ?? 0) > 0
   }
   return { agent: agentId, checkedAt: iso(now), current, others: rest, switch: { accounts, cli: "off" } }
 }
