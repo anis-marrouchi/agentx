@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.362.0](https://github.com/anis-marrouchi/agentx/compare/v0.361.0...v0.362.0) (2026-12-01)
+
+
+### Features
+
+* **voice:** Claude voice says the step line out loud while it is quiet ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)) ([#2857](https://github.com/anis-marrouchi/agentx/issues/2857)) ([d13224d](https://github.com/anis-marrouchi/agentx/commit/d13224d8d1c2dd8f1f8ae1bdded94e2051b4fae9))
+
 ## [0.361.0](https://github.com/anis-marrouchi/agentx/compare/v0.360.1...v0.361.0) (2026-12-01)
 
 
