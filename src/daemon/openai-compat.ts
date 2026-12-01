@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http"
 import type { AgentTask, AgentResponse, StreamCallback } from "@/agents/runtime"
 import type { SeededMessage } from "@/channels/types"
+import { normalizeResponseFormat } from "@/agents/structured-output"
 
 // OpenAI-compatible chat endpoint (POST /v1/chat/completions). Used by
 // OpenCode, ElevenLabs, Cursor and plain SDK clients. The AgentX agent runs
@@ -160,9 +161,20 @@ export async function handleOpenAICompat(
     if (history.length) message = `[Conversation]\n${history.slice(-10).join("\n")}\n\n${prompt}`
   }
 
+  const responseFormat = normalizeResponseFormat(body.response_format ?? body.responseFormat)
+  const systemText = !sessionId
+    ? messages
+        .filter(m => m.role === "system")
+        .map(m => messageText(m.content).trim())
+        .filter(Boolean)
+        .join("\n\n")
+    : ""
+
   const task: AgentTask = {
     agentId, message,
     context: { channel, sender: sessionId ? "opencode" : "openai-compat", chatId },
+    ...(systemText ? { systemPromptAppend: systemText } : {}),
+    ...(responseFormat ? { responseFormat } : {}),
     // OpenCode owns the conversation; AgentX seeds from it only when its own
     // session is empty, and resumed sessions carry continuity natively.
     ...(sessionId ? { seedHistory: transcriptSeeds(messages, messages.lastIndexOf(lastUser!), agentId) } : {}),

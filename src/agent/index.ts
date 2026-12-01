@@ -1,5 +1,6 @@
-import type { AgentProvider, GenerationMessage, GenerationResult, OutputType, StreamEvent } from "./providers/types"
+import type { AgentProvider, GenerationMessage, GenerationResult, OutputType, ResponseFormat, StreamEvent } from "./providers/types"
 import { agentConfigSchema, type AgentConfig } from "./providers/types"
+import { buildStructuredSystemPrompt } from "@/agents/structured-output"
 import { createProvider, type ProviderName } from "./providers"
 import { loadAuthConfig } from "@/utils/auth-store"
 import { ensureCredentials } from "@/utils/auth-store"
@@ -86,6 +87,10 @@ export interface GenerateOptions {
    *  (the PR/MR marker, a task worktree), as the CLI tiers get it with
    *  `--append-system-prompt`. */
   systemPromptAppend?: string
+  /** Structured output constraint for JSON-only tasks. Replaces the default
+   *  code-generation system prompt and disables file tools so the provider
+   *  returns raw JSON via `response_format`. */
+  responseFormat?: ResponseFormat
 }
 
 /** The system prompt with the caller's `systemPromptAppend`, if any. */
@@ -196,30 +201,46 @@ export async function generate(options: GenerateOptions): Promise<GenerateResult
     }
   }
 
-  // 1. Gather context
-  logger.info("Analyzing project...")
-  const context = await createAgentContext(cwd, effectiveTask, {
-    provider: providerName,
-    context7: { enabled: context7, apiKey },
-  })
+  const isStructured = Boolean(options.responseFormat)
 
-  // 2. Resolve output type
-  const outputType = resolveOutputType(options.outputType, effectiveTask)
-  logger.info(`Output type: ${outputType}`)
+  // 1-4. Gather context & build system prompt.
+  // Structured JSON-only tasks skip code-gen project scanning, skill matching,
+  // and the `create_files` code-generation system prompt so the provider only
+  // sees the caller's instruction + strict JSON constraint.
+  let context: AgentContext | undefined
+  let outputType: OutputType
+  let systemPrompt: string
+  if (isStructured) {
+    outputType = options.outputType || "auto"
+    systemPrompt = buildStructuredSystemPrompt(options.systemPromptAppend)
+  } else {
+    logger.info("Analyzing project...")
+    context = await createAgentContext(cwd, effectiveTask, {
+      provider: providerName,
+      context7: { enabled: context7, apiKey },
+    })
 
-  // 3. Match relevant skills
-  const matchedSkills = matchSkillsToTask(context.skills, effectiveTask, outputType)
-  if (matchedSkills.length) {
-    logger.info(
-      `Loaded ${matchedSkills.length} relevant skill(s): ${matchedSkills.map((m) => m.skill.frontmatter.name).join(", ")}`
-    )
+    // 2. Resolve output type
+    outputType = resolveOutputType(options.outputType, effectiveTask)
+    logger.info(`Output type: ${outputType}`)
+
+    // 3. Match relevant skills
+    const matchedSkills = matchSkillsToTask(context.skills, effectiveTask, outputType)
+    if (matchedSkills.length) {
+      logger.info(
+        `Loaded ${matchedSkills.length} relevant skill(s): ${matchedSkills.map((m) => m.skill.frontmatter.name).join(", ")}`
+      )
+    }
+
+    // 4. Build system prompt
+    systemPrompt = withSystemPromptAppend(buildSystemPrompt(context, outputType, matchedSkills.map((m) => m.skill)), options.systemPromptAppend)
   }
 
-  // 4. Build system prompt
-  const systemPrompt = withSystemPromptAppend(buildSystemPrompt(context, outputType, matchedSkills.map((m) => m.skill)), options.systemPromptAppend)
-
   // 5. Ensure credentials exist (auto-prompt if missing)
-  const hasCredentials = await ensureCredentials(apiKey)
+  const effectiveApiKey = apiKey
+    || (providerName === "deepseek" ? process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY : undefined)
+    || (providerName === "openai" ? process.env.OPENAI_API_KEY : undefined)
+  const hasCredentials = await ensureCredentials(effectiveApiKey)
   if (!hasCredentials) {
     throw new Error("No credentials configured. Run `agentx model` to set up.")
   }
@@ -238,12 +259,17 @@ export async function generate(options: GenerateOptions): Promise<GenerateResult
 
   // Determine if we should use the agentic loop
   const useAgentic = supportsAgenticLoop(provider)
-  const maxSteps = options.maxSteps ?? (useAgentic ? 20 : 5)
+  const maxSteps = isStructured ? 1 : (options.maxSteps ?? (useAgentic ? 20 : 5))
+  const enabledTools = isStructured
+    ? []
+    : context!.config.agentic.enabledTools.filter(
+        (t) => !context!.config.agentic.disabledTools.includes(t)
+      )
 
   // Boot MCP servers (orchestrator tier only — CLI tiers don't reach
   // this codepath). Always closed in `finally` so a crash inside the
   // loop can't leak child processes.
-  const mcpPool = options.mcpServers && Object.keys(options.mcpServers).length > 0
+  const mcpPool = !isStructured && options.mcpServers && Object.keys(options.mcpServers).length > 0
     ? await startMcpPool(options.mcpServers, { beforeCall: options.beforeMcpCall })
     : undefined
 
@@ -257,16 +283,18 @@ export async function generate(options: GenerateOptions): Promise<GenerateResult
         { role: "system", content: systemPrompt },
         ...sessionMessages,
       ],
-      providerOptions: { model: resolvedModel, maxTokens: 8192 },
+      providerOptions: {
+        model: resolvedModel,
+        maxTokens: 8192,
+        ...(options.responseFormat ? { responseFormat: options.responseFormat } : {}),
+      },
       cwd,
       maxIterations: maxSteps,
-      enabledTools: context.config.agentic.enabledTools.filter(
-        (t) => !context.config.agentic.disabledTools.includes(t)
-      ),
+      enabledTools,
       interactive,
       overwrite,
       dryRun,
-      acmeContext: options.acmeContext,
+      acmeContext: isStructured ? undefined : options.acmeContext,
       // Forward operator-Stop / wall-clock timeout into the loop. Without
       // this, generate() ignored the signal and the orchestrator kept
       // iterating after combined.abort() fired in executeOrchestrator —
@@ -338,14 +366,14 @@ export async function generate(options: GenerateOptions): Promise<GenerateResult
   }
 
   // Write files
-  const outputDir = resolveOutputDir(outputType, context.techStack, options.outputDir)
-
-  const writeResult = await writeGeneratedFiles(Array.from(deduped.values()), {
-    cwd,
-    overwrite,
-    dryRun,
-    outputDir,
-  })
+  const writeResult: WriteResult = deduped.size === 0 || !context
+    ? { written: [], skipped: [], errors: [] }
+    : await writeGeneratedFiles(Array.from(deduped.values()), {
+        cwd,
+        overwrite,
+        dryRun,
+        outputDir: resolveOutputDir(outputType, context.techStack, options.outputDir),
+      })
 
   // Heal loop — verify generated code and auto-fix if needed
   let healResult: import("@/runtime/heal").HealResult | undefined
@@ -450,26 +478,40 @@ export async function* generateStream(
     }
   }
 
-  // 1. Gather context
-  const context = await createAgentContext(cwd, effectiveTask, {
-    provider: providerName,
-    context7: { enabled: context7, apiKey },
-  })
+  const isStructured = Boolean(options.responseFormat)
 
-  // 2. Resolve output type
-  const outputType = resolveOutputType(options.outputType, effectiveTask)
+  // 1-4. Gather context & build system prompt
+  let context: AgentContext | undefined
+  let outputType: OutputType
+  let systemPrompt: string
+  if (isStructured) {
+    outputType = options.outputType || "auto"
+    yield { type: "context_ready", outputType }
+    systemPrompt = buildStructuredSystemPrompt(options.systemPromptAppend)
+  } else {
+    context = await createAgentContext(cwd, effectiveTask, {
+      provider: providerName,
+      context7: { enabled: context7, apiKey },
+    })
 
-  // Signal context ready so UI can stop spinner
-  yield { type: "context_ready", outputType }
+    // 2. Resolve output type
+    outputType = resolveOutputType(options.outputType, effectiveTask)
 
-  // 3. Match relevant skills
-  const matchedSkills = matchSkillsToTask(context.skills, effectiveTask, outputType)
+    // Signal context ready so UI can stop spinner
+    yield { type: "context_ready", outputType }
 
-  // 4. Build system prompt
-  const systemPrompt = withSystemPromptAppend(buildSystemPrompt(context, outputType, matchedSkills.map((m) => m.skill)), options.systemPromptAppend)
+    // 3. Match relevant skills
+    const matchedSkills = matchSkillsToTask(context.skills, effectiveTask, outputType)
+
+    // 4. Build system prompt
+    systemPrompt = withSystemPromptAppend(buildSystemPrompt(context, outputType, matchedSkills.map((m) => m.skill)), options.systemPromptAppend)
+  }
 
   // 5. Ensure credentials
-  const hasCredentials = await ensureCredentials(apiKey)
+  const effectiveApiKey = apiKey
+    || (providerName === "deepseek" ? process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY : undefined)
+    || (providerName === "openai" ? process.env.OPENAI_API_KEY : undefined)
+  const hasCredentials = await ensureCredentials(effectiveApiKey)
   if (!hasCredentials) {
     yield { type: "error", error: "No credentials configured. Run `agentx model` to set up." }
     return
@@ -479,7 +521,12 @@ export async function* generateStream(
   const provider = createProvider(providerName, apiKey, options.providerOpts || {})
   const resolvedModel = model || loadAuthConfig()?.model
   const useAgentic = supportsAgenticLoop(provider)
-  const maxSteps = options.maxSteps ?? (useAgentic ? 20 : 5)
+  const maxSteps = isStructured ? 1 : (options.maxSteps ?? (useAgentic ? 20 : 5))
+  const enabledTools = isStructured
+    ? []
+    : context!.config.agentic.enabledTools.filter(
+        (t) => !context!.config.agentic.disabledTools.includes(t)
+      )
 
   const sessionMessages: GenerationMessage[] = [
     ...(options.sessionMessages || []),
@@ -496,7 +543,7 @@ export async function* generateStream(
     // agenticPromise's finally so child processes are reaped on both
     // success and error paths.
     let mcpPool: McpPool | undefined
-    if (options.mcpServers && Object.keys(options.mcpServers).length > 0) {
+    if (!isStructured && options.mcpServers && Object.keys(options.mcpServers).length > 0) {
       try {
         mcpPool = await startMcpPool(options.mcpServers, { beforeCall: options.beforeMcpCall })
       } catch (e: any) {
@@ -514,17 +561,19 @@ export async function* generateStream(
             { role: "system", content: systemPrompt },
             ...sessionMessages,
           ],
-          providerOptions: { model: resolvedModel, maxTokens: 8192 },
+          providerOptions: {
+            model: resolvedModel,
+            maxTokens: 8192,
+            ...(options.responseFormat ? { responseFormat: options.responseFormat } : {}),
+          },
           cwd,
           maxIterations: maxSteps,
           abortSignal: options.abortSignal,
-          enabledTools: context.config.agentic.enabledTools.filter(
-            (t) => !context.config.agentic.disabledTools.includes(t)
-          ),
+          enabledTools,
           interactive,
           overwrite,
           dryRun,
-          acmeContext: options.acmeContext,
+          acmeContext: isStructured ? undefined : options.acmeContext,
           mcpTools: mcpPool?.tools,
           mcpDispatch: mcpPool ? mcpPool.dispatch.bind(mcpPool) : undefined,
           onProgress: (event) => {
@@ -622,13 +671,14 @@ export async function* generateStream(
       deduped.set(file.path, file)
     }
 
-    const outputDir = resolveOutputDir(outputType, context.techStack, options.outputDir)
-    const writeResult = await writeGeneratedFiles(Array.from(deduped.values()), {
-      cwd,
-      overwrite,
-      dryRun,
-      outputDir,
-    })
+    const writeResult: WriteResult = deduped.size === 0 || !context
+      ? { written: [], skipped: [], errors: [] }
+      : await writeGeneratedFiles(Array.from(deduped.values()), {
+          cwd,
+          overwrite,
+          dryRun,
+          outputDir: resolveOutputDir(outputType, context.techStack, options.outputDir),
+        })
 
     let healResult: import("@/runtime/heal").HealResult | undefined
     if (options.heal !== false && !dryRun && writeResult.written.length > 0) {
@@ -696,6 +746,7 @@ export async function* generateStream(
     for await (const event of provider.stream(messages, {
       model: resolvedModel,
       maxTokens: 8192,
+      ...(options.responseFormat ? { responseFormat: options.responseFormat } : {}),
     })) {
       yield event
 
@@ -716,6 +767,7 @@ export async function* generateStream(
     const result = await provider.generate(messages, {
       model: resolvedModel,
       maxTokens: 8192,
+      ...(options.responseFormat ? { responseFormat: options.responseFormat } : {}),
     })
 
     if (result.content) {
@@ -860,13 +912,14 @@ export async function* generateStream(
     deduped.set(file.path, file)
   }
 
-  const outputDir = resolveOutputDir(outputType, context.techStack, options.outputDir)
-  const writeResult = await writeGeneratedFiles(Array.from(deduped.values()), {
-    cwd,
-    overwrite,
-    dryRun,
-    outputDir,
-  })
+  const writeResult: WriteResult = deduped.size === 0 || !context
+    ? { written: [], skipped: [], errors: [] }
+    : await writeGeneratedFiles(Array.from(deduped.values()), {
+        cwd,
+        overwrite,
+        dryRun,
+        outputDir: resolveOutputDir(outputType, context.techStack, options.outputDir),
+      })
 
   let healResult: import("@/runtime/heal").HealResult | undefined
   if (options.heal !== false && !dryRun && writeResult.written.length > 0) {

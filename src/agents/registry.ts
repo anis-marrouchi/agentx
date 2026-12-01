@@ -25,9 +25,11 @@ import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests
 import { shouldCaptureEntry } from "@/wiki/capture-filter"
 import { CAPTURE_RUNS_FILE, recordCaptureSkip, recordCaptureWrite } from "@/wiki/capture-runs"
 import { WikiHub } from "@/wiki"
-import { RateLimiter } from "@/daemon/rate-limit"
+import { DEFAULT_MAX_PER_HOUR, DEFAULT_MAX_PER_MINUTE, RateLimiter } from "@/daemon/rate-limit"
 import { TokenTracker, splitTaskUsageByTier } from "@/daemon/token-tracker"
 import { buildAgentContext, type ContextInput } from "./context"
+import { resolveStructuredResponseFormat } from "./structured-output"
+import type { ResponseFormat } from "@/agent/providers/types"
 import { injectedContextOf } from "./injected-context"
 import { Classifier, GraphStore, type ClassifyResult } from "@/graph"
 import { HandoverStore } from "@/channels/handover-store"
@@ -1152,7 +1154,10 @@ export class AgentRegistry {
     this.wikiHub = new WikiHub(undefined, undefined, "graph")
     this.memoryStore = new MemoryStore()
     this.patternStore = new PatternStore()
-    this.rateLimiter = new RateLimiter()
+    this.rateLimiter = new RateLimiter(
+      config.session?.rateLimit?.maxPerMinute ?? DEFAULT_MAX_PER_MINUTE,
+      config.session?.rateLimit?.maxPerHour ?? DEFAULT_MAX_PER_HOUR,
+    )
     this.tokenTracker = new TokenTracker()
     this.messageQueue = new MessageQueue()
     // A message the running turn read mid-turn is not run again (mid-turn.ts).
@@ -2232,15 +2237,26 @@ export class AgentRegistry {
     return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent)
   }
 
+  private resolveTaskResponseFormat(task: AgentTask, def?: AgentDef): ResponseFormat | undefined {
+    const resolvedDef = def ?? this.agents.get(task.agentId)?.def
+    return resolveStructuredResponseFormat({
+      taskResponseFormat: task.responseFormat,
+      agentResponseFormat: resolvedDef?.responseFormat,
+      agentSystemPrompt: resolvedDef?.systemPrompt,
+      taskSystemPromptAppend: task.systemPromptAppend,
+    })
+  }
+
   /** What a run carries once it may start: notices the hourly sweep took,
    *  the job-state rule, and its session (decided now, not when it was
    *  sent). Waiting notices are taken later, once the run has its slot
    *  (executeInternal, #2121). */
   private prepareRun(task: AgentTask): AgentTask {
     const channel = task.context?.channel as string | undefined
+    const structured = Boolean(this.resolveTaskResponseFormat(task))
     // Notices the hourly sweep already took (#2121).
     if (task.notices) task = { ...task, message: task.notices + task.message, notices: undefined }
-    if (needsJobState(this.config.jobState, channel) && !task.jobStateAsk) {
+    if (!structured && needsJobState(this.config.jobState, channel) && !task.jobStateAsk) {
       task = { ...task, message: JOB_STATE_RULE + task.message }
     }
     if (task.freshSessionAt) {
@@ -2609,9 +2625,10 @@ export class AgentRegistry {
       this.log(`[resume] ${task.agentId} ${task.context?.channel ?? "-"} ${task.taskId ?? "-"}: stopped at its ${limit.minutes}m time limit; not continued — ${limit.reason}`)
       response = { ...response, error: reportedTimeLimitError(response.error!, limit.reason) }
     }
-    if (!task.jobStateAsk) response = await this.checkJobState(task, response)
-    if (!task.jobStateAsk) response = await this.checkStatusClaim(task, response)
-    if (!task.jobStateAsk) this.checkUnsourcedFigures(task, response)
+    const isStructuredTask = Boolean(this.resolveTaskResponseFormat(task))
+    if (!task.jobStateAsk && !isStructuredTask) response = await this.checkJobState(task, response)
+    if (!task.jobStateAsk && !isStructuredTask) response = await this.checkStatusClaim(task, response)
+    if (!task.jobStateAsk && !isStructuredTask) this.checkUnsourcedFigures(task, response)
     if (!task.jobStateAsk) this.checkDueTime(task, response, startedAt)
     if (!task.jobStateAsk) this.checkWaitingStep(task, response, startedAt)
     if (task.intentRef) {
@@ -3097,8 +3114,13 @@ export class AgentRegistry {
     // Rate limit — WAIT for a slot instead of failing. Dropping messages looks
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
+    const rateLimits = {
+      maxPerMinute: state.def.rateLimit?.maxPerMinute ?? this.config.session?.rateLimit?.maxPerMinute ?? DEFAULT_MAX_PER_MINUTE,
+      maxPerHour: state.def.rateLimit?.maxPerHour ?? this.config.session?.rateLimit?.maxPerHour ?? DEFAULT_MAX_PER_HOUR,
+    }
     const rateResult = await this.rateLimiter.acquire(task.agentId, {
       maxWaitMs: task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000,
+      limits: rateLimits,
       onWait: (reason, waitMs) => {
         this.log(`[${task.agentId}] ${reason} — queued, resumes in ~${Math.max(1, Math.round(waitMs / 1000))}s`)
       },
@@ -4719,21 +4741,29 @@ export class AgentRegistry {
       ? ["project", "local"]
       : sessionProfile === "lean" ? lean.settingSources : ["user", "project", "local"]
 
-    const systemPromptAppend = [
-      state.def.systemPrompt || "",
-      codeFirstInstruction,
-      richReplyInstruction,
-      // Every agent, in a worktree or not: the CI fix loop finds a
-      // change's agent by this marker (#2102 review).
-      requestMarkerInstruction(task.agentId),
-      projectClaudeMd,
-      projectRunbook,
-      bootstrapContextText || "",
-      // The caller's own append, last: the voice-mode rules of /ask, a
-      // guest grant's brief, /chat's system text.
-      // This list used to replace it, so none of them reached the agent.
-      task.systemPromptAppend || "",
-    ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
+    const effectiveResponseFormat = this.resolveTaskResponseFormat(task, state.def)
+    const isStructuredOutput = Boolean(effectiveResponseFormat)
+
+    const systemPromptAppend = isStructuredOutput
+      ? [
+          state.def.systemPrompt || "",
+          task.systemPromptAppend || "",
+        ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
+      : [
+          state.def.systemPrompt || "",
+          codeFirstInstruction,
+          richReplyInstruction,
+          // Every agent, in a worktree or not: the CI fix loop finds a
+          // change's agent by this marker (#2102 review).
+          requestMarkerInstruction(task.agentId),
+          projectClaudeMd,
+          projectRunbook,
+          bootstrapContextText || "",
+          // The caller's own append, last: the voice-mode rules of /ask, a
+          // guest grant's brief, /chat's system text.
+          // This list used to replace it, so none of them reached the agent.
+          task.systemPromptAppend || "",
+        ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
 
     // Read here, after the planner may have dropped the session above.
     const runRules = this.rulesForRun(task, channel, chatId, !resumeSessionId)
@@ -4828,13 +4858,15 @@ export class AgentRegistry {
         : undefined,
       message: task.message,
     }
-    if (isolated) {
+    if (isolated || isStructuredOutput) {
       Object.assign(contextInput, {
+        ...(isStructuredOutput ? { structuredOutput: true } : {}),
         landscape: undefined, patternContext: undefined, procedureContext: undefined, workflowRunContext: undefined,
         references: undefined, skillInjection: undefined, sessionHistory: undefined, memoryContext: undefined,
         crossChatContext: undefined, longMemoryRecall: undefined, contextOnDemand: undefined, wikiContext: undefined,
-        handoverNote: undefined, rotationMemo: undefined, ownerDecisions: undefined, eventDigest: undefined, attachHint: undefined,
-        situation: undefined,
+        handoverNote: undefined, rotationMemo: undefined, ownerDecisions: undefined, precedents: undefined,
+        rulesBlock: undefined, eventDigest: undefined, attachHint: undefined, situation: undefined,
+        ...(isStructuredOutput ? { intent: undefined } : {}),
       } satisfies Partial<ContextInput>)
     }
 
@@ -4991,6 +5023,7 @@ export class AgentRegistry {
 
     const taskWithSystemPrompt: AgentTask = {
       ...task, systemPromptAppend,
+      ...(effectiveResponseFormat ? { responseFormat: effectiveResponseFormat } : {}),
       // The caller's own append, apart: a warm process keeps the system
       // prompt it started with, so another one needs a new process.
       callerAppend: task.systemPromptAppend || "",
@@ -5271,7 +5304,10 @@ export class AgentRegistry {
         const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources)
         // The two memory indexes, volatile, go first in the task text and
         // only on a fresh start: a resumed session already has them.
-        const startMemory = local.fresh || !resumeSessionId ? [own.autoMemory, agentMemoryStart] : []
+        // Structured JSON-only tasks omit them so the user turn stays clean.
+        const startMemory = isStructuredOutput
+          ? []
+          : (local.fresh || !resumeSessionId ? [own.autoMemory, agentMemoryStart] : [])
         return executeTask(local.def, own.task, this.providers, wrappedOnDeltaWithThinkingClose, [...startMemory, historyContext].filter(Boolean).join("\n\n") || undefined, local.fresh ? undefined : resumeSessionId, onEvent, abortController.signal, wrappedOnThinking)
       }, CANCEL_GRACE_MS)
 

@@ -23,6 +23,7 @@ import { isMacOS } from "@/native/macos/platform"
 import { packageRoot } from "@/desktop/install"
 import { loadDaemonConfig, validateWorkspaces, type DaemonConfig } from "./config"
 import { AgentRegistry, DEFAULT_SLOT_WAIT_MS, setGlobalRegistry } from "@/agents/registry"
+import { normalizeResponseFormat } from "@/agents/structured-output"
 import { describeJobState, jobStateFrom, needsJobState } from "@/agents/run-state"
 import { recordRunState } from "@/jobs/run-state-ledger"
 import { closeOnStatedDone } from "@/requests/stated-done"
@@ -9984,6 +9985,7 @@ export class AgentXDaemon {
           const freshSession = explicitFresh !== undefined
             ? explicitFresh
             : (senderAgentId ? true : undefined)
+          const responseFormat = normalizeResponseFormat(body.responseFormat ?? body.response_format)
 
           // Streaming mode — caller can opt in with `Accept: text/event-stream`
           // or `body.stream:true`. Emits a simple agentx-shaped SSE wire
@@ -10111,6 +10113,7 @@ export class AgentXDaemon {
                   message: body.message as string,
                   context: body.context as any,
                   contextStrategy,
+                  ...(responseFormat ? { responseFormat } : {}),
                   intentRef,
                   freshSession,
                   onStart: track.onStart,
@@ -10154,6 +10157,7 @@ export class AgentXDaemon {
               message: body.message as string,
               context: body.context as any,
               contextStrategy,
+              ...(responseFormat ? { responseFormat } : {}),
               intentRef,
               freshSession,
               // A Mac speaking for this agent sends only a few voice fields;
