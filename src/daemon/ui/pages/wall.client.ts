@@ -836,6 +836,12 @@ ${HUB_NAV_SCRIPT}
   function findPost(id) {
     return ((S.data && S.data.posts) || []).find(function (x) { return x.id === id; }) || (S.extra && S.extra.id === id ? S.extra : null);
   }
+  // A worker row's title in the live tree (ltAddWorkers' titleOf): its
+  // request's post title when the feed has it (#2837, removed by #2562).
+  function runTitle(t) {
+    var rid = ltRequestId(t);
+    return ltTitle(t, (rid && findPost(rid)) || null);
+  }
   function toggleThread(id) {
     if (S.shown[id]) { delete S.shown[id]; render(); return; }
     S.shown[id] = true;
