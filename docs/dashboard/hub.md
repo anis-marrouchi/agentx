@@ -70,6 +70,12 @@ The Hub is being rebuilt page by page (the setting `dashboard.hub.react`, on by 
 
    **Your own menu:** once you save a change in **Settings › Menu**, the side menu shows that menu instead, in your order, with your names, group headers, saved views and links (links open in a new tab). **Search agents and pages** and the agent list stay at the top. A page you take out of the menu is not gone: type its name in the search and it shows under **Other pages**. The Hub feed is the **Hub** item there, with **Tasks** right after it (a menu saved before this change, where the feed stood for Tasks, gets both), and **Schedules** is **Automations**. The menu is the owner's: anyone else who opens the Hub sees the default list, without your links. Until you first save, nothing changes.
 
+   **Folds:** **Workspace**, each group header of your own menu, **More** and **Other pages** fold from their header, as the agent groups do, so **Settings** at the foot stays in reach. The header shows how many items the group holds, and the browser keeps what you folded. A search still shows every match, folded or not.
+
+   **Check it worked:** select **Workspace** in the side menu: its items close and the header shows their count. Reload the page: it is still folded. Type a page name in the search: the page shows even though **Workspace** is folded.
+
+   **If something is wrong:** if a fold opens again after a reload, the browser does not keep site data (a private window, for example); folds then last for that visit only.
+
 6. **Phone:** the chat takes the screen. The menu button at the top left opens the side menu; the panel button at the top right opens the files tabs.
 
    ![The simple shell on a phone](/screenshots/hub-shell/simple-phone.png)

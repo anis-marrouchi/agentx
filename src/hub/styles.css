@@ -193,7 +193,12 @@
 .ax-wall.is-react-menu #wall-nav > :not(#hub-react-menu) { display: none !important; }
 .ax-wall.is-react-menu #wall-nav { padding: 0 !important; flex-direction: column; align-items: stretch !important; overflow: hidden; }
 .ax-wall.is-react-menu #hub-react-menu { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ax-wall.is-react-menu #hub-react-menu > .ax-hub { flex: 1; }
+/* The host is `.ax-hub` itself, and the utilities only reach inside it, so
+   its own `h-full min-h-0` (HubMenuFrame.tsx) do nothing: it needs its
+   min-height here. Without it the host grew to the whole menu's height,
+   the slot clipped it, and Settings at the foot was out of reach on every
+   page but the shell (#2808). */
+.ax-wall.is-react-menu #hub-react-menu > .ax-hub { flex: 1; min-height: 0; }
 
 /* The old Hub's Files markup in the shell's Files tab (shell/FilesPanel.tsx,
    wall-files.ts): the reset above clears its folder links' colour; give it
