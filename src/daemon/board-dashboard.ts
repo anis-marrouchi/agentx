@@ -55,6 +55,7 @@ import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
 import { renderOrgPage } from "./ui/pages/org"
 import { changeCliAccounts, cliAccountsView, mergeDuplicateAccounts, type CliProvider } from "@/agents/cli-accounts"
+import { changeLimitSwitchFromOwner, LimitSwitchChangeError, limitSwitchView } from "@/agents/limit-switch-view"
 import { cliModels, dropCliModels } from "@/agents/cli-models"
 import { pendingLogin, sendLoginCode, startLogin, stopLogin, withSignIn } from "@/agents/cli-account-login"
 import { accountEmailRows, startNewAccount } from "@/agents/cli-account-add"
@@ -1271,6 +1272,20 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
       }
       sendJson(res, 200, { providers, ...(notes.length ? { note: notes.join(" ") } : {}) })
     } catch (e: any) { sendJson(res, e.status || 500, { error: e.message }) }
+    return
+  }
+  // Switch CLI on low limit (#2351 PR 4, agents/limit-switch-view.ts): the
+  // settings in cli-accounts.json, each Claude Code agent's fit-check losses
+  // and last move. Owner only; names only.
+  //   GET  /api/admin/hub/limit-switch
+  //   POST /api/admin/hub/limit-switch {cli?, mayDropModel?, order?, agent?: {id, clis?, accepted?}}
+  if (path === "/api/admin/hub/limit-switch" && (method === "GET" || method === "POST")) {
+    if (!wallOwnerOk(req, ctx)) { sendJson(res, 403, { error: "This setting is for the owner." }); return }
+    const agents = currentAgents(ctx.config)
+    try {
+      if (method === "POST") changeLimitSwitchFromOwner(await readJson(req), agents)
+      sendJson(res, 200, limitSwitchView(agents))
+    } catch (e: any) { sendJson(res, e instanceof LimitSwitchChangeError ? e.status : 500, { error: e.message }) }
     return
   }
   if (path.startsWith("/api/admin/approvals") || answerRoute) {
