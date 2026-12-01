@@ -172,7 +172,7 @@ A call counts only when it comes from a turn of that agent that is running now. 
 - **You are busy:** see [When you are already in a call](#when-you-are-already-in-a-call).
 - **Missed calls:** run `agentx call list --status missed`.
 - **Where a call rang:** `agentx call list` shows it after each call, for example `on orb: the desktop orb is open; the phone rings too`. It is one of `orb` (the desktop app's orb), `widget` (AgentX Voice), `phone` (the phone only) or `notice` (a notice only, for example in Focus). `GET /calls` has the same as `ringOn` and `ringWhy`.
-- **Limits:** one call in progress per agent, and at most `calls.maxPerHour` calls per agent in an hour (3 by default).
+- **Limits:** one call in progress per agent, and at most `calls.maxPerHour` calls per agent in an hour (3 by default). A call-back kept as a missed call (in Focus, over the limit, or while the agent was on another call) never rang, so it doesn't count.
 
 ## Settings
 
@@ -223,7 +223,7 @@ To check the phone:
 
 - **`may not call the owner`**: the agent isn't allowed yet. Run `agentx call allow <agent>` in the folder that holds `agentx.json`.
 - **`No running turn of <agent> placed this call`**: the call didn't come from inside that agent's run, for example from a terminal. Ask the agent to call you instead. On version 0.81.0 or earlier, a run started with `agentx daemon send` or `POST /task` and no chat was refused the same way: update AgentX.
-- **`has placed 3 calls in the last hour`**: the agent hit `calls.maxPerHour`. Wait, or raise the limit.
+- **`has placed 3 calls in the last hour`**: the agent hit `calls.maxPerHour`. Wait, or raise the limit. Call-backs kept as missed don't count; on version 0.364.1 or earlier they did, so a steady stream of them could keep the limit full: update AgentX.
 - **`already has a call in progress`**: answer, decline or hang up that call first. An answered call that was never hung up ends by itself after `calls.maxCallMinutes`. `agentx call list` shows it, and `agentx call decline <id>` ends it.
 - **The command says `ringing on the phone instead`**: AgentX Voice isn't running. Answer on your phone, or start AgentX Voice with `agentx desktop start`.
 - **The phone doesn't ring**: check that notifications reach it (`agentx notify "test"`). If `calls.phone.ring` is `"away"`, the phone rings only while AgentX Voice isn't running. A normal call in Focus doesn't ring; it shows as missed.

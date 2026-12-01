@@ -417,6 +417,54 @@ describe("never lost (C5)", () => {
     for (const c of held) expect(notices.some((n) => n.title === "Coder: your request is done" && n.message === c.reason)).toBe(true)
   })
 
+  // #2883: held call-backs never reached the owner, so they do not fill
+  // calls.maxPerHour; the ones that rang still do.
+  const ownCalls = () => new CallService({
+    store: callStore, config: () => cfg, agentName: () => "Coder", isRunningTurn: () => true,
+    alert: async (n) => { notices.push(n) }, focus: () => ({ active: false, mode: null, reason: "off" }), now: () => now,
+  })
+  async function doneRingsOut(): Promise<void> {
+    const id = ask()
+    requests.close(id, "done", `https://example.com/pr/${id}`, now, null, "coder")
+    await settle()
+    now += cfg.ringSeconds * 1000
+    await calls.sweep()
+  }
+
+  it("call-backs that rang count toward the agent's own calls", async () => {
+    cfg = callsSchema.parse({ allow: ["*"] })
+    await calls.ringing()
+    for (let i = 0; i < cfg.maxPerHour; i++) { await doneRingsOut(); now += 5 * MIN }
+    const r = await ownCalls().request({ agentId: "coder", reason: "Need you" }, { taskId: "t" })
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.status).toBe(429)
+  })
+
+  it("held call-backs do not keep the limit full: the agent's own call goes through", async () => {
+    cfg = callsSchema.parse({ allow: ["*"] })
+    await calls.ringing()
+    const start = now
+    for (let i = 0; i < cfg.maxPerHour; i++) { await doneRingsOut(); now += 5 * MIN }
+    // Every few minutes another call-back arrives and is held over the limit.
+    for (let i = 0; i < 8; i++) { await doneRingsOut(); now += 5 * MIN }
+    expect(callbacks().filter((c) => c.note === "over calls.maxPerHour").length).toBeGreaterThanOrEqual(8)
+    // The ones that rang have left the hour; only held ones are in it.
+    now = start + 70 * MIN
+    const r = await ownCalls().request({ agentId: "coder", reason: "Need you" }, { taskId: "t" })
+    expect(r.ok).toBe(true)
+  })
+
+  it("call-backs held in Focus do not count either", async () => {
+    cfg = callsSchema.parse({ allow: ["*"] })
+    inFocus = true
+    await calls.ringing()
+    for (let i = 0; i < cfg.maxPerHour + 2; i++) { await doneRingsOut(); now += 5 * MIN }
+    expect(callbacks().every((c) => c.status === "missed")).toBe(true)
+    inFocus = false
+    const r = await ownCalls().request({ agentId: "coder", reason: "Need you" }, { taskId: "t" })
+    expect(r.ok).toBe(true)
+  })
+
   it("while that agent's call-back still rings, the next one joins it", async () => {
     await calls.ringing()
     const a = ask()
