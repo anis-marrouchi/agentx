@@ -138,6 +138,15 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
     const { config, hidden } = hideConfigSecrets(cfg)
     return { exists: true, raw: JSON.stringify(config, null, 2), hidden }
   }
+  // Settings › Machine › Switch on low limit (agents/limit-switch-view.ts): off, no agent allowed yet.
+  if (path === "/api/admin/hub/limit-switch") {
+    const claude = Object.entries(cfg.agents || {}).filter(([, a]) => !a.tier || a.tier === "claude-code")
+    return {
+      cli: false, mayDropModel: false, order: [],
+      clis: [{ provider: "claude", label: "Claude Code", usable: true }, { provider: "codex", label: "Codex", usable: true }, { provider: "antigravity", label: "Antigravity", usable: false }],
+      agents: claude.map(([id, a]) => ({ id, ...(a.name && { name: a.name }), clis: [], accepted: [], losses: { codex: [] }, unticked: [] })),
+    }
+  }
   // General and Business › the org chart (admin-panel.ts getOrg).
   if (path === "/api/admin/org") return orgReply(cfg, ctx, v.paused)
   // General and Mesh › tokens (admin-panel.ts listTokens).

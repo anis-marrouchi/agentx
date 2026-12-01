@@ -50,9 +50,24 @@ export function hubAutoSwitchText(p: HubAccountsProvider): string {
   return "Switched " + ls.from + " → " + ls.to + " at " + when + ": " + ls.why + "."
 }
 
-/** The bar's short line: each provider's active profile. */
-export function hubAccountsText(view: HubAccountsProvider[]): string {
-  return view.map((p) => p.label + ": " + hubAccountLabel(view, p.provider, p.active) + (p.auto ? " (auto)" : "")).join(" · ")
+/** The newest move of an agent to another CLI (#2351 PR 4): GET /api/admin/hub/accounts `lastMove`. Names only. */
+export interface HubLastMove { agent: string; to: string; label: string; model: string; why: string; at: number }
+
+/** The line for the last CLI move: short for the bar, long (why and when) for its tooltip and the picker. */
+export function hubLastMoveText(m: HubLastMove, long: boolean, now: number = Date.now()): string {
+  if (!long) {
+    const s = Math.max(0, Math.round((now - m.at) / 1000))
+    const ago = s < 60 ? "now" : (s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d") + " ago"
+    return m.agent + " on " + m.label + " (auto), " + ago
+  }
+  const when = new Date(m.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })
+  return "Moved " + m.agent + " to " + m.label + " (" + m.model + ") at " + when + ": " + m.why + ". It goes back on its next new chat."
+}
+
+/** The bar's short line: each provider's active profile, then the last CLI move. */
+export function hubAccountsText(view: HubAccountsProvider[], move?: HubLastMove | null): string {
+  return view.map((p) => p.label + ": " + hubAccountLabel(view, p.provider, p.active) + (p.auto ? " (auto)" : ""))
+    .concat(move ? [hubLastMoveText(move, false)] : []).join(" · ")
 }
 
 /** What the owner sees for an account (#2113 D7): its login email, else its name. */
@@ -97,8 +112,10 @@ export type HubAccountIcons = Partial<Record<"check" | "plus" | "external-link" 
  * each other account one click away, its login email as the row's name.
  * Folders and variable names wait behind Details. Add account opens the
  * sign-in pop-up (hubAccountDialogHtml); no name or folder is asked.
+ * The last move to another CLI (#2351 PR 4) closes the picker; its setting
+ * is in Settings › Machine.
  */
-export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) => string, ic: HubAccountIcons = {}): string {
+export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) => string, ic: HubAccountIcons = {}, move?: HubLastMove | null): string {
   return '<p class="hsa__lead">New runs use the account in use. A run already going keeps its account. AgentX never reads the token.</p>' +
     view.map((p) => {
       const rows = p.profiles.slice().sort((a, b) => (b.name === p.active ? 1 : 0) - (a.name === p.active ? 1 : 0))
@@ -127,6 +144,7 @@ export function hubAccountsHtml(view: HubAccountsProvider[], esc: (s: string) =>
           (hubAutoSwitchText(p) ? '<p class="hsa__note">' + esc(hubAutoSwitchText(p)) + '</p>' : "") : "") +
         '</section>'
     }).join("") +
+    (move ? '<p class="hsa__note">' + esc(hubLastMoveText(move, true)) + '</p>' : "") +
     '<p class="hsa__note" id="hsa-note" role="status"></p>'
 }
 

@@ -717,7 +717,16 @@ describe("Settings › Machine (#2101 ST3b)", () => {
     regions: { chat: { x: 0, y: 60, width: 720, height: 800 } },
     buffer: { enabled: false, region: "screen", seconds: 10, fps: 2, maxPixels: 300_000 },
   }
-  const html = renderSystem(MachinePane, { state: { ...state, screen }, config: { exists: true, raw: "{\n  \"agents\": {}\n}", hidden: 2 } })
+  // #2351 PR 4: one agent allowed with a loss not ticked, one only suggested.
+  const limitSwitch = {
+    cli: true, mayDropModel: false, order: [],
+    clis: [{ provider: "claude", label: "Claude Code", usable: true }, { provider: "codex", label: "Codex", usable: true }, { provider: "antigravity", label: "Antigravity", usable: false }],
+    agents: [
+      { id: "coder", name: "Coder", clis: ["codex"], accepted: [], losses: { codex: ["skill:gitlab"] }, unticked: ["skill:gitlab"] },
+      { id: "writer", clis: [], accepted: [], losses: { codex: [] }, unticked: [] },
+    ],
+  }
+  const html = renderSystem(MachinePane, { state: { ...state, screen }, config: { exists: true, raw: "{\n  \"agents\": {}\n}", hidden: 2 }, "limit-switch": limitSwitch })
   it("is built, and draws only rows defined in its row list, all in search, and all of them (condition 1)", () => {
     expect(paneDef("machine").built).toBe(true)
     expectRowsMatch("machine", [html])
@@ -738,6 +747,16 @@ describe("Settings › Machine (#2101 ST3b)", () => {
   })
   it("search finds agentx.json on this pane", () => {
     expect(searchSettings(buildSettingsIndex(), "agentx.json")[0]).toMatchObject({ pane: "machine", row: "cfg" })
+  })
+  it("draws Switch on low limit: allowed agents first with what they lose, the rest folded (#2351 PR 4)", () => {
+    expect(html.indexOf('data-row="ls"')).toBeLessThan(html.indexOf('data-row="screen"'))
+    expect(html).toContain("Not moved until you tick: skill:gitlab")
+    expect(html).toContain('aria-label="Coder may move, losing: skill:gitlab"')
+    expect(html).toContain('aria-label="Coder may move to Codex"')
+    expect(html).not.toContain("may move to Antigravity")
+    expect(html).toMatch(/data-disclosure="ls-others" data-state="closed"/)
+    expect(html).toContain("Other Claude Code agents (1)")
+    expect(searchSettings(buildSettingsIndex(), "codex limit")[0]).toMatchObject({ pane: "machine" })
   })
 })
 

@@ -235,7 +235,7 @@ export const SETTINGS_PANES: readonly SettingsPaneDef[] = [
   },
   {
     id: "machine", label: "Machine", icon: "monitor", group: "system", oldSection: "advanced", built: true,
-    help: "How agents capture this computer's screen, and agentx.json itself. Changes here apply without a restart.",
+    help: "Where runs go when Claude Code is held, how agents capture this computer's screen, and agentx.json itself. Changes here apply without a restart.",
     rows: MACHINE_ROWS,
   },
   {
