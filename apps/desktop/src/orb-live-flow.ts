@@ -58,10 +58,12 @@ export function liveEngineOf(settings: unknown): "qwen" | "claude" | null {
 export const liveTitle = (engine: "qwen" | "claude"): string => (engine === "claude" ? "Claude voice" : "Qwen Live")
 
 /** What the pill says during a live talk. `doing`: the step the agent is
- *  on, in plain words (#2838); a daemon without it gives none. */
+ *  on, in plain words (#2838); a daemon without it gives none. With no
+ *  agent at work it says nothing: the page's hint line (orb.js liveHint)
+ *  shows listening or speaking and how to cut in, end or mute. */
 export function liveText(tasks: number, doing = ""): string {
   if (tasks > 0 && doing) return `${doing}…`
-  return tasks > 0 ? "An agent is on it. Keep talking; you'll hear what it finds." : "Talk any time. Press the orb to end."
+  return tasks > 0 ? "An agent is on it. Keep talking; you'll hear what it finds." : ""
 }
 
 export interface LiveHooks {

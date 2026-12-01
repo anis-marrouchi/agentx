@@ -978,3 +978,87 @@ test("#2796 follow-up: a drag never opens a live talk", async () => {
   await settle()
   assert.equal(named(p, "liveStart").length, 0)
 })
+
+// --- Live talk caption and mute (#2838 follow-up, Anis 12-01) ---
+
+async function openTalk() {
+  const p = page({ liveStart: async () => ({ ok: true }) })
+  p.on.onTalk("start")
+  await settle()
+  p.mic.requests[0].grant()
+  await settle()
+  return p
+}
+
+test("#2838: the live hint says listening or speaking and always how to end", async () => {
+  const p = await openTalk()
+  assert.equal(p.els.hint.hidden, false)
+  assert.match(p.els.hint.textContent, /^Listening\. .*press the orb to end/)
+  assert.equal(p.els["live-actions"].hidden, false)
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.match(p.els.hint.textContent, /^Speaking\. Talk to cut in; press the orb to end/)
+  p.audio.sources[0].onended()
+  assert.match(p.els.hint.textContent, /^Listening\./, "back to listening once the voice ends")
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  p.on.onLiveFlush() // a cut-in
+  assert.match(p.els.hint.textContent, /^Listening\./)
+  // An agent at work: the app's text and the hint both show.
+  p.on.onState({ state: "listening", title: "Claude voice", text: "An agent is on it." })
+  assert.equal(p.text(), "An agent is on it.")
+  assert.match(p.els.hint.textContent, /^Listening\./)
+  p.on.onLiveEnd()
+  assert.equal(p.els.hint.hidden, true)
+  assert.equal(p.els["live-actions"].hidden, true)
+})
+
+test("#2838: the pill stays up during a live talk even with no text", async () => {
+  const p = await openTalk()
+  p.on.onState({ state: "listening", title: "", text: "" })
+  assert.equal(p.els.pill.hidden, false)
+})
+
+test("#2838: Mute sends silence, says so, and Unmute brings the microphone back", async () => {
+  const p = await openTalk()
+  const proc = p.audio.procs[0]
+  const frame = { inputBuffer: { getChannelData: () => Float32Array.from([0.5, -0.5]) } }
+  p.els["live-actions"].listeners.click({ target: { dataset: { action: "mute" } } })
+  assert.match(p.els.hint.textContent, /^Muted\. AgentX hears nothing/)
+  assert.equal(p.els.mute.textContent, "Unmute")
+  assert.equal(p.els.mute.attrs["aria-pressed"], "true")
+  proc.onaudioprocess(frame)
+  const muted = p.calls.filter((c) => c[0] === "liveAudio").at(-1)[1]
+  assert.deepEqual([...new Int16Array(muted)], [0, 0], "silence of the same length, so the talk goes on")
+  // Muted, the voice playing does not change the hint.
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.match(p.els.hint.textContent, /^Muted\./)
+  p.els.orb.listeners.keydown({ key: "m", preventDefault() {} }) // M toggles too
+  assert.equal(p.els.mute.textContent, "Mute")
+  assert.equal(p.els.mute.attrs["aria-pressed"], "false")
+  assert.match(p.els.hint.textContent, /^Speaking\./)
+  proc.onaudioprocess(frame)
+  const heard = p.calls.filter((c) => c[0] === "liveAudio").at(-1)[1]
+  assert.deepEqual([...new Int16Array(heard)], [16383, -16384])
+  assert.equal(named(p, "liveStop").length, 0, "muting never ends the talk")
+})
+
+test("#2838: End on the pill ends the talk; the next talk starts unmuted", async () => {
+  const p = await openTalk()
+  p.els["live-actions"].listeners.click({ target: { dataset: { action: "mute" } } })
+  p.els["live-actions"].listeners.click({ target: { dataset: { action: "end" } } })
+  assert.equal(named(p, "liveStop").length, 1)
+  assert.equal(p.mic.stopped, 1)
+  assert.equal(p.els["live-actions"].hidden, true)
+  p.on.onTalk("start")
+  await settle()
+  p.mic.requests[1].grant()
+  await settle()
+  assert.match(p.els.hint.textContent, /^Listening\./)
+  assert.equal(p.els.mute.textContent, "Mute")
+})
+
+test("#2838: M does nothing outside a live talk", () => {
+  const p = page()
+  p.els.orb.listeners.keydown({ key: "m", preventDefault() {} })
+  assert.equal(p.els.hint.hidden, true)
+  assert.equal(p.calls.filter((c) => c[0] === "begin").length, 0)
+})

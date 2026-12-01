@@ -81,7 +81,9 @@ test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   ws().text({ type: "working", tasks: 1, doing: "Searching the web" })
   assert.equal(seen.working.at(-1), "1 Searching the web")
   assert.equal(liveText(1, "Searching the web"), "Searching the web…")
-  assert.equal(liveText(0, "Searching the web"), "Talk any time. Press the orb to end.")
+  // With no agent at work the page's hint line speaks; the text stays empty.
+  assert.equal(liveText(0, "Searching the web"), "")
+  assert.equal(liveText(0), "")
 })
 
 test("refused before ready: turn by turn, with the daemon's reason", async () => {

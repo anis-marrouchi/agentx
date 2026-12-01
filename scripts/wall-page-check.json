@@ -13,6 +13,7 @@
     { "name": "org-page", "path": "/org", "ready": ".org-card" },
     { "name": "cost", "path": "/hub#status=open&view=cost", "ready": "#wall-cost > *" },
     { "name": "numbers", "path": "/hub#page=numbers", "ready": "#wall-numbers > *" },
+    { "name": "jobledger", "path": "/hub#page=jobledger", "ready": "#wall-jobledger > *" },
     { "name": "settings", "path": "/hub#page=settings&old=1", "ready": "#wall-settings .wst__sec" },
     { "name": "settings-layout", "path": "/hub#page=settings&section=layout&old=1", "ready": "#wall-settings .whl" },
     { "name": "settings-agents", "path": "/hub#page=settings&section=agents&old=1", "ready": "#wall-settings .wsa" },
