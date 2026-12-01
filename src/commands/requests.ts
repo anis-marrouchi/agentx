@@ -312,8 +312,10 @@ function closeCommand(name: "done" | "drop", description: string, flag: string, 
       // owner-words check reads it like any other agent close.
       const by = process.env.AGENTX_AGENT_ID?.trim() || OWNER_BY
       // While the owner is asked whether a close as superseded stands
-      // (#2082), only the owner moves it: the same guard as the API.
-      if (by !== OWNER_BY && r.state === "waiting_owner" && r.ownerCheck === OWNER_ASKED) {
+      // (#2082), only the owner moves it: the same guard as the API. A
+      // promise owed to an agent is answered by that agent too (#2835).
+      const owedAgent = r.promise && r.owedTo === by && r.agentId !== by
+      if (by !== OWNER_BY && !owedAgent && r.state === "waiting_owner" && r.ownerCheck === OWNER_ASKED) {
         console.error(chalk.red(`  Not changed: the owner is asked about your close as superseded ("${r.question ?? "Agree?"}"). Their close is the yes; their reply sends it back to you.`))
         process.exitCode = 1; return
       }
@@ -327,6 +329,8 @@ function closeCommand(name: "done" | "drop", description: string, flag: string, 
       if (!s.close(id, name === "done" ? "done" : "dropped", detail, now, proof, by, link ? "superseded" : null)) {
         console.error(chalk.red(`  ${id} is already closed (${STATE_LABEL[r.state] ?? r.state})`)); process.exitCode = 1; return
       }
+      // The agent it is owed to agreed (#2835): not judged again.
+      if (owedAgent && r.ownerCheck === OWNER_ASKED) s.setOwnerCheck(id, "match", `agreed by ${by}, the agent it is owed to`, now)
       console.log(chalk.green(`  ✓ ${id} ${name === "done" ? "closed as done" : link ? `dropped, superseded by ${link}` : "dropped"}`))
     })
 }
