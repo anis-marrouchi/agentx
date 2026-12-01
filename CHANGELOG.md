@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.363.0](https://github.com/anis-marrouchi/agentx/compare/v0.362.0...v0.363.0) (2026-12-01)
+
+
+### Features
+
+* **voice:** agent calls use the same live path as the owner's talks, with cut-in ([#2823](https://github.com/anis-marrouchi/agentx/issues/2823)) ([#2846](https://github.com/anis-marrouchi/agentx/issues/2846)) ([995c84e](https://github.com/anis-marrouchi/agentx/commit/995c84e4ed1f2f6a61638a6db25a6af9f0d3b1b9))
+
 ## [0.362.0](https://github.com/anis-marrouchi/agentx/compare/v0.361.0...v0.362.0) (2026-12-01)
 
 
