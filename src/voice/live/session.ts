@@ -63,6 +63,14 @@ const TALKING_MS = 700
 const HEARING_MS = 800
 /** Longest a result waits for the person; room noise must not hold it forever. */
 const HOLD_MAX_MS = 8_000
+/** The voice's audio: 24 kHz 16-bit mono PCM, 48 bytes per ms of speech.
+ *  Qwen sends it faster than it plays, so the time it ends is counted. */
+const PCM_BYTES_PER_MS = 48
+/** A part sent and not yet voiced holds the next one this long at most:
+ *  a part sent before the voice starts would cut its own sentence. */
+const VOICE_START_MS = 2_000
+/** Longest a part waits for the voice to finish what it says. */
+const VOICE_HOLD_MAX_MS = 60_000
 const HOLD_POLL_MS = 50
 /** Qwen takes one result per task (a second append on the same id is
  *  refused with CONFLICT, live endpoint 12-01); what the agent says after
@@ -95,8 +103,15 @@ export class LiveSession {
   private lastHeardAt = 0
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
-  /** Results are sent in order, each once the person is not talking. */
+  /** Parts waiting to be told, in order; one goes when nobody is talking. */
+  private parts: Array<{ task: string; content: string; asResult: boolean }> = []
+  /** Sends the waiting parts; done when none is left. */
   private outbox: Promise<void> = Promise.resolve()
+  private draining = false
+  /** When the audio the voice has sent ends playing. */
+  private playsUntil = 0
+  /** When the last part was sent, until the voice starts telling it. */
+  private partSentAt = 0
   /** Results sent and not yet voiced, for the latency log. */
   private unvoiced: Array<{ task: string; sentAt: number }> = []
   private readonly now: () => number
@@ -109,11 +124,15 @@ export class LiveSession {
         const at = now()
         if (at - this.lastAudioAt > TALKING_MS) this.voiceStarts(at)
         this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
+        this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
+        this.partSentAt = 0
       },
       userSpeech: (words) => {
         this.lastHeardAt = now()
         // The person spoke over the voice: the orb drops what it has queued.
-        if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) { this.flushed = true; this.text({ type: "flush" }) }
+        if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) {
+          this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
+        }
         // The person speaks again after an answer: that exchange is over.
         if (this.said.trim()) this.keepExchange()
         this.heard += words
@@ -233,25 +252,62 @@ export class LiveSession {
     this.text({ type: "working", tasks: this.tasks.size })
   }
 
-  /** Sends one part of a task's result once the person is not talking. */
+  /** Queues one part of a task's result; it goes once nobody is talking. */
   private toQwen(task: string, content: string, asResult: boolean): void {
-    this.outbox = this.outbox.then(async () => {
-      await this.floorFree(task)
-      if (this.ended) return
-      if (asResult) this.q.sendResult(task, content)
-      else this.q.sendCommentary(content)
-      this.unvoiced.push({ task, sentAt: this.now() })
-    })
+    this.parts.push({ task, content, asResult })
+    if (this.draining) return
+    this.draining = true
+    this.outbox = this.drain()
   }
 
-  /** Waits while the person's words are still coming in, up to HOLD_MAX_MS. */
+  /** Sends the parts one at a time, each when the floor is free, so the
+   *  voice never cuts its own sentence for the next one (Anis 12-01: "he
+   *  cuts himself and talks about something else"). Later parts of the same
+   *  task that came in while it waited go in the same breath. */
+  private async drain(): Promise<void> {
+    try {
+      while (this.parts.length && !this.ended) {
+        await this.floorFree(this.parts[0].task)
+        if (this.ended) break
+        const p = this.parts.shift()!
+        let content = p.content
+        while (this.parts[0]?.task === p.task && !this.parts[0].asResult) {
+          const more = this.parts.shift()!.content
+          content += " " + (more.startsWith(MORE_PREFIX) ? more.slice(MORE_PREFIX.length) : more)
+        }
+        if (p.asResult) this.q.sendResult(p.task, content)
+        else this.q.sendCommentary(content)
+        this.partSentAt = this.now()
+        this.unvoiced.push({ task: p.task, sentAt: this.partSentAt })
+      }
+    } finally {
+      this.draining = false
+    }
+  }
+
+  /** Who holds the floor now: the person, the voice, or nobody (""). */
+  private talking(): "" | "person" | "voice" {
+    const at = this.now()
+    if (at - this.lastHeardAt < HEARING_MS) return "person"
+    if (at < this.playsUntil) return "voice"
+    if (this.partSentAt && at - this.partSentAt < VOICE_START_MS) return "voice"
+    return ""
+  }
+
+  /** Waits while the person speaks (up to HOLD_MAX_MS) or the voice is
+   *  still telling something (up to VOICE_HOLD_MAX_MS). */
   private async floorFree(task: string): Promise<void> {
     const from = this.now()
-    while (!this.ended && this.now() - this.lastHeardAt < HEARING_MS && this.now() - from < HOLD_MAX_MS) {
+    let who = this.talking(), last = who
+    while (!this.ended && who && this.now() - from < (who === "person" ? HOLD_MAX_MS : VOICE_HOLD_MAX_MS)) {
+      last = who
       await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+      who = this.talking()
     }
     const held = this.now() - from
-    if (held >= HOLD_POLL_MS) this.d.log(`[voice-live] ${this.id} task ${task} held a part ${held}ms while the person spoke`)
+    if (held >= HOLD_POLL_MS) {
+      this.d.log(`[voice-live] ${this.id} task ${task} held a part ${held}ms while ${last === "person" ? "the person spoke" : "the voice was talking"}`)
+    }
   }
 
   /** The voice starts saying something: log how long the person waited. */
