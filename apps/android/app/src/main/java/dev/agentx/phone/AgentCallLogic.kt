@@ -49,4 +49,30 @@ object AgentCallLogic {
     /** The phone keeps ringing while the computer says the call rings. A
      *  check that failed (null) changes nothing. */
     fun stillRinging(status: String?): Boolean = status == null || status == "ringing"
+
+    /** An answered call goes on while the computer says it rings (the
+     *  phone's answer is on its way) or is answered. "ended" after a Hang up
+     *  in Chat, "gone" when the computer no longer knows it. */
+    fun stillOn(status: String?): Boolean = status == null || status == "ringing" || status == "answered"
+
+    /** How many ended calls the phone remembers: a late push (Web Push and
+     *  FCM can both come, minutes late) never rings one of them again. */
+    const val ENDED_KEEP = 20
+
+    fun endedList(saved: String?): List<String> = saved?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+
+    /** [id] added as the newest, without a duplicate, the oldest dropped. */
+    fun endedAdd(saved: String?, id: String): String =
+        (endedList(saved).filter { it != id } + id).takeLast(ENDED_KEEP).joinToString(",")
+
+    private val CALL_ID = Regex("[A-Za-z0-9_-]{4,64}")
+    private val CONVERSATION_ID = Regex("c[a-z0-9]{8,32}")
+
+    /** The phone app on the agent's thread for this call (#2713): Chat
+     *  opens it and shows the call bar while the call goes on. Null for ids
+     *  the page would not accept. */
+    fun chatLink(base: String, conversationId: String, callId: String): String? {
+        if (!CONVERSATION_ID.matches(conversationId) || !CALL_ID.matches(callId)) return null
+        return "${base.trimEnd('/')}/app#chat=$conversationId&call=$callId"
+    }
 }

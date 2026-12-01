@@ -80,6 +80,17 @@ class Prefs(context: Context) {
         get() = p.getBoolean("watchAutoAnswer", true)
         set(v) = p.edit().putBoolean("watchAutoAnswer", v).apply()
 
+    /** The last agent calls that ended here (AgentCallLogic.endedAdd), kept
+     *  across a killed process so a late push never rings one again. */
+    var endedCalls: String?
+        get() = p.getString("endedCalls", null)
+        set(v) = p.edit().putString("endedCalls", v).apply()
+
+    /** The owner went through "Let AgentX ring when closed" (RingSetupActivity). */
+    var ringSetupDone: Boolean
+        get() = p.getBoolean("ringSetupDone", false)
+        set(v) = p.edit().putBoolean("ringSetupDone", v).apply()
+
     val paired: Boolean get() = baseUrl != null && token != null
 
     fun forget() {

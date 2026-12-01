@@ -54,6 +54,8 @@ class SetupActivity : Activity() {
                     } else {
                         status.text = ""
                         startActivity(Intent(this, PlacesActivity::class.java).putExtra(PlacesActivity.EXTRA_FIRST_RUN, true))
+                        // On a Xiaomi phone the ring steps come first, over Places (#2713).
+                        RingSetupActivity.showOnce(this)
                         finish()
                     }
                 }

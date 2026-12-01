@@ -2,14 +2,17 @@ package dev.agentx.phone
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.telecom.DisconnectCause
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -37,6 +40,7 @@ class IncomingCallActivity : Activity() {
     private lateinit var hangUp: Button
     private val main = Handler(Looper.getMainLooper())
     private var sawCall = false
+    private var chatOpened = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,12 +130,36 @@ class IncomingCallActivity : Activity() {
         answer.visibility = if (conn?.ringing == true) View.VISIBLE else View.GONE
         decline.visibility = answer.visibility
         hangUp.visibility = if (conn != null && !conn.ringing) View.VISIBLE else View.GONE
+        conn?.chatLink?.let { if (!chatOpened) openChat(it) }
         // The call is over (or was never here): show why, then give the lock screen back.
         if (conn == null) {
             if (!sawCall) name.text = getString(R.string.call_over)
             main.removeCallbacksAndMessages(null)
             main.postDelayed({ finish() }, CLOSE_AFTER_MS)
         }
+    }
+
+    /** The call was answered and the agent's first answer named its thread:
+     *  Chat opens on it (#2713), after the owner unlocks. The voice goes on
+     *  meanwhile; if Chat can't open, the call notification offers it. */
+    private fun openChat(link: String) {
+        chatOpened = true
+        fun open() {
+            try {
+                startActivity(Intent(this, TwaActivity::class.java).setData(Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Log.i("AgentXCall", "chat opened")
+            } catch (e: RuntimeException) {
+                Log.w("AgentXCall", "chat did not open; the call goes on, Open chat is on the notification", e)
+            }
+        }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked != true) { open(); return }
+        Log.i("AgentXCall", "chat waits for the unlock")
+        keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = open()
+            override fun onDismissCancelled() { Log.i("AgentXCall", "unlock cancelled; Open chat is on the notification") }
+            override fun onDismissError() { Log.w("AgentXCall", "unlock failed; Open chat is on the notification") }
+        })
     }
 
     override fun onDestroy() {

@@ -130,7 +130,7 @@ export const CALLS_SCRIPT = `
     bar.className = 'call-bar';
     what.textContent = 'On a call';
     who.textContent = nameOf(call.agentId);
-    why.textContent = 'Hold the orb to talk. Answers are read aloud.';
+    why.textContent = call.phone ? 'Talk on the phone. What you both say shows here.' : 'Hold the orb to talk. Answers are read aloud.';
     buttons('live');
     bar.hidden = false;
   }
@@ -207,10 +207,64 @@ export const CALLS_SCRIPT = `
     if (!live || busy) return;
     var call = live;
     busy = true;
-    var conv = window.AXChat && window.AXChat.current ? window.AXChat.current() : null;
+    var conv = call.conv || (window.AXChat && window.AXChat.current ? window.AXChat.current() : null);
     api('POST', '/api/app/calls/' + encodeURIComponent(call.id) + '/hangup', conv ? { conversationId: conv } : {}).catch(function () {})
-      .then(function () { busy = false; live = null; hide(); poll(); });
+      .then(function () { busy = false; endPhone(); live = null; hide(); poll(); });
   });
+
+  // --- A call the Android app's call screen answered (#2713) ---
+  // It opens /app#chat=<conversation>&call=<id>; Chat hands it over in
+  // window.AXPhoneCall. The phone speaks the call itself, so this page
+  // reads nothing aloud and shows the bar instead of the orb
+  // (AXVoice.phoneCall). Every 2 s, while the page and the Chat tab are
+  // shown, it re-reads the thread so the spoken turns appear; it stops when
+  // the call is over. Hang up here ends it on the computer, and the phone
+  // stops its voice on its next check.
+  var phoneTimer = 0;
+  function chatShown() {
+    var tab = $('tab-chat');
+    return document.visibilityState === 'visible' && (!tab || tab.getAttribute('aria-selected') === 'true');
+  }
+  function fromPhone() {
+    var p = window.AXPhoneCall;
+    window.AXPhoneCall = null;
+    if (!p || (live && live.id === p.id)) return;
+    stopRing();
+    ringing = null;
+    live = { id: p.id, agentId: '', phone: true, conv: p.conv };
+    if (window.AXVoice && window.AXVoice.phoneCall) window.AXVoice.phoneCall(true);
+    showLive(live);
+    Promise.all([loadLocal(), api('GET', '/api/app/calls/' + encodeURIComponent(p.id))]).then(function (r) {
+      if (!live || live.id !== p.id) return;
+      live.agentId = r[1].call.agentId;
+      showLive(live);
+    }).catch(function () {});
+    phoneTick();
+  }
+  function phoneTick() {
+    clearTimeout(phoneTimer);
+    phoneTimer = 0;
+    var call = live;
+    if (!call || !call.phone) return;
+    var shown = chatShown();
+    // Hidden: no checks at all until the page shows again (visibilitychange).
+    if (document.visibilityState !== 'visible') return;
+    (shown ? api('GET', '/api/app/calls/' + encodeURIComponent(call.id)).then(function (r) { return r.call.status; }, function () { return null; }) : Promise.resolve(null)).then(function (status) {
+      if (live !== call) return;
+      var next = phoneCallTick(status, shown);
+      if (next === 'end') { endPhone(); live = null; showOver(call, OVER[status] || 'This call has ended.'); return; }
+      var C = window.AXChat;
+      if (next === 'refresh' && C && C.current && C.current() === call.conv && !C.busy()) C.open(call.conv);
+      phoneTimer = setTimeout(phoneTick, 2000);
+    });
+  }
+  function endPhone() {
+    clearTimeout(phoneTimer);
+    phoneTimer = 0;
+    if (live && live.phone && window.AXVoice && window.AXVoice.phoneCall) window.AXVoice.phoneCall(false);
+  }
+  document.addEventListener('ax-chat', function (ev) { if (ev.detail && ev.detail.type === 'phone-call') fromPhone(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && live && live.phone && !phoneTimer) phoneTick(); });
 
   close.addEventListener('click', hide);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !bar.hidden && !close.hidden) hide(); });
@@ -218,6 +272,7 @@ export const CALLS_SCRIPT = `
   window.addEventListener('hashchange', fromHash);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') poll(); else stopRing(); });
   fromHash();
+  fromPhone();
   poll();
   setInterval(poll, 4000);
 })();

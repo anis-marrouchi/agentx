@@ -251,6 +251,8 @@ export const APP_VOICE_SCRIPT = `
     else if (d.type === 'busy') {
       if (d.on && (v.state === 'idle' || v.state === 'sending')) show('thinking');
       else if (!d.on && v.state === 'thinking') idle();
+    } else if (v.phoneCall) {
+      // The phone's call screen speaks this call (#2713): one voice only.
     } else if (d.type === 'final') {
       // Answers to what this phone just sent, spoken or typed; not one it
       // came back to later.
@@ -264,6 +266,15 @@ export const APP_VOICE_SCRIPT = `
   setSpeaker(v.speakOn);
   tint();
   idle();
-  window.AXVoice = { show: show, orb: orb, state: function () { return v.state; }, queued: function () { return speech.length; }, speaker: setSpeaker };
+  // A call the Android app's call screen answered (#2713): the phone speaks
+  // it, so this page reads nothing aloud and the orb gives way to the text
+  // box (the call bar shows Hang up). Off again when the call ends.
+  function phoneCall(on) {
+    v.phoneCall = !!on;
+    bar.classList.toggle('vx-phone-call', !!on);
+    if (on) { speech = []; if (v.state === 'speaking') stopSpeaking(); }
+    cx.classList.toggle('cx-typing-on', on ? true : v.typing);
+  }
+  window.AXVoice = { show: show, orb: orb, state: function () { return v.state; }, queued: function () { return speech.length; }, speaker: setSpeaker, phoneCall: phoneCall };
 })();
 `

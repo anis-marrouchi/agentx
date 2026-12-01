@@ -36,6 +36,10 @@ import kotlin.concurrent.thread
 //
 // Answer: POST /api/app/calls/:id/answer, then a hands-free conversation
 // with the agent (TalkSession), its opener first so the agent speaks first.
+// Once the first answer names the conversation, the call screen opens Chat
+// on it (TalkConnection.chatLink), and [watchAnswered] ends the call here
+// when Hang up in Chat ends it on the computer. Calls that ended here are
+// remembered ([markEnded]), so a late push never rings one again.
 // Decline: POST /decline. Hang up: POST /hangup with the conversation, for
 // the summary. A missed call is marked by the computer itself.
 
@@ -75,6 +79,11 @@ object AgentCalls {
         val current = TalkConnection.current
         // Chrome renotifies the same call: it already rings.
         if (current != null) return current.agentCall?.id == call.id
+        // A late copy of a call that is over here: hide it, ring nothing.
+        if (wasEnded(ctx, call.id)) {
+            Log.i(TAG, "${call.id}: already over here, a late push is not rung")
+            return true
+        }
         val telecom = ctx.getSystemService(TelecomManager::class.java)
         return try {
             TalkAccount.register(ctx)
@@ -94,6 +103,37 @@ object AgentCalls {
         } catch (e: SecurityException) {
             Log.w(TAG, "Telecom refused the call", e)
             false
+        }
+    }
+
+    /** The call was answered, declined or missed here: a late push of it
+     *  (C2 of the #2713 review) never rings again. */
+    @Synchronized fun markEnded(ctx: Context, id: String) {
+        val prefs = Prefs(ctx)
+        prefs.endedCalls = AgentCallLogic.endedAdd(prefs.endedCalls, id)
+    }
+
+    @Synchronized private fun wasEnded(ctx: Context, id: String): Boolean = id in AgentCallLogic.endedList(Prefs(ctx).endedCalls)
+
+    /** While an answered call goes on, asks the computer every few seconds
+     *  whether it still does: Hang up in Chat ends it on the computer, and
+     *  the phone's voice stops too. */
+    fun watchAnswered(ctx: Context, conn: TalkConnection, call: AgentCall) {
+        thread(name = "agentx-call-on") {
+            val prefs = Prefs(ctx)
+            while (!conn.isEnded && TalkConnection.current === conn) {
+                try { Thread.sleep(POLL_MS) } catch (_: InterruptedException) { return@thread }
+                if (conn.isEnded) return@thread
+                val status = try {
+                    Api.getCall(prefs.baseUrl ?: return@thread, prefs.token ?: return@thread, call.id).optString("status")
+                } catch (e: Exception) {
+                    if (e is Api.HttpError && e.status == 404) "gone" else null
+                }
+                if (!AgentCallLogic.stillOn(status)) {
+                    conn.end(DisconnectCause.REMOTE, endedBy = "the computer (call $status)", notifyComputer = false)
+                    return@thread
+                }
+            }
         }
     }
 

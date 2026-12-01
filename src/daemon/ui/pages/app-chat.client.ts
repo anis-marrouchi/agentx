@@ -398,6 +398,9 @@ export const APP_CHAT_SCRIPT = `
     if (!t || t.tab !== 'chat') return false;
     try { history.replaceState(null, '', '#chat'); } catch (e) {}
     openConversation(t.id);
+    // The Android call screen opened this thread for the call it answered
+    // (#2713): the call bar (app-calls.client.ts, loaded later) takes it.
+    if (t.call) { window.AXPhoneCall = { id: t.call, conv: t.id }; emit('phone-call', {}); }
     if (t.voice) withMic(function (m) { m.ready(); showNote('Tap the mic and speak, then Send.', false); });
     return true;
   }
