@@ -146,7 +146,7 @@ export const WORK_SCRIPT = `
       (v.what ? '<p class="what">' + esc(plainPreview(v.what)) + '</p>' : '') +
       (meta ? '<p class="meta">' + meta + '</p>' : '') + '<p class="hint">' + esc(hint) + '</p>';
     if (mine) {
-      html += '<button type="button" class="more" data-agent="' + esc(a.agentId) + '" aria-expanded="' + (opened[a.agentId] ? 'true' : 'false') + '" aria-controls="' + id + '">' + (opened[a.agentId] ? 'Hide' : 'Show') + ' this request</button>' +
+      html += '<button type="button" class="more ax-btn ax-btn--sm" data-agent="' + esc(a.agentId) + '" aria-expanded="' + (opened[a.agentId] ? 'true' : 'false') + '" aria-controls="' + id + '">' + (opened[a.agentId] ? 'Hide' : 'Show') + ' this request</button>' +
         '<div class="detail" id="' + id + '">' +
         '<ol class="steps" role="list" aria-label="Where this request is"><li class="done"><span class="sr">Done: </span>Received</li><li class="now" aria-current="step">Working</li><li>Finished</li></ol>' +
         '<p class="full">' + esc(a.fullText) + '</p><dl>' +

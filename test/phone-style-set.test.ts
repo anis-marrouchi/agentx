@@ -55,3 +55,45 @@ describe("pair link (/app/pair)", () => {
     expect(html).toContain("'Bearer ' + key")
   })
 })
+
+describe("member and client pages (batch 28)", () => {
+  it("state marks are the shared state icons, and the fold is a turning chevron", async () => {
+    const { WORK_CSS } = await import("../src/daemon/ui/pages/member-styles")
+    for (const tone of ["work", "wait", "stuck", "done", "free", "off"]) {
+      expect(WORK_CSS).toMatch(new RegExp(`\\.state\\.${tone}::before \\{ -webkit-mask-image: url\\("data:image/svg\\+xml,`))
+    }
+    expect(WORK_CSS).not.toMatch(/clip-path: polygon|@keyframes halo|\\25BE|\\25B4/)
+    expect(WORK_CSS).toContain(".agent .more[aria-expanded=\"true\"]::before { transform: rotate(90deg); }")
+    expect(WORK_CSS).toContain("@keyframes ax-ic-spin")
+  })
+
+  it("Show this request, Notify and Check again are outline sm buttons; no 700 weights", async () => {
+    const { BASE_CSS, WORK_CSS } = await import("../src/daemon/ui/pages/member-styles")
+    const { renderMemberPage } = await import("../src/daemon/ui/pages/member")
+    expect(renderMemberPage()).toContain('class="notify ax-btn ax-btn--sm"')
+    expect(renderMemberPage()).toContain('class="more ax-btn ax-btn--sm"')
+    expect(BASE_CSS + WORK_CSS).not.toMatch(/font-weight: 700/)
+    expect(WORK_CSS).toMatch(/\.need ul \{[^}]*box-shadow: var\(--ax-shadow-xs\)/)
+    expect(WORK_CSS).not.toMatch(/\.need \{[^}]*--ax-shadow-lg/)
+  })
+
+  it("the theme button is lucide SunMoon on the member and client pages", async () => {
+    const { renderMemberPage } = await import("../src/daemon/ui/pages/member")
+    const { renderClientPage } = await import("../src/daemon/ui/pages/client")
+    for (const html of [renderMemberPage(), renderClientPage()]) {
+      expect(html).toContain("lucide-sun-moon")
+      expect(html).toContain('data-tip="Switch theme"')
+      expect(html).not.toContain("◐")
+    }
+  })
+
+  it("the waiting pages and the client's empty list offer Check again", async () => {
+    const { renderMemberWaitingPage } = await import("../src/daemon/ui/pages/member")
+    for (const html of [renderMemberWaitingPage(false), renderMemberWaitingPage(true), renderMemberWaitingPage(true, { elsewhere: false })]) {
+      expect(html).toContain('<button type="button" id="again" class="ax-btn ax-btn--sm">Check again</button>')
+      expect(html).toContain("again.addEventListener('click', check);")
+    }
+    const { renderClientPage } = await import("../src/daemon/ui/pages/client")
+    expect(renderClientPage()).toContain('data-again>Check again</button>')
+  })
+})

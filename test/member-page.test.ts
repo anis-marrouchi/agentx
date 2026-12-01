@@ -232,7 +232,7 @@ describe("the agent cards and what needs a person (#443)", () => {
     await p.settle()
     const cards = p.el("agents").innerHTML
     expect(p.el("agents-box").hidden).toBe(false)
-    expect(cards.match(/class="more"/g)).toHaveLength(1)
+    expect(cards.match(/class="more ax-btn ax-btn--sm"/g)).toHaveLength(1)
     expect(cards).toContain("Fix the banner on staging")
     expect(cards).toContain("Busy with someone else&#39;s task")
     expect(p.el("sum").textContent).toBe("coder is working on your task. ops is busy with someone else's task.")
@@ -436,12 +436,12 @@ describe("what a screen reader reads (#443)", () => {
     expect(ageText(now - 25 * 3_600_000, now)).toBe("1 d 1 h ago")
   })
 
-  it("keeps list semantics, a landmark for the install hint, and the triangle out of the button's name", () => {
+  it("keeps list semantics, a landmark for the install hint, and the fold chevron out of the button's name", () => {
     const page = renderMemberPage()
     for (const id of ["need-list", "agents", "sent"]) expect(page).toMatch(new RegExp(`<ul id="${id}"[^>]* role="list"`))
     expect(page).toMatch(/<aside id="install"[^>]* aria-label="Keep this window"/)
     expect(page).toContain('<ol class="steps" role="list" aria-label="Where this request is">')
-    expect(WORK_CSS).toContain('content: " \\25BE" / "";')
-    expect(WORK_CSS).toContain('content: " \\25B4" / "";')
+    // The chevron is a mask on an empty ::before (Hub review batch 28): no text, so nothing for a screen reader.
+    expect(WORK_CSS).toMatch(/\.agent \.more::before \{ content: ""; [^}]*mask: url\("data:image\/svg\+xml,/)
   })
 })

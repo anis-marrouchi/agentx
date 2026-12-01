@@ -11,7 +11,7 @@ The owner sends you three things: a **share link** from Tailscale (the program t
 3. **Your browser:** type a name for this machine, such as "Work laptop", and the pairing code, then press **Pair this machine**.
 
    ![The "Pair this machine" page with a field for the machine's name and one for the code](/screenshots/members/pair.png)
-4. **Your browser:** the page says **Waiting for the owner**. Leave it open and tell the owner you have paired. It moves on by itself when they say yes.
+4. **Your browser:** the page says **Waiting for the owner**. Leave it open and tell the owner you have paired. It moves on by itself when they say yes. Select **Check again** to check immediately.
 
    ![The "Waiting for the owner" page](/screenshots/members/waiting.png)
 
