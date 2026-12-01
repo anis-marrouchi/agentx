@@ -83,7 +83,7 @@ export interface PushPayload {
 export type PushSender = (
   sub: { endpoint: string; keys: { p256dh: string; auth: string } },
   payload: string,
-  opts: { vapidDetails: { subject: string; publicKey: string; privateKey: string }; TTL: number },
+  opts: { vapidDetails: { subject: string; publicKey: string; privateKey: string }; TTL: number; urgency?: "high" },
 ) => Promise<unknown>
 
 export interface PushAdapterDeps {
@@ -205,6 +205,10 @@ export class PushAdapter implements ChannelAdapter {
     const opts = {
       vapidDetails: { subject: this.deps.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
       TTL: this.deps.ttlSeconds,
+      // A call goes out as Urgency: high (#2713). Without it the push
+      // service sends it at normal priority, which a locked, dozing
+      // Android phone holds back, so the call never rings there.
+      ...(msg.ring ? { urgency: "high" as const } : {}),
     }
     let delivered = 0
     const errors: string[] = []
