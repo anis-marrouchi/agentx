@@ -268,7 +268,16 @@ describe("ClaudeVoiceSession", () => {
     const row = store.list()[0]
     expect(row.model).toBe(CLAUDE_VOICE_MODEL)
     expect(row.agent).toBe("pm-agent")
+    expect(row.via).toBe("orb")
     expect(s.open).toBe(false)
+  })
+
+  it("a talk the phone relay opened is counted under phone (#2823)", async () => {
+    const { s, orb, store } = session({ via: "phone" })
+    await s.start()
+    orb.say(JSON.stringify({ type: "stop" }))
+    expect(store.list()[0].via).toBe("phone")
+    expect(store.total(0, "phone")).toBe(store.list()[0].seconds)
   })
 })
 
