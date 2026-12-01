@@ -7,7 +7,7 @@ import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, type ClaudeVoiceDeps } from "..
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
-import { claudeVoiceChat, claudeVoiceRuns, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
+import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, liveCallOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
 // #2796: the Claude voice engine — hands-free turns, the agent's answer
@@ -529,6 +529,66 @@ describe("ClaudeVoiceSession", () => {
   })
 })
 
+// req-01M8R223P80M9HCC81BYYAEPJ1: an agent's call answered on the orb or the
+// phone is the same live talk as one the owner starts, with the agent first.
+describe("ClaudeVoiceSession answering an agent's call", () => {
+  const OPENER = "[Call answered] The owner just picked up the voice call you asked for."
+
+  it("the agent speaks first: its opener is the first run, with no microphone needed", async () => {
+    const asked: string[] = []
+    const { s, orb, said, logs } = session({ opener: OPENER, ask: async (_a, m, on) => { asked.push(m); on.onText("Hi Anis. The release needs your yes."); return "" } })
+    await s.start()
+    expect(orb.events[0]).toEqual({ type: "ready" })
+    await until(() => said.length === 2)
+    expect(asked).toEqual([OPENER])
+    expect(said).toEqual(["Hi Anis.", "The release needs your yes."])
+    expect(logs.some((l) => l.includes("answering a call"))).toBe(true)
+  })
+
+  it("the owner cuts in on the opener: the orb flushes and the opener's run is cancelled", async () => {
+    let release!: () => void
+    const { s, orb, said, cancelled } = session({
+      opener: OPENER,
+      ask: async (_a, _m, on, signal) => {
+        on.onText("Hi Anis. ")
+        await new Promise<void>((r) => { release = r; signal.addEventListener("abort", () => r()) })
+        on.onText("Here is the long story.")
+        return ""
+      },
+      speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000 * 2)) }, // 2 s of voice
+    })
+    await s.start()
+    await until(() => said.length === 1)
+    orb.mic(ms(400, SPEECH))
+    expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+    expect(cancelled).toEqual(["pm-agent"])
+    release()
+    await tick()
+    expect(said).toEqual(["Hi Anis."])
+  })
+
+  it("the opener is never carried into the owner's own words", async () => {
+    const asked: string[] = []
+    const { s, orb } = session({
+      opener: OPENER,
+      ask: async (_a, m, _on, signal) => { asked.push(m); if (asked.length === 1) await new Promise((r) => signal.addEventListener("abort", r)); return "Sure." },
+    })
+    await s.start()
+    await until(() => asked.length === 1)
+    talk(orb) // the owner speaks before the agent said anything
+    await until(() => asked.length === 2)
+    expect(asked[1]).toBe("what is on my list")
+  })
+
+  it("without an opener nothing runs until the owner speaks", async () => {
+    const asked: string[] = []
+    const { s } = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
+    await s.start()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(asked).toEqual([])
+  })
+})
+
 describe("ElevenLabs PCM speaker", () => {
   it("asks for 24 kHz PCM with flash in the agent's voice and streams the chunks", async () => {
     let url = "", body: any = null, headers: any = null
@@ -557,6 +617,37 @@ describe("wiring", () => {
     const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => "xi" })
     const s = f(new FakeOrb(), { url: "/voice/live?agent=pm-agent" })
     expect(s).toBeInstanceOf(ClaudeVoiceSession)
+  })
+
+  it("?call= opens the talk with the calling agent, whatever ?agent= says, and it speaks the opener first", async () => {
+    const c = daemonConfigSchema.parse({
+      node: { id: "n", name: "n", defaultAgent: "pm-agent" },
+      agents: { "pm-agent": { name: "Hakim", tier: "claude-code", workspace: "/tmp" }, "coder-agent": { name: "Coder", tier: "claude-code", workspace: "/tmp" } },
+      voice: { live: { engine: "claude" } },
+    } as any)
+    const asked: string[] = []
+    const logs: string[] = []
+    const f = liveSessionFactory({
+      config: () => c, askUrl: "http://x/ask", usage: usage(), log: (l) => logs.push(l), elevenLabsKey: () => "xi",
+      claude: { ask: async (a, m) => { asked.push(`${a}:${m}`); return "" }, cancel: () => {} },
+      callOpener: (id) => (id === "call-1234" ? { agentId: "coder-agent", opener: "[Call answered] why" } : null),
+    })
+    const s = f(new FakeOrb(), { url: "/voice/live?agent=pm-agent&call=call-1234&via=phone" }) as ClaudeVoiceSession
+    expect(s).toBeInstanceOf(ClaudeVoiceSession)
+    await s.start()
+    await until(() => asked.length === 1)
+    expect(asked).toEqual(["coder-agent:[Call answered] why"])
+    expect(logs.some((l) => l.includes("answering call call-1234 live (agent coder-agent)"))).toBe(true)
+  })
+
+  it("a call that is not on (unknown, ended, or no call service) is refused, so the app goes turn by turn", () => {
+    const base = { config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => "xi" }
+    expect(liveSessionFactory({ ...base, callOpener: () => null })(new FakeOrb(), { url: "/voice/live?call=call-1234" })).toEqual({ refuse: CALL_GONE })
+    expect(liveSessionFactory(base)(new FakeOrb(), { url: "/voice/live?call=call-1234" })).toEqual({ refuse: CALL_GONE })
+    // An agent this node no longer has.
+    expect(liveSessionFactory({ ...base, callOpener: () => ({ agentId: "gone-agent", opener: "x" }) })(new FakeOrb(), { url: "/voice/live?call=call-1234" })).toEqual({ refuse: CALL_GONE })
+    expect(liveCallOf("/voice/live?call=a/b")).toBeNull()
+    expect(liveCallOf("/voice/live")).toBeNull()
   })
 
   it("engine claude with no ElevenLabs key is refused with a reason", async () => {

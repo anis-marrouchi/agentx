@@ -5354,6 +5354,8 @@ export class AgentXDaemon {
           owner: (ctx) => operatorContext(ctx),
           isQueued: (error) => !!parseQueued(error),
         }),
+        // An agent's call answered on the orb or the phone opens live on its opener.
+        callOpener: (id) => this.calls?.liveOpener(id) ?? null,
       }),
       log: (line) => this.log(line),
     })

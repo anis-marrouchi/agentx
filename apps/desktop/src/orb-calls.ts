@@ -21,6 +21,7 @@ import { existsSync } from "fs"
 import { ipcMain } from "electron"
 import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQuery, ringingTitle, safeSoundName, type IncomingCall } from "./orb-call-flow.js"
 import { newestPhrase, readingOf } from "./orb-flow.js"
+import type { CallLive } from "./orb-live.js"
 import type { OrbView } from "./orb-preload.js"
 import { awayKind, awayNote, errorCode, gaveUpNote, untilBack, type Failure } from "./orb-retry.js"
 // The pill is shown through orb-voice, so every view gets the call's flag.
@@ -42,6 +43,9 @@ export interface OrbCallsOptions {
   platform?: NodeJS.Platform
   /** The wait between tries while AgentX restarts (#2731). */
   sleep?: (ms: number) => Promise<void>
+  /** The live talk (orb-live.ts): an answered call opens in it first, the
+   *  same path as a talk the owner starts, so they can cut in. */
+  live?: CallLive
 }
 
 /** An /ask turn may wait for room on the machine; the daemon always ends it itself. */
@@ -198,8 +202,26 @@ export async function answer(): Promise<void> {
   const opener = typeof d?.opener === "string" ? d.opener : ""
   if (!opener) return note("The call ended", "It was answered somewhere else, or it stopped ringing.")
   o.log(`orb call: answered ${call.id}`)
-  active = { ...call, name }
+  const mine = { ...call, name }
+  active = mine
+  // Live first, as when the owner calls (req-01M8R223P80M9HCC81BYYAEPJ1):
+  // the daemon gives the opener to the live talk, and the agent speaks first.
+  if (o.live && (await o.live.start({ id: call.id, agentId: call.agentId }, (fallback) => liveEnded(mine, fallback)))) {
+    if (active !== mine) return o.live.stop() // hung up while it opened
+    o.log(`orb call: ${call.id} is live`)
+    return
+  }
+  if (active !== mine) return
   await turn(opener, newTurn())
+}
+
+/** The call's live talk ended: the owner ended it (hang up), or it failed
+ *  and the call goes on turn by turn, listening for the owner. */
+function liveEnded(call: IncomingCall & { name: string }, fallback: boolean): void {
+  if (active !== call) return
+  if (!fallback) return hangUp()
+  o.log(`orb call: the live talk of ${call.id} ended; the call goes on turn by turn`)
+  o.send("orb:listen")
 }
 
 /** Decline, or "call back later" (the daemon's default, 10 min). */
@@ -217,6 +239,8 @@ export function hangUp(): void {
   if (!call) return
   o.log(`orb call: hung up ${call.id}`)
   active = null
+  // A live talk on the call ends with it.
+  o.live?.stop()
   // Whatever the call was doing drops its result. The page drops its take
   // on orb:hush without telling the app, so the recording ends here (#2726).
   stopVoice()

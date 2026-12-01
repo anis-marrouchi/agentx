@@ -72,7 +72,7 @@ object LiveTalkLogic {
 
     /** wss://<host>/api/app/voice/live?agent=…&node=… from the paired
      *  address (https://<host>). Null for an address that is not http(s). */
-    fun liveUrl(base: String, agent: String, node: String): String? {
+    fun liveUrl(base: String, agent: String, node: String, call: String? = null): String? {
         val b = base.trim().trimEnd('/')
         val ws = when {
             b.startsWith("https://") -> "wss://" + b.removePrefix("https://")
@@ -80,8 +80,12 @@ object LiveTalkLogic {
             else -> return null
         }
         if (ws.substringAfter("://").isEmpty()) return null
-        return "$ws$PATH?agent=${enc(agent)}&node=${enc(node)}"
+        // An agent's call answered here: the computer opens the talk on it, the agent first.
+        val onCall = if (call != null && CALL_ID.matches(call)) "&call=${enc(call)}" else ""
+        return "$ws$PATH?agent=${enc(agent)}&node=${enc(node)}$onCall"
     }
+
+    private val CALL_ID = Regex("[A-Za-z0-9_-]{4,64}")
 
     // %20 for a space, not the form "+", so any reader gets the same name.
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")

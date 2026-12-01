@@ -668,13 +668,15 @@ class TalkSession(
         tones = try { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80) } catch (_: Exception) { null }
         openTts()
         check()
-        if (agentCallId != null) {
-            answerAgent(agentCallId, onWatch)
-        } else {
+        // An agent's call: taken on the computer, then the same live talk as
+        // one the owner starts, with the agent speaking first in it, so the
+        // owner can cut in (req-01M8R223P80M9HCC81BYYAEPJ1).
+        val opener = if (agentCallId != null) answerAgent(agentCallId, onWatch) else null
+        if (agentCallId == null) {
             TalkState.set(ctx.getString(if (onWatch) R.string.talk_on_watch else R.string.talk_on_phone, target.name), ctx)
         }
         // Live first (#2823); the turns below are the fallback, in the same call.
-        when (val out = tryLive()) {
+        when (val out = tryLive(agentCallId)) {
             null -> {}
             is LiveOutcome.Ended -> { if (out.bye) say(ctx.getString(R.string.talk_say_bye)); return }
             LiveOutcome.Unpaired -> { say(ctx.getString(R.string.talk_say_unpaired)); return }
@@ -683,6 +685,9 @@ class TalkSession(
                 if (line != null) say(line)
             }
         }
+        // Live never opened: the agent's opener as the first turn, as before.
+        // (Once it opened, the agent already spoke first in it.)
+        if (opener != null && !liveOpened) sayOpener(opener)
         if (agentCallId == null) {
             say(ctx.getString(R.string.talk_say_hello, target.name))
             Log.i("AgentXTalk", "greeting said")
@@ -718,16 +723,20 @@ class TalkSession(
         }
     }
 
+    /** The live talk opened (the computer said ready) at least once. */
+    @Volatile private var liveOpened = false
+
     /** The call as a live talk, until it ends. Null when live was not
-     *  tried (a mesh peer's agent, or not paired: the turns say so). */
-    private fun tryLive(): LiveOutcome? {
+     *  tried (a mesh peer's agent, or not paired: the turns say so).
+     *  [callId]: an agent's call answered here, which the talk opens on. */
+    private fun tryLive(callId: String?): LiveOutcome? {
         if (!LiveTalkLogic.shouldTry(target)) return null
         val base = prefs.baseUrl ?: return null
         val token = prefs.token ?: return null
         call.waitForWatch()
         // As in listen(): on Telecom's watch route, ask for the watch's microphone.
         val watchMic = if (call.telecomOnWatch) audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } else null
-        val talk = LiveTalk(base, token, target, voiceAttrs, watchMic) { tasks ->
+        val talk = LiveTalk(base, token, target, voiceAttrs, watchMic, callId) { tasks ->
             if (!stopped) TalkState.set(ctx.getString(if (tasks > 0) R.string.talk_live_working else R.string.talk_live, target.name), ctx)
         }
         live = talk
@@ -739,8 +748,10 @@ class TalkSession(
                 failed
             } else {
                 check()
+                liveOpened = true
                 TalkState.set(ctx.getString(R.string.talk_live, target.name), ctx)
-                say(ctx.getString(R.string.talk_say_live, target.name))
+                // On an agent's call the agent speaks first: no line of the phone's over it.
+                if (callId == null) say(ctx.getString(R.string.talk_say_live, target.name))
                 talk.run()
             }
         } finally {
@@ -764,9 +775,9 @@ class TalkSession(
         FallbackWhy.NOT_OFFERED -> null
     }
 
-    /** Takes the agent's call on the computer, then sends its opener as the
-     *  first turn, so the agent speaks first and says why it called. */
-    private fun answerAgent(id: String, onWatch: Boolean) {
+    /** Takes the agent's call on the computer; returns its opener. The live
+     *  talk opens on the call, else [sayOpener] sends it as the first turn. */
+    private fun answerAgent(id: String, onWatch: Boolean): String {
         val base = prefs.baseUrl ?: throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
         val token = prefs.token ?: throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
         val answered = try {
@@ -780,8 +791,15 @@ class TalkSession(
         target = TalkTarget("local", answered.agentId, target.name)
         Log.i("AgentXCall", "$id: answered, ${answered.agentId} speaks first")
         TalkState.set(ctx.getString(if (onWatch) R.string.talk_on_watch else R.string.call_on_speaker, target.name), ctx)
+        return answered.opener
+    }
+
+    /** The opener as the first turn, so the agent speaks first and says why it called. */
+    private fun sayOpener(opener: String) {
+        val base = prefs.baseUrl ?: throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
+        val token = prefs.token ?: throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))
         try {
-            ask(base, token, answered.opener)
+            ask(base, token, opener)
         } catch (e: Api.HttpError) {
             check()
             if (e.status == 401) throw IllegalStateException(ctx.getString(R.string.talk_say_unpaired))

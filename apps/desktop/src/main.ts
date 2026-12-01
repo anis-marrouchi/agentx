@@ -14,7 +14,7 @@ import { cliArgs, daemonTarget, isLoopbackUrl, managedService, readStatus, resta
 import type { TrayActions, TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
-import { setupOrbLive } from "./orb-live.js"
+import { callLive, setupOrbLive } from "./orb-live.js"
 import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState } from "./orb-window.js"
 import { nodeDefault, orbAgents, setupOrbVoice } from "./orb-voice.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
@@ -422,6 +422,8 @@ if (!app.requestSingleInstanceLock()) {
         isOrb: (e) => isOrbContents(e.sender),
         send: sendToOrb,
         log,
+        // An answered call opens live, as a talk the owner starts does.
+        live: callLive,
       })
       ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
       void refreshAgents()

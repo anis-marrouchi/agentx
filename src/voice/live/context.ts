@@ -61,6 +61,13 @@ export function liveInstructions(who: LivePersona, history: LiveTurn[] = []): st
   return parts.join("\n\n")
 }
 
+/** A Qwen Live talk that opens on an agent's call the owner answered: the
+ *  voice knows why it called. Qwen speaks when it hears the owner (server
+ *  VAD), so it says why at their first words; Claude voice speaks first. */
+export function callInstructions(instructions: string, opener: string): string {
+  return `${instructions}\n\nTHIS TALK IS A CALL YOU PLACED, AND THE USER JUST PICKED UP. ${opener.replace(/^\[Call answered\]\s*/, "")}`
+}
+
 function clip(s: string): string {
   const t = s.replace(/\s+/g, " ").trim()
   return t.length > TURN_MAX_CHARS ? t.slice(0, TURN_MAX_CHARS - 1) + "…" : t

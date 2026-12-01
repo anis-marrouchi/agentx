@@ -68,6 +68,9 @@ export interface ClaudeVoiceDeps {
   log: (line: string) => void
   endpointer?: EndpointerOptions
   now?: () => number
+  /** An agent's call the owner answered (#2823 call path): the opener the
+   *  agent answers first, so it speaks first in this same talk. */
+  opener?: string
 }
 
 interface Turn {
@@ -77,6 +80,8 @@ interface Turn {
   /** Audio of this turn reached the orb. */
   spoke: boolean
   asking: boolean
+  /** The call's opener: never carried into the owner's next words. */
+  opener?: boolean
 }
 
 export class ClaudeVoiceSession {
@@ -108,8 +113,20 @@ export class ClaudeVoiceSession {
 
   async start(): Promise<boolean> {
     this.text({ type: "ready" })
-    this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice)`)
+    this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice${this.d.opener ? ", answering a call" : ""})`)
+    if (this.d.opener) void this.speakFirst(this.d.opener)
     return true
+  }
+
+  /** The agent's call was answered: its opener is the first turn, said
+   *  like any answer, so the owner can cut in on it. */
+  private async speakFirst(opener: string): Promise<void> {
+    const t: Turn = { n: ++this.turns, ac: new AbortController(), words: opener, spoke: false, asking: false, opener: true }
+    this.turn = t
+    this.last = t
+    const startAt = this.now()
+    const times: string[] = []
+    await this.reply(t, (what) => { times.push(`${what} ${this.now() - startAt} ms`) }, times)
   }
 
   stop(reason: string): void {
@@ -212,7 +229,7 @@ export class ClaudeVoiceSession {
     // Said but not answered yet (the agent was still thinking, or speech to
     // text failed): those words go with these. Read from the last turn even
     // when a cut-in already stopped it.
-    const carried = this.last && !this.last.spoke ? this.last.words : ""
+    const carried = this.last && !this.last.spoke && !this.last.opener ? this.last.words : ""
     if (prev) {
       this.d.log(`[voice-live] ${this.id} turn ${prev.n} stopped: new words in turn ${t.n}`)
       this.abort(prev)
@@ -233,7 +250,12 @@ export class ClaudeVoiceSession {
     if (!live()) return
     mark("written down")
     t.words = [carried, heard.trim()].filter(Boolean).join(" ")
+    await this.reply(t, mark, times)
+  }
 
+  /** The agent's answer to `t.words`, said sentence by sentence as it is written. */
+  private async reply(t: Turn, mark: (what: string) => void, times: string[]): Promise<void> {
+    const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const cutter = new SentenceCutter()
     let chain = Promise.resolve()
     let streamed = false

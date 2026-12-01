@@ -55,10 +55,12 @@ How to build, install, pair and use it, step by step:
   follows silent and Do Not Disturb, `AgentCallLogic.ring`). While it
   rings it reads `GET /api/app/calls/:id` every 3 s and stops once the call
   no longer rings (answered in AgentX Voice, missed). Answer:
-  `POST /api/app/calls/:id/answer`, then `TalkSession` sends the opener as
-  the first turn, so the agent speaks first, hands-free. Decline:
+  `POST /api/app/calls/:id/answer`, then `TalkSession` opens the live talk
+  on the call (`/api/app/voice/live?…&call=<id>`), where the agent speaks
+  first and the owner can cut in. When live never opens, it sends the
+  opener as the first turn instead, hands-free. Decline:
   `POST …/decline`; hang up: `POST …/hangup` with the conversation.
-  Once the agent's first answer names the conversation, the call screen
+  On a turn-by-turn call, once the agent's first answer names the conversation, the call screen
   opens the phone app on it (`/app#chat=<conversation>&call=<id>`), after
   the owner unlocks; the voice goes on meanwhile, and the call notification
   offers **Open chat** if it did not open. Chat shows "On a call" with Hang

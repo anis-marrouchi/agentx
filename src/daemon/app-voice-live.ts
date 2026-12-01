@@ -57,10 +57,12 @@ export function phoneLiveOriginRefusal(req: Pick<IncomingMessage, "headers">): s
 }
 
 /** The daemon's live talk address for this phone talk. */
-export function daemonLiveUrl(daemonUrl: string, agent: string): string {
+export function daemonLiveUrl(daemonUrl: string, agent: string, call?: string | null): string {
   const u = new URL(daemonUrl.replace(/\/+$/, "") + "/voice/live")
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:"
   if (agent) u.searchParams.set("agent", agent)
+  // An agent's call answered on the phone: the daemon opens the talk on its opener.
+  if (call) u.searchParams.set("call", call)
   u.searchParams.set("via", "phone")
   return u.toString()
 }
@@ -109,15 +111,17 @@ export function attachAppVoiceLive(server: Server, deps: {
 
     const agent = url.searchParams.get("agent") ?? ""
     const node = url.searchParams.get("node") ?? ""
+    const callParam = url.searchParams.get("call") ?? ""
+    const call = /^[A-Za-z0-9_-]{4,64}$/.test(callParam) ? callParam : null
     wss.handleUpgrade(req, socket, head, (phone) => {
-      const tag = `${device.name} agent=${agent || "default"}`
+      const tag = `${device.name} agent=${agent || "default"}${call ? ` call=${call}` : ""}`
       if (node && node !== "local" && node !== deps.nodeName?.()) {
         deps.log(`[app] live talk ${tag} node=${node}: not this computer, back to turn by turn`)
         sendEnd(phone, "peer", true, PHONE_LIVE_NOTES.peer)
         return
       }
       talks.get(device.id)?.end("replaced", false)
-      const talk = new PhoneTalk(phone, deps.daemon(), agent, tag, idleMs, now, deps.log, () => {
+      const talk = new PhoneTalk(phone, deps.daemon(), { agent, call }, tag, idleMs, now, deps.log, () => {
         if (talks.get(device.id) === talk) talks.delete(device.id)
       })
       talks.set(device.id, talk)
@@ -155,7 +159,7 @@ class PhoneTalk {
   constructor(
     private phone: WebSocket,
     daemon: DaemonTarget,
-    agent: string,
+    talk: { agent: string; call: string | null },
     private tag: string,
     private idleMs: number,
     private now: () => number,
@@ -165,7 +169,7 @@ class PhoneTalk {
     this.lastActive = now()
     // C1: only the relay's own token goes on, never anything the phone sent.
     const headers: Record<string, string> = daemon.token ? { Authorization: `Bearer ${daemon.token}` } : {}
-    this.upstream = new WebSocket(daemonLiveUrl(daemon.url, agent), { headers, maxPayload: MAX_FRAME })
+    this.upstream = new WebSocket(daemonLiveUrl(daemon.url, talk.agent, talk.call), { headers, maxPayload: MAX_FRAME })
     this.upstream.on("open", () => { this.opened = true })
     this.upstream.on("unexpected-response", (_req, res) => this.unreachable(`daemon answered ${res.statusCode}`))
     this.upstream.on("error", (e) => this.unreachable(e.message))

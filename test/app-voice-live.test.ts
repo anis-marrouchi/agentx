@@ -257,6 +257,8 @@ describe("phone live talk relay: helpers", () => {
   it("builds the daemon address with agent and via", () => {
     expect(daemonLiveUrl("http://127.0.0.1:4200/", "pm agent")).toBe("ws://127.0.0.1:4200/voice/live?agent=pm+agent&via=phone")
     expect(daemonLiveUrl("https://mac:4200", "")).toBe("wss://mac:4200/voice/live?via=phone")
+    // An agent's call answered on the phone opens on that call.
+    expect(daemonLiveUrl("http://127.0.0.1:4200", "coder", "call-1234")).toBe("ws://127.0.0.1:4200/voice/live?agent=coder&call=call-1234&via=phone")
   })
 
   it("lets no Origin or the app's own address through", () => {

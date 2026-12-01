@@ -32,13 +32,20 @@ export type LiveWsFactory = (url: string, headers: Record<string, string>) => Li
 export const defaultLiveWs: LiveWsFactory = (url, headers) =>
   new (globalThis as any).WebSocket(url, { headers }) as LiveWs
 
-/** ws://<daemon>/voice/live?agent=<id>, from the daemon's http address. */
-export function liveUrlOf(daemonUrl: string, agent: string): string {
+/** ws://<daemon>/voice/live?agent=<id>, from the daemon's http address.
+ *  `call`: an agent's call just answered here; the daemon opens the talk
+ *  with that agent, and it speaks first. */
+export function liveUrlOf(daemonUrl: string, agent: string, call?: string): string {
   const u = new URL("/voice/live", daemonUrl)
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:"
   if (agent) u.searchParams.set("agent", agent)
+  if (call) u.searchParams.set("call", call)
   return u.toString()
 }
+
+/** Longest wait for the orb page to open a call's live talk before the
+ *  call goes on turn by turn: past the link's own open limit. */
+export const CALL_LIVE_LIMIT_MS = LIVE_OPEN_LIMIT_MS + 3_000
 
 /** True when GET /voice/settings says the orb talks live: engine qwen with
  *  its key and workspace set, or engine claude (the daemon says why when

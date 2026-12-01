@@ -7,7 +7,8 @@ import { createRequire } from "node:module"
 // Electron is not running here: hand the compiled modules a stand-in.
 const require = createRequire(import.meta.url)
 const handlers = {}
-const ipcMain = { on: (ch, fn) => (handlers[ch] = fn), handle() {} }
+const invokers = {}
+const ipcMain = { on: (ch, fn) => (handlers[ch] = fn), handle: (ch, fn) => (invokers[ch] = fn) }
 const electronPath = require.resolve("electron")
 require.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: { ipcMain } }
 const calls = require("../dist/orb-calls.js")
@@ -59,7 +60,7 @@ voice.setupOrbVoice({
   log() {},
 })
 
-async function start() {
+async function start(extra = {}) {
   calls.setupOrbCalls({
     daemonUrl: "http://127.0.0.1:18800",
     orbOpen: () => open,
@@ -70,6 +71,7 @@ async function start() {
     log() {},
     fetch: fakeFetch,
     platform: "linux", // the page's own ring tone, no afplay
+    ...extra,
   })
   await flush()
 }
@@ -266,6 +268,119 @@ test("a call answered elsewhere says so and does not start a call", async () => 
   assert.ok(!requests.some((r) => r.path === "/ask"))
   assert.equal(last().title, "The call ended")
   assert.equal(last().call, undefined)
+})
+
+// req-01M8R223P80M9HCC81BYYAEPJ1: an agent's call takes the live path, as a
+// talk the owner starts does, so the owner can cut in.
+function fakeLive(opens) {
+  const live = { started: [], stops: 0, ended: null }
+  live.start = async (call, ended) => {
+    live.started.push(call)
+    live.ended = ended
+    return opens
+  }
+  live.stop = () => live.stops++
+  return live
+}
+
+async function answerLive(live, call = ringingCall) {
+  daemon.ringing = [call]
+  await start({ live })
+  await calls.poll()
+  handlers["orb:call"](ORB, "answer")
+  for (let i = 0; i < 50 && !live.started.length; i++) await flush()
+  for (let i = 0; i < 5; i++) await flush()
+}
+
+test("live: an answered call opens the live talk with the calling agent; no /ask turn", async () => {
+  const live = fakeLive(true)
+  await answerLive(live)
+  assert.deepEqual(posts(), ["/calls/call-1a2b3c4d/answer"])
+  assert.deepEqual(live.started, [{ id: "call-1a2b3c4d", agentId: "secretary" }])
+  // On the call: a second call does not ring, and Hang up ends the talk too.
+  daemon.ringing = [{ ...ringingCall, id: "call-other" }]
+  await calls.poll()
+  assert.equal(requests.at(-1).query, "?busy=1")
+  handlers["orb:call"](ORB, "hangup")
+  await flush()
+  assert.equal(live.stops, 1)
+  assert.equal(posts().at(-1), "/calls/call-1a2b3c4d/hangup")
+})
+
+test("live: a talk that does not open goes turn by turn with the opener, as before", async () => {
+  const live = fakeLive(false)
+  await answerLive(live)
+  assert.equal(live.started.length, 1)
+  assert.deepEqual(posts().slice(0, 3), ["/calls/call-1a2b3c4d/answer", "/ask", "/voice/speak"])
+  assert.match(requests.find((r) => r.path === "/ask").body.message, /^\[Call answered\]/)
+  handlers["orb:call"](ORB, "hangup")
+  await flush()
+})
+
+test("live: the owner ends the talk = hang up; a failed talk keeps the call on, listening", async () => {
+  let live = fakeLive(true)
+  await answerLive(live)
+  live.ended(false)
+  await flush()
+  assert.equal(posts().at(-1), "/calls/call-1a2b3c4d/hangup")
+
+  calls.stopOrbCalls()
+  requests = []
+  sent = []
+  live = fakeLive(true)
+  await answerLive(live, { ...ringingCall, id: "call-5e6f7a8b" })
+  live.ended(true)
+  await flush()
+  assert.ok(!posts().some((p) => p.endsWith("/hangup")), "the call goes on")
+  assert.deepEqual(sent.at(-1), ["orb:listen"])
+  handlers["orb:call"](ORB, "hangup")
+  await flush()
+  assert.equal(posts().at(-1), "/calls/call-5e6f7a8b/hangup")
+})
+
+test("live: orb-live opens the call's talk through the page, on /voice/live?call=", async () => {
+  const live = require("../dist/orb-live.js")
+  const flow = require("../dist/orb-live-flow.js")
+  const realFetch = globalThis.fetch
+  const realWs = globalThis.WebSocket
+  const sockets = []
+  class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 1
+      this.sentData = []
+      sockets.push(this)
+    }
+    send(d) { this.sentData.push(d) }
+    close() { this.readyState = 3 }
+  }
+  globalThis.WebSocket = FakeWs
+  globalThis.fetch = async (url) => (String(url).endsWith("/voice/settings") ? reply(200, { general: { engine: "claude" } }) : reply(404, {}))
+  try {
+    live.setupOrbLive({ daemonUrl: "http://127.0.0.1:18800", remote: false, isOrb: (e) => e === ORB, send: (ch, ...a) => sent.push([ch, ...a]), log() {} })
+    let endedWith = null
+    const opening = live.callLive.start({ id: "call-1a2b3c4d", agentId: "secretary" }, (fb) => (endedWith = fb))
+    for (let i = 0; i < 5; i++) await flush()
+    assert.deepEqual(sent.at(-1), ["orb:live-call"], "the page is asked to open the talk")
+    // The page presses for it.
+    const pressed = invokers["orb:live-start"](ORB)
+    for (let i = 0; i < 10 && !sockets.length; i++) await flush()
+    const url = new URL(sockets[0].url)
+    assert.equal(url.pathname, "/voice/live")
+    assert.equal(url.searchParams.get("call"), "call-1a2b3c4d")
+    assert.equal(url.searchParams.get("agent"), "secretary")
+    sockets[0].onmessage({ data: JSON.stringify({ type: "ready" }) })
+    assert.deepEqual(await pressed, { ok: true })
+    assert.equal(await opening, true)
+    // The owner presses the orb to end the talk: the call ends too.
+    handlers["orb:live-stop"](ORB)
+    assert.equal(endedWith, false)
+    // A plain press after it talks with the orb's own agent, with no call.
+    assert.equal(flow.liveUrlOf("http://127.0.0.1:18800", "pm"), "ws://127.0.0.1:18800/voice/live?agent=pm")
+  } finally {
+    globalThis.fetch = realFetch
+    globalThis.WebSocket = realWs
+  }
 })
 
 test("messages from another page are ignored", async () => {

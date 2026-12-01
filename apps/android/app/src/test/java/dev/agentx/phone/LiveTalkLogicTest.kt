@@ -32,6 +32,19 @@ class LiveTalkLogicTest {
     }
 
     @Test
+    fun liveUrlOpensOnAnAnsweredAgentCall() {
+        assertEquals(
+            "wss://h/api/app/voice/live?agent=hakim&node=local&call=call-1a2b3c4d",
+            LiveTalkLogic.liveUrl("https://h", "hakim", "local", "call-1a2b3c4d"),
+        )
+        // An id the computer would not accept is left out: a plain talk.
+        assertEquals(
+            "wss://h/api/app/voice/live?agent=hakim&node=local",
+            LiveTalkLogic.liveUrl("https://h", "hakim", "local", "a/b"),
+        )
+    }
+
+    @Test
     fun liveUrlRefusesAnAddressThatIsNotHttp() {
         assertNull(LiveTalkLogic.liveUrl("ftp://h", "a", "local"))
         assertNull(LiveTalkLogic.liveUrl("mac.tail.ts.net", "a", "local"))
