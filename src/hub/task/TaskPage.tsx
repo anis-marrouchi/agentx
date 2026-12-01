@@ -35,10 +35,11 @@ import {
 } from "../ui"
 import { Composer, type ComposerPause, type ComposerSend } from "../shell/Composer"
 import { RequestProjectPicker } from "../pages/ShellTasks"
+import { INPUT } from "../settings/parts"
 import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"
 import { Ago, FactList, LinkRow, Prose, TaskSkeleton, Thread } from "./parts"
 import {
-  allAgents, closeCall, closeConfirmText, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
+  allAgents, closeCall, closeConfirmText, closeNoteLabel, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
   taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskTabs, taskThreadPath, taskThreadQuery, waitReason,
   type CloseKind, type LiveSnapshot, type TaskAddress, type TaskLink, type TaskRead, type TaskTab,
 } from "./task-data"
@@ -366,7 +367,9 @@ function TaskComposer({ read, live, nameOf, going, last, node, onNewRun }: {
   const client = useQueryClient()
   const [note, setNote] = useState<{ text: string; err: boolean }>({ text: "", err: false })
   const [busy, setBusy] = useState(false)
-  const [closing, setClosing] = useState<{ kind: CloseKind; agentId: string } | null>(null)
+  const [closing, setClosingRaw] = useState<{ kind: CloseKind; agentId: string } | null>(null)
+  const [closeNote, setCloseNote] = useState("")
+  const setClosing = (c: { kind: CloseKind; agentId: string } | null) => { setClosingRaw(c); setCloseNote("") }
   const refresh = () => void client.invalidateQueries({ queryKey: ["task-thread"] })
   const handTo = nodeAgents(live, p.node)
   const open = isOpen(p.state)
@@ -401,7 +404,7 @@ function TaskComposer({ read, live, nameOf, going, last, node, onNewRun }: {
   }
   const confirm = async () => {
     if (!closing) return
-    const c = closeCall(closing.kind, p.id, closing.agentId, "")
+    const c = closeCall(closing.kind, p.id, closing.agentId, closeNote.trim())
     setBusy(true); say(closing.kind === "handoff" ? "Handing it over…" : "Closing…")
     try {
       const r = await apiPost<{ message?: string }>(c.path, c.body, peer)
@@ -436,7 +439,11 @@ function TaskComposer({ read, live, nameOf, going, last, node, onNewRun }: {
         )}
         {closing && (
           <div role="alertdialog" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-[13px]">
-            <span className="min-w-0 flex-1">{closeConfirmText(closing.kind, p.headline || p.id, nameOf(closing.agentId), false)}</span>
+            <span className="min-w-0 basis-full">{closeConfirmText(closing.kind, p.headline || p.id, nameOf(closing.agentId), !!closeNote.trim())}</span>
+            <input data-slot="close-note" aria-label={closeNoteLabel(closing.kind)} placeholder={closeNoteLabel(closing.kind)} value={closeNote} disabled={busy} autoFocus autoComplete="off"
+              onChange={(e) => setCloseNote(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void confirm() } else if (e.key === "Escape") { e.preventDefault(); setClosing(null) } }}
+              className={cn(INPUT, "h-8 min-w-0 flex-1")} />
             <Button type="button" variant="ghost" size="sm" onClick={() => setClosing(null)}>Back</Button>
             <Button type="button" variant={closing.kind === "drop" ? "destructive" : "default"} size="sm" disabled={busy} onClick={() => void confirm()}>Confirm</Button>
           </div>
