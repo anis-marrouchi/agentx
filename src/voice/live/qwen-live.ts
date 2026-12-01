@@ -24,6 +24,9 @@ export interface QwenLiveConfig {
   /** The Qwen voice that speaks (voice-live-wiring.ts liveVoiceOf); left
    *  out, Qwen's own default. */
   voice?: string
+  /** The voice model named in session.update (#2859, Settings › Voice);
+   *  left out, QWEN_LIVE_VOICE_MODEL. */
+  voiceModel?: string
 }
 
 /** The WebSocket the client needs: Node 22's global one fits. */
@@ -109,7 +112,7 @@ export class QwenLive {
         type: "session.update",
         event_id: eventId(),
         session: {
-          model: QWEN_LIVE_VOICE_MODEL,
+          model: this.cfg.voiceModel || QWEN_LIVE_VOICE_MODEL,
           instructions: this.cfg.instructions || LIVE_INSTRUCTIONS,
           ...(this.cfg.voice ? { voice: this.cfg.voice } : {}),
           turn_detection: { type: QWEN_LIVE_TURN_MODE },

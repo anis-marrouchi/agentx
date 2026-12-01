@@ -14,6 +14,7 @@ import { sshServerSchema } from "@/agents/ssh-run"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
+import { VOICE_PROVIDER_IDS } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { NOISE_MARKERS } from "@/voice/noise"
 import { FLOOR_DEFAULTS } from "@/voice/floor"
@@ -213,6 +214,13 @@ export const INTEGRATION_KINDS = [
 ] as const
 
 const voiceProviderSchema = z.enum(["system", "elevenlabs"])
+
+/** One voice job's pick (#2859): a provider, and its model and voice by id. */
+const voiceJobSchema = z.object({
+  provider: z.enum(VOICE_PROVIDER_IDS),
+  model: z.string().trim().min(1).max(120).optional(),
+  voice: z.string().trim().min(1).max(120).optional(),
+}).strict()
 
 /** A macOS voice: a name ("Daniel", "Ava (Premium)") or identifier;
  *  "system" for the OS default voice (the only way to get a Siri voice);
@@ -3096,6 +3104,20 @@ export const daemonConfigSchema = z.object({
         model: z.string().min(1).max(80).default(QWEN_LIVE_DEFAULT_MODEL),
       }).default({}),
     }).default({}),
+    /** Which provider, model and voice each voice job uses (#2859; see
+     *  src/voice/providers/jobs.ts). A job left out keeps the settings
+     *  above, so a node that never set these runs as before. */
+    jobs: z.object({
+      live: voiceJobSchema.optional(),
+      stt: voiceJobSchema.optional(),
+      tts: voiceJobSchema.optional(),
+    }).strict().default({}),
+    /** Each voice provider's key, only as "${VAR}" with the value in .env
+     *  (literalSecretProblems). Qwen's stays at live.qwen.apiKey. */
+    providers: z.record(
+      z.enum(VOICE_PROVIDER_IDS),
+      z.object({ apiKey: z.string().optional() }).strict(),
+    ).default({}),
     /** The answer text AgentX Voice shows inside its pill. */
     card: z.object({
       /** Seconds the answer stays open once it has been spoken; 0 keeps
@@ -3690,6 +3712,14 @@ export function literalSecretProblems(raw: any): string[] {
   const qwen = raw?.voice?.live?.qwen
   if (qwen && typeof qwen === "object" && qwen.apiKey !== undefined && !isRef(qwen.apiKey)) {
     problems.push(`voice.live.qwen.apiKey: put the value in .env and write "\${${QWEN_LIVE_KEY_ENV}}" here`)
+  }
+  const voiceProviders = raw?.voice?.providers
+  if (voiceProviders && typeof voiceProviders === "object") {
+    for (const [id, p] of Object.entries(voiceProviders as Record<string, any>)) {
+      if (p && typeof p === "object" && p.apiKey !== undefined && !isRef(p.apiKey)) {
+        problems.push(`voice.providers.${id}.apiKey: put the value in .env and write "\${${id.toUpperCase()}_API_KEY}" here`)
+      }
+    }
   }
   const oidc = raw?.wall?.signIn?.oidc
   if (oidc && typeof oidc === "object" && oidc.clientSecret !== undefined && !isRef(oidc.clientSecret)) {

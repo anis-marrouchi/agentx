@@ -11,10 +11,13 @@ import { elevenLabsSpeed } from "../speaker"
 const API = "https://api.elevenlabs.io/v1"
 export const CLAUDE_VOICE_TTS_MODEL = "eleven_flash_v2_5"
 
-export function elevenLabsTranscriber(key: string, fetcher: typeof fetch = fetch) {
+/** Scribe, unless AGENTX_STT_MODEL or Settings › Voice names another. */
+export const elevenLabsSttModel = (): string => process.env.AGENTX_STT_MODEL || "scribe_v1"
+
+export function elevenLabsTranscriber(key: string, fetcher: typeof fetch = fetch, model = elevenLabsSttModel()) {
   return async (wav: Buffer, signal: AbortSignal): Promise<string> => {
     const fd = new FormData()
-    fd.set("model_id", process.env.AGENTX_STT_MODEL || "scribe_v1")
+    fd.set("model_id", model)
     fd.set("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "turn.wav")
     // The turn's stop, or 30 s: a stuck call must not hold the talk.
     const ac = new AbortController()
@@ -33,13 +36,13 @@ export function elevenLabsTranscriber(key: string, fetcher: typeof fetch = fetch
   }
 }
 
-export function elevenLabsPcmSpeaker(key: string, voice: { id: string; rate?: number }, fetcher: typeof fetch = fetch) {
+export function elevenLabsPcmSpeaker(key: string, voice: { id: string; rate?: number }, fetcher: typeof fetch = fetch, model = CLAUDE_VOICE_TTS_MODEL) {
   return async (text: string, signal: AbortSignal, onPcm: (pcm: Buffer) => void): Promise<void> => {
     const speed = elevenLabsSpeed(voice.rate)
     const r = await fetcher(`${API}/text-to-speech/${encodeURIComponent(voice.id)}/stream?output_format=pcm_24000`, {
       method: "POST",
       headers: { "xi-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ text, model_id: CLAUDE_VOICE_TTS_MODEL, ...(speed ? { voice_settings: { speed } } : {}) }),
+      body: JSON.stringify({ text, model_id: model, ...(speed ? { voice_settings: { speed } } : {}) }),
       signal,
     })
     if (!r.ok || !r.body) throw new Error(`ElevenLabs text to speech ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)

@@ -12,8 +12,9 @@ import type { LiveUsageStore } from "@/voice/live/usage-store"
 import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
-import { elevenLabsPcmSpeaker, elevenLabsTranscriber } from "@/voice/live/elevenlabs-stream"
-import { elevenLabsKey } from "@/voice/speaker"
+import { voiceProvider } from "@/voice/providers"
+import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/providers/jobs"
+import { providerKey } from "@/voice/providers/keys"
 import { startsToolCall } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
@@ -24,20 +25,30 @@ export type LiveTalk = LiveSession | ClaudeVoiceSession
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
 export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel">
 
-/** Qwen's settings when a live talk can open, or why it cannot. */
+/** A provider's key as this daemon has it loaded (#2859); tests swap it. */
+export type KeyOf = (provider: string) => string | null
+
+/** Qwen's settings when a live talk can open, or why it cannot. The live
+ *  job (#2859) picks the engine, its voice model and its voice. */
 export function liveConfigOf(config: DaemonConfig): QwenLiveConfig | { refuse: string } {
-  const live = config.voice.live
-  if (live?.engine !== "qwen") return { refuse: "Live voice is off: Settings › Voice has the classic engine." }
-  const q = live.qwen
+  const job = liveJob(config.voice)
+  if (job.provider === "system") return { refuse: "Live voice is off: Settings › Voice has the classic engine." }
+  if (job.provider !== "qwen") return { refuse: `${voiceProvider(job.provider)?.label ?? job.provider} cannot run a live talk.` }
+  const q = config.voice.live.qwen
   if (!q.apiKey || !q.workspace) return { refuse: "Qwen Live needs its key and workspace in Settings › Voice." }
-  return { apiKey: q.apiKey, workspace: q.workspace, region: q.region, model: q.model }
+  return {
+    apiKey: q.apiKey, workspace: q.workspace, region: q.region, model: q.model,
+    ...(job.set ? { voiceModel: job.model } : {}),
+    ...(job.voice ? { voice: job.voice } : {}),
+  }
 }
 
 /** True when a reload must end open talks (C5): the engine, key, workspace,
  *  region or model changed. The key is compared as loaded, so a new key in
  *  .env behind the same `${QWEN_LIVE_API_KEY}` counts too (Hakim's N1). */
 export function liveSettingsChanged(prev: DaemonConfig, next: DaemonConfig): boolean {
-  return JSON.stringify(prev.voice?.live ?? null) !== JSON.stringify(next.voice?.live ?? null)
+  const of = (c: DaemonConfig) => JSON.stringify([c.voice?.live ?? null, c.voice?.jobs ?? null, c.voice?.providers ?? null])
+  return of(prev) !== of(next)
 }
 
 /** The orb's chosen agent (?agent=), when it is one of ours; else the node's default. */
@@ -133,8 +144,8 @@ export function liveSessionFactory(o: {
   ws?: WsFactory
   /** The Claude voice engine's agent runs; without them that engine is refused. */
   claude?: ClaudeVoiceRuns
-  /** The ElevenLabs key; tests swap it. */
-  elevenLabsKey?: () => string | null
+  /** Each provider's key; tests swap it. */
+  keyOf?: KeyOf
   /** An agent's call the talk answers (?call=): its agent and opener. */
   callOpener?: LiveCallOpener
 }) {
@@ -147,7 +158,7 @@ export function liveSessionFactory(o: {
     if (callId && (!call || !cfg.agents[call.agentId])) return { refuse: CALL_GONE }
     const agent = call ? call.agentId : liveAgentOf(cfg, req.url)
     if (call) o.log(`[voice-live] answering call ${callId} live (agent ${agent})`)
-    if (cfg.voice.live?.engine === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), o, call?.opener)
+    if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), o, call?.opener)
     const qwen = liveConfigOf(cfg)
     if ("refuse" in qwen) return qwen
     let chat: LiveChat | undefined
@@ -160,7 +171,7 @@ export function liveSessionFactory(o: {
     const base = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
     return new LiveSession(socket, {
-      qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      qwen: { ...qwen, instructions, voice: qwen.voice ?? liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -229,30 +240,61 @@ export function claudeVoiceRuns(o: {
   }
 }
 
-/** The Claude voice engine: ElevenLabs hears and speaks, the agent answers. */
+/** The voice a Claude voice talk speaks with: the agent's own ElevenLabs
+ *  voice when ElevenLabs speaks, else the voice picked for the job, else
+ *  the provider's default. */
+export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice): { id: string; rate?: number } {
+  const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
+  const own = tts.provider === "elevenlabs" ? v.elevenlabsVoiceId : null
+  const fallback = tts.provider === "elevenlabs" ? DEFAULT_VOICE_ID : voiceProvider(tts.provider)?.defaultVoice?.tts ?? ""
+  return { id: own || tts.voice || fallback, ...(v.rate ? { rate: v.rate } : {}) }
+}
+
+/** The ears and voice of a Claude voice talk (#2859): the speech-to-text
+ *  and text-to-speech jobs' providers, ElevenLabs when none is picked. */
+export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf): Pick<ClaudeVoiceDeps, "transcribe" | "speak"> | { refuse: string } {
+  const stt = liveSttJob(cfg.voice)
+  const tts = liveTtsJob(cfg.voice)
+  const ears = voiceProvider(stt.provider)
+  const mouth = voiceProvider(tts.provider)
+  if (!ears?.transcriber) return { refuse: `Claude voice cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs or OpenAI for speech to text.` }
+  if (!mouth?.pcmSpeaker) return { refuse: `Claude voice cannot speak through ${mouth?.label ?? tts.provider}: pick ElevenLabs or OpenAI for text to speech.` }
+  for (const p of [ears, mouth]) {
+    if (p.keyEnv && !keyOf(p.id)) return { refuse: `Claude voice needs the ${p.label} key (${p.keyEnv}).` }
+  }
+  return {
+    transcribe: ears.transcriber({ key: keyOf(ears.id) }, stt.model),
+    speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
+  }
+}
+
+/** The Claude voice engine: the jobs' providers hear and speak, the agent answers. */
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
-  usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; elevenLabsKey?: () => string | null
+  usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
-  const key = (o.elevenLabsKey ?? elevenLabsKey)()
-  if (!key) return { refuse: "Claude voice needs an ElevenLabs key (ELEVENLABS_API_KEY)." }
-  const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
+  const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)))
+  if ("refuse" in io) return io
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude,
-    transcribe: elevenLabsTranscriber(key),
-    speak: elevenLabsPcmSpeaker(key, { id: v.elevenlabsVoiceId || DEFAULT_VOICE_ID, rate: v.rate }),
+    agent, via, ...o.claude, ...io,
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),
   })
 }
 
 /** Settings › Voice › Test: opens a session and closes it at once. */
-export async function testLive(config: DaemonConfig, ws?: WsFactory, keyOf: () => string | null = elevenLabsKey): Promise<{ ok: true } | { ok: false; error: string }> {
-  const live = config.voice.live
-  if (live?.engine === "claude") return keyOf() ? { ok: true } : { ok: false, error: "Claude voice needs an ElevenLabs key (ELEVENLABS_API_KEY)." }
-  const q = live?.qwen
+export async function testLive(config: DaemonConfig, ws?: WsFactory, keyOf: KeyOf = (id) => providerKey(config.voice, id)): Promise<{ ok: true } | { ok: false; error: string }> {
+  const job = liveJob(config.voice)
+  if (job.provider === "claude") {
+    const agent = config.node.defaultAgent || Object.keys(config.agents)[0] || ""
+    const io = claudeVoiceIo(config, agent, keyOf)
+    return "refuse" in io ? { ok: false, error: io.refuse } : { ok: true }
+  }
+  // Every other engine tests Qwen Live, whose fields sit beside the button.
+  const q = config.voice.live?.qwen
   if (!q?.apiKey || !q.workspace) return { ok: false, error: "Save the key and the workspace first." }
-  const s = new QwenLive({ apiKey: q.apiKey, workspace: q.workspace, region: q.region, model: q.model }, {}, ws)
+  const voiceModel = job.provider === "qwen" && job.set ? job.model : undefined
+  const s = new QwenLive({ apiKey: q.apiKey, workspace: q.workspace, region: q.region, model: q.model, ...(voiceModel ? { voiceModel } : {}) }, {}, ws)
   try {
     await s.open()
     return { ok: true }

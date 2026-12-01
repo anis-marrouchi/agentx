@@ -709,7 +709,7 @@ describe("wiring", () => {
   const runs = { ask: async () => "", cancel: () => {} }
 
   it("engine claude opens a Claude voice session for the orb's agent", () => {
-    const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => "xi" })
+    const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, keyOf: () => "xi" })
     const s = f(new FakeOrb(), { url: "/voice/live?agent=pm-agent" })
     expect(s).toBeInstanceOf(ClaudeVoiceSession)
   })
@@ -746,7 +746,7 @@ describe("wiring", () => {
   })
 
   it("engine claude with no ElevenLabs key is refused with a reason", async () => {
-    const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => null })
+    const f = liveSessionFactory({ config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, keyOf: () => null })
     expect(f(new FakeOrb(), { url: "/voice/live" })).toEqual({ refuse: expect.stringContaining("ElevenLabs key") })
     expect(await testLive(cfg("claude"), undefined, () => null)).toEqual({ ok: false, error: expect.stringContaining("ElevenLabs") })
     expect(await testLive(cfg("claude"), undefined, () => "xi")).toEqual({ ok: true })
