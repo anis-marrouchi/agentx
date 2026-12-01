@@ -16,7 +16,10 @@ import { Disclosed, EngineLogo } from "./parts"
 import {
   INSTRUCTIONS_MAX, agmComputerHeaders, agmField, agmFieldProblem, agmPicturePath, agmPictureProblem, type AgmComputer,
 } from "../../agents/agent-form"
+import { atList } from "../../daemon/ui/pages/wall-agent-templates"
 
+const TEMPLATES = atList()
+const BLANK_TEMPLATE = "blank"
 const RESTART = "agentx daemon restart --when-idle"
 /** The Select's value for this machine (a Radix item cannot be ""). */
 const HERE = "__here"
@@ -71,7 +74,7 @@ export function AddAgentDialog({ open, onOpenChange, taken, computers }: {
   const close = (v: boolean) => { onOpenChange(v); if (!v) { setDone(""); setKey((k) => k + 1) } }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add agent</DialogTitle>
           <DialogDescription>An agent is a role with its own wake words and workspace.</DialogDescription>
@@ -96,9 +99,26 @@ export function AddAgentForm({ taken, computers, onCancel, onAdded, call = hubCa
   taken: string[]; computers: AgmComputer[]; onCancel: () => void; onAdded: (text: string) => void; call?: Call
 }) {
   const [f, setF] = useState<AddForm>(EMPTY)
+  const [templateKey, setTemplateKey] = useState(BLANK_TEMPLATE)
+  const template = TEMPLATES.find((item) => item.key === templateKey)
   const [picture, setPicture] = useState<File | null>(null)
   const [more, setMore] = useState(false)
   const [error, setError] = useState<{ field?: keyof AddForm | "picture"; text: string } | null>(null)
+  const chooseTemplate = (key: string) => {
+    const preset = TEMPLATES.find((item) => item.key === key)
+    const tier = preset?.engine ?? EMPTY.tier
+    setTemplateKey(key)
+    setF((current) => ({
+      ...current,
+      id: preset?.id ?? EMPTY.id,
+      name: preset?.name ?? EMPTY.name,
+      triggerWords: preset?.triggers ?? EMPTY.triggerWords,
+      tier,
+      model: tier === current.tier ? current.model : EMPTY.model,
+      personality: preset?.purpose ?? EMPTY.personality,
+    }))
+    setError(null)
+  }
   const add = useMutation({
     mutationFn: (v: AddForm) => addAgent(v, picture, call),
     onSuccess: (r, v) => onAdded(addedText(v.id, computers.find((c) => c.id === v.computer), r.warning)),
@@ -127,7 +147,29 @@ export function AddAgentForm({ taken, computers, onCancel, onAdded, call = hubCa
   const input = "h-9 w-full rounded-md border border-input bg-background px-3 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   const here = computers.find((c) => c.here)
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
+    <form onSubmit={submit} className="flex min-w-0 flex-col gap-3" noValidate>
+      <div data-slot="agent-template" className="flex flex-col gap-1 text-sm">
+        <label htmlFor="agent-template">Start from a template</label>
+        <Select value={templateKey} onValueChange={chooseTemplate} disabled={add.isPending}>
+          <SelectTrigger id="agent-template" className="h-9 w-full"><SelectValue>{template?.label ?? "Blank"}</SelectValue></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={BLANK_TEMPLATE}>Blank</SelectItem>
+            {TEMPLATES.map((item) => <SelectItem key={item.key} value={item.key}>{item.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <div aria-live="polite" className="empty:hidden">
+          {template && (
+            <div className="mt-1 border-l border-border pl-3 text-xs text-muted-foreground">
+              <p className="mb-1 font-medium text-foreground">After you add it</p>
+              <ul className="space-y-1">
+                <li>First thing to ask: {template.firstAction}</li>
+                <li>Skills to add: {template.skills.join(", ") || "None needed"}</li>
+                <li>Connections to set up: {template.connections.map(({ label }) => label).join(", ") || "None needed"}</li>
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">Agent id
           <input autoFocus className={input + " font-mono"} value={f.id} onChange={(e) => set("id", e.target.value)} placeholder="sales" autoComplete="off" aria-invalid={error?.field === "id"} />
