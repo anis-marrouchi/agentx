@@ -145,7 +145,7 @@ export function deliverablesOf(r: RequestRecord, plan: Deliverables | null): Del
   return { names: r.deliverables, proofs: r.deliverableProofs ?? [], fromPlan: false }
 }
 
-const normLink = (l: string) => l.trim().replace(/\/+$/, "").toLowerCase()
+export const normLink = (l: string) => l.trim().replace(/\/+$/, "").toLowerCase()
 
 /** Links that are no proof of a deliverable (#692 S6): the checker's own
  *  ref and the home. Issue state alone proves nothing asked. */
