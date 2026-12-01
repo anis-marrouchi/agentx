@@ -5,6 +5,7 @@
 import { CLAUDE_VOICE_TTS_MODEL, elevenLabsPcmSpeaker, elevenLabsSttModel, elevenLabsTranscriber } from "../live/elevenlabs-stream"
 import { DEFAULT_VOICE_ID } from "../agent-voice"
 import { providerError, type VoiceOption, type VoiceProvider } from "./types"
+import { VOICE_KEY_ENVS } from "./ids"
 
 const API = "https://api.elevenlabs.io/v1"
 
@@ -14,7 +15,7 @@ export const elevenlabs: VoiceProvider = {
   id: "elevenlabs",
   label: "ElevenLabs",
   jobs: ["stt", "tts"],
-  keyEnv: "ELEVENLABS_API_KEY",
+  keyEnv: VOICE_KEY_ENVS.elevenlabs,
   defaultModel: { stt: "scribe_v1", tts: CLAUDE_VOICE_TTS_MODEL },
   defaultVoice: { tts: DEFAULT_VOICE_ID },
 

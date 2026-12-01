@@ -7,6 +7,7 @@
 // format the orb plays, streamed as it is made.
 
 import { pipeChunks, providerError, withLimit, type ProviderCtx, type VoiceOption, type VoiceProvider } from "./types"
+import { VOICE_KEY_ENVS } from "./ids"
 
 const API = "https://api.openai.com/v1"
 
@@ -22,7 +23,7 @@ export const openai: VoiceProvider = {
   id: "openai",
   label: "OpenAI",
   jobs: ["stt", "tts"],
-  keyEnv: "OPENAI_API_KEY",
+  keyEnv: VOICE_KEY_ENVS.openai,
   defaultModel: { stt: "gpt-4o-mini-transcribe", tts: "gpt-4o-mini-tts" },
   defaultVoice: { tts: "alloy" },
 

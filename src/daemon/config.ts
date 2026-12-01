@@ -14,7 +14,7 @@ import { sshServerSchema } from "@/agents/ssh-run"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
-import { VOICE_PROVIDER_IDS } from "@/voice/providers/ids"
+import { VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, type VoiceProviderId } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { NOISE_MARKERS } from "@/voice/noise"
 import { FLOOR_DEFAULTS } from "@/voice/floor"
@@ -3717,7 +3717,8 @@ export function literalSecretProblems(raw: any): string[] {
   if (voiceProviders && typeof voiceProviders === "object") {
     for (const [id, p] of Object.entries(voiceProviders as Record<string, any>)) {
       if (p && typeof p === "object" && p.apiKey !== undefined && !isRef(p.apiKey)) {
-        problems.push(`voice.providers.${id}.apiKey: put the value in .env and write "\${${id.toUpperCase()}_API_KEY}" here`)
+        const env = VOICE_KEY_ENVS[id as VoiceProviderId] ?? `${id.toUpperCase()}_API_KEY`
+        problems.push(`voice.providers.${id}.apiKey: put the value in .env and write "\${${env}}" here`)
       }
     }
   }

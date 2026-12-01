@@ -723,7 +723,7 @@ describe("wiring", () => {
     const asked: string[] = []
     const logs: string[] = []
     const f = liveSessionFactory({
-      config: () => c, askUrl: "http://x/ask", usage: usage(), log: (l) => logs.push(l), elevenLabsKey: () => "xi",
+      config: () => c, askUrl: "http://x/ask", usage: usage(), log: (l) => logs.push(l), keyOf: () => "xi",
       claude: { ask: async (a, m) => { asked.push(`${a}:${m}`); return "" }, cancel: () => {} },
       callOpener: (id) => (id === "call-1234" ? { agentId: "coder-agent", opener: "[Call answered] why" } : null),
     })
@@ -736,7 +736,7 @@ describe("wiring", () => {
   })
 
   it("a call that is not on (unknown, ended, or no call service) is refused, so the app goes turn by turn", () => {
-    const base = { config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, elevenLabsKey: () => "xi" }
+    const base = { config: () => cfg("claude"), askUrl: "http://x/ask", usage: usage(), log: () => {}, claude: runs, keyOf: () => "xi" }
     expect(liveSessionFactory({ ...base, callOpener: () => null })(new FakeOrb(), { url: "/voice/live?call=call-1234" })).toEqual({ refuse: CALL_GONE })
     expect(liveSessionFactory(base)(new FakeOrb(), { url: "/voice/live?call=call-1234" })).toEqual({ refuse: CALL_GONE })
     // An agent this node no longer has.

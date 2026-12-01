@@ -240,14 +240,14 @@ export function claudeVoiceRuns(o: {
   }
 }
 
-/** The voice a Claude voice talk speaks with: the agent's own ElevenLabs
- *  voice when ElevenLabs speaks, else the voice picked for the job, else
- *  the provider's default. */
+/** The voice a Claude voice talk speaks with: the voice picked in Settings
+ *  for the job, else the agent's own ElevenLabs voice when ElevenLabs
+ *  speaks, else the provider's default. */
 export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice): { id: string; rate?: number } {
   const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
   const own = tts.provider === "elevenlabs" ? v.elevenlabsVoiceId : null
   const fallback = tts.provider === "elevenlabs" ? DEFAULT_VOICE_ID : voiceProvider(tts.provider)?.defaultVoice?.tts ?? ""
-  return { id: own || tts.voice || fallback, ...(v.rate ? { rate: v.rate } : {}) }
+  return { id: tts.voice || own || fallback, ...(v.rate ? { rate: v.rate } : {}) }
 }
 
 /** The ears and voice of a Claude voice talk (#2859): the speech-to-text

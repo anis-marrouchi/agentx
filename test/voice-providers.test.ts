@@ -3,7 +3,7 @@ import { daemonConfigSchema, literalSecretProblems } from "../src/daemon/config"
 import { claudeVoiceIo, liveConfigOf, testLive } from "../src/daemon/voice-live-wiring"
 import { providerOptions, ProviderOptionsError } from "../src/daemon/voice-providers-api"
 import { applyVoiceSettings, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
-import { missingProviders, providersFor, voiceProvider, VOICE_PROVIDER_IDS, VOICE_PROVIDERS } from "../src/voice/providers"
+import { missingProviders, providersFor, voiceProvider, VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, VOICE_PROVIDERS } from "../src/voice/providers"
 import { liveJob, liveSttJob, liveTtsJob } from "../src/voice/providers/jobs"
 import { providerKey, providerKeyEnvName, saveProviderKey, type ProviderKeyDeps } from "../src/voice/providers/keys"
 import { QWEN_LIVE_VOICE_MODEL } from "../src/voice/live/qwen-live"
@@ -98,13 +98,22 @@ describe("voice.jobs picks the provider, model and voice", () => {
     expect(JSON.parse(calls[1].init.body)).toEqual({ model: "tts-1", voice: "nova", input: "Done.", response_format: "pcm" })
     expect(calls[1].init.headers.Authorization).toBe("Bearer sk-o")
   })
-  it("ElevenLabs speaks the picked voice only for an agent with none of its own", () => {
-    const voice = { jobs: { live: { provider: "claude" }, tts: { provider: "elevenlabs", voice: "picked" } } }
-    const cfg = daemonConfigSchema.parse({ node: { id: "n", name: "n" }, agents: { a: { name: "A", tier: "claude-code", workspace: "/tmp" } }, voice } as any)
+  it("the ElevenLabs voice picked in Settings wins over the agent's own voice", async () => {
+    // pm has its own elevenlabsVoiceId ("mark-voice"), as ten agents do on Anis's Mac.
+    const cfg = parse({ jobs: { live: { provider: "claude" }, tts: { provider: "elevenlabs", voice: "picked" } } })
     const calls = fakeFetch(() => new Uint8Array([1]))
-    expect(claudeVoiceIo(cfg, "a", keys({ elevenlabs: "xi" }))).not.toHaveProperty("refuse")
-    const io = claudeVoiceIo(cfg, "a", keys({ elevenlabs: "xi" })) as any
-    return io.speak("x", signal(), () => {}).then(() => expect(calls[0].url).toContain("/text-to-speech/picked/stream"))
+    const io = claudeVoiceIo(cfg, "pm", keys({ elevenlabs: "xi" }))
+    if ("refuse" in io) throw new Error(io.refuse)
+    await io.speak("x", signal(), () => {})
+    expect(calls[0].url).toContain("/text-to-speech/picked/stream")
+  })
+  it("with no voice picked, ElevenLabs keeps the agent's own voice", async () => {
+    const cfg = parse({ jobs: { live: { provider: "claude" }, tts: { provider: "elevenlabs" } } })
+    const calls = fakeFetch(() => new Uint8Array([1]))
+    const io = claudeVoiceIo(cfg, "pm", keys({ elevenlabs: "xi" }))
+    if ("refuse" in io) throw new Error(io.refuse)
+    await io.speak("x", signal(), () => {})
+    expect(calls[0].url).toContain("/text-to-speech/mark-voice/stream")
   })
   it("refuses a provider that cannot stream into a live talk, and a missing key, with a reason", () => {
     const sys = parse({ jobs: { live: { provider: "claude" }, tts: { provider: "system" } } })
@@ -182,6 +191,12 @@ describe("keys", () => {
       'voice.providers.openai.apiKey: put the value in .env and write "${OPENAI_API_KEY}" here',
     ])
     expect(literalSecretProblems({ voice: { providers: { openai: { apiKey: "${OPENAI_API_KEY}" } } } })).toEqual([])
+  })
+  it("the literal-key hint names the provider's own key name", () => {
+    expect(literalSecretProblems({ voice: { providers: { qwen: { apiKey: "sk-literal" } } } })).toEqual([
+      'voice.providers.qwen.apiKey: put the value in .env and write "${QWEN_LIVE_API_KEY}" here',
+    ])
+    for (const p of VOICE_PROVIDERS) expect(p.keyEnv).toBe(VOICE_KEY_ENVS[p.id])
   })
 
   const deps = (raw: any, has: string[] = []) => {
