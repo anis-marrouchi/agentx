@@ -137,7 +137,7 @@ export const HUB_STATUS_SCRIPT = String.raw`
     el.parentNode.setAttribute('data-tip', 'v' + buildLast.version + (buildLast.commit ? ' · ' + buildLast.commit : '') + (buildLast.startedAt ? ' · since ' + buildWhen(new Date(buildLast.startedAt)) : '') + asOf + '. ' + buildTitle(buildLast));
   }
   // CLI accounts (#2101 P9b): owner only; a 403 leaves the button hidden.
-  var hsAcct = null, hsAcctNote = '';
+  var hsAcct = null, hsAcctNote = '', hsMove = null;
   var HSA_IC = ${HSA_ICONS};
   // The sign-in pop-up for a new account (#2113 D1): the daemon UI's <dialog>, as axConfirm.
   var HSD = { dlg: null, provider: '' };
@@ -190,17 +190,17 @@ export const HUB_STATUS_SCRIPT = String.raw`
     var b = $('hs-acct'), pop = $('hs-acct-pop');
     if (!b || !hsAcct) return;
     b.hidden = false;
-    var said = hubAccountsText(hsAcct);
-    b.setAttribute('data-tip', 'Accounts · ' + said);
+    var said = hubAccountsText(hsAcct, hsMove);
+    b.setAttribute('data-tip', 'Accounts · ' + hubAccountsText(hsAcct) + (hsMove ? ' · ' + hubLastMoveText(hsMove, true) : ''));
     b.innerHTML = 'Accounts<span class="hs__acct-s"> · ' + esc(said) + '</span>';
-    if (!pop.hidden && (force || !hubAccountsTyping(pop, document.activeElement))) pop.innerHTML = hubAccountsHtml(hsAcct, esc, HSA_IC);
+    if (!pop.hidden && (force || !hubAccountsTyping(pop, document.activeElement))) pop.innerHTML = hubAccountsHtml(hsAcct, esc, HSA_IC, hsMove);
     hsDlgPaint(false);
   }
   function hsAccounts(body) {
     return fetch('/api/admin/hub/accounts', body ? { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers()), body: JSON.stringify(body) } : { headers: headers() })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
       .then(function (d) {
-        hsAcct = d.providers || []; hsAcctNote = d.note || ''; hsPaintAccounts(!!body); hsLoginPoll();
+        hsAcct = d.providers || []; hsMove = d.lastMove || null; hsAcctNote = d.note || ''; hsPaintAccounts(!!body); hsLoginPoll();
         // A read that merged duplicate accounts says so (#2113 D9); an action's note is shown by its click.
         var n = $('hsa-note'); if (!body && hsAcctNote && n) n.textContent = hsAcctNote;
         return true;

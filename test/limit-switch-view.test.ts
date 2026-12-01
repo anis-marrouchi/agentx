@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { changeLimitSwitchFromOwner, limitSwitchView } from "../src/agents/limit-switch-view"
+import { changeLimitSwitchFromOwner, latestMove, limitSwitchView } from "../src/agents/limit-switch-view"
+import { hubAccountsHtml, hubAccountsText, hubLastMoveText } from "../src/daemon/ui/pages/hub-status"
 
 // #2351 PR 4: the owner's Settings view and edits of limitSwitch.
 let dir: string, file: string
@@ -58,5 +59,28 @@ describe("changeLimitSwitchFromOwner", () => {
     expect(err({ agent: { id: "nope", clis: [] } })?.[0]).toBe(404)
     expect(err({ agent: { id: "cx", clis: ["claude"] } })?.[1]).toContain("never moved")
     expect(err({ agent: { id: "ops", accepted: ["hook:Stop"] } })).toEqual([409, "ops does not have hook:Stop now: read the list again"])
+  })
+})
+
+describe("last move in the bottom bar and the Accounts picker", () => {
+  it("latestMove picks the newest agent's move, with the CLI's label", () => {
+    expect(latestMove(file)).toBeUndefined()
+    seed({ limitSwitch: { cli: true, mayDropModel: false, order: [], agents: {}, lastMove: {
+      ops: { from: "claude", to: "codex", model: "gpt-6", why: "claude held", at: 5 },
+      coder: { from: "claude", to: "codex", model: "gpt-6", why: "claude held (seven_day)", at: 9 },
+    } } })
+    expect(latestMove(file)).toMatchObject({ agent: "coder", to: "codex", label: "Codex", at: 9 })
+  })
+
+  it("the bar says who moved where and when; the tooltip and picker say why", () => {
+    const now = 1_800_000_000_000
+    const move = { agent: "coder", to: "codex", label: "Codex", model: "gpt-6", why: "claude held (five_hour)", at: now - 2 * 3600_000 }
+    const view = [{ provider: "claude", label: "Claude Code", envVar: "CLAUDE_CONFIG_DIR", signIn: "", active: "default", profiles: [] }] as any
+    expect(hubLastMoveText(move, false, now)).toBe("coder on Codex (auto), 2h ago")
+    expect(hubAccountsText(view, move)).toMatch(/^Claude Code: default · coder on Codex \(auto\), /)
+    expect(hubAccountsText(view)).toBe("Claude Code: default")
+    expect(hubLastMoveText(move, true)).toMatch(/^Moved coder to Codex \(gpt-6\) at .+: claude held \(five_hour\)\. It goes back on its next new chat\.$/)
+    expect(hubAccountsHtml(view, (s) => s, {}, move)).toContain("Moved coder to Codex (gpt-6)")
+    expect(hubAccountsHtml(view, (s) => s)).not.toContain("Moved ")
   })
 })

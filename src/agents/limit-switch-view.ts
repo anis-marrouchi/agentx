@@ -71,6 +71,14 @@ export function limitSwitchView(agents: Agents, file = CLI_ACCOUNTS_FILE, losses
   return { cli: ls.cli, mayDropModel: ls.mayDropModel, order: ls.order, clis, agents: out }
 }
 
+/** The newest CLI move of any agent, for the bottom bar and the Accounts picker. */
+export function latestMove(file = CLI_ACCOUNTS_FILE): (EngineMoveRecord & { agent: string; label: string }) | undefined {
+  const moves = Object.entries(readCliAccounts(file).limitSwitch?.lastMove ?? {})
+  if (!moves.length) return undefined
+  const [agent, m] = moves.reduce((a, b) => (b[1].at > a[1].at ? b : a))
+  return { agent, ...m, label: CLI_PROVIDERS[m.to]?.label ?? m.to }
+}
+
 function safeLosses(losses: typeof fitLosses, workspace: string, tier: string): string[] {
   try { return losses(workspace, tier) } catch { return [] }
 }
