@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.364.2](https://github.com/anis-marrouchi/agentx/compare/v0.364.1...v0.364.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live never cuts its own sentence for the agent's next part ([#2839](https://github.com/anis-marrouchi/agentx/issues/2839)) ([#2861](https://github.com/anis-marrouchi/agentx/issues/2861)) ([11371cc](https://github.com/anis-marrouchi/agentx/commit/11371ccba376c694859728530982ff4c400fc692))
+
 ## [0.364.1](https://github.com/anis-marrouchi/agentx/compare/v0.364.0...v0.364.1) (2026-12-01)
 
 
