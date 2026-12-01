@@ -367,6 +367,26 @@ const agentConfigSchema = z.object({
    *  (buttons/polls/media) on chat channels. Default true — set false to make
    *  the render layer strip any directive and send plain text only. */
   richMessages: z.boolean().default(true),
+  /** Structured output format for JSON-only agents (`"json_object"`,
+   *  `{ type: "json_object" }`, or `{ type: "json_schema", name, schema }`).
+   *  When set, AgentX forwards `response_format` to OpenAI-compatible/DeepSeek
+   *  providers and suppresses conversational rules, landscape, and tool wrappers. */
+  responseFormat: z.union([
+    z.literal("json_object"),
+    z.object({ type: z.literal("json_object") }),
+    z.object({
+      type: z.literal("json_schema"),
+      name: z.string().min(1),
+      schema: z.record(z.string(), z.unknown()),
+      strict: z.boolean().optional(),
+    }),
+  ]).optional(),
+  /** Per-agent task rate limit overrides (`session.rateLimit` sets the
+   *  default across agents: 30/min, 300/hour). Applies on save. */
+  rateLimit: z.object({
+    maxPerMinute: z.number().int().min(1).max(600).optional(),
+    maxPerHour: z.number().int().min(1).max(10_000).optional(),
+  }).optional(),
   maxConcurrent: z.number().default(1),
   /** Hard wall-clock cap on a single Claude Code invocation. Exceeding the
    *  cap sends SIGTERM (exit 143). Default 20 min — bump for devops/coder
@@ -3326,6 +3346,12 @@ export const daemonConfigSchema = z.object({
      *  through. Changing them applies on save, no restart. */
     maxClaudeCodeDispatchesPerHour: z.number().int().min(0).max(10_000).optional(),
     maxClaudeCodeDispatchesPer5h: z.number().int().min(0).max(50_000).optional(),
+    /** Default per-agent sliding-window task rate limit (override per agent
+     *  via `agents.<id>.rateLimit`). Defaults to 30/min and 300/hour. */
+    rateLimit: z.object({
+      maxPerMinute: z.number().int().min(1).max(600).default(30),
+      maxPerHour: z.number().int().min(1).max(10_000).default(300),
+    }).default({}),
     /** Which cold claude-code runs go first when the plan fills up (#2161).
      *  Each class is held past its percent of the plan's 5-hour or weekly
      *  window; a person writing and open conversations are never held by

@@ -21,6 +21,15 @@ export interface GeneratedFile {
   description?: string
 }
 
+export type ResponseFormat =
+  | { type: "json_object" }
+  | {
+      type: "json_schema"
+      name: string
+      schema: Record<string, unknown>
+      strict?: boolean
+    }
+
 export interface ProviderOptions {
   model?: string
   maxTokens?: number
@@ -50,11 +59,7 @@ export interface ProviderOptions {
   toolChoice?: { type: "tool"; name: string }
   /** OpenAI-compatible structured-output passthrough. Anthropic ignores it;
    *  use `toolChoice` there instead. */
-  responseFormat?: {
-    type: "json_schema"
-    name: string
-    schema: Record<string, unknown>
-  }
+  responseFormat?: ResponseFormat
   /** Ask for the token distribution behind the answer. Only meaningful on
    *  OpenAI-compatible providers, and only useful when the answer is a
    *  single token — see src/decisions/backends/local-llm.ts, which is the

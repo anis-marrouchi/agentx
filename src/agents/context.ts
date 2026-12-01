@@ -215,6 +215,12 @@ export interface ContextInput {
     status: "pending" | "approved"
   }
 
+  /** When true, the task requires strict structured/JSON-only output:
+   *  suppress channel prose rules, `[Rules]`, `No source, no number`,
+   *  world-model landscape, and conversational wrappers so the model emits
+   *  pure structured data. */
+  structuredOutput?: boolean
+
   // Message
   message: string
 }
@@ -304,6 +310,40 @@ function buildLayers(input: ContextInput, config: ContextConfig): ContextLayer[]
     config.layerBudgets?.[name] ?? fallback
 
   const layers: ContextLayer[] = []
+
+  // Structured / JSON-only tasks omit conversational channel wrappers,
+  // sourcing rules (`No source, no number`), landscape, and extra metadata so
+  // the prompt stays clean and the model returns only structured data.
+  if (input.structuredOutput) {
+    const artifactLines: string[] = []
+    if (input.replyToText) {
+      artifactLines.push(`[Replying to]: ${input.replyToText.slice(0, 300)}`)
+    }
+    if (input.issueMR) {
+      artifactLines.push(`[${input.issueMR.type} #${input.issueMR.iid}: ${input.issueMR.title}]`)
+    }
+    if (artifactLines.length) {
+      layers.push({
+        name: "artifacts",
+        priority: 6,
+        maxTokens: budget("artifacts", 500),
+        content: artifactLines.join("\n"),
+        tags: ["artifacts"],
+      })
+    }
+    const history = input.groupHistory || input.sessionHistory
+    if (history) {
+      layers.push({
+        name: "history",
+        priority: 7,
+        maxTokens: budget("history", 1200),
+        content: history,
+        tags: ["history", "conversation"],
+        keep: "tail",
+      })
+    }
+    return layers
+  }
 
   // 1. Channel layer
   layers.push(buildChannelLayer(input, budget("channel", 200)))

@@ -46,4 +46,29 @@ describe("RateLimiter.acquire (queueing)", () => {
     expect(rl.usage("x").lastMinute).toBe(2)
     expect(rl.usage("x").lastHour).toBe(2)
   })
+
+  it("defaults allow 12+ consecutive calls in one minute without queueing", async () => {
+    const rl = new RateLimiter()
+    for (let i = 0; i < 12; i++) {
+      const r = rl.check("pro")
+      expect(r.allowed).toBe(true)
+    }
+    expect(rl.usage("pro").lastMinute).toBe(12)
+  })
+
+  it("supports per-agent overrides via setAgentLimit and acquire limits", async () => {
+    const rl = new RateLimiter(2, 100)
+    rl.setAgentLimit("fast", { maxPerMinute: 15 })
+    for (let i = 0; i < 12; i++) {
+      expect(rl.check("fast").allowed).toBe(true)
+    }
+    // Other agents still use default 2/min.
+    expect(rl.check("slow").allowed).toBe(true)
+    expect(rl.check("slow").allowed).toBe(true)
+    expect(rl.check("slow").allowed).toBe(false)
+
+    // Per-call limits override both defaults and stored per-agent limits.
+    const res = await rl.acquire("slow", { limits: { maxPerMinute: 5 } })
+    expect(res.ok).toBe(true)
+  })
 })

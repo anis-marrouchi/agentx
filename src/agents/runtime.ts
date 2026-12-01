@@ -31,6 +31,7 @@ function buildErrorEnvelope(raw: string | undefined | null): { error: string; er
   return { error: renderFriendlyError(friendly), errorKind: friendly.kind }
 }
 import { buildAgentEnv, claudeBillingEnv, withToolPath } from "@/utils/workspace-env"
+import type { ResponseFormat } from "@/agent/providers/types"
 import { withOwnClaudeMd } from "./claude-md-chain"
 import type { AgentDef } from "@/daemon/config"
 import { noteCallUsage, type CallUsage } from "@/daemon/token-tracker"
@@ -125,6 +126,10 @@ export interface AgentTask {
    *  here (instead of in the user-message body) keeps it inside Claude's
    *  cached system prompt across session resumes. */
   systemPromptAppend?: string
+  /** Structured output format for JSON-only tasks (forwarded to
+   *  OpenAI-compatible/DeepSeek `response_format`, suppresses code-gen
+   *  wrappers and sourcing rules). */
+  responseFormat?: ResponseFormat
   /** The caller's own part of `systemPromptAppend` (voice rules, a guest
    *  brief), set by the registry. A warm process started with another one
    *  is respawned (staleHandleReason). */
@@ -2121,8 +2126,9 @@ export async function executeOrchestrator(
     const looksUuid =
       typeof sender === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sender)
+    const isStructured = Boolean(task.responseFormat)
     const acmeContext =
-      task.context?.channel === "web-chat" && looksUuid
+      !isStructured && task.context?.channel === "web-chat" && looksUuid
         ? { userId: sender, agentId: task.agentId || "acme-public" }
         : undefined
 
@@ -2131,8 +2137,9 @@ export async function executeOrchestrator(
     // CLI-backed tiers, but the orchestrator's in-process loop has its
     // own hand-rolled catalog and never reads that file. startMcpPool
     // inside generate()/generateStream() boots them as stdio children
-    // and exposes their tools to the loop.
-    const mcpServers = effectiveMcpConfig(agent)
+    // and exposes their tools to the loop. Structured JSON-only tasks
+    // skip tool servers so the provider enforces raw JSON directly.
+    const mcpServers = isStructured ? {} : effectiveMcpConfig(agent)
     const hasMcp = Object.keys(mcpServers).length > 0
 
     const baseOpts = {
@@ -2146,6 +2153,7 @@ export async function executeOrchestrator(
       context7: false,
       acmeContext,
       providerOpts,
+      responseFormat: task.responseFormat,
       abortSignal: combined.signal,
       // The PR/MR marker and a task worktree note (#2130), at the end of
       // the system prompt as the CLI tiers' --append-system-prompt.

@@ -4,6 +4,7 @@ import type {
   GenerationResult,
   GeneratedFile,
   ProviderOptions,
+  ResponseFormat,
   StreamEvent,
   AnthropicMessage,
   RawGenerationResult,
@@ -76,6 +77,7 @@ export class OpenAIProvider implements AgentProvider {
   name = "openai"
   private apiKey: string
   private baseUrl: string
+  private isDeepseek: boolean
   /** Resolved thinking flag — null when the backend isn't a known
    *  thinking-mode endpoint and the option is irrelevant. */
   private thinkingEnabled: boolean | null
@@ -90,8 +92,8 @@ export class OpenAIProvider implements AgentProvider {
     // DeepSeek defaults to thinking ON — that's the model's own default
     // behavior. Operator can flip it off via providers.<name>.thinking=false.
     // Non-DeepSeek backends ignore the flag entirely.
-    const isDeepseek = this.baseUrl.includes("deepseek.com")
-    this.thinkingEnabled = isDeepseek
+    this.isDeepseek = this.baseUrl.includes("deepseek.com")
+    this.thinkingEnabled = this.isDeepseek
       ? (opts.thinking === false ? false : true)
       : null
     if (!this.apiKey) {
@@ -110,15 +112,18 @@ export class OpenAIProvider implements AgentProvider {
     const maxTokens = options?.maxTokens || DEFAULT_MAX_TOKENS
 
     // OpenAI takes system as just another message with role:"system" at the top.
-    const oaMessages = messages.map((m) => ({ role: m.role, content: m.content }))
+    const oaMessages: Array<{ role: string; content: unknown }> = messages.map((m) => ({ role: m.role, content: m.content }))
 
     const body: Record<string, unknown> = {
       model,
       max_tokens: maxTokens,
       messages: oaMessages,
-      tools: this.legacyToolsAsOpenAI(),
+    }
+    if (!options?.responseFormat) {
+      body.tools = this.legacyToolsAsOpenAI()
     }
     if (options?.temperature !== undefined) body.temperature = options.temperature
+    this.applyResponseFormat(body, oaMessages, options?.responseFormat)
 
     const data = await this.callApi(body)
     return this.parseHighLevelResponse(data)
@@ -371,30 +376,22 @@ export class OpenAIProvider implements AgentProvider {
       model,
       max_tokens: maxTokens,
       messages: oaMessages,
-      tools: tools.map((t) => ({
+    }
+    if (tools.length > 0) {
+      body.tools = tools.map((t) => ({
         type: "function" as const,
         function: {
           name: t.name,
           description: t.description,
           parameters: t.input_schema,
         },
-      })),
-      tool_choice: "auto",
+      }))
+      body.tool_choice = options?.toolChoice
+        ? { type: "function", function: { name: options.toolChoice.name } }
+        : "auto"
     }
     if (options?.temperature !== undefined) body.temperature = options.temperature
-    if (options?.toolChoice) {
-      body.tool_choice = { type: "function", function: { name: options.toolChoice.name } }
-    }
-    if (options?.responseFormat) {
-      body.response_format = {
-        type: "json_schema",
-        json_schema: {
-          name: options.responseFormat.name,
-          schema: options.responseFormat.schema,
-          strict: true,
-        },
-      }
-    }
+    this.applyResponseFormat(body, oaMessages, options?.responseFormat)
     if (options?.logprobs?.enabled) {
       body.logprobs = true
       body.top_logprobs = options.logprobs.topK
@@ -409,17 +406,20 @@ export class OpenAIProvider implements AgentProvider {
     const model = options?.model || process.env.OPENAI_MODEL || DEFAULT_MODEL
     const maxTokens = options?.maxTokens || DEFAULT_MAX_TOKENS
 
-    const oaMessages = messages.map((m) => ({ role: m.role, content: m.content }))
+    const oaMessages: Array<{ role: string; content: unknown }> = messages.map((m) => ({ role: m.role, content: m.content }))
 
     const body: Record<string, unknown> = {
       model,
       max_tokens: maxTokens,
       messages: oaMessages,
-      tools: this.legacyToolsAsOpenAI(),
       stream: true,
       stream_options: { include_usage: true },
     }
+    if (!options?.responseFormat) {
+      body.tools = this.legacyToolsAsOpenAI()
+    }
     if (options?.temperature !== undefined) body.temperature = options.temperature
+    this.applyResponseFormat(body, oaMessages, options?.responseFormat)
 
     let res: Response
     try {
@@ -590,6 +590,49 @@ export class OpenAIProvider implements AgentProvider {
    * resolves `this.thinkingEnabled` and we only emit `enable_thinking:
    * false` when explicitly disabled.
    */
+  /**
+   * Attach `response_format` for structured JSON tasks.
+   * - `json_object`: supported natively by OpenAI and DeepSeek JSON Mode.
+   *   Both APIs require the word "json" in at least one message, so we add a
+   *   concise system line if missing.
+   * - `json_schema`: forwarded verbatim to OpenAI-compatible backends, and
+   *   adapted to `json_object` + schema constraint on DeepSeek endpoints
+   *   (which accept `text` / `json_object`).
+   */
+  private applyResponseFormat(
+    body: Record<string, unknown>,
+    oaMessages: Array<{ role: string; content: unknown }>,
+    responseFormat?: ResponseFormat,
+  ): void {
+    if (!responseFormat) return
+    if (responseFormat.type === "json_object" || this.isDeepseek) {
+      body.response_format = { type: "json_object" }
+      if (responseFormat.type === "json_schema") {
+        const schemaNote = `Return a valid JSON object matching this JSON schema (${responseFormat.name}): ${JSON.stringify(responseFormat.schema)}`
+        const sys = oaMessages.find((m) => m.role === "system" && typeof m.content === "string")
+        if (sys) sys.content = `${sys.content}\n\n${schemaNote}`
+        else oaMessages.unshift({ role: "system", content: schemaNote })
+      }
+      const hasJsonKeyword = oaMessages.some(
+        (m) => typeof m.content === "string" && /\bjson\b/i.test(m.content),
+      )
+      if (!hasJsonKeyword) {
+        const sys = oaMessages.find((m) => m.role === "system" && typeof m.content === "string")
+        if (sys) sys.content = `${sys.content}\n\nRespond with a single valid JSON object only.`
+        else oaMessages.unshift({ role: "system", content: "Respond with a single valid JSON object only." })
+      }
+      return
+    }
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: responseFormat.name,
+        schema: responseFormat.schema,
+        strict: responseFormat.strict ?? true,
+      },
+    }
+  }
+
   private maybeDeepseekExtras(body: Record<string, unknown>): Record<string, unknown> {
     if (this.thinkingEnabled === null) return body  // not a thinking-mode backend
     if (this.thinkingEnabled === false) return { ...body, enable_thinking: false }
