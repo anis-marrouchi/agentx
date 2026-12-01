@@ -1,5 +1,6 @@
 // --- Settings › Machine (#2101 ST3b) ---
 //
+// First, Switch on low limit (#2351 PR 4, LimitSwitchGroup.tsx).
 // The mock's Machine (settings-mock/full/machine.html): screen capture with
 // its rare tuning under Advanced, the recent frames buffer, and agentx.json
 // itself. Each screen field saves on its own as a partial patch (POST
@@ -12,6 +13,7 @@ import { useEffect, useState } from "react"
 import { apiGet } from "../api"
 import { Button, Icon, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue, Switch, cn } from "../ui"
 import { NumberField, STATE_KEY, WriteNote, useWorkState, useWrite, type Note } from "./fields"
+import LimitSwitchGroup from "./LimitSwitchGroup"
 import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows } from "./parts"
 import { paneDef, rowDef } from "./panes"
 import { BUILT_IN_REGIONS, kb, regionsPatch, regionsText, type ScreenState, type SystemState } from "./system-data"
@@ -45,6 +47,8 @@ export default function MachinePane() {
     <>
       <PaneHeader pane={paneDef(PANE)} />
       <div className="flex flex-col gap-8">
+        <LimitSwitchGroup />
+
         <SettingsGroup pane={PANE} row="screen">
           {state.isPending ? <SkeletonRows /> : state.isError ? (
             <ErrorLine text={`Could not read agentx.json: ${(state.error as Error).message}`} onRetry={() => state.refetch()} />

@@ -4,6 +4,11 @@ import type { SettingsRowDef } from "../panes"
 
 // System › Machine (#2101 ST3b): screen capture, recent frames, agentx.json.
 export const MACHINE_ROWS = [
+  // Switch on low limit (#2351 PR 4): kept in cli-accounts.json, not agentx.json.
+  { id: "ls", label: "Switch on low limit", help: "When Claude Code is held, start new runs on another CLI with room. Off by default.", words: "limit quota held usage codex cli engine switch move" },
+  { id: "ls-cli", label: "Move to another CLI", help: "Only agents you allow below move, with the same or closest model. They go back on their next new chat.", words: "switch cli codex limit held move engine" },
+  { id: "ls-drop", label: "Smaller model when no CLI has room", help: "Only when a model's own weekly window is full; the agent stays on Claude Code.", words: "drop model smaller sonnet opus weekly limit" },
+  { id: "ls-agents", label: "Agents that may move", help: "What the other CLI would not load is listed; tick it to allow the move anyway.", words: "agent allow move fit check skills mcp hooks lose" },
   { id: "screen", label: "Screen capture", help: "Each capture is cropped and scaled, and taken when something changes or settles. Same as agentx screen config.", words: "screen capture agentx screen config" },
   { id: "sc-pixels", label: "Pixel budget per frame", help: "Larger captures are scaled down to fit.", words: "screen capture max pixels" },
   { id: "sc-interval", label: "Look every", help: "Time between two looks while an agent waits for a change.", words: "screen capture interval ms" },
