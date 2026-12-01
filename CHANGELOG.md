@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.356.1](https://github.com/anis-marrouchi/agentx/compare/v0.356.0...v0.356.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **hub:** Done, Drop and Hand to carry a close note again ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R18 C1) ([#2830](https://github.com/anis-marrouchi/agentx/issues/2830)) ([8e37dcc](https://github.com/anis-marrouchi/agentx/commit/8e37dcc580738f77b875c24c263724dc26047228))
+
 ## [0.356.0](https://github.com/anis-marrouchi/agentx/compare/v0.355.1...v0.356.0) (2026-12-01)
 
 
