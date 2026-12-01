@@ -173,10 +173,103 @@ describe("ClaudeVoiceSession", () => {
     } })
     await s.start()
     talk(orb)
-    await until(() => said.length === 1)
+    await until(() => said.length === 2)
     await until(() => orb.events.some((e) => e.type === "working" && e.tasks === 0))
     expect(orb.events.filter((e) => e.type === "working").map((e) => e.doing ?? null))
       .toEqual(["Searching the web", "Reading a web page", null])
+    // The first line is said too; the quick second call only shows (#2838).
+    expect(said).toEqual(["Searching the web", "Found it."])
+  })
+
+  describe("says the step line while the voice is quiet (#2838, Anis 12-01)", () => {
+    const sleep = (n: number) => new Promise((r) => setTimeout(r, n))
+
+    it("says the pill's own words, soon after the call, and logs how soon", async () => {
+      const { s, orb, said, logs } = session({ ask: async (_a, _m, on) => { on.onTool("Checking GitHub"); await sleep(20); on.onText("Two PRs are open."); return "" } })
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 2)
+      const pill = orb.events.find((e) => e.type === "working" && e.doing)?.doing
+      expect(said).toEqual([pill, "Two PRs are open."])
+      expect(logs.some((l) => /turn 1 said step line \d+ ms after the call/.test(l))).toBe(true)
+    })
+
+    it("not said while an answer sentence is still queued or playing", async () => {
+      const { s, orb, said } = session({
+        ask: async (_a, _m, on) => { on.onText("Let me check GitHub. "); on.onTool("Checking GitHub"); on.onText("Two PRs are open."); return "" },
+        speak: async (text, _sig, onPcm) => { said.push(text); await sleep(5); onPcm(Buffer.alloc(48)) },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 2)
+      await sleep(30)
+      expect(said).toEqual(["Let me check GitHub.", "Two PRs are open."])
+    })
+
+    it("back-to-back calls: the same line is never said twice, a new one not within 3 s", async () => {
+      const { s, orb, said } = session({
+        ask: async (_a, _m, on) => {
+          on.onTool("Checking GitHub"); await sleep(20)
+          on.onTool("Reading a file"); await sleep(20)
+          on.onTool("Checking GitHub"); await sleep(20)
+          on.onText("Done."); return ""
+        },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => said.includes("Done."))
+      expect(said).toEqual(["Checking GitHub", "Done."])
+    })
+
+    it("held while the person speaks, said once they stop", async () => {
+      let go!: () => void
+      let n = 0
+      const { s, orb, said } = session({
+        transcribe: async () => (++n === 1 ? "what is open" : ""),
+        ask: async (_a, _m, on, signal) => {
+          await new Promise<void>((r) => { go = r; signal.addEventListener("abort", () => r()) })
+          on.onTool("Checking GitHub")
+          await new Promise((r) => setTimeout(r, 400))
+          on.onText("Two PRs.")
+          return ""
+        },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => typeof go === "function")
+      orb.mic(ms(400, SPEECH)) // the person speaks, the voice is quiet
+      go() // the tool call starts while they speak
+      await sleep(100)
+      expect(said).toEqual([])
+      orb.mic(ms(900, QUIET)) // they stop (a sound with no words)
+      await until(() => said.length >= 1, 2000)
+      expect(said[0]).toBe("Checking GitHub")
+    })
+
+    it("cut-in over the step line stops it, and the words go with the next turn", async () => {
+      const asked: string[] = []
+      let n = 0
+      const { s, orb, said, cancelled } = session({
+        transcribe: async () => (++n === 1 ? "book a meeting" : "with Hakim"),
+        ask: async (_a, m, on, signal) => {
+          asked.push(m)
+          if (asked.length > 1) return "Booked."
+          on.onTool("Checking the calendar")
+          await new Promise((r) => signal.addEventListener("abort", r))
+          return ""
+        },
+        speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000 * 2)) }, // 2 s of voice
+      })
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 1)
+      orb.mic(ms(400, SPEECH)) // the person speaks over the step line
+      expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+      expect(cancelled).toEqual(["pm-agent"])
+      orb.mic(ms(900, QUIET))
+      await until(() => asked.length === 2)
+      expect(asked[1]).toBe("book a meeting with Hakim") // a step line is not an answer
+    })
   })
 
   it("cut-in: speech over the voice flushes the orb, stops the turn and cancels its run", async () => {

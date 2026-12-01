@@ -21,6 +21,11 @@
 // call) stops the answer only once it is written down and has words; a
 // sound with no words leaves the answer going. While the person speaks,
 // or their words are being written down, the next line waits (#2839).
+// While the agent runs a tool and the voice is quiet, the voice says the
+// same short line the orb's pill shows ("Searching the web"), so the wait
+// is filled and speech and text agree (#2838, Anis 12-01). It is said only
+// in a silence, holds while the person speaks like any line, never the
+// same line twice in a row, and not again within STEP_GAP_MS.
 // Every step's time is logged per turn ([voice-live] … timings), from the
 // end of speech (after the endpointer's silence wait): written down, agent
 // started (its steps done and its process ready), first words of the agent,
@@ -40,6 +45,9 @@ const PLAY_SLACK_MS = 300
 /** Longest a line waits for the person to stop speaking (a noisy room). */
 const HOLD_MAX_MS = 8_000
 const HOLD_POLL_MS = 50
+/** Least time between two spoken step lines: quick calls in a row are
+ *  shown on the pill but said once (#2838). */
+const STEP_GAP_MS = 3_000
 
 export interface ClaudeVoiceDeps {
   agent: string
@@ -231,10 +239,31 @@ export class ClaudeVoiceSession {
     let streamed = false
     let working = false
     let doingSent = ""
+    /** Lines queued or being said: 0 means the voice is quiet. */
+    let busy = 0
+    let stepSaid = ""
+    let stepAt = -Infinity
+    const enqueue = (say: () => Promise<void>): void => {
+      busy++
+      chain = chain.then(() => (live() ? say() : undefined)).finally(() => { busy-- })
+    }
     const queue = (sentence: string): void => {
       const line = speakable(sentence)
       if (!line) return
-      chain = chain.then(() => (live() ? this.say(t, line, () => { if (!t.spoke) mark("first audio") }) : undefined))
+      enqueue(() => this.say(t, line, () => { if (!t.spoke) mark("first audio") }))
+    }
+    // The pill's line, said out loud while the voice is quiet (#2838).
+    const sayStep = (doing: string): void => {
+      const at = this.now()
+      if (busy || doing === stepSaid || at - stepAt < STEP_GAP_MS) return
+      stepSaid = doing
+      stepAt = at
+      let heard = false
+      enqueue(() => this.say(t, doing, () => {
+        if (heard) return
+        heard = true
+        this.d.log(`[voice-live] ${this.id} turn ${t.n} said step line ${this.now() - at} ms after the call`)
+      }, true))
     }
     t.asking = true
     try {
@@ -253,6 +282,7 @@ export class ClaudeVoiceSession {
           working = true
           if (doing) doingSent = doing
           this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })
+          if (doing) sayStep(doing)
         },
       }, t.ac.signal)
       t.asking = false
@@ -290,8 +320,10 @@ export class ClaudeVoiceSession {
     if (held >= HOLD_POLL_MS && !t.ac.signal.aborted) this.d.log(`[voice-live] ${this.id} turn ${t.n} held a line ${held} ms while the person spoke`)
   }
 
-  /** Says one line in this turn, unless the turn was stopped. */
-  private async say(t: Turn, line: string, first?: () => void): Promise<void> {
+  /** Says one line in this turn, unless the turn was stopped. A step line
+   *  is not an answer: it leaves `spoke` alone, so words cut in over it
+   *  still go with the next turn. */
+  private async say(t: Turn, line: string, first?: () => void, step = false): Promise<void> {
     await this.floorFree(t)
     if (t.ac.signal.aborted || this.ended) return
     let odd: Buffer | null = null
@@ -304,7 +336,7 @@ export class ClaudeVoiceSession {
         if (odd) b = b.subarray(0, b.length - 1)
         if (!b.length) return
         first?.()
-        t.spoke = true
+        if (!step) t.spoke = true
         this.playUntil = Math.max(this.playUntil, this.now()) + b.length / OUT_BYTES_PER_MS
         try { this.orb.send(b) } catch { /* the orb is gone */ }
       })
