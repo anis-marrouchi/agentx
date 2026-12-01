@@ -17,6 +17,10 @@
 // drops what it has queued (flush) and this turn stops: no more sentences,
 // and its agent run is cancelled. Words said while the agent is still
 // thinking (nothing said yet) go with the next turn, so nothing is lost.
+// A turn heard while the voice is quiet (between sentences, during a tool
+// call) stops the answer only once it is written down and has words; a
+// sound with no words leaves the answer going. While the person speaks,
+// or their words are being written down, the next line waits (#2839).
 // Every step's time is logged per turn ([voice-live] … timings), from the
 // end of speech (after the endpointer's silence wait): written down, agent
 // started (its steps done and its process ready), first words of the agent,
@@ -33,6 +37,9 @@ export const CLAUDE_VOICE_MODEL = "claude-voice"
 const OUT_BYTES_PER_MS = 48
 /** The orb's own playback lags what was sent by about this much. */
 const PLAY_SLACK_MS = 300
+/** Longest a line waits for the person to stop speaking (a noisy room). */
+const HOLD_MAX_MS = 8_000
+const HOLD_POLL_MS = 50
 
 export interface ClaudeVoiceDeps {
   agent: string
@@ -70,6 +77,8 @@ export class ClaudeVoiceSession {
   private turn: Turn | null = null
   /** The latest turn, kept after it ends so its unanswered words can carry. */
   private last: Turn | null = null
+  /** Turns whose speech is still being written down. */
+  private hearing = new Set<Turn>()
   private cancelledAt = 0
   private turns = 0
   private ended = false
@@ -99,6 +108,7 @@ export class ClaudeVoiceSession {
     if (this.ended) return
     this.ended = true
     if (this.turn) this.abort(this.turn)
+    for (const h of this.hearing) h.ac.abort()
     this.ep.reset()
     this.text({ type: "end", reason, fallback: false })
     try { this.orb.close(1000) } catch { /* already gone */ }
@@ -163,24 +173,47 @@ export class ClaudeVoiceSession {
 
   private async run(audio: Buffer): Promise<void> {
     const endAt = this.now()
+    const t: Turn = { n: ++this.turns, ac: new AbortController(), words: "", spoke: false, asking: false }
+    const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
+    const times: string[] = []
+    const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
+
+    // Written down first: the answer under way goes on until these are
+    // known to be words. A cough, a door or the voice's own echo tail used
+    // to stop the agent mid-answer here (#2839, Anis 12-01: "he cuts
+    // himself off").
+    let heard = ""
+    let failed: unknown = null
+    this.hearing.add(t)
+    try {
+      heard = await this.d.transcribe(wavOf(audio), t.ac.signal)
+    } catch (e) {
+      failed = e
+    } finally {
+      this.hearing.delete(t)
+    }
+    if (this.ended || t.ac.signal.aborted) return
+    if (!failed && !heard.trim()) {
+      // Nothing said: the answer under way, if any, carries on, and the
+      // last turn's unanswered words still wait for more.
+      if (this.turn) this.d.log(`[voice-live] ${this.id} turn ${t.n} nothing heard, turn ${this.turn.n} goes on`)
+      return
+    }
+    // Words (or speech we could not write down): they take over.
     const prev = this.turn
     // Said but not answered yet (the agent was still thinking, or speech to
     // text failed): those words go with these. Read from the last turn even
     // when a cut-in already stopped it.
     const carried = this.last && !this.last.spoke ? this.last.words : ""
-    if (prev) this.abort(prev)
-    const t: Turn = { n: ++this.turns, ac: new AbortController(), words: "", spoke: false, asking: false }
+    if (prev) {
+      this.d.log(`[voice-live] ${this.id} turn ${prev.n} stopped: new words in turn ${t.n}`)
+      this.abort(prev)
+    }
     this.turn = t
     this.last = t
-    const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
-    const times: string[] = []
-    const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
 
-    let heard = ""
-    try {
-      heard = await this.d.transcribe(wavOf(audio), t.ac.signal)
-    } catch (e: any) {
-      if (!live()) return
+    if (failed) {
+      const e: any = failed
       this.d.log(`[voice-live] ${this.id} turn ${t.n} speech to text failed: ${String(e?.message ?? e).slice(0, 160)}`)
       await this.say(t, "Sorry, I didn't catch that. Say it again?")
       // The apology is not an answer: earlier words wait for the next turn.
@@ -192,12 +225,6 @@ export class ClaudeVoiceSession {
     if (!live()) return
     mark("written down")
     t.words = [carried, heard.trim()].filter(Boolean).join(" ")
-    if (!heard.trim()) {
-      // Nothing said (a cough, a door): the earlier words wait for more.
-      if (carried) t.words = carried
-      else this.turn = null
-      return
-    }
 
     const cutter = new SentenceCutter()
     let chain = Promise.resolve()
@@ -251,8 +278,22 @@ export class ClaudeVoiceSession {
     }
   }
 
+  /** Waits while the person speaks, or what they just said is still being
+   *  written down: the voice never starts a line over them (#2839). Capped,
+   *  so a noisy room cannot hold the answer for good. */
+  private async floorFree(t: Turn): Promise<void> {
+    const from = this.now()
+    while (!t.ac.signal.aborted && !this.ended && (this.ep.speaking || this.hearing.size) && this.now() - from < HOLD_MAX_MS) {
+      await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+    }
+    const held = this.now() - from
+    if (held >= HOLD_POLL_MS && !t.ac.signal.aborted) this.d.log(`[voice-live] ${this.id} turn ${t.n} held a line ${held} ms while the person spoke`)
+  }
+
   /** Says one line in this turn, unless the turn was stopped. */
   private async say(t: Turn, line: string, first?: () => void): Promise<void> {
+    await this.floorFree(t)
+    if (t.ac.signal.aborted || this.ended) return
     let odd: Buffer | null = null
     try {
       await this.d.speak(line, t.ac.signal, (pcm) => {

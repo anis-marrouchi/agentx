@@ -299,6 +299,96 @@ describe("ClaudeVoiceSession", () => {
     expect(cancelled).toEqual(["pm-agent"])
   })
 
+  describe("no self cut-off, no talking over the person (#2839, Anis 12-01)", () => {
+    const sleep = (n: number) => new Promise((r) => setTimeout(r, n))
+    /** An answer in two parts with a quiet gap between (a tool call). */
+    function twoPart(heardAfter: string) {
+      let gap!: () => void
+      let n = 0
+      const asked: string[] = []
+      const said: string[] = []
+      const t = session({
+        transcribe: async () => (++n === 1 ? "what is on my list" : heardAfter),
+        ask: async (_a, m, on, signal) => {
+          asked.push(m)
+          if (asked.length > 1) return "Sure."
+          on.onText("First sentence. ")
+          await new Promise<void>((r) => { gap = r; signal.addEventListener("abort", () => r()) })
+          on.onText("Second sentence.")
+          return ""
+        },
+        speak: async (text, _sig, onPcm) => { said.push(text); await sleep(5); onPcm(Buffer.alloc(48)) },
+      })
+      return { ...t, said, asked, gap: () => gap() }
+    }
+
+    it("a sound with no words between two sentences leaves the answer going", async () => {
+      const { s, orb, said, cancelled, logs, gap } = twoPart("")
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 1)
+      await sleep(320) // the voice is quiet: the agent runs a tool
+      talk(orb) // a cough
+      await until(() => logs.some((l) => l.includes("nothing heard")))
+      gap()
+      await until(() => said.length === 2)
+      expect(said).toEqual(["First sentence.", "Second sentence."])
+      expect(cancelled).toEqual([])
+      expect(logs.find((l) => l.includes("nothing heard"))).toMatch(/turn 2 nothing heard, turn 1 goes on/)
+    })
+
+    it("agent mid-sentence when the next part arrives: the sentence finishes, the next comes after", async () => {
+      let mid!: () => void
+      const order: string[] = []
+      const { s, orb } = session({
+        ask: async (_a, _m, on) => { on.onText("First sentence. "); await new Promise<void>((r) => { mid = r }); on.onText("Then the result."); return "" },
+        speak: async (text, _sig, onPcm) => {
+          order.push(`start ${text}`)
+          if (text === "First sentence.") { mid(); await sleep(20) } // the result arrives mid-sentence
+          onPcm(Buffer.alloc(48))
+          order.push(`end ${text}`)
+        },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => order.length === 4)
+      expect(order).toEqual(["start First sentence.", "end First sentence.", "start Then the result.", "end Then the result."])
+    })
+
+    it("the person is speaking when a line is ready: nothing is said until they stop", async () => {
+      const { s, orb, said, logs, gap } = twoPart("")
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 1)
+      await sleep(320)
+      const before = orb.audio.length
+      orb.mic(ms(400, SPEECH)) // the person starts speaking, the voice is quiet
+      gap() // the second part arrives while they speak
+      await sleep(100)
+      expect(said).toEqual(["First sentence."])
+      expect(orb.audio.length).toBe(before)
+      orb.mic(ms(900, QUIET)) // they stop (no words came out of it)
+      await until(() => said.length === 2)
+      expect(said[1]).toBe("Second sentence.")
+      expect(logs.some((l) => /turn 1 held a line \d+ ms while the person spoke/.test(l))).toBe(true)
+    })
+
+    it("new words while the voice is quiet take over, with the unanswered words", async () => {
+      const { s, orb, said, asked, cancelled, logs } = twoPart("and the budget")
+      await s.start()
+      talk(orb)
+      await until(() => said.length === 1)
+      await sleep(320)
+      talk(orb)
+      await until(() => asked.length === 2)
+      await until(() => said.length === 2)
+      expect(asked[1]).toBe("and the budget") // turn 1 already spoke: its words were answered
+      expect(said).toEqual(["First sentence.", "Sure."])
+      expect(cancelled).toEqual(["pm-agent"])
+      expect(logs.some((l) => l.includes("turn 1 stopped: new words in turn 2"))).toBe(true)
+    })
+  })
+
   it("says out loud when the agent run fails, and when speech to text fails", async () => {
     const a = session({ ask: async () => { throw new Error("boom") } })
     await a.s.start()
