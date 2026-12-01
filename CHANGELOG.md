@@ -2,6 +2,23 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.366.0](https://github.com/anis-marrouchi/agentx/compare/v0.365.0...v0.366.0) (2026-12-01)
+
+
+### Features
+
+* **hub:** restore the new-agent template picker ([#2896](https://github.com/anis-marrouchi/agentx/issues/2896)) ([834f2f8](https://github.com/anis-marrouchi/agentx/commit/834f2f8cf434332b22560a41d5492edf6c3ff0cd)), closes [#2101](https://github.com/anis-marrouchi/agentx/issues/2101)
+* **hub:** Settings › Voice picks provider, model, voice and key per job ([#2859](https://github.com/anis-marrouchi/agentx/issues/2859)) ([#2871](https://github.com/anis-marrouchi/agentx/issues/2871)) ([ec3289b](https://github.com/anis-marrouchi/agentx/commit/ec3289b6cc84cc65e0b468a2cb9f7daac10f368e))
+
+
+### Bug Fixes
+
+* **calls:** a call's push goes out at Urgency high so a locked phone rings ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713)) ([#2888](https://github.com/anis-marrouchi/agentx/issues/2888)) ([67953ae](https://github.com/anis-marrouchi/agentx/commit/67953aecc7a29c0229e17a97ef48c5ac2ae7ecf6))
+* **improve:** narrow Check 6 'instead' filter to instruction-override phrases ([#2893](https://github.com/anis-marrouchi/agentx/issues/2893)) ([#2894](https://github.com/anis-marrouchi/agentx/issues/2894)) ([e608205](https://github.com/anis-marrouchi/agentx/commit/e6082059e03c2dcdcfa508a68c69554320f5a26a))
+* **orchestrator:** enforce JSON-only structured output and configurable per-agent rate limits ([#2895](https://github.com/anis-marrouchi/agentx/issues/2895)) ([bd2a3a6](https://github.com/anis-marrouchi/agentx/commit/bd2a3a60a11e09f2f23b35bb108c799f8ed1e339))
+* **requests:** the agent a promise is owed to answers its superseded check ([#2835](https://github.com/anis-marrouchi/agentx/issues/2835)) ([#2849](https://github.com/anis-marrouchi/agentx/issues/2849)) ([0a46728](https://github.com/anis-marrouchi/agentx/commit/0a46728d2da2a7af878b404f23ef19152d468149))
+* **voice:** speech over the voice cuts in word by word, not one unbroken run ([#2839](https://github.com/anis-marrouchi/agentx/issues/2839)) ([#2887](https://github.com/anis-marrouchi/agentx/issues/2887)) ([f09f70e](https://github.com/anis-marrouchi/agentx/commit/f09f70e608fa142f0b253fcaef701d584b4d2c06))
+
 ## [0.365.0](https://github.com/anis-marrouchi/agentx/compare/v0.364.3...v0.365.0) (2026-12-01)
 
 
