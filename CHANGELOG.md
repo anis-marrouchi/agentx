@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.358.0](https://github.com/anis-marrouchi/agentx/compare/v0.357.0...v0.358.0) (2026-12-01)
+
+
+### Features
+
+* **phone:** live talk in Talk to AgentX ([#2823](https://github.com/anis-marrouchi/agentx/issues/2823) PR B) ([#2826](https://github.com/anis-marrouchi/agentx/issues/2826)) ([321d6c0](https://github.com/anis-marrouchi/agentx/commit/321d6c032651a1f5991448b98cb2de382279d238))
+* **phone:** live talk relay /api/app/voice/live ([#2823](https://github.com/anis-marrouchi/agentx/issues/2823) PR A) ([#2827](https://github.com/anis-marrouchi/agentx/issues/2827)) ([ff58e78](https://github.com/anis-marrouchi/agentx/commit/ff58e78ae4cb8bd2b54145957b711bfd95bf85c1))
+
 ## [0.357.0](https://github.com/anis-marrouchi/agentx/compare/v0.356.1...v0.357.0) (2026-12-01)
 
 
