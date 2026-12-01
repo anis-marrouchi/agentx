@@ -233,6 +233,7 @@ To check the phone:
 - **No notification banner on the Mac for a call**: this is expected while the pill rings. Look at the pill. If AgentX Voice isn't running, the call goes to your phone instead.
 - **The app says `This call is not on this computer`**: the agent runs on another computer than the one that hosts the phone app. Answer it in AgentX Voice there.
 - **The app says `Answered somewhere else` or `Missed call`**: the call was answered on the Mac, or rang out, before you tapped.
+- **The Android phone rings only while it is unlocked**: older daemons sent the call's push at normal urgency, which a locked, dozing phone holds back until it wakes. Calls now go out at high urgency. If it still does not ring, on a Xiaomi phone run **Let AgentX ring when closed** (long-press the app icon), and let Chrome run in the background without battery limits.
 - **The Android call screen shows only as a banner on the lock screen**: on Android 14 or later, allow **Settings › Apps › AgentX › Full screen notifications**. To check, run `adb logcat -s AgentXCall` during a call: the line `full-screen intent allowed: false` means it is still off.
 - **The agent says you are busy, but you are not in a call**: AgentX Voice was in a turn of yours or recording. The call rings as soon as that ends.
 - **`has no call waiting or ringing`**: the agent tried to withdraw a call that was already answered, missed or ended.

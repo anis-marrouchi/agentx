@@ -74,6 +74,16 @@ describe("PushAdapter", () => {
     expect(store.recent(10)).toMatchObject([{ title: "Hello", body: "World", delivered: 2, deviceId: null }])
   })
 
+  it("sends a call at Urgency high so a locked phone wakes, and other pushes at the default", async () => {
+    store.subscribe(sub(1))
+    const opts: any[] = []
+    const a = adapter(async (_s, _p, o) => { opts.push(o) })
+    await a.send({ channel: "push", chatId: "default", text: "DevOps is calling", ring: { callId: "call-1", state: "ringing", urgent: false } })
+    await a.send({ channel: "push", chatId: "default", text: "Missed call", ring: { callId: "call-1", state: "missed", urgent: false } })
+    await a.send({ channel: "push", chatId: "default", text: "Plan finished" })
+    expect(opts.map((o) => o.urgency)).toEqual(["high", "high", undefined])
+  })
+
   it("addresses one phone by its device id", async () => {
     store.subscribe(sub(1)); store.subscribe(sub(2, "tok_b"))
     const hit: string[] = []
