@@ -40,8 +40,9 @@ export interface ClaudeVoiceDeps {
   /** Writes a WAV recording down; "" when nothing was said. */
   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<string>
   /** One agent run. `onText` gets the answer's text as it is written,
-   *  `onTool` each tool call. Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void }, signal: AbortSignal) => Promise<string>
+   *  `onTool` each tool call, with what it is doing in plain words when
+   *  known (#2838). Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void }, signal: AbortSignal) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -192,6 +193,7 @@ export class ClaudeVoiceSession {
     let chain = Promise.resolve()
     let streamed = false
     let working = false
+    let doingSent = ""
     const queue = (sentence: string): void => {
       const line = speakable(sentence)
       if (!line) return
@@ -205,10 +207,14 @@ export class ClaudeVoiceSession {
           if (!streamed) { streamed = true; mark("first words") }
           for (const s of cutter.push(delta)) queue(s)
         },
-        onTool: () => {
-          if (!live() || working) return
+        onTool: (doing) => {
+          if (!live()) return
+          // A frame only when something changed: the first tool call, or a
+          // new step line for the orb's pill (#2838).
+          if (working && (!doing || doing === doingSent)) return
           working = true
-          this.text({ type: "working", tasks: 1 })
+          if (doing) doingSent = doing
+          this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })
         },
       }, t.ac.signal)
       t.asking = false

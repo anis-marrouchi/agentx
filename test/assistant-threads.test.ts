@@ -77,3 +77,26 @@ describe("assistant conversations", () => {
     expect(ASSISTANT_SCRIPT).toContain("if(pending)poll=setTimeout")
   })
 })
+
+describe("doing (#2838)", () => {
+  it("shows on the pending row only, and clears when the run ends", () => {
+    const s = store()
+    const t = s.createThread("helper", null, "Search the web")
+    const seq = s.appendTurn(t.id, "Search the web")
+    s.setDoing(t.id, seq, "Searching the web")
+    expect(s.messages(t.id).find((m) => m.seq === seq)?.doing).toBe("Searching the web")
+    expect(s.messages(t.id).find((m) => m.role === "user")?.doing).toBeUndefined()
+    s.resolve(t.id, seq, "Found it.", "done")
+    expect(s.messages(t.id).find((m) => m.seq === seq)?.doing).toBeUndefined()
+  })
+
+  it("is never written to the database", () => {
+    const s = store()
+    const t = s.createThread("helper", null, "q")
+    const seq = s.appendTurn(t.id, "q")
+    s.setDoing(t.id, seq, "Reading a file")
+    closeDb()
+    const again = new AssistantStore(openDb({ path: join(dir, "db.sqlite") })!)
+    expect(again.messages(t.id).find((m) => m.seq === seq)?.doing).toBeUndefined()
+  })
+})

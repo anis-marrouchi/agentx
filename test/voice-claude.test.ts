@@ -145,6 +145,19 @@ describe("ClaudeVoiceSession", () => {
     expect(orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 0])
   })
 
+  it("sends the step line on the working frame, only when it changes (#2838)", async () => {
+    const { s, orb, said } = session({ ask: async (_a, _m, on) => {
+      on.onTool("Searching the web"); on.onTool("Searching the web"); on.onTool(); on.onTool("Reading a web page")
+      on.onText("Found it."); return "Found it."
+    } })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    await until(() => orb.events.some((e) => e.type === "working" && e.tasks === 0))
+    expect(orb.events.filter((e) => e.type === "working").map((e) => e.doing ?? null))
+      .toEqual(["Searching the web", "Reading a web page", null])
+  })
+
   it("cut-in: speech over the voice flushes the orb, stops the turn and cancels its run", async () => {
     let release!: () => void
     const { s, orb, said, cancelled } = session({
@@ -326,6 +339,7 @@ describe("wiring", () => {
         execute: async (task, onDelta, _t, onEvent) => {
           seen.push(task)
           onEvent?.({ type: "tool_call", name: "Read" })
+          onEvent?.({ type: "assistant", message: { content: [{ type: "tool_use", name: "WebSearch", input: { query: "x" } }] } })
           onDelta?.("Hi.")
           return { content: "Hi." }
         },
@@ -337,11 +351,14 @@ describe("wiring", () => {
     })
     const text: string[] = []
     let tools = 0
+    const doing: Array<string | undefined> = []
     const ac = new AbortController()
-    expect(await r.ask("pm-agent", "hello", { onText: (t) => text.push(t), onTool: () => tools++ }, ac.signal)).toBe("Hi.")
+    expect(await r.ask("pm-agent", "hello", { onText: (t) => text.push(t), onTool: (d) => { tools++; doing.push(d) } }, ac.signal)).toBe("Hi.")
     expect(seen[0]).toMatchObject({ agentId: "pm-agent", message: "hello", systemPromptAppend: "voice rules for pm-agent", context: { ...claudeVoiceChat("pm-agent"), owner: true }, callerSignal: ac.signal })
     expect(text).toEqual(["Hi."])
-    expect(tools).toBe(1)
+    // Each tool call; the one the line table knows carries its line (#2838).
+    expect(tools).toBe(2)
+    expect(doing).toEqual([undefined, "Searching the web"])
     r.cancel("pm-agent")
     expect(cancels).toEqual(["pm-agent voice voice:pm-agent"])
   })

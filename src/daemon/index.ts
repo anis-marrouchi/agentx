@@ -340,6 +340,7 @@ import { beginPhoneThread, finishPhoneThread, VOICE_SENDER, type PhoneThread } f
 import { safeUi } from "@/daemon/app-chat-relay"
 import { toSpeakable } from "@/voice/speakable"
 import { FIRST_LINE_INSTRUCTION, watchFirstLine, withFirstLine, withoutFirstLine } from "@/voice/first-line"
+import { stepLabelOf } from "@/voice/step-label"
 import { pronouncer } from "@/voice/pronounce"
 import { isNoiseTranscript, NOISE_REPLY } from "@/voice/noise"
 import { meshAddressables, resolveAddress } from "@/voice/address"
@@ -7644,7 +7645,13 @@ export class AgentXDaemon {
               // feeds the run's live output, which /api/task/stream relays to
               // the panel as it is written (#2101 R13). The text itself
               // reaches the thread from resp below, so nothing is kept here.
-              firstLine?.onDelta ?? (() => {}), undefined, firstLine?.onEvent)
+              firstLine?.onDelta ?? (() => {}), undefined, (event: unknown) => {
+                firstLine?.onEvent(event)
+                // The step it is on, in plain words, for the orb and the
+                // drawer while the agent is silent (#2838).
+                const doing = stepLabelOf(event)
+                if (doing) store.setDoing(thread!.id, seq, doing)
+              })
               firstLine?.end()
               // Queued, restarting or a raw model error: the plain line (#2598).
               const out = assistantOutcome(resp)
