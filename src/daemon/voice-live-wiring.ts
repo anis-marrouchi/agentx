@@ -141,6 +141,11 @@ export function liveSessionFactory(o: {
     const instructions = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
     return new LiveSession(socket, {
       qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      // A task runs as the Claude voice engine's turn: low effort, the warm
+      // process, its text streamed back, so the voice tells the first
+      // sentence while the agent works on (#2796, Anis 12-01 "the shortest
+      // possible delay"). /ask stays for a daemon without those runs.
+      ...(o.claude ? { askStream: o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
     })
   }
@@ -185,6 +190,9 @@ export function claudeVoiceRuns(o: {
         callerSignal: signal,
         effort: CLAUDE_VOICE_EFFORT,
         keepProcessOnCancel: true,
+        // The person is waiting on a live talk: no wait for the agent's
+        // other runs, as /ask gives a live task (AgentTask.extraSlot).
+        extraSlot: true,
       }, on.onText, undefined, (event) => {
         // The first event of the run: the steps before it and the process are done.
         if (!started) { started = true; on.onStart?.() }
