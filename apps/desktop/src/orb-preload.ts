@@ -86,6 +86,10 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   /** Qwen Live (#2796): starts a live talk when Settings › Voice has it on.
    *  `ok: false` means talk turn by turn; `note`, when set, says why. */
   liveStart: (): Promise<{ ok: boolean; note?: string }> => ipcRenderer.invoke("orb:live-start"),
+  /** An agent's call was answered: open the live talk as if pressed. */
+  onLiveCall: (cb: () => void) => {
+    ipcRenderer.on("orb:live-call", () => cb())
+  },
   /** 16 kHz mono PCM16 from the microphone, during a live talk. */
   liveAudio: (pcm: ArrayBuffer) => ipcRenderer.send("orb:live-audio", pcm),
   /** The person ended the live talk. */

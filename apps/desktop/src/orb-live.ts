@@ -4,10 +4,46 @@
 // Anything that keeps it from starting, or ends it early, is shown on the
 // pill and the orb goes on turn by turn (orb-voice.ts). The flow itself is
 // in orb-live-flow.ts.
+//
+// An agent's call answered on the orb (req-01M8R223P80M9HCC81BYYAEPJ1)
+// takes the same path: orb-calls asks `callLive.start`, the page is told to
+// open the talk (orb:live-call) as if pressed, and the talk opens on
+// /voice/live?call=<id>, where the calling agent speaks first. The owner
+// cuts in on it as on any live talk. When it does not open, the call goes
+// on turn by turn as before.
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
-import { LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
+import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
 import { chosenAgentId, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
+
+/** An agent's call as a live talk, for orb-calls. */
+export interface CallLive {
+  /** Opens the talk on the answered call; true once it listens. `ended`:
+   *  the talk ended after it opened; `fallback` means it failed and the
+   *  call goes on turn by turn, else the owner ended it. */
+  start(call: { id: string; agentId: string }, ended: (fallback: boolean) => void): Promise<boolean>
+  /** Ends the call's talk (hang-up), if one is opening or open. */
+  stop(): void
+}
+
+interface CallTalk {
+  id: string
+  agentId: string
+  /** The page asked to open it. */
+  asked: boolean
+  /** It opened: its end is the call's business. */
+  started: boolean
+  opened: (ok: boolean) => void
+  ended: (fallback: boolean) => void
+}
+
+let impl: CallLive | null = null
+
+/** Before setupOrbLive ran, every call goes turn by turn. */
+export const callLive: CallLive = {
+  start: (call, ended) => (impl ? impl.start(call, ended) : Promise.resolve(false)),
+  stop: () => impl?.stop(),
+}
 
 export interface OrbLiveOptions {
   daemonUrl: string
@@ -23,6 +59,14 @@ const OFF: LiveStart = { ok: false, note: "" }
 export function setupOrbLive(o: OrbLiveOptions): void {
   // The engine of the talk now (Qwen Live or Claude voice), for the pill's title.
   let title = liveTitle("qwen")
+  /** The agent's call being opened or talked live, if any. */
+  let callTalk: CallTalk | null = null
+  /** The call's talk is over: orb-calls hangs up, or goes on turn by turn. */
+  const callOver = (fallback: boolean): void => {
+    const c = callTalk
+    callTalk = null
+    if (c?.started) c.ended(fallback)
+  }
   const link = new LiveLink({
     audio: (pcm) => o.send("orb:live-audio", pcm),
     flush: () => o.send("orb:live-flush"),
@@ -33,9 +77,56 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       if (text) note(title, text, fallback ? "error" : "notice")
       else showView({ state: "idle" })
       if (fallback) o.log(`orb live: back to turn by turn (${reason})`)
+      callOver(fallback)
     },
     log: (m) => o.log(m),
   })
+
+  impl = {
+    start: async (call, ended) => {
+      if (link.busy || callTalk) {
+        o.log(`orb live: call ${call.id} goes turn by turn (a live talk is already on)`)
+        return false
+      }
+      if (!(await wanted())) return false
+      return new Promise<boolean>((resolve) => {
+        let done = false
+        const mine: CallTalk = {
+          ...call, asked: false, started: false, ended,
+          opened: (ok) => {
+            if (done) return
+            done = true
+            clearTimeout(limit)
+            resolve(ok)
+          },
+        }
+        const limit = setTimeout(() => {
+          if (callTalk !== mine) return
+          o.log(`orb live: call ${call.id} did not open live in time; turn by turn`)
+          callTalk = null
+          if (mine.asked && link.busy) {
+            link.stop()
+            o.send("orb:live-end")
+          }
+          mine.opened(false)
+        }, CALL_LIVE_LIMIT_MS)
+        callTalk = mine
+        o.log(`orb live: opening call ${call.id} live`)
+        o.send("orb:live-call")
+      })
+    },
+    stop: () => {
+      const c = callTalk
+      callTalk = null
+      if (!c) return
+      c.opened(false)
+      if (link.busy) {
+        link.stop()
+        o.send("orb:live-end")
+        stopVoice()
+      }
+    },
+  }
 
   /** The daemon's voice settings say live, read fresh on each press: a change needs no restart. */
   async function wanted(): Promise<boolean> {
@@ -61,7 +152,20 @@ export function setupOrbLive(o: OrbLiveOptions): void {
   // Every way out that is not a live talk writes an "orb live:" line, so the
   // log always says which path a press took.
   ipcMain.handle("orb:live-start", async (e): Promise<LiveStart> => {
-    o.log("orb live: press")
+    // The page opens an answered call's talk the way it opens a press.
+    const call = callTalk && !callTalk.asked ? callTalk : null
+    if (call) call.asked = true
+    const r = await press(e, call)
+    if (call && callTalk === call) {
+      if (r.ok) call.started = true
+      else callTalk = null
+      call.opened(r.ok)
+    }
+    return r
+  })
+
+  async function press(e: IpcMainInvokeEvent, call: CallTalk | null): Promise<LiveStart> {
+    o.log(call ? `orb live: call ${call.id}` : "orb live: press")
     if (!o.isOrb(e)) {
       o.log("orb live: not used (the press did not come from the orb window)")
       return OFF
@@ -77,14 +181,16 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       // No dashboard.token on this daemon: the Hub page has none, and the
       // daemon lets this machine open the talk without one.
       const token = await ownerToken()
-      const r = await link.start(liveUrlOf(o.daemonUrl, await chosenAgentId()), token)
+      // An answered call talks with the calling agent, on its opener.
+      const url = call ? liveUrlOf(o.daemonUrl, call.agentId, call.id) : liveUrlOf(o.daemonUrl, await chosenAgentId())
+      const r = await link.start(url, token)
       if (r.ok) showView({ state: "listening", title, text: liveText(0) })
       return r
     } catch (err) {
       o.log("orb live: did not start (an error); talking turn by turn", err)
       return OFF
     }
-  })
+  }
   ipcMain.on("orb:live-audio", (e, pcm: unknown) => {
     if (!o.isOrb(e) || !(pcm instanceof ArrayBuffer || pcm instanceof Uint8Array)) return
     link.audio(pcm)
@@ -94,5 +200,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     link.stop()
     stopVoice()
     showView({ state: "idle" })
+    // On a call, pressing the orb to end the talk hangs up.
+    callOver(false)
   })
 }

@@ -490,6 +490,11 @@
   })
   bridge?.onLiveFlush?.(() => live && flushLive(live))
   bridge?.onLiveEnd?.(() => closeLive(false))
+  // An agent's call was answered: its talk opens live, the agent speaks first.
+  // Not held: a talk that does not open never records turn by turn here.
+  bridge?.onLiveCall?.(() => {
+    if (!live && !liveOpening && !rec && !wanted) tryLive(false)
+  })
 
   /** @param {boolean} [handsFree] on a call, after the agent spoke: no key held, ends on quiet */
   async function startTalk(handsFree) {
