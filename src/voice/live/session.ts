@@ -186,7 +186,7 @@ export class LiveSession {
       const room = RESULT_MAX_CHARS - sentChars
       const text = part.length > room ? part.slice(0, room) + " … (the rest is on the Hub)" : part
       sentChars += part.length
-      this.deliver(id, first ? text : MORE_PREFIX + text, first)
+      this.toQwen(id, first ? text : MORE_PREFIX + text, first)
       if (first) { first = false; firstSentAt = clock() }
     }
     let outcome: string
@@ -212,13 +212,13 @@ export class LiveSession {
       if (!streamed) pending = answer
       if (!firstTextAt && pending.trim()) firstTextAt = clock()
       send(true)
-      if (first) this.deliver(id, "The agent finished but gave no answer.", true)
+      if (first) this.toQwen(id, "The agent finished but gave no answer.", true)
       outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
     } catch (e: any) {
       const why = ac.signal.aborted
         ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
         : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
-      if (!this.ended) this.deliver(id, first ? why : MORE_PREFIX + why, first)
+      if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
       outcome = `${ac.signal.aborted ? "timed out" : "failed"} after ${clock() - startedAt}ms`
     } finally {
       clearTimeout(limit)
@@ -234,7 +234,7 @@ export class LiveSession {
   }
 
   /** Sends one part of a task's result once the person is not talking. */
-  private deliver(task: string, content: string, asResult: boolean): void {
+  private toQwen(task: string, content: string, asResult: boolean): void {
     this.outbox = this.outbox.then(async () => {
       await this.floorFree(task)
       if (this.ended) return
