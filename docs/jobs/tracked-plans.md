@@ -147,6 +147,8 @@ Agents make a plan with their `agentx_request` tool, when they take the request 
 
 An agent reports a step with `{"action": "step", "id": "<request id>", "step": 2, "status": "progress" | "done" | "blocked"}`. A `done` report needs `evidence`, and a `blocked` report needs a `note`. Only the step's owner, or the agent that made the plan, can report on a step.
 
+The first link in a step's `evidence` is its proof. The request's own home, or the issue its close check watches, proves nothing, so a `done` whose first link is one of them is refused: put the PR, commit or comment link first. A step that is already done can get a new proof: report `done` again with evidence that starts with the new link. The log shows it as `evidence`.
+
 A `progress` report can also carry `waitUntil`, an ISO time up to 7 days ahead, for a step that waits on something with a known time (a 24-hour soak, a release window). Until that time the step gets no nudges and is not marked blocked, and the nudge count goes back to zero. After it, the usual minutes before a nudge count from `waitUntil`. A later `progress` report without `waitUntil` ends the wait. While the wait lasts, the step's line shows `waits until <time>Z`.
 
 ### A run that ends waiting

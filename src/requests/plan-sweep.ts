@@ -1,6 +1,7 @@
 import type { DecisionCard } from "@/approvals/cards"
 import { workHint } from "./work-hint.js"
-import { CLOSED_STATES, type RequestRecord, type RequestStore } from "./store"
+import { CLOSED_STATES, firstLink, type RequestRecord, type RequestStore } from "./store"
+import { isRefusedLink, normLink } from "./close-proof"
 import { checkUrl } from "./checkers/url"
 import type { ForgeCounter } from "./checkers/count"
 import { refreshCount } from "./plan-continue"
@@ -234,9 +235,32 @@ export function reportStep(
   const step = plans.step(input.requestId, input.step)
   if (!step) return `the plan of "${input.requestId}" has no step ${input.step}`
   if (step.agentId !== input.agentId && plan.createdBy !== input.agentId) return `step ${step.idx} belongs to ${step.agentId}`
-  if (isFinished(step)) return `step ${step.idx} is already ${step.state}`
   const evidence = (input.evidence ?? "").trim()
   const note = (input.note ?? "").trim()
+  // The step's first link is its proof (planDeliverables). The request's
+  // home or its check's own issue proves nothing (refusedLinks), so a step
+  // whose proof would be one of them is refused here, while it can still be
+  // fixed, not at the close (req-01M8EHFX).
+  const r = requests.get(input.requestId)
+  const link = input.status === "done" ? firstLink(evidence) : null
+  const refused = !!r && !!link && isRefusedLink(r, link)
+  if (refused) {
+    return `${link} is the request's own ${normLink(link) === normLink(r!.home?.link ?? "") ? "home" : "checked issue"}, which proves nothing: ` +
+      "put the link that shows the step done first (the PR, the commit, the comment)"
+  }
+  if (step.state === "done" && input.status === "done" && link && step.kind !== MESSAGE_KIND) {
+    // A done step's proof may be replaced by a new link (req-01M8EHFX):
+    // its old evidence could be refused at the close, with no other way
+    // to give the step a proof.
+    if (normLink(firstLink(step.evidence ?? "") ?? "") === normLink(link)) return `step ${step.idx} already has ${link} as its proof`
+    plans.updateStep(step.requestId, step.idx, { evidence: evidence.slice(0, 1000), updatedAt: now })
+    plans.event(step.requestId, step.idx, "evidence", `${input.agentId}: ${evidence}`, now)
+    requests.touch(step.requestId, now)
+    return null
+  }
+  if (isFinished(step)) {
+    return `step ${step.idx} is already ${step.state}` + (step.state === "done" ? ": to give it a new proof, report done again with evidence that starts with the new link" : "")
+  }
   if (input.status === "done") {
     if (!evidence) return `a finished step needs evidence: what shows "${step.doneWhen}"`
     if (step.kind === MESSAGE_KIND) return "the daemon sends a message step itself once the earlier steps are done"

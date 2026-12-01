@@ -1232,7 +1232,7 @@ const TOOLS = [
         reassign: { type: "string", description: "step, instead of status: give the step to this agent id when the plan named the wrong one. Only the plan's writer or the request's agent; needs note (why). A finished step keeps its agent. The new agent gets the step's turn; the old one is told." },
         waitUntil: { type: "string", description: "step with status progress, optional: the step waits until then (ISO time, at most 7 days ahead), e.g. a 24 h measurement. No nudge before it; after it the stall time counts from it. A later progress report without it ends the wait." },
         question: { type: "string", description: "wait: what you are asking the owner." },
-        evidence: { type: "string", description: "done: a link to the proof (PR, issue, message, deploy)." },
+        evidence: { type: "string", description: "done: a link to the proof (PR, issue, message, deploy). On a step, its first link is the step's proof and may not be the request's own home; a done step takes a new proof when you report done again with a new first link." },
         proof: {
           type: "object",
           description: "done, optional: the typed proof it is finished. One of {kind:'link', url}, {kind:'test', passed:<n>, failed:0, command}, {kind:'output', text}, {kind:'check', value:<the check that ran and what it found>, ranAt?}. " +
