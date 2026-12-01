@@ -32,7 +32,7 @@ export interface JobWakeSettings {
   maxBackgroundMinutes: number
 }
 
-export const DEFAULT_WAKE_SETTINGS: JobWakeSettings = { enabled: true, maxWakes: 20, maxCostUsd: 10, graceMinutes: 10, maxBackgroundMinutes: 180 }
+export const DEFAULT_WAKE_SETTINGS: JobWakeSettings = { enabled: true, maxWakes: 5, maxCostUsd: 10, graceMinutes: 10, maxBackgroundMinutes: 180 }
 
 /** Who a job waiting on its own background work names as its waiter. */
 export const BACKGROUND_WAITER = "its background work"

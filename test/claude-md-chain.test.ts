@@ -155,3 +155,23 @@ describe("withClaudeMdFiles (#2000 B1)", () => {
     expect(out.autoMemory).toBe("")
   })
 })
+
+describe("claudeMdFiles under the home folder (#2891)", () => {
+  it("does not load the home folder's files as project files", () => {
+    const inHome = join(home, "work", "proj")
+    mkdirSync(inHome, { recursive: true })
+    writeFileSync(join(home, "CLAUDE.md"), "# Home root\n")
+    writeFileSync(join(inHome, "CLAUDE.md"), "# Proj\n")
+    const paths = claudeMdFiles(inHome, ["project", "local"], home).map(([p]) => p)
+    expect(paths).toContain(join(inHome, "CLAUDE.md"))
+    expect(paths).not.toContain(join(home, "CLAUDE.md"))
+    expect(paths).not.toContain(join(home, ".claude", "CLAUDE.md"))
+  })
+
+  it("still loads the user file when the user source is on", () => {
+    const inHome = join(home, "work")
+    mkdirSync(inHome, { recursive: true })
+    const paths = claudeMdFiles(inHome, ["user", "project"], home).map(([p]) => p)
+    expect(paths.filter((p) => p === join(home, ".claude", "CLAUDE.md"))).toHaveLength(1)
+  })
+})

@@ -2027,7 +2027,7 @@ export const requestsConfigSchema = z.object({
     wake: z.object({
       enabled: z.boolean().default(true),
       /** Wakes one job may get. Past it the job is stalled, not woken. */
-      maxWakes: z.number().int().min(1).max(500).default(20),
+      maxWakes: z.number().int().min(1).max(500).default(5),
       /** What one job's runs may cost (USD) before it is no longer woken. */
       maxCostUsd: z.number().positive().max(1000).default(10),
       /** Minutes an open job may sit with nobody on it before it is stalled. */

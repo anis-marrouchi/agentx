@@ -331,7 +331,7 @@ describe("the wake", () => {
     open("job-1", { home: { kind: "issue", link: "acme/app#12" } })
     const text = wakeText(jobs.get("job-1")!, settings)
     expect(text).toContain("Where the work lives: acme/app#12")
-    expect(text).toContain("wake 1 of at most 20")
+    expect(text).toContain("wake 1 of at most 5")
     expect(text).toMatch(/state the job's state: done with its proof, continue/)
   })
 })
