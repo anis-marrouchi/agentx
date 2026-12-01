@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.364.3](https://github.com/anis-marrouchi/agentx/compare/v0.364.2...v0.364.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **app:** Agents tab tap opens the run a working agent is on ([#2874](https://github.com/anis-marrouchi/agentx/issues/2874)) ([#2877](https://github.com/anis-marrouchi/agentx/issues/2877)) ([ff3e093](https://github.com/anis-marrouchi/agentx/commit/ff3e09394f505a4fbed5970874d696dff54662dc))
+
 ## [0.364.2](https://github.com/anis-marrouchi/agentx/compare/v0.364.1...v0.364.2) (2026-12-01)
 
 
