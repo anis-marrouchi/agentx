@@ -1,0 +1,87 @@
+// --- Settings › Voice: who does each voice job, with which model and voice (#2859) ---
+//
+// A job (live talk, speech to text, text to speech) has a provider, then a
+// model and a voice from that provider's own list. The lists come from the
+// daemon (GET /voice/providers/options), which asks the provider's API
+// where it has one; no key reaches the Hub. A model or voice row shows only
+// when there is a choice to make.
+import { useQuery } from "@tanstack/react-query"
+import { apiGet } from "../api"
+import { Choice } from "./fields"
+import { SettingsRow } from "./parts"
+import { rowDef } from "./panes"
+
+export type VoiceJob = "live" | "stt" | "tts"
+export interface JobChoice { provider: string; model: string; voice?: string; set: boolean }
+export interface ProviderView { id: string; label: string; jobs: VoiceJob[]; inTalk: VoiceJob[]; keyEnv?: string; keySet?: boolean }
+interface VoiceOption { id: string; label: string; detail?: string }
+interface Options { models: VoiceOption[]; voices: VoiceOption[]; defaults: { model: string | null; voice: string | null } }
+
+/** The rows each job draws: provider, model, voice. */
+const ROWS: Record<VoiceJob, { provider: string; model: string; voice: string }> = {
+  live: { provider: "vo-engine", model: "vo-live-model", voice: "vo-live-voice" },
+  stt: { provider: "vo-stt", model: "vo-stt-model", voice: "" },
+  tts: { provider: "vo-tts", model: "vo-tts-model", voice: "vo-tts-voice" },
+}
+
+const PANE = "voice"
+const optionLabel = (o: VoiceOption) => (o.detail ? `${o.label}, ${o.detail}` : o.label)
+
+/** The provider row of a job, then its model and voice rows. */
+export function JobRows({ job, pick, providers, disabled, onSave }: {
+  job: VoiceJob; pick: JobChoice; providers: ProviderView[]; disabled: boolean
+  onSave: (pick: { provider: string; model?: string | null; voice?: string | null }) => void
+}) {
+  const rows = ROWS[job]
+  // Inside a live talk, hearing and speaking must stream; the live job is the talk itself.
+  const able = providers.filter((p) => (job === "live" ? p.jobs.includes("live") : p.inTalk.includes(job)))
+  const provider = providers.find((p) => p.id === pick.provider)
+  const keyMissing = !!provider?.keyEnv && !provider.keySet
+  const q = useQuery({
+    queryKey: ["voice-options", pick.provider, job],
+    queryFn: () => apiGet<Options>(`/api/admin/voice/options?provider=${encodeURIComponent(pick.provider)}&job=${job}`),
+    enabled: !!provider && !keyMissing,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  const o = q.data
+  const keep = { provider: pick.provider, model: pick.set ? pick.model : null, voice: pick.voice ?? null }
+
+  return <>
+    <SettingsRow
+      pane={PANE} row={rows.provider}
+      control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={able.map((p) => ({ value: p.id, label: p.label }))} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
+    />
+    {keyMissing && job !== "live" && <Note text={`${provider!.label} needs its key under Service keys.`} />}
+    {q.isError && <Note text={`Could not list ${provider?.label ?? pick.provider}'s models and voices: ${(q.error as Error).message}`} />}
+    {o && o.models.length > 1 && (
+      <SettingsRow
+        pane={PANE} row={rows.model}
+        control={<Choice label={rowDef(PANE, rows.model).label} value={pick.set ? pick.model : ""} options={choices(o.models, pick.set ? pick.model : "", o.defaults.model)} disabled={disabled} className="h-8 w-[220px]" onChange={(model) => onSave({ ...keep, model: model || null })} />}
+      />
+    )}
+    {o && rows.voice && o.voices.length > 0 && (
+      <SettingsRow
+        pane={PANE} row={rows.voice}
+        control={<Choice label={rowDef(PANE, rows.voice).label} value={pick.voice ?? ""} options={choices(o.voices, pick.voice ?? "", job === "tts" ? null : o.defaults.voice)} disabled={disabled} className="h-8 w-[220px]" onChange={(voice) => onSave({ ...keep, voice: voice || null })} />}
+      />
+    )}
+  </>
+}
+
+/** "Default" first (naming what it is), then the list; a saved id the list
+ *  no longer has stays, so the field never shows blank. With no default
+ *  named (text to speech), empty is the agent's own voice. */
+export function choices(list: VoiceOption[], value: string, fallback: string | null) {
+  const named = fallback ? list.find((x) => x.id === fallback) : undefined
+  const first = fallback ? `Default (${named ? named.label : fallback})` : "The agent's own voice"
+  return [
+    { value: "", label: first },
+    ...list.map((x) => ({ value: x.id, label: optionLabel(x) })),
+    ...(value && !list.some((x) => x.id === value) ? [{ value, label: value }] : []),
+  ]
+}
+
+function Note({ text }: { text: string }) {
+  return <p role="status" className="py-2.5 text-xs text-muted-foreground">{text}</p>
+}
