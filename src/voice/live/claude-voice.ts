@@ -34,7 +34,7 @@
 
 import { randomUUID } from "crypto"
 import type { OrbSocket } from "./session"
-import { Endpointer, wavOf, type EndpointerOptions } from "./endpointer"
+import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
 
@@ -397,4 +397,4 @@ export class ClaudeVoiceSession {
   }
 }
 
-const peakText = (p: { peak: number; gate: number }): string => `mic peak ${p.peak.toFixed(3)}, gate ${p.gate.toFixed(3)}`
+const peakText = (p: PlayPeak): string => `mic peak ${p.peak.toFixed(3)}, gate ${p.gate.toFixed(3)}, loud for ${p.runMs} of ${p.needMs} ms`

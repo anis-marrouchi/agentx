@@ -14,6 +14,13 @@
 // over after the page's echo cancellation does not count as a cut-in. The
 // quiet level is not followed while the voice plays: it would learn the
 // echo and lift the cut-in gate out of reach (#2839).
+// Speech is not one unbroken sound: between syllables the level drops under
+// the higher gate for a frame or two. So while the voice plays, a dip of up
+// to LOUD_GAP_MS does not restart the count (it used to: a person speaking
+// over the voice was heard, peak well above the gate, and never cut in).
+// Speech that began before the voice (a line said after the longest hold)
+// cuts in the same way once it has been that loud for that long: a second
+// "start" for the same turn.
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -30,6 +37,8 @@ export interface EndpointerOptions {
   /** While the voice plays: the gate is this many times higher, and speech must last this long. */
   loudFactor?: number
   loudStartMs?: number
+  /** While the voice plays: a dip under the gate this short does not restart the count. */
+  loudGapMs?: number
 }
 
 export type EndpointEvent = { type: "start" } | { type: "end"; audio: Buffer; voicedMs: number }
@@ -43,14 +52,19 @@ export class Endpointer {
   private below = 0
   private voiced = 0
   private floor = 0
-  /** Loudest frame, and the gate it had to pass, while the voice played. */
-  private playPeak: { peak: number; gate: number } | null = null
+  /** Frames under the gate since the last one above it, while counting. */
+  private dip = 0
+  /** A start was already given for speech over the voice playing now. */
+  private cut = false
+  /** Loudest frame, the gate it had to pass, and the longest speech counted
+   *  toward a cut-in, while the voice played. */
+  private playPeak: PlayPeak | null = null
   private o: Required<EndpointerOptions>
 
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
       threshold: 0.012, startMs: 60, endMs: 800, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
-      loudFactor: 3, loudStartMs: 240, ...opts,
+      loudFactor: 3, loudStartMs: 240, loudGapMs: 100, ...opts,
     }
   }
 
@@ -77,7 +91,7 @@ export class Endpointer {
   }
 
   /** The loudest microphone level heard while the voice played, since the last call. */
-  takePlayPeak(): { peak: number; gate: number } | null {
+  takePlayPeak(): PlayPeak | null {
     const p = this.playPeak
     this.playPeak = null
     return p
@@ -89,7 +103,23 @@ export class Endpointer {
     this.frames = []
     this.preroll = []
     this.inSpeech = false
-    this.above = this.below = this.voiced = 0
+    this.above = this.below = this.voiced = this.dip = 0
+    this.cut = false
+  }
+
+  /** Counts a frame toward the speech that starts a turn or cuts in. While
+   *  the voice plays, a short dip leaves the count standing. */
+  private count(on: boolean, loud: boolean): void {
+    if (on) { this.above++; this.dip = 0 }
+    else if (loud && this.above && ++this.dip * FRAME_MS <= this.o.loudGapMs) return
+    else { this.above = 0; this.dip = 0 }
+  }
+
+  private peak(level: number, gate: number): void {
+    const p = this.playPeak ?? { peak: 0, gate, runMs: 0, needMs: this.o.loudStartMs }
+    if (level >= p.peak) { p.peak = level; p.gate = gate }
+    p.runMs = Math.max(p.runMs, this.above * FRAME_MS)
+    this.playPeak = p
   }
 
   private gate(loud: boolean): number {
@@ -101,36 +131,49 @@ export class Endpointer {
     const level = rms(f)
     const gate = this.gate(loud)
     const on = level > gate
-    if (loud && (!this.playPeak || level > this.playPeak.peak)) this.playPeak = { peak: level, gate }
     const copy = Buffer.from(f)
+    if (!loud) this.cut = false
     if (!this.inSpeech) {
       // The quiet level, followed slowly, only outside speech and the voice.
       if (!on && !loud) this.floor = this.floor === 0 ? level : this.floor * 0.95 + level * 0.05
       this.preroll.push(copy)
       // The frames that started the speech are kept too, ahead of the pre-roll.
       if (this.preroll.length > (this.o.prerollMs + Math.max(this.o.startMs, this.o.loudStartMs)) / FRAME_MS) this.preroll.shift()
-      this.above = on ? this.above + 1 : 0
+      this.count(on, loud)
+      if (loud) this.peak(level, gate)
       if (this.above * FRAME_MS < (loud ? this.o.loudStartMs : this.o.startMs)) return null
       this.inSpeech = true
+      this.cut = loud
       this.frames = this.preroll
       this.preroll = []
       this.voiced = this.above
-      this.below = 0
+      this.above = this.below = this.dip = 0
       return { type: "start" }
     }
+    // Speech from before the voice: `above` is free during a turn, so it
+    // counts how long the person has been louder than the voice's own echo.
+    let over = false
+    if (loud && !this.cut) {
+      this.count(on, true)
+      this.peak(level, gate)
+      over = this.cut = this.above * FRAME_MS >= this.o.loudStartMs
+    }
+    if (!loud || this.cut) this.above = this.dip = 0
     this.frames.push(copy)
     if (on) { this.voiced++; this.below = 0 } else this.below++
     const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
-    if (this.below * FRAME_MS < this.o.endMs && !tooLong) return null
+    if (this.below * FRAME_MS < this.o.endMs && !tooLong) return over ? { type: "start" } : null
     const audio = Buffer.concat(this.frames)
     const voicedMs = this.voiced * FRAME_MS
     this.inSpeech = false
     this.frames = []
-    this.above = this.below = this.voiced = 0
+    this.above = this.below = this.voiced = this.dip = 0
     if (voicedMs < this.o.minVoicedMs) return null
     return { type: "end", audio, voicedMs }
   }
 }
+
+export interface PlayPeak { peak: number; gate: number; runMs: number; needMs: number }
 
 function rms(f: Buffer): number {
   let sum = 0

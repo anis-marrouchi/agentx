@@ -30,7 +30,7 @@ When a running agent hands part of its work to a helper agent, the helper may go
 
 The queue is ordered by priority, then by age:
 
-1. **owner**: you, on voice or the phone app, or anyone with the owner role in `people`. Owner work may go one session over the limit (`admission.ownerExtraSessions`) and is not held by the swap or load checks, but never goes past the memory or disk checks.
+1. **owner**: you, on voice or the phone app, or anyone with the owner role in `people`. Owner work may go one session over the limit (`admission.ownerExtraSessions`) and is not held by the swap or load checks, but never goes past the memory or disk checks. A turn of a live talk (the orb's Claude voice or Qwen Live) is not held by the session limit at all, because you hear silence while it waits; the memory and disk checks still hold it.
 2. **critical**: agents listed in `admission.priority.criticalAgents`, and messages sent with `"priority": "critical"` (see below).
 3. **normal**: everything else, such as chat messages and messages from other agents.
 4. **background**: scheduled jobs and heartbeats (`admission.priority.backgroundChannels`).

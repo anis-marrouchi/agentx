@@ -158,6 +158,9 @@ export interface AdmissionRequest {
   owner?: boolean
   /** A helper run started from inside another run (delegation). */
   delegated?: boolean
+  /** A person is in a live talk, waiting on this turn (#2839): the session
+   *  cap does not hold it. Short memory and a full disk still do. */
+  live?: boolean
   /** Set by the caller to override the computed priority. */
   priority?: AdmissionPriority
   /** Raise the computed priority to at least this one, never lower it: a
@@ -611,7 +614,7 @@ export class AdmissionQueue {
       if (holdAll === "all" || (holdAll === "soft" && !skipsSoft)) node.push("behind earlier work")
       const extra = e.priority === "owner" ? s.ownerExtraSessions : 0
       const sessionCap = cap + Math.max(extra, e.delegated ? s.delegationHeadroom : 0)
-      if (this.running.size >= sessionCap) node.push(`session cap: ${this.running.size}/${sessionCap} running`)
+      if (!e.req.live && this.running.size >= sessionCap) node.push(`session cap: ${this.running.size}/${sessionCap} running`)
       const holds: string[] = []
       const mine = reasons.filter((r) => holdsPriority(r, e.priority))
       if (mine.length && !(s.allowOneWhenIdle && this.running.size === 0)) {

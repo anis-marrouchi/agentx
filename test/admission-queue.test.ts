@@ -106,6 +106,26 @@ describe("admission gate (#1521)", () => {
     expect(q.snapshot().waiting[0].blockedBy.join()).toMatch(/memory: 200 MB available/)
   })
 
+  it("the turn of a live talk is not held by the session cap, only by short memory (#2839)", async () => {
+    // 12-01 08:25Z: a Claude voice turn sat 43 s in this queue at owner
+    // priority, behind the cap, while the person heard silence.
+    const { q, res } = setup({ maxSessions: 2, ownerExtraSessions: 1 })
+    ask(q, "a"); ask(q, "b")
+    for (let i = 0; i < 6; i++) await tick()
+    ask(q, "c", { owner: true })
+    for (let i = 0; i < 6; i++) await tick()
+    expect(q.snapshot().running).toHaveLength(3)
+    const owner = ask(q, "v", { channel: "voice" })
+    const live = ask(q, "v", { channel: "voice", live: true })
+    for (let i = 0; i < 6; i++) await tick()
+    expect(owner.ticket).toBeUndefined() // an owner turn nobody waits on live
+    expect(live.ticket).toBeTruthy()
+    res.current = { ...roomy, memAvailableMB: 200 }
+    const live2 = ask(q, "v2", { channel: "voice", live: true })
+    for (let i = 0; i < 6; i++) await tick()
+    expect(live2.ticket).toBeUndefined()
+  })
+
   it("a full class only holds its own runs", async () => {
     const { q } = setup({ classes: { browser: { max: 1, agents: ["web-1", "web-2"] } } })
     const w1 = ask(q, "web-1")
