@@ -15,6 +15,7 @@ import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "@/voice/live/claude-vo
 import { elevenLabsPcmSpeaker, elevenLabsTranscriber } from "@/voice/live/elevenlabs-stream"
 import { elevenLabsKey } from "@/voice/speaker"
 import { startsToolCall } from "@/voice/first-line"
+import { stepLabelOf } from "@/voice/step-label"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 
 /** A talk on /voice/live, whichever engine runs it. */
@@ -173,7 +174,7 @@ export function claudeVoiceRuns(o: {
         systemPromptAppend: o.append(agent),
         context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
         callerSignal: signal,
-      }, on.onText, undefined, (event) => { if (startsToolCall(event)) on.onTool() })
+      }, on.onText, undefined, (event) => { if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined) })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""

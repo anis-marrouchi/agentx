@@ -27,7 +27,7 @@ function link(limitMs = 1_000) {
   const l = new LiveLink({
     audio: (b) => seen.audio.push(b),
     flush: () => seen.flush++,
-    working: (n) => seen.working.push(n),
+    working: (n, doing) => seen.working.push(doing ? `${n} ${doing}` : n),
     ended: (reason, fallback, note) => seen.ended.push({ reason, fallback, note }),
     log: (m) => seen.logs.push(m),
   }, (url, headers) => (ws = new FakeWs(url, headers)), limitMs)
@@ -77,7 +77,12 @@ test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   assert.equal(seen.flush, 1)
   assert.deepEqual(seen.working, [1, 0])
   assert.match(liveText(1), /agent is on it/)
-  // #2838: with no agent at work the page's hint line speaks; the text stays empty.
+  // #2838: the step line, when the daemon sends one; an old daemon sends none.
+  ws().text({ type: "working", tasks: 1, doing: "Searching the web" })
+  assert.equal(seen.working.at(-1), "1 Searching the web")
+  assert.equal(liveText(1, "Searching the web"), "Searching the web…")
+  // With no agent at work the page's hint line speaks; the text stays empty.
+  assert.equal(liveText(0, "Searching the web"), "")
   assert.equal(liveText(0), "")
 })
 

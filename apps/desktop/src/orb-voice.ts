@@ -364,12 +364,15 @@ async function answer(name: string, before: number, live: () => boolean): Promis
   // The waiting notice on the pill now: shown again only when it changes,
   // so a long one keeps reading across polls instead of restarting (#2597).
   let noticeShown = ""
+  // The step the agent is on while it is silent (#2838), shown when it changes.
+  let doingShown = ""
   while (live() && Date.now() - t0 < ANSWER_LIMIT_MS) {
     await new Promise((r) => setTimeout(r, POLL_MS))
     if (!live()) return
     // A restart while the agent works: reads wait for AgentX, then go on (#2731).
     const read = await kept(readThread, live, { idempotent: true, during: "answer", back: () => {
       noticeShown = ""
+      doingShown = ""
       o.show({ state: "thinking", title: name })
     } })
     if (!read || !live()) return
@@ -387,6 +390,9 @@ async function answer(name: string, before: number, live: () => boolean): Promis
         noticeShown = a.notice
         // heldLine and the upgrade-hold line run past PHRASE_MAX: read them whole.
         o.show({ state: "thinking", title: name, text: a.notice, tone: "notice", phrases: readingOf(a.notice) })
+      } else if (!a.notice && a.doing && a.doing !== doingShown) {
+        doingShown = a.doing
+        o.show({ state: "thinking", title: name, text: a.doing })
       }
       continue
     }

@@ -27,6 +27,9 @@ export interface AssistantMessage {
    *  on a done row, the answer itself is that line (queued behind the
    *  agent's running turn). Null otherwise. */
   notice?: string | null
+  /** pending assistant rows only: what the run is doing now, in plain words
+   *  ("Searching the web", #2838). Kept in memory, never written. */
+  doing?: string
 }
 export interface AssistantThread {
   id: string
@@ -38,6 +41,9 @@ export interface AssistantThread {
 }
 
 export class AssistantStore {
+  /** `${threadId}:${seq}` → the newest step line of a pending run (#2838). */
+  private doingNow = new Map<string, string>()
+
   constructor(private db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS assistant_threads (
       id TEXT PRIMARY KEY, title TEXT NOT NULL, agent_id TEXT NOT NULL,
@@ -88,8 +94,20 @@ export class AssistantStore {
   }
 
   messages(threadId: string): AssistantMessage[] {
-    return this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice
-      FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as any
+    const rows = this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice
+      FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as AssistantMessage[]
+    if (!this.doingNow.size) return rows
+    return rows.map((m) => {
+      const doing = m.status === "pending" ? this.doingNow.get(`${threadId}:${m.seq}`) : undefined
+      return doing ? { ...m, doing } : m
+    })
+  }
+
+  /** What a pending run is doing now (#2838); null clears it. */
+  setDoing(threadId: string, seq: number, line: string | null): void {
+    const key = `${threadId}:${seq}`
+    if (line) this.doingNow.set(key, line)
+    else this.doingNow.delete(key)
   }
 
   thread(id: string): AssistantThread | undefined {
@@ -137,10 +155,12 @@ export class AssistantStore {
   resolve(threadId: string, seq: number, content: string, status: "done" | "error", notice: string | null = null): void {
     this.db.prepare("UPDATE assistant_messages SET content=?, status=?, notice=? WHERE thread_id=? AND seq=?")
       .run(content, status, notice, threadId, seq)
+    this.doingNow.delete(`${threadId}:${seq}`)
     this.db.prepare("UPDATE assistant_threads SET updated_at=? WHERE id=?").run(Date.now(), threadId)
   }
 
   deleteThread(id: string): void {
+    for (const key of this.doingNow.keys()) if (key.startsWith(`${id}:`)) this.doingNow.delete(key)
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM assistant_messages WHERE thread_id=?").run(id)
       this.db.prepare("DELETE FROM assistant_threads WHERE id=?").run(id)
