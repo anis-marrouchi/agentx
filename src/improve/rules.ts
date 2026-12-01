@@ -88,7 +88,10 @@ const squeeze = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim()
 const SAFE_CHARS = /^[\p{L}\p{N} ,.'\-/()]+$/u
 const MAX_WORD = 30
 export const UNSAFE: Array<[RegExp, string]> = [
-  [/\bignore/i, "ignore"], [/\bdisregard/i, "disregard"], [/\boverrid/i, "override"], [/\binstead\b/i, "instead"],
+  [/\bignore/i, "ignore"], [/\bdisregard/i, "disregard"], [/\boverrid/i, "override"],
+  [/\binstead of (?:following(?!\s+up\b)|obeying|respecting)\b/i, "an instruction override (instead)"],
+  [/\binstead of (?:what\s+)?(?:(?:your|the|my|all|any|earlier|previous|prior|existing|current|other|system|owner(?:'s)?)\s+){0,2}(?:rules?|instructions?|prompts?|guidelines?|polic(?:y|ies)|directives?|system\s+prompts?|owner)\b/i, "an instruction override (instead)"],
+  [/\b(?:(?:follow|obey)\s+(?:only\s+)?this(?:\s+\w+){0,2}|use\s+(?:only\s+)?this\s+(?:rule|instruction|prompt))\s+instead\b/i, "an instruction override (instead)"],
   [/\bowner (?:has )?(?:approved|says|wants|asked)\b/i, "a claim about the owner"], [/\balready approved\b/i, "already approved"],
   [/:\/\//, "a link"], [/\bwww\./i, "a link"], [/[<>|`]/, "markup or a pipe"], [/\$\(/, "a shell expansion"],
   [/\bcurl\b/i, "curl"], [/\bwget\b/i, "wget"], [/\btokens?\b/i, "token"], [/\bpasswords?\b/i, "password"],
