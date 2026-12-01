@@ -107,6 +107,15 @@ test("the answer is read only after the orb's own message", () => {
   assert.equal(answerOf([...old, { role: "user" }, { role: "assistant", status: "done", content: "" }], 3).kind, "failed")
 })
 
+test("#2838: a pending turn carries what the agent is doing; notice and partial text stay", () => {
+  const pending = (m) => answerOf([{ role: "user" }, { role: "assistant", status: "pending", content: "", ...m }], 0)
+  assert.deepEqual(pending({ doing: "Searching the web" }), { kind: "working", partial: "", doing: "Searching the web" })
+  assert.deepEqual(pending({ doing: "Reading a file", notice: "Waiting for room" }), { kind: "working", partial: "", notice: "Waiting for room", doing: "Reading a file" })
+  assert.deepEqual(pending({ doing: "Reading a file", content: "Look" }), { kind: "working", partial: "Look", doing: "Reading a file" })
+  // A finished row never reads as working, whatever it carried.
+  assert.deepEqual(answerOf([{ role: "assistant", status: "done", content: "Done.", doing: "x" }], 0), { kind: "done", text: "Done." })
+})
+
 test("C11/S2: one speech-to-text pass at a time; a rolling one is dropped, the final one waits", async () => {
   const { oneAtATime } = flow
   const stt = oneAtATime()

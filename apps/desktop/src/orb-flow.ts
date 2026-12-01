@@ -210,10 +210,12 @@ export interface ThreadMessage {
   /** A calm line from the server, not an error (#2598): why a pending turn
    *  waits, or, on a finished one, that the answer is such a line. */
   notice?: string | null
+  /** A pending turn only: what the agent is doing now, in plain words (#2838). */
+  doing?: string
 }
 
 export type AnswerState =
-  | { kind: "working"; partial: string; notice?: string }
+  | { kind: "working"; partial: string; notice?: string; doing?: string }
   | { kind: "done"; text: string }
   /** A calm answer that is not the agent's words: still on the last request (#2598). */
   | { kind: "notice"; text: string }
@@ -234,7 +236,10 @@ export function answerOf(messages: readonly ThreadMessage[], after: number): Ans
     return last.content ? { kind: "done", text: last.content } : { kind: "failed", why: "The agent gave no answer." }
   }
   if (s === "failed" || s === "error" || s === "cancelled" || s === "stopped") return { kind: "failed", why: last.content || `The run ${s}.` }
-  return last.notice ? { kind: "working", partial: last.content || "", notice: last.notice } : { kind: "working", partial: last.content || "" }
+  const working: AnswerState = { kind: "working", partial: last.content || "" }
+  if (last.notice) working.notice = last.notice
+  if (last.doing) working.doing = last.doing
+  return working
 }
 
 /** A line for the pill that is not the agent's answer: a calm notice, or an error. */

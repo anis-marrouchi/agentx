@@ -26,7 +26,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
   const link = new LiveLink({
     audio: (pcm) => o.send("orb:live-audio", pcm),
     flush: () => o.send("orb:live-flush"),
-    working: (tasks) => showView({ state: "listening", title, text: liveText(tasks) }),
+    working: (tasks, doing) => showView({ state: "listening", title, text: liveText(tasks, doing) }),
     ended: (reason, fallback, text) => {
       o.send("orb:live-end")
       stopVoice()

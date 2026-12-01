@@ -4,7 +4,7 @@
 //   app → daemon   binary: 16 kHz mono PCM16LE from the microphone
 //                  text:   {"type":"stop"}
 //   daemon → app   binary: 24 kHz mono PCM16LE to play
-//                  text:   ready | flush | working{tasks} | note{text} | end{reason,fallback}
+//                  text:   ready | flush | working{tasks,doing?} | note{text} | end{reason,fallback}
 //
 // (src/voice/live/session.ts holds the daemon's side.) The socket opens
 // with the owner's token as an Authorization header, never in the address.
@@ -57,8 +57,10 @@ export function liveEngineOf(settings: unknown): "qwen" | "claude" | null {
 /** The pill's title for a live talk. */
 export const liveTitle = (engine: "qwen" | "claude"): string => (engine === "claude" ? "Claude voice" : "Qwen Live")
 
-/** What the pill says during a live talk. */
-export function liveText(tasks: number): string {
+/** What the pill says during a live talk. `doing`: the step the agent is
+ *  on, in plain words (#2838); a daemon without it gives none. */
+export function liveText(tasks: number, doing = ""): string {
+  if (tasks > 0 && doing) return `${doing}…`
   return tasks > 0 ? "An agent is on it. Keep talking; you'll hear what it finds." : "Talk any time. Press the orb to end."
 }
 
@@ -67,8 +69,8 @@ export interface LiveHooks {
   audio(pcm: ArrayBuffer): void
   /** The person cut in: drop the audio queued to play. */
   flush(): void
-  /** Agent runs under way. */
-  working(tasks: number): void
+  /** Agent runs under way; `doing` the step line when the daemon sends one. */
+  working(tasks: number, doing?: string): void
   /** The talk ended after it started. `note`: why, to show; `fallback`: it failed, the orb goes on turn by turn. */
   ended(reason: string, fallback: boolean, note: string): void
   log(message: string): void
@@ -147,7 +149,7 @@ export class LiveLink {
         }
         if (this.state !== "open") return
         if (ev.type === "flush") this.h.flush()
-        else if (ev.type === "working") this.h.working(Math.max(0, Number(ev.tasks) || 0))
+        else if (ev.type === "working") this.h.working(Math.max(0, Number(ev.tasks) || 0), typeof ev.doing === "string" ? ev.doing.slice(0, 80) : undefined)
       }
       ws.onerror = () => {
         if (!settled) fail("socket error", "Live voice could not reach AgentX. I'll carry on turn by turn.")
