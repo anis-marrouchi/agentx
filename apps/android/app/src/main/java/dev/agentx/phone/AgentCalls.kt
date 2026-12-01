@@ -35,8 +35,10 @@ import kotlin.concurrent.thread
 // answer in AgentX Voice or the computer's own timeout stops it.
 //
 // Answer: POST /api/app/calls/:id/answer, then a hands-free conversation
-// with the agent (TalkSession), its opener first so the agent speaks first.
-// Once the first answer names the conversation, the call screen opens Chat
+// with the agent (TalkSession): the live talk opened on the call (?call=<id>),
+// where the agent speaks first and the owner can cut in, the same path as a
+// talk the owner starts. When live does not open, turn by turn with the
+// opener first. Once the first answer names the conversation, the call screen opens Chat
 // on it (TalkConnection.chatLink), and [watchAnswered] ends the call here
 // when Hang up in Chat ends it on the computer. Calls that ended here are
 // remembered ([markEnded]), so a late push never rings one again.

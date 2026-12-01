@@ -37,6 +37,8 @@ class LiveTalk(
     private val attrs: AudioAttributes,
     /** The watch's microphone, when the call is on the watch. */
     private val preferredMic: AudioDeviceInfo?,
+    /** An agent's call answered here: the talk opens on it, the agent speaks first. */
+    private val callId: String? = null,
     private val onWorking: (Int) -> Unit,
 ) {
     private companion object { const val TAG = "AgentXTalk" }
@@ -81,7 +83,7 @@ class LiveTalk(
 
     /** Connects and starts the audio. Null when live talk is on; else how it finished. */
     fun open(): LiveFinish? {
-        val url = LiveTalkLogic.liveUrl(base, target.agent, target.node) ?: return LiveFinish.SocketFailed(null, false)
+        val url = LiveTalkLogic.liveUrl(base, target.agent, target.node, callId) ?: return LiveFinish.SocketFailed(null, false)
         val req = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
         ws = client.newWebSocket(req, listener)
         if (!readyLatch.await(LiveTalkLogic.READY_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
