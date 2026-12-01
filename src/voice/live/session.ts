@@ -33,6 +33,8 @@ export interface LiveSessionDeps {
   qwen: QwenLiveConfig
   /** The agent tasks go to: the orb's chosen one. */
   agent: string
+  /** Where the talk came from, for the usage count (#2823). */
+  via?: "orb" | "phone"
   /** Runs one task as an agent run and gives its answer. */
   ask: (agent: string, message: string, signal: AbortSignal) => Promise<string>
   usage: LiveUsageStore
@@ -176,6 +178,7 @@ export class LiveSession {
       this.d.usage.record({
         id: this.id, startedAt: new Date(this.startedAt).toISOString(), endedAt: new Date(now).toISOString(),
         seconds: this.seconds, model: this.d.qwen.model, agent: this.d.agent, reason,
+        via: this.d.via ?? "orb",
       })
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)

@@ -35,6 +35,8 @@ const PLAY_SLACK_MS = 300
 
 export interface ClaudeVoiceDeps {
   agent: string
+  /** Where the talk came from, for the usage count (#2823). */
+  via?: "orb" | "phone"
   /** Writes a WAV recording down; "" when nothing was said. */
   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<string>
   /** One agent run. `onText` gets the answer's text as it is written,
@@ -101,7 +103,7 @@ export class ClaudeVoiceSession {
     try {
       this.d.usage.record({
         id: this.id, startedAt: new Date(this.startedAt).toISOString(), endedAt: new Date(this.now()).toISOString(),
-        seconds, model: CLAUDE_VOICE_MODEL, agent: this.d.agent, reason,
+        seconds, model: CLAUDE_VOICE_MODEL, agent: this.d.agent, reason, via: this.d.via ?? "orb",
       })
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)

@@ -94,6 +94,21 @@ const defaultPairLimiter = new PairAttemptLimiter()
 /** Likewise one rate limit for the "unauthenticated" trace lines. */
 const defaultRejectLog = new RejectLog()
 
+/** The phone's key record, or null after one line in the reject log. The
+ *  HTTP routes below and the live talk's WebSocket upgrade
+ *  (app-voice-live.ts, #2823 C3) both check through it, so a refused phone
+ *  socket shows in the same trace as a refused request. */
+export function appAuth(req: IncomingMessage, path: string, tokens: TokenStore, rejectLog: RejectLog = defaultRejectLog): TokenRecord | null {
+  const rec = verifyAppToken(appToken(req), tokens)
+  if (rec) return rec
+  const sent = bearer(req)
+  rejectLog.record(
+    path.slice(0, 120),
+    rejectFields(req, credentialState(cookie(req, APP_COOKIE), tokens), sent ? credentialState(sent, tokens) : null),
+  )
+  return null
+}
+
 /** Handles the request and returns true if `path` belongs to the phone app. */
 export async function handleAppRequest(
   req: IncomingMessage,
@@ -151,13 +166,8 @@ export async function handleAppRequest(
     return sendJson(res, result.status, result.body)
   }
 
-  const rec = verifyAppToken(appToken(req), tokens)
+  const rec = appAuth(req, path, tokens, ctx.rejectLog ?? defaultRejectLog)
   if (!rec) {
-    const sent = bearer(req)
-    ;(ctx.rejectLog ?? defaultRejectLog).record(
-      path.slice(0, 120),
-      rejectFields(req, credentialState(cookie(req, APP_COOKIE), tokens), sent ? credentialState(sent, tokens) : null),
-    )
     if (path === "/app") return send(res, 401, "text/html; charset=utf-8", renderAppLockedPage())
     return sendJson(res, 401, { error: "this device is not paired", hint: "run: agentx app pair" })
   }

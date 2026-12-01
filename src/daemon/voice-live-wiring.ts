@@ -106,6 +106,11 @@ export function assistantChat(store: AssistantStore, agent: string): LiveChat {
   }
 }
 
+/** "phone" when the dashboard's phone relay opened the talk (?via=phone, #2823), else "orb". Only counts usage. */
+export function liveViaOf(url: string | undefined): "orb" | "phone" {
+  return new URL(url ?? "/", "http://x").searchParams.get("via") === "phone" ? "phone" : "orb"
+}
+
 export function liveSessionFactory(o: {
   config: () => DaemonConfig
   askUrl: string
@@ -121,7 +126,7 @@ export function liveSessionFactory(o: {
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
-    if (cfg.voice.live?.engine === "claude") return claudeSession(socket, cfg, liveAgentOf(cfg, req.url), o)
+    if (cfg.voice.live?.engine === "claude") return claudeSession(socket, cfg, liveAgentOf(cfg, req.url), liveViaOf(req.url), o)
     const qwen = liveConfigOf(cfg)
     if ("refuse" in qwen) return qwen
     const agent = liveAgentOf(cfg, req.url)
@@ -134,7 +139,7 @@ export function liveSessionFactory(o: {
     const name = a?.name || agent
     const instructions = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
     return new LiveSession(socket, {
-      qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      qwen: { ...qwen, instructions, voice: liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       ...(chat ? { record: chat.record } : {}),
     })
   }
@@ -181,7 +186,7 @@ export function claudeVoiceRuns(o: {
 }
 
 /** The Claude voice engine: ElevenLabs hears and speaks, the agent answers. */
-function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
+function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; elevenLabsKey?: () => string | null
 }): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
@@ -189,7 +194,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
   if (!key) return { refuse: "Claude voice needs an ElevenLabs key (ELEVENLABS_API_KEY)." }
   const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
   return new ClaudeVoiceSession(socket, {
-    agent, ...o.claude,
+    agent, via, ...o.claude,
     transcribe: elevenLabsTranscriber(key),
     speak: elevenLabsPcmSpeaker(key, { id: v.elevenlabsVoiceId || DEFAULT_VOICE_ID, rate: v.rate }),
     usage: o.usage, log: o.log,
