@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.357.0](https://github.com/anis-marrouchi/agentx/compare/v0.356.1...v0.357.0) (2026-12-01)
+
+
+### Features
+
+* **voice:** Claude voice engine for the orb, next to Qwen Live ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2819](https://github.com/anis-marrouchi/agentx/issues/2819)) ([aa58411](https://github.com/anis-marrouchi/agentx/commit/aa58411a198391deb633e56478c899bf5a31d8aa))
+
 ## [0.356.1](https://github.com/anis-marrouchi/agentx/compare/v0.356.0...v0.356.1) (2026-12-01)
 
 
