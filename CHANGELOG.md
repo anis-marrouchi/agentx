@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.358.1](https://github.com/anis-marrouchi/agentx/compare/v0.358.0...v0.358.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **hub:** put back the client runTitle the live tree still uses ([#2837](https://github.com/anis-marrouchi/agentx/issues/2837)) ([#2840](https://github.com/anis-marrouchi/agentx/issues/2840)) ([d166e20](https://github.com/anis-marrouchi/agentx/commit/d166e20bb20776ef25b060e770d71d816d2a7d7c))
+
 ## [0.358.0](https://github.com/anis-marrouchi/agentx/compare/v0.357.0...v0.358.0) (2026-12-01)
 
 
