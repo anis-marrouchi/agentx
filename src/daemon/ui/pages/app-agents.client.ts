@@ -2,13 +2,14 @@
 //
 // The Hub's left column on the phone: the same rows (hub-agents.ts
 // hubAgentRows, sent by GET /api/app/hub/agents) drawn by the same
-// haListHtml, with the Hub's styles (hub-nav.ts HUB_NAV_CSS). A tap on an
-// agent opens a new Chat with it: the agent is looked up in the Chat
-// picker's list (GET /api/app/agents) for the node the Chat sends to.
+// haListHtml, with the Hub's styles (hub-nav.ts HUB_NAV_CSS). A tap on a
+// working agent opens the run it is on (#2874, agTapOpens); on any other
+// agent a new Chat with it: the agent is looked up in the Chat picker's
+// list (GET /api/app/agents) for the node the Chat sends to.
 //
-// Needs haListHtml and its helpers through injectFns, and the lucide
-// icons as HA_IC (app.ts). No filter chips, as in the Hub's side menu.
-// No runHref: on the phone every row opens a Chat, so no row links a run.
+// Needs haListHtml and its helpers and agTapOpens through injectFns, and
+// the lucide icons as HA_IC (app.ts). No filter chips, as in the Hub's
+// side menu. No runHref: the tap is handled here, so no row links a run.
 // This string lives inside a TypeScript template literal: no backslashes,
 // no dollar-brace and no backticks in it, or the inlined script breaks.
 
@@ -67,7 +68,34 @@ export const APP_AGENTS_SCRIPT = `
     });
   }
 
-  // A tap opens a new Chat with the agent, on the computer it runs on.
+  function showChat() {
+    var tab = document.getElementById('tab-chat');
+    if (tab) tab.click();
+  }
+  // A tap on a working agent opens the run it is on (#2874): its
+  // conversation in Chat, with what was said and the live stream, when the
+  // run is one of this phone's chats; else the run in the Live sheet.
+  // Any other row opens a new Chat with the agent.
+  function openTapped(row) {
+    var go = agTapOpens(row);
+    if (go.kind === 'conversation') return openConversation(row, go.id);
+    if (go.kind === 'run') return openRun(row);
+    openChat(row);
+  }
+  // Conversations are kept per phone: one started on another device is
+  // not here, so a 404 follows the run in the Live sheet instead.
+  function openConversation(row, id) {
+    fetch('/api/app/conversations/' + encodeURIComponent(id) + '?peek=1', { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok || !window.AXChat || !window.AXChat.open) return openRun(row);
+      window.AXChat.open(id);
+      showChat();
+    }).catch(function () { openRun(row); });
+  }
+  function openRun(row) {
+    if (!window.AXLive) return openChat(row);
+    window.AXLive.open({ taskId: row.taskId, agentId: row.id, agentName: row.name, nodeName: row.node, channel: row.channel || 'Run', preview: row.line });
+  }
+  // A new Chat with the agent, on the computer it runs on.
   function openChat(row) {
     fetch('/api/app/agents', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : { nodes: [] }; }).then(function (data) {
       var nodes = (data.nodes || []).filter(function (n) {
@@ -77,8 +105,7 @@ export const APP_AGENTS_SCRIPT = `
       if (!n || !window.AXChat || !window.AXChat.with) { flash('Chat cannot reach ' + row.name + ' from this phone.'); return; }
       var a = n.agents.filter(function (x) { return x.id === row.id; })[0];
       window.AXChat.with({ node: n.target, nodeName: n.name, agent: a.id, agentName: a.name, color: a.color });
-      var tab = document.getElementById('tab-chat');
-      if (tab) tab.click();
+      showChat();
     }).catch(function () { flash('Could not open the chat. Check the connection and try again.'); });
   }
   function flash(text) {
@@ -99,7 +126,7 @@ export const APP_AGENTS_SCRIPT = `
     ev.preventDefault();
     var id = a.getAttribute('data-ha-agent');
     var row = S.model.rows.filter(function (r) { return r.id === id; })[0];
-    if (row) openChat(row);
+    if (row) openTapped(row);
   });
   box.addEventListener('toggle', function (ev) {
     var k = ev.target.getAttribute && ev.target.getAttribute('data-ha-open');
