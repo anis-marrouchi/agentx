@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.361.0](https://github.com/anis-marrouchi/agentx/compare/v0.360.1...v0.361.0) (2026-12-01)
+
+
+### Features
+
+* **voice:** Qwen Live hands every real question to the agent, streamed back fast ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2853](https://github.com/anis-marrouchi/agentx/issues/2853)) ([d47f699](https://github.com/anis-marrouchi/agentx/commit/d47f699a243a0c66f7b9afedf2f3c59a9b616041))
+
 ## [0.360.1](https://github.com/anis-marrouchi/agentx/compare/v0.360.0...v0.360.1) (2026-12-01)
 
 
