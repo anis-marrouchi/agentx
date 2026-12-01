@@ -115,7 +115,35 @@ describe("Endpointer", () => {
     const evs = []
     for (let i = 0; i < 12; i++) evs.push(...ep.push(ms(60, 0.1), true), ...ep.push(ms(200, 0.01), true))
     expect(evs).toEqual([])
-    expect(ep.takePlayPeak()).toMatchObject({ runMs: 60, needMs: 240 })
+    const p = ep.takePlayPeak()!
+    expect(p.runMs).toBeLessThan(240)
+    expect(p).toMatchObject({ needMs: 240, allMs: 720 })
+  })
+
+  describe("a person over the voice cuts in word by word, gaps between words and all (#2839, talk live-c2cecaa4)", () => {
+    // 12-01 10:08–10:25Z: three times Anis spoke over the voice and the count
+    // stopped short, "loud for 160 / 220 / 180 of 240 ms". A gap over 100 ms
+    // set it back to 0, and every gap between two words is that long, so each
+    // word started again from nothing. Echo in the same talk: 0 or 40 ms.
+    const overVoice = (onMs: number, peak: number, gapMs: number) => {
+      const ep = new Endpointer()
+      ep.push(ms(400, QUIET))
+      const evs = []
+      for (let i = 0; i < 4; i++) evs.push(...ep.push(ms(onMs, peak), true), ...ep.push(ms(gapMs, 0.01), true))
+      return evs.map((e) => e.type)
+    }
+    it("10:18:26Z: words of 160 ms at 0.185, 140 ms apart", () => expect(overVoice(160, 0.185, 140)).toEqual(["start"]))
+    it("10:23:53Z: words of 220 ms at 0.189, 200 ms apart", () => expect(overVoice(220, 0.189, 200)).toEqual(["start"]))
+    it("10:24:10Z: words of 180 ms at 0.124, 160 ms apart", () => expect(overVoice(180, 0.124, 160)).toEqual(["start"]))
+
+    it("echo as loud as in that talk (40 ms over the gate now and then) is still no cut-in", () => {
+      const ep = new Endpointer()
+      ep.push(ms(400, QUIET))
+      const evs = []
+      for (let i = 0; i < 20; i++) evs.push(...ep.push(ms(40, 0.04), true), ...ep.push(ms(160, 0.034), true))
+      expect(evs).toEqual([])
+      expect(ep.takePlayPeak()!.runMs).toBeLessThan(240)
+    })
   })
 
   it("speech that began before the voice cuts in once the voice plays over it (#2839)", () => {
@@ -395,7 +423,7 @@ describe("ClaudeVoiceSession", () => {
     orb.mic(ms(3000, 0.03)) // the voice's echo
     orb.mic(ms(300, 0.1)) // the person speaks over it
     expect(orb.events.some((e) => e.type === "flush")).toBe(true)
-    expect(logs.find((l) => l.includes("cut in"))).toMatch(/cut in \(mic peak 0\.\d+, gate 0\.\d+, loud for 240 of 240 ms\)/)
+    expect(logs.find((l) => l.includes("cut in"))).toMatch(/cut in \(mic peak 0\.\d+, gate 0\.\d+, loud for 240 of 240 ms \(240 ms in all\)\)/)
   })
 
   it("the voice starts a line over a person already speaking: they still cut in (#2839)", async () => {
@@ -430,7 +458,7 @@ describe("ClaudeVoiceSession", () => {
     t += 5000 // the voice has ended
     orb.mic(ms(200, SPEECH))
     expect(orb.events.some((e) => e.type === "flush")).toBe(false)
-    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.036, loud for 0 of 240 ms/)
+    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.036, loud for 0 of 240 ms \(0 ms in all\)/)
   })
 
   it("speech to text fails: earlier unanswered words still go with the next turn", async () => {

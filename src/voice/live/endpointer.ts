@@ -14,10 +14,13 @@
 // over after the page's echo cancellation does not count as a cut-in. The
 // quiet level is not followed while the voice plays: it would learn the
 // echo and lift the cut-in gate out of reach (#2839).
-// Speech is not one unbroken sound: between syllables the level drops under
-// the higher gate for a frame or two. So while the voice plays, a dip of up
-// to LOUD_GAP_MS does not restart the count (it used to: a person speaking
-// over the voice was heard, peak well above the gate, and never cut in).
+// Speech is not one unbroken sound: between syllables, and more between
+// words, the level drops under the higher gate. So while the voice plays the
+// count is the frames above the gate in the last LOUD_WINDOW_MS, not one
+// unbroken run. It used to be a run that a dip over 100 ms restarted: every
+// gap between two words did, so Anis over the voice reached 160–220 of the
+// 240 ms, one word at a time, and never cut in (12-01 talk live-c2cecaa4).
+// The echo stays far under: 0 or 40 ms above the gate in that talk.
 // Speech that began before the voice (a line said after the longest hold)
 // cuts in the same way once it has been that loud for that long: a second
 // "start" for the same turn.
@@ -37,8 +40,8 @@ export interface EndpointerOptions {
   /** While the voice plays: the gate is this many times higher, and speech must last this long. */
   loudFactor?: number
   loudStartMs?: number
-  /** While the voice plays: a dip under the gate this short does not restart the count. */
-  loudGapMs?: number
+  /** While the voice plays: loudStartMs of frames above the gate within this long cut in. */
+  loudWindowMs?: number
 }
 
 export type EndpointEvent = { type: "start" } | { type: "end"; audio: Buffer; voicedMs: number }
@@ -52,8 +55,8 @@ export class Endpointer {
   private below = 0
   private voiced = 0
   private floor = 0
-  /** Frames under the gate since the last one above it, while counting. */
-  private dip = 0
+  /** While the voice plays: the last loudWindowMs of frames, above the gate or not. */
+  private recent: boolean[] = []
   /** A start was already given for speech over the voice playing now. */
   private cut = false
   /** Loudest frame, the gate it had to pass, and the longest speech counted
@@ -64,7 +67,7 @@ export class Endpointer {
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
       threshold: 0.012, startMs: 60, endMs: 800, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
-      loudFactor: 3, loudStartMs: 240, loudGapMs: 100, ...opts,
+      loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, ...opts,
     }
   }
 
@@ -103,22 +106,34 @@ export class Endpointer {
     this.frames = []
     this.preroll = []
     this.inSpeech = false
-    this.above = this.below = this.voiced = this.dip = 0
+    this.above = this.below = this.voiced = 0
+    this.recent = []
     this.cut = false
   }
 
   /** Counts a frame toward the speech that starts a turn or cuts in. While
-   *  the voice plays, a short dip leaves the count standing. */
+   *  the voice plays: the frames above the gate in the last loudWindowMs. */
   private count(on: boolean, loud: boolean): void {
-    if (on) { this.above++; this.dip = 0 }
-    else if (loud && this.above && ++this.dip * FRAME_MS <= this.o.loudGapMs) return
-    else { this.above = 0; this.dip = 0 }
+    if (!loud) {
+      this.recent = []
+      this.above = on ? this.above + 1 : 0
+      return
+    }
+    this.recent.push(on)
+    if (this.recent.length > this.o.loudWindowMs / FRAME_MS) this.recent.shift()
+    this.above = this.recent.filter(Boolean).length
   }
 
-  private peak(level: number, gate: number): void {
-    const p = this.playPeak ?? { peak: 0, gate, runMs: 0, needMs: this.o.loudStartMs }
+  private clear(): void {
+    this.above = 0
+    this.recent = []
+  }
+
+  private peak(level: number, gate: number, on: boolean): void {
+    const p = this.playPeak ?? { peak: 0, gate, runMs: 0, needMs: this.o.loudStartMs, allMs: 0 }
     if (level >= p.peak) { p.peak = level; p.gate = gate }
     p.runMs = Math.max(p.runMs, this.above * FRAME_MS)
+    if (on) p.allMs += FRAME_MS
     this.playPeak = p
   }
 
@@ -138,16 +153,17 @@ export class Endpointer {
       if (!on && !loud) this.floor = this.floor === 0 ? level : this.floor * 0.95 + level * 0.05
       this.preroll.push(copy)
       // The frames that started the speech are kept too, ahead of the pre-roll.
-      if (this.preroll.length > (this.o.prerollMs + Math.max(this.o.startMs, this.o.loudStartMs)) / FRAME_MS) this.preroll.shift()
+      if (this.preroll.length > (this.o.prerollMs + Math.max(this.o.startMs, this.o.loudWindowMs)) / FRAME_MS) this.preroll.shift()
       this.count(on, loud)
-      if (loud) this.peak(level, gate)
+      if (loud) this.peak(level, gate, on)
       if (this.above * FRAME_MS < (loud ? this.o.loudStartMs : this.o.startMs)) return null
       this.inSpeech = true
       this.cut = loud
       this.frames = this.preroll
       this.preroll = []
       this.voiced = this.above
-      this.above = this.below = this.dip = 0
+      this.below = 0
+      this.clear()
       return { type: "start" }
     }
     // Speech from before the voice: `above` is free during a turn, so it
@@ -155,10 +171,10 @@ export class Endpointer {
     let over = false
     if (loud && !this.cut) {
       this.count(on, true)
-      this.peak(level, gate)
+      this.peak(level, gate, on)
       over = this.cut = this.above * FRAME_MS >= this.o.loudStartMs
     }
-    if (!loud || this.cut) this.above = this.dip = 0
+    if (!loud || this.cut) this.clear()
     this.frames.push(copy)
     if (on) { this.voiced++; this.below = 0 } else this.below++
     const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
@@ -167,13 +183,17 @@ export class Endpointer {
     const voicedMs = this.voiced * FRAME_MS
     this.inSpeech = false
     this.frames = []
-    this.above = this.below = this.voiced = this.dip = 0
+    this.below = this.voiced = 0
+    this.clear()
     if (voicedMs < this.o.minVoicedMs) return null
     return { type: "end", audio, voicedMs }
   }
 }
 
-export interface PlayPeak { peak: number; gate: number; runMs: number; needMs: number }
+/** `runMs`: the most counted toward a cut-in at once; `allMs`: all frames
+ *  above the gate while the voice played. Far more in all than at once means
+ *  the speech came in pieces the count did not hold together. */
+export interface PlayPeak { peak: number; gate: number; runMs: number; needMs: number; allMs: number }
 
 function rms(f: Buffer): number {
   let sum = 0
