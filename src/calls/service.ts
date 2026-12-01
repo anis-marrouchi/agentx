@@ -40,7 +40,7 @@ import { ownerFocus } from "@/situations/sources/owner-busy"
 import { callEndedSignal } from "@/situations/sources/calls"
 import { publishSignal } from "@/situations/sources/hub"
 import type { CallsConfig } from "@/daemon/config"
-import { LIVE, type Call, type CallbackRef, type CallKind, type CallStore, type CallUrgency, type Waiting } from "./store"
+import { LIVE, type Call, type CallbackRef, type CallKind, type CallStore, type CallUrgency, type RingOn, type Waiting } from "./store"
 
 export const REASON_MAX = 200
 /** The widget polls every 2 s; missing this long means it is not running. */
@@ -87,8 +87,14 @@ export function callerHeaders(env: NodeJS.ProcessEnv = process.env): Record<stri
   return {}
 }
 
+/** Who polls for calls (#2854): "orb" the desktop app's orb, "widget"
+ *  the old AgentX Voice widget. A poll that does not say is the widget. */
+export type CallClient = "orb" | "widget"
+
 /** What the widget says with its poll. A widget from before #408 says nothing. */
 export interface WidgetState {
+  /** Who polls. Unset: the old widget. */
+  client?: CallClient
   /** It cannot ring a new call now. */
   busy?: boolean
   /** The call ringing on it. */
@@ -153,9 +159,10 @@ export const SUMMARY_PROMPT =
   "was said and decided on this call, for your records. Reply with the summary only."
 
 export class CallService {
-  private widgetSeenAt = 0
-  /** What the widget said with its last poll. */
-  private widget: WidgetState = {}
+  /** When each client last polled (#2854). */
+  private seenAt: Record<CallClient, number> = { orb: 0, widget: 0 }
+  /** What each client said with its last poll. */
+  private said: Record<CallClient, WidgetState> = { orb: {}, widget: {} }
   /** Calls waiting for a busy widget: since when, and when the owner was
    *  last told. Written through to the store, so a restart keeps them. */
   private waiting: Map<string, Waiting>
@@ -288,7 +295,7 @@ export class CallService {
       id: `call-${randomUUID().slice(0, 8)}`, agentId, kind: "voice", reason, urgency: "normal",
       status: held ? "missed" : "ringing", createdAt: now, ringingSince: held ? null : now,
       answeredAt: null, endedAt: null, ringAgainAt: null, note: held, summary: null, channel: null, chatId: null,
-      origin: "callback", about: [ref],
+      origin: "callback", about: [ref], ...(held ? { ringOn: "notice" as const, ringWhy: `held: ${held}` } : {}),
     }
     this.deps.store.insert(call)
     if (held) {
@@ -330,44 +337,57 @@ export class CallService {
       : call.urgency !== "urgent" && call.placedBy !== "owner"
     if (focus.active && holds) {
       if (!this.deps.store.transition(call.id, "ringing", { status: "missed", ringingSince: null, note: focusLabel(focus) })) return false
+      this.rangOn(call, "notice", `held: ${focusLabel(focus)}`)
       await this.notice(call, this.missedTitle(call))
       return false
     }
     // A camera ask is answered on the phone, never on the widget.
     if (call.kind === "camera") {
+      this.rangOn(call, "phone", "a camera ask is answered on the phone")
       await this.notice(call, `${this.name(call.agentId)} wants to see through your camera`,
         `Open the phone app and tap Show within ${this.deps.config().ringSeconds} s.`)
       return "notify"
     }
-    if (this.widgetAlive()) {
+    const desk = this.desk()
+    if (desk) {
+      const here = desk === "orb" ? "the desktop orb is open" : "the desktop orb is not open; AgentX Voice is running"
       // Busy by its last poll, or by a call placed since that it will show first.
       if (!this.widget.busy && !this.otherCalls(call).length) {
-        await this.ringPhone(call, true)
+        const phone = await this.ringPhone(call, true)
+        this.rangOn(call, desk, phone ? `${here}; the phone rings too` : here)
         return "widget"
       }
+      this.rangOn(call, desk, `${here}; it waits until the owner is free`)
       this.startWaiting(call)
       await this.callWaiting(call)
       return "waiting"
     }
-    await this.ringPhone(call, false)
+    const phone = await this.ringPhone(call, false)
+    this.rangOn(call, phone ? "phone" : "notice", "no desktop orb or AgentX Voice is open")
     return "notify"
+  }
+
+  /** Record where `call` rang and why (#2854). */
+  private rangOn(call: Call, on: RingOn, why: string): void {
+    this.deps.store.update(call.id, { ringOn: on, ringWhy: why })
   }
 
   /** The phone rings for an agent's voice call (#1605): with the widget
    *  (`withWidget`) unless calls.phone.ring is "away", and always when the
    *  widget is not running. A call the owner placed rings the widget only;
    *  without it, the owner is told to open AgentX Voice, as before. */
-  private async ringPhone(call: Call, withWidget: boolean): Promise<void> {
+  private async ringPhone(call: Call, withWidget: boolean): Promise<boolean> {
     const cfg = this.deps.config()
     if (call.placedBy === "owner") {
       if (!withWidget) await this.notice(call, `${this.name(call.agentId)} is calling`, `Open AgentX Voice to answer within ${cfg.ringSeconds} s.`)
-      return
+      return false
     }
     // A locked Mac counts as away (#2265).
-    if (withWidget && cfg.phone?.ring === "away" && !this.widget.locked) return
+    if (withWidget && cfg.phone?.ring === "away" && !this.widget.locked) return false
     await this.notice(call, `${this.name(call.agentId)} is calling`,
       `Answer on your phone${withWidget ? " or in AgentX Voice" : ""} within ${cfg.ringSeconds} s.`,
       { callId: call.id, state: "ringing", since: call.ringingSince ?? this.now(), ...(withWidget ? { widget: true } : {}) })
+    return true
   }
 
   private async notice(call: Call, title: string, extra?: string, ring?: PhoneRing): Promise<void> {
@@ -433,15 +453,40 @@ export class CallService {
     return live ? `on a call with ${this.name(live.agentId)}` : null
   }
 
-  /** True when the widget polled recently. */
+  /** True when the orb or the old widget polled recently. */
   widgetAlive(): boolean {
-    return this.now() - this.widgetSeenAt < WIDGET_FRESH_MS
+    return this.desk() !== null
   }
 
-  /** The widget's poll: voice calls ringing now, oldest first. Marks it alive. */
+  private fresh(client: CallClient): boolean {
+    return this.now() - this.seenAt[client] < WIDGET_FRESH_MS
+  }
+
+  /** Where a voice call rings on the computer (#2854): the desktop orb
+   *  while it polls, else the old widget while it polls, else nowhere. */
+  desk(): CallClient | null {
+    return this.fresh("orb") ? "orb" : this.fresh("widget") ? "widget" : null
+  }
+
+  /** What the client calls ring on said with its last poll. */
+  private get widget(): WidgetState {
+    return this.said[this.desk() ?? "widget"]
+  }
+
+  /** The poll of the orb or the widget: voice calls ringing now, oldest
+   *  first. Marks it alive. While the orb is open, the old widget gets no
+   *  calls and its state counts for nothing (#2854). */
   async ringing(widget: WidgetState = {}): Promise<Call[]> {
-    this.widgetSeenAt = this.now()
-    this.widget = widget
+    const client: CallClient = widget.client === "orb" ? "orb" : "widget"
+    this.seenAt[client] = this.now()
+    this.said[client] = widget
+    if (client === "widget" && this.fresh("orb")) return []
+    // A call that rang on the old widget moves to the orb once it opens.
+    if (client === "orb") {
+      for (const c of this.deps.store.list({ status: ["ringing"], kind: "voice", limit: 20 })) {
+        if (c.ringOn === "widget") this.rangOn(c, "orb", "moved to the desktop orb when it opened")
+      }
+    }
     await this.hold(widget)
     await this.sweep()
     return this.deps.store.list({ status: ["ringing"], kind: "voice", limit: 20 }).reverse()

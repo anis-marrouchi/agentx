@@ -46,6 +46,8 @@ After you hang up, the agent writes a two-to-three-sentence summary. It appears 
 
 The AgentX desktop app's floating orb rings in the same way as the AgentX Voice pill, on macOS, Windows and Linux. It rings only while the orb is open. When the orb is closed, the call rings your phone as usual.
 
+**The orb comes first.** While the orb is open, calls ring only on the orb, even if the older AgentX Voice app is also running: AgentX Voice gets no calls then. A call that was already ringing on AgentX Voice moves to the orb when you open it. When you close the orb, AgentX Voice gets calls again.
+
 - The pill under the orb shows who is calling and why. On macOS you hear the ring sound set in `calls.ringSound`. On Windows and Linux the orb plays its own ring tone.
 - **Answer**, **Later** or **Decline** on the pill. A click on the orb, or the talk key, also answers. **Later** rings the call again after 10 minutes.
 - After you answer, the agent speaks first. When it stops, the orb listens: speak, then pause, and what you said goes to the agent. If you say nothing for 8 seconds, the orb stops listening. Hold the orb to talk again.
@@ -168,6 +170,7 @@ A call counts only when it comes from a turn of that agent that is running now. 
 - **AgentX Voice isn't running:** the call rings your phone. If you open AgentX Voice while the call is still ringing, the pill rings too.
 - **You are busy:** see [When you are already in a call](#when-you-are-already-in-a-call).
 - **Missed calls:** run `agentx call list --status missed`.
+- **Where a call rang:** `agentx call list` shows it after each call, for example `on orb: the desktop orb is open; the phone rings too`. It is one of `orb` (the desktop app's orb), `widget` (AgentX Voice), `phone` (the phone only) or `notice` (a notice only, for example in Focus). `GET /calls` has the same as `ringOn` and `ringWhy`.
 - **Limits:** one call in progress per agent, and at most `calls.maxPerHour` calls per agent in an hour (3 by default).
 
 ## Settings
@@ -234,5 +237,6 @@ To check the phone:
 - **`has no call waiting or ringing`**: the agent tried to withdraw a call that was already answered, missed or ended.
 - **The command says `not rung`**: you are in Focus, or the widget's hold switch is on, and the call wasn't urgent. It is listed as a missed call.
 - **A call is missed while the pill was busy and never rang**: AgentX Voice is from an older version. Run `agentx desktop install`.
+- **The call rang on AgentX Voice, not on the orb**: the orb was closed, or is from a version before the orb said who it is. `agentx call list` shows `on widget` and why. Open the orb, or update the desktop app.
 - **No ring sound**: check that `calls.ringSound` names a sound in `/System/Library/Sounds`, and that the Mac isn't muted.
 - **`calls require SQLite`**: AgentX could not open its database. Run `agentx doctor`.

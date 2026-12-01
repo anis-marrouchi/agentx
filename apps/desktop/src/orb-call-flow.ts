@@ -44,14 +44,16 @@ export function callAction(ringing: string | null, calls: readonly IncomingCall[
  * here, `showing` with the call that is ringing. The daemon keeps a call
  * waiting while the orb is busy, so its ring time runs only once it can ring.
  * `locked` when the screen is locked, as the Swift widget sent it.
+ * `client=orb` always: while the orb polls, the old widget gets no calls.
  */
 export function pollQuery(ringing: string | null, canRing: boolean, locked = false): string {
-  const items: string[] = []
+  // The orb says who it is, so calls ring here and not on the old widget (#2854).
+  const items: string[] = ["client=orb"]
   if (ringing || !canRing) items.push("busy=1")
   if (ringing) items.push(`showing=${encodeURIComponent(ringing)}`)
   // The screen is locked: with calls.phone.ring "away" the phone rings too (#2726).
   if (locked) items.push("locked=1")
-  return items.length ? `?${items.join("&")}` : ""
+  return `?${items.join("&")}`
 }
 
 /** The ringing reply, checked: anything else from the wire is no reply. */

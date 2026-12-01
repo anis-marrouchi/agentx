@@ -88,13 +88,13 @@ after(() => calls.stopOrbCalls())
 test("0a: an open, idle orb polls like the widget and rings a call with its tone", async () => {
   await start()
   assert.equal(requests[0].path, "/calls/ringing")
-  assert.equal(requests[0].query, "", "free: nothing to say")
+  assert.equal(requests[0].query, "?client=orb", "free: only who it is")
   daemon.ringing = [ringingCall]
   await calls.poll()
   assert.deepEqual({ state: last().state, title: last().title, text: last().text }, { state: "callback", title: "Secretary is calling", text: ringingCall.reason })
   assert.deepEqual(sent.at(-1), ["orb:ring", true])
   await calls.poll()
-  assert.equal(requests.at(-1).query, "?busy=1&showing=call-1a2b3c4d", "it tells the daemon what it shows")
+  assert.equal(requests.at(-1).query, "?client=orb&busy=1&showing=call-1a2b3c4d", "it tells the daemon what it shows")
 })
 
 test("0b: Answer gets the opener, the agent speaks first, then the orb listens hands-free; bye hangs up", async () => {
@@ -122,7 +122,7 @@ test("0b: Answer gets the opener, the agent speaks first, then the orb listens h
   // A call that is on never lets a second one ring.
   daemon.ringing = [{ ...ringingCall, id: "call-other" }]
   await calls.poll()
-  assert.equal(requests.at(-1).query, "?busy=1")
+  assert.equal(requests.at(-1).query, "?client=orb&busy=1")
   assert.notEqual(last().state, "callback")
   // Hang up.
   handlers["orb:call"](ORB, "hangup")
@@ -164,7 +164,7 @@ test("0d: while the orb records, a call waits on the daemon and rings once it is
   assert.equal(voice.voiceBusy(), true)
   daemon.ringing = [ringingCall]
   await calls.poll()
-  assert.equal(requests.at(-1).query, "?busy=1")
+  assert.equal(requests.at(-1).query, "?client=orb&busy=1")
   assert.ok(!shown.some((v) => v.state === "callback"))
   handlers["orb:cancel"](ORB)
   await calls.poll()
@@ -202,7 +202,7 @@ test("#2726: Hang up while the orb listens hands-free leaves the orb free", asyn
   await flush()
   assert.equal(voice.voiceBusy(), false)
   await calls.poll()
-  assert.equal(requests.at(-1).query, "", "no busy=1: the next call can ring")
+  assert.equal(requests.at(-1).query, "?client=orb", "no busy=1: the next call can ring")
 })
 
 test("#2726: closing the orb mid-take or mid-answer leaves it free", async () => {
@@ -223,7 +223,7 @@ test("#2726: closing the orb mid-take or mid-answer leaves it free", async () =>
   assert.equal(posts().at(-1), "/calls/call-1a2b3c4d/hangup")
   open = true
   await calls.poll()
-  assert.equal(requests.at(-1).query, "")
+  assert.equal(requests.at(-1).query, "?client=orb")
 })
 
 test("#2726: a microphone that failed after begin frees the orb without resting the pill", async () => {
@@ -250,10 +250,10 @@ test("#2726: a locked screen is said with every poll", async () => {
   await start()
   locked = true
   await calls.poll()
-  assert.equal(requests.at(-1).query, "?locked=1")
+  assert.equal(requests.at(-1).query, "?client=orb&locked=1")
   locked = false
   await calls.poll()
-  assert.equal(requests.at(-1).query, "")
+  assert.equal(requests.at(-1).query, "?client=orb")
 })
 
 test("a call answered elsewhere says so and does not start a call", async () => {
