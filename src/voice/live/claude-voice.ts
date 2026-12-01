@@ -129,6 +129,13 @@ export class ClaudeVoiceSession {
         // The voice may still play after its turn has sent all its audio
         // (speech is made faster than it plays), so cut in on playing alone.
         if (this.playing) this.cutIn()
+        else {
+          // Speech after the voice ended, with no cut-in while it played:
+          // how loud the microphone got against the gate, so a missed
+          // cut-in can be told from a quiet one (#2839).
+          const p = this.ep.takePlayPeak()
+          if (p) this.d.log(`[voice-live] ${this.id} voice played, no cut-in: ${peakText(p)}`)
+        }
       } else {
         void this.run(ev.audio)
       }
@@ -137,7 +144,8 @@ export class ClaudeVoiceSession {
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
   private cutIn(): void {
-    this.d.log(`[voice-live] ${this.id} turn ${this.turn?.n ?? this.turns} cut in`)
+    const p = this.ep.takePlayPeak()
+    this.d.log(`[voice-live] ${this.id} turn ${this.turn?.n ?? this.turns} cut in${p ? ` (${peakText(p)})` : ""}`)
     this.text({ type: "flush" })
     this.playUntil = 0
     if (this.turn) this.abort(this.turn)
@@ -269,3 +277,5 @@ export class ClaudeVoiceSession {
     try { this.orb.send(JSON.stringify(ev)) } catch { /* the orb is gone */ }
   }
 }
+
+const peakText = (p: { peak: number; gate: number }): string => `mic peak ${p.peak.toFixed(3)}, gate ${p.gate.toFixed(3)}`

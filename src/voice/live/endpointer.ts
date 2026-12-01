@@ -11,7 +11,9 @@
 // The threshold follows the room: the quiet level is tracked between
 // turns and the gate sits above it. While the voice is playing, the gate
 // is higher and needs longer speech (`loud`), so the voice's own echo left
-// over after the page's echo cancellation does not count as a cut-in.
+// over after the page's echo cancellation does not count as a cut-in. The
+// quiet level is not followed while the voice plays: it would learn the
+// echo and lift the cut-in gate out of reach (#2839).
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -41,6 +43,8 @@ export class Endpointer {
   private below = 0
   private voiced = 0
   private floor = 0
+  /** Loudest frame, and the gate it had to pass, while the voice played. */
+  private playPeak: { peak: number; gate: number } | null = null
   private o: Required<EndpointerOptions>
 
   constructor(opts: EndpointerOptions = {}) {
@@ -72,6 +76,13 @@ export class Endpointer {
     return out
   }
 
+  /** The loudest microphone level heard while the voice played, since the last call. */
+  takePlayPeak(): { peak: number; gate: number } | null {
+    const p = this.playPeak
+    this.playPeak = null
+    return p
+  }
+
   /** Drops a turn under way (the talk ended). */
   reset(): void {
     this.carry = Buffer.alloc(0)
@@ -88,11 +99,13 @@ export class Endpointer {
 
   private frame(f: Buffer, loud: boolean): EndpointEvent | null {
     const level = rms(f)
-    const on = level > this.gate(loud)
+    const gate = this.gate(loud)
+    const on = level > gate
+    if (loud && (!this.playPeak || level > this.playPeak.peak)) this.playPeak = { peak: level, gate }
     const copy = Buffer.from(f)
     if (!this.inSpeech) {
-      // The quiet level, followed slowly, only outside speech.
-      if (!on) this.floor = this.floor === 0 ? level : this.floor * 0.95 + level * 0.05
+      // The quiet level, followed slowly, only outside speech and the voice.
+      if (!on && !loud) this.floor = this.floor === 0 ? level : this.floor * 0.95 + level * 0.05
       this.preroll.push(copy)
       // The frames that started the speech are kept too, ahead of the pre-roll.
       if (this.preroll.length > (this.o.prerollMs + Math.max(this.o.startMs, this.o.loudStartMs)) / FRAME_MS) this.preroll.shift()

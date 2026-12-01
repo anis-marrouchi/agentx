@@ -76,6 +76,27 @@ describe("Endpointer", () => {
     expect(ep.push(ms(300, SPEECH), true).map((e) => e.type)).toEqual(["start"])
   })
 
+  it("the voice's own echo does not raise the cut-in gate (#2839)", () => {
+    // 12-01 05:0xZ: Anis spoke over the voice and it went on. The quiet level
+    // followed the echo while the voice played, so the cut-in gate climbed
+    // to 9 times the echo and normal speech no longer passed it.
+    const ep = new Endpointer()
+    ep.push(ms(400, QUIET))
+    expect(ep.push(ms(3000, 0.03), true)).toEqual([]) // 3 s of echo, under the cut-in gate
+    expect(ep.push(ms(300, 0.1), true).map((e) => e.type)).toEqual(["start"])
+  })
+
+  it("keeps the loudest microphone level heard while the voice played, for the log", () => {
+    const ep = new Endpointer()
+    ep.push(ms(400, QUIET))
+    expect(ep.takePlayPeak()).toBeNull()
+    ep.push(ms(200, 0.02), true)
+    const p = ep.takePlayPeak()!
+    expect(p.peak).toBeCloseTo(0.02, 3)
+    expect(p.gate).toBeCloseTo(0.036, 3)
+    expect(ep.takePlayPeak()).toBeNull() // taken once
+  })
+
   it("accepts audio in uneven chunks", () => {
     const ep = new Endpointer()
     const all = Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)])
@@ -191,6 +212,37 @@ describe("ClaudeVoiceSession", () => {
     await new Promise((r) => setTimeout(r, 20)) // the turn is over, the orb still plays
     orb.mic(ms(400, SPEECH))
     expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+  })
+
+  it("cut-in after seconds of echo while the voice plays (#2839)", async () => {
+    const { s, orb, said, logs } = session({
+      ask: async () => "Long answer.",
+      speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000 * 20)) }, // 10 s of voice
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    orb.mic(ms(3000, 0.03)) // the voice's echo
+    orb.mic(ms(300, 0.1)) // the person speaks over it
+    expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+    expect(logs.find((l) => l.includes("cut in"))).toMatch(/cut in \(mic peak 0\.\d+, gate 0\.\d+\)/)
+  })
+
+  it("speech right after the voice with no cut-in logs the loudest level heard while it played", async () => {
+    let t = 10_000 // not 0: the play slack would count as playing
+    const { s, orb, said, logs } = session({
+      now: () => t,
+      ask: async () => "Short.",
+      speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000)) }, // 1 s of voice
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    orb.mic(ms(600, 0.02)) // under the cut-in gate while it plays
+    t += 5000 // the voice has ended
+    orb.mic(ms(200, SPEECH))
+    expect(orb.events.some((e) => e.type === "flush")).toBe(false)
+    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.036/)
   })
 
   it("speech to text fails: earlier unanswered words still go with the next turn", async () => {
