@@ -140,7 +140,7 @@ A live talk on the orb or the phone counts as a call:
 
 - **Another agent calls:** it waits as above. It is told you are busy in a live talk, and with which agent. When the talk ends, its call rings.
 - **The same agent calls from another of its runs** (for example a request it was working on finished): nothing rings. The agent you are talking with says it in the talk, in a sentence or two, once its answer is finished and you are quiet. The call shows as `ended`, with `ringOn` `in-talk` and the note `said in the open live talk`. The calling run is told this, so it does not call again.
-- **You call an agent yourself** (a Wall post's Call): it rings as before.
+- **You call an agent yourself** (a Hub post's Call): it rings as before.
 
 A waiting call is still one call. It counts once against `calls.maxPerHour`, however long it waits. An urgent call waits too, since the pill can ring only one call at a time. Its notifications pass Focus, as urgent ones do.
 
