@@ -53,6 +53,11 @@ test("live is on only with engine qwen, a key and a workspace", () => {
   assert.equal(liveIsOn({ general: { engine: "qwen", qwen: { keySet: false, workspace: "llm-x" } } }), false)
   assert.equal(liveIsOn({ general: { engine: "qwen", qwen: { keySet: true, workspace: "" } } }), false)
   assert.equal(liveIsOn(null), false)
+  // Claude voice needs no Qwen key: the daemon refuses with a note when it lacks ElevenLabs.
+  assert.equal(liveIsOn({ general: { engine: "claude", qwen: { keySet: false, workspace: "" } } }), true)
+  assert.equal(flow.liveEngineOf({ general: { engine: "claude" } }), "claude")
+  assert.equal(flow.liveTitle("claude"), "Claude voice")
+  assert.equal(flow.liveTitle("qwen"), "Qwen Live")
 })
 
 test("open: audio both ways, cut-in flush, agent runs shown", async () => {

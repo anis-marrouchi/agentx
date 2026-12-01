@@ -22,7 +22,11 @@ import { timingSafeEqual } from "crypto"
 import type { IncomingMessage, Server } from "http"
 import type { Duplex } from "stream"
 import { WebSocketServer } from "ws"
-import type { LiveSession } from "@/voice/live/session"
+/** One open talk, whichever engine runs it (Qwen Live or Claude voice). */
+interface LiveSession {
+  start(): Promise<boolean>
+  stop(reason: string): void
+}
 
 export const VOICE_LIVE_PATH = "/voice/live"
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])

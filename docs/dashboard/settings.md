@@ -183,7 +183,7 @@ To change how often peers are checked:
 
 **Settings › Voice** (under **Connections**) sets how the orb talks with you:
 
-- **Talk engine:** **Classic, turn by turn** (you speak, then the agent answers) or **Qwen Live, full duplex** (it listens while it speaks, and keeps talking while an agent works). Saved as `voice.live.engine`.
+- **Talk engine:** **Classic, turn by turn** (you speak, then the agent answers) **Qwen Live, full duplex** (it listens while it speaks, and keeps talking while an agent works), or **Claude voice, hands-free** (your agent answers, each sentence spoken in its ElevenLabs voice as soon as it is written). Saved as `voice.live.engine`.
 - **Speaking voice:** **Mac voices** or **ElevenLabs**, for classic answers, narration and calls. Saved as `voice.provider`.
 - **Qwen Live:** the **API key**, the **Workspace** (the first part of your Model Studio endpoint address, such as `llm-…` or `ws-…`; copy it as it is) and the **Region**. **Model** is under **Advanced**.
 
@@ -206,6 +206,15 @@ If Qwen Live cannot start or drops, the orb says why and goes back to talking tu
 Each agent speaks with its own live voice: a man's voice (`daniel`), or a woman's (`hannah`) when the agent's `voice.gender` is `female`. To pick another, set `voice.qwen` on the agent in `agentx.json`, such as `"qwen": "eric_v3.1"`. Other men's voices are `david_v3.1` and `andy_v3.1`. If Qwen does not accept the name, the talk does not start, and the daemon's error log lists the voices Qwen accepts.
 
 A task the voice hands to the agent does not wait for the agent's other runs to end. It may run as one extra run over the agent's limit. The daemon's error log has a `[voice-live] … task … answered in …ms` line for each task.
+
+With **Claude voice** picked, the orb talks hands-free with the agent itself:
+
+1. Press the orb once to start. Talk any time; a short pause ends what you said.
+2. ElevenLabs writes down what you said, and the orb's agent answers as a normal run, with its own identity and voice rules. Each sentence is said in the agent's ElevenLabs voice as soon as it is written.
+3. Start speaking while it talks to cut in: the voice stops and the agent's run is cancelled. Anything you say while the agent is still thinking is added to your question.
+4. Press the orb again to end the talk.
+
+Claude voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: the time from the end of your speech to the written words, to the agent's first words and to the first sound.
 
 To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
 

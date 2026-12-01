@@ -40,11 +40,22 @@ export function liveUrlOf(daemonUrl: string, agent: string): string {
   return u.toString()
 }
 
-/** True when GET /voice/settings says the orb talks live: engine qwen, key and workspace set. */
+/** True when GET /voice/settings says the orb talks live: engine qwen with
+ *  its key and workspace set, or engine claude (the daemon says why when
+ *  it cannot open, e.g. no ElevenLabs key, and the orb goes turn by turn). */
 export function liveIsOn(settings: unknown): boolean {
-  const g = (settings as { general?: { engine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } } } | null)?.general
-  return g?.engine === "qwen" && g.qwen?.keySet === true && typeof g.qwen.workspace === "string" && g.qwen.workspace.length > 0
+  return liveEngineOf(settings) !== null
 }
+
+/** The live engine GET /voice/settings names and can open, or null. */
+export function liveEngineOf(settings: unknown): "qwen" | "claude" | null {
+  const g = (settings as { general?: { engine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } } } | null)?.general
+  if (g?.engine === "claude") return "claude"
+  return g?.engine === "qwen" && g.qwen?.keySet === true && typeof g.qwen.workspace === "string" && g.qwen.workspace.length > 0 ? "qwen" : null
+}
+
+/** The pill's title for a live talk. */
+export const liveTitle = (engine: "qwen" | "claude"): string => (engine === "claude" ? "Claude voice" : "Qwen Live")
 
 /** What the pill says during a live talk. */
 export function liveText(tasks: number): string {
@@ -108,7 +119,7 @@ export class LiveLink {
         this.drop()
         resolve({ ok: false, note })
       }
-      const limit = setTimeout(() => fail("no answer in time", "Qwen Live did not answer in time. I'll carry on turn by turn."), this.limitMs)
+      const limit = setTimeout(() => fail("no answer in time", "The live voice did not answer in time. I'll carry on turn by turn."), this.limitMs)
       ws.onmessage = (e) => {
         const bin = binaryOf(e.data)
         if (bin) {
@@ -131,7 +142,7 @@ export class LiveLink {
         }
         if (ev.type === "end") {
           const reason = typeof ev.reason === "string" ? ev.reason : "ended"
-          if (!settled) return fail(reason, this.lastNote || "Qwen Live did not start. I'll carry on turn by turn.")
+          if (!settled) return fail(reason, this.lastNote || "The live voice did not start. I'll carry on turn by turn.")
           return this.finish(reason, ev.fallback === true, this.lastNote)
         }
         if (this.state !== "open") return

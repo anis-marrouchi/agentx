@@ -347,7 +347,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { assistantChat, liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
+import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
@@ -5345,6 +5345,14 @@ export class AgentXDaemon {
           const store = this.assistantStore()
           return store ? assistantChat(store, agent) : undefined
         },
+        // The Claude voice engine: the agent itself, with /ask's voice rules.
+        claude: claudeVoiceRuns({
+          registry: this.registry,
+          // No introduction: the person opened the talk with this agent.
+          append: (agent) => `${VOICE_MODE_INSTRUCTION}\n${introInstruction(resolveAgentVoice(agent, this.config.agents, this.config.voice), false)}`,
+          owner: (ctx) => operatorContext(ctx),
+          isQueued: (error) => !!parseQueued(error),
+        }),
       }),
       log: (line) => this.log(line),
     })
