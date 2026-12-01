@@ -151,6 +151,8 @@ describe("small words", () => {
     expect(waitLine(posts[3], now)).toBe("Waits on writer: needs the copy")
     expect(waitLine(posts[2], now)).toBe("Waits on you: Merge the docs PR?, card expires in 4 h")
     expect(waitLine(post("x", "in_progress"), now)).toBe("")
+    // W5: the agent it waits on by its display name, never its id.
+    expect(waitLine(posts[3], now, (id) => agentNames(live)[id] || id)).toBe("Waits on Writer: needs the copy")
   })
   it("composeTarget: an @name picks the agent and its node", () => {
     expect(composeTarget("@Coder fix it", live)).toEqual({ id: "coder", name: "Coder", peer: null })
@@ -172,6 +174,8 @@ describe("the parts (shared with the List view)", () => {
     const out = html(createElement(FeedRow, { post: p, state: "working", running: true, now }))
     expect(out).toContain('data-slot="feed-row"')
     expect(out).toContain(">Coder<")
+    // W5: one name per agent; the id is in the name's tooltip, not on the row.
+    expect(out).not.toContain(">coder<")
     expect(out).toMatch(/<time datetime="2026-11-20T09:55:00.000Z"[^>]*>5m<\/time>/i)
     expect(out).toContain("Opened the PR")
     expect(out).toContain("1 more copy of this task")
@@ -240,6 +244,18 @@ describe("the page", () => {
     expect(out).toContain(">Needs you<")
     expect(out).toContain("Synced")
     expect(out).not.toContain(">Done</span><span")
+    // W1: Needs you is the first group, so no "nothing waits" line.
+    expect(out.indexOf('data-key="g:needs"')).toBeGreaterThan(-1)
+    expect(out.indexOf('data-key="g:needs"')).toBeLessThan(out.indexOf('data-key="g:working"'))
+    expect(out).not.toContain('data-slot="feed-none-for-you"')
+  })
+  it("W1: with nothing waiting on you, the feed says so above the work", () => {
+    const calm = posts.filter((p) => !["req-you", "req-fail"].includes(p.id))
+    const out = page("#page=feed-preview", { posts: calm })
+    expect(out).toContain("Nothing waits on you.")
+    expect(out.indexOf("Nothing waits on you.")).toBeLessThan(out.indexOf('data-slot="feed-section"'))
+    // Not on a tab that cannot hold the group.
+    expect(page("#page=feed-preview&status=in_progress", { posts: calm })).not.toContain("Nothing waits on you.")
   })
   it("a filter that leaves nothing shows the empty state, not the groups", () => {
     const out = page("#page=feed-preview&q=nothing-like-this", { posts })

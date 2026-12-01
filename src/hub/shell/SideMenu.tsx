@@ -180,7 +180,7 @@ function AgentRow({ r, current, owner, onPick }: { r: HaRow; current: boolean; o
         <AgentFace r={r} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className="min-w-0 truncate text-[13px] font-semibold text-foreground">{r.name}</span>
+            <span className="min-w-0 truncate text-[13px] font-semibold text-foreground" title={r.name !== r.id ? r.id : undefined}>{r.name}</span>
             {stats ? (
               <span className="inline-flex shrink-0 items-center gap-[7px] text-[11px] tabular-nums text-muted-foreground max-[640px]:hidden" title={stats}>
                 {r.runs ? <span className="inline-flex items-center gap-0.5"><Icon name="activity" className="size-3" />{r.runs}</span> : null}

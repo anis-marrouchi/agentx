@@ -138,9 +138,10 @@ export function stamp(ms: number): string {
 /** Whole minutes of run time. */
 export const mins = (ms: number | null | undefined) => Math.round((ms || 0) / 60000)
 
-/** The one line under a post that waits on someone else, or "". */
-export function waitLine(p: FeedPost, now = Date.now()): string {
-  if (p.blocked) return `Waits on ${p.blocked.who}: ${p.blocked.why}`
+/** The one line under a post that waits on someone else, or "". `nameOf`
+ *  gives an agent's display name, so the line never shows its id (W5). */
+export function waitLine(p: FeedPost, now = Date.now(), nameOf: (id: string) => string = (id) => id): string {
+  if (p.blocked) return `Waits on ${nameOf(p.blocked.who)}: ${p.blocked.why}`
   const c = p.ownerCards?.[0]
   if (c) return `Waits on you: ${c.title}, ${c.expiresAt <= now ? "its card expired" : "card expires " + until(c.expiresAt, now)}`
   if (p.state === "waiting_owner") return "Waits on you"
