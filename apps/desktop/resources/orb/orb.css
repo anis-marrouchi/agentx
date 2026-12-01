@@ -203,7 +203,10 @@ body {
   text-align: center;
   animation: pill-in 180ms var(--ease-out);
 }
-.pill[hidden], .pill-actions[hidden], .unread[hidden] { display: none; }
+.pill[hidden], .pill-actions[hidden], .pill-hint[hidden], .unread[hidden] { display: none; }
+/* #2838 follow-up: the live talk's state and how to use it, under the text. */
+.pill .pill-hint { color: var(--ax-muted); font-size: 12px; line-height: 1.4; margin-top: 2px; text-wrap: balance; }
+.btn[aria-pressed="true"] { background: var(--ax-surface-3); }
 .pill p { margin: 0; }
 .pill-title { font-weight: 500; }
 .pill-title:empty, .pill-text:empty { display: none; }

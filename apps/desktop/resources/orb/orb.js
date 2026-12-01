@@ -41,8 +41,10 @@
 // Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
 // press (a tap is enough) starts a live talk that goes on hands-free: the microphone goes to
 // the app as 16 kHz PCM16 and the voice comes back as 24 kHz PCM16, played
-// in order; a cut-in drops what is queued. A press, the talk key or Escape
-// ends it. When it cannot start, the orb records turn by turn as before.
+// in order; a cut-in drops what is queued. A press, the talk key, Escape or
+// End on the pill ends it. When it cannot start, the orb records turn by turn
+// as before. During the talk a hint line says listening, speaking or muted and
+// how to cut in or end; Mute (or M) sends silence instead of the microphone.
 //
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
@@ -83,7 +85,8 @@
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
-    $("pill").hidden = !s.title && !s.text && !phrases.length
+    $("pill").hidden = !s.title && !s.text && !phrases.length && !live
+    liveChrome()
     $("actions").hidden = state !== "callback"
     // An agent call in progress (#2523): Hang up stays on the pill.
     $("call-actions").hidden = !s.call || state === "callback"
@@ -322,6 +325,39 @@
   let live = null // { stream, ctx, proc, out, next, playing }
   let liveOpening = false // the app is opening the talk
   let liveHeld = false // still held while it opened: a failure goes on turn by turn
+  let liveMuted = false // the person muted the microphone: the talk hears silence
+
+  // The live talk's hint line and buttons (#2838 follow-up, Anis 12-01: the
+  // caption says what is going on and how to cut in, end or mute). The page
+  // owns it: only here is it known whether the voice is playing.
+  function liveHint() {
+    if (!live) return ""
+    if (liveMuted) return "Muted. AgentX hears nothing; unmute to talk."
+    if (live.playing.size) return "Speaking. Talk to cut in; press the orb to end."
+    return "Listening. Talk any time; press the orb to end."
+  }
+  function liveChrome() {
+    const hint = liveHint()
+    $("hint").textContent = hint
+    $("hint").hidden = !hint
+    $("live-actions").hidden = !live
+    $("mute").textContent = liveMuted ? "Unmute" : "Mute"
+    $("mute").setAttribute("aria-pressed", String(liveMuted))
+    if (live) $("pill").hidden = false
+  }
+  /** Redraws the hint when it changed (the voice started or stopped playing). */
+  function liveHintChanged() {
+    if ($("hint").textContent === liveHint()) return
+    liveChrome()
+    fit()
+  }
+  function toggleMute() {
+    if (!live) return
+    liveMuted = !liveMuted
+    if (liveMuted) level(0)
+    liveChrome()
+    fit()
+  }
 
   /** True when a live talk started (or is starting); false: record turn by turn.
    *  `held`: the press is still down; a tap (not held) never records turn by turn. */
@@ -353,6 +389,9 @@
   async function openLive() {
     const mine = { stream: null, ctx: null, proc: null, out: null, next: 0, playing: new Set() }
     live = mine
+    liveMuted = false
+    liveChrome()
+    fit()
     let stream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
@@ -377,6 +416,8 @@
       if (live !== mine) return
       const f = e.inputBuffer.getChannelData(0)
       const pcm = new Int16Array(f.length)
+      // Muted: the talk goes on and hears silence (no echo, no room noise, no cut-in).
+      if (liveMuted) return bridge.liveAudio(pcm.buffer)
       let sum = 0
       for (let i = 0; i < f.length; i++) {
         const v = Math.max(-1, Math.min(1, f[i]))
@@ -406,6 +447,8 @@
     l.ctx?.close().catch(() => {})
     l.out?.close().catch(() => {})
     level(0)
+    liveMuted = false
+    liveChrome()
     if (tell) bridge?.liveStop()
   }
 
@@ -419,6 +462,7 @@
     }
     l.playing.clear()
     l.next = 0
+    liveHintChanged()
   }
 
   bridge?.onLiveAudio?.((buf) => {
@@ -438,7 +482,11 @@
     src.start(at)
     l.next = at + b.duration
     l.playing.add(src)
-    src.onended = () => l.playing.delete(src)
+    src.onended = () => {
+      l.playing.delete(src)
+      if (live === l) liveHintChanged()
+    }
+    liveHintChanged()
   })
   bridge?.onLiveFlush?.(() => live && flushLive(live))
   bridge?.onLiveEnd?.(() => closeLive(false))
@@ -774,6 +822,11 @@
       closeLive(true)
       return
     }
+    if ((e.key === "m" || e.key === "M") && live && !e.repeat) {
+      e.preventDefault()
+      toggleMute()
+      return
+    }
     if ((e.key === " " || e.key === "Enter") && !e.repeat) {
       e.preventDefault()
       const s = stage.dataset.state
@@ -804,6 +857,12 @@
       if (action) bridge?.call?.(action)
     })
   }
+  // A live talk's buttons (#2838 follow-up): Mute / Unmute, End.
+  $("live-actions").addEventListener("click", (e) => {
+    const action = e.target && e.target.dataset ? e.target.dataset.action : ""
+    if (action === "mute") toggleMute()
+    else if (action === "end" && live) closeLive(true)
+  })
   // The ring tone, where the app plays no system sound itself.
   bridge?.onRing?.((on) => (on ? ringTone?.start() : ringTone?.stop()))
   // The agent finished speaking on the call: listen for the answer, no key held.
