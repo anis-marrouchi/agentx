@@ -197,6 +197,8 @@ describe("config", () => {
       readySound: "Pop",
       listOnHover: true,
       live: { engine: "classic", qwen: { model: "qwen-audio-3.1-live", region: "ap-southeast-1" } },
+      jobs: {},
+      providers: {},
       stroll: false,
       animations: "sometimes",
       palette: "lagoon",

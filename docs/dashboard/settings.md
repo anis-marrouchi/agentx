@@ -225,6 +225,35 @@ Voice turns run at low effort, so the agent starts speaking after a short think 
 
 Claude voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: after the silence that ends your turn, the time to the written words, to the agent's start, to its first words and to the first sound. A cut-in line, or a `voice played, no cut-in` line when you spoke only after the voice ended, gives the loudest microphone level heard while it played and the level speech had to pass to cut in.
 
+### Voice providers for each job
+
+Voice does three jobs: the **live talk**, **speech to text** (writing down what you say) and **text to speech** (saying the agent's words). Each job picks a provider, then a model and a voice from that provider's list. The providers are:
+
+| Provider | Jobs | Key in `.env` | Where its models and voices come from |
+|---|---|---|---|
+| This computer (`system`) | live talk (turn by turn), speech to text (Whisper or Parakeet), text to speech (Mac voices) | none | the installed voices |
+| Claude voice (`claude`) | live talk | none | the agent's own model; it hears and speaks through the other two jobs |
+| Qwen Live (`qwen`) | live talk | `QWEN_LIVE_API_KEY` | a fixed list |
+| ElevenLabs (`elevenlabs`) | speech to text, text to speech | `ELEVENLABS_API_KEY` | its API (models and voices); Scribe is fixed |
+| OpenAI (`openai`) | speech to text, text to speech | `OPENAI_API_KEY` | its API (models); its voices are a fixed list |
+
+The picks are saved in `agentx.json` as `voice.jobs`:
+
+```json
+"voice": {
+  "jobs": {
+    "live": { "provider": "claude" },
+    "stt": { "provider": "openai", "model": "gpt-4o-mini-transcribe" },
+    "tts": { "provider": "elevenlabs", "model": "eleven_flash_v2_5", "voice": "21m00Tcm4TlvDq8ikWAM" }
+  },
+  "providers": { "openai": { "apiKey": "${OPENAI_API_KEY}" } }
+}
+```
+
+A job you leave out keeps what the older settings give: the live talk follows **Talk engine** (`voice.live.engine`), and a Claude voice talk hears and speaks through ElevenLabs. So a setup made before this works as it did. With Claude voice, an agent that has its own ElevenLabs voice keeps it when ElevenLabs speaks; the voice picked for the job is for the other agents. Only ElevenLabs and OpenAI can hear and speak inside a live talk, so with Claude voice, picking **This computer** for either job is refused with a reason.
+
+A key is never written in `agentx.json`: it goes to `.env`, and `agentx.json` refers to it as `${NAME}`. A key already in `.env` or in a key file (`~/.elevenlabs/key`) is still used. Speech outside a live talk (narration, the turn-by-turn talk, phone and WhatsApp voice notes) still follows **Default voice provider** and **Speech to text**.
+
 To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
 
 ## Boards

@@ -27,6 +27,9 @@ import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
 import type { Pronunciation } from "@/voice/pronounce"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type QwenLiveRegion } from "@/voice/live-settings"
+import { voiceProvider, VOICE_JOBS, type VoiceJob, type VoiceProviderId } from "@/voice/providers"
+import { engineOf, type JobChoice } from "@/voice/providers/jobs"
+import { JOB_LABEL, jobsView, providersView } from "./voice-providers-api"
 
 type Provider = "system" | "elevenlabs"
 type Narrate = "off" | "on" | "all"
@@ -73,9 +76,14 @@ export interface VoiceSettingsPatch {
     /** Qwen Live's place and model; the key is saved apart (live-settings.ts).
      *  null or "" puts a field back to its default. */
     qwen?: { workspace?: string | null; region?: QwenLiveRegion | null; model?: string | null }
+    /** Each job's provider, model and voice (#2859): voice.jobs. null puts
+     *  a job back to the old settings. Keys are saved apart (keys.ts). */
+    jobs?: Partial<Record<VoiceJob, VoiceJobPatch | null>>
   }
   agents?: Record<string, AgentVoicePatch>
 }
+
+export interface VoiceJobPatch { provider: VoiceProviderId; model?: string | null; voice?: string | null }
 
 type LocalStt = "mlx-whisper" | "parakeet"
 /** When an answer is ready (#1455): wait until picked, or play at once. */
@@ -118,7 +126,12 @@ export interface VoiceSettingsView {
     /** Qwen Live's settings. The key itself is never shown: only whether
      *  one is set. */
     qwen: { workspace: string; region: QwenLiveRegion; model: string; keySet: boolean }
+    /** Each job's pick (#2859). stt and tts are null until set: the old
+     *  settings above apply then. */
+    jobs: { live: JobChoice; stt: JobChoice | null; tts: JobChoice | null }
   }
+  /** Every voice provider, the jobs it can do, and whether its key is set. */
+  providers: ReturnType<typeof providersView>
   agents: Array<{
     id: string
     name: string
@@ -171,14 +184,16 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       readySounds: VOICE_READY_SOUNDS,
       listOnHover: v.listOnHover ?? true,
       pronunciations: v.pronunciations ?? [],
-      engine: v.live?.engine ?? "classic",
+      engine: engineOf(jobsView(config).live.provider),
       qwen: {
         workspace: v.live?.qwen?.workspace ?? "",
         region: v.live?.qwen?.region ?? "ap-southeast-1",
         model: v.live?.qwen?.model ?? QWEN_LIVE_DEFAULT_MODEL,
         keySet: !!v.live?.qwen?.apiKey,
       },
+      jobs: jobsView(config),
     },
+    providers: providersView(config),
     agents: Object.entries(config.agents).map(([id, a]) => {
       const av = a.voice ?? {}
       const resolved = resolveAgentVoice(id, config.agents, v, installed)
@@ -225,7 +240,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "qwen"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !["auto", "elevenlabs", "local"].includes(g.stt)) err("general.stt", "Speech to text must be auto, elevenlabs or local")
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
@@ -249,6 +264,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
       if (!clear(q.model) && q.model !== undefined && !(typeof q.model === "string" && /^[\w.-]{1,80}$/.test(q.model))) err("general.qwen.model", "The model is a model id such as qwen-audio-3.1-live")
     }
   }
+  if (g.jobs !== undefined) errors.push(...checkJobs(g.jobs))
   for (const [k, value] of Object.entries(g.hotkeys ?? {})) {
     if (!["talk", "stop", "paste"].includes(k)) { err(`general.hotkeys.${k}`, `"${k}" is not a shortcut the window sets`); continue }
     const r = parseHotkey(String(value ?? ""))
@@ -303,6 +319,30 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   return errors
 }
 
+/** A model or voice id: one line, no quotes or angle brackets. */
+const OPTION_ID = /^[^\s"'`<>\\]{1,120}$/
+
+/** The jobs part of a patch: each provider known and able to do its job. */
+export function checkJobs(jobs: unknown): SettingsError[] {
+  const errors: SettingsError[] = []
+  if (!jobs || typeof jobs !== "object" || Array.isArray(jobs)) return [{ path: "general.jobs", message: "Voice jobs must be an object of live, stt and tts" }]
+  for (const [job, pick] of Object.entries(jobs as Record<string, any>)) {
+    const at = `general.jobs.${job}`
+    if (!VOICE_JOBS.includes(job as VoiceJob)) { errors.push({ path: at, message: `"${job}" is not a voice job (${VOICE_JOBS.join(", ")})` }); continue }
+    if (pick === null) continue
+    if (!pick || typeof pick !== "object") { errors.push({ path: at, message: `The ${JOB_LABEL[job as VoiceJob]} pick must be an object` }); continue }
+    for (const k of Object.keys(pick)) if (!["provider", "model", "voice"].includes(k)) errors.push({ path: `${at}.${k}`, message: k === "apiKey" ? "Save the key with the key field; it goes to .env" : `"${k}" is not part of a voice job` })
+    const p = voiceProvider(String(pick.provider ?? ""))
+    if (!p) errors.push({ path: `${at}.provider`, message: `There is no voice provider "${pick.provider ?? ""}"` })
+    else if (!p.jobs.includes(job as VoiceJob)) errors.push({ path: `${at}.provider`, message: `${p.label} cannot do ${JOB_LABEL[job as VoiceJob]}` })
+    for (const k of ["model", "voice"] as const) {
+      const v = pick[k]
+      if (!clear(v) && v !== undefined && !(typeof v === "string" && OPTION_ID.test(v.trim()))) errors.push({ path: `${at}.${k}`, message: `The ${k} must be an id from the provider's list` })
+    }
+  }
+  return errors
+}
+
 /** The most pairs voice.pronunciations holds, as the config schema has it. */
 export const PRONUNCIATIONS_MAX = 200
 
@@ -348,6 +388,25 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.engine !== undefined) {
       raw.voice.live ??= {}
       raw.voice.live.engine = g.engine
+      // The engine picked the old way is the live job now (#2859).
+      if (raw.voice.jobs && g.jobs?.live === undefined) delete raw.voice.jobs.live
+    }
+    for (const [job, pick] of Object.entries(g.jobs ?? {})) {
+      raw.voice.jobs ??= {}
+      if (!pick) delete raw.voice.jobs[job]
+      else {
+        raw.voice.jobs[job] = {
+          provider: pick.provider,
+          ...(clear(pick.model) || pick.model === undefined ? {} : { model: String(pick.model).trim() }),
+          ...(clear(pick.voice) || pick.voice === undefined ? {} : { voice: String(pick.voice).trim() }),
+        }
+        // Screens that still read the engine see the same choice.
+        if (job === "live") {
+          raw.voice.live ??= {}
+          raw.voice.live.engine = engineOf(pick.provider)
+        }
+      }
+      if (!Object.keys(raw.voice.jobs).length) delete raw.voice.jobs
     }
     for (const [k, value] of Object.entries(g.qwen ?? {})) {
       raw.voice.live ??= {}

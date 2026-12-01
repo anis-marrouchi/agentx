@@ -32,7 +32,8 @@ import { buildOrgView } from "@/business/org-view"
 import { leadKey, projectWriteProblem } from "@/business/org-projects"
 import { applyOrgEdit, orgChoices, readOrgSetup } from "@/business/org-edit"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "@/hub/layout"
-import { LiveKeyError, saveQwenLiveKey, type LiveKeyDeps } from "@/voice/live-settings"
+import { LiveKeyError, saveQwenLiveKey } from "@/voice/live-settings"
+import { saveProviderKey, type ProviderKeyDeps } from "@/voice/providers/keys"
 
 // --- /admin panel: form-driven management for agents, channels, crons ---
 //
@@ -193,6 +194,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       "GET /api/admin/voice/settings":  () => proxyDaemonJson("/voice/settings"),
       "POST /api/admin/voice/settings": () => saveVoiceSettingsVia(body),
       "POST /api/admin/voice/key":      () => saveQwenLiveKey(body, voiceKeyDeps()),
+      // Voice providers (#2859): one key per provider, to .env like Qwen's;
+      // a provider's models and voices for a job, read by the daemon,
+      // which holds the keys.
+      "POST /api/admin/voice/provider-key": () => saveProviderKey(String(body?.provider ?? ""), body, voiceKeyDeps()),
+      "GET /api/admin/voice/options":   () => proxyDaemonJson(`/voice/providers/options?provider=${encodeURIComponent(queryParam(req, "provider"))}&job=${encodeURIComponent(queryParam(req, "job"))}`),
       "POST /api/admin/voice/test":     () => proxyDaemonPostJson("/voice/live/test", {}),
       "GET /api/admin/voice/usage":     () => proxyDaemonJson("/voice/live/usage"),
     }
@@ -896,9 +902,10 @@ async function saveVoiceSettingsVia(body: any): Promise<any> {
 
 /** Settings › Voice saves the Qwen Live key (#2796) as a Telegram token is
  *  saved: to .env, never echoed. */
-function voiceKeyDeps(): LiveKeyDeps {
+function voiceKeyDeps(): ProviderKeyDeps {
   return {
     readConfig: readConfigRaw,
+    has: (name) => !!readDotenv(resolve(process.cwd(), ".env"))[name] || !!process.env[name],
     mutate: async (fn) => {
       const r = await applyConfigMutation(fn, { reload: false })
       if (!r.success) throw new LiveKeyError(r.error?.replace(/^Mutator threw: /, "") || "Could not save agentx.json.")

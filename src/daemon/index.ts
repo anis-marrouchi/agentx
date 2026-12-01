@@ -349,6 +349,7 @@ import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
 import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
+import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
@@ -10263,6 +10264,16 @@ export class AgentXDaemon {
 
         case "POST /voice/live/test": {
           this.json(res, 200, await testLive(this.config))
+          break
+        }
+
+        // Settings › Voice (#2859): a provider's models and voices for a job.
+        case "GET /voice/providers/options": {
+          try {
+            this.json(res, 200, await providerOptions(this.config, url.searchParams.get("provider") ?? "", url.searchParams.get("job") ?? ""))
+          } catch (e: any) {
+            this.json(res, e instanceof ProviderOptionsError ? e.status : 500, { error: e instanceof ProviderOptionsError ? e.message : "Could not read the provider's list." })
+          }
           break
         }
 
