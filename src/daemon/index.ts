@@ -6092,6 +6092,8 @@ export class AgentXDaemon {
         if (!store) return
         for (const ref of call.about ?? []) store.markNotified(ref.id, Date.now())
       },
+      // Open live talks (#2854): a call checks them before it rings.
+      talks: () => this.voiceLive?.talks() ?? [],
       log: (m) => this.log(m),
     })
     // Missed and call-back times pass with or without the widget polling.

@@ -26,6 +26,16 @@ import { WebSocketServer } from "ws"
 interface LiveSession {
   start(): Promise<boolean>
   stop(reason: string): void
+  /** The agent the talk is with, and a way to say another run's call in it (#2854). */
+  readonly agent?: string
+  readonly open?: boolean
+  relay?(message: string): boolean
+}
+
+/** An open talk, as the call service sees it (#2854). */
+export interface OpenTalk {
+  agentId: string
+  relay: (message: string) => boolean
 }
 
 export const VOICE_LIVE_PATH = "/voice/live"
@@ -63,6 +73,8 @@ export interface VoiceLiveRoute {
   /** Ends every open talk, e.g. when voice.live changed (C5). */
   closeAll(reason: string): number
   readonly open: number
+  /** The talks open now, with their agent: a call checks them before it rings (#2854). */
+  talks(): OpenTalk[]
 }
 
 export function attachVoiceLive(server: Server, deps: {
@@ -105,5 +117,13 @@ export function attachVoiceLive(server: Server, deps: {
       return n
     },
     get open() { return sessions.size },
+    talks() {
+      const out: OpenTalk[] = []
+      for (const s of sessions) {
+        if (s.open === false || !s.agent || !s.relay) continue
+        out.push({ agentId: s.agent, relay: (m) => s.relay!(m) })
+      }
+      return out
+    },
   }
 }

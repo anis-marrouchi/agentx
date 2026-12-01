@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import Database from "better-sqlite3"
 import { CallStore, type Call } from "../src/calls/store"
-import { CallService, WIDGET_FRESH_MS, openerPrompt, SUMMARY_PROMPT, callerHeaders, type CallDeps } from "../src/calls/service"
+import { CallService, WIDGET_FRESH_MS, IN_TALK_NOTE, busyText, openerPrompt, SUMMARY_PROMPT, callerHeaders, type CallDeps } from "../src/calls/service"
 import { handleCalls, isCallsPath } from "../src/daemon/calls-api"
 import { isMeshGatedPath } from "../src/daemon/mesh-auth"
 import { callsSchema, type CallsConfig } from "../src/daemon/config"
@@ -24,6 +24,10 @@ let gate: Promise<void>
 let calls: CallService
 /** The chat a task-proved turn runs in, when the test sets one. */
 let turnChat: { channel: string; chatId: string } | null
+/** The owner's open live talks (#2854) and what each was asked to say. */
+let talks: Array<{ agentId: string; relay: (m: string) => boolean }>
+let relayed: Array<{ agentId: string; message: string }>
+const openTalk = (agentId: string, ok = true) => talks.push({ agentId, relay: (message) => { if (ok) relayed.push({ agentId, message }); return ok } })
 
 beforeEach(() => {
   now = 1_000_000
@@ -34,6 +38,8 @@ beforeEach(() => {
   summaryText = "We agreed to ship on Friday."
   gate = Promise.resolve()
   turnChat = null
+  talks = []
+  relayed = []
   const deps: CallDeps = {
     store: new CallStore(new Database(":memory:")),
     config: () => cfg,
@@ -45,6 +51,7 @@ beforeEach(() => {
     summarize: async () => summaryText,
     file: (call, summary) => { filed.push({ call, summary }) },
     focus: () => focus,
+    talks: () => talks,
     now: () => now,
   }
   calls = new CallService(deps)
@@ -583,5 +590,57 @@ describe("calls ring on the desktop orb, not the old widget (#2854)", () => {
     await place({ agentId: "writer", reason: "Via the route" })
     const list = await handleCalls(calls, () => cfg, "GET", "/calls", new URLSearchParams(), {})
     expect((list.body as any).calls[0]).toMatchObject({ ringOn: "orb" })
+  })
+})
+
+describe("before ringing: the owner is already in a live talk (#2854 PR 2)", () => {
+  const orbUp = () => calls.ringing({ client: "orb" })
+
+  it("same agent: no second ring, its reason is said in the open talk", async () => {
+    await orbUp()
+    openTalk("writer")
+    const r = await place({ agentId: "writer", reason: "The deploy is done" })
+    expect(r.ok && r.rang).toBe("in-talk")
+    if (!r.ok) return
+    expect(r.call).toMatchObject({ status: "ended", note: IN_TALK_NOTE, ringOn: "in-talk", ringWhy: expect.stringMatching(/already talking live with Writer/) })
+    expect(relayed).toHaveLength(1)
+    expect(relayed[0].message).toContain('"The deploy is done"')
+    expect(notices).toEqual([]) // the phone does not ring either
+    expect(await orbUp()).toEqual([])
+    // It does not count as a call in progress: the agent may call again later.
+    talks = []
+    expect((await place({ agentId: "writer", reason: "Next" })).ok).toBe(true)
+  })
+
+  it("another agent's talk: the call waits, and the caller is told with whom", async () => {
+    await orbUp()
+    openTalk("ops")
+    const r = await place({ agentId: "writer", reason: "Need a yes" })
+    expect(r.ok && r.rang).toBe("waiting")
+    if (!r.ok) return
+    expect(r.busy).toMatchObject({ why: "talk", with: "Ops" })
+    expect(busyText(r.busy!, now)).toMatch(/busy in a live talk with Ops/)
+    expect(relayed).toEqual([])
+    expect(calls.inCall()).toBe("in a live talk with Ops")
+    // The talk ends: the next poll shows it.
+    talks = []
+    const shown = await orbUp()
+    expect(shown.map((c) => c.id)).toEqual([r.call.id])
+  })
+
+  it("a talk that cannot take it (closing) leaves the call to ring as usual", async () => {
+    await orbUp()
+    openTalk("writer", false)
+    const r = await place({ agentId: "writer", reason: "Hi" })
+    // Its own talk does not count as busy for it.
+    expect(r.ok && r.rang).toBe("widget")
+  })
+
+  it("a call the owner places still rings, even to the agent in the talk", async () => {
+    await orbUp()
+    openTalk("ops")
+    const r = await calls.ownerCall({ agentId: "ops", reason: "Wall post" })
+    expect(r.ok && r.rang).not.toBe("in-talk")
+    expect(relayed).toEqual([])
   })
 })

@@ -48,14 +48,15 @@ export interface Call {
   about?: CallbackRef[] | null
   /** Where it rang (#2854): "orb" the desktop app's orb, "widget" the
    *  old AgentX Voice widget, "phone" the phone only, "notice" a notice
-   *  only (held in Focus, or no device to ring). Null before it rang. */
+   *  only (held in Focus, or no device to ring), "in-talk" said in the
+   *  owner's open live talk with the same agent, no ring. Null before it rang. */
   ringOn?: RingOn | null
   /** Why it rang there, in one plain line. */
   ringWhy?: string | null
 }
 
 /** Where a call rang (#2854). */
-export type RingOn = "orb" | "widget" | "phone" | "notice"
+export type RingOn = "orb" | "widget" | "phone" | "notice" | "in-talk"
 
 /** One request a call-back is about. */
 export interface CallbackRef {

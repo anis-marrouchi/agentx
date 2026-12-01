@@ -173,6 +173,18 @@ export class LiveSession {
 
   get open(): boolean { return !this.ended }
 
+  /** The agent this talk is with. */
+  get agent(): string { return this.d.agent }
+
+  /** Another run of this agent wants the owner (#2854): Qwen says it in
+   *  this talk, once the person is not talking, instead of a second ring. */
+  relay(message: string): boolean {
+    if (this.ended) return false
+    this.d.log(`[voice-live] ${this.id} a call of ${this.d.agent} is said in this talk`)
+    this.toQwen("call", message, false)
+    return true
+  }
+
   /** A task Qwen handed over: counted at once, run after the ones before it. */
   private queueTask(id: string, message: string): void {
     const ac = new AbortController()

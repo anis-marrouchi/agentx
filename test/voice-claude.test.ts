@@ -738,6 +738,49 @@ describe("ClaudeVoiceSession answering an agent's call", () => {
     expect(asked[1]).toBe("what is on my list")
   })
 
+  // #2854: another run of the same agent calls while this talk is open.
+  it("relay: a call of the same agent becomes a turn of the open talk, said in its voice", async () => {
+    const asked: string[] = []
+    const { s, said, logs } = session({ ask: async (_a, m, on) => { asked.push(m); on.onText("Also, the deploy is done."); return "" } })
+    await s.start()
+    expect(s.agent).toBe("pm-agent")
+    expect(s.relay("[Call during this talk] deploy done")).toBe(true)
+    await until(() => said.length === 1)
+    expect(asked).toEqual(["[Call during this talk] deploy done"])
+    expect(said).toEqual(["Also, the deploy is done."])
+    expect(logs.some((l) => l.includes("is said in this talk"))).toBe(true)
+  })
+
+  it("relay waits for the answer under way to finish, never cutting it off", async () => {
+    const asked: string[] = []
+    let release!: () => void
+    const { s, orb, said } = session({
+      ask: async (_a, m, on) => {
+        asked.push(m)
+        if (asked.length === 1) { on.onText("First answer. "); await new Promise<void>((r) => { release = r }) }
+        else on.onText("Relayed.")
+        return ""
+      },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    s.relay("[Call during this talk] x")
+    await new Promise((r) => setTimeout(r, 120))
+    expect(asked).toHaveLength(1) // still answering the owner
+    release()
+    for (let i = 0; i < 100 && said.length < 2; i++) await new Promise((r) => setTimeout(r, 20))
+    expect(asked[1]).toBe("[Call during this talk] x")
+    expect(said).toEqual(["First answer.", "Relayed."])
+  })
+
+  it("relay on an ended talk says no", async () => {
+    const { s, orb } = session()
+    await s.start()
+    orb.say(JSON.stringify({ type: "stop" }))
+    expect(s.relay("x")).toBe(false)
+  })
+
   it("without an opener nothing runs until the owner speaks", async () => {
     const asked: string[] = []
     const { s } = session({ ask: async (_a, m) => { asked.push(m); return "x" } })

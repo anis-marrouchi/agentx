@@ -69,6 +69,7 @@ const request = new Command("request")
     const how = r.rang === "widget" ? (r.call.ringOn === "orb" ? "ringing on the desktop orb" : "ringing on AgentX Voice")
       : r.rang === "notify" ? "AgentX Voice is not running; ringing on the phone instead"
       : r.rang === "waiting" && r.busy ? `waiting. ${busyText(r.busy)} To withdraw it: agentx call cancel`
+      : r.rang === "in-talk" ? "not rung: the owner is already talking live with this agent, so it is said in that talk"
       : `not rung: ${r.call.note ?? "held"} — it is listed as a missed call`
     console.log(`  ${r.rang ? chalk.green("☎") : chalk.yellow("⏸")} ${r.call.id} ${how}`)
   }))

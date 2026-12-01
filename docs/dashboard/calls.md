@@ -134,6 +134,14 @@ A second agent can call while you talk to the first. It works like call waiting 
 
 The same happens while AgentX Voice runs a turn of yours or records: the agent is told you are busy on the voice widget.
 
+### When you are already talking live with an agent
+
+A live talk on the orb or the phone counts as a call:
+
+- **Another agent calls:** it waits as above. It is told you are busy in a live talk, and with which agent. When the talk ends, its call rings.
+- **The same agent calls from another of its runs** (for example a request it was working on finished): nothing rings. The agent you are talking with says it in the talk, in a sentence or two, once its answer is finished and you are quiet. The call shows as `ended`, with `ringOn` `in-talk` and the note `said in the open live talk`. The calling run is told this, so it does not call again.
+- **You call an agent yourself** (a Wall post's Call): it rings as before.
+
 A waiting call is still one call. It counts once against `calls.maxPerHour`, however long it waits. An urgent call waits too, since the pill can ring only one call at a time. Its notifications pass Focus, as urgent ones do.
 
 The agent can withdraw its call while it waits or rings, for example to send you a message instead. It uses `agentx_call_owner` with `cancel: true`, or `agentx call cancel` inside its run. The call then shows as `ended`, with the note `withdrawn by the caller`.
@@ -171,7 +179,7 @@ A call counts only when it comes from a turn of that agent that is running now. 
 - **AgentX Voice isn't running:** the call rings your phone. If you open AgentX Voice while the call is still ringing, the pill rings too.
 - **You are busy:** see [When you are already in a call](#when-you-are-already-in-a-call).
 - **Missed calls:** run `agentx call list --status missed`.
-- **Where a call rang:** `agentx call list` shows it after each call, for example `on orb: the desktop orb is open; the phone rings too`. It is one of `orb` (the desktop app's orb), `widget` (AgentX Voice), `phone` (the phone only) or `notice` (a notice only, for example in Focus). `GET /calls` has the same as `ringOn` and `ringWhy`.
+- **Where a call rang:** `agentx call list` shows it after each call, for example `on orb: the desktop orb is open; the phone rings too`. It is one of `orb` (the desktop app's orb), `widget` (AgentX Voice), `phone` (the phone only), `notice` (a notice only, for example in Focus) or `in-talk` (said in your open live talk with the same agent, no ring). `GET /calls` has the same as `ringOn` and `ringWhy`.
 - **Limits:** one call in progress per agent, and at most `calls.maxPerHour` calls per agent in an hour (3 by default). A call-back kept as a missed call (in Focus, over the limit, or while the agent was on another call) never rang, so it doesn't count.
 
 ## Settings

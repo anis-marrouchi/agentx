@@ -125,6 +125,17 @@ describe("a live talk", () => {
     expect(t.orb.audio.at(-1)).toEqual(Buffer.from([9, 8]))
   })
 
+  it("a call of the same agent is said in the talk once the person is quiet (#2854)", async () => {
+    const t = session()
+    await t.s.start()
+    expect(t.s.agent).toBe("coder")
+    expect(t.s.relay("[Call during this talk] the deploy is done")).toBe(true)
+    for (let i = 0; i < 20 && !t.qwen.sent.some((e) => e.type === "session.commentary.append"); i++) await tick()
+    expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.commentary.append", content: "[Call during this talk] the deploy is done" })
+    t.s.stop("close_requested")
+    expect(t.s.relay("x")).toBe(false)
+  })
+
   it("cutting in while the voice talks tells the orb to drop its queued audio, once", async () => {
     const t = session()
     await t.s.start()
@@ -485,6 +496,8 @@ describe("/voice/live upgrade (C3)", () => {
     expect(await c.opened).toBe(true)
     for (let i = 0; i < 50 && !c.got.some((e) => e.type === "ready"); i++) await new Promise((r) => setTimeout(r, 10))
     expect(route.open).toBe(1)
+    // The call service sees the open talk and its agent (#2854).
+    expect(route.talks().map((t) => t.agentId)).toEqual([liveAgentOf(cfg(), "/voice/live")])
     expect(route.closeAll("settings_changed")).toBe(1)
     await c.ended
     expect(c.got.at(-1)).toEqual({ type: "end", reason: "settings_changed", fallback: false })

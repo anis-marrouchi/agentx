@@ -52,6 +52,8 @@ const PLAY_SLACK_MS = 300
 /** Longest a line waits for the person to stop speaking (a noisy room). */
 const HOLD_MAX_MS = 8_000
 const HOLD_POLL_MS = 50
+/** A call said in the talk waits this long at most for a quiet moment. */
+const RELAY_WAIT_MAX_MS = 60_000
 /** Least time between two spoken filler lines: quick calls in a row are
  *  shown on the pill but filled once (#2838). */
 const STEP_GAP_MS = 3_000
@@ -249,6 +251,29 @@ export class ClaudeVoiceSession {
   }
 
   get open(): boolean { return !this.ended }
+
+  /** The agent this talk is with. */
+  get agent(): string { return this.d.agent }
+
+  /** Another run of this agent wants the owner (#2854): instead of a
+   *  second ring, it becomes a turn of this talk, taken once the answer
+   *  under way is said and the person is quiet (at most RELAY_WAIT_MAX_MS),
+   *  so it never cuts in on either. */
+  relay(prompt: string): boolean {
+    if (this.ended) return false
+    this.d.log(`[voice-live] ${this.id} a call of ${this.d.agent} is said in this talk`)
+    void this.relayWhenFree(prompt)
+    return true
+  }
+
+  private async relayWhenFree(prompt: string): Promise<void> {
+    const from = this.now()
+    while (!this.ended && (this.turn || this.hearing.size || this.ep.speaking || this.playing) && this.now() - from < RELAY_WAIT_MAX_MS) {
+      await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+    }
+    if (this.ended) return
+    await this.speakFirst(prompt)
+  }
 
   /** True while the orb is still playing the voice. */
   private get playing(): boolean {
