@@ -78,6 +78,9 @@ A small round orb floats above your other windows, on every desktop, also over f
   - If AgentX restarts while the agent is answering, the orb waits for it to come back and then shows the answer.
   - On an agent call, the call stays on. What you said is sent once AgentX is back.
   - After 5 minutes the pill says **AgentX is still away** and that your question was not sent. Ask again later.
+- While the agent works and has said nothing yet, the pill shows what it is doing, in plain words: **Searching the web**, **Reading a file**, **Messaging another agent** ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)). The line names the step, never a file path, a command or a key. It changes when the agent moves to another step, and the answer replaces it as soon as it starts. With **Claude voice** on, a live talk shows the same line while an agent is on it.
+
+  ![The orb's pill says Coder, Searching the web, while the agent works](/screenshots/desktop-app/orb-doing.png)
 - Notices and errors show the same way, in full, and stay until all of it was shown. Live words while you speak show your newest phrase.
 - Live words come from the node's own speech to text, one pass at a time, on the first 30 seconds of a recording only. Past 30 seconds the orb shows your voice level, and the whole recording is written down when you let go. A recording stops by itself after two minutes. The last writing-down waits for a live pass that is still running, so the two never run at once. A pass that takes more than 60 seconds is stopped.
 - The first time, the system asks for the microphone for AgentX. If you let go before the microphone opens (for example while that question is on screen), the orb goes back to rest and sends nothing. If the recording cannot be read when you let go, the orb says so.
