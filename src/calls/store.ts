@@ -232,9 +232,12 @@ export class CallStore {
     return changed ? this.get(id) : undefined
   }
 
-  /** Calls this agent placed after `since` (ms), for the hourly limit. */
+  /** Calls this agent placed after `since` (ms), for the hourly limit. A
+   *  call-back held as missed never reached the owner, so it does not
+   *  count: counted, held call-backs kept the limit full for good (#2883). */
   countSince(agentId: string, since: number): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM calls WHERE agent_id=? AND created_at>?")
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM calls WHERE agent_id=? AND created_at>?
+      AND NOT (COALESCE(origin,'')='callback' AND COALESCE(ring_why,'') LIKE 'held:%')`)
       .get(agentId, since) as { n: number }).n
   }
 }
