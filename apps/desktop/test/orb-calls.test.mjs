@@ -300,7 +300,7 @@ test("live: an answered call opens the live talk with the calling agent; no /ask
   // On the call: a second call does not ring, and Hang up ends the talk too.
   daemon.ringing = [{ ...ringingCall, id: "call-other" }]
   await calls.poll()
-  assert.equal(requests.at(-1).query, "?busy=1")
+  assert.equal(requests.at(-1).query, "?client=orb&busy=1")
   handlers["orb:call"](ORB, "hangup")
   await flush()
   assert.equal(live.stops, 1)
