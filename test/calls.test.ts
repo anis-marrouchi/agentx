@@ -753,14 +753,23 @@ describe("presence picks the Mac orb or the phone (#2854)", () => {
     expect(rings()).toHaveLength(1)
   })
 
-  it("Mac away and the phone not used lately: the call holds, then rings when he is back at the Mac", async () => {
+  it("Mac away and the phone app not used lately: the phone still rings, as a locked Mac did before", async () => {
     phoneAt = now - 60 * 60_000
+    await orb({ locked: true })
+    const r = await place({ agentId: "writer", reason: "Stale phone" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("widget")
+    expect(r.call).toMatchObject({ ringOn: "phone", ringWhy: "the Mac is away (locked); the phone app was used 60 min ago (not lately, rung anyway); the desktop orb rings too" })
+    expect(rings()).toHaveLength(1)
+  })
+
+  it("Mac away and no phone ever seen: the call holds, then rings when he is back at the Mac", async () => {
     await orb({ locked: true })
     const r = await place({ agentId: "writer", reason: "Later is fine" })
     if (!r.ok) throw new Error(r.error)
     expect(r.rang).toBe("waiting")
     expect(r.busy).toMatchObject({ why: "away", with: null, remindAt: null })
-    expect(r.call).toMatchObject({ status: "ringing", ringingSince: null, ringOn: "notice", ringWhy: expect.stringMatching(/^held: the Mac is away \(locked\) and the phone app is last used 60 min ago/) })
+    expect(r.call).toMatchObject({ status: "ringing", ringingSince: null, ringOn: "notice", ringWhy: expect.stringMatching(/^held: the Mac is away \(locked\) and no phone app has been seen/) })
     expect(rings()).toEqual([])
     expect(notices.at(-1)).toMatchObject({ title: "Writer wants to talk" })
     // It does not ring on the orb, and its ring time does not run.

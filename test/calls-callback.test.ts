@@ -532,7 +532,7 @@ describe("a locked Mac counts as away", () => {
     expect(rings()[0].ring?.widget).toBe(true)
   })
 
-  it("locked and the phone app not used lately: the call-back holds until he is back (#2854)", async () => {
+  it("locked and no phone app ever seen: the call-back holds until he is back (#2854)", async () => {
     cfg = callsSchema.parse({ phone: { ring: "away" } })
     await calls.ringing({ locked: true })
     const id = ask()

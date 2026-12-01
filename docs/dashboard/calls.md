@@ -170,7 +170,8 @@ What happens to the call:
 
 - **The Mac is active or idle:** the call rings on the orb, as before. The phone rings too, unless `calls.phone.ring` is `"away"`.
 - **The Mac is away and the phone is reachable:** the phone rings, even when `calls.phone.ring` is `"away"`. The orb rings too, so you can answer when you are back.
-- **The Mac is away and the phone isn't reachable:** the call holds. Nothing rings. You get one notification: **Ops wants to talk**, with the reason. The call rings by itself when you are back at the Mac (on the orb), or when you open the phone app (on the phone). The calling agent is told that you are away and until when its call waits. After `calls.busy.maxWaitMinutes` (10 minutes) a call that still holds counts as missed, with the note `the owner was away`.
+- **The Mac is away and the phone app was not used lately:** the phone still rings, because its ring is the best chance to reach you. `ringWhy` says `not lately, rung anyway`.
+- **The Mac is away and no phone app has ever been seen:** the call holds. Nothing rings. You get one notification: **Ops wants to talk**, with the reason. The call rings by itself when you are back at the Mac (on the orb), or when you open the phone app (on the phone). The calling agent is told that you are away and until when its call waits. After `calls.busy.maxWaitMinutes` (10 minutes) a call that still holds counts as missed, with the note `the owner was away`.
 
 A call you start yourself from the Hub always rings on the orb. A camera ask always goes to the phone.
 
@@ -193,7 +194,7 @@ You don't have to ask again when a long request is finished. When a request **yo
 - **Focus:** a call-back doesn't ring. It is kept as a missed call, and you get its notice when Focus ends. Set `calls.callback.quietWhenFocus` to `false` to let call-backs ring through Focus.
 - **"Done" turned out wrong:** when the agent called to say a request is done and the owner-words check then opens it again (the close didn't do what you asked), the agent calls once more: "Not done after all", and when you answer it says what is still missing. It calls once per reopen, under the same rules (your own request, Focus, `calls.callback.enabled`). When the work is really done, you get a new "Done" call. You reopening a request yourself never rings.
 - **Several at once:** while one call-back from an agent is still ringing, the next one from that agent joins it ("2 of your requests need you or are done"). When the agent is already on a call with you, or has used its `calls.maxPerHour`, the call-back is kept as a missed call and you get its notice, so nothing is lost.
-- **You are away from the Mac:** the call-back follows [Where a call rings: Mac or phone](#where-a-call-rings-mac-or-phone): the phone rings when you used the phone app lately, else it holds until you are back.
+- **You are away from the Mac:** the call-back follows [Where a call rings: Mac or phone](#where-a-call-rings-mac-or-phone): the phone rings when you have the phone app, else it holds until you are back.
 - **Only requests on this computer** call back. A request handled on another AgentX computer doesn't ring here.
 
 To turn call-backs off: `agentx config set calls.callback.enabled false`.

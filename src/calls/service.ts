@@ -495,17 +495,20 @@ export class CallService {
     const p = await this.presence()
     if (p.mac.state !== "away") return null
     const mac = `the Mac is away (${macWhy(p.mac)})`
-    if (p.phone.reachable) {
+    // A phone seen before still gets the ring when it was not used lately:
+    // its push is the best chance to reach the owner (as a locked Mac did
+    // before #2854). Only with no phone at all does the call hold.
+    if (p.phone.seenAt !== null) {
       await this.ringPhone(call, true)
-      this.rangOn(call, "phone", `${mac}; the phone app was used ${ago(this.now() - p.phone.seenAt!)}; the desktop orb rings too`)
+      const used = `the phone app was used ${ago(this.now() - p.phone.seenAt)}`
+      this.rangOn(call, "phone", `${mac}; ${used}${p.phone.reachable ? "" : " (not lately, rung anyway)"}; the desktop orb rings too`)
       return "widget"
     }
-    // Held: it does not ring anywhere (no ring time) until the owner is back.
+    // Held: no phone to ring. It does not ring anywhere (no ring time) until the owner is back.
     if (!this.deps.store.transition(call.id, "ringing", { ringingSince: null })) return null
     const now = this.now()
     this.setWaiting(call.id, { since: now, toldAt: now })
-    const seen = p.phone.seenAt ? `last used ${ago(now - p.phone.seenAt)}` : "not used lately"
-    this.rangOn(call, "notice", `held: ${mac} and the phone app is ${seen}; it rings when the owner is back`)
+    this.rangOn(call, "notice", `held: ${mac} and no phone app has been seen; it rings when the owner is back`)
     this.deps.log?.(`[calls] ${call.id} from ${call.agentId} holds: the owner is away`)
     await this.notice(call, `${this.name(call.agentId)} wants to talk`,
       `You are away from the Mac. The call rings when you are back, or when you open the phone app, within ${this.deps.config().busy.maxWaitMinutes} min.`)
@@ -765,7 +768,7 @@ export class CallService {
         const since = this.waiting.get(call.id)!.since
         if (now - since >= maxWait) {
           if (!this.deps.store.transition(call.id, "ringing", { status: "missed", note: "the owner was away" })) continue
-          this.waiting.delete(call.id)
+          this.setWaiting(call.id, null)
           this.deps.log?.(`[calls] ${call.id} from ${call.agentId} missed: the owner was away`)
           await this.notice(call, this.missedTitle(call), undefined, { callId: call.id, state: "missed", since: now })
         } else if ((await this.presence()).phone.reachable) {
