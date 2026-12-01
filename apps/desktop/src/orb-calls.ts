@@ -36,6 +36,9 @@ export interface OrbCallsOptions {
   isOrb: (e: Electron.IpcMainEvent) => boolean
   /** True while the screen is locked (main.ts, from powerMonitor). */
   locked?: () => boolean
+  /** Seconds since the last keyboard or mouse input (main.ts, from
+   *  powerMonitor), for presence (#2854). */
+  idleSeconds?: () => number | null
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
   /** Tests swap these. */
@@ -82,7 +85,7 @@ export async function poll(): Promise<void> {
   polling = true
   try {
     const showing = ringing?.id ?? answering
-    const r = await http()(`${o.daemonUrl}/calls/ringing${pollQuery(showing, canRing(), o.locked?.() === true)}`, { signal: AbortSignal.timeout(3_000) })
+    const r = await http()(`${o.daemonUrl}/calls/ringing${pollQuery(showing, canRing(), o.locked?.() === true, o.idleSeconds?.())}`, { signal: AbortSignal.timeout(3_000) })
     if (!r.ok) return
     const state = parseRinging(await r.json())
     if (!state || !o.orbOpen()) return

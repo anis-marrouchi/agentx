@@ -33,6 +33,10 @@ const openTalk = (agentId: string, ok = true) => talks.push({ agentId, relay: (m
 let told: Call[]
 /** Lets the async report of a talk run to its end. */
 const settle = () => new Promise((r) => setTimeout(r, 0))
+/** When the phone app was last used (the presence table), for #2854. */
+let phoneAt: number | null
+/** The daemon's own Mac idle reading, for a desk that does not send one. */
+let nativeIdle: number | null
 
 beforeEach(() => {
   now = 1_000_000
@@ -46,6 +50,8 @@ beforeEach(() => {
   talks = []
   relayed = []
   told = []
+  phoneAt = null
+  nativeIdle = null
   const deps: CallDeps = {
     store: new CallStore(new Database(":memory:")),
     config: () => cfg,
@@ -59,6 +65,8 @@ beforeEach(() => {
     focus: () => focus,
     talks: () => talks,
     callbackAnswered: (c) => { told.push(c) },
+    phoneSeenAt: () => phoneAt,
+    macIdleSeconds: async () => nativeIdle,
     now: () => now,
   }
   calls = new CallService(deps)
@@ -693,5 +701,143 @@ describe("before ringing: the owner is already in a live talk (#2854 PR 2)", () 
     const r = await calls.ownerCall({ agentId: "ops", reason: "Wall post" })
     expect(r.ok && r.rang).not.toBe("in-talk")
     expect(relayed).toEqual([])
+describe("presence picks the Mac orb or the phone (#2854)", () => {
+  const orb = (state: { idleSeconds?: number; locked?: boolean } = {}) => calls.ringing({ client: "orb", ...state })
+  const rings = () => notices.filter((n) => (n as any).ring?.state === "ringing")
+
+  it("defaults: idle after 2 min, away after 10 min, phone reachable 15 min", () => {
+    expect(callsSchema.parse(undefined).presence).toEqual({ idleSeconds: 120, awaySeconds: 600, phoneMinutes: 15 })
+  })
+
+  it("Mac active: the call rings on the orb", async () => {
+    cfg = { ...cfg, phone: { ...cfg.phone, ring: "away" } }
+    phoneAt = now
+    await orb({ idleSeconds: 5 })
+    const r = await place({ agentId: "writer", reason: "At your desk?" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("widget")
+    expect(r.call).toMatchObject({ ringOn: "orb", ringWhy: "the desktop orb is open" })
+    expect(rings()).toEqual([])
+  })
+
+  it("Mac idle (not away): still the orb, the phone stays quiet with ring away", async () => {
+    cfg = { ...cfg, phone: { ...cfg.phone, ring: "away" } }
+    phoneAt = now
+    await orb({ idleSeconds: 300 })
+    expect((await calls.presence()).mac.state).toBe("idle")
+    const r = await place({ agentId: "writer", reason: "Idle" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.call.ringOn).toBe("orb")
+    expect(rings()).toEqual([])
+  })
+
+  it("screen locked and the phone app used lately: the phone rings, even with ring away", async () => {
+    cfg = { ...cfg, phone: { ...cfg.phone, ring: "away" } }
+    phoneAt = now - 2 * 60_000
+    await orb({ locked: true, idleSeconds: 3 })
+    const r = await place({ agentId: "writer", reason: "You there?" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("widget")
+    expect(r.call).toMatchObject({ ringOn: "phone", ringWhy: "the Mac is away (locked); the phone app was used 2 min ago; the desktop orb rings too" })
+    expect(rings()).toHaveLength(1)
+    // The orb still lists it, so he can answer when he is back.
+    expect((await orb({ locked: true })).map((c) => c.id)).toEqual([r.call.id])
+  })
+
+  it("no input past calls.presence.awaySeconds and the phone fresh: the phone rings", async () => {
+    phoneAt = now - 60_000
+    await orb({ idleSeconds: 700 })
+    const r = await place({ agentId: "writer", reason: "Away" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.call).toMatchObject({ ringOn: "phone", ringWhy: expect.stringMatching(/^the Mac is away \(no input for 12 min\)/) })
+    expect(rings()).toHaveLength(1)
+  })
+
+  it("Mac away and the phone not used lately: the call holds, then rings when he is back at the Mac", async () => {
+    phoneAt = now - 60 * 60_000
+    await orb({ locked: true })
+    const r = await place({ agentId: "writer", reason: "Later is fine" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("waiting")
+    expect(r.busy).toMatchObject({ why: "away", with: null, remindAt: null })
+    expect(r.call).toMatchObject({ status: "ringing", ringingSince: null, ringOn: "notice", ringWhy: expect.stringMatching(/^held: the Mac is away \(locked\) and the phone app is last used 60 min ago/) })
+    expect(rings()).toEqual([])
+    expect(notices.at(-1)).toMatchObject({ title: "Writer wants to talk" })
+    // It does not ring on the orb, and its ring time does not run.
+    expect(await orb({ locked: true })).toEqual([])
+    now += 5 * 60_000
+    await calls.sweep()
+    expect(calls.get(r.call.id)!.status).toBe("ringing")
+    // Back at the Mac: it rings on the orb, with a fresh ring time.
+    const back = await orb({ idleSeconds: 1 })
+    expect(back.map((c) => c.id)).toEqual([r.call.id])
+    expect(calls.get(r.call.id)).toMatchObject({ ringingSince: now, ringOn: "orb", ringWhy: "the owner is back at the Mac" })
+  })
+
+  it("held while away: opening the phone app rings it on the phone", async () => {
+    await orb({ locked: true })
+    const r = await place({ agentId: "writer", reason: "Phone later" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("waiting")
+    now += 60_000
+    phoneAt = now
+    await calls.sweep()
+    expect(calls.get(r.call.id)).toMatchObject({ ringingSince: now, ringOn: "phone", ringWhy: "the owner opened the phone app" })
+    expect(rings()).toHaveLength(1)
+  })
+
+  it("held while away: still away after calls.busy.maxWaitMinutes, it is missed", async () => {
+    await orb({ locked: true })
+    const r = await place({ agentId: "writer", reason: "Nobody home" })
+    if (!r.ok) throw new Error(r.error)
+    now += cfg.busy.maxWaitMinutes * 60_000
+    await calls.sweep()
+    expect(calls.get(r.call.id)).toMatchObject({ status: "missed", note: "the owner was away" })
+    expect(notices.at(-1)).toMatchObject({ title: "Missed call from Writer" })
+  })
+
+  it("the old widget sends no idle time: the daemon's own reading is used", async () => {
+    phoneAt = now
+    nativeIdle = 900
+    await widgetUp()
+    expect((await calls.presence()).mac).toMatchObject({ state: "away", idleSeconds: 900, locked: false })
+    const r = await place({ agentId: "writer", reason: "Native" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.call.ringOn).toBe("phone")
+  })
+
+  it("no reading at all: as before, the desk rings", async () => {
+    await widgetUp()
+    expect((await calls.presence()).mac.state).toBe("unknown")
+    const r = await place({ agentId: "writer", reason: "Unknown" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.call.ringOn).toBe("widget")
+  })
+
+  it("a call the owner places rings on the desk, away or not", async () => {
+    await orb({ locked: true })
+    const r = await calls.ownerCall({ agentId: "writer", reason: "My call" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("widget")
+    expect(r.call.ringOn).toBe("orb")
+  })
+
+  it("the phone app's own poll counts as the phone in use", async () => {
+    await calls.asking()
+    expect((await calls.presence()).phone).toEqual({ reachable: true, seenAt: now })
+  })
+
+  it("GET /calls/presence, and idle= on the poll", async () => {
+    phoneAt = now - 20 * 60_000
+    await handleCalls(calls, () => cfg, "GET", "/calls/ringing", new URLSearchParams("client=orb&idle=130.6"), {})
+    const r = await handleCalls(calls, () => cfg, "GET", "/calls/presence", new URLSearchParams(), {})
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({
+      mac: { state: "idle", idleSeconds: 130, locked: false, seenAt: now },
+      phone: { reachable: false, seenAt: now - 20 * 60_000 },
+      desk: "orb",
+    })
+    expect((await handleCalls(calls, () => cfg, "POST", "/calls/presence", new URLSearchParams(), {})).status).toBe(405)
+    expect(isMeshGatedPath("/calls/presence")).toBe(true)
   })
 })

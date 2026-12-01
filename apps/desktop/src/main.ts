@@ -416,6 +416,8 @@ if (!app.requestSingleInstanceLock()) {
       // Agent calls ring on the orb while it is open, as on the old widget (#2523).
       setupOrbCalls({
         locked: () => screenLocked,
+        // Presence (#2854): the daemon reads active, idle or away from it.
+        idleSeconds: () => powerMonitor.getSystemIdleTime(),
         daemonUrl: DAEMON.url,
         orbOpen: orbVisible,
         nameOf: (id) => agents.find((a) => a.id === id)?.name || "",

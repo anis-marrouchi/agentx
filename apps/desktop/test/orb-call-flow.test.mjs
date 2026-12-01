@@ -30,6 +30,10 @@ test("0d: each poll says busy and what it shows, as the widget did (#408)", () =
   // #2726: a locked screen is said, as the Swift widget did.
   assert.equal(pollQuery(null, true, true), "?client=orb&locked=1")
   assert.equal(pollQuery(null, false, true), "?client=orb&busy=1&locked=1")
+  // #2854: the seconds since the last input, for presence.
+  assert.equal(pollQuery(null, true, false, 42.7), "?client=orb&idle=42")
+  assert.equal(pollQuery(null, true, true, 0), "?client=orb&locked=1&idle=0")
+  assert.equal(pollQuery(null, true, false, null), "?client=orb")
 })
 
 test("the ringing reply is checked before it is used", () => {

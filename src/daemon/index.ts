@@ -6118,6 +6118,10 @@ export class AgentXDaemon {
       },
       // Open live talks (#2854): a call checks them before it rings.
       talks: () => this.voiceLive?.talks() ?? [],
+      // Presence (#2854): the phone app's last use, and the Mac's own idle
+      // reading for a desk that does not send it.
+      phoneSeenAt: () => this.reach?.presence.list().find((r) => r.surface === "phone")?.at ?? null,
+      macIdleSeconds: process.platform === "darwin" ? async () => (await this.native.idle?.seconds()) ?? null : undefined,
       log: (m) => this.log(m),
     })
     // Missed and call-back times pass with or without the widget polling.

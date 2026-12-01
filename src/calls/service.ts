@@ -28,6 +28,17 @@
 // the call and the other stops ringing. A missed call is marked, so the
 // phone can replace its ringing notification.
 //
+// Presence (#2854): before an agent's voice call rings on the desk, the
+// daemon reads where the owner is. The Mac is "active", "idle" or "away"
+// from the seconds since the last keyboard or mouse input (the orb sends
+// them with its poll; else the daemon reads them itself on macOS) and the
+// screen lock, with the thresholds in calls.presence. The phone is
+// "reachable" when the phone app was used within calls.presence.phoneMinutes.
+// Mac away and the phone reachable: the phone rings, even with
+// calls.phone.ring "away". Mac away and the phone not reachable: the call
+// holds, without ringing, until the owner is back at the Mac or opens the
+// phone app, for calls.busy.maxWaitMinutes at most, then counts as missed.
+//
 // A camera ask (#325 phase 3, kind "camera") goes through the same checks
 // and the same table. It never rings the widget: the notice goes to the
 // phone through notify, and the phone app polls `asking()` to show a
@@ -55,8 +66,9 @@ export const LATER_MAX_MINUTES = 240
 export interface BusyInfo {
   /** "call": the owner is in a call; "talk": in a live talk with another
    *  agent (#2854); "ringing": another call is ringing; "voice": AgentX
-   *  Voice is in a turn of the owner's, or recording. */
-  why: "call" | "talk" | "ringing" | "voice"
+   *  Voice is in a turn of the owner's, or recording; "away": away from
+   *  the Mac, and the phone app not used lately (#2854). */
+  why: "call" | "talk" | "ringing" | "voice" | "away"
   /** The agent the owner is in a call or talk with, or whose call is ringing. */
   with: string | null
   /** When the owner is told again that this call waits, if still busy
@@ -103,6 +115,20 @@ export interface WidgetState {
   /** The Mac's screen is locked (#2265): the owner is away, so the phone
    *  rings even with calls.phone.ring "away". */
   locked?: boolean
+  /** Seconds since the last keyboard or mouse input on the Mac (#2854). */
+  idleSeconds?: number
+}
+
+/** The owner at the Mac (#2854): "active" and "idle" ring on the desk,
+ *  "away" (screen locked, or no input for calls.presence.awaySeconds) goes
+ *  to the phone, or holds. "unknown": no reading, treated as at the Mac. */
+export type MacState = "active" | "idle" | "away" | "unknown"
+
+/** Where the owner is, for the call's device choice and GET /calls/presence. */
+export interface Presence {
+  mac: { state: MacState; idleSeconds: number | null; locked: boolean; seenAt: number | null }
+  phone: { reachable: boolean; seenAt: number | null }
+  desk: CallClient | null
 }
 
 export interface CallDeps {
@@ -134,6 +160,11 @@ export interface CallDeps {
   /** The owner's open live talks (/voice/live), with their agent (#2854):
    *  a call checks them before it rings. */
   talks?: () => Array<{ agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }>
+  /** When the owner last used the phone app (the presence table), or null. */
+  phoneSeenAt?: () => number | null
+  /** The Mac's own idle seconds, for a desk that does not send them (the
+   *  old widget). The daemon sets it on macOS only. */
+  macIdleSeconds?: () => Promise<number | null>
   now?: () => number
   log?: (m: string) => void
 }
@@ -187,6 +218,10 @@ export class CallService {
   /** Calls waiting for a busy widget: since when, and when the owner was
    *  last told. Written through to the store, so a restart keeps them. */
   private waiting: Map<string, Waiting>
+  /** The phone app's own poll here (`asking`); the presence table has the rest. */
+  private phonePolledAt = 0
+  /** The daemon's own idle reading, kept a few seconds. */
+  private nativeIdle: { at: number; seconds: number | null } | null = null
 
   constructor(private deps: CallDeps) {
     this.waiting = deps.store.waiting()
@@ -376,6 +411,8 @@ export class CallService {
     const desk = this.desk()
     if (desk) {
       const here = desk === "orb" ? "the desktop orb is open" : "the desktop orb is not open; AgentX Voice is running"
+      const away = await this.whenAway(call)
+      if (away) return away
       // Busy by its last poll, by a call placed since that it will show
       // first, or by a live talk with another agent.
       if (!this.widget.busy && !this.otherCalls(call).length && !this.otherTalk(call)) {
@@ -450,6 +487,79 @@ export class CallService {
     if (!again) return
     this.deps.log?.(`[calls] ${call.id} from ${call.agentId}: the talk ended before it was said; it rings`)
     try { await this.ring(again) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not ring after the talk ended: ${e?.message ?? e}`) }
+  /** Presence (#2854): an agent's voice call while the Mac is away rings
+   *  the phone when the phone app was used lately, else holds until the
+   *  owner is back. Null: the Mac is not away; ring on the desk as usual. */
+  private async whenAway(call: Call): Promise<Rang | null> {
+    if (call.placedBy === "owner") return null
+    const p = await this.presence()
+    if (p.mac.state !== "away") return null
+    const mac = `the Mac is away (${macWhy(p.mac)})`
+    if (p.phone.reachable) {
+      await this.ringPhone(call, true)
+      this.rangOn(call, "phone", `${mac}; the phone app was used ${ago(this.now() - p.phone.seenAt!)}; the desktop orb rings too`)
+      return "widget"
+    }
+    // Held: it does not ring anywhere (no ring time) until the owner is back.
+    if (!this.deps.store.transition(call.id, "ringing", { ringingSince: null })) return null
+    const now = this.now()
+    this.setWaiting(call.id, { since: now, toldAt: now })
+    const seen = p.phone.seenAt ? `last used ${ago(now - p.phone.seenAt)}` : "not used lately"
+    this.rangOn(call, "notice", `held: ${mac} and the phone app is ${seen}; it rings when the owner is back`)
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} holds: the owner is away`)
+    await this.notice(call, `${this.name(call.agentId)} wants to talk`,
+      `You are away from the Mac. The call rings when you are back, or when you open the phone app, within ${this.deps.config().busy.maxWaitMinutes} min.`)
+    return "waiting"
+  }
+
+  /** A call held while the owner was away (`whenAway`): it waits, and has
+   *  no ring time running. */
+  private heldAway(call: Call): boolean {
+    return call.kind === "voice" && call.status === "ringing" && call.ringingSince === null && this.waiting.has(call.id)
+  }
+
+  /** A held call rings now: on the desk and the phone, or on the phone. */
+  private async release(call: Call, on: RingOn, why: string): Promise<void> {
+    const again = this.deps.store.transition(call.id, "ringing", { ringingSince: this.now() })
+    if (!again) return
+    this.setWaiting(call.id, null)
+    this.rangOn(call, on, why)
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} rings: ${why}`)
+    await this.ringPhone(again, on !== "phone")
+  }
+
+  /** Where the owner is now (#2854): the Mac from the desk's last poll (or
+   *  the daemon's own idle reading), the phone from the phone app's use. */
+  async presence(): Promise<Presence> {
+    const cfg = this.deps.config().presence
+    const desk = this.desk()
+    const said = desk ? this.said[desk] : {}
+    const locked = said.locked === true
+    let idleSeconds: number | null = typeof said.idleSeconds === "number" ? said.idleSeconds : null
+    if (idleSeconds === null && this.deps.macIdleSeconds) idleSeconds = await this.readNativeIdle()
+    const state: MacState = locked ? "away"
+      : idleSeconds === null ? "unknown"
+      : idleSeconds >= cfg.awaySeconds ? "away"
+      : idleSeconds >= cfg.idleSeconds ? "idle" : "active"
+    let phoneSeen = this.phonePolledAt || null
+    try {
+      const at = this.deps.phoneSeenAt?.() ?? null
+      if (at !== null && (phoneSeen === null || at > phoneSeen)) phoneSeen = at
+    } catch { /* no presence table: only the phone's own polls count */ }
+    return {
+      mac: { state, idleSeconds, locked, seenAt: desk ? this.seenAt[desk] : null },
+      phone: { reachable: phoneSeen !== null && this.now() - phoneSeen < cfg.phoneMinutes * 60_000, seenAt: phoneSeen },
+      desk,
+    }
+  }
+
+  private async readNativeIdle(): Promise<number | null> {
+    const now = this.now()
+    if (this.nativeIdle && now - this.nativeIdle.at < 5_000) return this.nativeIdle.seconds
+    let seconds: number | null = null
+    try { seconds = (await this.deps.macIdleSeconds?.()) ?? null } catch { /* the OS could not tell */ }
+    this.nativeIdle = { at: now, seconds }
+    return seconds
   }
 
   /** Record where `call` rang and why (#2854). */
@@ -458,8 +568,8 @@ export class CallService {
   }
 
   /** The phone rings for an agent's voice call (#1605): with the widget
-   *  (`withWidget`) unless calls.phone.ring is "away", and always when the
-   *  widget is not running. A call the owner placed rings the widget only;
+   *  (`withWidget`) unless calls.phone.ring is "away" and the Mac is not
+   *  away, and always when the widget is not running. A call the owner placed rings the widget only;
    *  without it, the owner is told to open AgentX Voice, as before. */
   private async ringPhone(call: Call, withWidget: boolean): Promise<boolean> {
     const cfg = this.deps.config()
@@ -467,8 +577,8 @@ export class CallService {
       if (!withWidget) await this.notice(call, `${this.name(call.agentId)} is calling`, `Open AgentX Voice to answer within ${cfg.ringSeconds} s.`)
       return false
     }
-    // A locked Mac counts as away (#2265).
-    if (withWidget && cfg.phone?.ring === "away" && !this.widget.locked) return false
+    // The Mac away (locked, or no input for a while) counts as away (#2265, #2854).
+    if (withWidget && cfg.phone?.ring === "away" && (await this.presence()).mac.state !== "away") return false
     await this.notice(call, `${this.name(call.agentId)} is calling`,
       `Answer on your phone${withWidget ? " or in AgentX Voice" : ""} within ${cfg.ringSeconds} s.`,
       { callId: call.id, state: "ringing", since: call.ringingSince ?? this.now(), ...(withWidget ? { widget: true } : {}) })
@@ -517,6 +627,8 @@ export class CallService {
     const waitsUntil = since + cfg.maxWaitMinutes * 60_000 + this.deps.config().ringSeconds * 1000
     const remindAt = toldAt + cfg.retryMinutes * 60_000
     const stopsWaiting = since + cfg.maxWaitMinutes * 60_000
+    const held = this.deps.store.get(call.id)
+    if (held && this.heldAway(held)) return { why: "away", with: null, remindAt: null, waitsUntil: stopsWaiting }
     return {
       why: talking ? "call" : talk ? "talk" : showing ? "ringing" : "voice",
       with: talking ? this.name(talking.agentId) : talk ? this.name(talk.agentId) : showing ? this.name(showing.agentId) : null,
@@ -578,9 +690,10 @@ export class CallService {
     await this.hold(widget)
     await this.sweep()
     // A call waiting on a live talk with another agent (on the phone, say,
-    // with the orb free) is not shown until the talk ends (#2854).
+    // with the orb free) is not shown until the talk ends; a call held while
+    // the owner is away does not ring on the desk (#2854).
     return this.deps.store.list({ status: ["ringing"], kind: "voice", limit: 20 }).reverse()
-      .filter((c) => !(this.waiting.has(c.id) && this.otherTalk(c)))
+      .filter((c) => !(this.waiting.has(c.id) && this.otherTalk(c)) && !this.heldAway(c))
   }
 
   /** A busy widget cannot ring: the ring time of each call it is not
@@ -597,7 +710,13 @@ export class CallService {
     const shown: Call[] = []
     const live = this.deps.store.list({ status: ["ringing"], kind: "voice", limit: 20 })
     for (const id of [...this.waiting.keys()]) if (!live.some((c) => c.id === id)) this.setWaiting(id, null)
+    // Held while the owner was away (#2854): back at the Mac, they ring.
+    const back: Call[] = []
+    if (live.some((c) => this.heldAway(c)) && (await this.presence()).mac.state !== "away") {
+      back.push(...live.filter((c) => this.heldAway(c)))
+    }
     for (const call of live) {
+      if (this.heldAway(call)) continue
       if (call.id === widget.showing) {
         if (this.waiting.has(call.id)) {
           this.setWaiting(call.id, null)
@@ -619,11 +738,13 @@ export class CallService {
     }
     for (const call of tell) await this.callWaiting(call)
     for (const call of shown) await this.ringPhone(call, true)
+    for (const call of back) await this.release(call, this.desk() ?? "widget", "the owner is back at the Mac")
   }
 
   /** The phone app's poll: camera asks waiting for the owner, oldest first.
-   *  Does not count as the widget being up. */
+   *  Does not count as the widget being up; counts as the phone being used. */
   async asking(): Promise<Call[]> {
+    this.phonePolledAt = this.now()
     await this.sweep()
     return this.deps.store.list({ status: ["ringing"], kind: "camera", limit: 20 }).reverse()
   }
@@ -634,10 +755,23 @@ export class CallService {
     const now = this.now()
     const ringFor = this.deps.config().ringSeconds * 1000
     const talkFor = this.deps.config().maxCallMinutes * 60_000
+    const maxWait = this.deps.config().busy.maxWaitMinutes * 60_000
     for (const call of this.deps.store.list({ status: ["ringing", "later", "answered"], limit: 200 })) {
       // The list was read before any await below: each move re-checks the
       // status in the store, so a call answered meanwhile is left alone.
-      if (call.status === "ringing" && call.ringingSince !== null && now - call.ringingSince >= ringFor) {
+      if (this.heldAway(call)) {
+        // Held while the owner was away (#2854): the phone app in use rings
+        // it there; past calls.busy.maxWaitMinutes it is missed.
+        const since = this.waiting.get(call.id)!.since
+        if (now - since >= maxWait) {
+          if (!this.deps.store.transition(call.id, "ringing", { status: "missed", note: "the owner was away" })) continue
+          this.waiting.delete(call.id)
+          this.deps.log?.(`[calls] ${call.id} from ${call.agentId} missed: the owner was away`)
+          await this.notice(call, this.missedTitle(call), undefined, { callId: call.id, state: "missed", since: now })
+        } else if ((await this.presence()).phone.reachable) {
+          await this.release(call, "phone", "the owner opened the phone app")
+        }
+      } else if (call.status === "ringing" && call.ringingSince !== null && now - call.ringingSince >= ringFor) {
         if (!this.deps.store.transition(call.id, "ringing", { status: "missed", ringingSince: null, note: this.waiting.has(call.id) ? "widget busy" : "not answered" })) continue
         this.deps.log?.(`[calls] ${call.id} from ${call.agentId} missed`)
         await this.notice(call, this.missedTitle(call), undefined, call.kind === "voice" ? { callId: call.id, state: "missed", since: now } : undefined)
@@ -813,6 +947,17 @@ export function callbackReason(state: CallbackRef["state"], headline: string): s
   return text.length > REASON_MAX ? `${text.slice(0, REASON_MAX - 1)}…` : text
 }
 
+/** Why the Mac reads away, in a few words. */
+function macWhy(mac: Presence["mac"]): string {
+  return mac.locked ? "locked" : `no input for ${ago((mac.idleSeconds ?? 0) * 1000, "")}`
+}
+
+/** "2 min ago", "40 s ago". */
+function ago(ms: number, suffix = " ago"): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  return s < 60 ? `${s} s${suffix}` : `${Math.round(s / 60)} min${suffix}`
+}
+
 /** The note on a call its caller withdrew. */
 export const CANCELLED_NOTE = "withdrawn by the caller"
 
@@ -823,7 +968,12 @@ export function busyText(busy: BusyInfo, now: number = Date.now(), timeZone?: st
   const why = busy.why === "call" ? `The owner is busy in another call${busy.with ? ` (with ${busy.with})` : ""}.`
     : busy.why === "ringing" ? `The owner is busy: another call${busy.with ? ` (from ${busy.with})` : ""} is ringing.`
     : busy.why === "talk" ? `The owner is busy in a live talk${busy.with ? ` with ${busy.with}` : ""}.`
+    : busy.why === "away" ? "The owner is away from the Mac and has not used the phone app lately."
     : "The owner is busy on the voice widget."
+  if (busy.why === "away") {
+    return `${why} They were told you are calling, and why. Your call waits and rings by itself when they are back at the Mac or open the phone app: do not call again. ` +
+      `It waits until ${at(busy.waitsUntil)} at most, then counts as a missed call.`
+  }
   return `${why} They were told you are calling, and why. Your call waits and rings by itself as soon as they are free: do not call again. ` +
     (busy.remindAt !== null ? `Still busy at ${at(busy.remindAt)}, they are told again that you are waiting. ` : "") +
     `It waits until ${at(busy.waitsUntil)} at most, then counts as a missed call.`

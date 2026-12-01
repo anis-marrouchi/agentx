@@ -55,7 +55,7 @@ The AgentX desktop app's floating orb rings in the same way as the AgentX Voice 
 - To hang up, click **Hang up**, say "bye" or "hang up", or close the orb. The orb stops listening at once, so the next call can ring. If AgentX is slow to answer, the orb sends the hang-up again until AgentX takes it, so the call does not stay open.
 - While the orb records or an agent is answering, a new call waits and rings once the orb is free.
 - If the microphone is blocked, the pill says so and the orb is free again, also when you cut into an answer to talk; a waiting call is not held back.
-- While your computer is locked, the orb tells AgentX so. With `calls.phone.ring` set to `"away"`, a locked screen counts as away and the phone rings too.
+- With each check for calls, the orb tells AgentX whether your computer is locked and how long since you last touched the keyboard or mouse. AgentX uses this to choose where a call rings: see [Where a call rings: Mac or phone](#where-a-call-rings-mac-or-phone).
 
 ## Answer on your phone
 
@@ -152,6 +152,37 @@ The agent is told you are busy from what AgentX Voice last reported, which can b
 
 A waiting call survives a restart of AgentX. It keeps the time it started waiting, so it still ends at the time the agent was given, and you are not told about it a second time. If you answer it or pick **Later** first, the wait is over: when that call rings again, it starts a new wait.
 
+## Where a call rings: Mac or phone
+
+Before an agent's call rings, AgentX looks at where you are: at the Mac, or away from it with your phone.
+
+**The Mac** is read as one of three things:
+
+- **Active:** you touched the keyboard or mouse in the last 2 minutes.
+- **Idle:** no keyboard or mouse for 2 minutes. The call still rings on the orb.
+- **Away:** the screen is locked, or no keyboard or mouse for 10 minutes.
+
+The orb sends this with each check for calls. AgentX Voice does not send the idle time, so with it AgentX reads the Mac's idle time itself.
+
+**The phone** counts as reachable when you used the phone app in the last 15 minutes: any screen of the app, or a message you sent from it.
+
+What happens to the call:
+
+- **The Mac is active or idle:** the call rings on the orb, as before. The phone rings too, unless `calls.phone.ring` is `"away"`.
+- **The Mac is away and the phone is reachable:** the phone rings, even when `calls.phone.ring` is `"away"`. The orb rings too, so you can answer when you are back.
+- **The Mac is away and the phone isn't reachable:** the call holds. Nothing rings. You get one notification: **Ops wants to talk**, with the reason. The call rings by itself when you are back at the Mac (on the orb), or when you open the phone app (on the phone). The calling agent is told that you are away and until when its call waits. After `calls.busy.maxWaitMinutes` (10 minutes) a call that still holds counts as missed, with the note `the owner was away`.
+
+A call you start yourself from the Hub always rings on the orb. A camera ask always goes to the phone.
+
+To see what AgentX reads now:
+
+1. **Terminal:** run `agentx call presence`. It prints one line, for example `Mac away (locked) · phone reachable (app used 3 min ago) · desk orb`.
+2. **Terminal:** for the full reading, run `agentx call presence --json`. `GET /calls/presence` gives the same.
+
+Each call records where it rang and why, for example `on phone: the Mac is away (locked); the phone app was used 2 min ago; the desktop orb rings too`. `agentx call list` shows it.
+
+You can change the times with `calls.presence.idleSeconds`, `calls.presence.awaySeconds` and `calls.presence.phoneMinutes`. See [Settings](#settings).
+
 ## When an agent calls you back
 
 You don't have to ask again when a long request is finished. When a request **you** asked for is done, waits on your answer, or is stuck and needs you, the agent that has it calls you. It only does this when the request took longer than `calls.callback.afterMinutes` (3 minutes by default), so quick answers don't ring. Say "call me when it's done" in your request and it calls even when the work is quick.
@@ -162,7 +193,7 @@ You don't have to ask again when a long request is finished. When a request **yo
 - **Focus:** a call-back doesn't ring. It is kept as a missed call, and you get its notice when Focus ends. Set `calls.callback.quietWhenFocus` to `false` to let call-backs ring through Focus.
 - **"Done" turned out wrong:** when the agent called to say a request is done and the owner-words check then opens it again (the close didn't do what you asked), the agent calls once more: "Not done after all", and when you answer it says what is still missing. It calls once per reopen, under the same rules (your own request, Focus, `calls.callback.enabled`). When the work is really done, you get a new "Done" call. You reopening a request yourself never rings.
 - **Several at once:** while one call-back from an agent is still ringing, the next one from that agent joins it ("2 of your requests need you or are done"). When the agent is already on a call with you, or has used its `calls.maxPerHour`, the call-back is kept as a missed call and you get its notice, so nothing is lost.
-- **Your Mac is locked:** with `calls.phone.ring` set to `"away"`, a locked screen counts as away, so the phone rings too.
+- **You are away from the Mac:** the call-back follows [Where a call rings: Mac or phone](#where-a-call-rings-mac-or-phone): the phone rings when you used the phone app lately, else it holds until you are back.
 - **Only requests on this computer** call back. A request handled on another AgentX computer doesn't ring here.
 
 To turn call-backs off: `agentx config set calls.callback.enabled false`.
@@ -179,7 +210,7 @@ A call counts only when it comes from a turn of that agent that is running now. 
 - **AgentX Voice isn't running:** the call rings your phone. If you open AgentX Voice while the call is still ringing, the pill rings too.
 - **You are busy:** see [When you are already in a call](#when-you-are-already-in-a-call).
 - **Missed calls:** run `agentx call list --status missed`.
-- **Where a call rang:** `agentx call list` shows it after each call, for example `on orb: the desktop orb is open; the phone rings too`. It is one of `orb` (the desktop app's orb), `widget` (AgentX Voice), `phone` (the phone only), `notice` (a notice only, for example in Focus) or `in-talk` (said in your open live talk with the same agent, no ring). `GET /calls` has the same as `ringOn` and `ringWhy`.
+- **Where a call rang:** `agentx call list` shows it after each call, for example `on orb: the desktop orb is open; the phone rings too`. It is one of `orb` (the desktop app's orb), `widget` (AgentX Voice), `phone` (the phone, because you are away from the Mac), `notice` (a notice only, for example in Focus, or while the call holds because you are away) or `in-talk` (said in your open live talk with the same agent, no ring). `GET /calls` has the same as `ringOn` and `ringWhy`.
 - **Limits:** one call in progress per agent, and at most `calls.maxPerHour` calls per agent in an hour (3 by default). A call-back kept as a missed call (in Focus, over the limit, or while the agent was on another call) never rang, so it doesn't count.
 
 ## Settings
@@ -198,7 +229,10 @@ All settings are under `calls` in `agentx.json`:
 | `calls.busy.maxWaitMinutes` | `10` | The longest a call waits for you. Still busy then, it counts as missed. |
 | `calls.busy.title` | `"Call waiting: {agent}"` | Title of the call-waiting notification. `{agent}` becomes the caller's name. |
 | `calls.busy.notice` | `"AgentX Voice is busy. The call rings when it is free."` | Its second line, under the caller's reason. |
-| `calls.phone.ring` | `"always"` | When a call also rings your phone. `"always"`: together with AgentX Voice. `"away"`: only when AgentX Voice isn't running. |
+| `calls.phone.ring` | `"always"` | When a call also rings your phone. `"always"`: together with AgentX Voice. `"away"`: only when AgentX Voice isn't running, or the Mac reads away. |
+| `calls.presence.idleSeconds` | `120` | No keyboard or mouse for this many seconds: the Mac reads idle. The call still rings there. |
+| `calls.presence.awaySeconds` | `600` | No keyboard or mouse for this many seconds, or the screen locked: the Mac reads away. |
+| `calls.presence.phoneMinutes` | `15` | The phone counts as reachable for this many minutes after you last used the phone app. |
 | `calls.phone.appUrl` | not set | The address your phone opens the app at, for example `https://my-mac.example.ts.net`. With ntfy, a tap on the call opens it in the phone app. |
 | `calls.callback.enabled` | `true` | The agent calls you back when a long request you asked for is done, waits on you or needs you. See [When an agent calls you back](#when-an-agent-calls-you-back). |
 | `calls.callback.afterMinutes` | `3` | Requests shorter than this don't call back, unless you said "call me when it's done". |
@@ -227,6 +261,14 @@ To check the phone:
 4. **Mac:** AgentX Voice stops ringing.
 5. **Phone:** tap **Hang up**.
 
+To check where calls ring:
+
+1. **Terminal:** run `agentx call presence`. With the orb open and you at the Mac, it says `Mac active`.
+2. **Phone:** open the phone app.
+3. **Terminal:** run `agentx daemon send writer "In 30 seconds, call me with agentx_call_owner, reason: Away test"`, then lock the Mac's screen.
+4. **Phone:** the call rings.
+5. **Terminal (back at the Mac):** run `agentx call list`. The call's line says `on phone: the Mac is away (locked)`.
+
 ## If something is wrong
 
 - **`may not call the owner`**: the agent isn't allowed yet. Run `agentx call allow <agent>` in the folder that holds `agentx.json`.
@@ -234,7 +276,8 @@ To check the phone:
 - **`has placed 3 calls in the last hour`**: the agent hit `calls.maxPerHour`. Wait, or raise the limit. Call-backs kept as missed don't count; on version 0.364.1 or earlier they did, so a steady stream of them could keep the limit full: update AgentX.
 - **`already has a call in progress`**: answer, decline or hang up that call first. An answered call that was never hung up ends by itself after `calls.maxCallMinutes`. `agentx call list` shows it, and `agentx call decline <id>` ends it.
 - **The command says `ringing on the phone instead`**: AgentX Voice isn't running. Answer on your phone, or start AgentX Voice with `agentx desktop start`.
-- **The phone doesn't ring**: check that notifications reach it (`agentx notify "test"`). If `calls.phone.ring` is `"away"`, the phone rings only while AgentX Voice isn't running. A normal call in Focus doesn't ring; it shows as missed.
+- **A call didn't ring anywhere, and you got "wants to talk"**: you were away from the Mac and hadn't used the phone app lately, so the call held. Open the phone app or go back to the Mac and it rings. Run `agentx call presence` to see what AgentX reads. If the Mac reads away while you are at it, raise `calls.presence.awaySeconds`.
+- **The phone doesn't ring**: check that notifications reach it (`agentx notify "test"`). If `calls.phone.ring` is `"away"`, the phone rings only while AgentX Voice isn't running or the Mac reads away. A normal call in Focus doesn't ring; it shows as missed.
 - **The phone shows a plain notification, with no ringtone**: set up the ntfy categories in [Make the phone ring like a call](#make-the-phone-ring-like-a-call). The phone app's own notifications use the phone's normal notification sound.
 - **Tapping the ntfy notification opens ntfy, not the call**: set `calls.phone.appUrl`.
 - **The phone now rings for every call, and you only want it when you are away from the Mac**: since version 0.197.0, the phone rings together with AgentX Voice by default. Set `calls.phone.ring` to `"away"` in `agentx.json`, then run `agentx daemon restart`. The phone then rings only while AgentX Voice isn't running.
