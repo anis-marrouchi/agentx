@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, pickFiller, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
@@ -128,6 +128,7 @@ function session(over: Partial<ClaudeVoiceDeps> = {}) {
     speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(4800)) },
     usage: store,
     log: (l) => logs.push(l),
+    random: () => 0, // fillers in list order, so tests can name them
     ...over,
   })
   return { s, orb, said, cancelled, logs, store }
@@ -177,21 +178,55 @@ describe("ClaudeVoiceSession", () => {
     await until(() => orb.events.some((e) => e.type === "working" && e.tasks === 0))
     expect(orb.events.filter((e) => e.type === "working").map((e) => e.doing ?? null))
       .toEqual(["Searching the web", "Reading a web page", null])
-    // The first line is said too; the quick second call only shows (#2838).
-    expect(said).toEqual(["Searching the web", "Found it."])
+    // A filler is said for the first call; the quick second call only shows (#2838).
+    expect(said).toEqual([FILLER_LINES[0], "Found it."])
   })
 
-  describe("says the step line while the voice is quiet (#2838, Anis 12-01)", () => {
+  describe("says a human filler line while the voice is quiet, the step stays on the pill (#2838, Anis 12-01)", () => {
     const sleep = (n: number) => new Promise((r) => setTimeout(r, n))
 
-    it("says the pill's own words, soon after the call, and logs how soon", async () => {
+    it("says a filler, the pill shows the step, and logs how soon", async () => {
       const { s, orb, said, logs } = session({ ask: async (_a, _m, on) => { on.onTool("Checking GitHub"); await sleep(20); on.onText("Two PRs are open."); return "" } })
       await s.start()
       talk(orb)
       await until(() => said.length === 2)
       const pill = orb.events.find((e) => e.type === "working" && e.doing)?.doing
-      expect(said).toEqual([pill, "Two PRs are open."])
-      expect(logs.some((l) => /turn 1 said step line \d+ ms after the call/.test(l))).toBe(true)
+      expect(pill).toBe("Checking GitHub")
+      expect(said).toEqual([FILLER_LINES[0], "Two PRs are open."])
+      expect(logs.some((l) => /turn 1 said a filler line \d+ ms after the call/.test(l))).toBe(true)
+    })
+
+    it("never speaks a tool name, command, path or id, only filler lines", async () => {
+      const steps = ["Running a command", "Bash: git status", "Reading /Users/x/.env", "mcp__agentx__agentx_send_agent", "Checking PR #2857"]
+      const { s, orb, said } = session({
+        random: Math.random,
+        ask: async (_a, _m, on) => { for (const st of steps) { on.onTool(st); await sleep(10) } on.onText("Done."); return "" },
+        now: (() => { let t = 0; return () => (t += 5_000) })(), // every call is past the gap
+      })
+      await s.start()
+      talk(orb)
+      await until(() => orb.events.some((e) => e.type === "working" && e.tasks === 0), 2000)
+      expect(orb.events.filter((e) => e.type === "working" && e.doing).map((e) => e.doing)).toEqual(steps)
+      await until(() => said.includes("Done."), 2000)
+      const fillers = said.slice(0, -1)
+      expect(fillers.length).toBeGreaterThan(1)
+      for (const line of fillers) {
+        expect(FILLER_LINES).toContain(line)
+        for (const st of steps) expect(line).not.toContain(st)
+        expect(line).not.toMatch(/git|bash|mcp|agentx|\/|#\d|command|tool/i)
+      }
+      for (let i = 1; i < fillers.length; i++) expect(fillers[i]).not.toBe(fillers[i - 1])
+    })
+
+    it("pickFiller never repeats the last line and only gives filler lines", () => {
+      let last = ""
+      for (let i = 0; i < 200; i++) {
+        const next = pickFiller(last)
+        expect(FILLER_LINES).toContain(next)
+        expect(next).not.toBe(last)
+        last = next
+      }
+      expect(pickFiller(FILLER_LINES[0], () => 0.9999)).toBe(FILLER_LINES[FILLER_LINES.length - 1])
     })
 
     it("not said while an answer sentence is still queued or playing", async () => {
@@ -206,7 +241,7 @@ describe("ClaudeVoiceSession", () => {
       expect(said).toEqual(["Let me check GitHub.", "Two PRs are open."])
     })
 
-    it("back-to-back calls: the same line is never said twice, a new one not within 3 s", async () => {
+    it("back-to-back calls: one filler, not another within 3 s", async () => {
       const { s, orb, said } = session({
         ask: async (_a, _m, on) => {
           on.onTool("Checking GitHub"); await sleep(20)
@@ -218,7 +253,7 @@ describe("ClaudeVoiceSession", () => {
       await s.start()
       talk(orb)
       await until(() => said.includes("Done."))
-      expect(said).toEqual(["Checking GitHub", "Done."])
+      expect(said).toEqual([FILLER_LINES[0], "Done."])
     })
 
     it("held while the person speaks, said once they stop", async () => {
@@ -243,10 +278,10 @@ describe("ClaudeVoiceSession", () => {
       expect(said).toEqual([])
       orb.mic(ms(900, QUIET)) // they stop (a sound with no words)
       await until(() => said.length >= 1, 2000)
-      expect(said[0]).toBe("Checking GitHub")
+      expect(said[0]).toBe(FILLER_LINES[0])
     })
 
-    it("cut-in over the step line stops it, and the words go with the next turn", async () => {
+    it("cut-in over the filler line stops it, and the words go with the next turn", async () => {
       const asked: string[] = []
       let n = 0
       const { s, orb, said, cancelled } = session({
@@ -263,12 +298,12 @@ describe("ClaudeVoiceSession", () => {
       await s.start()
       talk(orb)
       await until(() => said.length === 1)
-      orb.mic(ms(400, SPEECH)) // the person speaks over the step line
+      orb.mic(ms(400, SPEECH)) // the person speaks over the filler line
       expect(orb.events.some((e) => e.type === "flush")).toBe(true)
       expect(cancelled).toEqual(["pm-agent"])
       orb.mic(ms(900, QUIET))
       await until(() => asked.length === 2)
-      expect(asked[1]).toBe("book a meeting with Hakim") // a step line is not an answer
+      expect(asked[1]).toBe("book a meeting with Hakim") // a filler line is not an answer
     })
   })
 
