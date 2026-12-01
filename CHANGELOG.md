@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.360.1](https://github.com/anis-marrouchi/agentx/compare/v0.360.0...v0.360.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **voice:** Claude voice no longer cuts itself off or talks over the person ([#2839](https://github.com/anis-marrouchi/agentx/issues/2839)) ([#2851](https://github.com/anis-marrouchi/agentx/issues/2851)) ([9bbba80](https://github.com/anis-marrouchi/agentx/commit/9bbba803e592f7feb7d488dfd800c749099818b7))
+
+
+### Performance Improvements
+
+* **voice:** faster first words on Claude voice, cut-in keeps the process ([#2839](https://github.com/anis-marrouchi/agentx/issues/2839)) ([#2843](https://github.com/anis-marrouchi/agentx/issues/2843)) ([b8cfff9](https://github.com/anis-marrouchi/agentx/commit/b8cfff974da460feeb823ac1d351f48ca9ca3a7c))
+
 ## [0.360.0](https://github.com/anis-marrouchi/agentx/compare/v0.359.0...v0.360.0) (2026-12-01)
 
 
