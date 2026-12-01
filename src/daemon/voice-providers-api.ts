@@ -8,7 +8,7 @@
 
 import type { DaemonConfig } from "./config"
 import { providersFor, voiceProvider, VOICE_JOBS, VOICE_PROVIDERS, type VoiceJob, type VoiceOption } from "@/voice/providers"
-import { liveJob, type JobChoice } from "@/voice/providers/jobs"
+import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/providers/jobs"
 import { providerKey } from "@/voice/providers/keys"
 
 export interface ProviderOptions {
@@ -51,20 +51,16 @@ export function providersView(config: DaemonConfig, keyOf: KeyOf = (id) => provi
     id: p.id,
     label: p.label,
     jobs: [...p.jobs],
+    /** The jobs it can do inside a live talk: hear (stt) or speak (tts) as it streams. */
+    inTalk: VOICE_JOBS.filter((j) => (j === "stt" && !!p.transcriber) || (j === "tts" && !!p.pcmSpeaker)),
     ...(p.keyEnv ? { keyEnv: p.keyEnv, keySet: !!keyOf(p.id) } : {}),
   }))
 }
 
-/** Each job's pick: live always (the old engine when unset); speech to
- *  text and text to speech only when voice.jobs sets them. */
-export function jobsView(config: DaemonConfig): { live: JobChoice; stt: JobChoice | null; tts: JobChoice | null } {
-  const j = config.voice.jobs ?? {}
-  const pick = (job: "stt" | "tts"): JobChoice | null => {
-    const c = j[job]
-    if (!c) return null
-    return { provider: c.provider, model: c.model || voiceProvider(c.provider)?.defaultModel[job] || "", ...(c.voice ? { voice: c.voice } : {}), set: true }
-  }
-  return { live: liveJob(config.voice), stt: pick("stt"), tts: pick("tts") }
+/** Each job's pick. `set` is false where voice.jobs leaves a job out and
+ *  the settings before #2859 decide (jobs.ts). */
+export function jobsView(config: DaemonConfig): { live: JobChoice; stt: JobChoice; tts: JobChoice } {
+  return { live: liveJob(config.voice), stt: liveSttJob(config.voice), tts: liveTtsJob(config.voice) }
 }
 
 /** The provider ids that can do a job, for a refusal message. */

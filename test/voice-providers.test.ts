@@ -244,10 +244,10 @@ describe("/voice/settings: jobs and providers", () => {
     const cfg = parse({ live: { engine: "qwen" }, providers: { openai: { apiKey: "sk-shown-never" } }, jobs: { tts: { provider: "openai", voice: "nova" } } })
     const view = voiceSettingsView(cfg, [])
     expect(JSON.stringify(view)).not.toContain("sk-shown-never")
-    expect(view.providers.find((p) => p.id === "openai")).toEqual({ id: "openai", label: "OpenAI", jobs: ["stt", "tts"], keyEnv: "OPENAI_API_KEY", keySet: true })
-    expect(view.providers.find((p) => p.id === "system")).toEqual({ id: "system", label: "This computer", jobs: ["live", "stt", "tts"] })
+    expect(view.providers.find((p) => p.id === "openai")).toEqual({ id: "openai", label: "OpenAI", jobs: ["stt", "tts"], inTalk: ["stt", "tts"], keyEnv: "OPENAI_API_KEY", keySet: true })
+    expect(view.providers.find((p) => p.id === "system")).toEqual({ id: "system", label: "This computer", jobs: ["live", "stt", "tts"], inTalk: [] })
     expect(view.general.jobs.live).toMatchObject({ provider: "qwen", set: false })
-    expect(view.general.jobs.stt).toBeNull()
+    expect(view.general.jobs.stt).toEqual({ provider: "elevenlabs", model: "scribe_v1", set: false })
     expect(view.general.jobs.tts).toEqual({ provider: "openai", model: "gpt-4o-mini-tts", voice: "nova", set: true })
   })
   it("the engine shown is the live job's", () => {

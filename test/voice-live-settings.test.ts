@@ -11,7 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import VoicePane from "../src/hub/settings/VoicePane"
-import { paneDef } from "../src/hub/settings/panes"
+import { choices } from "../src/hub/settings/VoiceJobs"
+import { paneDef, rowDef } from "../src/hub/settings/panes"
+import { VOICE_JOBS, VOICE_PROVIDERS } from "../src/voice/providers"
 import { buildSettingsIndex, searchSettings } from "../src/hub/settings/search"
 import { TooltipProvider } from "../src/hub/ui"
 
@@ -86,6 +88,7 @@ describe("/voice/settings: engine and qwen (C1)", () => {
   it("the Hub saves under the owner's write guard", () => {
     expect(wallSettingsTarget("POST", "/api/admin/wall/settings/voice/settings")).toBe("/api/admin/voice/settings")
     expect(wallSettingsTarget("POST", "/api/admin/wall/settings/voice/key")).toBe("/api/admin/voice/key")
+    expect(wallSettingsTarget("POST", "/api/admin/wall/settings/voice/provider-key")).toBe("/api/admin/voice/provider-key")
   })
 })
 
@@ -151,17 +154,27 @@ describe("the Qwen key goes to .env and can be replaced (C2)", () => {
 })
 
 describe("Settings › Voice pane", () => {
-  const render = (general: Record<string, unknown>) => {
+  const providersOf = (keys: Record<string, boolean> = {}) => VOICE_PROVIDERS.map((p) => ({
+    id: p.id, label: p.label, jobs: [...p.jobs],
+    inTalk: VOICE_JOBS.filter((j) => (j === "stt" && !!p.transcriber) || (j === "tts" && !!p.pcmSpeaker)),
+    ...(p.keyEnv ? { keyEnv: p.keyEnv, keySet: !!keys[p.id] } : {}),
+  }))
+  const render = (general: Record<string, unknown>, opts: { keys?: Record<string, boolean>; options?: Record<string, unknown> } = {}) => {
     const client = new QueryClient()
-    client.setQueryData(["settings", "voice"], { general })
+    client.setQueryData(["settings", "voice"], { general, providers: providersOf(opts.keys) })
+    for (const [k, v] of Object.entries(opts.options ?? {})) client.setQueryData(["voice-options", ...k.split(":")], v)
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TooltipProvider, null, createElement(VoicePane))))
   }
-  const base = { provider: "elevenlabs", engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false } }
+  const unset = (provider: string, model: string) => ({ provider, model, set: false })
+  const jobs = { live: unset("system", "classic"), stt: unset("elevenlabs", "scribe_v1"), tts: unset("elevenlabs", "eleven_flash_v2_5") }
+  const base = { provider: "elevenlabs", engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
+  const claude = { ...base, engine: "claude", jobs: { ...jobs, live: unset("claude", "agent") } }
+  const rowsOf = (html: string) => [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
 
   it("draws only rows search knows, under Connections, found by 'integrations'", () => {
     const html = render(base)
-    const drawn = [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
-    expect(drawn).toEqual(["talk", "vo-engine", "vo-provider", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
+    const drawn = rowsOf(html)
+    expect(drawn).toEqual(["talk", "vo-engine", "vo-provider", "keys", "key-elevenlabs", "key-openai", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
     const index = buildSettingsIndex()
     for (const id of drawn) expect(index.some((e) => e.pane === "voice" && e.row === id), id).toBe(true)
     expect(paneDef("voice").group).toBe("connections")
@@ -171,7 +184,7 @@ describe("Settings › Voice pane", () => {
 
   it("asks for a key in a password field with no value; with one set it shows Set and Replace", () => {
     expect(render(base)).toMatch(/<input[^>]*type="password"[^>]*value=""/)
-    const set = render({ ...base, qwen: { ...base.qwen, keySet: true } })
+    const set = render({ ...base, qwen: { ...base.qwen, keySet: true } }, { keys: { elevenlabs: true, openai: true, qwen: true } })
     expect(set).not.toContain('type="password"')
     expect(set).toContain(">Set<")
     expect(set).toContain(">Replace<")
@@ -187,5 +200,41 @@ describe("Settings › Voice pane", () => {
 
   it("the workspace hint names both id forms, llm- and ws-", () => {
     expect(render(base)).toContain('placeholder="llm-… or ws-…"')
+  })
+
+  it("Claude voice adds who hears and who speaks, each only from providers that stream", () => {
+    expect(rowsOf(render(base))).not.toContain("vo-stt")
+    const html = render(claude, { keys: { elevenlabs: true } })
+    expect(rowsOf(html).slice(0, 4)).toEqual(["talk", "vo-engine", "vo-stt", "vo-tts"])
+    const ask = VOICE_PROVIDERS.filter((p) => p.transcriber).map((p) => p.id)
+    expect(ask).toEqual(["elevenlabs", "openai"])
+    expect(html).not.toContain("needs its key")
+  })
+
+  it("a provider with no key says so instead of listing models", () => {
+    const html = render({ ...claude, jobs: { ...claude.jobs, stt: { provider: "openai", model: "gpt-4o-mini-transcribe", set: true } } }, { keys: { elevenlabs: true } })
+    expect(html).toContain("OpenAI needs its key under Service keys.")
+  })
+
+  it("shows model and voice rows only when there is a choice, with Default named first", () => {
+    const tts = { models: [{ id: "eleven_flash_v2_5", label: "Flash v2.5" }, { id: "eleven_multilingual_v2", label: "Multilingual v2" }], voices: [{ id: "v1", label: "Rachel", detail: "female" }], defaults: { model: "eleven_flash_v2_5", voice: "21m" } }
+    const stt = { models: [{ id: "scribe_v1", label: "Scribe v1" }], voices: [], defaults: { model: "scribe_v1", voice: null } }
+    const html = render(claude, { keys: { elevenlabs: true }, options: { "elevenlabs:tts": tts, "elevenlabs:stt": stt, "claude:live": { models: [{ id: "agent", label: "x" }], voices: [], defaults: { model: "agent", voice: null } } } })
+    const rows = rowsOf(html)
+    expect(rows).toContain("vo-tts-model")
+    expect(rows).toContain("vo-tts-voice")
+    expect(rows).not.toContain("vo-stt-model")
+    expect(rows).not.toContain("vo-live-model")
+  })
+
+  it("lists Default first, naming it; empty voice is the agent's own; a saved id not listed stays", () => {
+    const list = [{ id: "eleven_flash_v2_5", label: "Flash v2.5" }, { id: "v1", label: "Rachel", detail: "female" }]
+    expect(choices(list, "", "eleven_flash_v2_5").map((o) => o.label)).toEqual(["Default (Flash v2.5)", "Flash v2.5", "Rachel, female"])
+    expect(choices(list, "", null)[0]).toEqual({ value: "", label: "The agent's own voice" })
+    expect(choices(list, "gone-id", null).at(-1)).toEqual({ value: "gone-id", label: "gone-id" })
+  })
+
+  it("every voice provider with a key has its own key row (Qwen keeps its group)", () => {
+    for (const p of VOICE_PROVIDERS.filter((x) => x.keyEnv && x.id !== "qwen")) expect(() => rowDef("voice", `key-${p.id}`)).not.toThrow()
   })
 })

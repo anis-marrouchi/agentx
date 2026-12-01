@@ -126,9 +126,8 @@ export interface VoiceSettingsView {
     /** Qwen Live's settings. The key itself is never shown: only whether
      *  one is set. */
     qwen: { workspace: string; region: QwenLiveRegion; model: string; keySet: boolean }
-    /** Each job's pick (#2859). stt and tts are null until set: the old
-     *  settings above apply then. */
-    jobs: { live: JobChoice; stt: JobChoice | null; tts: JobChoice | null }
+    /** Each job's pick (#2859); `set` is false where the old settings decide. */
+    jobs: { live: JobChoice; stt: JobChoice; tts: JobChoice }
   }
   /** Every voice provider, the jobs it can do, and whether its key is set. */
   providers: ReturnType<typeof providersView>

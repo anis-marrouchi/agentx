@@ -237,6 +237,14 @@ Voice does three jobs: the **live talk**, **speech to text** (writing down what 
 | ElevenLabs (`elevenlabs`) | speech to text, text to speech | `ELEVENLABS_API_KEY` | its API (models and voices); Scribe is fixed |
 | OpenAI (`openai`) | speech to text, text to speech | `OPENAI_API_KEY` | its API (models); its voices are a fixed list |
 
+In the Hub, open **Settings › Voice**:
+
+1. **Talk engine** picks the live talk's provider. When the engine has more than one model or any voices (Qwen Live), **Engine model** and **Engine voice** appear under it.
+2. With **Claude voice**, two more rows appear: **Hears with** (speech to text) and **Speaks with** (text to speech). They list only the providers that can hear or speak inside a live talk. Under each, pick a model and, for speaking, a **Voice**. **Default** names the provider's own default. For speaking, the default is each agent's own voice.
+3. **Service keys** has a row for each provider that needs a key: paste it and press Enter or **Save**. A key that is set shows **Set** and **Replace**. Qwen Live keeps its key in its own group.
+
+The model and voice lists come from the provider. A provider with no key says so instead of listing anything. Changes apply at the next talk, with no restart.
+
 The picks are saved in `agentx.json` as `voice.jobs`:
 
 ```json
@@ -394,4 +402,6 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 - **Voice says Qwen Live needs its key and workspace:** paste the key from Model Studio and type the workspace. The line goes away once both are saved.
 - **Test says Qwen Live refused the key:** the key must come from the same region as the one picked. Paste it again with **Replace**, or change the region.
 - **Saving the Qwen key says it is already set:** select **Replace** first. The old key is overwritten.
+- **Voice says a provider needs its key under Service keys:** paste that provider's key in **Service keys**. Its models and voices are listed once the key is saved.
+- **Voice says it could not list a provider's models and voices:** the provider refused the key or could not be reached. Paste the key again with **Replace**, then reopen **Settings › Voice**.
 - **Lost a token:** it can't be shown again. Make a new one, then select **Revoke** on the old one.
