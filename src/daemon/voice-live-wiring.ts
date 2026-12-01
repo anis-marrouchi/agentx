@@ -149,6 +149,9 @@ export function liveSessionFactory(o: {
 /** The chat a Claude voice talk runs in: the agent's voice conversation. */
 export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
 
+/** How hard a Claude voice turn thinks before it speaks (#2839). */
+export const CLAUDE_VOICE_EFFORT = "low"
+
 /** What claudeVoiceRuns needs from the agent registry. */
 export interface VoiceRunner {
   execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string }>
@@ -159,6 +162,11 @@ export interface VoiceRunner {
  * The agent runs of a Claude voice talk: a normal run of the agent in its
  * voice conversation, as the owner, with the voice-mode rules (`append`,
  * the same ones /ask gives), streaming its text as it is written.
+ *
+ * Two things keep the wait short (#2839): the run thinks at low effort (at
+ * the default, an open question thought for 19–22 s before its first word;
+ * at low, 2.9 s at most), and a cut-in stops the turn with Claude's own
+ * interrupt, so the warm process serves the next turn instead of a new one.
  */
 export function claudeVoiceRuns(o: {
   registry: VoiceRunner
@@ -169,12 +177,19 @@ export function claudeVoiceRuns(o: {
 }): ClaudeVoiceRuns {
   return {
     ask: async (agent, message, on, signal) => {
+      let started = false
       const r = await o.registry.execute({
         agentId: agent, message,
         systemPromptAppend: o.append(agent),
         context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
         callerSignal: signal,
-      }, on.onText, undefined, (event) => { if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined) })
+        effort: CLAUDE_VOICE_EFFORT,
+        keepProcessOnCancel: true,
+      }, on.onText, undefined, (event) => {
+        // The first event of the run: the steps before it and the process are done.
+        if (!started) { started = true; on.onStart?.() }
+        if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined)
+      })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""

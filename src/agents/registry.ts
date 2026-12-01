@@ -4902,13 +4902,15 @@ export class AgentRegistry {
     // server and the project's settings (#615); full ones add the agentx
     // server to what they load anyway (#668). The flags describe the
     // process, so a resumed session carries them too.
-    const claudeArgs = runDef.tier !== "claude-code"
+    const profileArgs = runDef.tier !== "claude-code"
       ? undefined
       : isolated
         ? isolatedClaudeArgs()
         : sessionProfile === "lean"
           ? leanClaudeArgs(state.def.workspace, lean, undefined, channel)
           : fullClaudeArgs(state.def.workspace, undefined, startTools(this.config.session, channel))
+    // The caller's effort (a voice turn, #2839) is a flag of the process too.
+    const claudeArgs = profileArgs && task.effort ? [...profileArgs, "--effort", task.effort] : profileArgs
     if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length)) {
       this.log(`[${task.agentId}] session profile for ${channel}: ${describeProfile(sessionProfile, lean, channel)}`)
     }

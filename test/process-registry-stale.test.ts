@@ -57,6 +57,16 @@ const opts = (extra: Partial<SpawnOptions> = {}): SpawnOptions => ({
 })
 
 describe("staleHandleReason", () => {
+  it("respawns when the effort differs, and reuses the process when it is the same (#2839)", () => {
+    const low = new FakeHandle(KEY, opts({ extraArgs: ["--strict-mcp-config", "--effort", "low"] }))
+    low.finishTurn("s1")
+    expect(staleHandleReason(low, opts({ resumeSessionId: "s1", extraArgs: ["--strict-mcp-config", "--effort", "low"] }))).toBeNull()
+    expect(staleHandleReason(low, opts({ resumeSessionId: "s1", extraArgs: ["--strict-mcp-config"] }))).toBe("effort changed (low -> default)")
+    const plain = new FakeHandle(KEY, opts({ extraArgs: [] }))
+    plain.finishTurn("s1")
+    expect(staleHandleReason(plain, opts({ resumeSessionId: "s1", extraArgs: ["--effort", "low"] }))).toBe("effort changed (default -> low)")
+  })
+
   it("respawns when the sub-agent model differs, in both directions", () => {
     const plain = new FakeHandle(KEY, opts())
     expect(staleHandleReason(plain, opts({ subagentModel: "edge" }))).toMatch(/sub-agent model changed \(default -> edge\)/)

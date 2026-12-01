@@ -116,7 +116,7 @@ const talk = (orb: FakeOrb) => orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SP
 describe("ClaudeVoiceSession", () => {
   it("says each sentence as the agent writes it, in order, and logs the timings", async () => {
     const asked: string[] = []
-    const { s, orb, said, logs } = session({ ask: async (a, m, on) => { asked.push(`${a}:${m}`); on.onText("Two things. The rel"); on.onText("ease and the review."); return "" } })
+    const { s, orb, said, logs } = session({ ask: async (a, m, on) => { asked.push(`${a}:${m}`); on.onStart?.(); on.onText("Two things. The rel"); on.onText("ease and the review."); return "" } })
     await s.start()
     expect(orb.events[0]).toEqual({ type: "ready" })
     talk(orb)
@@ -125,7 +125,7 @@ describe("ClaudeVoiceSession", () => {
     expect(said).toEqual(["Two things.", "The release and the review."])
     expect(orb.audio.length).toBe(2)
     await until(() => logs.some((l) => l.includes("timings")))
-    expect(logs.find((l) => l.includes("timings"))).toMatch(/written down \d+ ms, first words \d+ ms, first audio \d+ ms/)
+    expect(logs.find((l) => l.includes("timings"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, agent started \d+ ms, first words \d+ ms, first audio \d+ ms/)
   })
 
   it("speaks the whole answer when the run streams no text", async () => {
@@ -338,6 +338,7 @@ describe("wiring", () => {
       registry: {
         execute: async (task, onDelta, _t, onEvent) => {
           seen.push(task)
+          onEvent?.({ type: "system", subtype: "init" })
           onEvent?.({ type: "tool_call", name: "Read" })
           onEvent?.({ type: "assistant", message: { content: [{ type: "tool_use", name: "WebSearch", input: { query: "x" } }] } })
           onDelta?.("Hi.")
@@ -352,13 +353,17 @@ describe("wiring", () => {
     const text: string[] = []
     let tools = 0
     const doing: Array<string | undefined> = []
+    let starts = 0
     const ac = new AbortController()
-    expect(await r.ask("pm-agent", "hello", { onText: (t) => text.push(t), onTool: (d) => { tools++; doing.push(d) } }, ac.signal)).toBe("Hi.")
+    expect(await r.ask("pm-agent", "hello", { onText: (t) => text.push(t), onTool: (d) => { tools++; doing.push(d) }, onStart: () => starts++ }, ac.signal)).toBe("Hi.")
     expect(seen[0]).toMatchObject({ agentId: "pm-agent", message: "hello", systemPromptAppend: "voice rules for pm-agent", context: { ...claudeVoiceChat("pm-agent"), owner: true }, callerSignal: ac.signal })
+    // #2839: low effort, and a cut-in keeps the warm process.
+    expect(seen[0]).toMatchObject({ effort: "low", keepProcessOnCancel: true })
     expect(text).toEqual(["Hi."])
     // Each tool call; the one the line table knows carries its line (#2838).
     expect(tools).toBe(2)
     expect(doing).toEqual([undefined, "Searching the web"])
+    expect(starts).toBe(1)
     r.cancel("pm-agent")
     expect(cancels).toEqual(["pm-agent voice voice:pm-agent"])
   })

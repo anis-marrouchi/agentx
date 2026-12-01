@@ -196,6 +196,55 @@ describe("ClaudeProcessFactory — turn deadline", () => {
   })
 })
 
+describe("ClaudeProcessFactory — interrupt keeps the process (#2839)", () => {
+  // Stands in for Claude Code 2.1.333 as probed on 2026-12-01: a turn
+  // starts and works until an interrupt control request comes, which it
+  // answers and then ends with an error_during_execution result; the
+  // process stays up for the next question. "quick" turns answer at once.
+  const standIn = `#!/usr/bin/env node
+const out = (e) => process.stdout.write(JSON.stringify(e) + "\\n")
+let buf = ""
+process.stdin.on("data", (c) => {
+  buf += c
+  let nl
+  while ((nl = buf.indexOf("\\n")) !== -1) {
+    const m = JSON.parse(buf.slice(0, nl))
+    buf = buf.slice(nl + 1)
+    if (m.type === "control_request" && m.request.subtype === "interrupt") {
+      out({ type: "control_response", response: { subtype: "success", request_id: m.request_id } })
+      out({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "sid-1" })
+      continue
+    }
+    out({ type: "system", subtype: "init" })
+    out({ type: "user", uuid: m.uuid, isReplay: true, message: m.message })
+    if (m.message.content === "quick") out({ type: "result", result: "done", session_id: "sid-1" })
+  }
+})
+`
+  it("ends the turn with its result and answers the next turn on the same process", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentx-interrupt-claude-"))
+    const binary = join(dir, "claude")
+    writeFileSync(binary, standIn)
+    chmodSync(binary, 0o755)
+    const handle = new ClaudeProcessFactory({ binary }).spawn(KEY, OPTS())
+    try {
+      expect(handle.interrupt?.()).toBe(false) // no turn yet
+      const events: any[] = []
+      const turn = (async () => { for await (const e of handle.runTurn({ message: "long", taskId: "t1", deadlineMs: 5_000 })) events.push(e.raw) })()
+      await new Promise((r) => setTimeout(r, 300))
+      expect(handle.interrupt?.()).toBe(true)
+      await turn
+      expect(events.at(-1)).toMatchObject({ type: "result", subtype: "error_during_execution" })
+      expect(handle.state()).toBe("idle")
+      const next: any[] = []
+      for await (const e of handle.runTurn({ message: "quick", taskId: "t2", deadlineMs: 5_000 })) next.push(e.raw)
+      expect(next.at(-1)).toMatchObject({ type: "result", result: "done" })
+    } finally {
+      await handle.kill("test end")
+    }
+  })
+})
+
 describe("ClaudeProcessFactory — a reply no question asked for (#585)", () => {
   // Stands in for Claude Code with --replay-user-messages: echoes each
   // question's uuid, then answers it. 50 ms after the first answer it runs

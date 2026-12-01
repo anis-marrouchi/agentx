@@ -54,6 +54,11 @@ export class Endpointer {
     return this.inSpeech
   }
 
+  /** The silence that ends a turn: a wait before every turn's timings start. */
+  get endMs(): number {
+    return this.o.endMs
+  }
+
   /** Feeds PCM16LE; `loud`: the voice is playing now. Returns what happened. */
   push(pcm: Buffer, loud = false): EndpointEvent[] {
     const out: EndpointEvent[] = []
