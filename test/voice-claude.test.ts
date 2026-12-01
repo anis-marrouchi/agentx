@@ -94,7 +94,49 @@ describe("Endpointer", () => {
     const p = ep.takePlayPeak()!
     expect(p.peak).toBeCloseTo(0.02, 3)
     expect(p.gate).toBeCloseTo(0.036, 3)
+    expect(p).toMatchObject({ runMs: 0, needMs: 240 }) // never above the gate
     expect(ep.takePlayPeak()).toBeNull() // taken once
+  })
+
+  it("a person speaking over the voice cuts in though the level dips between syllables (#2839)", () => {
+    // 12-01 08:0x–08:2xZ: mic peaks of 0.099, 0.095 and 0.181 against a gate
+    // of 0.036 while the voice played, and no cut-in. One 20 ms frame under
+    // the gate restarted the 240 ms count, and speech dips that often.
+    const ep = new Endpointer()
+    ep.push(ms(400, QUIET))
+    const evs = []
+    for (let i = 0; i < 5; i++) evs.push(...ep.push(ms(80, 0.1), true), ...ep.push(ms(40, 0.01), true))
+    expect(evs.map((e) => e.type)).toEqual(["start"])
+  })
+
+  it("short loud sounds far apart while the voice plays are still no cut-in", () => {
+    const ep = new Endpointer()
+    ep.push(ms(400, QUIET))
+    const evs = []
+    for (let i = 0; i < 12; i++) evs.push(...ep.push(ms(60, 0.1), true), ...ep.push(ms(200, 0.01), true))
+    expect(evs).toEqual([])
+    expect(ep.takePlayPeak()).toMatchObject({ runMs: 60, needMs: 240 })
+  })
+
+  it("speech that began before the voice cuts in once the voice plays over it (#2839)", () => {
+    // A line said after the longest hold started over the person: their turn
+    // had already started, so no second start came and nothing could cut in.
+    const ep = new Endpointer()
+    ep.push(ms(400, QUIET))
+    expect(ep.push(ms(200, SPEECH)).map((e) => e.type)).toEqual(["start"])
+    expect(ep.push(ms(200, SPEECH), true)).toEqual([])
+    expect(ep.push(ms(60, SPEECH), true).map((e) => e.type)).toEqual(["start"])
+    // Once per stretch of voice, and the turn still ends as one recording.
+    expect(ep.push(ms(400, SPEECH), true)).toEqual([])
+    const end = ep.push(ms(900, QUIET))
+    expect(end.map((e) => e.type)).toEqual(["end"])
+  })
+
+  it("a turn under way with only the voice's echo over it is no cut-in", () => {
+    const ep = new Endpointer()
+    ep.push(ms(400, QUIET))
+    ep.push(ms(200, SPEECH))
+    expect(ep.push(ms(600, 0.03), true)).toEqual([])
   })
 
   it("accepts audio in uneven chunks", () => {
@@ -318,7 +360,25 @@ describe("ClaudeVoiceSession", () => {
     orb.mic(ms(3000, 0.03)) // the voice's echo
     orb.mic(ms(300, 0.1)) // the person speaks over it
     expect(orb.events.some((e) => e.type === "flush")).toBe(true)
-    expect(logs.find((l) => l.includes("cut in"))).toMatch(/cut in \(mic peak 0\.\d+, gate 0\.\d+\)/)
+    expect(logs.find((l) => l.includes("cut in"))).toMatch(/cut in \(mic peak 0\.\d+, gate 0\.\d+, loud for 240 of 240 ms\)/)
+  })
+
+  it("the voice starts a line over a person already speaking: they still cut in (#2839)", async () => {
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    const { s, orb, said, cancelled } = session({
+      ask: async (_a, _m, on) => { on.onText("A long answer. "); return new Promise<string>(() => {}) },
+      speak: async (text, _sig, onPcm) => { said.push(text); await held; onPcm(Buffer.alloc(48_000 * 20)) }, // 10 s of voice
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    orb.mic(ms(200, SPEECH)) // the person starts while the voice is still quiet
+    release()
+    await until(() => orb.audio.length === 1) // the voice plays over them
+    orb.mic(ms(300, SPEECH)) // and they keep speaking
+    expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+    expect(cancelled).toEqual(["pm-agent"])
   })
 
   it("speech right after the voice with no cut-in logs the loudest level heard while it played", async () => {
@@ -335,7 +395,7 @@ describe("ClaudeVoiceSession", () => {
     t += 5000 // the voice has ended
     orb.mic(ms(200, SPEECH))
     expect(orb.events.some((e) => e.type === "flush")).toBe(false)
-    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.036/)
+    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.036, loud for 0 of 240 ms/)
   })
 
   it("speech to text fails: earlier unanswered words still go with the next turn", async () => {
