@@ -26,7 +26,8 @@ describe("toSpeakable's cap", () => {
 
   it("does not take a version number or a decimal for a sentence end", () => {
     const said = toSpeakable("Both machines are on release 0.45.1 and it took 2.5 hours to get there today. Then more follows here.", 60)
-    expect(said).toBe("Both machines are on release 0.45.1 and it took 2.5 hours... The rest is on screen.")
+    // The cap counts the written answer; numbers are said as words after it (#2856).
+    expect(said).toBe("Both machines are on release zero point forty-five point one and it took two point five hours... The rest is on screen.")
   })
 
   it("says there is more in the answer's language", () => {
