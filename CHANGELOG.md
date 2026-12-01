@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.356.0](https://github.com/anis-marrouchi/agentx/compare/v0.355.1...v0.356.0) (2026-12-01)
+
+
+### Features
+
+* **android:** agent call opens its chat on answer + ring-when-closed setup ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713) PR 1) ([#2828](https://github.com/anis-marrouchi/agentx/issues/2828)) ([e666fe1](https://github.com/anis-marrouchi/agentx/commit/e666fe12c84d2e3f2c28eddaaf8e67b5eca515bd))
+* **hub:** Workspace, saved groups, More and Other pages fold; Settings back in reach ([#2808](https://github.com/anis-marrouchi/agentx/issues/2808)) ([#2822](https://github.com/anis-marrouchi/agentx/issues/2822)) ([98ae556](https://github.com/anis-marrouchi/agentx/commit/98ae5562952646352bd8d36a131c4bdc6e8bd55e))
+
 ## [0.355.1](https://github.com/anis-marrouchi/agentx/compare/v0.355.0...v0.355.1) (2026-11-30)
 
 
