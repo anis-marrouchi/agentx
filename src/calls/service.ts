@@ -548,7 +548,10 @@ export class CallService {
     }
     await this.hold(widget)
     await this.sweep()
+    // A call waiting on a live talk with another agent (on the phone, say,
+    // with the orb free) is not shown until the talk ends (#2854).
     return this.deps.store.list({ status: ["ringing"], kind: "voice", limit: 20 }).reverse()
+      .filter((c) => !(this.waiting.has(c.id) && this.otherTalk(c)))
   }
 
   /** A busy widget cannot ring: the ring time of each call it is not

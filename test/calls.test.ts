@@ -622,6 +622,8 @@ describe("before ringing: the owner is already in a live talk (#2854 PR 2)", () 
     expect(busyText(r.busy!, now)).toMatch(/busy in a live talk with Ops/)
     expect(relayed).toEqual([])
     expect(calls.inCall()).toBe("in a live talk with Ops")
+    // The talk is on the phone, the orb is free: it still does not ring there.
+    expect(await orbUp()).toEqual([])
     // The talk ends: the next poll shows it.
     talks = []
     const shown = await orbUp()
