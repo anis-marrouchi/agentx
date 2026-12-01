@@ -67,8 +67,8 @@ export function qwenLiveUrl(c: Pick<QwenLiveConfig, "workspace" | "region" | "mo
 /** What the voice is told about itself, and that it hands work over. */
 export const LIVE_INSTRUCTIONS =
   "You are the voice of the user's AgentX assistant. Keep replies short and spoken. " +
-  "When the user asks for something that needs their agents, files, issues or the web, hand it over as a task and say in a few words that it is being worked on, then keep talking. " +
-  "When a task's result arrives, tell the user what was found. Never invent figures or status; say you would have to check."
+  "Hand every real question or request over as a task at once: anything about their agents, work, files, issues, status or the web, and anything you are not sure of. While a task runs, say only a few words that you are on it. " +
+  "When a task's result arrives, tell it plainly; a result can come in parts, tell each new part without repeating. Never invent figures or status."
 
 const OPEN_MS = 10_000
 
@@ -157,6 +157,13 @@ export class QwenLive {
   /** A task's result, for the voice to tell. */
   sendResult(delegationId: string, content: string): void {
     this.send({ type: "session.commentary.append", delegation_id: delegationId, content })
+  }
+
+  /** More for the voice to tell, with no task id: Qwen takes one result per
+   *  task, and refuses a second append on the same id (CONFLICT, live
+   *  endpoint 12-01), but takes and tells one without an id. */
+  sendCommentary(content: string): void {
+    this.send({ type: "session.commentary.append", content })
   }
 
   close(): void {

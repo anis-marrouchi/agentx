@@ -196,7 +196,7 @@ The key goes to this machine's `.env` as `QWEN_LIVE_API_KEY`, and `agentx.json` 
 With **Qwen Live** picked, the desktop orb talks in full duplex:
 
 1. Press the orb (or the talk key) once to start a live talk. You do not need to hold it: talk any time, and cut in while it speaks.
-2. Ask for something that needs an agent. The voice says it is on it and keeps talking; when the agent's run ends, the voice tells you what it found.
+2. Ask a real question or for something to be done. The voice hands it to the agent at once, says a short line such as "Let me check", and tells you the agent's answer from its first sentence on, while the agent finishes. If you are talking when an answer comes in, the voice waits until you stop.
 3. Press the orb again to end the talk.
 
 The live voice speaks as the agent picked on the orb: it starts from that agent's persona (the first paragraph of its system prompt) and the last turns of its newest Hub chat, so it carries on what you were talking about. What you say and what it answers are added to that chat, and the next talk remembers them.
@@ -207,7 +207,11 @@ If Qwen Live cannot start or drops, the orb says why and goes back to talking tu
 
 Each agent speaks with its own live voice: a man's voice (`daniel`), or a woman's (`hannah`) when the agent's `voice.gender` is `female`. To pick another, set `voice.qwen` on the agent in `agentx.json`, such as `"qwen": "eric_v3.1"`. Other men's voices are `david_v3.1` and `andy_v3.1`. If Qwen does not accept the name, the talk does not start, and the daemon's error log lists the voices Qwen accepts.
 
-A task the voice hands to the agent does not wait for the agent's other runs to end. It may run as one extra run over the agent's limit. The daemon's error log has a `[voice-live] … task … answered in …ms` line for each task.
+A task the voice hands to the agent runs as the agent's own turn in its voice chat, with its tools and memory, the same way as with Claude voice. It does not wait for the agent's other runs to end: it may run as one extra run over the agent's limit. Tasks of one talk run one after another. The daemon's error log shows the wait for each answer:
+
+- `[voice-live] … voice answered …ms after the last words heard`: the time to the voice's first sound after you stop talking.
+- `[voice-live] … task … answered in …ms; handed over …ms after the last words, …, first text …ms, first part sent …ms`: how long the voice took to hand the task over, and when the agent's first words and the first part reached the voice.
+- `[voice-live] … task … voiced …ms after its part was sent`: the time from that part to the voice saying it.
 
 With **Claude voice** picked, the orb talks hands-free with the agent itself:
 

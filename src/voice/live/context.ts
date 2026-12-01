@@ -30,8 +30,12 @@ const PERSONA_MAX_CHARS = 600
 const VOICE_RULES =
   "You are speaking aloud in a live voice talk on the user's desktop. Keep replies short and spoken: no lists, no markdown, no links. " +
   "Talk as this agent, in the first person, straight to the point; do not introduce yourself again when the conversation already started. " +
-  "When the user asks for something that needs your tools, files, issues or the web, hand it over as a task and say in a few words that you are on it, then keep talking. " +
-  "When a task's result arrives, tell the user what was found. Never invent figures or status; say you would have to check."
+  "You only talk; your agent run does the work and knows your tools, memory, projects, issues, people and status. " +
+  "Hand every real question or request over as a task at once, with the user's words: anything about work, projects, issues, pull requests, people, status, files, schedules or the web, and anything you are not sure of. Never answer those from memory. " +
+  // "then stop and listen" here made Qwen say "Let me check." and never
+  // hand the task over (live endpoint, 2 of 2 tries, 12-01).
+  "While a task runs, say only a few words that you are on it. " +
+  "When a task's result arrives, tell it plainly, as your own answer. A result can come in parts; tell each new part as it arrives, without repeating what you already said. Never invent figures or status."
 
 /** The persona's first paragraph, the way voice talks cut it. */
 export function personaOf(name: string, systemPrompt: string | undefined): string {

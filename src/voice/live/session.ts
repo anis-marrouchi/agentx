@@ -38,6 +38,10 @@ export interface LiveSessionDeps {
   via?: "orb" | "phone"
   /** Runs one task as an agent run and gives its answer. */
   ask: (agent: string, message: string, signal: AbortSignal) => Promise<string>
+  /** The same, streaming the answer's text as it is written and each tool
+   *  call (the Claude voice engine's runs). Used instead of `ask` when set,
+   *  so the voice can tell the first sentence while the agent works on. */
+  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void }, signal: AbortSignal) => Promise<string>
   usage: LiveUsageStore
   log: (line: string) => void
   ws?: WsFactory
@@ -54,6 +58,18 @@ export const RESULT_MAX_CHARS = 2000
 const TASK_LIMIT_MS = 10 * 60_000
 /** Audio sent this recently means the voice is still talking. */
 const TALKING_MS = 700
+/** The person's words heard this recently mean they are still talking:
+ *  a result waits (Anis 12-01: "hold it until I finish talking"). */
+const HEARING_MS = 800
+/** Longest a result waits for the person; room noise must not hold it forever. */
+const HOLD_MAX_MS = 8_000
+const HOLD_POLL_MS = 50
+/** Qwen takes one result per task (a second append on the same id is
+ *  refused with CONFLICT, live endpoint 12-01); what the agent says after
+ *  its first part goes as plain commentary, opened with this. */
+export const MORE_PREFIX = "More from the agent on that task: "
+/** The end of a sentence in streamed text: the first part goes at the first one. */
+const SENTENCE_END = /[.!?…](?=\s)|\n/g
 
 const CLOSED_NOTES: Record<string, string> = {
   connection_lost: "Qwen Live dropped the connection. I'll carry on turn by turn.",
@@ -75,13 +91,27 @@ export class LiveSession {
   /** The exchange being heard and said, until the person speaks again. */
   private heard = ""
   private said = ""
+  /** When the person's last words were heard. */
+  private lastHeardAt = 0
+  /** Tasks run one after another: they share the agent's voice chat. */
+  private runs: Promise<void> = Promise.resolve()
+  /** Results are sent in order, each once the person is not talking. */
+  private outbox: Promise<void> = Promise.resolve()
+  /** Results sent and not yet voiced, for the latency log. */
+  private unvoiced: Array<{ task: string; sentAt: number }> = []
+  private readonly now: () => number
 
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
-    const now = d.now ?? Date.now
+    const now = this.now = d.now ?? Date.now
     this.startedAt = now()
     this.q = new QwenLive(d.qwen, {
-      audio: (pcm) => { this.lastAudioAt = now(); this.flushed = false; this.orb.send(pcm) },
+      audio: (pcm) => {
+        const at = now()
+        if (at - this.lastAudioAt > TALKING_MS) this.voiceStarts(at)
+        this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
+      },
       userSpeech: (words) => {
+        this.lastHeardAt = now()
         // The person spoke over the voice: the orb drops what it has queued.
         if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) { this.flushed = true; this.text({ type: "flush" }) }
         // The person speaks again after an answer: that exchange is over.
@@ -89,7 +119,7 @@ export class LiveSession {
         this.heard += words
       },
       voiceSpeech: (words) => { this.said += words },
-      delegation: (t) => void this.runTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n")),
+      delegation: (t) => this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n")),
       usage: (s) => { this.seconds = s },
       closed: (reason) => this.end(reason, true),
     }, d.ws)
@@ -124,31 +154,111 @@ export class LiveSession {
 
   get open(): boolean { return !this.ended }
 
-  private async runTask(id: string, message: string): Promise<void> {
+  /** A task Qwen handed over: counted at once, run after the ones before it. */
+  private queueTask(id: string, message: string): void {
     const ac = new AbortController()
     this.tasks.set(id, ac)
     this.text({ type: "working", tasks: this.tasks.size })
+    const handedAt = this.now()
+    this.runs = this.runs.then(() => this.runTask(id, message, ac, handedAt))
+  }
+
+  private async runTask(id: string, message: string, ac: AbortController, handedAt: number): Promise<void> {
+    const clock = this.now
+    const startedAt = clock()
+    // The words before the hand-over: how long Qwen took to hand it over.
+    const wordsAt = this.lastHeardAt
+    let firstTextAt = 0, firstSentAt = 0
+    let pending = ""
+    let sentChars = 0
+    let first = true
+    // Sends what is pending up to its last sentence end (all of it when
+    // `all`): the first part as the task's result, later ones as commentary.
+    const send = (all: boolean): void => {
+      let cut = pending.length
+      if (!all) {
+        cut = 0
+        for (const m of pending.matchAll(SENTENCE_END)) cut = m.index! + 1
+      }
+      const part = pending.slice(0, cut).trim()
+      pending = pending.slice(cut)
+      if (!part || sentChars >= RESULT_MAX_CHARS) return
+      const room = RESULT_MAX_CHARS - sentChars
+      const text = part.length > room ? part.slice(0, room) + " … (the rest is on the Hub)" : part
+      sentChars += part.length
+      this.deliver(id, first ? text : MORE_PREFIX + text, first)
+      if (first) { first = false; firstSentAt = clock() }
+    }
+    let outcome: string
+    if (ac.signal.aborted) { this.tasks.delete(id); return }
     const limit = setTimeout(() => ac.abort(), this.d.taskLimitMs ?? TASK_LIMIT_MS)
-    const clock = this.d.now ?? Date.now
-    const askedAt = clock()
-    let result: string
     try {
-      const answer = (await this.d.ask(this.d.agent, message, ac.signal)).trim()
-      // How long the person waited for the task: the number #2796 cuts.
-      this.d.log(`[voice-live] ${this.id} task ${id} answered in ${clock() - askedAt}ms (${answer.length} chars)`)
-      result = answer.length > RESULT_MAX_CHARS ? answer.slice(0, RESULT_MAX_CHARS) + " … (the rest is on the Hub)" : answer || "The agent finished but gave no answer."
+      let streamed = false
+      const answer = this.d.askStream
+        ? await this.d.askStream(this.d.agent, message, {
+          onText: (delta) => {
+            if (!delta) return
+            streamed = true
+            if (!firstTextAt) firstTextAt = clock()
+            pending += delta
+            // The first sentence goes as soon as it is written: the voice
+            // tells it while the agent works on.
+            if (first) send(false)
+          },
+          // A tool call is a pause in the text: what came before it goes now.
+          onTool: () => send(true),
+        }, ac.signal)
+        : await this.d.ask(this.d.agent, message, ac.signal)
+      if (!streamed) pending = answer
+      if (!firstTextAt && pending.trim()) firstTextAt = clock()
+      send(true)
+      if (first) this.deliver(id, "The agent finished but gave no answer.", true)
+      outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
     } catch (e: any) {
-      result = ac.signal.aborted
+      const why = ac.signal.aborted
         ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
         : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
-      this.d.log(`[voice-live] ${this.id} task ${id} ${ac.signal.aborted ? "timed out" : "failed"} after ${clock() - askedAt}ms`)
+      if (!this.ended) this.deliver(id, first ? why : MORE_PREFIX + why, first)
+      outcome = `${ac.signal.aborted ? "timed out" : "failed"} after ${clock() - startedAt}ms`
     } finally {
       clearTimeout(limit)
-      this.tasks.delete(id)
     }
-    if (this.ended) return
-    this.q.sendResult(id, result)
+    // How long the person waited, phase by phase: the numbers #2796 cuts.
+    const ms = (at: number) => (at ? `${at - startedAt}ms` : "none")
+    this.d.log(`[voice-live] ${this.id} task ${id} ${outcome}; ` +
+      `handed over ${wordsAt ? `${handedAt - wordsAt}ms` : "?"} after the last words, waited ${startedAt - handedAt}ms for an earlier task, ` +
+      `first text ${ms(firstTextAt)}, first part sent ${ms(firstSentAt)}`)
+    await this.outbox
+    this.tasks.delete(id)
     this.text({ type: "working", tasks: this.tasks.size })
+  }
+
+  /** Sends one part of a task's result once the person is not talking. */
+  private deliver(task: string, content: string, asResult: boolean): void {
+    this.outbox = this.outbox.then(async () => {
+      await this.floorFree(task)
+      if (this.ended) return
+      if (asResult) this.q.sendResult(task, content)
+      else this.q.sendCommentary(content)
+      this.unvoiced.push({ task, sentAt: this.now() })
+    })
+  }
+
+  /** Waits while the person's words are still coming in, up to HOLD_MAX_MS. */
+  private async floorFree(task: string): Promise<void> {
+    const from = this.now()
+    while (!this.ended && this.now() - this.lastHeardAt < HEARING_MS && this.now() - from < HOLD_MAX_MS) {
+      await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+    }
+    const held = this.now() - from
+    if (held >= HOLD_POLL_MS) this.d.log(`[voice-live] ${this.id} task ${task} held a part ${held}ms while the person spoke`)
+  }
+
+  /** The voice starts saying something: log how long the person waited. */
+  private voiceStarts(at: number): void {
+    const sent = this.unvoiced.shift()
+    if (sent) this.d.log(`[voice-live] ${this.id} task ${sent.task} voiced ${at - sent.sentAt}ms after its part was sent`)
+    else if (this.lastHeardAt > this.lastAudioAt) this.d.log(`[voice-live] ${this.id} voice answered ${at - this.lastHeardAt}ms after the last words heard`)
   }
 
   /** Writes the finished exchange to the chat. A failure is logged, never

@@ -5,7 +5,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
-import { LiveSession, RESULT_MAX_CHARS, type OrbSocket } from "../src/voice/live/session"
+import { LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
 import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
@@ -66,7 +66,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; taskLimitMs?: number } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -75,6 +75,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     qwen: QCFG, agent: "coder", usage: store, log: (l) => logs.push(l),
     ask: opts.ask ?? (async () => "Three issues are open."),
     taskLimitMs: opts.taskLimitMs,
+    ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
   })
   return { s, orb, logs, store, get qwen() { return qwen } }
@@ -144,6 +145,110 @@ describe("a live talk", () => {
     expect(asked).toEqual(["coder: Count open issues\n\non agentx"])
     expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "d1", content: "Three issues are open." })
     expect(t.orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 0])
+  })
+
+  it("a streamed answer: the first sentence goes as the task's result at once, the rest as commentary (#2796)", async () => {
+    let finish!: () => void
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        on.onText("Four merge requests are open. ")
+        on.onText("The oldest")
+        await new Promise<void>((r) => (finish = r))
+        on.onText(" waits for review.")
+        return "Four merge requests are open. The oldest waits for review."
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d9", summary: "open MRs" })
+    await tick(); await tick(); await tick()
+    // Sent while the agent is still writing.
+    expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "d9", content: "Four merge requests are open." })
+    finish()
+    await new Promise((r) => setTimeout(r, 20))
+    const more = t.qwen.sent.at(-1)
+    expect(more).toMatchObject({ type: "session.commentary.append", content: MORE_PREFIX + "The oldest waits for review." })
+    // Qwen refuses a second append on the same task id.
+    expect("delegation_id" in more).toBe(false)
+    expect(t.orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 0])
+    expect(t.logs.some((l) => /task d9 answered in \d+ms .*first text \d+ms, first part sent \d+ms/.test(l))).toBe(true)
+  })
+
+  it("a tool call sends what the agent said before it", async () => {
+    let go!: () => void
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        on.onText("Let me look at GitLab")
+        on.onTool()
+        await new Promise<void>((r) => (go = r))
+        on.onText("Two are open.")
+        return ""
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d10", summary: "s" })
+    await tick(); await tick(); await tick()
+    expect(t.qwen.sent.at(-1)).toMatchObject({ delegation_id: "d10", content: "Let me look at GitLab" })
+    go()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.qwen.sent.at(-1).content).toBe(MORE_PREFIX + "Two are open.")
+  })
+
+  it("a result waits while the person is talking, then goes (Anis 12-01: hold it until I finish)", async () => {
+    const t = session({ ask: async () => "Three issues are open." })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "and also" })
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d11", summary: "s" })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(t.qwen.sent.some((e) => e.type === "session.commentary.append")).toBe(false)
+    await new Promise((r) => setTimeout(r, 800))
+    expect(t.qwen.sent.at(-1)).toMatchObject({ delegation_id: "d11", content: "Three issues are open." })
+    expect(t.logs.some((l) => /task d11 held a part \d+ms while the person spoke/.test(l))).toBe(true)
+  }, 5000)
+
+  it("tasks run one after another: they share the agent's voice chat", async () => {
+    const order: string[] = []
+    let release!: () => void
+    const t = session({
+      ask: async (_a, m) => {
+        order.push(`start ${m}`)
+        if (m === "one") await new Promise<void>((r) => (release = r))
+        order.push(`end ${m}`)
+        return m
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "a", summary: "one" })
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "b", summary: "two" })
+    await tick(); await tick()
+    expect(order).toEqual(["start one"])
+    expect(t.orb.events.filter((e) => e.type === "working").map((e) => e.tasks)).toEqual([1, 2])
+    release()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(order).toEqual(["start one", "end one", "start two", "end two"])
+  })
+
+  it("logs how long the person waited for the voice, for a direct reply and for a task's result", async () => {
+    let now = 1_000
+    const orb = new FakeOrb()
+    const logs: string[] = []
+    let qwen!: FakeQwen
+    const s = new LiveSession(orb, {
+      qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l), now: () => now,
+      ask: async () => "Done.",
+      ws: (url, headers) => (qwen = new FakeQwen(url, headers, "ok")),
+    })
+    await s.start()
+    qwen.emit({ type: "session.input_transcript.delta", delta: "how are you" })
+    now += 1_300
+    qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+    expect(logs.at(-1)).toMatch(/voice answered 1300ms after the last words heard$/)
+    now += 5_000
+    qwen.emit({ type: "session.delegation.created", delegation_id: "d12", summary: "s" })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(logs.some((l) => /task d12 answered in 0ms .*handed over 6300ms after the last words/.test(l))).toBe(true)
+    now += 2_100
+    qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+    expect(logs.at(-1)).toMatch(/task d12 voiced 2100ms after its part was sent$/)
   })
 
   it("a long answer is cut for the voice", async () => {
@@ -363,6 +468,23 @@ describe("which settings and agent a talk opens with", () => {
     await q.open()
     expect("voice" in made.sent[0].session).toBe(false)
     q.close()
+  })
+  it("with the agent's streamed runs at hand, a Qwen task runs there, not through /ask (#2796)", async () => {
+    let made!: FakeQwen
+    const asked: string[] = []
+    const c = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } })
+    const make = liveSessionFactory({
+      config: () => c, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, ws: (u, h) => (made = new FakeQwen(u, h)),
+      claude: { ask: async (agent, m, on) => { asked.push(`${agent}: ${m}`); on.onText("Two PRs are open."); return "Two PRs are open." }, cancel: () => {} },
+    })
+    const orb: OrbSocket = { send: () => {}, close: () => {}, on: () => {} }
+    const s = make(orb, { url: "/voice/live?agent=pm" }) as LiveSession
+    await s.start()
+    made.emit({ type: "session.delegation.created", delegation_id: "z1", summary: "open PRs?" })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(asked).toEqual(["pm: open PRs?"])
+    expect(made.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "z1", content: "Two PRs are open." })
+    s.stop("close_requested")
   })
   it("a task goes to /ask marked live, so it skips the presence turn and the agent's run cap", async () => {
     let body: any

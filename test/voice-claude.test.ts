@@ -501,6 +501,8 @@ describe("wiring", () => {
     expect(seen[0]).toMatchObject({ agentId: "pm-agent", message: "hello", systemPromptAppend: "voice rules for pm-agent", context: { ...claudeVoiceChat("pm-agent"), owner: true }, callerSignal: ac.signal })
     // #2839: low effort, and a cut-in keeps the warm process.
     expect(seen[0]).toMatchObject({ effort: "low", keepProcessOnCancel: true })
+    // A live talk does not wait for the agent's other runs (#2796).
+    expect(seen[0]).toMatchObject({ extraSlot: true })
     expect(text).toEqual(["Hi."])
     // Each tool call; the one the line table knows carries its line (#2838).
     expect(tools).toBe(2)
