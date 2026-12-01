@@ -3140,6 +3140,9 @@ export class AgentRegistry {
         chatId: qChatId,
         person: person?.id ?? null,
         owner: person?.role === "owner",
+        // The turn of a live talk: the person hears silence while it waits,
+        // so the session cap does not hold it (#2839: 43 s in this queue).
+        live: !!task.extraSlot,
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
