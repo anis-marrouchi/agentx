@@ -163,8 +163,10 @@ describe("a live talk", () => {
     await tick(); await tick(); await tick()
     // Sent while the agent is still writing.
     expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "d9", content: "Four merge requests are open." })
+    // The voice tells it (a few bytes: done at once), then the rest may go.
+    t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
     finish()
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 100))
     const more = t.qwen.sent.at(-1)
     expect(more).toMatchObject({ type: "session.commentary.append", content: MORE_PREFIX + "The oldest waits for review." })
     // Qwen refuses a second append on the same task id.
@@ -188,8 +190,9 @@ describe("a live talk", () => {
     t.qwen.emit({ type: "session.delegation.created", delegation_id: "d10", summary: "s" })
     await tick(); await tick(); await tick()
     expect(t.qwen.sent.at(-1)).toMatchObject({ delegation_id: "d10", content: "Let me look at GitLab" })
+    t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
     go()
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 100))
     expect(t.qwen.sent.at(-1).content).toBe(MORE_PREFIX + "Two are open.")
   })
 
@@ -204,6 +207,72 @@ describe("a live talk", () => {
     expect(t.qwen.sent.at(-1)).toMatchObject({ delegation_id: "d11", content: "Three issues are open." })
     expect(t.logs.some((l) => /task d11 held a part \d+ms while the person spoke/.test(l))).toBe(true)
   }, 5000)
+
+  // 300 ms of the voice's 24 kHz 16-bit audio.
+  const speech300ms = () => Buffer.alloc(48 * 300).toString("base64")
+  const commentaries = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.commentary.append")
+
+  it("the voice never cuts its own sentence: a later part waits until it has said the first (Anis 12-01)", async () => {
+    let more!: () => void
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        on.onText("Two PRs are open. ")
+        await new Promise<void>((r) => (more = r))
+        on.onText("One is yours.")
+        return ""
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "v1", summary: "s" })
+    await tick(); await tick(); await tick()
+    expect(commentaries(t)).toHaveLength(1)
+    t.qwen.emit({ type: "session.output_audio.delta", delta: speech300ms() })
+    more()
+    await new Promise((r) => setTimeout(r, 100))
+    expect(commentaries(t)).toHaveLength(1)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(commentaries(t).at(-1).content).toBe(MORE_PREFIX + "One is yours.")
+    expect(t.logs.some((l) => /task v1 held a part \d+ms while the voice was talking/.test(l))).toBe(true)
+  }, 5000)
+
+  it("parts that came in while the voice talked go in one breath", async () => {
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        on.onText("Checking GitLab.")
+        on.onTool()
+        on.onText("Found three.")
+        on.onTool()
+        on.onText("All are old.")
+        return ""
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.output_audio.delta", delta: speech300ms() })
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "v2", summary: "s" })
+    await new Promise((r) => setTimeout(r, 600))
+    expect(commentaries(t).map((e) => e.content)).toEqual(["Checking GitLab. Found three. All are old."])
+    expect(commentaries(t)[0].delegation_id).toBe("v2")
+  }, 5000)
+
+  it("a part sent and not yet voiced holds the next for a short while only", async () => {
+    let more!: () => void
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        on.onText("First. ")
+        await new Promise<void>((r) => (more = r))
+        on.onText("Second.")
+        return ""
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "v3", summary: "s" })
+    await tick(); await tick(); await tick()
+    more()
+    await new Promise((r) => setTimeout(r, 500))
+    expect(commentaries(t)).toHaveLength(1)
+    await new Promise((r) => setTimeout(r, 2_000))
+    expect(commentaries(t).at(-1).content).toBe(MORE_PREFIX + "Second.")
+  }, 6000)
 
   it("tasks run one after another: they share the agent's voice chat", async () => {
     const order: string[] = []
