@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.359.0](https://github.com/anis-marrouchi/agentx/compare/v0.358.1...v0.359.0) (2026-12-01)
+
+
+### Features
+
+* **orb:** live talk hint line and mic mute ([#2844](https://github.com/anis-marrouchi/agentx/issues/2844)) ([dc2a9ed](https://github.com/anis-marrouchi/agentx/commit/dc2a9ed41ad104304f3fc85783d4e1a6aef97a9f)), closes [#2838](https://github.com/anis-marrouchi/agentx/issues/2838)
+
 ## [0.358.1](https://github.com/anis-marrouchi/agentx/compare/v0.358.0...v0.358.1) (2026-12-01)
 
 
