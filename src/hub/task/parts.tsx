@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from "react"
 import { markdownToHtml } from "../../utils/markdown-html"
 import { Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
+import { CopyButton } from "../settings/fields"
 import {
   EVENT_WORD, eventFailed, foldEvents, shortAgo,
   type Fact, type TaskEvent, type TaskLink,
@@ -84,7 +85,9 @@ export function FactList({ facts, now }: { facts: Fact[]; now: number }) {
           <div key={f.label} className="contents">
             <dt className="py-1.5 text-[13px] text-muted-foreground max-sm:pb-0">{f.label}</dt>
             <dd className={cn("min-w-0 break-words py-1.5 text-[13px] max-sm:pt-0", f.mono && "font-mono text-xs leading-5")}>
-              {f.at ? <><Ago at={f.at} now={now} /><span className="text-muted-foreground"> · {stamp(f.at)}</span></> : f.value}
+              {f.at ? <><Ago at={f.at} now={now} /><span className="text-muted-foreground"> · {stamp(f.at)}</span></>
+                : f.copy ? <span className="inline-flex max-w-full items-start gap-1"><span className="min-w-0 break-all">{f.value}</span><CopyButton text={f.value} label={"Copy " + f.label.toLowerCase()} /></span>
+                : f.value}
             </dd>
           </div>
         ))}

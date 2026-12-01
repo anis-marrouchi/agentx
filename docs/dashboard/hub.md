@@ -201,8 +201,8 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
 *Demo data; your items will differ.*
 
 1. **Browser:** in the simple shell, select **Waiting on you** in the side menu.
-2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), the title, the question, the agent and how long ago it asked. **Answer today** marks one that expires within a day: after that its default applies without you.
-3. **Select an item** to open it: the question, the choices, what is known, what the agent suggests, what **Yes** and **No** do, and when to answer by.
+2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), the title, the question, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
+3. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
 
    ![An opened decision: the question, what Yes and No do, and when to answer by](/screenshots/hub-automations/waiting-open.png)
 
@@ -750,12 +750,12 @@ Each request has one **Task page**, in the new look: the request, its plan, its 
     - an old run page, `/tasks/` and the run id with `?agent=`, or `/hub#page=task&task=` and the run id;
     - the review address of the first Task pages, `/hub#page=task-preview&id=req-1234`.
 3. The page shows, from the top:
-    - **Task**, the agent that has it, and its state on the right (**Working**, **Waiting on you**, **Done** and so on), then the request as the title and what was asked under it;
+    - **Task**, the agent that has it, and its state on the right (**Working**, **Waiting on you**, **Done** and so on), then the request as the title and what was asked under it. A request with no headline yet reads **Untitled request from** and the agent's name, in grey; the request id is never the title. Under the status line, a grey **Next:** line names the next plan step and the agent that holds it, or says the agent works on it; while it waits, the amber line says who holds it instead;
     - where it stands: **Asked**, **Working**, **Waits** (only while it waits) and **Done**, as on the old page, with one amber line that says why it waits;
     - **Plan**, with "1 of 3" for how many steps are done: each step with its state, the agent that owns it, what proves it done, and **Proof** when there is one;
     - **Result**: the agent's answer, formatted (bold, lists, code);
     - **Live run** while an agent works on it, and **Past runs**: see [Watch and steer a run](#watch-and-steer-a-run);
-    - **Facts**: who asked, the chat, the project, the goal, the times, the run time against the estimate, the machine and the request id;
+    - **Facts**: who asked, the chat, the project, the goal, the times, the run time against the estimate, the machine and the request id. The chat and the request id are in a fixed-width font with a **Copy** button beside them;
     - **Links**: its issue or pull request, its proof, and the comments agents posted there;
     - **Thread**: every step of its history, then the comment box.
 4. **Browser:** select a section's title (**Plan**, **Facts**, **Thread** and so on) to fold it or open it again.

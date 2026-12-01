@@ -8,28 +8,54 @@
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useState, type ReactNode } from "react"
 import { apiGet } from "../api"
+import { AgentName } from "../feed/parts"
+import { stamp } from "../feed/model"
+import { LIVE_KEY } from "../live"
 import { shortAgo } from "../tasks"
+import { allAgents, type LiveSnapshot } from "../task/task-data"
 import {
-  WAITING_URL, waitingHref, waitingKind, waitingList, waitingSoon,
+  WAITING_URL, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon,
   type WaitingItem, type WaitingList, type WaitingReply,
 } from "../waiting"
 import { navigate } from "../router"
 import { AnswerBar, NeedsWizard } from "./NeedsWizard"
 import { Badge, Button, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, buttonVariants, cn } from "../ui"
 
+/** An agent's display name by its id, from the live snapshot the shell
+ *  already keeps (read from the cache, so it opens no stream of its own and
+ *  works where no LiveProvider is, such as the chat's questions block);
+ *  the id itself when the agent is not known (#2557 W5). */
+export function useAgentNameOf(): (id: string) => string {
+  const live = useQuery<LiveSnapshot>({ queryKey: LIVE_KEY, enabled: false, staleTime: Infinity })
+  const names = useMemo(() => Object.fromEntries(allAgents(live.data).map((a) => [a.id, a.name || a.id])), [live.data])
+  return (id: string) => names[id] || id
+}
+
+/** A relative time with its full local stamp in the tooltip (C17). */
+function Stamped({ at, children, className }: { at: number; children: ReactNode; className?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild><time dateTime={new Date(at).toISOString()} className={className}>{children}</time></TooltipTrigger>
+      <TooltipContent>{stamp(at)}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function When({ item, now }: { item: WaitingItem; now: number }) {
   const asked = item.askedAt ? Date.parse(item.askedAt) : NaN
   const soon = waitingSoon(item, now)
+  const by = answerByWord(item, now)
   return (
     <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
-      {soon ? <Badge variant="warn" className="text-[11px]">Answer today</Badge> : null}
-      {Number.isFinite(asked) ? <span title={new Date(asked).toLocaleString()}>{shortAgo(asked, now)}</span> : null}
+      {soon && by ? <Stamped at={Date.parse(item.expires!)}><Badge variant="warn" className="text-[11px]">Answer {by}</Badge></Stamped> : null}
+      {Number.isFinite(asked) ? <Stamped at={asked}>{shortAgo(asked, now)}</Stamped> : null}
     </span>
   )
 }
 
 /** One row per item: its kind, its title and question, who asked, how long ago. */
 export function WaitingRows({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+  const nameOf = useAgentNameOf()
   return (
     <ul data-waiting="list" className="divide-y divide-border rounded-md border border-border">
       {items.map((i) => (
@@ -40,7 +66,7 @@ export function WaitingRows({ items, now = Date.now() }: { items: WaitingItem[];
               <span className="truncate text-[13px]">{i.title}</span>
               {i.ask || i.need ? <span className="truncate text-xs text-muted-foreground">{i.ask || "Needed from you: " + i.need}</span> : null}
             </span>
-            <span className="hidden max-w-[120px] truncate pt-px text-xs text-muted-foreground sm:block">{i.agent ? "@" + i.agent : ""}</span>
+            <span className="hidden max-w-[120px] truncate pt-px text-xs text-muted-foreground sm:block">{i.agent ? nameOf(i.agent) : ""}</span>
             <When item={i} now={now} />
           </a>
         </li>
@@ -58,22 +84,27 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** An opened item: the question, then what is known and what each answer
- *  does, then the answers (AnswerBar, back to the list once sent). */
+/** An opened item: the question first in plain words, then who asked, the
+ *  recommendation, what is known and what each answer does, then the
+ *  answers (AnswerBar, back to the list once sent). Times are relative,
+ *  the full stamp in the tooltip (#2557 W6, W8). */
 export function WaitingDetail({ item, now = Date.now(), actions }: { item: WaitingItem; now?: number; actions?: ReactNode }) {
   const soon = waitingSoon(item, now)
+  const nameOf = useAgentNameOf()
+  const asked = item.askedAt ? Date.parse(item.askedAt) : NaN
+  const expires = item.expires ? Date.parse(item.expires) : NaN
   return (
     <article data-waiting="open" data-waiting-item={item.key} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="outline" className="text-[11px] font-normal">{waitingKind(item.kind)}</Badge>
-          {item.agent ? <span>@{item.agent}</span> : null}
-          {item.nodeName ? <span>{item.nodeName}</span> : null}
-          {item.askedAt ? <span>asked {new Date(item.askedAt).toLocaleString()}</span> : null}
-        </p>
         <h2 className="text-base font-medium">{item.title}</h2>
         {item.ask ? <p className="text-sm whitespace-pre-wrap">{item.ask}</p>
           : item.need ? <p className="text-sm">Needed from you: {item.need}</p> : null}
+        <p data-waiting="meta" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Badge variant="outline" className="text-[11px] font-normal">{waitingKind(item.kind)}</Badge>
+          {item.agent ? <AgentName id={item.agent} name={nameOf(item.agent)} className="font-normal text-muted-foreground" /> : null}
+          {item.nodeName ? <span>{item.nodeName}</span> : null}
+          {Number.isFinite(asked) ? <span>asked <Stamped at={asked}>{shortAgo(asked, now) === "now" ? "now" : shortAgo(asked, now) + " ago"}</Stamped></span> : null}
+        </p>
       </div>
       {item.choices?.length && !actions ? (
         <ol className="flex flex-col gap-1 text-sm" data-waiting="choices">
@@ -81,14 +112,14 @@ export function WaitingDetail({ item, now = Date.now(), actions }: { item: Waiti
         </ol>
       ) : null}
       <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-border py-3 text-[13px]">
+        {item.recommend ? <Field label="Suggested">{item.recommend}</Field> : null}
         {item.said ? <Field label="You said">{item.said}</Field> : null}
         {item.facts ? <Field label="What is known">{item.facts}</Field> : null}
-        {item.recommend ? <Field label="Suggested">{item.recommend}</Field> : null}
         {item.yes ? <Field label="Yes">{item.yes}</Field> : null}
         {item.no ? <Field label="No">{item.no}</Field> : null}
-        {item.expires ? (
+        {Number.isFinite(expires) ? (
           <Field label="Answer by">
-            <span className={soon ? "text-warn-ink" : ""}>{new Date(item.expires).toLocaleString()}</span>
+            <Stamped at={expires} className={soon ? "text-warn-ink" : ""}>{answerByWord(item, now)}</Stamped>
             {item.ifSilent ? <span className="text-muted-foreground">. If you say nothing: {item.ifSilent}</span> : null}
           </Field>
         ) : null}

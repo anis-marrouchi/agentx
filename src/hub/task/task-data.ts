@@ -228,9 +228,27 @@ export function dueWord(p: TaskPost, now = Date.now()): string {
   return at > now ? "due in " + shortAgo(now, at) : shortAgo(at, now) + " late"
 }
 
-/** The one status line under the title (#2101 R18): state · due · owner. */
+/** The one status line under the title (#2101 R18): state · due · owner,
+ *  the owner by display name only (#2557 W5). */
 export function statusLine(p: TaskPost, ownerName: string, now = Date.now()): string[] {
-  return [stateWord(p.state), dueWord(p, now), "@" + ownerName].filter(Boolean)
+  return [stateWord(p.state), dueWord(p, now), ownerName].filter(Boolean)
+}
+
+/** The title: the written headline, else "Untitled request from <owner>",
+ *  never the id (#2557 W2, W6). `untitled` tells the page to mute it. */
+export function taskTitle(p: Pick<TaskPost, "headline">, ownerName: string): { text: string; untitled: boolean } {
+  const h = (p.headline || "").trim()
+  return h ? { text: h, untitled: false } : { text: "Untitled request from " + ownerName, untitled: true }
+}
+
+/** The second line: the next step and who holds it (#2557 W3). The first
+ *  plan step not done, else the owner at work. "" when closed, or when the
+ *  wait line (waitReason) already says who holds it. */
+export function nextStepLine(p: TaskPost, plan: TaskPlanStep[], nameOf: (id: string) => string): string {
+  if (!isOpen(p.state) || waitReason(p)) return ""
+  const s = plan.find((x) => x.state !== "done" && x.state !== "skipped")
+  if (s) return "Next: " + s.name + " · " + nameOf(s.agentId || p.owner)
+  return p.state === "in_progress" ? "Next: " + nameOf(p.owner) + " works on it" : ""
 }
 
 // --- The side panel's tabs (#2101 R18: R17's right column, a sheet on the phone) ---
@@ -261,7 +279,8 @@ const LOOP_CHECK: Record<string, string> = {
   held: "check met, held after a mismatch", proof_missing: "check met, waits for proof links",
 }
 
-export interface Fact { label: string; value: string; at?: number; mono?: boolean }
+/** `copy`: an id, drawn in mono with a Copy button (#2557 W6). */
+export interface Fact { label: string; value: string; at?: number; mono?: boolean; copy?: boolean }
 
 /** Who asked, where, the times and the estimate, as label and value pairs;
  *  rows with nothing to say are left out. `at` marks a time to draw. */
@@ -269,7 +288,7 @@ export function taskFacts(p: TaskPost): Fact[] {
   const loop = p.loop
   const rows: (Fact | null)[] = [
     p.askedBy ? { label: "Asked by", value: p.askedBy } : null,
-    p.group ? { label: "Chat", value: p.group.channel + " · " + p.group.chatId } : null,
+    p.group ? { label: "Chat", value: p.group.channel + " · " + p.group.chatId, mono: true, copy: true } : null,
     p.project ? { label: "Project", value: p.project, mono: true } : null,
     p.goal ? { label: "Goal", value: p.goal.title } : null,
     loop?.promise && loop.owedTo ? { label: "Promised to", value: loop.owedTo === "owner" ? "you" : loop.owedTo } : null,
@@ -282,7 +301,7 @@ export function taskFacts(p: TaskPost): Fact[] {
     { label: "Time", value: (p.runMs ? mins(p.runMs) + " min of runs" : "No runs yet") + (p.estimateMinutes ? " against " + hm(p.estimateMinutes) : "") },
     p.qa || p.awaitingQa ? { label: "QA", value: p.qa ? p.qa.verdict.toUpperCase() + " by " + p.qa.by + (p.qa.note ? ": " + p.qa.note : "") + (p.awaitingQa ? " (new verdict asked)" : "") : "Awaiting sign-off" } : null,
     p.node?.name ? { label: "Machine", value: p.node.name, mono: true } : null,
-    { label: "Request", value: p.id, mono: true },
+    { label: "Request", value: p.id, mono: true, copy: true },
   ]
   return rows.filter((r): r is Fact => !!r)
 }

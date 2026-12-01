@@ -10,6 +10,7 @@
 //
 // Plain data and pure functions, so the tests check them without a browser.
 
+import { until } from "./feed/model"
 import { buildHash } from "./router"
 
 export const WAITING_URL = "/api/admin/approvals"
@@ -81,6 +82,15 @@ export function waitingTaskId(item: Pick<WaitingItem, "key" | "kind">): string |
 }
 
 const DAY = 86_400_000
+
+/** When it must be answered, relative and local (#2557 W6, W8): "in 3 h",
+ *  "in 20 min", "expired"; "" without an expiry. The full stamp goes in a
+ *  tooltip. The same words as the feed's card line (feed/model.ts until). */
+export function answerByWord(item: Pick<WaitingItem, "expires">, now = Date.now()): string {
+  const t = time(item.expires)
+  if (!t) return ""
+  return t <= now ? "expired" : until(t, now)
+}
 
 /** Answer by soon: expires within a day (after that its default applies). */
 export function waitingSoon(item: Pick<WaitingItem, "expires">, now = Date.now()): boolean {

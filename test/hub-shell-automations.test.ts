@@ -15,7 +15,7 @@ import {
   type LiveReply,
 } from "../src/hub/automations"
 import {
-  WAITING_URL, waitingHref, waitingKind, waitingList, waitingSoon, waitingTaskId,
+  WAITING_URL, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon, waitingTaskId,
   type WaitingItem, type WaitingReply,
 } from "../src/hub/waiting"
 import { AutomationRow, AutomationsBody, RunStrip } from "../src/hub/pages/ShellAutomations"
@@ -203,6 +203,13 @@ describe("waiting on you as data", () => {
     expect(waitingSoon(items[0], now)).toBe(true)
     expect(waitingSoon(items[1], now)).toBe(false)
   })
+  it("says when to answer by, relative (#2557 W6, W8)", () => {
+    const at = (ms: number) => ({ expires: new Date(now + ms).toISOString() })
+    expect(answerByWord(at(3 * 3600_000), now)).toBe("in 3 h")
+    expect(answerByWord(at(20 * 60_000), now)).toBe("in 20 min")
+    expect(answerByWord(at(-60_000), now)).toBe("expired")
+    expect(answerByWord({}, now)).toBe("")
+  })
   it("an item opened from the hash", () => {
     expect(shellPane(parseHash(waitingHref("card:c2")))).toEqual({ pane: "waiting", open: "card:c2", project: null })
     expect(shellPane(parseHash("#page=home&pane=automations"))).toEqual({ pane: "automations", open: null, project: null })
@@ -216,8 +223,9 @@ describe("the Waiting on you pane", () => {
     for (const i of items) expect(out).toContain(`data-waiting-item="${i.key}"`)
     expect(out).toContain('href="#page=home&amp;pane=waiting&amp;open=card%3Ac2"')
     expect(out).toContain("Decision")
-    expect(out).toContain("Answer today")
-    expect(out).toContain("@builder")
+    expect(out).toContain("Answer in 5 h") // relative, local (#2557 W8)
+    expect(out).toContain("builder")
+    expect(out).not.toContain("@builder") // one name, no @id (#2557 W5)
   })
   it("an opened decision: the question, what yes and no do, the deadline, answered in place", () => {
     const out = html(createElement(WaitingDetail, { item: items[0], now }))
@@ -225,6 +233,13 @@ describe("the Waiting on you pane", () => {
     expect(out).toContain("PR #2330 is green. Merge it now?")
     expect(out).toContain("It is merged and released.")
     expect(out).toContain("If you say nothing: kept open")
+    // The question first, then who asked; the recommendation leads the facts;
+    // the expiry relative, never a full stamp in the text (#2557 W6, W8).
+    expect(out.indexOf("Merge it now?")).toBeLessThan(out.indexOf('data-waiting="meta"'))
+    expect(out.indexOf("Suggested")).toBeLessThan(out.indexOf("It is merged and released."))
+    expect(out).toContain("in 5 h")
+    expect(out).toContain("2h ago")
+    expect(out).not.toContain("@builder")
     expect(out).toContain('data-answer-act="yes"')
     expect(out).toContain('data-answer-act="no"')
     expect(out).toContain('data-answer-act="later"')
