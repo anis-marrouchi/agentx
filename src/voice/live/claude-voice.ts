@@ -63,6 +63,9 @@ export class ClaudeVoiceSession {
   readonly id = `live-${randomUUID().slice(0, 8)}`
   private ep: Endpointer
   private turn: Turn | null = null
+  /** The latest turn, kept after it ends so its unanswered words can carry. */
+  private last: Turn | null = null
+  private cancelledAt = 0
   private turns = 0
   private ended = false
   private micBytes = 0
@@ -118,7 +121,9 @@ export class ClaudeVoiceSession {
     this.micBytes += pcm.length
     for (const ev of this.ep.push(pcm, this.playing)) {
       if (ev.type === "start") {
-        if (this.playing && this.turn) this.cutIn(this.turn)
+        // The voice may still play after its turn has sent all its audio
+        // (speech is made faster than it plays), so cut in on playing alone.
+        if (this.playing) this.cutIn()
       } else {
         void this.run(ev.audio)
       }
@@ -126,28 +131,34 @@ export class ClaudeVoiceSession {
   }
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
-  private cutIn(t: Turn): void {
-    this.d.log(`[voice-live] ${this.id} turn ${t.n} cut in`)
+  private cutIn(): void {
+    this.d.log(`[voice-live] ${this.id} turn ${this.turn?.n ?? this.turns} cut in`)
     this.text({ type: "flush" })
     this.playUntil = 0
-    this.abort(t)
+    if (this.turn) this.abort(this.turn)
   }
 
   private abort(t: Turn): void {
     if (t.ac.signal.aborted) return
     t.ac.abort()
-    if (t.asking) this.d.cancel(this.d.agent)
+    if (t.asking) {
+      this.cancelledAt = this.now()
+      this.d.cancel(this.d.agent)
+    }
     if (this.turn === t) this.turn = null
   }
 
   private async run(audio: Buffer): Promise<void> {
     const endAt = this.now()
     const prev = this.turn
-    // Said while the agent was still thinking: those words go with these.
-    const carried = prev && !prev.spoke ? prev.words : ""
+    // Said but not answered yet (the agent was still thinking, or speech to
+    // text failed): those words go with these. Read from the last turn even
+    // when a cut-in already stopped it.
+    const carried = this.last && !this.last.spoke ? this.last.words : ""
     if (prev) this.abort(prev)
     const t: Turn = { n: ++this.turns, ac: new AbortController(), words: "", spoke: false, asking: false }
     this.turn = t
+    this.last = t
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
     const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
@@ -158,8 +169,10 @@ export class ClaudeVoiceSession {
     } catch (e: any) {
       if (!live()) return
       this.d.log(`[voice-live] ${this.id} turn ${t.n} speech to text failed: ${String(e?.message ?? e).slice(0, 160)}`)
-      t.words = carried
       await this.say(t, "Sorry, I didn't catch that. Say it again?")
+      // The apology is not an answer: earlier words wait for the next turn.
+      t.words = carried
+      t.spoke = false
       if (this.turn === t) this.turn = null
       return
     }
@@ -204,7 +217,9 @@ export class ClaudeVoiceSession {
     } catch (e: any) {
       t.asking = false
       if (!live()) return
-      this.d.log(`[voice-live] ${this.id} turn ${t.n} agent run failed: ${String(e?.message ?? e).slice(0, 160)}`)
+      // A run started right after a cancel may find the old one still in the chat.
+      const after = this.cancelledAt ? `, ${this.now() - this.cancelledAt} ms after the last cancel` : ""
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} agent run failed${after}: ${String(e?.message ?? e).slice(0, 160)}`)
       queue("Sorry, the agent's run failed, so I have no answer. Ask me again.")
     } finally {
       if (working && !this.ended) this.text({ type: "working", tasks: 0 })
@@ -212,6 +227,7 @@ export class ClaudeVoiceSession {
     await chain
     if (live()) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} timings: ${times.join(", ")}`)
+      t.words = "" // answered, even if its speech failed
       this.turn = null
     }
   }

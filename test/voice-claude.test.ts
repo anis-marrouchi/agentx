@@ -167,6 +167,57 @@ describe("ClaudeVoiceSession", () => {
     expect(said).toEqual(["First sentence."])
   })
 
+  it("cut-in works after the turn has sent all its audio but the orb still plays it", async () => {
+    const { s, orb, said } = session({
+      ask: async () => "Short answer.",
+      speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(48_000 * 4)) }, // 4 s of voice
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    await new Promise((r) => setTimeout(r, 20)) // the turn is over, the orb still plays
+    orb.mic(ms(400, SPEECH))
+    expect(orb.events.some((e) => e.type === "flush")).toBe(true)
+  })
+
+  it("speech to text fails: earlier unanswered words still go with the next turn", async () => {
+    const asked: string[] = []
+    let n = 0
+    const { s, orb, said } = session({
+      transcribe: async () => {
+        n++
+        if (n === 2) throw new Error("speech to text 500")
+        return n === 1 ? "book a meeting" : "with Hakim tomorrow"
+      },
+      ask: async (_a, m, _on, signal) => { asked.push(m); if (asked.length === 1) await new Promise((r) => signal.addEventListener("abort", r)); return "Booked." },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => asked.length === 1)
+    talk(orb) // this one is not written down
+    await until(() => said.some((l) => /didn't catch that/.test(l)))
+    await new Promise((r) => setTimeout(r, 20)) // let the apology finish playing
+    talk(orb)
+    await until(() => asked.length === 2)
+    expect(asked[1]).toBe("book a meeting with Hakim tomorrow")
+  })
+
+  it("a failed run after a cancel logs how long after the cancel it came", async () => {
+    let n = 0
+    const { s, orb, logs } = session({
+      ask: async (_a, _m, _on, signal) => {
+        if (++n === 1) { await new Promise((r) => signal.addEventListener("abort", r)); return "" }
+        throw new Error("the agent is busy with another turn")
+      },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => n === 1)
+    talk(orb)
+    await until(() => logs.some((l) => l.includes("agent run failed")))
+    expect(logs.find((l) => l.includes("agent run failed"))).toMatch(/failed, \d+ ms after the last cancel: the agent is busy/)
+  })
+
   it("words said while the agent still thinks go with the next turn", async () => {
     const asked: string[] = []
     let n = 0
