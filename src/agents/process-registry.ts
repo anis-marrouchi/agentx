@@ -169,6 +169,13 @@ export interface ProcessHandle {
    * `agentx process list --include-dead` and the trace step.
    */
   kill(reason: string): Promise<void>
+  /**
+   * Stop the turn in flight and keep the process (Claude's stream-json
+   * interrupt, #2839). The turn then ends with its own `result` event.
+   * False when no turn runs or the process is gone. Optional: a handle
+   * without it is killed instead.
+   */
+  interrupt?(): boolean
 }
 
 /** The reply of a turn nobody asked for: Claude ran it on its own when
@@ -192,6 +199,15 @@ export interface ProcessFactory {
   spawn(key: ProcessKey, opts: SpawnOptions, hooks?: ProcessHooks): ProcessHandle
 }
 
+/** Claude Code's `--effort` levels. */
+export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max"
+
+/** The `--effort` among a process's flags, or null when it has none. */
+export function effortOf(args: readonly string[] | undefined): string | null {
+  const at = args?.lastIndexOf("--effort") ?? -1
+  return at >= 0 ? args![at + 1] ?? null : null
+}
+
 /**
  * Why a live handle cannot serve the next turn, or null when it can.
  * A busy handle is always reused: the in-flight turn must not be cut,
@@ -212,6 +228,11 @@ export function staleHandleReason(handle: ProcessHandle, opts: SpawnOptions): st
   }
   if (handle.opts && (handle.opts.callerAppend ?? "") !== (opts.callerAppend ?? "")) {
     return "caller's system append changed"
+  }
+  // Effort is a flag of the process: a voice turn must not run on a
+  // process that thinks at full effort, nor the reverse (#2839).
+  if (handle.opts && effortOf(handle.opts.extraArgs) !== effortOf(opts.extraArgs)) {
+    return `effort changed (${effortOf(handle.opts.extraArgs) ?? "default"} -> ${effortOf(opts.extraArgs) ?? "default"})`
   }
   if (opts.resumeSessionId) {
     if (snap.claudeSessionId && snap.claudeSessionId !== opts.resumeSessionId) {

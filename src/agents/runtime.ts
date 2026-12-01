@@ -36,7 +36,7 @@ import type { AgentDef } from "@/daemon/config"
 import { noteCallUsage, type CallUsage } from "@/daemon/token-tracker"
 import type { SeededMessage } from "@/channels/types"
 import { getProcessRegistry } from "./process-registry-instance"
-import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, type ProcessKey } from "./process-registry"
+import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, type ClaudeEffort, type ProcessHandle, type ProcessKey } from "./process-registry"
 import { TurnDeadlineExceeded, TurnInterrupted } from "./claude-process-factory"
 import { effectiveMcpConfig } from "./codegraph-bootstrap"
 import { resolveHttpHeaders, type McpPolicyFields } from "@/agent/mcp-policy"
@@ -256,6 +256,16 @@ export interface AgentTask {
    *  see agents/session-profile.ts). Spawn-per-task and persistent
    *  processes carry them alike. Ignored by other tiers. */
   claudeArgs?: string[]
+  /** Claude Code's `--effort` for this run's process (#2839). A voice turn
+   *  asks for "low": at the default effort an open question could think for
+   *  20 s before its first word. A warm process on another effort is
+   *  respawned. Ignored by other tiers. */
+  effort?: ClaudeEffort
+  /** A cancel stops the turn with Claude's own interrupt and keeps the warm
+   *  process (#2839), instead of killing it; the next turn of the chat then
+   *  needs no new process. The process is still killed when the interrupt
+   *  gets no answer. Persistent claude-code processes only. */
+  keepProcessOnCancel?: boolean
   /** The registry put Claude Code's instruction files in the prompt itself
    *  (#2000, agents/claude-md-chain.ts), so the `claude` process must not
    *  load them again. Spawn-per-task and persistent processes alike. */
@@ -2320,6 +2330,10 @@ export { BackgroundTasks } from "./background-tasks"
  *  the reply proceeds without it. */
 const POST_RESULT_EXIT_GRACE_MS = 1_000
 
+/** How long an interrupted turn (keepProcessOnCancel) may take to end
+ *  before its process is killed after all. The CLI answers in ~30 ms. */
+export const INTERRUPT_GRACE_MS = 3_000
+
 /**
  * Resolve with the process result when it exits, or with a synthetic clean
  * exit once the terminal event has been seen and the grace has passed. The
@@ -2364,7 +2378,7 @@ async function executeClaudeCodePersistent(
     try { await registry.kill(key, "freshSession=true") } catch { /* observability best-effort */ }
   }
 
-  let handle
+  let handle: ProcessHandle
   let wasFreshSpawn = false
   try {
     const before = registry.list().length
@@ -2433,9 +2447,18 @@ async function executeClaudeCodePersistent(
   // Operator cancellation for the persistent path. Killing the handle
   // closes its stdio, which terminates the async iterator below; we then
   // emit a "cancelled" envelope just like the spawn-per-task paths.
+  // With keepProcessOnCancel (#2839) Claude's own interrupt ends the turn
+  // and the process stays warm; it is killed only when the turn has not
+  // ended INTERRUPT_GRACE_MS later.
   let cancelled = false
+  let interruptTimer: ReturnType<typeof setTimeout> | undefined
   const onAbort = () => {
     cancelled = true
+    if (task.keepProcessOnCancel && handle.interrupt?.()) {
+      interruptTimer = setTimeout(() => void registry.kill(key, "operator-cancel (interrupt unanswered)").catch(() => {}), INTERRUPT_GRACE_MS)
+      interruptTimer.unref?.()
+      return
+    }
     void registry.kill(key, "operator-cancel").catch(() => {})
   }
   if (abortSignal) {
@@ -2550,9 +2573,11 @@ async function executeClaudeCodePersistent(
     }
   } finally {
     if (abortSignal) abortSignal.removeEventListener("abort", onAbort)
+    if (interruptTimer) clearTimeout(interruptTimer)
   }
 
-  if (cancelled && !finalError) {
+  // An interrupted turn ends with its own error result: it is still a cancel.
+  if (cancelled) {
     finalError = "task cancelled by operator"
     finalErrorKind = "cancelled"
   }

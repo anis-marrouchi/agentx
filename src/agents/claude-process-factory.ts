@@ -336,6 +336,19 @@ class ClaudeProcessHandle implements ProcessHandle {
     this.snap = { ...this.snap, lastTurnAt: Date.now() }
   }
 
+  /** See ProcessHandle.interrupt. Checked on CLI 2.1.333: the turn ends
+   *  with an `error_during_execution` result within ~30 ms and the next
+   *  turn runs on the same process. */
+  interrupt(): boolean {
+    if (this.exited || this.snap.state !== "busy") return false
+    try {
+      this.child.stdin.write(JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "interrupt" } }) + "\n")
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async kill(reason: string): Promise<void> {
     if (this.exited) return
     this.killReason = reason

@@ -18,8 +18,9 @@
 // and its agent run is cancelled. Words said while the agent is still
 // thinking (nothing said yet) go with the next turn, so nothing is lost.
 // Every step's time is logged per turn ([voice-live] … timings), from the
-// end of speech: written down, first words of the agent, first audio sent.
-// No audio, words or keys are logged.
+// end of speech (after the endpointer's silence wait): written down, agent
+// started (its steps done and its process ready), first words of the agent,
+// first audio sent. No audio, words or keys are logged.
 
 import { randomUUID } from "crypto"
 import type { OrbSocket } from "./session"
@@ -39,10 +40,11 @@ export interface ClaudeVoiceDeps {
   via?: "orb" | "phone"
   /** Writes a WAV recording down; "" when nothing was said. */
   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<string>
-  /** One agent run. `onText` gets the answer's text as it is written,
-   *  `onTool` each tool call, with what it is doing in plain words when
-   *  known (#2838). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void }, signal: AbortSignal) => Promise<string>
+  /** One agent run. `onStart` is called when the run's first event comes
+   *  (its steps and its process are ready), `onText` gets the answer's text
+   *  as it is written, `onTool` each tool call, with what it is doing in
+   *  plain words when known (#2838). Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void }, signal: AbortSignal) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -127,6 +129,13 @@ export class ClaudeVoiceSession {
         // The voice may still play after its turn has sent all its audio
         // (speech is made faster than it plays), so cut in on playing alone.
         if (this.playing) this.cutIn()
+        else {
+          // Speech after the voice ended, with no cut-in while it played:
+          // how loud the microphone got against the gate, so a missed
+          // cut-in can be told from a quiet one (#2839).
+          const p = this.ep.takePlayPeak()
+          if (p) this.d.log(`[voice-live] ${this.id} voice played, no cut-in: ${peakText(p)}`)
+        }
       } else {
         void this.run(ev.audio)
       }
@@ -135,7 +144,8 @@ export class ClaudeVoiceSession {
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
   private cutIn(): void {
-    this.d.log(`[voice-live] ${this.id} turn ${this.turn?.n ?? this.turns} cut in`)
+    const p = this.ep.takePlayPeak()
+    this.d.log(`[voice-live] ${this.id} turn ${this.turn?.n ?? this.turns} cut in${p ? ` (${peakText(p)})` : ""}`)
     this.text({ type: "flush" })
     this.playUntil = 0
     if (this.turn) this.abort(this.turn)
@@ -202,6 +212,7 @@ export class ClaudeVoiceSession {
     t.asking = true
     try {
       const answer = await this.d.ask(this.d.agent, t.words, {
+        onStart: () => { if (live()) mark("agent started") },
         onText: (delta) => {
           if (!live() || !delta) return
           if (!streamed) { streamed = true; mark("first words") }
@@ -234,7 +245,7 @@ export class ClaudeVoiceSession {
     }
     await chain
     if (live()) {
-      this.d.log(`[voice-live] ${this.id} turn ${t.n} timings: ${times.join(", ")}`)
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}`)
       t.words = "" // answered, even if its speech failed
       this.turn = null
     }
@@ -266,3 +277,5 @@ export class ClaudeVoiceSession {
     try { this.orb.send(JSON.stringify(ev)) } catch { /* the orb is gone */ }
   }
 }
+
+const peakText = (p: { peak: number; gate: number }): string => `mic peak ${p.peak.toFixed(3)}, gate ${p.gate.toFixed(3)}`
