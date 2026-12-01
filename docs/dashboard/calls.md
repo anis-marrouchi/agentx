@@ -52,7 +52,7 @@ The AgentX desktop app's floating orb rings in the same way as the AgentX Voice 
 - **Answer**, **Later** or **Decline** on the pill. A click on the orb, or the talk key, also answers. **Later** rings the call again after 10 minutes.
 - After you answer, the agent speaks first. With a live engine in **Settings › Voice** (Claude voice or Qwen Live), the call is a live talk, the same as one you start from the orb: talk any time, and cut in while the agent speaks. With Qwen Live the agent knows why it called and says so once you speak. Press the orb or click **Hang up** to end the call. If the live talk cannot open, or drops, the call goes on turn by turn.
 - Turn by turn (the classic engine): when the agent stops, the orb listens: speak, then pause, and what you said goes to the agent. If you say nothing for 8 seconds, the orb stops listening. Hold the orb to talk again.
-- To hang up, click **Hang up**, say "bye" or "hang up", or close the orb. The orb stops listening at once, so the next call can ring.
+- To hang up, click **Hang up**, say "bye" or "hang up", or close the orb. The orb stops listening at once, so the next call can ring. If AgentX is slow to answer, the orb sends the hang-up again until AgentX takes it, so the call does not stay open.
 - While the orb records or an agent is answering, a new call waits and rings once the orb is free.
 - If the microphone is blocked, the pill says so and the orb is free again, also when you cut into an answer to talk; a waiting call is not held back.
 - While your computer is locked, the orb tells AgentX so. With `calls.phone.ring` set to `"away"`, a locked screen counts as away and the phone rings too.
