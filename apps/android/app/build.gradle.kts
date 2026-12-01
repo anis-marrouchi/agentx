@@ -60,6 +60,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.3.0")
     // Reports and place checks that survive the app being closed.
     implementation("androidx.work:work-runtime:2.9.1")
+    // The live talk's WebSocket (#2823). Pinned: Apache-2.0, the standard Android client.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     // The real org.json for unit tests (Android's is a stub off the phone).

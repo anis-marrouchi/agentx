@@ -617,6 +617,8 @@ class TalkSession(
     @Volatile private var stopped = false
     @Volatile private var http: HttpURLConnection? = null
     @Volatile private var tts: TextToSpeech? = null
+    /** The live talk while it is open (#2823), so a hang-up can close it. */
+    @Volatile private var live: LiveTalk? = null
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val prefs = Prefs(ctx)
     @Volatile private var conversationId: String? = null
@@ -653,6 +655,7 @@ class TalkSession(
         val h = http
         if (h != null) thread { try { h.disconnect() } catch (_: Exception) {} }
         try { tts?.stop() } catch (_: Exception) {}
+        live?.stop()
     }
 
     private fun check() { if (stopped) throw Stopped() }
@@ -669,6 +672,18 @@ class TalkSession(
             answerAgent(agentCallId, onWatch)
         } else {
             TalkState.set(ctx.getString(if (onWatch) R.string.talk_on_watch else R.string.talk_on_phone, target.name), ctx)
+        }
+        // Live first (#2823); the turns below are the fallback, in the same call.
+        when (val out = tryLive()) {
+            null -> {}
+            is LiveOutcome.Ended -> { if (out.bye) say(ctx.getString(R.string.talk_say_bye)); return }
+            LiveOutcome.Unpaired -> { say(ctx.getString(R.string.talk_say_unpaired)); return }
+            is LiveOutcome.Fallback -> {
+                val line = out.note ?: fallbackLine(out.why)
+                if (line != null) say(line)
+            }
+        }
+        if (agentCallId == null) {
             say(ctx.getString(R.string.talk_say_hello, target.name))
             Log.i("AgentXTalk", "greeting said")
         }
@@ -701,6 +716,52 @@ class TalkSession(
                 if (++failed >= FAILED_TURNS) return
             }
         }
+    }
+
+    /** The call as a live talk, until it ends. Null when live was not
+     *  tried (a mesh peer's agent, or not paired: the turns say so). */
+    private fun tryLive(): LiveOutcome? {
+        if (!LiveTalkLogic.shouldTry(target)) return null
+        val base = prefs.baseUrl ?: return null
+        val token = prefs.token ?: return null
+        call.waitForWatch()
+        // As in listen(): on Telecom's watch route, ask for the watch's microphone.
+        val watchMic = if (call.telecomOnWatch) audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } else null
+        val talk = LiveTalk(base, token, target, voiceAttrs, watchMic) { tasks ->
+            if (!stopped) TalkState.set(ctx.getString(if (tasks > 0) R.string.talk_live_working else R.string.talk_live, target.name), ctx)
+        }
+        live = talk
+        if (stopped) talk.stop()
+        TalkState.set(ctx.getString(R.string.talk_live_connecting), ctx)
+        val finish = try {
+            val failed = talk.open()
+            if (failed != null) {
+                failed
+            } else {
+                check()
+                TalkState.set(ctx.getString(R.string.talk_live, target.name), ctx)
+                say(ctx.getString(R.string.talk_say_live, target.name))
+                talk.run()
+            }
+        } finally {
+            talk.stop()
+            talk.release()
+            live = null
+        }
+        check()
+        val out = LiveTalkLogic.outcome(finish)
+        Log.i("AgentXTalk", "live talk over: $finish -> $out")
+        return out
+    }
+
+    /** What the call says when it goes on turn by turn and the computer
+     *  sent no note. Null only for a computer with no live talk at all. */
+    private fun fallbackLine(why: FallbackWhy): String? = when (why) {
+        FallbackWhy.NO_MIC -> ctx.getString(R.string.talk_say_live_no_mic)
+        FallbackWhy.NO_SPEAKER -> ctx.getString(R.string.talk_say_live_no_speaker)
+        FallbackWhy.CUT -> ctx.getString(R.string.talk_say_live_cut)
+        FallbackWhy.SERVER, FallbackWhy.NOT_REACHED -> ctx.getString(R.string.talk_say_live_not_reached)
+        FallbackWhy.NOT_OFFERED -> null
     }
 
     /** Takes the agent's call on the computer, then sends its opener as the

@@ -40,7 +40,7 @@ You do this once. The phone remembers the agent until you choose another.
 4. **Watch:** a soft tick every few seconds means the agent is working. Then you hear the answer, in the agent's voice when the computer has one, then a beep: your turn again.
 5. **Watch:** hang up on the watch when you are done.
 
-The whole call is one conversation in the phone app's [Chat](./mobile-chat.md), so you can read it there afterwards, with any links or files the agent sent.
+The whole call is one conversation in the phone app's [Chat](./mobile-chat.md), so you can read it there afterwards, with any links or files the agent sent. A [live talk](#live-talk) is the exception: it is kept in the Hub.
 
 Good to know:
 
@@ -49,6 +49,14 @@ Good to know:
 - **Code and links are not read out.** The phone says "code left out" and "a link" instead. Read them in Chat.
 - **Keep it short.** One turn can be up to 45 seconds long.
 - **Without a watch** the call still works, on the phone's speaker.
+
+## Live talk
+
+When the agent is on the computer the phone is paired with, and live talk is switched on there (**Settings**, then **Voice**), the call is a live talk instead of turns. You hear "You are talking live to …", then you just talk: there is no beep, and you can cut in while the agent is speaking, as on a phone call. The call goes on with the screen off and the phone in your pocket.
+
+If live talk can't start, the phone says why and goes on turn by turn in the same call, with the beep. For example, some Bluetooth headsets and watches don't let live talk use their microphone, and you hear "Live talk can't use this microphone, so we'll go turn by turn." An agent on another computer of your mesh always talks turn by turn.
+
+A live talk ends when you hang up, when a new live talk from this phone takes over, or after 2 minutes in which nobody speaks. Its words are kept in the agent's chat in the Hub on your computer, not in the phone app's Chat, in this version.
 
 ## Start from your watch
 

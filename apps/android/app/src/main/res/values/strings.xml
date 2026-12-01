@@ -82,6 +82,10 @@
     <string name="talk_writing">Writing down what you said…</string>
     <string name="talk_thinking">You said: %1$s. Waiting for the answer…</string>
     <string name="talk_speaking">%1$s is answering.</string>
+    <!-- Live talk (#2823): one open conversation instead of turns -->
+    <string name="talk_live_connecting">Starting a live talk…</string>
+    <string name="talk_live">Live with %1$s. Speak any time, and cut in when you like.</string>
+    <string name="talk_live_working">Live with %1$s. The agent is working on it…</string>
     <!-- Said on the call -->
     <string name="talk_say_hello">You are talking to %1$s. Speak after the beep.</string>
     <string name="talk_say_nothing">I didn\'t hear anything. Speak after the beep, or hang up.</string>
@@ -93,6 +97,11 @@
     <string name="talk_say_unpaired">This phone is no longer paired with your computer. Pair it again in the AgentX app.</string>
     <string name="talk_say_failed">Something went wrong. Ending the call.</string>
     <string name="talk_say_no_mic">The microphone could not open.</string>
+    <string name="talk_say_live">You are talking live to %1$s. Speak any time.</string>
+    <string name="talk_say_live_no_mic">Live talk can\'t use this microphone, so we\'ll go turn by turn.</string>
+    <string name="talk_say_live_no_speaker">Live talk can\'t play sound on this phone, so we\'ll go turn by turn.</string>
+    <string name="talk_say_live_not_reached">Live talk could not start, so we\'ll go turn by turn.</string>
+    <string name="talk_say_live_cut">The live talk was cut off, so we\'ll go on turn by turn.</string>
     <string name="talk_ringing_back">Your watch called AgentX. Ringing it back…</string>
     <!-- An agent calls the owner (#2713) -->
     <string name="call_from">%1$s is calling</string>
