@@ -514,3 +514,74 @@ describe("the owner calls an agent (#1316)", () => {
     expect((await handleCalls(calls, () => cfg, "POST", "/calls/owner", q, body, {}, true)).status).toBe(201)
   })
 })
+
+describe("calls ring on the desktop orb, not the old widget (#2854)", () => {
+  const orbUp = () => calls.ringing({ client: "orb" })
+
+  it("with both polling, the call rings on the orb and the old widget gets nothing", async () => {
+    await widgetUp()
+    await orbUp()
+    const r = await place({ agentId: "writer", reason: "Your build is done" })
+    expect(r.ok && r.rang).toBe("widget")
+    if (!r.ok) return
+    expect(r.call).toMatchObject({ ringOn: "orb", ringWhy: "the desktop orb is open; the phone rings too" })
+    expect(await calls.ringing()).toEqual([])
+    expect((await orbUp()).map((c) => c.id)).toEqual([r.call.id])
+  })
+
+  it("a busy old widget does not hold a call while the orb is free", async () => {
+    await orbUp()
+    await calls.ringing({ busy: true })
+    const r = await place({ agentId: "writer", reason: "Free?" })
+    expect(r.ok && r.rang).toBe("widget")
+    expect(calls.inCall()).toBeNull()
+  })
+
+  it("only the old widget open: it rings there, and moves to the orb when it opens", async () => {
+    await widgetUp()
+    const r = await place({ agentId: "writer", reason: "Look at this" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.call).toMatchObject({ ringOn: "widget", ringWhy: expect.stringMatching(/orb is not open/) })
+    expect((await orbUp()).map((c) => c.id)).toEqual([r.call.id])
+    expect(calls.get(r.call.id)).toMatchObject({ ringOn: "orb", ringWhy: "moved to the desktop orb when it opened" })
+    expect(await calls.ringing()).toEqual([])
+  })
+
+  it("the orb closed: the old widget gets calls again", async () => {
+    await orbUp()
+    now += WIDGET_FRESH_MS
+    await widgetUp()
+    const r = await place({ agentId: "writer", reason: "Back on the widget" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.call.ringOn).toBe("widget")
+    expect((await calls.ringing()).map((c) => c.id)).toEqual([r.call.id])
+  })
+
+  it("records phone, notice and waiting in ringOn/ringWhy", async () => {
+    const phone = await place({ agentId: "writer", reason: "No desk" })
+    if (!phone.ok) throw new Error(phone.error)
+    expect(phone.call).toMatchObject({ ringOn: "phone", ringWhy: "no desktop orb or AgentX Voice is open" })
+    calls.decline(phone.call.id)
+
+    focus = ON
+    const held = await place({ agentId: "writer", reason: "Can wait" })
+    if (!held.ok) throw new Error(held.error)
+    expect(held.call).toMatchObject({ ringOn: "notice", ringWhy: "held: in work" })
+    focus = OFF
+
+    cfg = { ...cfg, allow: ["*"] }
+    await calls.ringing({ client: "orb", busy: true })
+    const waits = await place({ agentId: "ops", reason: "Busy?" })
+    if (!waits.ok) throw new Error(waits.error)
+    expect(waits.rang).toBe("waiting")
+    expect(waits.call).toMatchObject({ ringOn: "orb", ringWhy: "the desktop orb is open; it waits until the owner is free" })
+  })
+
+  it("the route passes client=orb, and GET /calls shows ringOn", async () => {
+    await handleCalls(calls, () => cfg, "GET", "/calls/ringing", new URLSearchParams("client=orb"), {})
+    await widgetUp()
+    await place({ agentId: "writer", reason: "Via the route" })
+    const list = await handleCalls(calls, () => cfg, "GET", "/calls", new URLSearchParams(), {})
+    expect((list.body as any).calls[0]).toMatchObject({ ringOn: "orb" })
+  })
+})

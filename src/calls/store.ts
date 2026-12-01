@@ -46,7 +46,16 @@ export interface Call {
   /** For a call-back: the requests it is about, and the state each one
    *  reached. Several close together share one call. */
   about?: CallbackRef[] | null
+  /** Where it rang (#2854): "orb" the desktop app's orb, "widget" the
+   *  old AgentX Voice widget, "phone" the phone only, "notice" a notice
+   *  only (held in Focus, or no device to ring). Null before it rang. */
+  ringOn?: RingOn | null
+  /** Why it rang there, in one plain line. */
+  ringWhy?: string | null
 }
+
+/** Where a call rang (#2854). */
+export type RingOn = "orb" | "widget" | "phone" | "notice"
 
 /** One request a call-back is about. */
 export interface CallbackRef {
@@ -88,7 +97,7 @@ export const LIVE: CallStatus[] = ["ringing", "answered", "later"]
 const COLUMNS = `id, agent_id AS agentId, kind, reason, urgency, status, created_at AS createdAt,
   ringing_since AS ringingSince, answered_at AS answeredAt, ended_at AS endedAt,
   ring_again_at AS ringAgainAt, note, summary, channel, chat_id AS chatId, placed_by AS placedBy,
-  origin, about`
+  origin, about, ring_on AS ringOn, ring_why AS ringWhy`
 
 /** A row as read: `about` is kept as JSON. */
 function fromRow(row: any): Call | undefined {
@@ -126,6 +135,9 @@ export class CallStore {
     // A call-back (#2265): its origin, and the requests it is about (JSON).
     if (!have.has("origin")) db.exec("ALTER TABLE calls ADD COLUMN origin TEXT")
     if (!have.has("about")) db.exec("ALTER TABLE calls ADD COLUMN about TEXT")
+    // Where it rang and why (#2854).
+    if (!have.has("ring_on")) db.exec("ALTER TABLE calls ADD COLUMN ring_on TEXT")
+    if (!have.has("ring_why")) db.exec("ALTER TABLE calls ADD COLUMN ring_why TEXT")
   }
 
   /** Ringing calls marked as waiting for a busy owner, by id. */
@@ -142,10 +154,11 @@ export class CallStore {
 
   insert(call: Call): void {
     this.db.prepare(`INSERT INTO calls (id, agent_id, kind, reason, urgency, status, created_at, ringing_since,
-      answered_at, ended_at, ring_again_at, note, summary, channel, chat_id, placed_by, origin, about) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      answered_at, ended_at, ring_again_at, note, summary, channel, chat_id, placed_by, origin, about, ring_on, ring_why) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       call.id, call.agentId, call.kind, call.reason, call.urgency, call.status, call.createdAt,
       call.ringingSince, call.answeredAt, call.endedAt, call.ringAgainAt, call.note, call.summary, call.channel, call.chatId, call.placedBy ?? null,
-      call.origin ?? null, call.about?.length ? JSON.stringify(call.about.map((r) => callbackRef(r.id, r.state, r.round))) : null)
+      call.origin ?? null, call.about?.length ? JSON.stringify(call.about.map((r) => callbackRef(r.id, r.state, r.round))) : null,
+      call.ringOn ?? null, call.ringWhy ?? null)
   }
 
   get(id: string): Call | undefined {
@@ -157,6 +170,7 @@ export class CallStore {
     const cols: Record<string, string> = {
       reason: "reason", urgency: "urgency", status: "status", ringingSince: "ringing_since",
       answeredAt: "answered_at", endedAt: "ended_at", ringAgainAt: "ring_again_at", note: "note", summary: "summary",
+      ringOn: "ring_on", ringWhy: "ring_why",
     }
     const keys = Object.keys(patch).filter((k) => k in cols)
     if (keys.length) {

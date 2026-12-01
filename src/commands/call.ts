@@ -44,7 +44,9 @@ function line(c: Call): string {
   const when = new Date(c.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
   const mark = c.status === "missed" ? chalk.yellow("missed") : c.status === "ringing" ? chalk.green("ringing") : chalk.dim(c.status)
   const note = c.note ? chalk.dim(` (${c.note})`) : ""
-  return `  ${chalk.dim(c.id)}  ${when}  ${c.agentId}  ${mark}${note}\n      ${c.reason}${c.summary ? chalk.dim(`\n      summary: ${c.summary}`) : ""}`
+  // Where it rang and why (#2854).
+  const on = c.ringOn ? chalk.dim(`  on ${c.ringOn}${c.ringWhy ? `: ${c.ringWhy}` : ""}`) : ""
+  return `  ${chalk.dim(c.id)}  ${when}  ${c.agentId}  ${mark}${note}${on}\n      ${c.reason}${c.summary ? chalk.dim(`\n      summary: ${c.summary}`) : ""}`
 }
 
 async function run(fn: () => Promise<void> | void): Promise<void> {
@@ -64,7 +66,7 @@ const request = new Command("request")
     if (!agentId) throw new Error("no agent: calls are placed from inside an agent's run, which sets AGENTX_AGENT_ID")
     const r = await daemon("POST", "/calls", { agentId, reason: opts.reason, urgency: opts.urgent ? "urgent" : "normal" }, callerHeaders())
     if (opts.json) { console.log(JSON.stringify(r, null, 2)); return }
-    const how = r.rang === "widget" ? "ringing on AgentX Voice"
+    const how = r.rang === "widget" ? (r.call.ringOn === "orb" ? "ringing on the desktop orb" : "ringing on AgentX Voice")
       : r.rang === "notify" ? "AgentX Voice is not running; ringing on the phone instead"
       : r.rang === "waiting" && r.busy ? `waiting. ${busyText(r.busy)} To withdraw it: agentx call cancel`
       : `not rung: ${r.call.note ?? "held"} — it is listed as a missed call`

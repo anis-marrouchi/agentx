@@ -24,12 +24,12 @@ test("0c: the call ringing here stops once the daemon no longer lists it", () =>
 })
 
 test("0d: each poll says busy and what it shows, as the widget did (#408)", () => {
-  assert.equal(pollQuery(null, true), "")
-  assert.equal(pollQuery(null, false), "?busy=1")
-  assert.equal(pollQuery("call-1a2b", true), "?busy=1&showing=call-1a2b")
+  assert.equal(pollQuery(null, true), "?client=orb")
+  assert.equal(pollQuery(null, false), "?client=orb&busy=1")
+  assert.equal(pollQuery("call-1a2b", true), "?client=orb&busy=1&showing=call-1a2b")
   // #2726: a locked screen is said, as the Swift widget did.
-  assert.equal(pollQuery(null, true, true), "?locked=1")
-  assert.equal(pollQuery(null, false, true), "?busy=1&locked=1")
+  assert.equal(pollQuery(null, true, true), "?client=orb&locked=1")
+  assert.equal(pollQuery(null, false, true), "?client=orb&busy=1&locked=1")
 })
 
 test("the ringing reply is checked before it is used", () => {
