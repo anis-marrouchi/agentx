@@ -77,6 +77,8 @@ test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   assert.equal(seen.flush, 1)
   assert.deepEqual(seen.working, [1, 0])
   assert.match(liveText(1), /agent is on it/)
+  // #2838: with no agent at work the page's hint line speaks; the text stays empty.
+  assert.equal(liveText(0), "")
 })
 
 test("refused before ready: turn by turn, with the daemon's reason", async () => {

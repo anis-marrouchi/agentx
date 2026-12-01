@@ -35,6 +35,13 @@
     <div id="call-actions" class="pill-actions pill-call-actions"data-slot="orb-call-actions" hidden>
       <button type="button" class="btn btn-ghost" data-action="hangup">Hang up</button>
     </div>
+    <!-- #2838 follow-up: a live talk says what it is doing and how to use it,
+         and the microphone can be muted. -->
+    <p id="hint" class="pill-hint" data-slot="orb-live-hint" hidden></p>
+    <div id="live-actions" class="pill-actions pill-call-actions" data-slot="orb-live-actions" hidden>
+      <button id="mute" type="button" class="btn btn-ghost" data-action="mute" aria-pressed="false">Mute</button>
+      <button type="button" class="btn btn-ghost" data-action="end">End</button>
+    </div>
   </section>
   <!-- Room for the #2464 assistant panel (design note v3): empty in PR 2. -->
   <div id="panel" data-slot="orb-panel" hidden></div>
