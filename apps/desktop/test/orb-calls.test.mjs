@@ -383,6 +383,51 @@ test("live: orb-live opens the call's talk through the page, on /voice/live?call
   }
 })
 
+test("#2878: a hang-up the daemon did not take is sent again until it answers", async () => {
+  const live = fakeLive(true)
+  const waits = []
+  let tries = 0
+  // A daemon too busy to read it: the first try times out, the second gets a 503.
+  const busyFetch = async (url, init = {}) => {
+    if (new URL(url).pathname.endsWith("/hangup")) {
+      tries++
+      requests.push({ method: "POST", path: new URL(url).pathname })
+      if (tries === 1) throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" })
+      if (tries === 2) return reply(503, { error: "busy" })
+      return reply(200, { call: {} })
+    }
+    return fakeFetch(url, init)
+  }
+  daemon.ringing = [ringingCall]
+  await start({ live, fetch: busyFetch, sleep: async (ms) => { waits.push(ms) } })
+  await calls.poll()
+  handlers["orb:call"](ORB, "answer")
+  for (let i = 0; i < 50 && !live.started.length; i++) await flush()
+  handlers["orb:call"](ORB, "hangup")
+  for (let i = 0; i < 20 && tries < 3; i++) await flush()
+  assert.equal(tries, 3)
+  assert.deepEqual(waits, [2_000, 4_000])
+  for (let i = 0; i < 5; i++) await flush()
+  assert.equal(tries, 3, "a taken hang-up is not sent again")
+})
+
+test("#2878: a hang-up the daemon refuses (call already over) is not sent again", async () => {
+  const live = fakeLive(true)
+  let tries = 0
+  const overFetch = async (url, init = {}) => {
+    if (new URL(url).pathname.endsWith("/hangup")) { tries++; return reply(409, { error: "call is ended, not answered" }) }
+    return fakeFetch(url, init)
+  }
+  daemon.ringing = [ringingCall]
+  await start({ live, fetch: overFetch, sleep: async () => {} })
+  await calls.poll()
+  handlers["orb:call"](ORB, "answer")
+  for (let i = 0; i < 50 && !live.started.length; i++) await flush()
+  handlers["orb:call"](ORB, "hangup")
+  for (let i = 0; i < 10; i++) await flush()
+  assert.equal(tries, 1)
+})
+
 test("messages from another page are ignored", async () => {
   await start()
   daemon.ringing = [ringingCall]
