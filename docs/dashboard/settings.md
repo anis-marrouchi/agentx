@@ -213,10 +213,12 @@ With **Claude voice** picked, the orb talks hands-free with the agent itself:
 
 1. Press the orb once to start. Talk any time; a short pause ends what you said.
 2. ElevenLabs writes down what you said, and the orb's agent answers as a normal run, with its own identity and voice rules. Each sentence is said in the agent's ElevenLabs voice as soon as it is written.
-3. Start speaking while it talks to cut in: the voice stops and the agent's run is cancelled. Anything you say while the agent is still thinking is added to your question.
+3. Start speaking while it talks to cut in: the voice stops and the agent's run is stopped. The agent's process stays open, so your next words get an answer as fast as the first. Anything you say while the agent is still thinking is added to your question.
+
+Voice turns run at low effort, so the agent starts speaking after a short think instead of a long one.
 4. Press the orb again to end the talk.
 
-Claude voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: the time from the end of your speech to the written words, to the agent's first words and to the first sound.
+Claude voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: after the silence that ends your turn, the time to the written words, to the agent's start, to its first words and to the first sound.
 
 To see which path a press took, look at the logs. The desktop app's log (macOS: `~/Library/Logs/AgentX/desktop.log`) has a line starting `orb live:` for each press: not used and why, did not start and why, open, or ended and why. The daemon's error log (`~/.agentx/logs/daemon-stderr.log`) has a `[voice-live]` line when a talk opens, fails to open, is refused, or ends.
 
