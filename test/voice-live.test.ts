@@ -486,6 +486,19 @@ describe("which settings and agent a talk opens with", () => {
     expect(made.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "z1", content: "Two PRs are open." })
     s.stop("close_requested")
   })
+  it("a talk on an answered call (?call=) is with the calling agent, and Qwen is told why it called", async () => {
+    let made!: FakeQwen
+    const c = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } })
+    const make = liveSessionFactory({
+      config: () => c, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, ws: (u, h) => (made = new FakeQwen(u, h)),
+      callOpener: () => ({ agentId: "pm", opener: '[Call answered] You called because: "the release".' }),
+    })
+    const orb: OrbSocket = { send: () => {}, close: () => {}, on: () => {} }
+    const s = make(orb, { url: "/voice/live?call=call-1234" }) as LiveSession
+    await s.start()
+    expect(made.sent[0].session.instructions).toContain('THIS TALK IS A CALL YOU PLACED, AND THE USER JUST PICKED UP. You called because: "the release".')
+    s.stop("close_requested")
+  })
   it("a task goes to /ask marked live, so it skips the presence turn and the agent's run cap", async () => {
     let body: any
     const srv = createServer((req, res) => {

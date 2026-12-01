@@ -528,16 +528,37 @@ export class CallService {
     if (!answered) return { ok: false, status: 409, error: `call is ${this.deps.store.get(id)?.status}, not ringing` }
     this.deps.log?.(`[calls] ${id} answered (${call.agentId})`)
     if (answered.kind === "camera") return { ok: true, call: answered }
-    if (answered.origin !== "callback") return { ok: true, call: answered, opener: openerPrompt(answered) }
+    const opener = this.openerOf(answered)
+    if (answered.origin === "callback") {
+      try { this.deps.callbackAnswered?.(answered) } catch (e: any) { this.deps.log?.(`[calls] ${id}: could not mark its requests told: ${e?.message ?? e}`) }
+    }
+    return { ok: true, call: answered, opener }
+  }
+
+  /**
+   * The opener of a voice call the owner has just answered, for a live talk
+   * that opens on it (/voice/live?call=<id>): the orb and the phone answer
+   * with /calls/:id/answer, then open the live talk, and the agent speaks
+   * first there, so the owner can cut in as on a talk they started
+   * (req-01M8R223P80M9HCC81BYYAEPJ1). Null when the call is not a voice
+   * call in progress.
+   */
+  liveOpener(id: string): { agentId: string; opener: string } | null {
+    const call = this.deps.store.get(id)
+    if (!call || call.kind !== "voice" || call.status !== "answered") return null
+    return { agentId: call.agentId, opener: this.openerOf(call) }
+  }
+
+  private openerOf(call: Call): string {
+    if (call.origin !== "callback") return openerPrompt(call)
     const briefs: string[] = []
-    for (const ref of answered.about ?? []) {
+    for (const ref of call.about ?? []) {
       try {
         const b = this.deps.callbackBrief?.(ref)
         if (b) briefs.push(b)
       } catch { /* a brief that fails leaves the reason */ }
     }
-    try { this.deps.callbackAnswered?.(answered) } catch (e: any) { this.deps.log?.(`[calls] ${id}: could not mark its requests told: ${e?.message ?? e}`) }
-    return { ok: true, call: answered, opener: openerPrompt(answered, briefs) }
+    return openerPrompt(call, briefs)
   }
 
   decline(id: string): CallResult {

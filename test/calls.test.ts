@@ -160,6 +160,16 @@ describe("lifecycle", () => {
     expect(calls.answer(call.id)).toMatchObject({ ok: false, status: 409 })
   })
 
+  it("liveOpener gives the answered call's agent and the same opener, only while it is on", async () => {
+    const call = await ringingCall()
+    expect(calls.liveOpener(call.id)).toBeNull() // still ringing: not answered yet
+    expect(calls.liveOpener("nope-nope")).toBeNull()
+    const r = calls.answer(call.id)
+    expect(calls.liveOpener(call.id)).toEqual({ agentId: "writer", opener: r.ok ? r.opener : "" })
+    await calls.hangup(call.id)
+    expect(calls.liveOpener(call.id)).toBeNull() // ended
+  })
+
   it("hang-up ends the call and files the agent's summary", async () => {
     const call = await ringingCall()
     calls.answer(call.id)
