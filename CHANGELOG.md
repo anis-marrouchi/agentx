@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.364.0](https://github.com/anis-marrouchi/agentx/compare/v0.363.1...v0.364.0) (2026-12-01)
+
+
+### Features
+
+* **calls:** agent calls ring on the desktop orb, not the old widget ([#2854](https://github.com/anis-marrouchi/agentx/issues/2854)) ([#2860](https://github.com/anis-marrouchi/agentx/issues/2860)) ([fff005e](https://github.com/anis-marrouchi/agentx/commit/fff005e66e1b30d6a4a81399ef2f943905086ecd))
+* **voice:** say human filler lines while the agent works, step text stays on the pill ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)) ([#2872](https://github.com/anis-marrouchi/agentx/issues/2872)) ([5811931](https://github.com/anis-marrouchi/agentx/commit/581193161b121a3b6612de78c6455ab5abb313e1))
+
 ## [0.363.1](https://github.com/anis-marrouchi/agentx/compare/v0.363.0...v0.363.1) (2026-12-01)
 
 
