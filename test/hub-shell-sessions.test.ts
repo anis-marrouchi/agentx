@@ -4,7 +4,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SHELL_MORE } from "../src/hub/shell"
 import { shellPane } from "../src/hub/tasks"
 import {
@@ -77,7 +77,10 @@ describe("the Sessions pane's data side", () => {
 })
 
 describe("the Sessions pane", () => {
-  const html = (live?: SessionsSnapshot, error: string | null = null) =>
+  // The pane reads the real clock; pin it to NOW so "coming up" (next run 11:00Z) stays in the future.
+  beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ["Date"] }) })
+  afterEach(() => { vi.useRealTimers() })
+  const html =(live?: SessionsSnapshot, error: string | null = null) =>
     renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SessionsBody, { live, error, onRetry: () => {} })))
   it("draws each section in reading order", () => {
     const out = html(LIVE)
