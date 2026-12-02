@@ -1585,6 +1585,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 31. **Mac:** with **Shown as** set to **Character**, open the AgentX menu and choose **Reduce to character**. Hold **Option–Space** and ask something short: the character listens, works and speaks with no bubble above it. Choose **Show speech bubble** to get the bubble back.
 32. **Mac:** ask an agent "Make a small PNG chart, save it in your outbox and show it to me." The pill shows the picture under the answer, with no `agentx-artifact` text. Ask for a file that doesn't exist: the pill says **File not available**.
 33. **Terminal:** after a lesson (see [Check a hands-free lesson](#check-a-hands-free-lesson)), run `agentx voice lessons`. It prints that lesson with its steps, what it heard, and an **ok** on every check line but **by eye**.
+34. **Mac:** with a web page in front, ask an agent "highlight the search box on my screen". Its pointer moves to the box and outlines it, and your own mouse does not move. **Terminal:** run `grep '\[computer\]' ~/.agentx/logs/daemon-stderr.log | tail -3`: the line names `point` and its time in ms.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
@@ -1599,6 +1600,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 ## If something is wrong
 
+- **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
 - **The pill shows File not available for a file the agent made:** the file must be in the agent's workspace (for example `.agentx/outbox/`), of a type listed in [Files and pictures in the answer](#files-and-pictures-in-the-answer), and 20 MB or less. Check the path the agent declared with `ls` in its workspace. A file from an agent on another computer is not shown on this Mac.
 - **A request sent during an upgrade never got an answer:** look for `[upgrade-keep]` in the daemon log. `kept widget request` means the old daemon kept it; `replayed` or `replay of … failed` says what the new daemon did. No `kept` line means the request reached neither daemon: the widget log (`~/Library/Logs/agentx-voice.log`) says `waits for AgentX` and then `AgentX is back, sending it`.
 - **No recording:** check the microphone permission in System Settings › Privacy & Security › Microphone, and hold the shortcut while speaking.
