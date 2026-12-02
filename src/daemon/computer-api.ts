@@ -17,7 +17,8 @@
 // close controls and cmd+w only when the words ask to close (closeBlocked,
 // closesByKeys), no key that leaves the app (leavesApp), the helper's
 // --expect hit check and its send-field guard, and nothing while another
-// holds the floor. Send, submit, pay, delete and Enter need `confirmed`:
+// holds the floor. Send, submit, pay, delete, Enter and a new line in
+// typed text need `confirmed`:
 // the person said yes in this turn.
 //
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
@@ -176,6 +177,9 @@ export async function handleComputer(
 
   // click or type
   if (action === "type" && !text) return refuse("text: what to type into the field", 400)
+  if (action === "type" && /[\r\n]/.test(text) && !confirmed) {
+    return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
+  }
   if (closeBlocked(found, `${target} ${text}`)) return refuse(`"${found.label}" closes a window, tab or app; only when the person asked to close it.`)
   if (action === "click" && COMMITS.test(found.label) && !confirmed) {
     return refuse(`"${found.label}" commits something: ask the person, and call again with confirmed: true once they said yes.`)

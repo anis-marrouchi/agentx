@@ -3,7 +3,7 @@
 // verbs do the work; this file decides what may be asked of them.
 
 import { execFile } from "child_process"
-import { existsSync, statSync } from "fs"
+import { existsSync, realpathSync, statSync } from "fs"
 import { homedir } from "os"
 import { extname, resolve } from "path"
 import { promisify } from "util"
@@ -61,6 +61,8 @@ export async function helperScroll(text: string, helper = HELPER): Promise<strin
 const RUNS = new Set([
   ".app", ".command", ".sh", ".bash", ".zsh", ".tool", ".pkg", ".mpkg", ".dmg", ".scpt", ".applescript",
   ".workflow", ".terminal", ".jar", ".exe", ".bat", ".ps1", ".py", ".rb", ".pl", ".js", ".mjs", ".prefpane", ".mobileconfig",
+  // Redirect elsewhere or install into the system.
+  ".webloc", ".inetloc", ".fileloc", ".url", ".desktop", ".saver", ".bundle", ".qlgenerator", ".kext", ".systemextension", ".plugin",
 ])
 
 export type OpenTarget = { kind: "url"; value: string } | { kind: "path"; value: string } | { error: string }
@@ -76,12 +78,16 @@ export function openTarget(raw: string, home = homedir()): OpenTarget {
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[a-z]:\\/i.test(t)) return { error: `only web addresses and files open; "${t.split(":")[0]}:" links do not` }
   if (t.startsWith("/") || t.startsWith("~")) {
-    const path = resolve(t.startsWith("~") ? home + t.slice(1) : t)
-    if (!existsSync(path)) return { error: `${path} does not exist` }
+    const given = resolve(t.startsWith("~") ? home + t.slice(1) : t)
+    if (!existsSync(given)) return { error: `${given} does not exist` }
+    // Judge what a link points at: `open` follows it.
+    const path = realpathSync(given)
     const ext = extname(path.replace(/\/+$/, "")).toLowerCase()
-    if (RUNS.has(ext)) return { error: `${path} would run something (${ext}), so it is not opened; open its folder to see it` }
+    if (RUNS.has(ext)) return { error: `${given} would run something (${ext}), so it is not opened; open its folder to see it` }
     const st = statSync(path)
-    if (st.isFile() && (st.mode & 0o111) && !ext) return { error: `${path} is a program; it is not run` }
+    if (st.isFile() && (st.mode & 0o111) && !ext) return { error: `${given} is a program; it is not run` }
+    // Any bundle (app, plugin, installer) whatever its name.
+    if (st.isDirectory() && existsSync(`${path}/Contents/Info.plist`)) return { error: `${given} is an app or bundle; it is not opened` }
     return { kind: "path", value: path }
   }
   // "github.com", "github.com/anis-marrouchi/agentx"

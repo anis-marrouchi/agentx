@@ -872,7 +872,7 @@ const TOOLS = [
       "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
       "click: target. type: target (the field) and text. key: keys like cmd+l, tab, down. " +
       "look, point, scroll and open always work; click, type and key only when the owner allowed actions for you, else point and let them do it. " +
-      "Send, submit, pay, delete and Enter need the owner's spoken yes in this turn: then pass confirmed: true. " +
+      "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "Asked to show, find, scroll, open, click or fill something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
@@ -883,7 +883,7 @@ const TOOLS = [
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest)." },
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
-        confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete or Enter this does." },
+        confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
       },
       required: ["action"],
     },

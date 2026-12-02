@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../src/daemon/computer-api"
 import { matchByLabel, openTarget, scrollDelta } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
@@ -122,6 +125,18 @@ describe("POST /computer (#2955)", () => {
     expect(s.pressed).toEqual(["click Send", "key enter"])
   })
 
+  it("a new line in typed text needs the person's yes, like Enter", async () => {
+    const s = setup({ allow: true })
+    for (const text of ["agentx\n", "a\rb"]) {
+      const r = await s.call({ action: "type", target: "search repositories", text })
+      expect(r.status).toBe(409)
+      expect((r.body as any).error).toContain("confirmed: true")
+    }
+    expect(s.pressed).toEqual([])
+    expect((await s.call({ action: "type", target: "search repositories", text: "agentx\n", confirmed: true })).status).toBe(200)
+    expect(s.pressed).toEqual(["type Search repositories agentx\n"])
+  })
+
   it("close controls and cmd+w only when the words ask to close; no key leaves the app", async () => {
     const s = setup({ allow: true })
     // "tab" finds the Close tab button, but did not ask to close anything.
@@ -168,7 +183,7 @@ describe("openTarget", () => {
     expect(openTarget("github.com")).toEqual({ kind: "url", value: "https://github.com/" })
     expect(openTarget("https://example.com/a?b=1")).toEqual({ kind: "url", value: "https://example.com/a?b=1" })
     expect(openTarget("/tmp")).toMatchObject({ kind: "path" })
-    expect(openTarget("~", "/tmp")).toEqual({ kind: "path", value: "/tmp" })
+    expect(openTarget("~", "/tmp")).toEqual({ kind: "path", value: realpathSync("/tmp") })
     expect(openTarget("/no/such/place")).toMatchObject({ error: expect.stringContaining("does not exist") })
     expect(openTarget("file:///etc/passwd")).toMatchObject({ error: expect.stringContaining("file:") })
     expect(openTarget("javascript:alert(1)")).toMatchObject({ error: expect.any(String) })
@@ -179,6 +194,22 @@ describe("openTarget", () => {
   it("refuses apps and scripts", () => {
     if (process.platform !== "darwin") return
     expect(openTarget("/System/Applications/Calculator.app")).toMatchObject({ error: expect.stringContaining(".app") })
+  })
+
+  it("judges a link by what it points at, and refuses any bundle", () => {
+    const dir = mkdtempSync(join(tmpdir(), "open-"))
+    try {
+      const app = join(dir, "Foo.app"), plugin = join(dir, "Thing")
+      mkdirSync(join(app, "Contents"), { recursive: true })
+      writeFileSync(join(app, "Contents", "Info.plist"), "")
+      mkdirSync(join(plugin, "Contents"), { recursive: true })
+      writeFileSync(join(plugin, "Contents", "Info.plist"), "")
+      symlinkSync(app, join(dir, "notes"))
+      writeFileSync(join(dir, "site.webloc"), "")
+      expect(openTarget(join(dir, "notes"))).toMatchObject({ error: expect.stringContaining(".app") })
+      expect(openTarget(plugin)).toMatchObject({ error: expect.stringContaining("bundle") })
+      expect(openTarget(join(dir, "site.webloc"))).toMatchObject({ error: expect.stringContaining(".webloc") })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })
 

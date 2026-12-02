@@ -1415,7 +1415,8 @@ So with `allowActions` off, an agent can find, show, scroll and open, and tells 
 
 Some rules always apply:
 
-- Send, submit, pay, delete, buy and Enter happen only after you said yes in the same turn.
+- Send, submit, pay, delete, buy and Enter, and typing text with a new line in it, happen only after you said yes in the same turn. The agent itself reports that you said yes, so keep `allowActions` off for an agent you do not trust with this.
+- Opening never runs anything: no apps, scripts, installers or bundles, also when a link points at one.
 - It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
 - It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
