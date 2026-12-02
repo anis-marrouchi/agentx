@@ -3469,6 +3469,12 @@ export const daemonConfigSchema = z.object({
      *  Code's auto-memory MEMORY.md is not cut (its newest notes come
      *  last). Read on every start. */
     memoryIndexMaxChars: z.number().int().min(0).max(200_000).default(4000),
+    /** Cap of Claude Code's auto-memory MEMORY.md as rendered in a fresh
+     *  start's task text (#2891), in characters. Whole lines are kept from
+     *  the end, where the newest notes are; the first line counts the
+     *  earlier ones and names the file to Read for them. The file stays
+     *  whole. 0 renders it uncut (Claude Code's own 200-line rule only). */
+    autoMemoryMaxChars: z.number().int().min(0).max(200_000).default(6000),
     /** Full claude-code starts fetch the agent landscape on demand
      *  (#2009): a fresh start gets the [Context on demand] note instead of
      *  the landscape; history and other chats stay pushed. Separate from
@@ -3478,12 +3484,12 @@ export const daemonConfigSchema = z.object({
     fullContextOnDemand: z.boolean().default(true),
     /** Built-in Claude Code tools a claude-code session gets, passed as
      *  `--tools` (#2009 part 2, Q2). Read by full and lean starts alike.
-     *  Empty, the default, keeps every built-in tool (no `--tools`). The
-     *  built-in tool schemas are about 12k tokens of a first turn; an
-     *  agent that lacks a tool it needs fails mid-task, so a list stays
-     *  opt-in and is set per node. ToolSearch is always added, so the MCP
-     *  tools stay deferred. Replaces `lean.tools`, which is still read for
-     *  one release when this is empty. */
+     *  Empty, the default, gives DEFAULT_START_TOOLS (session-profile.ts,
+     *  #2891): the tools this node's sessions really call, about 5.4k tokens
+     *  fewer per start. `["*"]` keeps every built-in tool (no `--tools`).
+     *  ToolSearch is always added, so the MCP tools stay deferred.
+     *  Replaces `lean.tools`, which is still read for one release when
+     *  this is empty. */
     tools: z.array(z.string().min(1)).default([]),
     /** The same per channel; a channel's non-empty list wins over
      *  `tools`. Replaces `lean.toolsByChannel` (still read for one

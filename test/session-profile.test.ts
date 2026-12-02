@@ -4,6 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import {
   DEFAULT_LEAN,
+  DEFAULT_START_TOOLS,
   DEFAULT_LEAN_CHANNELS,
   describeProfile,
   fullClaudeArgs,
@@ -59,7 +60,7 @@ describe("resolveSessionProfile", () => {
     const parsed = daemonConfigSchema.parse({ node: { id: "n", name: "N" }, session: { profileByChannel: { cron: "full" } } })
     expect(resolveSessionProfile(parsed.session, "cron", "claude-code")).toBe("full")
     expect(resolveSessionProfile(parsed.session, "github", "claude-code")).toBe("lean")
-    expect(leanConfig(parsed.session)).toEqual(DEFAULT_LEAN)
+    expect(leanConfig(parsed.session)).toEqual({ ...DEFAULT_LEAN, tools: [...DEFAULT_START_TOOLS] })
   })
 })
 
@@ -179,8 +180,21 @@ describe("one tool list for both profiles (#2009 part 2, Q2)", () => {
     expect(startTools(s, "cron")).toEqual(["Edit"])
   })
 
-  it("empty by default: no list anywhere", () => {
-    expect(startTools(parse({}), "telegram")).toEqual([])
+  it("no list set: the lean default list (#2891)", () => {
+    expect(startTools(parse({}), "telegram")).toEqual([...DEFAULT_START_TOOLS])
+    expect(DEFAULT_START_TOOLS).toContain("Bash")
+    expect(DEFAULT_START_TOOLS).toContain("Agent")
+    expect(DEFAULT_START_TOOLS).not.toContain("Workflow")
+  })
+
+  it('["*"] keeps every built-in tool, shared or per channel', () => {
+    expect(startTools(parse({ tools: ["*"] }), "telegram")).toEqual([])
+    expect(startTools(parse({ tools: ["Bash"], toolsByChannel: { voice: ["*"] } }), "voice")).toEqual([])
+    expect(startTools(parse({ tools: ["Bash"], toolsByChannel: { voice: ["*"] } }), "a2a")).toEqual(["Bash"])
+  })
+
+  it("the old session.lean.tools still wins over the default for one release", () => {
+    expect(startTools(parse({ lean: { tools: ["Read"] } }), "telegram")).toEqual(["Read"])
   })
 
   it("the loader names the moved lean keys", () => {

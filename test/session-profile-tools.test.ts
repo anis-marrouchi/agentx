@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { DEFAULT_LEAN, describeProfile, leanClaudeArgs, leanConfig, leanTools, withToolSearch } from "../src/agents/session-profile"
+import { DEFAULT_LEAN, DEFAULT_START_TOOLS, describeProfile, leanClaudeArgs, leanConfig, leanTools, withToolSearch } from "../src/agents/session-profile"
 import { daemonConfigSchema } from "../src/daemon/config"
 
 // #615 — a lean session may get a short list of built-in tools (`--tools`).
@@ -93,12 +93,13 @@ describe("describeProfile with tools", () => {
 })
 
 describe("config", () => {
-  it("defaults to no tool list and a 4000-character memory index block (#2009 Q4)", () => {
+  it("defaults to the lean start list and a 4000-character memory index block (#2009 Q4, #2891)", () => {
     const parsed = daemonConfigSchema.parse({ node: { id: "n", name: "N" } })
     expect(parsed.session.lean.tools).toEqual([])
     expect(parsed.session.lean.toolsByChannel).toEqual({})
     expect(parsed.session.memoryIndexMaxChars).toBe(4000)
-    expect(leanConfig(parsed.session)).toEqual(DEFAULT_LEAN)
+    expect(parsed.session.autoMemoryMaxChars).toBe(6000)
+    expect(leanConfig(parsed.session)).toEqual({ ...DEFAULT_LEAN, tools: [...DEFAULT_START_TOOLS] })
   })
 
   it("accepts the lists and the cap, and rejects nonsense", () => {
