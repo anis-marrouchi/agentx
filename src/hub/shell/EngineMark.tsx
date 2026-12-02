@@ -100,7 +100,7 @@ export function EngineActions({ r, owner, onChat }: { r: HaRow; owner: boolean; 
   })
   const stop = useMutation({
     mutationFn: () => apiPost<unknown>(stopRunUrl(r.nodeUrl), { taskId: r.taskId }),
-    onSuccess: () => { setNote("Pausing: the agent writes its resume plan, then it shows under Paused on Live."); return client.invalidateQueries({ queryKey: ["hub-agents"] }) },
+    onSuccess: () => { setNote("Pausing: the agent writes its resume plan, then it shows under Paused in Sessions."); return client.invalidateQueries({ queryKey: ["hub-agents"] }) },
     onError: (e) => setNote("Not stopped: " + (e as Error).message),
   })
   const acts = engineActions(r, owner, paused)

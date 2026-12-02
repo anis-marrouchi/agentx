@@ -40,7 +40,7 @@ import {
 } from "./menu"
 
 /** The menu item each centre pane belongs to. */
-const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org", wiki: "wiki" }
+const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org", wiki: "wiki", sessions: "sessions" }
 
 /** Is this item the one in view: the page's item outside the shell, else the pane's. */
 function isOn(id: string, pane: ShellPane, current?: string): boolean {
@@ -221,7 +221,7 @@ function AgentWorkers({ r }: { r: HaRow }) {
     <ul data-slot="menu-workers" aria-label={"Workers " + r.name + " started"} className="mb-0.5 flex flex-col pl-[46px]">
       {all.slice(0, WORKER_CAP).map((w) => <AgentWorker key={w.key} w={w} nodeUrl={r.nodeUrl} />)}
       {rest > 0 ? (
-        <li><a href="#page=live" className={cn("block rounded-sm px-1.5 py-1 text-[11.5px] font-normal text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground", ring)}>{rest} more in Sessions</a></li>
+        <li><a href="#page=home&pane=sessions" className={cn("block rounded-sm px-1.5 py-1 text-[11.5px] font-normal text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground", ring)}>{rest} more in Sessions</a></li>
       ) : null}
     </ul>
   )
@@ -370,7 +370,7 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
           {down ? (
             <p role="status" className="mb-2 flex gap-2 rounded-sm border border-border px-2.5 py-2 text-xs leading-[1.45] text-(--ax-text-2)">
               <Icon name="unplug" className="mt-0.5 size-3.5 text-muted-foreground" />
-              <span>{down} <a href="#page=live" className="font-normal text-foreground underline underline-offset-2">Open Live</a></span>
+              <span>{down} <a href="#page=home&pane=sessions" className="font-normal text-foreground underline underline-offset-2">Open Sessions</a></span>
             </p>
           ) : null}
           {!model ? <AfSkeletonRows /> : groups.length ? groups.map((g) => (

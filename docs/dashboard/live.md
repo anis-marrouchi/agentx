@@ -17,6 +17,16 @@ The page's address is `/hub#page=live`. Old links to the classic Live page open 
 
 While the page is open, it updates every two seconds.
 
+**In the simple shell:** type **Sessions** in **Search agents and pages** and open it, select **N more in Sessions** under a working agent, or open `/hub#page=home&pane=sessions`. It opens in the centre with the same parts, from the same machines:
+
+1. **Spaces and lessons** going now, when there are some. **Join** opens a Space on this computer in the Live page below; **Stop** ends a lesson.
+2. **Running now**: one row per run, the newest first: the agent, **Job** and its name for a scheduled job, the machine, how long it has run, what it was asked and the last thing it did. Select a row to open its **Task** page.
+3. **Paused**: each task a stop paused, with who paused it, why, its resume plan, **Open the run**, **Resume** and **Drop** (select **Drop it for good?** to confirm).
+4. **Machines**: one card per machine with **Restart when idle** (select **Restart once idle?** to confirm) or **Cancel restart**, its Claude Code sessions, and **Find CLI sessions** with **Connect** for each one found. A machine that does not answer says why.
+5. **Coming up**: the next five scheduled jobs.
+
+To start a Space, use the Live page below: the shell links to it at the bottom of Sessions.
+
 ![Live on a phone: what runs now and a paused task, with the nav bar at the bottom](/screenshots/wall/live-phone.png)
 
 ## Watch, steer or stop a running task
