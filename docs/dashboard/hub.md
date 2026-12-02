@@ -1410,14 +1410,14 @@ The Hub only shows the verdict. Giving one is done by the QA agent, and nobody i
 ## See failures
 
 1. Select **Failures** in the nav. The number next to it counts failures in the last 24 hours.
-2. Three lists open:
-   - **Agent runs**: runs that ended in an error or timed out, and webhook runs that ended without a reply. Runs that failed the same way are one line with a count. Select **last run** to open it.
-   - **Cron runs**: failed scheduled jobs on every machine, with their error and a **full log** link.
-   - **Workflow runs**: failed workflow runs, with the step that failed and its error. Select a workflow's name to open it on the Hub's [Workflows](#see-your-workflows) page.
+2. Three lists open. Each has a header with its count that folds the list, and shows its first 3 rows, then **Show all (N)**. While a list loads, grey rows stand in for it.
+   - **Agent runs**: runs that ended in an error or timed out, and webhook runs that ended without a reply. Runs that failed the same way are one row that says how many times. Select **Open last run** to open it.
+   - **Cron runs**: failed scheduled jobs on every machine, with their error and an **Open log** button.
+   - **Workflow runs**: failed workflow runs, with the step that failed and its error. Select **Open workflow** to open it on the Hub's [Workflows](#see-your-workflows) page, where **Run again** is.
 
 ### Group issues a reporting job opened
 
-A reporting job, such as a cron that watches a server, may open an issue on GitHub or GitLab for each incident and give it a label. When the same incident comes back, there are many open issues for one problem. The Hub can show them on **Failures** as one line per problem, with how many issues are open, when the newest was last updated, and a link to it.
+A reporting job, such as a cron that watches a server, may open an issue on GitHub or GitLab for each incident and give it a label. When the same incident comes back, there are many open issues for one problem. The Hub can show them on **Failures** as one row per problem, with how many issues are open, when the newest was last updated, its title, and an **Open** button for it.
 
 This is off until you set `wall.reportedIssues` in `agentx.json`:
 

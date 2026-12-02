@@ -1216,36 +1216,56 @@ ${HUB_NAV_SCRIPT}
   function reportedHtml() {
     var all = (S.data && S.data.reported) || [];
     function forge(f) { return f === 'github' ? 'GitHub' : 'GitLab'; }
-    return all.map(function (r) {
+    return all.map(function (r, i) {
+      // The issue's own title shows on the row, not in title= (#2101 batch 10, C14).
       var rows = (r.groups || []).map(function (g) {
-        var link = /^https?:\/\//.test(g.url) ? ' · <a href="' + esc(g.url) + '" target="_blank" rel="noopener" title="' + esc(g.title) + '">' + esc(g.ref) + '</a>' : '';
-        return '<li><b>' + esc(g.signature) + '</b> ×' + esc(g.count) + ', last seen ' + when(g.lastAt) + link + '</li>';
+        var link = /^https?:\/\//.test(g.url) ? '<a class="ax-btn ax-btn--ghost ax-btn--sm wfail__act" href="' + esc(g.url) + '" target="_blank" rel="noopener">Open ' + esc(g.ref) + '</a>' : '';
+        return failRow(esc(g.signature), [timesText(g.count), 'last seen ' + when(g.lastAt)], link, g.title ? esc(g.title) : '', false);
       });
-      var notes = (r.unread || []).map(function (u) { return '<p class="ax-wall__empty">Couldn\'t read ' + esc(u.project) + ' on ' + forge(u.forge) + ': ' + esc(u.why) + '</p>'; })
-        .concat((r.truncated || []).map(function (t) { return '<p class="ax-wall__empty">' + esc(t.project) + ' on ' + forge(t.forge) + ': only the newest 100 issues are grouped.</p>'; }));
-      var title = 'Reported issues labelled ' + esc(r.label) + (all.length > 1 && r.node ? ' on ' + esc(r.node.name) : '');
-      return '<div class="wf"><h3>' + title + '</h3>' + (rows.length ? '<ul>' + rows.join('') + '</ul>' : (r.unread || []).length ? '' : '<p class="ax-wall__empty">No open issues with this label.</p>') + notes.join('') + '</div>';
+      var notes = (r.unread || []).map(function (u) { return '<p class="ax-wall__empty wfail__note">Couldn\'t read ' + esc(u.project) + ' on ' + forge(u.forge) + ': ' + esc(u.why) + '</p>'; })
+        .concat((r.truncated || []).map(function (t) { return '<p class="ax-wall__empty wfail__note">' + esc(t.project) + ' on ' + forge(t.forge) + ': only the newest 100 issues are grouped.</p>'; }));
+      var title = 'Reported issues labelled ' + r.label + (all.length > 1 && r.node ? ' on ' + r.node.name : '');
+      var body = rows.length ? failList('fail.reported.' + i, rows) : (r.unread || []).length ? '' : '<p class="ax-wall__empty wfail__note">No open issues with this label.</p>';
+      return hubFoldHtml('fail.reported.' + i, title, rows.length, body + notes.join(''), { cls: 'wfail', esc: esc });
     }).join('');
   }
+  // --- Failures, orca-design (#2101 batch 10): each list is a fold with a
+  // count, hairline rows capped at 3 then "Show all (N)" (hub-folds.ts),
+  // skeleton rows while a list loads, "N times" in words, and one visible
+  // action per row that opens the run.
+  function timesText(n) { return n > 1 ? n + ' times' : 'once'; }
+  function failRow(name, meta, action, err, mono) {
+    return '<li class="wfail__row"><div class="wfail__main"><span class="wfail__name">' + name + '</span>' +
+      '<span class="wfail__meta">' + meta.filter(Boolean).join(' · ') + '</span>' +
+      (err ? '<span class="wfail__err' + (mono ? ' is-mono' : '') + '">' + err + '</span>' : '') + '</div>' + (action || '') + '</li>';
+  }
+  function failList(key, rows) { return '<ul class="wfail__rows" data-cap="' + esc(key) + '">' + rows.join('') + '</ul>'; }
+  function failSkeleton(what) { return '<div class="wfail__skel" aria-busy="true" aria-label="Loading ' + esc(what) + '"><span class="ax-af-skeleton"></span><span class="ax-af-skeleton"></span><span class="ax-af-skeleton"></span></div>'; }
+  function failActLink(href, label) { return '<a class="ax-btn ax-btn--ghost ax-btn--sm wfail__act" href="' + esc(href) + '">' + label + '</a>'; }
   function failuresHtml() {
     var runs = (S.data && S.data.failures) || [], crons = cronFailures(), wfs = workflowFailures();
-    function block(title, rows, empty) { return '<div class="wf"><h3>' + title + '</h3>' + (rows.length ? '<ul>' + rows.join('') + '</ul>' : '<p class="ax-wall__empty">' + empty + '</p>') + '</div>'; }
-    return block('Agent runs, last 24 h', runs.map(function (f) {
-      return '<li><b>' + esc(f.agentId) + '</b> ' + (f.count > 1 ? '×' + f.count + ' ' : '') + esc(f.status) + ', last ' + when(f.lastAt) +
-        ' · <a href="' + esc(taskHref(f.lastTaskId, f.agentId, f.node, true)) + '">last run</a><div class="err">' + esc(f.error) + '</div></li>';
-    }), 'No failed agent runs.') +
+    function block(key, title, rows, empty, loading) {
+      var body = loading ? failSkeleton(title.toLowerCase()) : rows.length ? failList(key, rows) : '<p class="ax-wall__empty wfail__note">' + empty + '</p>';
+      return hubFoldHtml(key, title, loading ? null : rows.length, body, { cls: 'wfail', esc: esc });
+    }
+    return block('fail.agents', 'Agent runs, last 24 h', runs.map(function (f) {
+      return failRow(esc(f.agentId), [timesText(f.count), esc(f.status), 'last ' + when(f.lastAt)],
+        failActLink(taskHref(f.lastTaskId, f.agentId, f.node, true), 'Open last run'), esc(f.error), true);
+    }), 'No failed agent runs.', !S.data) +
     reportedHtml() +
-    block('Cron runs, last 24 h', crons.map(function (g) {
+    block('fail.crons', 'Cron runs, last 24 h', crons.map(function (g) {
       var r = g.run, job = (g.node.crons || []).find(function (j) { return j.id === r.jobId; });
-      return '<li><b>' + esc(r.jobId) + '</b> on ' + esc(g.node.name) + ' ' + (g.count > 1 ? '×' + g.count + ' ' : '') + esc(r.status) + ', last ' + when(Date.parse(r.startedAt)) +
-        (r.taskId && job ? ' · <a href="' + esc(taskHref(r.taskId, job.agent, { daemonUrl: g.node.url }, true)) + '">full log</a>' : '') +
-        '<div class="err">' + esc(r.errorSummary || r.responseSummary || '') + '</div></li>';
-    }), (S.live ? 'No failed cron runs.' : 'Loading…')) +
-    block('Workflow runs, last 24 h', wfs.map(function (r) {
+      return failRow(esc(r.jobId), ['on ' + esc(g.node.name), timesText(g.count), esc(r.status), 'last ' + when(Date.parse(r.startedAt))],
+        r.taskId && job ? failActLink(taskHref(r.taskId, job.agent, { daemonUrl: g.node.url }, true), 'Open log') : '',
+        esc(r.errorSummary || r.responseSummary || ''), true);
+    }), 'No failed cron runs.', !S.live) +
+    block('fail.workflows', 'Workflow runs, last 24 h', wfs.map(function (r) {
       var last = (r.history || []).filter(function (h) { return h.status === 'failed' || h.status === 'timeout'; }).pop();
-      return '<li><b><a href="#page=workflows&amp;w-open=' + encodeURIComponent(r.workflowId) + '">' + esc(r.workflowId) + '</a></b> run ' + esc(r.id) + ', ' + when(Date.parse(r.updatedAt)) +
-        (last ? '<div class="err">' + esc(last.nodeId + ': ' + (last.error || last.status)) + '</div>' : '') + '</li>';
-    }), (S.wf ? 'No failed workflow runs.' : 'Loading…'));
+      // The workflow's own page has Run again and the full run (wall-workflows.client.ts).
+      return failRow(esc(r.workflowId), ['run <span class="wfail__id">' + esc(r.id) + '</span>', when(Date.parse(r.updatedAt))],
+        failActLink('#page=workflows&w-open=' + encodeURIComponent(r.workflowId), 'Open workflow'),
+        last ? esc(last.nodeId + ': ' + (last.error || last.status)) : '', true);
+    }), 'No failed workflow runs.', !S.wf);
   }
   function failCount() {
     var runs = ((S.data && S.data.failures) || []).reduce(function (n, f) { return n + f.count; }, 0);

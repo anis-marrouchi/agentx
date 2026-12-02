@@ -55,7 +55,7 @@ const shots = [
   { name: "wall/build-line", path: "/hub", wait: "#wall-build:not(.is-wait)", clipTo: ".ax-wall__head" },
   { name: "wall/activity", path: "/hub#page=activity", wait: "#wall-activity > *" },
   { name: "wall/workflows", path: "/hub#page=workflows", wait: "#wall-workflows .wwf__tabs" },
-  { name: "wall/failures", path: "/hub#status=open&view=failures", wait: "#wall-failures .wf" },
+  { name: "wall/failures", path: "/hub#status=open&view=failures", wait: "#wall-failures .wfail" },
   { name: "wall/needs-you", path: "/hub#status=open&view=decide", wait: "#wall-decide .wdc" },
   { name: "wall/needs-you-phone", path: "/hub#status=open&view=decide", wait: "#wall-decide .wdc", phone: true },
   // /approvals redirects to Needs you (#1440): a drafted post on the Drafts
