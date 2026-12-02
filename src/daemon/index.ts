@@ -3650,16 +3650,19 @@ export class AgentXDaemon {
       .catch((e: any) => fail(e?.message ?? String(e)))
   }
 
-  /** A plan step's hand-off that waited in the queue is checked again when
-   *  its turn comes (#2280): a step done meanwhile, or taken up by a
-   *  running session of its agent, starts no second run. */
+  /** A plan turn (hand-off, nudge, continue) that waited is checked again
+   *  when its queue turn comes (#2280) and just before its run starts
+   *  (#2966): a request closed or a step done meanwhile, or a step taken up
+   *  by a running session of its agent, starts no run. */
   private attachStepTurnCheck(requests: AttachedRequests): void {
-    this.registry.setQueuedOutdated((agentId, m) => {
-      if (m.channel !== PICKUP_CHANNEL) return false
-      const dropped = outdatedStepTurn(requests.plans, agentId, m.text, m.queuedAt ?? m.timestamp, Date.now())
-      if (dropped) this.log(`[plans] ${m.chatId}: ${dropped}`)
+    const outdated = (agentId: string, channel: string, text: string, queuedAt: number | null): boolean => {
+      if (channel !== PICKUP_CHANNEL) return false
+      const dropped = outdatedStepTurn(requests.plans, agentId, text, queuedAt, Date.now(), (id) => requests.store.get(id)?.state)
+      if (dropped) this.log(`[plans] ${agentId}: ${dropped}`)
       return dropped !== null
-    })
+    }
+    this.registry.setQueuedOutdated((agentId, m) => outdated(agentId, m.channel, m.text, m.queuedAt ?? m.timestamp))
+    this.registry.setRunOutdated(outdated)
   }
 
   /** Requests whose last plan turn the daemon started on its own (#1568). */

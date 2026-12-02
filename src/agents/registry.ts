@@ -1334,6 +1334,25 @@ export class AgentRegistry {
     this.messageQueue.outdated = fn
   }
 
+  /** The same kind of check, just before a run starts (#2966): a plan
+   *  turn that waited in its work lane or the node queue while its request
+   *  was closed starts no run. `queuedAt` is set for a flushed queued
+   *  message, null otherwise. The check logs its own reason. */
+  private runOutdated?: (agentId: string, channel: string, text: string, queuedAt: number | null) => boolean
+
+  setRunOutdated(fn: AgentRegistry["runOutdated"]): void {
+    this.runOutdated = fn
+  }
+
+  /** A check that fails lets the run start, as it always did. */
+  private isRunOutdated(task: AgentTask): boolean {
+    try {
+      return this.runOutdated?.(task.agentId, task.context?.channel || "api", task.message, task.queuedAt ?? null) === true
+    } catch {
+      return false
+    }
+  }
+
   /** Wire the open-request lookup by issue home (requests/store.ts): an
    *  issue with an open request when worktrees are turned on stays in the
    *  checkout (#2102). Unset: no issue counts as in progress by request. */
@@ -3215,6 +3234,16 @@ export class AgentRegistry {
       dropVoiceClaim()
       state.activeTasks++
       if (task.liveTalk) state.liveTalks++
+    }
+
+    // A turn that went out of date while it waited for its lane or for
+    // room on the node (#2966: a plan nudge ran 34 min after its request
+    // was closed) gives its place back and does not start.
+    if (this.isRunOutdated(task)) {
+      state.activeTasks--
+      if (task.liveTalk) state.liveTalks--
+      this.admissionTickets.get(task)?.release()
+      return { content: "", duration: 0 }
     }
 
     // A flushed queued message that waited long enough for its subject to
