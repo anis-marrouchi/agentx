@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.370.2](https://github.com/anis-marrouchi/agentx/compare/v0.370.1...v0.370.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **calls:** a relayed push rings the phone as a call, at Urgency high ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713)) ([#2940](https://github.com/anis-marrouchi/agentx/issues/2940)) ([8a28c37](https://github.com/anis-marrouchi/agentx/commit/8a28c37cf1880958169087d9db4ae870e39e238b))
+
 ## [0.370.1](https://github.com/anis-marrouchi/agentx/compare/v0.370.0...v0.370.1) (2026-12-02)
 
 
