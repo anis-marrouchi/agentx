@@ -576,6 +576,7 @@ Good to know:
 - **It does not step aside meanwhile:** while it shows something, the pointer can come close. Take hold of it with **Command** to end the showing and move it.
 - **No busy look at a stop:** while the character is sent to show something, it does not take the working look when an agent is thinking, so the move stays in view. It still listens when you talk and speaks when the answer is read.
 - **Without the character:** with the orb look, with the character hidden, or with AgentX Voice closed, `agentx point` moves the highlight cursor as before.
+- **Without the ui-element decision seat:** `agentx point` picks the control whose words match yours, then the text read off the window, and says "matched by its words". Before, it stopped with "the ui-element seat is unavailable".
 
 ### Ask for a state by name
 
@@ -1365,7 +1366,7 @@ In a live lesson, an agent teaches you how to do something in an app, one step a
 1. The agent reads the app's window: the buttons and fields macOS lists for accessibility tools, or the text it can read from a screenshot when that list is short.
 2. A fast model plans the next single step.
 3. The agent's pointer moves to the right control, or outlines it, while the agent says the step.
-4. The agent waits for the screen to change (you did the step). In `act` mode with `allowActions` set, it does the step itself.
+4. The agent waits for the screen to change (you did the step). In `act` mode with `allowActions` set, it does the step itself. Scrolling and opening a web page or a file it does itself in `teach` and `act` mode, with or without `allowActions`: they change nothing.
 5. The window is read again, and the next step starts from what is really there.
 
 As soon as a lesson starts, the agent's pointer says **Looking at** and the app's name, until the first step is ready. On a Mac that is not busy, that takes a few seconds. When the lesson starts from your voice, the agent first says "Sure, I'll show you on screen. Say stop when you're done." (in `watch` mode: "Go ahead, I'm watching.").
@@ -1380,7 +1381,7 @@ Say “stop” or press × to end
 
 The first line names the control of the current step ("this control" when it has no name), the second what you asked for. Between steps the pointer keeps the last two lines.
 
-A lesson stays in the app it started in. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit.
+A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit.
 
 A lesson also ends by itself when you have not done two steps in a row: the screen did not change and you said nothing. The agent says "I'll leave it there. Ask me to show you again whenever you like." and its pointer goes.
 
@@ -1394,7 +1395,42 @@ With `voice.look` set to `character`, the character points instead of the arrow.
 
 ![The name tag shown with the character look: Coder, Skip · 44s, × and the bubble "You asked: open the pulls page", with no arrow](/screenshots/voice/lesson-character-tag.png)
 
-A lesson starts in one of two ways: when presence mode chooses `teach`, `watch` or `act` for your question, or from a terminal.
+A lesson starts in one of two ways: when presence mode chooses `teach`, `watch` or `act` for your question, or from a terminal. In a live talk (the orb's Claude voice or Qwen Live), presence mode is only asked when your words are about the screen ("show me…", "teach me…", "scroll down", "open github.com", "click…", "fill…", "highlight…", "on my screen"), so plain talk does not wait for it.
+
+### Agents use the screen
+
+Any agent's session, on any channel (voice included), has the `agentx_computer` tool. It works with the AgentX Helper on this Mac:
+
+| Action | What it does | Needs `allowActions` |
+|---|---|---|
+| `look` | Lists the buttons, fields, links and text of the window in front, with where each sits | No |
+| `point` | Moves the agent's own drawn pointer to a control and outlines it, with a line in its bubble. Your mouse does not move | No |
+| `scroll` | Scrolls up, down, left or right, a number of lines or a page | No |
+| `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
+| `click` | Clicks a control | Yes |
+| `type` | Types into a field | Yes |
+| `key` | Presses a key or shortcut | Yes |
+
+So with `allowActions` off, an agent can find, show, scroll and open, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields and submit forms.
+
+Some rules always apply:
+
+- Send, submit, pay, delete, buy and Enter happen only after you said yes in the same turn.
+- It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
+- It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
+- The helper checks that a click lands on the control named, and does not type into a message box's send field.
+- While someone else holds the floor (a demo, a recording), nothing is shown or done.
+
+To let an agent click, type and press keys:
+
+1. **Terminal:** open `agentx.json` in a text editor.
+2. In the agent's `presence` block, set `allowActions` to `true`:
+   ```json
+   "helper": { "presence": { "allowActions": true } }
+   ```
+3. Save the file.
+
+Each use is written to the daemon log with its time, for example `[computer] helper point "People" readMs=298 overlayMs=0 totalMs=298`. The agent's pointer stays for 20 seconds after its last move.
 
 ### Start a lesson from the terminal
 
