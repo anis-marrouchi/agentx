@@ -286,8 +286,9 @@ export const eventSubscriptionSchema = z.object({
   match: z.string().min(1).optional(),
   delivery: z.enum(["pull", "digest", "notice", "wake"]).default("pull"),
   /** wake, and notice on an urgent event: no wake when the agent was
-   *  already woken this many times in the past hour. */
-  maxPerHour: z.number().int().min(1).max(60).default(4),
+   *  already woken this many times in the past hour. Unset: 4, or 2 for
+   *  an event from a peer (events/wake.ts, #1062 Event E). */
+  maxPerHour: z.number().int().min(1).max(60).optional(),
   /** wake only: what to do next when this event arrives. Added to the
    *  woken turn's message after the event itself (#1284). */
   prompt: z.string().min(1).max(2000).optional(),

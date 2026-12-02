@@ -28,7 +28,7 @@ export type WakeStatus =
   | "timed-out"
   /** Given up: too many retries, or the retry queue was full. */
   | "dropped"
-  /** Not woken: own-root, duplicate-root or rate-limit. */
+  /** Not woken: own-root, node-root, duplicate-root or rate-limit. */
   | "skipped"
   /** Kept as a notice for the agent's next run, no run of its own (#2654). */
   | "noticed"

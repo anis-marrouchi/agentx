@@ -22,7 +22,9 @@ function completed(bus: TypedEventBus, agentId: string, extra: Record<string, un
 describe("subscriptions config", () => {
   it("defaults delivery to pull and wake to 4 per hour", () => {
     const sub = eventSubscriptionSchema.parse({ kinds: ["task:completed"] })
-    expect(sub).toMatchObject({ kinds: ["task:completed"], delivery: "pull", maxPerHour: 4 })
+    expect(sub).toMatchObject({ kinds: ["task:completed"], delivery: "pull" })
+    // No default: the waker picks 4, or 2 for a peer event (#1062 Event E).
+    expect(sub.maxPerHour).toBeUndefined()
   })
 
   it("keeps subscriptions on an agent instead of stripping them", () => {
@@ -30,7 +32,7 @@ describe("subscriptions config", () => {
       node: { id: "n1", name: "n1" },
       agents: { a: { name: "A", workspace: "/tmp/a", subscriptions: [{ kinds: ["run"], nodes: ["n1"], match: "failed", delivery: "digest" }] } },
     })
-    expect(cfg.agents.a.subscriptions).toEqual([{ kinds: ["run"], nodes: ["n1"], match: "failed", delivery: "digest", maxPerHour: 4 }])
+    expect(cfg.agents.a.subscriptions).toEqual([{ kinds: ["run"], nodes: ["n1"], match: "failed", delivery: "digest" }])
   })
 
   it("rejects an unknown delivery, empty kinds and an out-of-range limit", () => {
