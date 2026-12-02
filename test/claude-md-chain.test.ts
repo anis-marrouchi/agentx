@@ -8,6 +8,7 @@ import {
   CLAUDE_MDS_OFF_ENV,
   claudeMdBlock,
   claudeMdFiles,
+  AUTO_MEMORY_MAX_CHARS,
   AUTO_MEMORY_MAX_LINES,
   withClaudeMdFiles,
   withOwnClaudeMd,
@@ -101,19 +102,34 @@ describe("autoMemoryBlock (#2000)", () => {
     expect(autoMemoryBlock(ws, home)).toBe("")
   })
 
-  it("caps only the rendered block, naming the file and the notes folder for the rest (#2009)", () => {
+  it("caps only the rendered block, keeping the newest notes and naming the file and the notes folder for the rest (#2891)", () => {
     const memDir = join(home, ".claude", "projects", ws.replace(/[^a-zA-Z0-9]/g, "-"), "memory")
     mkdirSync(memDir, { recursive: true })
     const lines = Array.from({ length: 150 }, (_, i) => `- [Note ${i + 1}](note_${i + 1}.md) — what the agent learned about topic ${i + 1}`)
     writeFileSync(join(memDir, "MEMORY.md"), lines.join("\n") + "\n")
     const block = autoMemoryBlock(ws, home, 4000)
-    const body = block.slice(block.indexOf("- [Note 1]"), block.lastIndexOf("</system-reminder>"))
+    const body = block.slice(block.indexOf("_("), block.lastIndexOf("</system-reminder>"))
     expect(body.length).toBeLessThanOrEqual(4001)
-    expect(block).toContain("- [Note 1](note_1.md)")
-    expect(block).not.toContain("- [Note 150](")
-    expect(block).toMatch(new RegExp(`_\\(\\d+ more notes not shown here\\. Read ${join(memDir, "MEMORY.md").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} for the full index; the notes are in `))
-    // No cap: the 200-line render as before.
-    expect(autoMemoryBlock(ws, home)).toContain("- [Note 150](")
+    expect(block).toContain("- [Note 150](note_150.md)")
+    expect(block).not.toContain("- [Note 1](")
+    expect(block).toMatch(new RegExp(`_\\(\\d+ earlier notes not shown here\\. Read ${join(memDir, "MEMORY.md").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} for the full index; the notes are in `))
+    // The default cap is 6,000 characters.
+    expect(AUTO_MEMORY_MAX_CHARS).toBe(6000)
+    const byDefault = autoMemoryBlock(ws, home)
+    expect(byDefault).toContain("- [Note 150](")
+    expect(byDefault).not.toContain("- [Note 1](")
+    expect(byDefault.slice(byDefault.indexOf("_("), byDefault.lastIndexOf("</system-reminder>")).length).toBeLessThanOrEqual(6001)
+    // 0: the 200-line render, uncut.
+    expect(autoMemoryBlock(ws, home, 0)).toContain("- [Note 1](")
+  })
+
+  it("a MEMORY.md under the cap is rendered whole, with no cut line", () => {
+    const memDir = join(home, ".claude", "projects", ws.replace(/[^a-zA-Z0-9]/g, "-"), "memory")
+    mkdirSync(memDir, { recursive: true })
+    writeFileSync(join(memDir, "MEMORY.md"), "- [A](a.md) — a\n- [B](b.md) — b\n")
+    const block = autoMemoryBlock(ws, home)
+    expect(block).toContain("- [A](a.md) — a\n- [B](b.md) — b")
+    expect(block).not.toContain("not shown here")
   })
 })
 

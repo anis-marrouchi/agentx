@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { onDemandContextNote } from "../src/agents/session-profile"
+import { DEFAULT_START_TOOLS, onDemandContextNote } from "../src/agents/session-profile"
 
 // #2009 part 1, step 5: a full Claude Code fresh start gets the landscape
 // on demand too, behind its own switch, session.fullContextOnDemand (off in
@@ -110,8 +110,15 @@ describe("the note of a full start", () => {
 describe("--tools on a full start", () => {
   const toolsOf = (args?: string[]) => (args && args.includes("--tools") ? args[args.indexOf("--tools") + 1] : undefined)
 
-  it("no list (the default): no --tools, as before", async () => {
+  it("no list (the default): the lean default list with ToolSearch (#2891)", async () => {
     await run(registry())
+    expect(calls[0].claudeArgs).toContain("--mcp-config")
+    expect(toolsOf(calls[0].claudeArgs)).toBe([...DEFAULT_START_TOOLS, "ToolSearch"].join(","))
+    expect(calls[0].claudeArgs).not.toContain("--strict-mcp-config")
+  })
+
+  it('["*"]: every built-in tool, no --tools', async () => {
+    await run(registry({ tools: ["*"] }))
     expect(calls[0].claudeArgs).toContain("--mcp-config")
     expect(calls[0].claudeArgs).not.toContain("--tools")
   })

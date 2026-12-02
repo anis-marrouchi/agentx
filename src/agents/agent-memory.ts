@@ -372,6 +372,30 @@ export function trimMemoryIndex(markdown: string, maxChars: number, note = MEMOR
   return out.join("\n").replace(/^\n+/, "")
 }
 
+/** Like trimMemoryIndex, but keeps the end: for an index whose newest
+ *  entries come last (Claude Code's MEMORY.md, #2891). Whole lines; the
+ *  note goes first and counts the earlier entries left out. */
+export function trimMemoryIndexTail(markdown: string, maxChars: number, note: string): string {
+  if (!maxChars || maxChars <= 0 || markdown.length <= maxChars) return markdown
+  const lines = markdown.replace(/\n+$/, "").split("\n")
+  const isEntry = (line: string) => line.startsWith("- ")
+  const total = lines.filter(isEntry).length
+  const noteFor = (left: number) => `_(${left} earlier ${note})_`
+  const reserve = noteFor(total).length + 2
+  const kept: string[] = []
+  let used = 0
+  let entries = 0
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const cost = lines[i].length + 1
+    if (used + cost > maxChars - reserve) break
+    kept.unshift(lines[i])
+    used += cost
+    if (isEntry(lines[i])) entries++
+  }
+  const left = total - entries
+  return left > 0 ? [noteFor(left), "", ...kept].join("\n") : kept.join("\n")
+}
+
 /** Whether git tracks `file` in `dir`. False when `dir` is not a git
  *  checkout or git is not installed. */
 function isGitTracked(dir: string, file: string): boolean {

@@ -55,10 +55,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function registry(tier: "claude-code" | "codex-cli" | "opencode" = "claude-code"): AgentRegistry {
+function registry(tier: "claude-code" | "codex-cli" | "opencode" = "claude-code", session?: Record<string, unknown>): AgentRegistry {
   const config = daemonConfigSchema.parse({
     jobState: { enabled: false },
     node: { id: "test", name: "test" },
+    ...(session ? { session } : {}),
     agents: { ops: { name: "Ops", tier, workspace: dir } },
   })
   const r = new AgentRegistry(config, () => {})
@@ -113,19 +114,30 @@ describe("agent memory index at the start (#2009 B1)", () => {
 
 // Review of PR #2035, item 1: Claude Code's auto-memory MEMORY.md lists its
 // newest notes last, and many are 15-21k characters. A top-kept cap hid
-// them, so only the agent memory index is capped by default; auto-memory
-// keeps Claude Code's own 200-line rule until #2002 step 4's hand trim.
-describe("auto-memory at the start (review item 1)", () => {
-  it("a large auto-memory index is rendered whole by default", async () => {
+// them. #2891 caps it by default from the top instead, keeping the newest.
+describe("auto-memory at the start (review item 1, #2891)", () => {
+  const writeLarge = () => {
     fakeHome.path = join(dir, "home")
     const file = autoMemoryPath(dir, fakeHome.path)
     mkdirSync(join(file, ".."), { recursive: true })
     const lines = Array.from({ length: 150 }, (_, i) => `- [Note ${i + 1}](note_${i + 1}.md) — what the agent learned about topic ${i + 1}, with some detail`)
     writeFileSync(file, lines.join("\n") + "\n")
     expect(lines.join("\n").length).toBeGreaterThan(12_000)
+  }
+
+  it("a large auto-memory index is cut by default, keeping the newest notes and naming the file", async () => {
+    writeLarge()
     await run(registry())
+    expect(calls[0].context).not.toContain("- [Note 1](note_1.md)")
+    expect(calls[0].context).toContain("- [Note 150](note_150.md)")
+    expect(calls[0].context).toContain("earlier notes not shown here. Read ")
+  })
+
+  it("session.autoMemoryMaxChars 0 renders it whole", async () => {
+    writeLarge()
+    await run(registry("claude-code", { autoMemoryMaxChars: 0 }))
     expect(calls[0].context).toContain("- [Note 1](note_1.md)")
     expect(calls[0].context).toContain("- [Note 150](note_150.md)")
-    expect(calls[0].context).not.toContain("more notes not shown here")
+    expect(calls[0].context).not.toContain("not shown here")
   })
 })

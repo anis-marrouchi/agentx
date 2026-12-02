@@ -321,7 +321,7 @@ When a conversation's memory is rotated or treated as stale.
 | `session.lean.settingSources` | list of `"user"` \| `"project"` \| `"local"` | `["project", "local"]` | Which Claude Code settings a lean session reads. Without `user`, the global `CLAUDE.md`, user skills, plugins and user-level tool servers stay out. `project` is the agent's workspace. |
 | `session.lean.contextOnDemand` | boolean | `true` | Leave the agent landscape, the chat history and the cross-chat context out of the prompt, and name the tools that fetch them instead. `false` pushes them as a full session does. Lean sessions only; full sessions have `session.fullContextOnDemand`. |
 | `session.fullContextOnDemand` | boolean | `true` | Leave the agent landscape out of a new full `claude-code` session and name the tool that fetches it instead. History and other chats stay in the prompt. Takes a daemon restart; `false` puts the landscape back. See [The landscape on full sessions](#the-landscape-on-full-sessions). |
-| `session.tools` | list of string | `[]` | Built-in Claude Code tools a session gets, full or lean, such as `Bash`, `Read`, `Edit`. Empty keeps every built-in tool. An agent that lacks a tool it needs fails mid-task. The `agentx` tools are not affected. `claude-code` agents only. See [Fewer built-in tools](#fewer-built-in-tools). |
+| `session.tools` | list of string | `[]` | Built-in Claude Code tools a session gets, full or lean, such as `Bash`, `Read`, `Edit`. Empty gives the default short list (below). `["*"]` keeps every built-in tool. An agent that lacks a tool it needs fails mid-task. The `agentx` tools are not affected. `claude-code` agents only. See [Fewer built-in tools](#fewer-built-in-tools). |
 | `session.toolsByChannel` | object of channel → list of string | `{}` | The same list per channel. A channel's own list wins over `session.tools`; an empty list falls back to it. |
 | `session.lean.tools`, `session.lean.toolsByChannel` | | | Moved to `session.tools` and `session.toolsByChannel`. Still read for one release where the new keys say nothing; the daemon prints a warning at start. |
 | `session.lean.agentxTools` | list of string | `[]` | The `agentx_` tools a lean session is told about, such as `agentx_channel_reply`. Empty lists every `agentx` tool. Saves little while `ToolSearch` is on. A name that is not an `agentx` tool fails `agentx config check`. `agentx_approval`, `agentx_request`, `agentx_events`, `agentx_attach_next`, `agentx_workflow`, `agentx_waiting`, `agentx_job_state` and `agentx_situation` are always kept, and so are `agentx_agents`, `agentx_recent`, `agentx_wiki_query` and `agentx_lookup` while `session.lean.contextOnDemand` is on. `claude-code` agents only. See [Fewer agentx tools](#fewer-agentx-tools). |
@@ -330,7 +330,8 @@ When a conversation's memory is rotated or treated as stale.
 | `session.triage.models.claude-code` | string | unset (off) | A cheaper Claude model, such as `claude-haiku-4-5-20251001`, for runs a GitHub triage event started. See [A cheaper model for triage events](#a-cheaper-model-for-triage-events). |
 | `session.triage.models.codex-cli` | string | unset (off) | The same for `codex-cli` agents, such as a `gpt-` model. |
 | `session.triage.actions` | list of string | `["labeled", "unlabeled", "closed"]` | GitHub issue and pull request actions that count as triage. A run uses the triage model only when every event it collected is in this list. |
-| `session.memoryIndexMaxChars` | number | `4000` | Longest the agent's own memory list may be where a new session shows it. `0` shows it whole. The cut keeps whole lines and ends with a line counting the entries left out and naming `.agentx-memory.md`, which holds them all. Only what the session shows is cut; the file stays whole. Claude Code's auto-memory list is not cut. See [The memory list at the start](#the-memory-list-at-the-start). |
+| `session.memoryIndexMaxChars` | number | `4000` | Longest the agent's own memory list may be where a new session shows it. `0` shows it whole. The cut keeps whole lines and ends with a line counting the entries left out and naming `.agentx-memory.md`, which holds them all. Only what the session shows is cut; the file stays whole. See [The memory list at the start](#the-memory-list-at-the-start). |
+| `session.autoMemoryMaxChars` | number | `6000` | Longest Claude Code's auto-memory list (`MEMORY.md`) may be where a new session shows it. `0` shows it whole (Claude Code's own first 200 lines). The cut keeps whole lines from the end, where the newest notes are, and starts with a line counting the earlier notes left out and naming `MEMORY.md` and its notes folder. The file stays whole. |
 | `session.observationPack.enabled` | boolean | `false` | Keep large tool results out of the conversation: the agent sees the start and the end of the result and the path of a file with the exact original. See [Large tool results](#large-tool-results). Turning it on takes a daemon restart; turning it off applies on save. |
 | `session.observationPack.limitBytes` | number (1024–1048576) | `10240` | A text result larger than this many bytes is replaced by an excerpt. |
 | `session.observationPack.headBytes` | number (0–65536) | `1024` | Bytes of the start of the original the agent sees. |
@@ -387,9 +388,11 @@ To see what a session on a channel is handed, before and after:
 
 #### Fewer built-in tools
 
-Every session, full or lean, carries the descriptions of every built-in Claude Code tool in its first turn. A shorter list makes every new session smaller: 13 tools instead of 25 saved about 3,100 tokens of a full session's first turn, measured on Claude Code 2.1.332. This is off until you set it, because an agent that needs a tool it does not have fails in the middle of its task.
+Every session, full or lean, carries the descriptions of its built-in Claude Code tools in its first turn. Since [#2891](https://github.com/anis-marrouchi/agentx/issues/2891) a session gets a short list by default: `Bash`, `Read`, `Edit`, `Write`, `Agent`, `Skill`, `WebSearch`, `WebFetch`, `TaskStop`, `Monitor` and `SendMessage`, plus `ToolSearch`. These are the built-in tools this node's sessions called in a 7-day count. Left out are tools they did not call (`Workflow`, `ScheduleWakeup`, `ReportFindings`, `NotebookEdit`, the `Cron` tools, `EnterWorktree`, `RemoteTrigger` and others) and `ListAgents`. On Claude Code 2.1.334 this made a first turn about 5,400 tokens smaller (19,888 to 14,448, with no tool servers). A name your Claude Code version does not have is ignored.
 
-To give sessions a short tool list:
+To keep every built-in tool, set `"session": { "tools": ["*"] }` (or `["*"]` for one channel in `toolsByChannel`) and restart the daemon.
+
+To give sessions a different list:
 
 1. **Terminal:** look at what the agent's tasks on that channel use. Run `agentx trace show <taskId>` on a few recent runs; the `tool_use` steps name the tools.
 2. **Terminal:** open `agentx.json` and set the list, for all channels or for one:
@@ -452,13 +455,21 @@ Older versions kept a copy of the agent's list in the workspace `CLAUDE.md`, bet
 - A `CLAUDE.md` that held nothing but the block is left as an empty file. It is not deleted.
 - A `CLAUDE.md` that git tracks in that workspace is not changed. The daemon log says so once: `… is tracked by git: its old AGENTX-MEMORY block was left in place; remove it by hand`. Remove the block yourself and commit the change.
 
-The agent's own list is cut to `session.memoryIndexMaxChars` characters, 4000 by default. Only what the session shows is cut; the file stays whole. Claude Code's auto-memory list is not cut: it lists its newest notes last, and Claude Code shows its first 200 lines. To change the cut:
+The agent's own list is cut to `session.memoryIndexMaxChars` characters, 4000 by default. Only what the session shows is cut; the file stays whole.
+
+Claude Code's auto-memory list (`MEMORY.md`) is cut to `session.autoMemoryMaxChars` characters, 6000 by default ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)). It lists its newest notes last, so the cut keeps the end and starts with a line such as `_(40 earlier notes not shown here. Read /path/to/MEMORY.md for the full index; the notes are in /path/to/memory.)_`. The agent reads the file or a note there when a task needs an older one. `0` shows the list whole, up to Claude Code's own 200 lines.
+
+To change the agent's own cut:
 
 1. **Terminal:** run `agentx memory index --agent <agent id>` and look at its length.
 2. **Terminal:** open `agentx.json` and set the cap, for example `"session": { "memoryIndexMaxChars": 6000 }`. `0` shows the list whole.
 3. **Terminal:** run `agentx daemon restart --when-idle`.
 
 The cut keeps whole lines, in the list's own order, and ends with a line such as `_(12 more memories not shown here. Read /path/to/workspace/.agentx-memory.md for the full index.)_`. The agent can read that file when a task needs more.
+
+#### Blocks sent once per session
+
+Some parts of the prompt are the same turn after turn: the agent landscape, the agent memory facts, the summary of the agent's other chats and the `[Job state]` rule. Since [#2891](https://github.com/anis-marrouchi/agentx/issues/2891) a resumed session gets each of them only when its text changed since the session last got it. The session already holds the earlier copy. A new session gets them all, and only a turn that went through counts as sent. There is no setting. The daemon log says what it left out: `unchanged blocks not sent again on <channel>:<chat>: landscape, job-state`.
 
 #### The landscape on full sessions
 

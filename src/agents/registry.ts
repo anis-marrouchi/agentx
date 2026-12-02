@@ -41,6 +41,7 @@ import { serializeOrigin, type RunOrigin } from "./resume/origin"
 import { outStamp, outStampTrim, type OutStamp } from "./output-stamps"
 import { buildTimeLimitNote, DEFAULT_TIME_LIMIT_SETTINGS, handedOffTimeLimitError, planTimeLimit, reportedTimeLimitError } from "./resume/time-limit"
 import { describeJobState, JOB_STATE_ASK, JOB_STATE_RULE, jobStateInText, needsJobState, stalledLine, stateOnAnswer, withoutStateLines, type JobState } from "./run-state"
+import { changedTurnBlocks } from "./turn-blocks"
 import { isQuietAnswer } from "@/crons/quiet"
 import { withoutExitMarker } from "@/crons/exit-check"
 import { emitSignal } from "@/improve/signals"
@@ -4783,6 +4784,26 @@ export class AgentRegistry {
       screen: task.context?.screen,
     }, this.config.voice?.spokenMaxChars ?? SPOKEN_MAX_CHARS)
     if (surface.line && this.config.situations?.surfaces?.mode !== "active") this.log(`[${task.agentId}] surface (shadow) ${channel}:${chatId}: ${surface.pick?.id} limit=${surface.pick?.maxChars ?? "-"} — ${surface.line}`)
+    // #2891: a resumed session already holds the copy of each per-turn
+    // block an earlier turn sent; only a changed one goes again
+    // (turn-blocks.ts). Hashes are kept once the turn went through.
+    // Read here, after the planner may have dropped the session above.
+    const landscapeBlock = (isCodexCli || leanOnDemand || fullLandscapeOnDemand || isCodingChannelContext(channel, runDef.tier))
+      ? undefined
+      : this.landscape?.getForAgent(task.agentId)
+    const turnBlocks = isolated || isStructuredOutput
+      ? null
+      : changedTurnBlocks(this.sessions.getSession(task.agentId, channel, chatId).blockHashes, {
+          landscape: landscapeBlock,
+          memory: memoryContext || undefined,
+          "cross-chat": crossChatContext || undefined,
+          "job-state": task.message.includes(JOB_STATE_RULE) ? JOB_STATE_RULE : undefined,
+        }, !resumeSessionId)
+    if (turnBlocks?.skipped.length) {
+      this.log(`[${task.agentId}] unchanged blocks not sent again on ${channel}:${chatId}: ${turnBlocks.skipped.join(", ")}`)
+      if (turnBlocks.skipped.includes("memory")) memoryFacts = []
+      if (turnBlocks.skipped.includes("job-state")) task.message = task.message.replace(JOB_STATE_RULE, "")
+    }
     const contextInput: ContextInput = {
       channel,
       chatId,
@@ -4804,9 +4825,7 @@ export class AgentRegistry {
       // agents still get the landscape — that's where peer discovery matters.
       // Lean sessions, and full Claude Code ones with the switch on (#2009),
       // fetch it with agentx_agents (landscape=true) instead.
-      landscape: (isCodexCli || leanOnDemand || fullLandscapeOnDemand || isCodingChannelContext(channel, runDef.tier))
-        ? undefined
-        : this.landscape?.getForAgent(task.agentId),
+      landscape: turnBlocks ? turnBlocks.send.landscape : landscapeBlock,
       channelMeta: task.context?.channelMeta,
       mediaPath: task.context?.mediaPath,
       mediaType: task.context?.mediaType,
@@ -4822,8 +4841,8 @@ export class AgentRegistry {
       // layered `sessionHistory` (full buildHistoryContext, scoped by
       // resumeSessionId presence) otherwise.
       sessionHistory: sessionHistoryOverride ?? sessionHistory,
-      memoryContext: memoryContext || undefined,
-      crossChatContext: crossChatContext || undefined,
+      memoryContext: (turnBlocks ? turnBlocks.send.memory : memoryContext) || undefined,
+      crossChatContext: (turnBlocks ? turnBlocks.send["cross-chat"] : crossChatContext) || undefined,
       longMemoryRecall: longMemoryRecall || undefined,
       // The one line that stands in for the three layers above on a fresh
       // lean session; a resumed one already saw it. A full fresh start gets
@@ -5304,10 +5323,9 @@ export class AgentRegistry {
         }
         const local = await this.inTaskWorktree(runDef, taskWithSystemPrompt, { sessionKept: sessionBefore })
         if (local.refused) return { content: "", error: local.refused } as AgentResponse
-        // Claude Code's auto-memory is not cut: it lists its newest notes
-        // last, and Claude Code's own 200-line rule is kept until the hand
-        // trim of #2002 step 4 (review of PR #2035).
-        const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources)
+        // Claude Code's auto-memory is cut from the top (#2891): it lists
+        // its newest notes last; the cut line names the file to Read.
+        const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources, undefined, this.config.session.autoMemoryMaxChars)
         // The two memory indexes, volatile, go first in the task text and
         // only on a fresh start: a resumed session already has them.
         // Structured JSON-only tasks omit them so the user turn stays clean.
@@ -5358,6 +5376,8 @@ export class AgentRegistry {
       }
 
       finalResponse = response
+      // Only a turn that went through counts as sent (turn-blocks.ts).
+      if (turnBlocks && !response.error) this.sessions.setBlockHashes(task.agentId, channel, chatId, turnBlocks.hashes)
 
       // Split this request's tokens into tier1/tier2 buckets so subscribers
       // (sqlite usage_daily, audit, dashboard) record both lanes. The same

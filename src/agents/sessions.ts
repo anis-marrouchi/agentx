@@ -61,6 +61,9 @@ export interface Session {
   /** Hash of the Rules Registry block this native session last got (#809).
    *  A resumed session gets the block again only when it differs. */
   rulesHash?: string
+  /** Hashes of the per-turn blocks (landscape, memory, cross-chat, job
+   *  state) this native session last got (#2891, turn-blocks.ts). */
+  blockHashes?: Record<string, string>
   /** The chat this one's native session was continued from (#2010), set by
    *  continueFrom for a topic resume only. Only a pointer: the session-continuity seat reads the
    *  source's last user message from it while this chat has none of its
@@ -454,6 +457,7 @@ export class SessionStore {
       lastTurnInputTokens: prev?.lastTurnInputTokens,
       lastTurnContextTokens: prev?.lastTurnContextTokens,
       rulesHash: prev?.rulesHash,
+      blockHashes: prev?.blockHashes,
     }
 
     this.cache.set(key, session)
@@ -583,6 +587,7 @@ export class SessionStore {
     dst.lastTurnInputTokens = src.lastTurnInputTokens
     dst.lastTurnContextTokens = src.lastTurnContextTokens
     dst.rulesHash = src.rulesHash
+    dst.blockHashes = src.blockHashes
     dst.updatedAt = src.updatedAt
     // Only a topic resume (#2010, setting on) leaves the pointer; every
     // other continuation stays as before and drops one left over.
@@ -1132,6 +1137,7 @@ export class SessionStore {
     delete session.lastTurnInputTokens
     delete session.lastTurnContextTokens
     delete session.rulesHash
+    delete session.blockHashes
     session.updatedAt = new Date().toISOString()
     this.save(session)
   }
@@ -1154,6 +1160,14 @@ export class SessionStore {
     this.save(session)
   }
 
+  /** Record the per-turn block hashes this session got (#2891, turn-blocks.ts). */
+  setBlockHashes(agentId: string, channel: string, chatId: string, hashes: Record<string, string>): void {
+    const session = this.getSession(agentId, channel, chatId)
+    if (JSON.stringify(session.blockHashes ?? {}) === JSON.stringify(hashes)) return
+    session.blockHashes = hashes
+    this.save(session)
+  }
+
   /**
    * Reset the entire AgentX-side conversation for a delegated fresh session.
    * Claude needs the native session id cleared; Codex and other non-native
@@ -1173,6 +1187,7 @@ export class SessionStore {
     delete session.lastTurnInputTokens
     delete session.lastTurnContextTokens
     delete session.rulesHash
+    delete session.blockHashes
     session.updatedAt = new Date().toISOString()
     this.save(session)
   }

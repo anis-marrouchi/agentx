@@ -37,12 +37,10 @@ export interface LeanProfileConfig {
   mcpServers: string[]
   settingSources: SettingSource[]
   contextOnDemand: boolean
-  /** Built-in Claude Code tools a lean session gets (`--tools`). Empty:
-   *  every built-in tool, as today. The built-in tool schemas are about
-   *  14k tokens of the first turn, so this is the lever that gets a lean
-   *  start under 20k; an agent that lacks a tool it needs fails mid-task,
-   *  so lists stay opt-in. ToolSearch is always added to a list, so the
-   *  agentx MCP tools stay deferred (see withToolSearch). */
+  /** Built-in Claude Code tools a lean session gets (`--tools`). Empty or
+   *  `["*"]`: every built-in tool. leanConfig fills DEFAULT_START_TOOLS
+   *  when no list is set (#2891). ToolSearch is always added to a list, so
+   *  the agentx MCP tools stay deferred (see withToolSearch). */
   tools: string[]
   /** Per-channel tool lists; a non-empty entry wins over `tools`. */
   toolsByChannel: Record<string, string[]>
@@ -128,8 +126,25 @@ export const AGENTX_ON_DEMAND_TOOLS: readonly string[] = ["agentx_agents", "agen
 export function leanTools(lean: LeanProfileConfig, channel?: string): string[] {
   const own = channel ? lean.toolsByChannel?.[channel] : undefined
   const list = own && own.length ? own : (lean.tools ?? [])
+  if (list.includes(ALL_TOOLS)) return []
   return Array.from(new Set(list.map((t) => t.trim()).filter(Boolean)))
 }
+
+/** A tool list of `["*"]` keeps every built-in tool (no `--tools`). */
+export const ALL_TOOLS = "*"
+
+/** The built-in tools a claude-code start gets when no list is set (#2891).
+ *  Every built-in tool called in a 7-day count of this node's Claude Code
+ *  sessions (2026-11-25 to 12-02) but ListAgents, which costs ~1.3k tokens
+ *  for 26 calls (SendMessage reaches an agent by name). Left out: Cron*,
+ *  DesignSync, Enter/ExitWorktree, ListAgents, McpTaskCheck, NotebookEdit,
+ *  PushNotification, RemoteTrigger, ReportFindings, ScheduleWakeup and
+ *  Workflow: about 5.4k tokens of every turn on Claude Code 2.1.334.
+ *  WebFetch is kept for Claude Code versions that still have it (a name a
+ *  version does not have is ignored). ToolSearch is added to every list. */
+export const DEFAULT_START_TOOLS: readonly string[] = [
+  "Bash", "Read", "Edit", "Write", "Agent", "Skill", "WebSearch", "WebFetch", "TaskStop", "Monitor", "SendMessage",
+]
 
 /** The agentx MCP tools a lean session on `channel` lists: the channel's
  *  own list when one is set, else the shared `agentxTools` list, plus the
@@ -171,7 +186,8 @@ export function resolveSessionProfile(
  *  the old `lean.*` keys read where the new ones say nothing. */
 export function leanConfig(config: Partial<SessionProfileConfig> | undefined): LeanProfileConfig {
   const lean = { ...DEFAULT_LEAN, ...(config?.lean ?? {}) }
-  const shared = config?.tools?.length ? config.tools : lean.tools
+  // Neither list set: the lean default (#2891); `["*"]` keeps every tool.
+  const shared = config?.tools?.length ? config.tools : lean.tools?.length ? lean.tools : [...DEFAULT_START_TOOLS]
   const byChannel = { ...lean.toolsByChannel }
   for (const [channel, list] of Object.entries(config?.toolsByChannel ?? {})) {
     if (list.length) byChannel[channel] = list

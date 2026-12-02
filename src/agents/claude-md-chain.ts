@@ -12,7 +12,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, parse, resolve, sep } from "node:path"
-import { trimMemoryIndex } from "./agent-memory"
+import { trimMemoryIndexTail } from "./agent-memory"
 
 /** Claude Code 2.1.329: when set, no CLAUDE.md, rule, import or MEMORY.md
  *  is loaded. Setting sources (hooks, permissions) are untouched. */
@@ -133,18 +133,22 @@ export function autoMemoryPath(cwd: string, home = homedir()): string {
 /** Claude Code reads only the first 200 lines of MEMORY.md. */
 export const AUTO_MEMORY_MAX_LINES = 200
 
+/** The default cap of the rendered MEMORY.md (#2891): about 1.5k tokens. */
+export const AUTO_MEMORY_MAX_CHARS = 6000
+
 /** MEMORY.md as Claude Code renders it, for the task text. Empty when the
- *  file does not exist. With `maxChars` > 0 only the rendered text is cut
- *  further (#2009, whole lines); its closing line names the file and the
- *  notes folder. The file itself stays whole. A start passes no cap: the
- *  newest notes come last and a top-kept cut would hide them. */
-export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = 0): string {
+ *  file does not exist. With `maxChars` > 0 (default AUTO_MEMORY_MAX_CHARS)
+ *  only the rendered text is cut, whole lines, keeping the end: the newest
+ *  notes come last (#2891). Its first line counts the earlier notes left
+ *  out and names the file and the notes folder, which the agent can Read.
+ *  The file itself stays whole. 0 renders it uncut. */
+export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = AUTO_MEMORY_MAX_CHARS): string {
   const path = autoMemoryPath(cwd, home)
   const content = readText(path)
   if (content === null) return ""
   // Claude Code drops the file's final newline before closing the block.
   const lines = content.trimEnd().split("\n").slice(0, AUTO_MEMORY_MAX_LINES).join("\n")
-  const capped = trimMemoryIndex(lines, maxChars, `notes not shown here. Read ${path} for the full index; the notes are in ${dirname(path)}.`)
+  const capped = trimMemoryIndexTail(lines, maxChars, `notes not shown here. Read ${path} for the full index; the notes are in ${dirname(path)}.`)
   return `<system-reminder>${section(path, AUTO_MEMORY, capped)}${FOOTER}`
 }
 
@@ -153,11 +157,11 @@ export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = 0): st
  *  worktree when there is one, else the workspace) in front of its system
  *  prompt, and return MEMORY.md for the task text. Other tasks pass through. */
 export function withClaudeMdFiles<T extends { cwd?: string; systemPromptAppend?: string; ownClaudeMd?: boolean }>(
-  task: T, workspace: string | undefined, sources: SettingSource[], home = homedir(),
+  task: T, workspace: string | undefined, sources: SettingSource[], home = homedir(), memoryMaxChars = AUTO_MEMORY_MAX_CHARS,
 ): { task: T; autoMemory: string } {
   const cwd = task.cwd ?? workspace
   if (!task.ownClaudeMd || !cwd) return { task, autoMemory: "" }
   const systemPromptAppend = [claudeMdBlock(cwd, sources, home), task.systemPromptAppend ?? ""]
     .filter((s) => s.trim().length > 0).join("\n\n") || undefined
-  return { task: { ...task, systemPromptAppend }, autoMemory: autoMemoryBlock(cwd, home) }
+  return { task: { ...task, systemPromptAppend }, autoMemory: autoMemoryBlock(cwd, home, memoryMaxChars) }
 }
