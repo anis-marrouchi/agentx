@@ -10,6 +10,8 @@ import { RulesPageSync } from "@/agents/rules-page-sync"
 import { SessionMonitor, discoverClis, readMonitorBody, reviewWithClaudeCost } from "./session-monitor"
 import { workflowHealth, scanRuns } from "./workflow-health"
 import { AssistantStore } from "./assistant-store"
+import { makeRecap } from "./assistant-recap"
+import { claudeModelCall } from "@/wiki/model-call"
 import { resolveClient, parseWorkRef, listClients, type BusinessShape } from "@/business/clients"
 import { createServer, type IncomingMessage, type ServerResponse } from "http"
 import { closeSync, constants as fsConstants, createReadStream, fstatSync, openSync } from "fs"
@@ -1258,6 +1260,12 @@ export class AgentXDaemon {
         this.sessionMonitor = new SessionMonitor(db)
         this.sessionMonitor.start()
         this._assistant = new AssistantStore(db)
+        // "What I asked" (#2724): a long request's one-line recap, made once
+        // by a tool-less model call in the background; a short one needs none.
+        this._assistant.setRecapper(
+          (asked) => makeRecap(asked, claudeModelCall, (e) => this.log(`[assistant] recap not made, first line kept: ${e instanceof Error ? e.message : String(e)}`)),
+          (e) => this.log(`[assistant] recap not stored: ${e instanceof Error ? e.message : String(e)}`),
+        )
         this.calls = this.createCallService(new CallStore(db))
         this.voiceRequests = new VoiceRequestStore(db)
         this.waTriage = this.createWhatsappTriage(db)
@@ -7635,7 +7643,7 @@ export class AgentXDaemon {
           const files = acceptAttachments(agentDef.workspace || null, body?.attachments)
           // The title is the question, never the attachment list.
           if (!thread) thread = store.createThread(agentId, body?.node ?? null, message)
-          const seq = store.appendTurn(thread.id, files.length ? `${message}\n\n${attachedLine(files)}` : message)
+          const seq = store.appendTurn(thread.id, files.length ? `${message}\n\n${attachedLine(files)}` : message, message)
 
           // Context is data the operator's screen produced, never instructions.
           const ctx = JSON.stringify(body?.context ?? {}).slice(0, 4000)

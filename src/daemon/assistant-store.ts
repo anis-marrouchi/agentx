@@ -11,6 +11,10 @@
 // another tab.
 
 import type Database from "better-sqlite3"
+import { quickRecap } from "./assistant-recap"
+
+/** Makes the recap of a long request (assistant-recap.ts makeRecap); never throws. */
+export type Recapper = (asked: string) => Promise<string>
 
 export interface AssistantMessage {
   seq: number
@@ -30,6 +34,10 @@ export interface AssistantMessage {
   /** pending assistant rows only: what the run is doing now, in plain words
    *  ("Searching the web", #2838). Kept in memory, never written. */
   doing?: string
+  /** user rows only: what was asked, in one line (#2724). Made once when
+   *  the question is stored; absent until a long request's summary is back,
+   *  and on turns stored before the column. */
+  recap?: string
 }
 export interface AssistantThread {
   id: string
@@ -43,6 +51,8 @@ export interface AssistantThread {
 export class AssistantStore {
   /** `${threadId}:${seq}` → the newest step line of a pending run (#2838). */
   private doingNow = new Map<string, string>()
+  private recapper: Recapper | null = null
+  private recapFailed: (err: unknown) => void = () => {}
 
   constructor(private db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS assistant_threads (
@@ -58,6 +68,7 @@ export class AssistantStore {
     const cols = db.prepare("PRAGMA table_info(assistant_messages)").all() as Array<{ name: string }>
     if (!cols.some(c => c.name === "task_id")) db.exec("ALTER TABLE assistant_messages ADD COLUMN task_id TEXT")
     if (!cols.some(c => c.name === "notice")) db.exec("ALTER TABLE assistant_messages ADD COLUMN notice TEXT")
+    if (!cols.some(c => c.name === "recap")) db.exec("ALTER TABLE assistant_messages ADD COLUMN recap TEXT")
     // A turn in flight when the daemon stopped is never coming back; leaving
     // it "pending" would spin the drawer forever.
     db.prepare("UPDATE assistant_messages SET status='error', content=?, notice=NULL WHERE status='pending'")
@@ -94,8 +105,10 @@ export class AssistantStore {
   }
 
   messages(threadId: string): AssistantMessage[] {
-    const rows = this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice
-      FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as AssistantMessage[]
+    const rows = (this.db.prepare(`SELECT seq, role, content, status, created_at AS createdAt, task_id AS taskId, notice, recap
+      FROM assistant_messages WHERE thread_id=? ORDER BY seq`).all(threadId) as Array<AssistantMessage & { recap: string | null }>)
+      // Only a user row with a recap carries the field.
+      .map(({ recap, ...m }) => (recap != null && m.role === "user" ? { ...m, recap } : m))
     if (!this.doingNow.size) return rows
     return rows.map((m) => {
       const doing = m.status === "pending" ? this.doingNow.get(`${threadId}:${m.seq}`) : undefined
@@ -115,9 +128,19 @@ export class AssistantStore {
       created_at AS createdAt, updated_at AS updatedAt FROM assistant_threads WHERE id=?`).get(id) as any
   }
 
+  /** Who makes the recap of a long request (#2724). Without one, a long
+   *  request keeps no recap and the page shows its first line. */
+  setRecapper(fn: Recapper | null, onError?: (err: unknown) => void): void {
+    this.recapper = fn
+    if (onError) this.recapFailed = onError
+  }
+
   /** Append the question and a placeholder for its answer. Returns the seq of
-   *  the placeholder so the caller can resolve it when the agent replies. */
-  appendTurn(threadId: string, question: string): number {
+   *  the placeholder so the caller can resolve it when the agent replies.
+   *  `asked`: the words the recap is made from, when `question` carries more
+   *  (the attached files' line). A short request is its own recap; a long
+   *  one is summarised in the background, once (#2724). */
+  appendTurn(threadId: string, question: string, asked: string = question): number {
     const now = Date.now()
     const next = (this.db.prepare("SELECT COALESCE(MAX(seq),-1) AS s FROM assistant_messages WHERE thread_id=?")
       .get(threadId) as { s: number }).s + 1
@@ -128,7 +151,23 @@ export class AssistantStore {
       insert.run(threadId, next + 1, "assistant", "", "pending", now)
       this.db.prepare("UPDATE assistant_threads SET updated_at=? WHERE id=?").run(now, threadId)
     })()
+    const quick = quickRecap(asked)
+    if (quick !== null) this.setRecap(threadId, next, quick)
+    else if (this.recapper) {
+      const recapper = this.recapper
+      // A closed database (shutdown) is the only way this fails: the turn
+      // then shows its first line, as an old one does.
+      void recapper(asked).then((line) => this.setRecap(threadId, next, line)).catch(this.recapFailed)
+    }
     return next + 1
+  }
+
+  /** Keep a question's recap. Written once: a recap already there stays,
+   *  and a thread deleted meanwhile takes nothing. */
+  private setRecap(threadId: string, seq: number, recap: string): void {
+    if (!recap) return
+    this.db.prepare("UPDATE assistant_messages SET recap=? WHERE thread_id=? AND seq=? AND role='user' AND recap IS NULL")
+      .run(recap, threadId, seq)
   }
 
   /** The run answering a pending row has started. */
