@@ -2,6 +2,26 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.373.0](https://github.com/anis-marrouchi/agentx/compare/v0.372.0...v0.373.0) (2026-12-02)
+
+
+### Features
+
+* **calls:** agent calls also go to the Android app over FCM ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713) PR 2) ([#2948](https://github.com/anis-marrouchi/agentx/issues/2948)) ([f152d89](https://github.com/anis-marrouchi/agentx/commit/f152d89fd60f66e8ae1dfd56c4a625f15faf4c12))
+* **calls:** check open live talks before ringing; same agent says it in the talk ([#2854](https://github.com/anis-marrouchi/agentx/issues/2854)) ([#2873](https://github.com/anis-marrouchi/agentx/issues/2873)) ([f75740d](https://github.com/anis-marrouchi/agentx/commit/f75740dddaaeee6a7beee383df122a73c661aff8))
+* **calls:** presence picks the Mac orb or the phone ([#2854](https://github.com/anis-marrouchi/agentx/issues/2854)) ([#2876](https://github.com/anis-marrouchi/agentx/issues/2876)) ([546f795](https://github.com/anis-marrouchi/agentx/commit/546f7952cf997786de7d054872d534f713baf109))
+* **daemon:** self-care loop senses the machine and does the safe fixes ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914) PR 1) ([#2933](https://github.com/anis-marrouchi/agentx/issues/2933)) ([4a13c38](https://github.com/anis-marrouchi/agentx/commit/4a13c3817d136e8c2a768ccb3f3099f706f42500))
+* **hub:** Mobile app page follows orca-design (Hub review batch 14) ([#2947](https://github.com/anis-marrouchi/agentx/issues/2947)) ([95a70e6](https://github.com/anis-marrouchi/agentx/commit/95a70e62ec3e0f5b6519073dc9e6c908bff66a40))
+
+
+### Bug Fixes
+
+* **calls:** call-back speaks its own item; no ring right after a hang-up ([#2957](https://github.com/anis-marrouchi/agentx/issues/2957)) ([#2958](https://github.com/anis-marrouchi/agentx/issues/2958)) ([7b4b973](https://github.com/anis-marrouchi/agentx/commit/7b4b9731ab31de1bc0097eb8633cd8df14422c8f))
+* **calls:** keep FCM tokens on a bare 404, ring without VAPID keys ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713)) ([#2959](https://github.com/anis-marrouchi/agentx/issues/2959)) ([260a414](https://github.com/anis-marrouchi/agentx/commit/260a414dbbde0dd6c8ee78c8255d9ec05cda3a36))
+* **hub:** Task page run node, Stop guard, run= follow ([#2478](https://github.com/anis-marrouchi/agentx/issues/2478) C1-C3) ([#2930](https://github.com/anis-marrouchi/agentx/issues/2930)) ([997bd43](https://github.com/anis-marrouchi/agentx/commit/997bd436ef9cfc9c49c62fb3d5a3ff4835463cae))
+* **orb:** live talk shows the words being said, hint under them ([#2950](https://github.com/anis-marrouchi/agentx/issues/2950)) ([#2951](https://github.com/anis-marrouchi/agentx/issues/2951)) ([cd80ed9](https://github.com/anis-marrouchi/agentx/commit/cd80ed9354d5b02398db60231e708984d2a2c021))
+* **voice:** bracket an IPv6 bound host in the daemon's own /ask URL ([#2953](https://github.com/anis-marrouchi/agentx/issues/2953)) ([abb3fc4](https://github.com/anis-marrouchi/agentx/commit/abb3fc47ecdd9c7c4c6389850020b928f2fc52e8)), closes [#2825](https://github.com/anis-marrouchi/agentx/issues/2825)
+
 ## [0.372.0](https://github.com/anis-marrouchi/agentx/compare/v0.371.0...v0.372.0) (2026-12-02)
 
 
