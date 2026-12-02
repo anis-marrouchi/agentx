@@ -26,6 +26,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Activity | `src/hub/pages/ShellActivity.tsx` | #2491 (d63a0e79) | `wall-activity.client.ts`: frozen |
 | Org | `src/hub/pages/ShellOrg.tsx` | #2622 | `wall-org.client.ts`: frozen |
 | Wiki (in the shell, the Hub's look on `/admin/wiki/`) | `src/hub/pages/ShellWiki.tsx`, data `src/hub/wiki.ts`; the wiki itself `src/wiki/serve.ts` | #2457 Wiki PR | none: `/admin/wiki/` stays the wiki's own page |
+| Sessions (running now, paused, machines, coming up) | `src/hub/pages/ShellSessions.tsx`, data `src/hub/sessions.ts` | #2457 Sessions PR | `wall-live.client.ts`: frozen; Spaces still play there |
 | Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4) | none |
 | Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa) | none |
@@ -48,6 +49,7 @@ The **Hub screen gate** check (`scripts/hub-screen-gate.mjs`) reads this table f
 | `src/daemon/ui/pages/wall-workflows.client.ts` | frozen | `ShellWorkflows.tsx` |
 | `src/daemon/ui/pages/wall-activity.client.ts` | frozen | `ShellActivity.tsx` |
 | `src/daemon/ui/pages/wall-org.client.ts` | frozen | `ShellOrg.tsx` |
+| `src/daemon/ui/pages/wall-live.client.ts` | frozen | `ShellSessions.tsx` (joining and starting a Space still open the old Live page) |
 
 Files the React Hub still imports (`hub-agents.ts`, `hub-folds.ts`, `wall-feed-model.ts`, `wall-files.ts`, `wall-sidebar.ts`, `wall-tree.ts`) are shared code, not frozen.
 

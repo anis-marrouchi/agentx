@@ -145,6 +145,8 @@ export class SimBackend {
         return t ? ok({ node: SIM_NODE, thread: { id: t.id, agentId: t.agentId, node: null }, messages: t.messages }) : { status: 404, json: { error: "no such thread" } }
       }
       if (p === "/api/live") return ok({ quick: true, nodes: [{ ...this.liveNode(), ...liveExtras(this.ctx) }] })
+      // Sessions › Find CLI sessions (#2457): a demo computer runs none.
+      if (p === "/api/admin/wall/live/discover") return ok({ sessions: [], processes: [] })
       if (p === "/api/admin/wall") {
         const posts = [...this.requests.values()].map((r) => r.post).sort((a, b) => b.lastMoveAt - a.lastMoveAt)
         return ok({ owner: true, pending: false, posts, ...pagesWall(this.ctx) })
