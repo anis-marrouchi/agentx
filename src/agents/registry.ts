@@ -946,6 +946,8 @@ interface AgentState {
   id: string
   def: AgentDef
   activeTasks: number
+  /** Live talk turns among activeTasks: they run in their own lane (#2902). */
+  liveTalks: number
   totalTasks: number
   lastActive?: Date
   errors: number
@@ -1214,6 +1216,7 @@ export class AgentRegistry {
         id,
         def,
         activeTasks: 0,
+        liveTalks: 0,
         totalTasks: 0,
         errors: 0,
         runningTasks: [],
@@ -1533,9 +1536,13 @@ export class AgentRegistry {
   /** No new run may start: every slot is taken, or an engine switch waits
    *  for the runs still going (#2101), so every run that starts after the
    *  switch, queued ones too, starts on the new engine. */
-  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot">): boolean {
-    return state.activeTasks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
-      || (state.activeTasks > 0 && this.pendingTiers.has(state.id))
+  private slotFull(state: AgentState, task?: Pick<AgentTask, "extraSlot" | "liveTalk">): boolean {
+    if (state.activeTasks > 0 && this.pendingTiers.has(state.id)) return true
+    // A live talk turn has its own lane (#2902): it never waits for the
+    // agent's other runs, nor for work it handed over, and takes no slot
+    // from them.
+    if (task?.liveTalk) return false
+    return state.activeTasks - state.liveTalks >= state.def.maxConcurrent + (task?.extraSlot ? 1 : 0)
   }
 
   /** Whether a CLI command is installed, from the node's program check
@@ -3166,7 +3173,7 @@ export class AgentRegistry {
         owner: person?.role === "owner",
         // The turn of a live talk: the person hears silence while it waits,
         // so the session cap does not hold it (#2839: 43 s in this queue).
-        live: !!task.extraSlot,
+        live: !!(task.extraSlot || task.liveTalk),
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
@@ -3187,6 +3194,7 @@ export class AgentRegistry {
           && !(voiceKey && voiceKey !== voiceClaim && (this.voiceClaims.has(voiceKey) || this.messageQueue.isBusy(task.agentId, qChannel, qChatId))),
         onStart: () => {
           state.activeTasks++
+          if (task.liveTalk) state.liveTalks++
           if (voiceKey && !voiceClaim) { voiceClaim = voiceKey; this.voiceClaims.add(voiceKey) }
         },
         signal: task.callerSignal,
@@ -3205,6 +3213,7 @@ export class AgentRegistry {
     } else {
       dropVoiceClaim()
       state.activeTasks++
+      if (task.liveTalk) state.liveTalks++
     }
 
     // A flushed queued message that waited long enough for its subject to
@@ -3527,6 +3536,7 @@ export class AgentRegistry {
       if (deadline) clearTimeout(deadline)
       clearPreSpawnDeadline()
       state.activeTasks--
+      if (task.liveTalk) state.liveTalks--
       this.applyPendingTier(state)
       this.admissionTickets.get(task)?.release()
       // Remove this run from the running-tasks list.

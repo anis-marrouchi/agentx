@@ -117,6 +117,15 @@ export class HandoffTap {
 
 /** Longest result of handed-over work told to the next turn. */
 const RESULT_NOTE_MAX = 1_500
+/** Longest brief of still-running work told to a turn. */
+const BRIEF_NOTE_MAX = 300
+
+/** Handed-over work still running, as a turn is told it (#2902 step 5),
+ *  so the talk answers "still on it" from what it knows of the progress. */
+export function runningNote(brief: string, forMs: number, doing?: string): string {
+  const step = doing ? ` Its last step: ${doing}.` : " No step yet."
+  return `[Work you handed over is still running (${Math.round(forMs / 1000)} s so far): ${brief.slice(0, BRIEF_NOTE_MAX)}.${step} If the person asks about it, say where it is; do not hand it over again.]`
+}
 
 /** A filler line, never the same as `last`. */
 export function pickFiller(last: string, random: () => number = Math.random): string {
@@ -139,8 +148,9 @@ export interface ClaudeVoiceDeps {
   /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
   talkModel?: string
   /** Runs handed-over work on the agent's own model, outside the talk's
-   *  chat; resolves with its answer (#2902). */
-  work?: (agent: string, brief: string) => Promise<string>
+   *  chat; resolves with its answer (#2902). `onStep` gets each step it
+   *  takes, in plain words, while it runs. */
+  work?: (agent: string, brief: string, onStep?: (doing: string) => void) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -184,6 +194,8 @@ export class ClaudeVoiceSession {
   private lastFiller = ""
   /** Results of handed-over work, told to the next turn (#2902). */
   private results: string[] = []
+  /** Handed-over work still running, by the turn that handed it over. */
+  private running = new Map<number, { brief: string; at: number; doing?: string }>()
   private startedAt: number
   private now: () => number
 
@@ -393,9 +405,11 @@ export class ClaudeVoiceSession {
     }
     t.asking = true
     const told = this.results.splice(0)
-    const message = told.length
-      ? `${told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.slice(0, RESULT_NOTE_MAX)}]`).join("\n")}\n${t.words}`
-      : t.words
+    const notes = [
+      ...told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.slice(0, RESULT_NOTE_MAX)}]`),
+      ...[...this.running.values()].map((w) => runningNote(w.brief, this.now() - w.at, w.doing)),
+    ]
+    const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
     try {
       const answer = await this.d.ask(this.d.agent, message, {
         onStart: () => { if (live()) mark("agent started") },
@@ -458,11 +472,15 @@ export class ClaudeVoiceSession {
     const at = this.now()
     this.d.log(`[voice-live] ${this.id} turn ${n} handed work to the agent's model`)
     let answer: string
+    const job: { brief: string; at: number; doing?: string } = { brief, at }
+    this.running.set(n, job)
     try {
-      answer = (await this.d.work!(this.d.agent, brief)).trim()
+      answer = (await this.d.work!(this.d.agent, brief, (doing) => { job.doing = doing })).trim()
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work failed after ${this.now() - at} ms: ${String(e?.message ?? e).slice(0, 160)}`)
       answer = "Sorry, the work I started failed. Ask me again."
+    } finally {
+      this.running.delete(n)
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
     if (this.ended || !answer) return

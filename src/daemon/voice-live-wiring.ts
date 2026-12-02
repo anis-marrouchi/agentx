@@ -235,9 +235,10 @@ export function claudeVoiceRuns(o: {
         callerSignal: signal,
         effort: CLAUDE_VOICE_EFFORT,
         keepProcessOnCancel: true,
-        // The person is waiting on a live talk: no wait for the agent's
-        // other runs, as /ask gives a live task (AgentTask.extraSlot).
-        extraSlot: true,
+        // The person is waiting on a live talk: its own lane, no wait for
+        // the agent's other runs nor the work it handed over (#2902 step 5:
+        // a turn waited 48 s behind handed-over work in the one extra slot).
+        liveTalk: true,
       }, on.onText, undefined, (event) => {
         // The first event of the run: the steps before it and the process are done.
         if (!started) { started = true; on.onStart?.() }
@@ -251,12 +252,16 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief) => {
+    work: async (agent, brief, onStep) => {
       const r = await o.registry.execute({
         agentId: agent, message: brief,
         systemPromptAppend: o.append(agent),
         context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
         extraSlot: true,
+      }, undefined, undefined, (event) => {
+        // Its steps, so a talk turn meanwhile can say where it is (#2902).
+        const doing = startsToolCall(event) ? stepLabelOf(event) : null
+        if (doing) onStep?.(doing)
       })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)

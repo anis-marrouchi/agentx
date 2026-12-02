@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, pickFiller, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
@@ -843,8 +843,9 @@ describe("wiring", () => {
     expect(seen[0]).toMatchObject({ agentId: "pm-agent", message: "hello", systemPromptAppend: "voice rules for pm-agent", context: { ...claudeVoiceChat("pm-agent"), owner: true }, callerSignal: ac.signal })
     // #2839: low effort, and a cut-in keeps the warm process.
     expect(seen[0]).toMatchObject({ effort: "low", keepProcessOnCancel: true })
-    // A live talk does not wait for the agent's other runs (#2796).
-    expect(seen[0]).toMatchObject({ extraSlot: true })
+    // A live talk turn runs in its own lane (#2902 step 5).
+    expect(seen[0]).toMatchObject({ liveTalk: true })
+    expect(seen[0].extraSlot).toBeUndefined()
     expect(text).toEqual(["Hi."])
     // Each tool call; the one the line table knows carries its line (#2838).
     expect(tools).toBe(2)
@@ -926,6 +927,41 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(asks[1].model).toBe("claude-haiku-5-5")
   })
 
+  it("a turn while handed-over work runs is told the work is still running, with its last step (step 5)", async () => {
+    const asks: string[] = []
+    let finish: (a: string) => void = () => {}
+    let step: (d: string) => void = () => {}
+    const { s, orb, said } = session({
+      talkModel: "claude-haiku-5-5",
+      ask: async (_a, m, on) => {
+        asks.push(m)
+        if (asks.length === 1) { on.onText("On it. HANDOFF: open the release PR"); return "" }
+        on.onText("Still on it, the PR is in CI."); return "Still on it, the PR is in CI."
+      },
+      work: (_a, _b, onStep) => { step = onStep!; return new Promise((r) => { finish = r }) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    step("Checking CI")
+    talk(orb)
+    await until(() => asks.length === 2)
+    expect(asks[1]).toMatch(/^\[Work you handed over is still running \(\d+ s so far\): open the release PR\. Its last step: Checking CI\. .*do not hand it over again\.\]\nwhat is on my list$/)
+    await until(() => said.length === 2)
+    // Once it ends, the next turn is told its answer, not that it runs.
+    finish("The PR is open.")
+    await until(() => said.length === 3)
+    talk(orb)
+    await until(() => asks.length === 3)
+    expect(asks[2]).not.toContain("still running")
+    expect(asks[2]).toContain("is done")
+  })
+
+  it("runningNote: no step yet, and a long brief is cut", () => {
+    expect(runningNote("list PRs", 4_400)).toBe("[Work you handed over is still running (4 s so far): list PRs. No step yet. If the person asks about it, say where it is; do not hand it over again.]")
+    expect(runningNote("x".repeat(900), 0).length).toBeLessThan(450)
+  })
+
   it("with no talk model, nothing changes: no model, no hand-over", async () => {
     const opts: any[] = []
     const work: string[] = []
@@ -959,8 +995,26 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     await r.ask("pm-agent", "hi", { onText: () => {}, onTool: () => {} }, new AbortController().signal, { model: "claude-haiku-5-5" })
     expect(seen[0]).toMatchObject({ model: "claude-haiku-5-5", systemPromptAppend: `voice rules\n${TALK_MODEL_RULE}` })
     expect(await r.work!("pm-agent", "list the PRs")).toBe("ok")
+    expect(seen[1].liveTalk).toBeUndefined()
     expect(seen[1]).toMatchObject({ message: "list the PRs", systemPromptAppend: "voice rules", context: { ...claudeVoiceWorkChat("pm-agent"), owner: true }, extraSlot: true })
     expect(seen[1].model).toBeUndefined()
     expect(seen[1].effort).toBeUndefined()
+  })
+
+  it("work passes its steps on, in plain words, while it runs", async () => {
+    const r = claudeVoiceRuns({
+      registry: {
+        execute: async (_task, _d, _t, onEvent) => {
+          onEvent?.({ type: "assistant", message: { content: [{ type: "tool_use", name: "WebSearch", input: { query: "x" } }] } })
+          onEvent?.({ type: "assistant", message: { content: [{ type: "text", text: "hm" }] } })
+          return { content: "ok" }
+        },
+        cancelChatTasks: () => 0,
+      },
+      append: () => "", owner: (ctx) => ctx, isQueued: () => false,
+    })
+    const steps: string[] = []
+    await r.work!("pm-agent", "look it up", (d) => steps.push(d))
+    expect(steps).toEqual(["Searching the web"])
   })
 })
