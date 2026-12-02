@@ -261,15 +261,18 @@ describe("SessionStore — tier-2 rotation metric (context vs cumulative)", () =
     expect(store.shouldRotateByTierTwo("atlas", "voice", "v1")).toBe(false)
   })
 
-  it("caps a voice session at 40k unless the config says otherwise, and allows down to 20k (#2902)", () => {
+  it("caps a voice session at 80k unless the config says otherwise, and allows down to 20k (#2902)", () => {
     store = new SessionStore(TEST_DIR, { tierTwoThresholdTokens: 120_000 })
-    expect(store.getTierTwoThresholdTokens("voice")).toBe(40_000)
+    expect(store.getTierTwoThresholdTokens("voice")).toBe(80_000)
     expect(store.getTierTwoThresholdTokens("telegram")).toBe(120_000)
     store.setClaudeSessionId("atlas", "voice", "v1", "claude-1")
     const usage = { inputTokens: 100, outputTokens: 100, cacheReadTokens: 300_000, cacheCreateTokens: 0 }
-    store.recordTurnUsage("atlas", "voice", "v1", usage, 39_999)
+    // A fresh lean voice start read 43,974 tokens live (12-02): it must resume, not rotate.
+    store.recordTurnUsage("atlas", "voice", "v1", usage, 43_974)
     expect(store.shouldRotateByTierTwo("atlas", "voice", "v1")).toBe(false)
-    store.recordTurnUsage("atlas", "voice", "v1", usage, 40_000)
+    store.recordTurnUsage("atlas", "voice", "v1", usage, 79_999)
+    expect(store.shouldRotateByTierTwo("atlas", "voice", "v1")).toBe(false)
+    store.recordTurnUsage("atlas", "voice", "v1", usage, 80_000)
     expect(store.shouldRotateByTierTwo("atlas", "voice", "v1")).toBe(true)
     store = new SessionStore(TEST_DIR, { tierTwoThresholdTokensByChannel: { voice: 25_000, github: 5_000 } })
     expect(store.getTierTwoThresholdTokens("voice")).toBe(25_000)
