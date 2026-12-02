@@ -28,6 +28,7 @@ import { SpeechOut } from "@/voice/speaking-queue"
 import { findVoice, listSystemVoices } from "@/voice/system-voices"
 import { runLiveTeach } from "@/commands/live-teach"
 import { runLiveDraw } from "@/commands/live-draw"
+import { sleep } from "@/utils/sleep"
 
 const run = promisify(execFile)
 
@@ -448,5 +449,4 @@ async function speak(text: string, voice?: VoiceRef): Promise<void> {
   if (voice) await lessonSpeech.say({ voice, text })
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export type { Lesson, LessonStep }

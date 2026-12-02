@@ -20,6 +20,7 @@ import { linkDirs, listLinks, moveReleaseLinks, pruneReleases } from "@/daemon/u
 import { refreshDesktopApp } from "@/desktop/app-refresh"
 import { dashboardBaseUrl } from "./start-plan"
 import { daemonBase, drainLimitMs, getJson, postJson, readHolding, readInflight, readRunning } from "./daemon-http"
+import { sleep } from "@/utils/sleep"
 
 // The upgrade itself, run inside the one-shot launchd job that
 // `agentx daemon upgrade` starts. Everything goes to stdout, which launchd
@@ -63,7 +64,6 @@ export const IDLE_MAX_MISSES = 24
  *  switch; past it the daemon reopens starts by itself (#2360). */
 export const HOLD_MARGIN_MIN = 10
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const log = (s: string) => console.log(`${new Date().toISOString()} ${s}`)
 
 /** Wait until /health matches; null when it never does within `ms`. */
