@@ -13,7 +13,7 @@ import { AssistantStore } from "./assistant-store"
 import { resolveClient, parseWorkRef, listClients, type BusinessShape } from "@/business/clients"
 import { createServer, type IncomingMessage, type ServerResponse } from "http"
 import { closeSync, constants as fsConstants, createReadStream, fstatSync, openSync } from "fs"
-import { writeFileSync, existsSync, unlinkSync, mkdirSync, readFileSync, type FSWatcher } from "fs"
+import { writeFileSync, existsSync, unlinkSync, mkdirSync, readFileSync, realpathSync, type FSWatcher } from "fs"
 import { watchConfigFile } from "./config-watch"
 import { resolve, dirname, extname, normalize } from "path"
 import { randomBytes } from "crypto"
@@ -403,6 +403,8 @@ import { FileReviewLedger, reviewLedgerPath } from "@/quality/review-ledger"
 import { isReviewGatePath, parseReplayBody, replay as replayReviews, reviewsReply } from "@/quality/review-gate-api"
 import { channelPushKind, channelRing, isPushHeldBySetting } from "@/channels/push"
 import { startLoopWatch, type LoopWatch } from "@/daemon/loop-watch"
+import { defaultPaths, realDeps, startSelfCare, type SelfCareLoop } from "@/daemon/self-care"
+import { ResourceSampler } from "@/native/resources"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
 // --- AgentX Daemon: the thin orchestration layer ---
@@ -1575,6 +1577,7 @@ export class AgentXDaemon {
     this.startQualityReport()
     // Log main-thread stalls so the next slow query names its window (loop-watch.ts).
     this.loopWatch = startLoopWatch(this.log)
+    this.startSelfCare()
     this.startReminders()
     this.startRulesSync()
     // Messages received before the last stop but never handed to an agent.
@@ -1997,6 +2000,7 @@ export class AgentXDaemon {
     this.reach?.detach()
     if (this.qualityTimer) clearInterval(this.qualityTimer)
     this.loopWatch?.stop()
+    this.selfCare?.stop()
     if (this.pushRosterTimer) clearInterval(this.pushRosterTimer)
     this.stopReminders?.()
     this.waTriage?.stop()
@@ -3139,6 +3143,7 @@ export class AgentXDaemon {
     }
   }
   private loopWatch?: LoopWatch
+  private selfCare?: SelfCareLoop
   private qualityTimer?: ReturnType<typeof setInterval>
   private qualityPosting = false
 
@@ -4371,6 +4376,24 @@ export class AgentXDaemon {
   }
 
   private stopReminders?: (() => void) | null
+
+  /** Sense the machine every few minutes and do the safe fixes (self-care.ts, #2914). */
+  private startSelfCare(): void {
+    const dataDir = resolve(process.cwd(), ".agentx")
+    const sampler = new ResourceSampler(existsSync(dataDir) ? dataDir : process.cwd(), 0)
+    // The release folder this daemon runs from: <release>/dist/cli.js.
+    let liveRelease = process.cwd()
+    try { liveRelease = resolve(dirname(realpathSync(process.argv[1] ?? "")), "..") } catch { /* not a release: none pruned */ }
+    this.selfCare = startSelfCare(
+      () => {
+        // Absent in configs built by hand (tests): the schema defaults.
+        const s = this.config.selfCare ?? { enabled: true, intervalMinutes: 5, lowDiskMB: 5120 }
+        return { ...s, enabled: s.enabled && process.env.AGENTX_SELF_CARE !== "off" }
+      },
+      defaultPaths(process.cwd(), liveRelease),
+      realDeps({ sample: () => sampler.read(), takeWorstStallMs: () => this.loopWatch?.takeWorstMs() ?? 0, log: this.log }),
+    )
+  }
 
   /** Hand due Apple Reminders back to the agent that created them (src/reminders). */
   private startReminders(): void {

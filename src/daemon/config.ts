@@ -2816,6 +2816,17 @@ export const daemonConfigSchema = z.object({
       backgroundChannels: z.array(z.string()).default(["cron", "heartbeat", "routine"]),
     }).default({}),
   }).default({}),
+  /** Self-care (src/daemon/self-care.ts, #2914): every few minutes the
+   *  daemon reads its machine and does the safe fixes on its own (big logs,
+   *  old scratch, leftover claude/codex; caches and old releases when disk
+   *  is low). AGENTX_SELF_CARE=off turns it off without a config change (the
+   *  daemon reads it at start, so it needs a restart). */
+  selfCare: z.object({
+    enabled: z.boolean().default(true),
+    intervalMinutes: z.number().int().min(1).default(5),
+    /** Under this much free disk the npm/pnpm caches and old releases go. */
+    lowDiskMB: z.number().int().min(0).default(5120),
+  }).default({}),
   /** What the node reports about its own environment (src/node-env,
    *  #1531): GET /api/node, `agentx node` and the MCP tool `agentx_node`. */
   environment: z.object({
