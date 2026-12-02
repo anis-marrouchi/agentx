@@ -238,7 +238,8 @@ export class LiveSession {
         ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
         : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
       if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
-      outcome = `${ac.signal.aborted ? "timed out" : "failed"} after ${clock() - startedAt}ms`
+      // Aborted with the talk over: stopped by the end, not by the limit.
+      outcome = `${ac.signal.aborted ? (this.ended ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
     } finally {
       clearTimeout(limit)
     }

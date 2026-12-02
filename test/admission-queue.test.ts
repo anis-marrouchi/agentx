@@ -126,6 +126,29 @@ describe("admission gate (#1521)", () => {
     expect(live2.ticket).toBeUndefined()
   })
 
+  it("a live voice turn starts while the gate is closed for disk at 1.1 GB, never under 500 MB (12-02)", async () => {
+    // 12-02 09:07 local: "[admission] gate closed: disk: ~1.1 GB free, needs
+    // 2048 MB" held every run for minutes, Anis's voice turn included.
+    const { q, res, logs, advance } = setup({ minStartGapSeconds: 30 }, { diskFreeMB: 1100 })
+    const a = ask(q, "a")
+    for (let i = 0; i < 6; i++) await tick()
+    expect(a.ticket).toBeTruthy() // nothing of ours ran: allowOneWhenIdle
+    const normal = ask(q, "n")
+    advance(10)
+    const live = ask(q, "v", { channel: "voice", live: true })
+    for (let i = 0; i < 6; i++) await tick()
+    expect(normal.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].blockedBy.join()).toMatch(/disk: 1100 MB free, needs 2048 MB/)
+    // Past the disk limit, the start pace and the run held ahead of it.
+    expect(live.ticket).toBeTruthy()
+    expect(logs.join("\n")).toMatch(/started v \(owner\) past the gate \(disk: 1100 MB free/)
+    res.current = { ...roomy, diskFreeMB: 400 }
+    const live2 = ask(q, "v2", { channel: "voice", live: true })
+    for (let i = 0; i < 6; i++) await tick()
+    expect(live2.ticket).toBeUndefined()
+    expect(q.snapshot().waiting.find((w) => w.agentId === "v2")!.blockedBy.join()).toMatch(/disk: 400 MB free/)
+  })
+
   it("a full class only holds its own runs", async () => {
     const { q } = setup({ classes: { browser: { max: 1, agents: ["web-1", "web-2"] } } })
     const w1 = ask(q, "web-1")

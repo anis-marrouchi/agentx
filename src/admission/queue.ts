@@ -25,6 +25,9 @@
 //     use long after memory pressure ends, so a swap hold can last an hour.
 //     Short memory, short disk and the session cap still hold them, and the
 //     pace still holds a critical run.
+// A live voice turn (a person talking, AdmissionRequest.live) is held only by
+// short memory or a disk under LIVE_MIN_DISK_FREE_MB: voice always has
+// access, in parallel to any other work (Anis, 12-02, see liveHolds).
 // A helper run started by a running session (a delegation) may go
 // delegationHeadroom over the cap: its parent holds a place while it
 // waits for the helper, so without headroom a full node deadlocks.
@@ -158,8 +161,8 @@ export interface AdmissionRequest {
   owner?: boolean
   /** A helper run started from inside another run (delegation). */
   delegated?: boolean
-  /** A person is in a live talk, waiting on this turn (#2839): the session
-   *  cap does not hold it. Short memory and a full disk still do. */
+  /** A person is in a live talk, waiting on this turn (#2839): only short
+   *  memory and a disk under LIVE_MIN_DISK_FREE_MB hold it (see liveHolds). */
   live?: boolean
   /** Set by the caller to override the computed priority. */
   priority?: AdmissionPriority
@@ -317,6 +320,20 @@ export function gateReasons(r: ResourceSample, s: AdmissionSettings): string[] {
 /** Gate reasons a critical run is not held by (#1807): swap in use stays
  *  high on macOS long after memory pressure ends, and load is not memory. */
 export const CRITICAL_SKIPS = ["swap:", "load:"]
+
+/** Below this much free disk even a live voice turn waits: the talk's own
+ *  session files and logs need somewhere to go. */
+export const LIVE_MIN_DISK_FREE_MB = 500
+
+/** The gate reasons that hold a live voice turn: a person is talking and
+ *  waits on it, so voice always has access (Anis, 12-02). Only short memory
+ *  and a disk under LIVE_MIN_DISK_FREE_MB hold it; swap, load, the disk
+ *  limit above that floor, the start pace, earlier held work and the
+ *  session cap do not. */
+export function liveHolds(reasons: string[], r: Pick<ResourceSample, "diskFreeMB">): string[] {
+  const diskShort = r.diskFreeMB !== null && r.diskFreeMB < LIVE_MIN_DISK_FREE_MB
+  return reasons.filter((x) => x.startsWith("memory:") || (diskShort && x.startsWith("disk:")))
+}
 
 /** Priorities that go past the soft reasons above. The owner's own turn is
  *  one: a person is waiting on it, and it ranks above critical, so it must
@@ -611,12 +628,12 @@ export class AdmissionQueue {
       // with more headroom (owner, delegated helper) may still fit.
       const node: string[] = []
       const skipsSoft = skipsSoftHolds(e.priority)
-      if (holdAll === "all" || (holdAll === "soft" && !skipsSoft)) node.push("behind earlier work")
+      if (!e.req.live && (holdAll === "all" || (holdAll === "soft" && !skipsSoft))) node.push("behind earlier work")
       const extra = e.priority === "owner" ? s.ownerExtraSessions : 0
       const sessionCap = cap + Math.max(extra, e.delegated ? s.delegationHeadroom : 0)
       if (!e.req.live && this.running.size >= sessionCap) node.push(`session cap: ${this.running.size}/${sessionCap} running`)
       const holds: string[] = []
-      const mine = reasons.filter((r) => holdsPriority(r, e.priority))
+      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority))
       if (mine.length && !(s.allowOneWhenIdle && this.running.size === 0)) {
         holds.push(...mine)
         if (!own.length) heldByResources = true
@@ -624,7 +641,7 @@ export class AdmissionQueue {
       // Gate reasons this run went past, for the start line.
       const passed = mine.length === reasons.length || (s.allowOneWhenIdle && this.running.size === 0)
         ? [] : reasons.filter((r) => !mine.includes(r))
-      const pace = this.paceWait(e.priority, s, now)
+      const pace = e.req.live ? 0 : this.paceWait(e.priority, s, now)
       if (pace > 0) holds.push(`start pace: next start in ${Math.ceil(pace / 1000)}s`)
       node.push(...holds)
 
