@@ -48,7 +48,7 @@ The AgentX desktop app's floating orb rings in the same way as the AgentX Voice 
 
 **The orb comes first.** While the orb is open, calls ring only on the orb, even if the older AgentX Voice app is also running: AgentX Voice gets no calls then. A call that was already ringing on AgentX Voice moves to the orb when you open it. When you close the orb, AgentX Voice gets calls again.
 
-- The pill under the orb shows who is calling and why. On macOS you hear the ring sound set in `calls.ringSound`. On Windows and Linux the orb plays its own ring tone.
+- The pill under the orb shows who is calling and why. On macOS you hear the ring set in `calls.ringSound`: a phone ring by default, looped until you answer or decline. On Windows and Linux the orb plays its own ring tone.
 - **Answer**, **Later** or **Decline** on the pill. A click on the orb, or the talk key, also answers. **Later** rings the call again after 10 minutes.
 - After you answer, the agent speaks first. With a live engine in **Settings › Voice** (Claude voice or Qwen Live), the call is a live talk, the same as one you start from the orb: talk any time, and cut in while the agent speaks. With Qwen Live the agent knows why it called and says so once you speak. Press the orb or click **Hang up** to end the call. If the live talk cannot open, or drops, the call goes on turn by turn.
 - Turn by turn (the classic engine): when the agent stops, the orb listens: speak, then pause, and what you said goes to the agent. If you say nothing for 8 seconds, the orb stops listening. Hold the orb to talk again.
@@ -225,7 +225,7 @@ All settings are under `calls` in `agentx.json`:
 | `calls.maxPerHour` | `3` | Most calls one agent may place in an hour. |
 | `calls.ringSeconds` | `45` | How long a call rings before it counts as missed. |
 | `calls.maxCallMinutes` | `30` | An answered call that was never hung up ends after this many minutes, for example when AgentX Voice quit or the Mac slept. Until then the agent can't call again. |
-| `calls.ringSound` | `"Submarine"` | The ring: a sound name from `/System/Library/Sounds`, without `.aiff`. |
+| `calls.ringSound` | `"Phone"` | The ring: `"Phone"` is the phone ring the desktop app ships, or a sound name from `/System/Library/Sounds`, without `.aiff`. The old AgentX Voice widget plays Submarine for `"Phone"`. |
 | `calls.summary` | `true` | After you hang up, ask the agent for a short summary. |
 | `calls.busy.retryMinutes` | `5` | While a call waits because you are busy, you are told again this often. |
 | `calls.busy.maxWaitMinutes` | `10` | The longest a call waits for you. Still busy then, it counts as missed. |
@@ -294,5 +294,5 @@ To check where calls ring:
 - **The command says `not rung`**: you are in Focus, or the widget's hold switch is on, and the call wasn't urgent. It is listed as a missed call.
 - **A call is missed while the pill was busy and never rang**: AgentX Voice is from an older version. Run `agentx desktop install`.
 - **The call rang on AgentX Voice, not on the orb**: the orb was closed, or is from a version before the orb said who it is. `agentx call list` shows `on widget` and why. Open the orb, or update the desktop app.
-- **No ring sound**: check that `calls.ringSound` names a sound in `/System/Library/Sounds`, and that the Mac isn't muted.
+- **No ring sound**: check that `calls.ringSound` is `"Phone"` or names a sound in `/System/Library/Sounds`, and that the Mac isn't muted. When the orb cannot play the file, it rings with its own tone.
 - **`calls require SQLite`**: AgentX could not open its database. Run `agentx doctor`.

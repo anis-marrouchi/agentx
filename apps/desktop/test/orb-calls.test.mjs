@@ -3,6 +3,9 @@
 import { test, beforeEach, after } from "node:test"
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
+import { EventEmitter } from "node:events"
+import { existsSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 
 // Electron is not running here: hand the compiled modules a stand-in.
 const require = createRequire(import.meta.url)
@@ -36,7 +39,7 @@ async function fakeFetch(url, init = {}) {
   const u = new URL(url)
   const body = init.body ? JSON.parse(init.body) : undefined
   requests.push({ method: init.method || "GET", path: u.pathname, query: u.search, body })
-  if (u.pathname === "/calls/ringing") return reply(200, { calls: daemon.ringing, ringSound: "NoSuchSound", ringSeconds: 30 })
+  if (u.pathname === "/calls/ringing") return reply(200, { calls: daemon.ringing, ringSound: daemon.ringSound ?? "NoSuchSound", ringSeconds: 30 })
   if (u.pathname.endsWith("/answer")) return daemon.answer ? reply(200, { call: {}, opener: "[Call answered] The owner just picked up." }) : reply(409, { error: "call is missed" })
   if (/\/calls\/[^/]+\/(decline|later|hangup)$/.test(u.pathname)) return reply(200, { call: {} })
   if (u.pathname === "/ask") return reply(200, { agentId: body.agent, text: daemon.say })
@@ -441,4 +444,102 @@ test("messages from another page are ignored", async () => {
   handlers["orb:call"]({ sender: "hub" }, "answer")
   await flush()
   assert.ok(!posts().some((p) => p.endsWith("/answer")))
+})
+
+// #2963: the Mac rings with the bundled phone ring, or a system sound by name.
+const RESOURCES = fileURLToPath(new URL("../resources", import.meta.url))
+
+/** A stand-in for afplay: records each file played; the test ends or fails each play. */
+function fakePlayer() {
+  const plays = []
+  const playFile = (file) => {
+    const c = new EventEmitter()
+    c.file = file
+    c.killed = false
+    c.kill = () => {
+      c.killed = true
+      c.emit("exit", null, "SIGTERM")
+      return true
+    }
+    plays.push(c)
+    return c
+  }
+  return { plays, playFile }
+}
+
+test("#2963: the app ships its phone ring", () => {
+  assert.ok(existsSync(`${RESOURCES}/ring/phone.wav`))
+})
+
+test("#2963: by default the Mac plays the bundled phone ring, back to back, and stops it at once on answer", async () => {
+  const p = fakePlayer()
+  daemon.ringSound = "Phone"
+  await start({ platform: "darwin", resources: RESOURCES, playFile: p.playFile })
+  daemon.ringing = [ringingCall]
+  await calls.poll()
+  assert.equal(p.plays.length, 1)
+  assert.equal(p.plays[0].file, `${RESOURCES}/ring/phone.wav`)
+  assert.ok(!sent.some(([ch]) => ch === "orb:ring"), "no page tone")
+  // One ring cycle ends: the next starts at once, no gap.
+  p.plays[0].emit("exit", 0, null)
+  assert.equal(p.plays.length, 2)
+  handlers["orb:call"](ORB, "answer")
+  assert.equal(p.plays[1].killed, true, "the ring stops at once")
+  for (let i = 0; i < 5; i++) await flush()
+  assert.equal(p.plays.length, 2, "and does not start again")
+  // End the call, so the next test starts free.
+  handlers["orb:played"](ORB)
+  handlers["orb:call"](ORB, "hangup")
+  await flush()
+  delete daemon.ringSound
+})
+
+test("#2963: decline stops the phone ring at once", async () => {
+  const p = fakePlayer()
+  daemon.ringSound = "Phone"
+  await start({ platform: "darwin", resources: RESOURCES, playFile: p.playFile })
+  daemon.ringing = [ringingCall]
+  await calls.poll()
+  handlers["orb:call"](ORB, "decline")
+  assert.equal(p.plays[0].killed, true)
+  delete daemon.ringSound
+})
+
+test("#2963: a system sound name in calls.ringSound still plays that sound", async () => {
+  const p = fakePlayer()
+  daemon.ringSound = "Submarine"
+  await start({ platform: "darwin", resources: RESOURCES, playFile: p.playFile, exists: () => true })
+  daemon.ringing = [ringingCall]
+  await calls.poll()
+  assert.equal(p.plays.length, 1)
+  assert.equal(p.plays[0].file, "/System/Library/Sounds/Submarine.aiff")
+  p.plays[0].emit("exit", 0, null)
+  assert.equal(p.plays.length, 1, "a short system sound waits for the next 2.5 s beat")
+  handlers["orb:call"](ORB, "decline")
+  delete daemon.ringSound
+})
+
+test("#2963: Web Audio fallback when the ring file is missing, or will not play", async () => {
+  // Missing: the page rings with its own tone.
+  const p = fakePlayer()
+  daemon.ringSound = "Phone"
+  await start({ platform: "darwin", resources: "/no/such/folder", playFile: p.playFile })
+  daemon.ringing = [ringingCall]
+  await calls.poll()
+  assert.equal(p.plays.length, 0)
+  assert.deepEqual(sent.at(-1), ["orb:ring", true])
+  handlers["orb:call"](ORB, "decline")
+  assert.deepEqual(sent.at(-1), ["orb:ring", false])
+  // There but afplay fails: the page takes over, and the file is not tried again.
+  calls.stopOrbCalls()
+  sent = []
+  await start({ platform: "darwin", resources: RESOURCES, playFile: p.playFile })
+  await calls.poll()
+  assert.equal(p.plays.length, 1)
+  p.plays[0].emit("exit", 1, null)
+  assert.deepEqual(sent.at(-1), ["orb:ring", true])
+  assert.equal(p.plays.length, 1)
+  handlers["orb:call"](ORB, "decline")
+  assert.deepEqual(sent.at(-1), ["orb:ring", false])
+  delete daemon.ringSound
 })

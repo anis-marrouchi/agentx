@@ -4,7 +4,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import flow from "../dist/orb-call-flow.js"
 
-const { callAction, pollQuery, parseRinging, safeSoundName, isHangUp, ringingTitle, CALL_POLL_MS } = flow
+const { callAction, pollQuery, parseRinging, safeSoundName, ringFile, PHONE_RING, isHangUp, ringingTitle, CALL_POLL_MS } = flow
 
 const call = (id) => ({ id, agentId: "secretary", reason: "the invoice is late" })
 
@@ -51,6 +51,20 @@ test("the ring sound is a name, never a path from the wire", () => {
   assert.equal(safeSoundName("Hero 2"), "Hero 2")
   assert.equal(safeSoundName("../../etc/passwd"), null)
   assert.equal(safeSoundName("/System/x"), null)
+})
+
+test("#2963: the phone ring is the default and loops; a system sound name still plays that sound", () => {
+  const all = () => true
+  assert.equal(PHONE_RING, "Phone")
+  assert.deepEqual(ringFile("Phone", "/app/resources", all), { file: "/app/resources/ring/phone.wav", loop: true })
+  assert.deepEqual(ringFile("", "/app/resources", all), { file: "/app/resources/ring/phone.wav", loop: true }, "no name: the default")
+  assert.deepEqual(ringFile("Submarine", "/app/resources", all), { file: "/System/Library/Sounds/Submarine.aiff", loop: false })
+  assert.deepEqual(ringFile("Hero 2", "", all), { file: "/System/Library/Sounds/Hero 2.aiff", loop: false })
+  // No file: the orb page makes its own tone.
+  assert.equal(ringFile("Phone", "/app/resources", () => false), null)
+  assert.equal(ringFile("Phone", "", all), null, "no resources folder")
+  assert.equal(ringFile("NoSuchSound", "/app/resources", (f) => f.endsWith("phone.wav")), null)
+  assert.equal(ringFile("../../etc/passwd", "/app/resources", all), null, "never a path from the wire")
 })
 
 test("bye ends the call; other words go to the agent", () => {
