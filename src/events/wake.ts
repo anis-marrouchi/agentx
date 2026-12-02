@@ -16,7 +16,14 @@ import type { WakeJournal } from "./wake-journal"
 // Events that arrived from other machines through the mesh feed
 // (peer-feed.ts) wake only a subscription whose `nodes` names that
 // machine: a broad subscription must not turn every peer's activity into
-// turns here. Pull and digest still see them.
+// turns here. Pull and digest still see them. Peer wakes have tighter
+// guards (#1062 Event E, notes/design/event-bus-agent-use.md §5):
+//   - `maxPerHour` defaults to 2 instead of 4;
+//   - a 60-minute deadline when neither the event nor the subscription
+//     sets one, so a feed catch-up after an outage fires no backlog;
+//   - node root guard: no wake on a peer event whose rootId this node
+//     published under in the last 24 hours (this node caused it);
+//   - per-peer budget: at most 20 wakes an hour per peer, across agents.
 // Every skipped wake is logged with its reason, and every wake (skipped,
 // held, run, failed) is kept in the optional journal the Hub reads (#1648).
 // A wake is a cold dispatch, so the dispatch cap can hold it (#1284). A
@@ -40,7 +47,7 @@ import type { WakeJournal } from "./wake-journal"
 export type WakeOutcome =
   | { agentId: string; eventId: string; woke: true }
   | { agentId: string; eventId: string; woke: false; noticed: true }
-  | { agentId: string; eventId: string; woke: false; reason: "own-event" | "own-root" | "duplicate-root" | "rate-limit" | "expired" | "notices-full" }
+  | { agentId: string; eventId: string; woke: false; reason: "own-event" | "own-root" | "node-root" | "duplicate-root" | "rate-limit" | "expired" | "notices-full" }
 
 /** Subscriptions the waker acts on: wake and notice. */
 const ACTED: ReadonlySet<string | undefined> = new Set(["wake", "notice"])
@@ -74,12 +81,23 @@ export interface WakeRunOptions {
   deadline?: number
 }
 
+/** Wakes per hour a subscription allows when it sets no `maxPerHour`. */
+export const DEFAULT_WAKES_PER_HOUR = 4
+/** The same, for an event from a peer. */
+export const PEER_WAKES_PER_HOUR = 2
+/** Deadline of a peer wake when neither the event nor the subscription sets one. */
+export const PEER_WAKE_DEADLINE_MIN = 60
+/** Wakes per hour one peer's events may cause on this node, across agents. */
+export const PEER_WAKE_BUDGET = 20
+
 /** When a wake for `e` through `sub` stops being worth starting: the
- *  earlier of the event's `expiresAt` and `maxDelayMin` after the event. */
-export function wakeDeadline(e: EventEnvelope, sub: SubscriptionInput): number | undefined {
+ *  earlier of the event's `expiresAt` and `maxDelayMin` after the event.
+ *  A peer event with neither gets PEER_WAKE_DEADLINE_MIN. */
+export function wakeDeadline(e: EventEnvelope, sub: SubscriptionInput, peer = false): number | undefined {
   const own = expiryOf(e)
   const at = Date.parse(e.at)
-  const bySub = sub.maxDelayMin && !Number.isNaN(at) ? at + sub.maxDelayMin * 60_000 : undefined
+  const delayMin = sub.maxDelayMin ?? (peer && own === undefined ? PEER_WAKE_DEADLINE_MIN : undefined)
+  const bySub = delayMin && !Number.isNaN(at) ? at + delayMin * 60_000 : undefined
   if (own === undefined) return bySub
   if (bySub === undefined) return own
   return Math.min(own, bySub)
@@ -104,6 +122,10 @@ export class EventWaker {
    *  events carried; `woken` holds roots it was woken for. */
   private own = new Map<string, Map<string, number>>()
   private woken = new Map<string, Map<string, number>>()
+  /** Roots this node published events under (key ""), for the node root guard. */
+  private nodeRoots = new Map<string, Map<string, number>>()
+  /** Per peer node: times of the wakes its events caused here. */
+  private peerWakes = new Map<string, number[]>()
   /** Held wakes waiting for their retry, by agent and event id. */
   private held = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly now: () => number
@@ -117,7 +139,8 @@ export class EventWaker {
     const out: WakeOutcome[] = []
     const agents = this.deps.agents()
     const t = this.now()
-    const local = this.deps.isLocal ? this.deps.isLocal(e) : true
+    const local = this.isLocal(e)
+    if (local) remember(this.nodeRoots, "", e.rootId, t)
     for (const [agentId, def] of Object.entries(agents)) {
       const subs = [
         ...subscriptionsFor(def.subscriptions, "wake"),
@@ -173,13 +196,21 @@ export class EventWaker {
     this.held.clear()
   }
 
+  private isLocal(e: EventEnvelope): boolean {
+    return this.deps.isLocal ? this.deps.isLocal(e) : true
+  }
+
+  private deadline(e: EventEnvelope, sub: SubscriptionInput): number | undefined {
+    return wakeDeadline(e, sub, !this.isLocal(e))
+  }
+
   private run(agentId: string, e: EventEnvelope, sub: SubscriptionInput, attempt: number): void {
     const journal = this.deps.journal
     const failed = (err: any) => {
       this.deps.log(`[events] wake of ${agentId} failed: ${err?.message ?? err}`)
       journal?.finished(agentId, e.id, String(err?.message ?? err) || "failed")
     }
-    const deadline = wakeDeadline(e, sub)
+    const deadline = this.deadline(e, sub)
     if (deadline !== undefined && this.now() >= deadline) {
       const at = new Date(deadline).toISOString()
       this.deps.log(`[events] wake of ${agentId} expired before it started (deadline ${at}) — ${formatEventLine(e)} root=${e.rootId.slice(0, 8)}`)
@@ -212,7 +243,7 @@ export class EventWaker {
       return
     }
     const delay = Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_MAX_MS)
-    const deadline = wakeDeadline(e, sub)
+    const deadline = this.deadline(e, sub)
     if (deadline !== undefined && this.now() + delay >= deadline) {
       const at = new Date(deadline).toISOString()
       this.deps.log(`[events] wake of ${agentId} expired, still held at its deadline ${at}: ${reason} — ${line}`)
@@ -234,20 +265,30 @@ export class EventWaker {
   ): { outcome: WakeOutcome; sub?: SubscriptionInput } {
     const base = { agentId, eventId: e.id }
     if (seen(this.own, agentId, e.rootId, t)) return { outcome: { ...base, woke: false, reason: "own-root" } }
+    const peer = !this.isLocal(e)
+    // This node published under that root: the peer event came out of
+    // work done here, whichever agent did it.
+    if (peer && seen(this.nodeRoots, "", e.rootId, t)) return { outcome: { ...base, woke: false, reason: "node-root" } }
     if (seen(this.woken, agentId, e.rootId, t)) return { outcome: { ...base, woke: false, reason: "duplicate-root" } }
     // A subscription whose deadline for this event has passed (an old
     // event from a peer's catch-up, say) does not take the wake.
-    const live = hits.filter(({ s }) => { const d = wakeDeadline(e, s); return d === undefined || t < d })
+    const live = hits.filter(({ s }) => { const d = wakeDeadline(e, s, peer); return d === undefined || t < d })
     if (live.length === 0) return { outcome: { ...base, woke: false, reason: "expired" } }
+    // One peer's events cause at most PEER_WAKE_BUDGET wakes an hour here.
+    const peerRecent = peer ? (this.peerWakes.get(e.node) ?? []).filter((w) => t - w < HOUR_MS) : []
+    if (peer) this.peerWakes.set(e.node, peerRecent)
+    const budgetLeft = !peer || peerRecent.length < PEER_WAKE_BUDGET
     // The first matching subscription that may run it (wake, or notice on
     // an urgent event) with room in its own hourly bucket takes the wake.
-    for (const { s, index } of live) {
+    for (const { s, index } of budgetLeft ? live : []) {
       if (s.delivery !== "wake" && !e.urgent) continue
       const key = `${agentId}#${index}`
       const recent = (this.wakes.get(key) ?? []).filter((w) => t - w < HOUR_MS)
-      if (recent.length >= (s.maxPerHour ?? 4)) { this.wakes.set(key, recent); continue }
+      const max = s.maxPerHour ?? (peer ? PEER_WAKES_PER_HOUR : DEFAULT_WAKES_PER_HOUR)
+      if (recent.length >= max) { this.wakes.set(key, recent); continue }
       recent.push(t)
       this.wakes.set(key, recent)
+      if (peer) peerRecent.push(t)
       remember(this.woken, agentId, e.rootId, t)
       return { outcome: { ...base, woke: true }, sub: s }
     }
