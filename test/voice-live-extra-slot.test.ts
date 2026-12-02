@@ -50,10 +50,10 @@ const config = () => daemonConfigSchema.parse({
   agents: { ops: { name: "Ops", tier: "claude-code", workspace: dir, maxConcurrent: 1 } },
 })
 
-function start(r: AgentRegistry, channel: string, chatId: string, extraSlot?: boolean) {
+function start(r: AgentRegistry, channel: string, chatId: string, extraSlot?: boolean, liveTalk?: boolean) {
   let onStart!: (taskId: string) => void
   const started = new Promise<string>((resolve) => { onStart = resolve })
-  const run = r.execute({ message: "hello", agentId: "ops", context: { channel, chatId }, onStart, ...(extraSlot ? { extraSlot } : {}) })
+  const run = r.execute({ message: "hello", agentId: "ops", context: { channel, chatId }, onStart, ...(extraSlot ? { extraSlot } : {}), ...(liveTalk ? { liveTalk } : {}) })
   return { started, run }
 }
 const pending = (ms = 700) => new Promise((res) => setTimeout(() => res("pending"), ms))
@@ -105,6 +105,47 @@ describe("a live voice task while the agent is at its run cap", () => {
     await busy.run
     r.cancelRunningTask(await remote.started, "done")
     await remote.run
+  })
+})
+
+describe("a live talk turn has its own lane (#2902 step 5)", () => {
+  // 12-02 call live-16c7d31e: two runs at the cap, handed-over work in the
+  // one extra slot (3/2), and the next talk turn waited 45 s in the queue.
+  it("starts at once while the agent is at its cap and handed-over work holds the extra slot", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    const work = start(r, "voice", "voice-work:ops", true)
+    const workId = await Promise.race([work.started, pending()])
+    expect(workId).not.toBe("pending")
+
+    const at = Date.now()
+    const talk = start(r, "voice", "voice:ops", false, true)
+    const talkId = await Promise.race([talk.started, pending()])
+    expect(talkId).not.toBe("pending")
+    expect(Date.now() - at).toBeLessThan(500)
+
+    for (const id of [talkId as string, workId as string, busyId]) r.cancelRunningTask(id, "done")
+    await Promise.all([talk.run, work.run, busy.run])
+  })
+
+  it("takes no slot: handed-over work still starts while a talk turn runs", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    const talk = start(r, "voice", "voice:ops", false, true)
+    const talkId = await talk.started
+    const work = start(r, "voice", "voice-work:ops", true)
+    const workId = await Promise.race([work.started, pending()])
+    expect(workId).not.toBe("pending")
+    // An ordinary run still waits for the cap.
+    const plain = start(r, "api", "api:other")
+    expect(await Promise.race([plain.started, pending()])).toBe("pending")
+
+    for (const id of [talkId, workId as string, busyId]) r.cancelRunningTask(id, "done")
+    await Promise.all([talk.run, work.run, busy.run])
+    r.cancelRunningTask(await plain.started, "done")
+    await plain.run
   })
 })
 

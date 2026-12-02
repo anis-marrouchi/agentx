@@ -199,6 +199,10 @@ export interface AgentTask {
    *  does not wait for the agent's other runs to end, nor for the node's
    *  session cap (#2839). Short memory and a full disk still hold it. */
   extraSlot?: boolean
+  /** A turn of a live talk (#2902): the person hears silence while it
+   *  waits, so it runs in its own lane, beside the agent's other runs and
+   *  the work it handed over (extraSlot), and counts against no slot. */
+  liveTalk?: boolean
   /** How to re-enter this run if a restart cuts it off (agents/resume).
    *  Absent: recorded as a direct run with this task's context. */
   origin?: import("./resume/origin").RunOrigin
