@@ -1,4 +1,4 @@
-import { callAppPath, type ChannelAdapter, type IncomingMessage, type OutgoingMessage } from "./types"
+import { callAppPath, type CallRing, type ChannelAdapter, type IncomingMessage, type OutgoingMessage } from "./types"
 import type { PushStore, PushSubscriptionRow } from "./push-store"
 import type { PushKeys } from "./push-keys"
 import { splitTitle } from "./ntfy"
@@ -49,6 +49,17 @@ export function isPushHeldBySetting(e: unknown): boolean {
  *  undefined for anything that is not a known kind. */
 export function channelPushKind(v: unknown): OutgoingMessage["pushKind"] {
   return v === "decision" || v === "finish" || v === "announce" ? v : undefined
+}
+
+const RING_CALL_ID = /^[A-Za-z0-9_-]{4,64}$/
+
+/** A call's ring read from a JSON body (a relay's /channel/send), or
+ *  undefined for anything that is not a well-formed one. */
+export function channelRing(v: unknown): CallRing | undefined {
+  const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>
+  if (typeof r.callId !== "string" || !RING_CALL_ID.test(r.callId)) return undefined
+  if (r.state !== "ringing" && r.state !== "missed") return undefined
+  return { callId: r.callId, state: r.state, urgent: r.urgent === true }
 }
 
 /** The service worker's action name for the "Reply by voice" button. */
@@ -174,10 +185,14 @@ export class PushAdapter implements ChannelAdapter {
     // A relay addressed one of its own phones: only the id it has here, so
     // a token id that happens to match a phone paired here never gets it.
     if (device && msg.origin && !isRemoteDevice(device)) device = remoteDeviceId(msg.origin, device)
+    // A relay's call rings only the phones paired with that relay: they
+    // answer it on that node, which holds the call.
+    const onlyOrigin = msg.ring && msg.origin ? remoteDeviceId(msg.origin, "") : undefined
 
     const subs: PushSubscriptionRow[] = []
     let heldBySetting = 0
     for (const s of this.deps.store.list(device)) {
+      if (onlyOrigin && !s.deviceId.startsWith(onlyOrigin)) continue
       // A revoked phone stops getting pushes even if its browser never
       // unsubscribed, and a row made with replaced keys can never be
       // delivered; either goes, so it isn't retried every time. The phone
@@ -247,6 +262,9 @@ export interface PushRelayPayload {
   pushKind?: OutgoingMessage["pushKind"]
   /** The "Reply by voice" path, on the host (#2103). */
   voiceReply?: string
+  /** An agent's call to the phones paired with the relay: the host sends
+   *  it as a call, at Urgency high, so a locked phone rings. */
+  ring?: CallRing
   relayed: true
   /** The relaying node's name, so the host can find its phones. */
   origin?: string
@@ -273,8 +291,10 @@ export class PushRelayAdapter implements ChannelAdapter {
   onMessage(_handler: (msg: IncomingMessage) => Promise<void>): void {}
 
   async send(msg: OutgoingMessage & { relayed?: boolean }): Promise<string | void> {
-    // A call (msg.ring) goes as a plain notice: it lives on this node, and
-    // the phone app answers only the calls of the node that hosts it.
+    // A call (msg.ring) goes with its ring: the host sends it only to the
+    // phones paired here, which answer it on this node. Without the ring it
+    // reached a locked phone as a plain notice at normal priority, held
+    // back in Doze, and never rang (#2713).
     // Two nodes each set to relay to the other would bounce a message forever.
     if (msg.relayed) throw new Error(`push: this node relays too (channels.push.relayTo = ${this.peer}); set relayTo only on nodes that don't host the phone app`)
     return this.forward(this.peer, {
@@ -285,6 +305,7 @@ export class PushRelayAdapter implements ChannelAdapter {
       ...(msg.open ? { open: msg.open } : {}),
       ...(msg.pushKind ? { pushKind: msg.pushKind } : {}),
       ...(msg.voiceReply ? { voiceReply: msg.voiceReply } : {}),
+      ...(msg.ring ? { ring: { callId: msg.ring.callId, state: msg.ring.state, urgent: msg.ring.urgent } } : {}),
       relayed: true,
       ...(this.origin ? { origin: this.origin } : {}),
     })
