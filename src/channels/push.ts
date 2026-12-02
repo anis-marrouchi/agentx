@@ -183,7 +183,8 @@ export class PushAdapter implements ChannelAdapter {
 
   async send(msg: OutgoingMessage & { origin?: string }): Promise<string | void> {
     const keys = this.deps.keys()
-    if (!keys) throw new Error("push: no keys — run `agentx app push-keys` on this node")
+    // Without VAPID keys no Web Push can go, but a call still goes over FCM.
+    if (!keys && !(msg.ring && this.deps.fcm)) throw new Error("push: no keys — run `agentx app push-keys` on this node")
     const requested = (msg.chatId || "").trim()
     let device = requested && requested !== "default" ? requested : undefined
     // A relay addressed one of its own phones: only the id it has here, so
@@ -195,13 +196,13 @@ export class PushAdapter implements ChannelAdapter {
 
     const subs: PushSubscriptionRow[] = []
     let heldBySetting = 0
-    for (const s of this.deps.store.list(device)) {
+    for (const s of keys ? this.deps.store.list(device) : []) {
       if (onlyOrigin && !s.deviceId.startsWith(onlyOrigin)) continue
       // A revoked phone stops getting pushes even if its browser never
       // unsubscribed, and a row made with replaced keys can never be
       // delivered; either goes, so it isn't retried every time. The phone
       // re-subscribes with the new key when the app next opens.
-      if (!this.deps.deviceActive(s.deviceId) || s.publicKey !== keys.publicKey) {
+      if (!this.deps.deviceActive(s.deviceId) || s.publicKey !== keys?.publicKey) {
         this.deps.store.unsubscribe(s.endpoint)
         continue
       }
@@ -232,8 +233,9 @@ export class PushAdapter implements ChannelAdapter {
 
     const payload = buildPushPayload(msg)
     const body = JSON.stringify(payload)
+    // `subs` is empty when there are no keys, so these are never sent blank.
     const opts = {
-      vapidDetails: { subject: this.deps.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
+      vapidDetails: { subject: this.deps.subject, publicKey: keys?.publicKey ?? "", privateKey: keys?.privateKey ?? "" },
       TTL: this.deps.ttlSeconds,
       // A call goes out as Urgency: high (#2713). Without it the push
       // service sends it at normal priority, which a locked, dozing
