@@ -1908,16 +1908,28 @@ describe("The Cost page on the Wall (#1423)", () => {
     w.click({ "data-crange": "90" })
     await w.settle()
     expect(w.calls.map((c) => c.url)).toContain("/api/admin/observability/cost?range=180")
-    expect(w.el("wall-cost").innerHTML).toMatch(/data-crange="90" class="is-on"/)
+    expect(w.el("wall-cost").innerHTML).toMatch(/data-crange="90" aria-selected="true"/)
   })
 
   it("says so when the cost read fails, and the rest of the Wall still works", async () => {
     const w = openWall({ hash: "#status=open&view=cost", cost: "fail" })
     await w.settle()
     expect(w.el("wall-cost").innerHTML).toContain("Could not read the cost: node-a answered with an error. The rest of the Hub still works.")
+    // Retry sits beside the failure and reads the cost again (C15), not "Select Refresh".
+    expect(w.el("wall-cost").innerHTML).not.toContain("Select Refresh")
+    expect(w.el("wall-cost").innerHTML).toMatch(/class="ax-error" data-slot="error" role="alert">[\s\S]*data-cretry>/)
+    // Export CSV and Budgets are in the pane header while Cost is open; CSV waits for figures.
+    expect(w.el("wall-cost-acts").hidden).toBe(false)
+    expect(w.el("wall-cost-csv").disabled).toBe(true)
+    const reads = () => w.calls.filter((c) => c.url.startsWith("/api/admin/observability/cost?")).length
+    const before = reads()
+    w.click({ "data-cretry": "" })
+    await w.settle()
+    expect(reads()).toBe(before + 1)
     w.click({ "data-view": "feed" })
     await w.settle()
     expect(w.el("wall-cost").hidden).toBe(true)
+    expect(w.el("wall-cost-acts").hidden).toBe(true)
     expect(w.el("wall-feed").innerHTML).toContain("Post r1")
   })
 })
@@ -2663,7 +2675,7 @@ describe("The Workflows page on the Wall (#1445)", () => {
     // Failing first, the off one last.
     expect(html.indexOf("New support ticket")).toBeLessThan(html.indexOf("Weekly report"))
     expect(html.indexOf("Weekly report")).toBeLessThan(html.indexOf("Old onboarding"))
-    expect(html).toMatch(/New support ticket to reply draft<\/button><span class="ax-af-state" data-state="error">Last run failed<\/span>[\s\S]*role="switch" aria-checked="true"/)
+    expect(html).toMatch(/New support ticket to reply draft<\/button><span class="ax-af-state" data-state="error"><svg[^>]*lucide-circle-x[\s\S]*?<\/svg>Last run failed<\/span>[\s\S]*role="switch" aria-checked="true"/)
     expect(html).toMatch(/When a message arrives by email[\s\S]*Customer Desk, Reviewer[\s\S]*Support/)
     expect(html).toMatch(/stopped at &quot;Write reply&quot;: Reviewer was paused/)
     expect(html).toMatch(/aria-label="Last 7 runs: completed, completed, completed, completed, completed, completed, failed"/)
@@ -2734,14 +2746,18 @@ describe("The Workflows page on the Wall (#1445)", () => {
     expect(w.loc.hash).toContain("w-open=support-reply")
     expect(w.calls.map((c) => c.url)).toContain("/api/workflows/runs/s1")
     const html = w.el("wall-workflows").innerHTML
-    expect(html).toMatch(/<b>Run at \d\d:\d\d<\/b> <span class="ax-af-state" data-state="error">Failed<\/span> <small>took 1 min 40 s · started when a message arrives by email · on node-a/)
-    expect(html).toMatch(/class="ax-af-row is-ok"><b class="ax-af-row__name">Read ticket<\/b><span class="ax-af-row__meta" title="Customer Desk · 8 s">Customer Desk · 8 s<\/span><span class="ax-af-state" data-state="done">done<\/span>/)
-    expect(html).toMatch(/class="ax-af-row is-err"><b class="ax-af-row__name">Write reply<\/b><span class="ax-af-row__meta"[^>]*>Reviewer · stopped: Reviewer was paused[^<]*<\/span><span class="ax-af-state" data-state="error">failed<\/span>/)
-    expect(html).toMatch(/class="ax-af-row is-todo"><b class="ax-af-row__name">Send to needs you<\/b><span class="ax-af-state">not reached<\/span>/)
-    expect(html).toContain('data-wf-again="support-reply"')
+    expect(html).toMatch(/<b>Run at \d\d:\d\d<\/b> <span class="ax-af-state" data-state="error"><svg[^>]*lucide-circle-x[\s\S]*?<\/svg>Failed<\/span> <small>took 1 min 40 s · started when a message arrives by email · on node-a/)
+    expect(html).toMatch(/class="ax-af-row is-ok"><b class="ax-af-row__name">Read ticket<\/b><span class="ax-af-row__meta" title="Customer Desk · 8 s">Customer Desk · 8 s<\/span><span class="ax-af-state" data-state="done"><svg[^>]*lucide-circle-check[\s\S]*?<\/svg>done<\/span>/)
+    expect(html).toMatch(/class="ax-af-row is-err"><b class="ax-af-row__name">Write reply<\/b><span class="ax-af-row__meta"[^>]*>Reviewer · stopped: Reviewer was paused[^<]*<\/span><span class="ax-af-state" data-state="error"><svg[^>]*lucide-circle-x[\s\S]*?<\/svg>failed<\/span>/)
+    expect(html).toMatch(/class="ax-af-row is-todo"><b class="ax-af-row__name">Send to needs you<\/b><span class="ax-af-state"><svg[^>]*lucide-circle[\s\S]*?<\/svg>not reached<\/span>/)
+    // Run again, the editor and every run sit in the row's ... menu (Hub review batch 14, page 22).
+    expect(html).toMatch(/class="ax-menu wwf__more"[\s\S]*?role="menu" aria-label="More for [^"]*" hidden>[\s\S]*?data-wf-again="support-reply">Run again<\/button>/)
     // The editor is a Wall page (#1524): same tab, no new window.
-    expect(html).toContain('href="#page=editor&amp;e-wf=support-reply">Open in the editor</a>')
+    expect(html).toContain('role="menuitem" tabindex="-1" class="ax-menu__item wwf__ed" href="#page=editor&amp;e-wf=support-reply">Open in the editor</a>')
     expect(html).toContain('href="/workflows#support-reply">All 7 runs</a>')
+    expect(html).not.toContain("wwf__links")
+    // Step and state marks are the S2 icons, not glyphs.
+    expect(html).not.toMatch(/[✓…•–]<\/span>/)
   })
 
   it("Run… asks for the inputs, says what will happen, then starts the run with the owner's token", async () => {
@@ -2798,7 +2814,7 @@ describe("The Workflows page on the Wall (#1445)", () => {
     expect(sent[0].body).toMatchObject({ id: "weekly", state: "disabled", nodes: WEEKLY.nodes })
     const html = w.el("wall-workflows").innerHTML
     expect(html).toContain("&quot;Weekly report&quot; is off. It takes no new runs; runs under way go on.")
-    expect(html).toMatch(/Weekly report<\/button><span class="ax-af-state wwf__offchip">Off<\/span>[\s\S]*role="switch" aria-checked="false"/)
+    expect(html).toMatch(/Weekly report<\/button><span class="ax-af-state wwf__offchip"><svg[^>]*lucide-circle[\s\S]*?<\/svg>Off<\/span>[\s\S]*role="switch" aria-checked="false"/)
   })
 
   it("says so when a write is refused, and when the list cannot be read; the rest of the Wall goes on", async () => {
@@ -2979,7 +2995,7 @@ describe("The Cost page does all /admin/cost did (#1423, #1449)", () => {
   it("keeps the range in the link, All included", async () => {
     const w = open({ hash: "#status=open&view=cost&range=14" })
     await w.settle()
-    expect(w.el("wall-cost").innerHTML).toMatch(/data-crange="14" class="is-on"/)
+    expect(w.el("wall-cost").innerHTML).toMatch(/data-crange="14" aria-selected="true"/)
     expect(w.calls.map((c) => c.url)).toContain("/api/admin/observability/cost?range=30")
     w.click({ "data-crange": "0" })
     await w.settle()
@@ -3033,8 +3049,8 @@ describe("The Cost page does all /admin/cost did (#1423, #1449)", () => {
     const w = open({ budgetPost: (body: any, peer: string | null) => { sent.push({ body, peer }); return { status: 200, body: { ok: true } } } })
     await w.settle()
     const html = w.el("wall-cost").innerHTML
-    expect(html).toContain('data-ccap="cx" title="Set the monthly cap of Customer Desk">Change cap</button>')
-    expect(html).toContain('data-ccap="builder" title="Set the monthly cap of builder">Set a cap</button>')
+    expect(html).toContain('data-ccap="cx">Change cap<span class="ax-sr"> of Customer Desk</span></button>')
+    expect(html).toContain('data-ccap="builder">Set a cap<span class="ax-sr"> of builder</span></button>')
     w.click({ "data-ccap": "builder" })
     await w.settle()
     expect(w.el("wall-cost").innerHTML).toContain('<option value="node-b" selected>node-b</option>')

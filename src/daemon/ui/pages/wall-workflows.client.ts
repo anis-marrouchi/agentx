@@ -36,6 +36,7 @@
 
 import { HUB_NAME } from "../hub-name"
 import { afLoaderHtml } from "../affect.css"
+import { icon, stateIcon } from "../icons"
 
 export const WALL_WORKFLOWS_SCRIPT = String.raw`
   var WFP = { defs: null, runs: null, capped: false, error: '', note: '', bad: false, detail: {}, fu: null, req: null, busy: {}, dlg: null, loading: false };
@@ -115,8 +116,10 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
     off: ['Off', ''], held: ['Held', 'waiting'], running: ['Running', 'running'], waiting: ['Waiting', 'waiting'],
     failed: ['Last run failed', 'error'], done: ['Done', 'done'], stopped: ['Stopped', ''], never: ['Never run', ''],
   };
+  /** The S2 state icon of each .ax-af-state (icons.ts STATES): size-4, in the state's colour, no fill. */
+  var WF_ICON = ${JSON.stringify({ running: stateIcon("running"), done: stateIcon("done"), waiting: stateIcon("waiting"), error: stateIcon("failed"), "": stateIcon("idle") })};
   function wfStateHtml(state, word, extra) {
-    return '<span class="ax-af-state' + (extra ? ' ' + extra : '') + '"' + (state ? ' data-state="' + state + '"' : '') + '>' + esc(word) + '</span>';
+    return '<span class="ax-af-state' + (extra ? ' ' + extra : '') + '"' + (state ? ' data-state="' + state + '"' : '') + '>' + (WF_ICON[state || ''] || '') + esc(word) + '</span>';
   }
   function wfTab(st) { return st === 'running' || st === 'waiting' ? 'running' : st === 'failed' ? 'failed' : st === 'off' || st === 'held' ? 'off' : ''; }
   /** Off and quiet for 30 days. Unknown when the runs read was cut short. */
@@ -226,12 +229,18 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
     return '<li class="ax-af-row is-' + cls + '"><b class="ax-af-row__name">' + esc(name) + '</b>' +
       (meta ? '<span class="ax-af-row__meta" title="' + esc(meta) + '">' + esc(meta) + '</span>' : '') + wfStateHtml(state, word) + '</li>';
   }
+  /** The row's rare actions behind \u2026 (C12): Run again, the editor and every run. Menu markup of components.ts rowMenu(). */
+  function wfMenuHtml(wf, runs) {
+    var item = function (cls, attrs, label) { return '<' + (attrs.indexOf('href=') === 0 ? 'a ' : 'button type="button" ') + 'role="menuitem" tabindex="-1" class="ax-menu__item' + cls + '" ' + attrs + '>' + label + (attrs.indexOf('href=') === 0 ? '</a>' : '</button>'); };
+    var items = (wf.state === 'active' && runs.length && !WFP.busy[wf.id] ? item(' wwf__own', 'data-wf-again="' + esc(wf.id) + '"', 'Run again') : '') +
+      item(' wwf__ed', 'href="#page=editor&amp;e-wf=' + encodeURIComponent(wf.id) + '"', 'Open in the editor') +
+      item('', 'href="/workflows#' + encodeURIComponent(wf.id) + '"', WFP.capped || !runs.length ? 'All runs' : runs.length === 1 ? 'Its 1 run' : 'All ' + runs.length + ' runs');
+    var label = 'More for ' + (wf.title || wf.id);
+    return '<div class="ax-menu wwf__more" data-slot="dropdown-menu"><button type="button" class="ax-btn ax-btn--ghost ax-btn--icon-7" data-slot="button" data-size="icon-7" data-tip="More" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis", 14)}<span class="ax-sr">' + esc(label) + '</span></button>' +
+      '<div class="ax-menu__content" data-slot="dropdown-menu-content" role="menu" aria-label="' + esc(label) + '" hidden>' + items + '</div></div>';
+  }
   function wfOpenHtml(wf, runs) {
-    var all = '<a class="ax-btn ax-btn--ghost" href="/workflows#' + encodeURIComponent(wf.id) + '">' + (WFP.capped || !runs.length ? 'All runs' : runs.length === 1 ? 'Its 1 run' : 'All ' + runs.length + ' runs') + '</a>';
-    var editor = '<a class="ax-btn ax-btn--ghost wwf__ed" href="#page=editor&amp;e-wf=' + encodeURIComponent(wf.id) + '">Open in the editor</a>';
-    var again = wf.state === 'active' && runs.length ? '<button type="button" class="ax-btn ax-btn--ghost wwf__own" data-wf-again="' + esc(wf.id) + '"' + (WFP.busy[wf.id] ? ' disabled' : '') + '>Run again</button>' : '';
-    var links = '<div class="wwf__links">' + again + editor + all + '</div>';
-    if (wf.description) links = '<p class="wwf__desc">' + esc(String(wf.description).slice(0, 400)) + '</p>' + links;
+    var links = wf.description ? '<p class="wwf__desc">' + esc(String(wf.description).slice(0, 400)) + '</p>' : '';
     if (!runs.length) return '<div class="wwf__open"><p class="ax-wall__empty">It has not run yet.</p>' + links + '</div>';
     var d = WFP.detail[wf.id], last = runs[0];
     var head = '<p class="wwf__run"><b>Run at ' + esc(wfClock(Date.parse(last.createdAt))) + '</b> ' + wfChip(wfRunState(last)) +
@@ -239,7 +248,7 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
         : 'took ' + esc(wfDur(Date.parse(last.updatedAt) - Date.parse(last.createdAt)))) +
       ' · started ' + esc(last.entityRef && last.entityRef.backend === 'manual' ? 'by hand' : wfStarts(wf).replace(/^When/, 'when').replace(/^Started /, '')) +
       (last.homeNode ? ' · on ' + esc(last.homeNode) : '') + '</small></p>';
-    var body = !d ? '${afLoaderHtml("Loading the steps")}' : d.error ? '<p class="ax-wall__empty">Could not read this run: ' + esc(d.error) + '.</p>' : wfStepsHtml(wf, d.run);
+    var body = !d ? '${afLoaderHtml("Loading the steps")}' : d.error ? '<div class="ax-error" data-slot="error" role="alert"><span>Could not read this run: ' + esc(d.error) + '.</span><button type="button" class="ax-btn ax-btn--ghost ax-btn--sm" data-slot="button" data-size="sm" data-wf-run-retry="' + esc(wf.id) + '">${icon("refresh-cw", 14)}Retry</button></div>' : wfStepsHtml(wf, d.run);
     return '<div class="wwf__open">' + head + body + links + '</div>';
   }
   function wfRunState(r) { return r.status === 'running' ? 'running' : r.status === 'paused' ? 'waiting' : r.status === 'failed' ? 'failed' : r.status === 'canceled' ? 'stopped' : 'done'; }
@@ -251,21 +260,22 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
       ' aria-label="' + esc((wf.title || wf.id) + ': ' + (on ? 'on' : 'off')) + '"><span>' + (on ? 'On' : 'Off') + '</span><i aria-hidden="true"></i></button>';
     var running = runs.filter(function (r) { return r.status === 'running'; })[0];
     var step = running ? (running.history || []).length : 0;
-    var line = st === 'failed' ? wfStopLine(wf, runs[0]) : '';
+    var line = st === 'failed' ? wfStopLine(wf, runs[0]) : st === 'held' ? 'Held: it would clash with another route for the same events. Fix the clash in the editor, then turn it on again.' : '';
     var meta = [
-      '<span title="What starts it">' + esc(wfStarts(wf)) + '</span>',
-      agents.length ? '<span title="Its agents">' + agents.map(function (a) { return esc(nameOf(a)); }).join(', ') + '</span>' : '',
-      wf.project ? '<span title="Project">' + esc(wf.project) + '</span>' : '',
+      '<span>' + esc(wfStarts(wf)) + '</span>',
+      agents.length ? '<span><span class="ax-sr">Agents: </span>' + agents.map(function (a) { return esc(nameOf(a)); }).join(', ') + '</span>' : '',
+      wf.project ? '<span><span class="ax-sr">Project: </span>' + esc(wf.project) + '</span>' : '',
       running && step ? '<span>step ' + step + ' of ' + Math.max(step, (wf.nodes || []).filter(function (n) { return !/^trigger\./.test(n.type) && n.type !== 'end'; }).length) + '</span>' : '',
       stale ? '<span class="is-stale">' + esc(stale) + ' · looks stale</span>' : '',
       wfSquares(runs),
     ].filter(Boolean).join('');
-    var run = on && !open ? '<button type="button" class="ax-btn wwf__runbtn wwf__own" data-wf-run="' + esc(wf.id) + '"' + (busy ? ' disabled' : '') + '>Run…</button>' : '';
+    // Outline sm with Play, on hover and focus; always on touch (C12).
+    var run = on && !open ? '<button type="button" class="ax-btn ax-btn--sm wwf__runbtn wwf__own" data-slot="button" data-size="sm" data-wf-run="' + esc(wf.id) + '"' + (busy ? ' disabled' : '') + '>${icon("play", 14)}Run…</button>' : '';
     return '<article class="wwf' + (open ? ' is-open' : '') + (on ? '' : ' is-off') + '" id="wf-' + esc(wf.id) + '">' +
       '<div class="wwf__top"><button type="button" class="wwf__name" data-wf-open="' + esc(wf.id) + '" aria-expanded="' + open + '" aria-controls="wf-body-' + esc(wf.id) + '">' + esc(wf.title || wf.id) + '</button>' +
-        (st === 'held' ? '<span title="Held: it would clash with another route for the same events. Fix the clash, or turn it on again in the editor.">' + wfStateHtml(c[1], c[0]) + '</span>' : wfStateHtml(c[1], c[0], st === 'off' ? 'wwf__offchip' : '')) + sw + '</div>' +
+        wfStateHtml(c[1], c[0], st === 'off' ? 'wwf__offchip' : '') + sw + wfMenuHtml(wf, runs) + '</div>' +
       '<div class="wp__meta wwf__meta">' + meta + '</div>' +
-      (line ? '<p class="wwf__fail">' + esc(line) + '</p>' : '') + run +
+      (line ? '<p class="wwf__fail' + (st === 'held' ? ' is-held' : '') + '">' + esc(line) + '</p>' : '') + run +
       '<div id="wf-body-' + esc(wf.id) + '"' + (open ? '' : ' hidden') + '>' + (open ? wfOpenHtml(wf, runs) : '') + '</div>' +
     '</article>';
   }
@@ -469,7 +479,7 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
 
   function wfSet(k, v) { S.wfv[k] = v; writeHash(); render(); }
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-wf-tab],[data-wf-open],[data-wf-toggle],[data-wf-run],[data-wf-again],[data-wf-close],[data-wf-start],[data-wf-clear],[data-wf-retry]');
+    var t = ev.target.closest('[data-wf-tab],[data-wf-open],[data-wf-toggle],[data-wf-run],[data-wf-again],[data-wf-close],[data-wf-start],[data-wf-clear],[data-wf-retry],[data-wf-run-retry]');
     if (!t) return;
     if (t.hasAttribute('data-wf-tab')) wfSet('tab', t.getAttribute('data-wf-tab'));
     else if (t.hasAttribute('data-wf-open')) {
@@ -484,6 +494,7 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
     else if (t.hasAttribute('data-wf-start')) wfDialogStart();
     else if (t.hasAttribute('data-wf-clear')) { S.wfv.q = ''; S.wfv.project = ''; S.wfv.tab = ''; wfSet('open', ''); }
     else if (t.hasAttribute('data-wf-retry')) { WFP.error = ''; loadWorkflows(); }
+    else if (t.hasAttribute('data-wf-run-retry')) { var rid = t.getAttribute('data-wf-run-retry'); delete WFP.detail[rid]; render(); wfLoadRun(rid); }
   });
   function wfField(t) {
     if (!t || !WFP.dlg) return;
@@ -512,27 +523,31 @@ export const WALL_WORKFLOWS_CSS = `
 .wwf { padding: 12px 16px; border-bottom: 1px solid var(--ax-border); }
 .wwf.is-open { background: var(--ax-surface); }
 .wwf__top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.wwf__name { font: inherit; font-weight: 600; font-size: var(--ax-fs-group); color: var(--ax-text); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.wwf__name { font: inherit; font-weight: 500; font-size: var(--ax-fs); color: var(--ax-text); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 .wwf__name:hover { text-decoration: underline; }
 .wwf.is-off .wwf__name { color: var(--ax-text-2); }
 .wwf__meta { margin-top: 4px; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .wwf__meta .is-stale { color: var(--ax-amber-ink, var(--ax-warn)); }
 .wwf__sq .is-run { background: var(--ax-accent); } .wwf__sq .is-wait { background: var(--ax-amber); }
 .wwf__fail { margin: 4px 0 0; font-size: var(--ax-fs-sm); color: var(--ax-red-ink, var(--ax-err)); overflow-wrap: anywhere; }
+.wwf__fail.is-held { color: var(--ax-text-2); }
 .wwf__sw { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: var(--ax-fs-sm); color: var(--ax-text-2); background: none; border: 0; padding: 2px 0; cursor: pointer; }
-.wwf__sw i { position: relative; width: 40px; height: 22px; border-radius: 11px; background: var(--ax-border-2); transition: background .15s; }
-.wwf__sw i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
-.wwf__sw[aria-checked="true"] i { background: var(--ax-green); }
-.wwf__sw[aria-checked="true"] i::after { left: 21px; }
+/* The Switch (shadcn): track in tokens, the thumb moves by transform at 150ms (C19, C10). */
+.wwf__sw i { position: relative; width: 32px; height: 18px; border-radius: var(--ax-radius-pill); background: var(--ax-border-2); transition: background-color 150ms ease-out; }
+.wwf__sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ax-bg); box-shadow: var(--ax-shadow-xs); transition: transform 150ms ease-out; }
+.wwf__sw[aria-checked="true"] i { background: var(--ax-text); }
+.wwf__sw[aria-checked="true"] i::after { transform: translateX(14px); }
+@media (prefers-reduced-motion: reduce) { .wwf__sw i, .wwf__sw i::after { transition: none; } }
 .wwf__sw:disabled { opacity: .5; cursor: default; }
-.wwf__runbtn { margin-top: 8px; font-size: var(--ax-fs-xs); padding: 4px 14px; }
+.wwf__runbtn { margin-top: 8px; }
+@media (hover: hover) and (pointer: fine) { .wwf:not(:hover):not(:focus-within) .wwf__runbtn { opacity: 0; } }
+.wwf__more { flex: none; }
 .wwf__open { margin-top: 10px; padding: 12px 14px; background: var(--ax-bg); border: 1px solid var(--ax-border); border-radius: var(--ax-radius-lg); display: flex; flex-direction: column; gap: 10px; }
 .wwf__run { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .wwf__run small, .wwf__desc { color: var(--ax-text-2); font-size: var(--ax-fs-sm); }
 .wwf__desc { margin: 0; }
 .wwf__steps { list-style: none; margin: 0; padding: 0; }
-.wwf__links { display: flex; flex-wrap: wrap; gap: 8px; }
-.wwf__links .ax-btn { font-size: var(--ax-fs-xs); padding: 4px 12px; }
+a.ax-menu__item { text-decoration: none; }
 .wwf__note { margin: 8px 16px; font-size: var(--ax-fs-sm); } .wwf__note.is-bad { color: var(--ax-red-ink, var(--ax-err)); }
 /* The owner's controls are on a computer; a phone reads (design frame 7). */
 .wwf__owner, .wwf__phone { display: none; }
@@ -542,8 +557,10 @@ export const WALL_WORKFLOWS_CSS = `
 /* Run…: a dialog over the page. */
 #wall-wf-dialog { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; }
 .wwf__scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ax-text) 35%, transparent); }
-.wwf__dlg { position: relative; width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--ax-bg); color: var(--ax-text); border-radius: var(--ax-radius-lg); padding: 20px; box-shadow: var(--ax-shadow-lg); display: flex; flex-direction: column; gap: 12px; }
-.wwf__dlg h2 { margin: 0; font-size: 20px; }
+.wwf__scrim { animation: ax-fade-flat 200ms ease-out; }
+.wwf__dlg { position: relative; width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--ax-surface); color: var(--ax-text); border: var(--ax-border-w, 1px) solid var(--ax-border); border-radius: var(--ax-radius-lg); padding: 20px; box-shadow: var(--ax-shadow-lg); display: flex; flex-direction: column; gap: 12px; animation: ax-pop 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .wwf__dlg { animation-name: ax-fade-flat; } }
+.wwf__dlg h2 { margin: 0; font-size: 18px; font-weight: var(--ax-fw-strong); }
 .wwf__fld { display: flex; flex-direction: column; gap: 4px; font-size: var(--ax-fs-sm); }
 .wwf__fld label { color: var(--ax-text-2); }
 .wwf__fld input[type=text], .wwf__fld input[type=number], .wwf__fld select, .wwf__json textarea { font: inherit; background: var(--ax-bg); color: var(--ax-text); border: 1px solid var(--ax-border-2); border-radius: var(--ax-radius); padding: 8px 10px; }

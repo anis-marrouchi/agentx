@@ -42,6 +42,9 @@ export const AX_AFFECT_CSS = `
 .ax-af-state[data-state="done"] { color: var(--ax-ok); } .ax-af-state[data-state="done"]::before { background: var(--ax-ok); }
 .ax-af-state[data-state="waiting"]::before { background: var(--ax-warn); }
 .ax-af-state[data-state="error"] { color: var(--ax-err); } .ax-af-state[data-state="error"]::before { background: var(--ax-err); }
+/* A state drawn with its S2 icon (icons.ts stateIcon) shows the icon, not the dot. */
+.ax-af-state:has(> svg)::before { content: none; }
+.ax-af-state[data-state="running"] > svg { color: var(--ax-accent); } .ax-af-state[data-state="waiting"] > svg { color: var(--ax-warn); }
 @keyframes ax-af-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* --- affect: loader (Thinking Loader, eight rays) --- */
