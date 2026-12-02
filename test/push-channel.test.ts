@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { PushStore } from "../src/channels/push-store"
-import { PushAdapter, PushRelayAdapter, buildPushPayload, isRemoteDevice, remoteDeviceId, DEFAULT_OPEN_URL, MAX_PAYLOAD_BYTES, type PushSender } from "../src/channels/push"
+import { PushAdapter, PushRelayAdapter, buildPushPayload, channelRing, isRemoteDevice, remoteDeviceId, DEFAULT_OPEN_URL, MAX_PAYLOAD_BYTES, type PushSender } from "../src/channels/push"
 import { readPushKeys, writePushKeys } from "../src/channels/push-keys"
 import { patchPush, defaultNotifyChannel } from "../src/notify/push-settings"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -165,6 +165,14 @@ describe("PushAdapter, phones paired with a relaying node (#711)", () => {
     expect(hit).toEqual([])
   })
 
+  it("rings a relay's call at Urgency high on that relay's phones only (#2713)", async () => {
+    store.subscribe(sub(1, "tok_a")); store.subscribe(sub(2, remoteDeviceId("laptop", "tok_b"))); store.subscribe(sub(3, remoteDeviceId("desk", "tok_c")))
+    const hit: Array<{ endpoint: string; call: any; urgency?: string }> = []
+    const a = adapter(async (s, p, o) => { hit.push({ endpoint: s.endpoint, call: JSON.parse(p).call, urgency: o.urgency }) })
+    await a.send({ channel: "push", chatId: "default", text: "Hakim is calling", origin: "laptop", ring: { callId: "call-1", state: "ringing", urgent: false } } as any)
+    expect(hit).toEqual([{ endpoint: "https://push.example.com/2", call: { id: "call-1", state: "ringing", urgent: false }, urgency: "high" }])
+  })
+
   it("sends to every phone, wherever it is paired", async () => {
     store.subscribe(sub(1, "tok_a")); store.subscribe(sub(2, remoteDeviceId("laptop", "tok_b")))
     expect(await adapter(async () => {}).send({ channel: "push", chatId: "default", text: "hi" })).toBe("2")
@@ -193,6 +201,21 @@ describe("PushRelayAdapter", () => {
     const relay = new PushRelayAdapter("host-node", async (_peer, p) => { sent.push(p); return "1" }, () => {}, "laptop")
     await relay.send({ channel: "push", chatId: "tok_a", text: "done" })
     expect(sent[0]).toMatchObject({ chatId: "tok_a", relayed: true, origin: "laptop" })
+  })
+
+  it("forwards a call's ring, so the host rings it (#2713)", async () => {
+    const sent: any[] = []
+    const relay = new PushRelayAdapter("host-node", async (_peer, p) => { sent.push(p); return "1" }, () => {}, "laptop")
+    await relay.send({ channel: "push", chatId: "default", text: "Hakim is calling", ring: { callId: "call-1", state: "ringing", urgent: true, url: "https://x/app#call=call-1" } })
+    expect(sent[0]).toMatchObject({ ring: { callId: "call-1", state: "ringing", urgent: true }, origin: "laptop" })
+    expect(sent[0].ring.url).toBeUndefined()
+  })
+
+  it("reads a relayed ring only when well formed", () => {
+    expect(channelRing({ callId: "call-1", state: "missed", urgent: 1 })).toEqual({ callId: "call-1", state: "missed", urgent: false })
+    expect(channelRing({ callId: "x/../y", state: "ringing" })).toBeUndefined()
+    expect(channelRing({ callId: "call-1", state: "answered" })).toBeUndefined()
+    expect(channelRing("call-1")).toBeUndefined()
   })
 
   it("refuses a message another relay already forwarded", async () => {

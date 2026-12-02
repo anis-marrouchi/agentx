@@ -401,7 +401,7 @@ import { TRACKER_WEBHOOK_PATHS, handleTrackerWebhook, trackerClients } from "@/t
 import { approvalCardInput, cardVerdict, MergePolicy } from "@/quality/merge-policy"
 import { FileReviewLedger, reviewLedgerPath } from "@/quality/review-ledger"
 import { isReviewGatePath, parseReplayBody, replay as replayReviews, reviewsReply } from "@/quality/review-gate-api"
-import { channelPushKind, isPushHeldBySetting } from "@/channels/push"
+import { channelPushKind, channelRing, isPushHeldBySetting } from "@/channels/push"
 import { startLoopWatch, type LoopWatch } from "@/daemon/loop-watch"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
@@ -11581,6 +11581,9 @@ export class AgentXDaemon {
         // host filters by each phone's setting, like a push made here.
         pushKind: channelPushKind(body.pushKind),
         voiceReply: typeof body.voiceReply === "string" && body.voiceReply.startsWith("/") ? body.voiceReply : undefined,
+        // A relay's call (#2713): rung only on that relay's phones, so only
+        // from a relay known by its peer token.
+        ring: channel === "push" && origin ? channelRing(body.ring) : undefined,
         // Posts as this agent (GitLab/GitHub identity), like a live reply.
         agentId: typeof body.agentId === "string" ? body.agentId : undefined,
         // Set by a push relay, so a relay never forwards a relayed message.
