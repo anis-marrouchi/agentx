@@ -8,6 +8,7 @@ import { homedir } from "os"
 import { extname, resolve } from "path"
 import { promisify } from "util"
 import { HELPER, readScreen, rectFor } from "./screen"
+import { browserOpener } from "../utils/open-browser"
 
 const run = promisify(execFile)
 
@@ -100,7 +101,8 @@ export function openTarget(raw: string, home = homedir()): OpenTarget {
 export async function openOnScreen(raw: string, platform = process.platform): Promise<{ opened: string | null; error: string | null }> {
   const target = openTarget(raw)
   if ("error" in target) return { opened: null, error: target.error }
-  const cmd = platform === "darwin" ? "open" : platform === "win32" ? "explorer" : "xdg-open"
+  // "start" is a cmd built-in, not a program execFile can run.
+  const cmd = platform === "win32" ? "explorer" : browserOpener(platform)
   try {
     await run(cmd, [target.value], { timeout: 5_000 })
     return { opened: target.value, error: null }
