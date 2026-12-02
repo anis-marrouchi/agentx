@@ -701,6 +701,20 @@ describe("before ringing: the owner is already in a live talk (#2854 PR 2)", () 
     const r = await calls.ownerCall({ agentId: "ops", reason: "Wall post" })
     expect(r.ok && r.rang).not.toBe("in-talk")
     expect(relayed).toEqual([])
+  })
+
+  it("a hands-free talk with another agent is not away: the call waits, the phone does not ring", async () => {
+    await calls.ringing({ client: "orb", locked: true })
+    phoneAt = now
+    openTalk("ops")
+    const r = await place({ agentId: "writer", reason: "Need a yes" })
+    expect(r.ok && r.rang).toBe("waiting")
+    if (!r.ok) return
+    expect(r.busy).toMatchObject({ why: "talk", with: "Ops" })
+    expect(notices.filter((n) => /is calling/.test(n.title ?? ""))).toEqual([])
+  })
+})
+
 describe("presence picks the Mac orb or the phone (#2854)", () => {
   const orb = (state: { idleSeconds?: number; locked?: boolean } = {}) => calls.ringing({ client: "orb", ...state })
   const rings = () => notices.filter((n) => (n as any).ring?.state === "ringing")

@@ -487,13 +487,15 @@ export class CallService {
     if (!again) return
     this.deps.log?.(`[calls] ${call.id} from ${call.agentId}: the talk ended before it was said; it rings`)
     try { await this.ring(again) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not ring after the talk ended: ${e?.message ?? e}`) }
+  }
+
   /** Presence (#2854): an agent's voice call while the Mac is away rings
    *  the phone when the phone app was used lately, else holds until the
    *  owner is back. Null: the Mac is not away, or the desk is busy (a
    *  hands-free talk has no input, so it is not away): ring or wait on the desk as usual. */
   private async whenAway(call: Call, desk: RingOn): Promise<Rang | null> {
     if (call.placedBy === "owner") return null
-    if (this.widget.busy || this.otherCalls(call).length) return null
+    if (this.widget.busy || this.otherCalls(call).length || this.otherTalk(call)) return null
     const p = await this.presence()
     if (p.mac.state !== "away") return null
     const mac = `the Mac is away (${macWhy(p.mac)})`
