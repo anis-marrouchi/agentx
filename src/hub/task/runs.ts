@@ -118,8 +118,19 @@ export function sideRun(view: RunView, picked: string | null): RequestRun | null
 
 /** The node a request's runs are on, as the live snapshot names it: the
  *  peer that keeps it, else this one (listed first). "" when unknown. */
-export function runNodeUrl(node: TaskNode | null | undefined, live: LiveSnapshot | null | undefined): string {
-  return node?.daemonUrl || node?.peer || live?.nodes?.[0]?.url || ""
+export function runNodeUrl(node: TaskNode | null | undefined, live: LiveSnapshot | null | undefined, taskId?: string | null): string {
+  return (taskId ? liveRunNode(live, taskId) : "") || node?.daemonUrl || node?.peer || live?.nodes?.[0]?.url || ""
+}
+
+/** The node a run is going on, by its live snapshot entry (run id or trace
+ *  id): the stream, steer and Stop go there, not to the request's node,
+ *  when the run went to another machine (#2478 C1). "" when it is not
+ *  listed as going. */
+export function liveRunNode(live: LiveSnapshot | null | undefined, taskId: string): string {
+  for (const n of live?.nodes ?? []) for (const a of n.agents ?? []) for (const t of a.runningTasks ?? []) {
+    if (t && (t.id === taskId || t.traceId === taskId)) return n.url ?? ""
+  }
+  return ""
 }
 
 /** A run's state from the one state set (orca-design recipes §9): the

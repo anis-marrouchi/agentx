@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
-  followupNote, isRunning, recordOutput, requestRuns, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, sideRun,
+  followupNote, isRunning, liveRunNode, recordOutput, requestRuns, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, sideRun,
   addressRun, runningTaskIds, stopNote, type RequestRun,
 } from "../src/hub/task/runs"
 import type { TaskEvent } from "../src/hub/task/task-data"
@@ -52,6 +54,31 @@ describe("what runs now", () => {
     expect(runNodeUrl({ daemonUrl: "http://d", peer: "http://far" }, live)).toBe("http://d")
     expect(runNodeUrl({ name: "here" }, live)).toBe("http://here")
     expect(runNodeUrl(null, undefined)).toBe("")
+  })
+  it("sends a going run's stream, steer and Stop to the node its live entry is on (#2478 C1)", () => {
+    const two = { nodes: [
+      { name: "here", url: "http://here", agents: [{ id: "coder" }] },
+      { name: "far", url: "http://far", agents: [{ id: "qa", runningTasks: [{ id: "r9", traceId: "01TRACE" }] }] },
+    ] }
+    // The request is kept here, the run went to the far machine.
+    expect(runNodeUrl({ daemonUrl: "http://here" }, two, "r9")).toBe("http://far")
+    expect(runNodeUrl({ daemonUrl: "http://here" }, two, "01TRACE")).toBe("http://far")
+    expect(liveRunNode(two, "01TRACE")).toBe("http://far")
+    // Not going (or no run named): the request's node, as before.
+    expect(runNodeUrl({ daemonUrl: "http://here" }, two, "ended")).toBe("http://here")
+    expect(runNodeUrl({ daemonUrl: "http://here" }, two, null)).toBe("http://here")
+    expect(liveRunNode(undefined, "r9")).toBe("")
+  })
+  it("guards Stop and follows run= in the address (#2478 C2, C3)", () => {
+    const page = readFileSync(join(__dirname, "../src/hub/task/TaskPage.tsx"), "utf8")
+    expect(page).toMatch(/if \(!run \|\| inFlight\.current\) return/)
+    expect(page).toMatch(/finally \{ inFlight\.current = false; setStopping\(false\) \}/)
+    expect(page).toMatch(/busy=\{busy \|\| stopping\}/)
+    expect(page).toMatch(/busy=\{stopping\} onSend/)
+    const runsTsx = readFileSync(join(__dirname, "../src/hub/task/TaskRuns.tsx"), "utf8")
+    expect(runsTsx).toMatch(/if \(opened !== seen\) \{\s*setSeen\(opened\)\s*setOpen\(opened\)/)
+    const side = readFileSync(join(__dirname, "../src/hub/task/RunSide.tsx"), "utf8")
+    expect(side).toMatch(/if \(view\.opened !== seen\) \{ setSeen\(view\.opened\); setPicked\(view\.opened\) \}/)
   })
 })
 
