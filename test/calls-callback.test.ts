@@ -592,14 +592,27 @@ describe("answering a call-back", () => {
 })
 
 describe("a locked Mac counts as away", () => {
-  it('"away": a locked screen rings the phone with the widget', async () => {
+  it('"away": a locked screen rings the phone with the widget, when the phone app was used lately (#2854)', async () => {
     cfg = callsSchema.parse({ phone: { ring: "away" } })
+    await calls.asking() // the phone app polled just now
     await handleCalls(calls, () => cfg, "GET", "/calls/ringing", new URLSearchParams("locked=1"), {}, {}, false)
     const id = ask()
     requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
     await settle()
     expect(rings()).toHaveLength(1)
     expect(rings()[0].ring?.widget).toBe(true)
+  })
+
+  it("locked and no phone app ever seen: the call-back holds until he is back (#2854)", async () => {
+    cfg = callsSchema.parse({ phone: { ring: "away" } })
+    await calls.ringing({ locked: true })
+    const id = ask()
+    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    await settle()
+    expect(rings()).toEqual([])
+    expect(callbacks()[0]).toMatchObject({ status: "ringing", ringingSince: null, ringOn: "notice" })
+    expect(await calls.ringing({ locked: true })).toEqual([])
+    expect((await calls.ringing({ locked: false, idleSeconds: 2 })).map((c) => c.id)).toEqual([callbacks()[0].id])
   })
 
   it('"away": unlocked, only the widget rings', async () => {

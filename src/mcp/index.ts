@@ -1997,7 +1997,8 @@ async function handleToolCall(
       })
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Call not placed: ${data?.error || `HTTP ${res.status}`}` }] }
-      const how = data.rang === "widget" ? `It is ringing on the owner's ${data.call?.ringOn === "orb" ? "desktop orb" : "desktop widget"}. When they answer you will be asked to open the conversation.`
+      const how = data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
+        : data.rang === "widget" ? `It is ringing on the owner's ${data.call?.ringOn === "orb" ? "desktop orb" : "desktop widget"}. When they answer you will be asked to open the conversation.`
         : data.rang === "notify" ? "The desktop widget is not running, so it is ringing on the owner's phone instead."
         : data.rang === "waiting" && data.busy ? `${busyText(data.busy)} If a message will do, withdraw the call (cancel: true) and send the message.`
         : data.rang === "in-talk" ? "The owner is already talking live with you in another session, so it did not ring: your reason is said in that talk once the answer under way is finished (if the talk ends first, the call rings as usual). Do not call again for this."

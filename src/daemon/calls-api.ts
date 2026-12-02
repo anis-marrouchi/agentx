@@ -24,7 +24,7 @@
 //                               its voice call that waits or rings
 //                               200 {call}; 404 it has none
 //   GET  /calls?status=&kind=&limit=  newest first; status is a comma list
-//   GET  /calls/ringing?client=orb&busy=1&showing=<id>&locked=1
+//   GET  /calls/ringing?client=orb&busy=1&showing=<id>&locked=1&idle=<s>
 //                               the widget's poll: voice calls {calls,
 //                               ringSound, ringSeconds}. Polling marks the
 //                               widget alive. client=orb: the desktop orb;
@@ -34,6 +34,11 @@
 //                               A call it is not showing waits while busy.
 //                               locked: the screen is locked, so the phone
 //                               rings even with calls.phone.ring "away".
+//                               idle: seconds since the last keyboard or
+//                               mouse input on the Mac (presence, #2854)
+//   GET  /calls/presence       where the owner is (#2854): {mac: {state,
+//                               idleSeconds, locked, seenAt}, phone:
+//                               {reachable, seenAt}, desk}
 //   GET  /calls/asking         the phone app's poll: camera asks waiting
 //                               for the owner {calls, ringSeconds}
 //   GET  /calls/:id
@@ -100,7 +105,13 @@ export async function handleCalls(
   if (path === "/calls/ringing") {
     if (method !== "GET") return { status: 405, body: { error: "GET" } }
     const cfg = config()
-    return { status: 200, body: { calls: await calls.ringing({ client: query.get("client") === "orb" ? "orb" : "widget", busy: query.get("busy") === "1", showing: query.get("showing") || undefined, locked: query.get("locked") === "1" }), ringSound: cfg.ringSound, ringSeconds: cfg.ringSeconds } }
+    const idle = Number(query.get("idle") ?? NaN)
+    return { status: 200, body: { calls: await calls.ringing({ client: query.get("client") === "orb" ? "orb" : "widget", busy: query.get("busy") === "1", showing: query.get("showing") || undefined, locked: query.get("locked") === "1", ...(query.get("idle") && Number.isFinite(idle) && idle >= 0 ? { idleSeconds: Math.floor(idle) } : {}) }), ringSound: cfg.ringSound, ringSeconds: cfg.ringSeconds } }
+  }
+
+  if (path === "/calls/presence") {
+    if (method !== "GET") return { status: 405, body: { error: "GET" } }
+    return { status: 200, body: await calls.presence() }
   }
 
   if (path === "/calls/asking") {

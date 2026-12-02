@@ -1573,6 +1573,19 @@ export const callsSchema = z.object({
      *  needs it so a tap opens the call; Web Push does not. */
     appUrl: z.string().regex(/^https?:\/\/[^/\s]+$/, "use an origin like https://my-mac.example.ts.net").optional(),
   }).default({}),
+  /** Presence (#2854): where the owner is decides where an agent's voice
+   *  call rings. Mac away and the phone app used lately: the phone rings.
+   *  Mac away and the phone app not used lately: the call holds until he
+   *  is back (calls.busy.maxWaitMinutes at most). */
+  presence: z.object({
+    /** No keyboard or mouse input for this long: the Mac reads idle (the
+     *  call still rings there). */
+    idleSeconds: z.number().int().min(10).max(3600).default(120),
+    /** No input for this long, or the screen locked: the Mac reads away. */
+    awaySeconds: z.number().int().min(30).max(86_400).default(600),
+    /** The phone counts as reachable this long after the phone app was last used. */
+    phoneMinutes: z.number().int().min(1).max(1440).default(15),
+  }).default({}),
   /** Call-back (#2265): the agent calls the owner when a request he asked
    *  for himself is done, waits on him, or needs his attention, and it ran
    *  longer than `afterMinutes` (or he said "call me when it's done"). Not

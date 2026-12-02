@@ -258,6 +258,12 @@ test("#2726: a locked screen is said with every poll", async () => {
   assert.equal(requests.at(-1).query, "?client=orb")
 })
 
+test("#2854: the seconds since the last input are said with every poll", async () => {
+  await start({ idleSeconds: () => 75.4 })
+  await calls.poll()
+  assert.equal(requests.at(-1).query, "?client=orb&idle=75")
+})
+
 test("a call answered elsewhere says so and does not start a call", async () => {
   await start()
   daemon.ringing = [ringingCall]

@@ -9,6 +9,7 @@ import { busyText, callerHeaders } from "@/calls/service"
 //   agentx call request --reason "…" [--urgent]   (inside an agent's run)
 //   agentx call cancel                            (same: withdraw that call)
 //   agentx call list [--status missed]
+//   agentx call presence [--json]                  (where calls ring now, #2854)
 //   agentx call answer|decline|hangup <id>, agentx call later <id> [min]
 //   agentx call allow <agent|*>, agentx call disallow <agent|*>
 //
@@ -66,7 +67,8 @@ const request = new Command("request")
     if (!agentId) throw new Error("no agent: calls are placed from inside an agent's run, which sets AGENTX_AGENT_ID")
     const r = await daemon("POST", "/calls", { agentId, reason: opts.reason, urgency: opts.urgent ? "urgent" : "normal" }, callerHeaders())
     if (opts.json) { console.log(JSON.stringify(r, null, 2)); return }
-    const how = r.rang === "widget" ? (r.call.ringOn === "orb" ? "ringing on the desktop orb" : "ringing on AgentX Voice")
+    const how = r.rang === "widget" && r.call.ringOn === "phone" ? "the owner is away from the Mac; ringing on the phone (and the orb)"
+      : r.rang === "widget" ? (r.call.ringOn === "orb" ? "ringing on the desktop orb" : "ringing on AgentX Voice")
       : r.rang === "notify" ? "AgentX Voice is not running; ringing on the phone instead"
       : r.rang === "waiting" && r.busy ? `waiting. ${busyText(r.busy)} To withdraw it: agentx call cancel`
       : r.rang === "in-talk" ? "not rung: the owner is already talking live with this agent, so it is said in that talk once the answer under way is finished (it rings if the talk ends first)"
@@ -95,6 +97,16 @@ const list = new Command("list")
     if (opts.json) { console.log(JSON.stringify(calls, null, 2)); return }
     if (!calls.length) { console.log(chalk.dim("  no calls")); return }
     for (const c of calls) console.log(line(c))
+  }))
+
+const presence = new Command("presence")
+  .description("where an agent's call would ring now: the Mac (active, idle, away) and the phone")
+  .option("--json", "print the full reading as JSON")
+  .action((opts) => run(async () => {
+    const p = await daemon("GET", "/calls/presence")
+    if (opts.json) { console.log(JSON.stringify(p, null, 2)); return }
+    const mins = (at: number | null) => at ? `${Math.max(0, Math.round((Date.now() - at) / 60_000))} min ago` : "not lately"
+    console.log(`  Mac ${p.mac.state}${p.mac.locked ? " (locked)" : ""}  ·  phone ${p.phone.reachable ? "reachable" : "not reachable"} (app used ${mins(p.phone.seenAt)})  ·  desk ${p.desk ?? "none"}`)
   }))
 
 function act(name: string, description: string) {
@@ -132,6 +144,7 @@ export const call = new Command("call")
   .addCommand(request)
   .addCommand(cancel)
   .addCommand(list)
+  .addCommand(presence)
   .addCommand(act("answer", "pick up a ringing call (AgentX Voice does this for you)"))
   .addCommand(act("decline", "decline a ringing call"))
   .addCommand(later)
