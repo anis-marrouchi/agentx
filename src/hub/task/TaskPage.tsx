@@ -251,7 +251,7 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
             <Prose text={p.result.text} className="px-1" />
           </TabsContent>
         )}
-        <TabsContent value="facts"><FactList facts={taskFacts(p)} now={now} /></TabsContent>
+        <TabsContent value="facts"><FactList facts={taskFacts(p, nameOf)} now={now} /></TabsContent>
         <TabsContent value="links"><LinkRow links={links} /></TabsContent>
       </div>
     </Tabs>

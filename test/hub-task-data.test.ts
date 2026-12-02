@@ -104,6 +104,20 @@ describe("facts, flags and links", () => {
     expect(f.find((x) => x.label === "Opened")!.at).toBe(NOW - 2 * 3600_000)
     expect(taskFacts(post()).find((x) => x.label === "Time")!.value).toBe("No runs yet")
   })
+  it("shows agents by name, the id kept for the tooltip; others as they are (#2976)", () => {
+    const names: Record<string, string> = { "coder-agent": "Coder", "qa-agent": "QA" }
+    const nameOf = (id: string) => names[id] || id
+    const f = taskFacts(post({
+      askedBy: "coder-agent", loop: { promise: true, owedTo: "qa-agent" }, qa: { verdict: "pass", by: "qa-agent", note: "ok" },
+    } as Partial<TaskPost>), nameOf)
+    const row = (l: string) => f.find((x) => x.label === l)!
+    expect(row("Asked by")).toMatchObject({ value: "Coder", agent: "coder-agent" })
+    expect(row("Promised to")).toMatchObject({ value: "QA", agent: "qa-agent" })
+    expect(row("QA")).toMatchObject({ value: "PASS by QA: ok", agent: "qa-agent" })
+    const other = taskFacts(post({ askedBy: "Dana", loop: { promise: true, owedTo: "owner" } }), nameOf)
+    expect(other.find((x) => x.label === "Asked by")).toEqual({ label: "Asked by", value: "Dana" })
+    expect(other.find((x) => x.label === "Promised to")).toEqual({ label: "Promised to", value: "you" })
+  })
   it("words the loop check", () => {
     const f = taskFacts(post({ loop: { check: "PR merged", verifyState: "failed", verifyDetail: "still open" } }))
     expect(f.find((x) => x.label === "Closes when")!.value).toBe("PR merged (check not met: still open)")
