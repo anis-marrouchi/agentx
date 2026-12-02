@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.375.0](https://github.com/anis-marrouchi/agentx/compare/v0.374.0...v0.375.0) (2026-12-02)
+
+
+### Features
+
+* **hub:** content rules W1–W9 on feed, detail, Desk cards, agent names ([#2557](https://github.com/anis-marrouchi/agentx/issues/2557)) ([#2880](https://github.com/anis-marrouchi/agentx/issues/2880)) ([462fa30](https://github.com/anis-marrouchi/agentx/commit/462fa30a07b98a7fd3839d7abc6fb2da38170ed9))
+
+
+### Bug Fixes
+
+* **calls,android:** locked phone rings from the AgentX app, one notification per call ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713)) ([#2974](https://github.com/anis-marrouchi/agentx/issues/2974)) ([6cdc59b](https://github.com/anis-marrouchi/agentx/commit/6cdc59b6379cb70f4948afab4eefc9d85ba1a238))
+
 ## [0.374.0](https://github.com/anis-marrouchi/agentx/compare/v0.373.0...v0.374.0) (2026-12-02)
 
 
