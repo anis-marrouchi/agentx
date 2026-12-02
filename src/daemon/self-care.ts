@@ -1,0 +1,452 @@
+// --- Self-care: the daemon senses its machine and does the safe fixes (#2914) ---
+//
+// Every 5 minutes: free disk, memory and swap, load, the top processes,
+// main-thread stalls, workflow run files, database size and leftover
+// claude/codex processes. One `[self-care]` line says what it read.
+//
+// Safe fixes run on their own, each logged as
+// `[self-care] <action>: <what>, freed <N> MB`:
+// - always: logs over 100 MB are cut to their last 10 MB (kept in <log>.1),
+//   AgentX's own `agentx-*` scratch in the temp folder older than a day is
+//   deleted, and AgentX's own claude/codex processes left without a parent
+//   (no task can read them) and idle for 30 min are stopped;
+// - when free disk is under `lowDiskMB` (5 GB): the npm and pnpm caches are
+//   cleared and release folders beyond the last 2 are deleted, so the
+//   admission gate (2 GB) is never reached.
+//
+// Never touched: key or token files, the live database, the user's files,
+// other apps' processes. A folder or file a running process names is kept.
+// Nothing here blocks the main thread: every command is async.
+
+import { execFile } from "child_process"
+import { existsSync } from "fs"
+import { open, readdir, readFile, rename, rm, stat, truncate, writeFile } from "fs/promises"
+import { homedir, platform, tmpdir } from "os"
+import { basename, dirname, join } from "path"
+import type { ResourceSample } from "@/native/resources"
+import { choosePrune, inUseText, listReleaseFolders, textNamesDir } from "@/daemon/upgrade-prune"
+
+export interface SelfCareSettings {
+  enabled: boolean
+  intervalMinutes: number
+  /** Under this much free disk the caches and old releases go. */
+  lowDiskMB: number
+}
+
+export const LOG_MAX_MB = 100
+export const LOG_KEEP_MB = 10
+export const TMP_MAX_AGE_MS = 24 * 3600_000
+export const LEFTOVER_IDLE_MS = 30 * 60_000
+export const KEEP_RELEASES = 2
+const MB = 1024 * 1024
+
+export interface Proc {
+  pid: number
+  ppid: number
+  rssMB: number
+  cpuPct: number
+  /** CPU time used so far, seconds. */
+  cpuSec: number
+  ageSec: number
+  command: string
+}
+
+/** "[dd-][hh:]mm:ss[.cc]" (ps etime and time, macOS and Linux) → seconds. */
+export function parseDuration(s: string): number {
+  const [d, rest] = s.includes("-") ? s.split("-") : ["0", s]
+  const parts = rest.split(":").map(Number)
+  if (parts.some((n) => !Number.isFinite(n))) return 0
+  const sec = parts.reduce((acc, n) => acc * 60 + n, 0)
+  return Number(d) * 86400 + sec
+}
+
+/** Lines of `ps -axo pid=,ppid=,rss=,pcpu=,time=,etime=,command=`. */
+export function parsePs(out: string): Proc[] {
+  const procs: Proc[] = []
+  for (const line of out.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(.+)$/)
+    if (!m) continue
+    procs.push({
+      pid: Number(m[1]), ppid: Number(m[2]), rssMB: Math.round(Number(m[3]) / 1024),
+      cpuPct: Number(m[4]), cpuSec: parseDuration(m[5]), ageSec: parseDuration(m[6]), command: m[7],
+    })
+  }
+  return procs
+}
+
+/** "claude" or "codex" when the process is one of those CLIs (run directly
+ *  or as a node script), else null. */
+export function agentCli(command: string): "claude" | "codex" | null {
+  for (const tok of command.split(/\s+/).slice(0, 2)) {
+    const name = basename(tok).replace(/\.(c?js|mjs)$/, "")
+    if (name === "claude" || name === "codex") return name
+  }
+  return null
+}
+
+/** A short name for a process: the app name on macOS, else the binary. */
+export function procName(command: string): string {
+  const app = command.match(/\/([^/]+)\.app\//)?.[1]
+  if (app) return command.includes("Helper") ? `${app} Helper` : app
+  return basename(command.split(/\s+/)[0]) || command.slice(0, 40)
+}
+
+export interface SelfCareReading {
+  res: ResourceSample
+  topMemory: { name: string; pid: number; mb: number }[]
+  topCpu: { name: string; pid: number; pct: number }[]
+  worstStallMs: number
+  runFiles: number | null
+  dbMB: number | null
+  walMB: number | null
+  /** AgentX's own claude/codex left without a parent and idle 30 min. */
+  leftovers: Proc[]
+  /** Other parentless claude/codex not proved to be AgentX's: only reported. */
+  strayOthers: number
+  topFolders?: { path: string; mb: number }[]
+}
+
+export function readingLine(r: SelfCareReading): string {
+  const res = r.res
+  const parts = [
+    `disk ${res.diskFreeMB ?? "?"} MB free`,
+    `memory ${res.memAvailableMB}/${res.memTotalMB} MB available`,
+    `swap ${res.swapUsedMB} MB used`,
+    `load ${res.load1} (${res.cpuCount} cpu)`,
+    `worst stall ${(r.worstStallMs / 1000).toFixed(1)}s`,
+    `run files ${r.runFiles ?? "?"}`,
+    `db ${r.dbMB ?? "?"} MB + wal ${r.walMB ?? "?"} MB`,
+    `top memory ${r.topMemory.map((p) => `${p.name} ${p.mb} MB`).join(", ") || "-"}`,
+    `top cpu ${r.topCpu.map((p) => `${p.name} ${p.pct}%`).join(", ") || "-"}`,
+    `leftover claude/codex ${r.leftovers.length}${r.strayOthers ? ` (+${r.strayOthers} not AgentX's)` : ""}`,
+  ]
+  if (r.topFolders?.length) parts.push(`top folders ${r.topFolders.map((f) => `${f.path} ${f.mb} MB`).join(", ")}`)
+  return `[self-care] ${parts.join("; ")}`
+}
+
+/** Leftovers: claude/codex whose parent is gone (the init process adopted
+ *  them, so no task reads their output), alive for 30 min and with no CPU
+ *  used for 30 min. Only those carrying AGENTX_AGENT_ID are AgentX's own. */
+export function parentless(procs: ReadonlyArray<Proc>): Proc[] {
+  const byPid = new Map(procs.map((p) => [p.pid, p]))
+  return procs.filter((p) => {
+    if (!agentCli(p.command)) return false
+    if (p.ppid === 1) return true
+    const parent = byPid.get(p.ppid)
+    return !!parent && /(^|\/)(launchd|systemd|init)(\s|$)/.test(parent.command)
+  })
+}
+
+export interface Freed { action: string; what: string; freedMB: number }
+
+export function freedLine(f: Freed): string {
+  return `[self-care] ${f.action}: ${f.what}, freed ${f.freedMB} MB`
+}
+
+// --- Effects, injectable for tests ---
+
+export interface SelfCareDeps {
+  sample: () => Promise<ResourceSample>
+  ps: () => Promise<string>
+  /** Whether this process carries AGENTX_AGENT_ID (started by an AgentX daemon). */
+  isAgentx: (pid: number) => Promise<boolean>
+  kill: (pid: number) => void
+  takeWorstStallMs: () => number
+  run: (cmd: string, args: string[], timeoutMs?: number) => Promise<string | null>
+  /** Size in MB (du), 0 when unreadable. */
+  sizeMB: (path: string) => Promise<number>
+  /** What running processes name right now (launchd files, links, ps). */
+  inUseText: () => string
+  now: () => number
+  log: (line: string) => void
+}
+
+export interface SelfCarePaths {
+  /** The daemon's data folder (.agentx): db, workflows/_runs, logs. */
+  dataDir: string
+  logDirs: string[]
+  tmpDir: string
+  /** The running release folder (holds dist/cli.js). */
+  liveRelease: string
+  home: string
+}
+
+function runCmd(cmd: string, args: string[], timeoutMs = 120_000): Promise<string | null> {
+  return new Promise((res) => {
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 * MB }, (err, stdout) => {
+      // du exits non-zero on one unreadable folder but still prints the rest.
+      if (err && !stdout) return res(null)
+      res(String(stdout))
+    })
+  })
+}
+
+async function duMB(path: string): Promise<number> {
+  const out = await runCmd("du", ["-sk", path])
+  const kb = Number(out?.split(/\s/)[0])
+  return Number.isFinite(kb) ? Math.round(kb / 1024) : 0
+}
+
+async function isAgentxProc(pid: number): Promise<boolean> {
+  if (platform() === "linux") {
+    const env = await readFile(`/proc/${pid}/environ`, "utf-8").catch(() => "")
+    return env.split("\0").some((v) => v.startsWith("AGENTX_AGENT_ID="))
+  }
+  const out = await runCmd("ps", ["-wwE", "-p", String(pid), "-o", "command="], 5000)
+  return /(^|\s)AGENTX_AGENT_ID=/.test(out ?? "")
+}
+
+export function realDeps(o: { sample: () => Promise<ResourceSample>; takeWorstStallMs: () => number; log: (s: string) => void }): SelfCareDeps {
+  return {
+    sample: o.sample,
+    takeWorstStallMs: o.takeWorstStallMs,
+    log: o.log,
+    ps: async () => (await runCmd("ps", ["-axww", "-o", "pid=,ppid=,rss=,pcpu=,time=,etime=,command="], 10_000)) ?? "",
+    isAgentx: isAgentxProc,
+    kill: (pid) => process.kill(pid, "SIGTERM"),
+    run: runCmd,
+    sizeMB: duMB,
+    inUseText: () => inUseText(),
+    now: Date.now,
+  }
+}
+
+/** npm and pnpm beside the daemon's node, else on PATH. */
+function toolBin(name: string): string {
+  const beside = join(dirname(process.execPath), name)
+  return existsSync(beside) ? beside : name
+}
+
+export class SelfCare {
+  /** pid → CPU seconds and when they last changed. */
+  private cpuSeen = new Map<number, { cpuSec: number; since: number }>()
+  private lastFoldersAt = 0
+  private lastFolders: { path: string; mb: number }[] = []
+  private running = false
+  latest: SelfCareReading | null = null
+
+  constructor(
+    private readonly settings: () => SelfCareSettings,
+    private readonly paths: SelfCarePaths,
+    private readonly d: SelfCareDeps,
+  ) {}
+
+  /** One sensor read and the safe fixes. Never throws; never runs twice at once. */
+  async tick(): Promise<Freed[]> {
+    if (this.running || !this.settings().enabled) return []
+    this.running = true
+    try {
+      const reading = await this.read()
+      const freed: Freed[] = []
+      freed.push(...await this.step("logs", () => this.rotateLogs()))
+      freed.push(...await this.step("scratch", () => this.cleanTmp()))
+      freed.push(...await this.step("leftovers", () => this.stopLeftovers(reading.leftovers)))
+      const low = reading.res.diskFreeMB !== null && reading.res.diskFreeMB < this.settings().lowDiskMB
+      if (low) {
+        freed.push(...await this.step("caches", () => this.clearCaches()))
+        freed.push(...await this.step("releases", () => this.pruneReleases()))
+        // Still low after the fixes: name the big folders (the card in PR 2 uses them).
+        const after = await this.d.sample()
+        if (after.diskFreeMB !== null && after.diskFreeMB < this.settings().lowDiskMB) {
+          reading.res = after
+          reading.topFolders = await this.topFolders()
+        }
+      }
+      this.latest = reading
+      this.d.log(readingLine(reading))
+      return freed
+    } catch (e) {
+      this.d.log(`[self-care] tick failed: ${e instanceof Error ? e.message : String(e)}`)
+      return []
+    } finally {
+      this.running = false
+    }
+  }
+
+  private async step(name: string, fn: () => Promise<Freed[]>): Promise<Freed[]> {
+    try {
+      const out = await fn()
+      for (const f of out) this.d.log(freedLine(f))
+      return out
+    } catch (e) {
+      this.d.log(`[self-care] ${name} stopped: ${e instanceof Error ? e.message : String(e)}`)
+      return []
+    }
+  }
+
+  async read(): Promise<SelfCareReading> {
+    const now = this.d.now()
+    const [res, psOut] = await Promise.all([this.d.sample(), this.d.ps()])
+    const procs = parsePs(psOut)
+    const named = procs.map((p) => ({ ...p, name: procName(p.command) }))
+    const topMemory = [...named].sort((a, b) => b.rssMB - a.rssMB).slice(0, 5).map((p) => ({ name: p.name, pid: p.pid, mb: p.rssMB }))
+    const topCpu = [...named].sort((a, b) => b.cpuPct - a.cpuPct).slice(0, 5).map((p) => ({ name: p.name, pid: p.pid, pct: p.cpuPct }))
+
+    // CPU time per pid across ticks: idle = unchanged for 30 min.
+    const seen = new Map<number, { cpuSec: number; since: number }>()
+    for (const p of procs) {
+      const prev = this.cpuSeen.get(p.pid)
+      seen.set(p.pid, prev && prev.cpuSec === p.cpuSec ? prev : { cpuSec: p.cpuSec, since: now })
+    }
+    this.cpuSeen = seen
+
+    const leftovers: Proc[] = []
+    let strayOthers = 0
+    for (const p of parentless(procs)) {
+      if (p.pid === process.pid) continue
+      const idleMs = now - (seen.get(p.pid)?.since ?? now)
+      if (!(await this.d.isAgentx(p.pid))) { strayOthers++; continue }
+      if (p.ageSec * 1000 >= LEFTOVER_IDLE_MS && idleMs >= LEFTOVER_IDLE_MS) leftovers.push(p)
+    }
+
+    const runsDir = join(this.paths.dataDir, "workflows", "_runs")
+    const runFiles = await readdir(runsDir).then((f) => f.length, () => null)
+    const sizeOf = (p: string) => stat(p).then((s) => Math.round(s.size / MB), () => null)
+    const [dbMB, walMB] = await Promise.all([sizeOf(join(this.paths.dataDir, "db.sqlite")), sizeOf(join(this.paths.dataDir, "db.sqlite-wal"))])
+
+    return { res, topMemory, topCpu, worstStallMs: this.d.takeWorstStallMs(), runFiles, dbMB, walMB, leftovers, strayOthers }
+  }
+
+  /** A log over 100 MB keeps its last 10 MB in <log>.1 and starts empty.
+   *  Truncated in place, so a writer holding it open (launchd) carries on. */
+  async rotateLogs(): Promise<Freed[]> {
+    const out: Freed[] = []
+    for (const dir of this.paths.logDirs) {
+      const names = await readdir(dir).catch(() => [] as string[])
+      for (const n of names) {
+        if (!n.endsWith(".log")) continue
+        const f = join(dir, n)
+        const st = await stat(f).catch(() => null)
+        if (!st?.isFile() || st.size <= LOG_MAX_MB * MB) continue
+        const oldKept = await stat(`${f}.1`).then((s) => s.size, () => 0)
+        const keep = LOG_KEEP_MB * MB
+        const fh = await open(f, "r")
+        try {
+          const buf = Buffer.alloc(keep)
+          const { bytesRead } = await fh.read(buf, 0, keep, st.size - keep)
+          await writeFile(`${f}.1.tmp`, buf.subarray(0, bytesRead))
+        } finally { await fh.close() }
+        await rename(`${f}.1.tmp`, `${f}.1`)
+        await truncate(f, 0)
+        out.push({ action: "log rotated", what: f, freedMB: Math.round((st.size + oldKept - keep) / MB) })
+      }
+    }
+    return out
+  }
+
+  /** AgentX's own `agentx-*` scratch in the temp folder, older than a day
+   *  and not named by a running process. */
+  async cleanTmp(): Promise<Freed[]> {
+    const names = (await readdir(this.paths.tmpDir).catch(() => [] as string[])).filter((n) => n.startsWith("agentx-"))
+    const old: string[] = []
+    for (const n of names) {
+      const p = join(this.paths.tmpDir, n)
+      const st = await stat(p).catch(() => null)
+      if (st && this.d.now() - st.mtimeMs > TMP_MAX_AGE_MS) old.push(p)
+    }
+    if (!old.length) return []
+    const named = this.d.inUseText()
+    let mb = 0, count = 0
+    for (const p of old) {
+      if (textNamesDir(named, p)) continue
+      mb += await this.d.sizeMB(p)
+      await rm(p, { recursive: true, force: true })
+      count++
+    }
+    return count ? [{ action: "scratch deleted", what: `${count} agentx-* older than 1 day in ${this.paths.tmpDir}`, freedMB: mb }] : []
+  }
+
+  async stopLeftovers(leftovers: ReadonlyArray<Proc>): Promise<Freed[]> {
+    const out: Freed[] = []
+    for (const p of leftovers) {
+      try {
+        this.d.kill(p.pid)
+        out.push({ action: "leftover stopped", what: `${agentCli(p.command)} pid ${p.pid}, no parent, idle ${Math.round(p.ageSec / 60)} min (memory)`, freedMB: p.rssMB })
+      } catch { /* already gone */ }
+    }
+    return out
+  }
+
+  async clearCaches(): Promise<Freed[]> {
+    const out: Freed[] = []
+    const npmDir = join(this.paths.home, ".npm", "_cacache")
+    if (existsSync(npmDir)) {
+      const before = await this.d.sizeMB(npmDir)
+      if ((await this.d.run(toolBin("npm"), ["cache", "clean", "--force"])) !== null) {
+        out.push({ action: "npm cache cleared", what: npmDir, freedMB: Math.max(0, before - await this.d.sizeMB(npmDir)) })
+      }
+    }
+    const pnpm = toolBin("pnpm")
+    const store = (await this.d.run(pnpm, ["store", "path"], 30_000))?.trim()
+    if (store && existsSync(store)) {
+      const before = await this.d.sizeMB(store)
+      if ((await this.d.run(pnpm, ["store", "prune"], 600_000)) !== null) {
+        out.push({ action: "pnpm store pruned", what: store, freedMB: Math.max(0, before - await this.d.sizeMB(store)) })
+      }
+    }
+    return out
+  }
+
+  /** Release folders beside the live one beyond the last 2, by the same
+   *  rules as the upgrade (upgrade-prune.ts): a folder a launchd file, a
+   *  link or a running process names is kept; a dev worktree is never one. */
+  async pruneReleases(): Promise<Freed[]> {
+    const live = this.paths.liveRelease
+    const folders = listReleaseFolders(live)
+    if (folders.length <= KEEP_RELEASES) return []
+    const named = this.d.inUseText()
+    const choice = choosePrune({ folders, live, rollback: live, keep: KEEP_RELEASES, inUse: (dir) => textNamesDir(named, dir) })
+    let mb = 0
+    const gone: string[] = []
+    for (const dir of choice.prune) {
+      // Checked again just before the delete: a run may have started on it.
+      if (textNamesDir(this.d.inUseText(), dir)) continue
+      mb += await this.d.sizeMB(dir)
+      await rm(dir, { recursive: true, force: true })
+      gone.push(basename(dir))
+    }
+    return gone.length ? [{ action: "releases deleted", what: `${gone.length} beside ${live} (kept ${KEEP_RELEASES})`, freedMB: mb }] : []
+  }
+
+  /** The 5 biggest folders in the home folder, at most once an hour. */
+  private async topFolders(): Promise<{ path: string; mb: number }[]> {
+    if (this.d.now() - this.lastFoldersAt < 3600_000) return this.lastFolders
+    this.lastFoldersAt = this.d.now()
+    const out = await this.d.run("du", ["-x", "-k", "-d", "1", this.paths.home], 300_000)
+    this.lastFolders = (out ?? "").split("\n")
+      .map((l) => l.match(/^(\d+)\s+(.+)$/))
+      .filter((m): m is RegExpMatchArray => !!m && m[2] !== this.paths.home)
+      .map((m) => ({ path: m[2], mb: Math.round(Number(m[1]) / 1024) }))
+      .sort((a, b) => b.mb - a.mb)
+      .slice(0, 5)
+    return this.lastFolders
+  }
+}
+
+export interface SelfCareLoop { stop(): void; instance: SelfCare }
+
+/** Start the 5-minute loop. The first tick runs a minute after boot. */
+export function startSelfCare(settings: () => SelfCareSettings, paths: SelfCarePaths, deps: SelfCareDeps): SelfCareLoop {
+  const sc = new SelfCare(settings, paths, deps)
+  let timer: NodeJS.Timeout | undefined
+  const schedule = (ms: number) => {
+    timer = setTimeout(async () => {
+      await sc.tick()
+      schedule(Math.max(1, settings().intervalMinutes) * 60_000)
+    }, ms)
+    timer.unref?.()
+  }
+  schedule(60_000)
+  return { stop() { if (timer) clearTimeout(timer) }, instance: sc }
+}
+
+export function defaultPaths(cwd: string, liveRelease: string): SelfCarePaths {
+  const dataDir = join(cwd, ".agentx")
+  return {
+    dataDir,
+    logDirs: [join(homedir(), ".agentx", "logs"), join(dataDir, "logs")],
+    tmpDir: tmpdir(),
+    liveRelease,
+    home: homedir(),
+  }
+}

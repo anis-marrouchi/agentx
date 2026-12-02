@@ -531,6 +531,29 @@ The session queue: every new agent session waits until the machine has room. Rea
 | `priority.criticalAgents` | `[]` | Agents whose work runs at critical priority. Critical work (these agents, and messages sent with `"priority": "critical"`) is not held by the swap or load checks; neither is owner work. |
 | `priority.backgroundChannels` | `["cron", "heartbeat", "routine"]` | Channels whose work runs last. |
 
+## selfCare
+
+Self-care: every few minutes the daemon reads its machine and does the safe fixes on its own, so the `admission` disk check (2 GB) is not reached ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914)).
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Off: no readings, no fixes. `AGENTX_SELF_CARE=off` in the daemon's environment turns it off without a config change. |
+| `intervalMinutes` | `5` | How often it reads the machine. The first reading is one minute after the daemon starts. |
+| `lowDiskMB` | `5120` | Under this much free disk, the npm and pnpm caches are cleared and release folders beyond the last 2 are deleted. |
+
+**What it reads:** free disk, memory and swap, load, the 5 processes using the most memory and CPU, the longest main-thread stall, the number of workflow run files, the database size and leftover `claude`/`codex` processes. One line each time in the daemon log: `[self-care] disk 4383 MB free; memory …`. When the disk is still low after the fixes, the line also names the 5 biggest folders in your home folder (read at most once an hour).
+
+**What it does on its own**, each logged as `[self-care] <action>: <what>, freed <N> MB`:
+
+- A log in `~/.agentx/logs` or `.agentx/logs` over 100 MB keeps its last 10 MB in `<log>.1` and starts empty.
+- AgentX's own `agentx-*` scratch folders in the temp folder, older than a day and not used by a running program, are deleted.
+- AgentX's own `claude` or `codex` processes whose parent is gone (no task can read them), running for 30 minutes and idle for 30 minutes, are stopped. Only processes started by AgentX are stopped (they carry `AGENTX_AGENT_ID`); others are only counted.
+- When disk is under `lowDiskMB`: `npm cache clean --force`, `pnpm store prune`, and release folders beside the running one beyond the last 2 (the same rules as `agentx daemon upgrade`: a folder a launchd file, a link or a running program names is kept).
+
+It never touches key or token files, the database, your own files or other apps' programs.
+
+**Check it worked:** run `agentx daemon logs` and look for lines starting with `[self-care]`.
+
 ## environment
 
 What the node reports about itself: read it with `agentx node`. How it works: [Ask the node about its machine and account](/jobs/node-facts).
