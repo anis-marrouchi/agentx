@@ -32,11 +32,11 @@ Add more agents, Telegram, or the agent's instructions later in the Hub's **Sett
 
 ## Try it out
 
-1. **Browser:** open the Hub and select **Settings**. The **Agents** section opens first.
+1. **Browser:** open the Hub and select **Settings** at the bottom of the side menu. **General** opens first, with one card per agent.
 2. Select your new agent's card.
 3. Under **Test drive**, send a small question with an answer you can check. This uses your model and may cost money.
 
-![Settings › Agents on the Hub, with one card per agent](/screenshots/wall/settings.png)
+![Settings › General on the Hub: one card per agent, and the machines this Hub can reach](/screenshots/hub/settings-general.png)
 
 Then [connect Telegram](./connect-telegram.md) if you want to talk to the agent from your phone.
 

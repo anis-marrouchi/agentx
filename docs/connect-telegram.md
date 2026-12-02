@@ -48,7 +48,7 @@ The token goes in the `.env` file AgentX reads inside the container. To keep it 
 
 If you prefer a terminal, `agentx connect telegram` asks for the token and adds the bot for you.
 
-![Settings › Channels with Telegram](/screenshots/settings-channels.png)
+![Settings › Channels with the Telegram tab open: the connector switch and one bot account](/screenshots/hub/settings-channels.png)
 
 ## 3. Allow people to talk to the bot
 
