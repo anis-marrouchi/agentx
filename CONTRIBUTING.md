@@ -55,7 +55,7 @@ An agent has a workspace directory and a configured model — see [What it is](d
 
 ## Prerequisites
 
-- Node 22.x
+- Node.js 22.19 or newer, up to 26
 - pnpm 10+
 
 ## Setup
@@ -92,8 +92,6 @@ feat(daemon): business layer + multi-value cron onError
 fix(voice): use claude-haiku-4-5 alias
 refactor(wiki): split absorb prompt per mode
 ```
-
-See [`.claude/CLAUDE.md`](https://github.com/anis-marrouchi/agentx/blob/main/.claude/CLAUDE.md) in your fork for the full convention.
 
 ## Writing a channel adapter
 
