@@ -53,6 +53,9 @@ export interface TokenRecord {
   expiresAt?: string
   revokedAt?: string
   lastUsedAt?: string
+  /** The Android app's version on this phone, as it last said (#2906). */
+  appVersion?: string
+  appVersionAt?: string
 }
 
 export class TokenStore {
@@ -150,6 +153,20 @@ export class TokenStore {
     if (on && !has) rec.scopes.push(scope)
     if (!on && has) rec.scopes = rec.scopes.filter((s) => s !== scope)
     if (on !== has) this.save(records)
+    return rec
+  }
+
+  /** Records the app version a paired phone runs. Writes only when it
+   *  changed, or once a day so `appVersionAt` shows it still says so. */
+  setAppVersion(id: string, version: string, now = Date.now()): TokenRecord | null {
+    const records = this.load()
+    const rec = records.find((r) => r.id === id)
+    if (!rec) return null
+    const at = rec.appVersionAt ? Date.parse(rec.appVersionAt) : 0
+    if (rec.appVersion === version && now - at < 86_400_000) return rec
+    rec.appVersion = version
+    rec.appVersionAt = new Date(now).toISOString()
+    this.save(records)
     return rec
   }
 

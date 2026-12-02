@@ -83,7 +83,7 @@ appCmd
       const agents = d.scopes.includes("app:agents") ? chalk.green("  manages agents") : ""
       const ideas = d.scopes.includes("app:ideas") ? chalk.green("  ideas inbox") : ""
       console.log(`  ${chalk.cyan(d.id)}  ${status}  ${d.name}${live}${agents}${ideas}`)
-      console.log(chalk.dim(`    paired: ${d.createdAt}${d.lastUsedAt ? `  last used: ${d.lastUsedAt}` : ""}`))
+      console.log(chalk.dim(`    paired: ${d.createdAt}${d.lastUsedAt ? `  last used: ${d.lastUsedAt}` : ""}${d.appVersion ? `  app: ${d.appVersion}` : ""}`))
     }
     if (relayed.length > 0) {
       if (devices.length > 0) console.log()

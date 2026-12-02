@@ -42,6 +42,12 @@ jobs:
       - name: Build the debug APK
         run: ./gradlew --no-daemon assembleDebug
 
+      # The release workflow builds this, signed, on each release that
+      # changes the app (#2906). Here it is built unsigned, so a change
+      # that breaks the release build fails before it is merged.
+      - name: Build the release APK (unsigned)
+        run: ./gradlew --no-daemon assembleRelease -PagentxUpdateRepo="$GITHUB_REPOSITORY"
+
       - uses: actions/upload-artifact@v4
         with:
           name: agentx-android-debug

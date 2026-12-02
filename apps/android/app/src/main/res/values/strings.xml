@@ -148,4 +148,21 @@
     <string name="watch_turn_off">Turn off</string>
     <string name="watch_xiaomi_allow">Allow on Xiaomi</string>
     <string name="watch_xiaomi_hint">On this Xiaomi phone, tap Allow on Xiaomi and turn on \"Open new windows while running in the background\". Without it the watch is still rung back, from the background.</string>
+
+    <!-- Update to the latest release (#2906) -->
+    <string name="update_title">Update AgentX</string>
+    <string name="update_channel">App updates</string>
+    <string name="update_ready">AgentX %1$s is ready</string>
+    <string name="update_tap">Tap to update from %1$s to %2$s.</string>
+    <string name="update_downloading">Updating AgentX from %1$s to %2$s. Downloading…</string>
+    <string name="update_installing">Installing AgentX %1$s…</string>
+    <string name="update_allow">Android asks once: turn on Allow from this source for AgentX, then come back here.</string>
+    <string name="update_latest">AgentX %1$s is the latest version.</string>
+    <string name="update_failed">The update did not install: %1$s</string>
+    <string name="app_version">AgentX app %1$s</string>
+    <string name="app_version_manual">AgentX app %1$s. This build was made by hand and does not update itself.</string>
+    <string name="update_check">Check for an update</string>
+    <string name="update_checking">Checking for an update…</string>
+    <string name="update_install">Update to %1$s</string>
+    <string name="update_check_failed">Could not check for an update: %1$s</string>
 </resources>

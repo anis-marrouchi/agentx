@@ -83,6 +83,21 @@
             android:text="@string/open_app" />
 
         <TextView
+            android:id="@+id/app_version"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:accessibilityLiveRegion="polite"
+            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+
+        <Button
+            android:id="@+id/update"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/update_check" />
+
+        <TextView
             android:id="@+id/computer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -112,6 +112,18 @@ How to build, install, pair and use it, step by step:
   a second, at most `WatchRoute.MAX_ASKS` times per drop (`watch audio
   dropped`, `back on the watch` in the log). On Xiaomi the setup screen
   also links to MIUI's background-windows switch (optional).
+- **Updates itself** (#2906). The release workflow's `android-apk` job
+  builds a signed APK on each release that changes `apps/android`, checks
+  it is signed with the key the phones have (`EXPECTED_CERT_SHA256`), and
+  attaches it to the GitHub release as `AgentX-<version>.apk`. It is built
+  with `agentxUpdateRepo`, so `UpdateWorker` asks
+  `api.github.com/repos/<repo>/releases` when the app opens (at most every
+  30 minutes) and once a day; `UpdateLogic.newest` picks the newest
+  release with an APK. A newer one gets a notification; a tap opens
+  `UpdateActivity`, which downloads it and hands it to Android's
+  `PackageInstaller` (`InstallReceiver` opens the confirm screen). Each
+  check also sends `POST /api/app/device` with the version, shown by
+  `agentx app devices`. `adb logcat -s AgentXUpdate` shows each step.
 
 ## Build
 
@@ -131,6 +143,7 @@ is configured in the build files:
 | `agentxApplicationId` | `dev.agentx.phone` | The app's package name. Set the same in `app.android.packageName`. |
 | `agentxVersionCode`, `agentxVersionName` | `1`, `0.1.0` | Version shown on the phone. |
 | `agentxKeystore`, `agentxKeystorePassword`, `agentxKeyAlias`, `agentxKeyPassword` | unset | Signs `assembleRelease` with your own key. |
+| `agentxUpdateRepo` | unset | GitHub `owner/name` whose releases carry this app's APK. Set, the app updates itself from them; unset, it never checks. |
 
 Sign every build you install with the same key. A phone refuses to update
 an app signed with another key, and CI's debug builds each have their own.

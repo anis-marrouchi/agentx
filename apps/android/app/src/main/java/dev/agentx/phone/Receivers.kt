@@ -63,11 +63,14 @@ class GeofenceReceiver : BroadcastReceiver() {
     }
 }
 
-/** Android forgets geofences on restart and on an app update. */
+/** Android forgets geofences on restart and on an app update. After an
+ *  update, the check runs at once so the computer sees the new version. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = Prefs(context)
-        if (!prefs.paired || !prefs.placesOn) return
+        if (!prefs.paired) return
+        Updates.schedule(context.applicationContext, force = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+        if (!prefs.placesOn) return
         val app = context.applicationContext
         // Queued first, so they survive even if the restore below is cut short.
         Jobs.syncNow(app)

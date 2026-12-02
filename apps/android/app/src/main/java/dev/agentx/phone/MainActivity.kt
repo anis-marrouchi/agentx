@@ -20,6 +20,7 @@ class MainActivity : Activity() {
         }
         addShortcut()
         if (prefs.placesOn) Jobs.syncNow(this)
+        Updates.schedule(this)
         openApp(this, prefs)
         finish()
     }
