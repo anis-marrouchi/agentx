@@ -36,7 +36,7 @@
 // A request that fits in one phrase has no `full` and opens nothing.
 //
 // For screenshots and checks the state can also come from the address:
-// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
+// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call; agent=1: the title is the answering agent, #2721)
 //
 // Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
 // press (a tap is enough) starts a live talk that goes on hands-free: the microphone goes to
@@ -895,7 +895,7 @@
   })
 
   const q = new URLSearchParams(location.search)
-  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1" })
+  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1", agent: q.get("agent") === "1" })
   bridge?.onState(render)
   // The tray's "Orb sounds" (#2626): asked once, then told on every change.
   bridge?.onSounds?.((yes) => cues?.enable(yes))
