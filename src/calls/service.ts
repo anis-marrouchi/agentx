@@ -53,10 +53,11 @@ export const LATER_MAX_MINUTES = 240
 
 /** What a caller is told when the owner cannot take its call now (#969). */
 export interface BusyInfo {
-  /** "call": the owner is in a call; "ringing": another call is ringing;
-   *  "voice": AgentX Voice is in a turn of the owner's, or recording. */
-  why: "call" | "ringing" | "voice"
-  /** The agent the owner is in a call with, or whose call is ringing. */
+  /** "call": the owner is in a call; "talk": in a live talk with another
+   *  agent (#2854); "ringing": another call is ringing; "voice": AgentX
+   *  Voice is in a turn of the owner's, or recording. */
+  why: "call" | "talk" | "ringing" | "voice"
+  /** The agent the owner is in a call or talk with, or whose call is ringing. */
   with: string | null
   /** When the owner is told again that this call waits, if still busy
    *  then; null when the wait ends first. Ms since the epoch. */
@@ -130,6 +131,9 @@ export interface CallDeps {
   /** A call-back was answered: the owner heard about these requests, so
    *  the requests check does not tell him again. */
   callbackAnswered?: (call: Call) => void
+  /** The owner's open live talks (/voice/live), with their agent (#2854):
+   *  a call checks them before it rings. */
+  talks?: () => Array<{ agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }>
   now?: () => number
   log?: (m: string) => void
 }
@@ -153,6 +157,23 @@ export function openerPrompt(call: Pick<Call, "reason" | "placedBy" | "origin">,
     `You called because: "${call.reason}". Speak first: greet them in a few words ` +
     "and say why you called, then let them answer."
 }
+
+/** What an open live talk with the calling agent is given instead of a
+ *  second ring (#2854): another run of that agent wanted the owner. */
+export function inTalkPrompt(call: Pick<Call, "reason" | "origin">, briefs: string[] = []): string {
+  const about = call.origin === "callback"
+    ? "it was calling the owner back about work they asked for:\n" + (briefs.length ? briefs : [call.reason]).map((b) => `- ${b}`).join("\n")
+    : `it wanted to call the owner because: "${call.reason}"`
+  return "[Call during this talk] Another run of yours tried to call the owner while they are talking with you here, so it did not ring; " +
+    about + "\nWhen it fits, tell them in a sentence or two, then go back to what you were talking about."
+}
+
+/** The note on a call that was said in an open live talk instead of ringing. */
+export const IN_TALK_NOTE = "said in the open live talk"
+/** A call the open talk took but has not said yet (#2854). */
+export const IN_TALK_WAIT_NOTE = "waits to be said in the open live talk"
+/** If the talk never reports back, the call rings after this. */
+const IN_TALK_SAFETY_MS = 10 * 60_000
 
 export const SUMMARY_PROMPT =
   "[Call ended] The owner hung up. In two or three plain sentences, summarise what " +
@@ -278,7 +299,8 @@ export class CallService {
     await this.sweep()
     const reason = callbackReason(ref.state, input.headline)
     const live = this.deps.store.list({ status: LIVE, limit: 200 }).filter((c) => c.agentId === agentId)
-    const joinable = live.find((c) => c.origin === "callback" && (c.status === "ringing" || c.status === "later"))
+    // A call waiting in the open talk already has its words: none join it.
+    const joinable = live.find((c) => c.origin === "callback" && (c.status === "ringing" || c.status === "later") && c.note !== IN_TALK_WAIT_NOTE)
     if (joinable) {
       const n = (joinable.about?.length ?? 1) + 1
       const joined = this.deps.store.addAbout(joinable.id, [ref], `${n} of your requests need you or are done`.slice(0, REASON_MAX))
@@ -348,11 +370,15 @@ export class CallService {
         `Open the phone app and tap Show within ${this.deps.config().ringSeconds} s.`)
       return "notify"
     }
+    // The owner is already in a live talk with this agent (#2854): another
+    // run of it does not ring a second time; its reason is said in that talk.
+    if (await this.sayInTalk(call)) return "in-talk"
     const desk = this.desk()
     if (desk) {
       const here = desk === "orb" ? "the desktop orb is open" : "the desktop orb is not open; AgentX Voice is running"
-      // Busy by its last poll, or by a call placed since that it will show first.
-      if (!this.widget.busy && !this.otherCalls(call).length) {
+      // Busy by its last poll, by a call placed since that it will show
+      // first, or by a live talk with another agent.
+      if (!this.widget.busy && !this.otherCalls(call).length && !this.otherTalk(call)) {
         const phone = await this.ringPhone(call, true)
         this.rangOn(call, desk, phone ? `${here}; the phone rings too` : here)
         return "widget"
@@ -365,6 +391,65 @@ export class CallService {
     const phone = await this.ringPhone(call, false)
     this.rangOn(call, phone ? "phone" : "notice", "no desktop orb or AgentX Voice is open")
     return "notify"
+  }
+
+  /** The owner's open live talks; none when the daemon has no /voice/live. */
+  private openTalks(): Array<{ agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }> {
+    try { return this.deps.talks?.() ?? [] } catch { return [] }
+  }
+
+  /** An open live talk with an agent other than the caller: the owner is busy. */
+  private otherTalk(call: Call): { agentId: string } | undefined {
+    return this.openTalks().find((t) => t.agentId !== call.agentId)
+  }
+
+  /** An agent's voice call while the owner talks live with that same agent
+   *  (#2854): the talk says why it called, once the answer under way is
+   *  said. Until then the call waits as "later"; it ends as "in-talk" (and
+   *  a call-back's requests count as told) only when the talk reports it
+   *  said. If the talk ends first, it rings as usual; if the talk never
+   *  answers, the "later" time rings it. A call the owner placed rings. */
+  private async sayInTalk(call: Call): Promise<boolean> {
+    if (call.kind !== "voice" || call.placedBy === "owner") return false
+    const talk = this.openTalks().find((t) => t.agentId === call.agentId)
+    if (!talk) return false
+    const held = this.deps.store.transition(call.id, "ringing", {
+      status: "later", ringingSince: null, ringAgainAt: this.now() + IN_TALK_SAFETY_MS, note: IN_TALK_WAIT_NOTE,
+    })
+    if (!held) return false
+    this.rangOn(call, "in-talk", `the owner is already talking live with ${this.name(call.agentId)}; said there once the answer under way is said`)
+    let taken = false
+    try { taken = talk.relay(inTalkPrompt(call, this.briefsOf(call)), (said) => { void this.saidInTalk(call, said) }) } catch (e: any) {
+      this.deps.log?.(`[calls] ${call.id}: could not say it in the open talk: ${e?.message ?? e}`)
+    }
+    if (!taken) {
+      // The talk refused it (closing): ring as if there were no talk.
+      if (!this.deps.store.transition(call.id, "later", { status: "ringing", ringingSince: call.ringingSince ?? this.now(), ringAgainAt: null, note: null })) return true
+      return false
+    }
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} waits to be said in the open live talk, no ring`)
+    return true
+  }
+
+  /** The open talk reports on a call it took (#2854): said, the call is
+   *  over; not said (the talk ended first), it rings as usual. */
+  private async saidInTalk(call: Call, said: boolean): Promise<void> {
+    const now = this.now()
+    if (said) {
+      const over = this.deps.store.transition(call.id, "later", {
+        status: "ended", ringAgainAt: null, answeredAt: now, endedAt: now, note: IN_TALK_NOTE,
+      })
+      if (!over) return
+      if (call.origin === "callback") {
+        try { this.deps.callbackAnswered?.(over) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not mark its requests told: ${e?.message ?? e}`) }
+      }
+      this.deps.log?.(`[calls] ${call.id} from ${call.agentId} said in the open live talk`)
+      return
+    }
+    const again = this.deps.store.transition(call.id, "later", { status: "ringing", ringingSince: now, ringAgainAt: null, note: null })
+    if (!again) return
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId}: the talk ended before it was said; it rings`)
+    try { await this.ring(again) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not ring after the talk ended: ${e?.message ?? e}`) }
   }
 
   /** Record where `call` rang and why (#2854). */
@@ -427,13 +512,14 @@ export class CallService {
     const talking = others.find((c) => c.status === "answered")
     // The call on the pill, or the oldest one it has yet to show.
     const showing = others.find((c) => c.id === this.widget.showing) ?? others.find((c) => !this.waiting.has(c.id))
+    const talk = talking ? undefined : this.otherTalk(call)
     // After the wait the ring time runs once more before it is missed.
     const waitsUntil = since + cfg.maxWaitMinutes * 60_000 + this.deps.config().ringSeconds * 1000
     const remindAt = toldAt + cfg.retryMinutes * 60_000
     const stopsWaiting = since + cfg.maxWaitMinutes * 60_000
     return {
-      why: talking ? "call" : showing ? "ringing" : "voice",
-      with: talking ? this.name(talking.agentId) : showing ? this.name(showing.agentId) : null,
+      why: talking ? "call" : talk ? "talk" : showing ? "ringing" : "voice",
+      with: talking ? this.name(talking.agentId) : talk ? this.name(talk.agentId) : showing ? this.name(showing.agentId) : null,
       remindAt: remindAt < stopsWaiting ? remindAt : null,
       waitsUntil,
     }
@@ -448,6 +534,8 @@ export class CallService {
    *  widget that says it is busy (a call, the microphone, a turn). */
   inCall(): string | null {
     if (this.widgetAlive() && this.widget.busy) return "the widget is busy"
+    const talk = this.openTalks()[0]
+    if (talk) return `in a live talk with ${this.name(talk.agentId)}`
     const since = this.now() - CALL_HOLD_MAX_MS
     const live = this.deps.store.list({ status: ["answered"], limit: 5 }).find((c) => (c.answeredAt ?? 0) >= since)
     return live ? `on a call with ${this.name(live.agentId)}` : null
@@ -489,7 +577,10 @@ export class CallService {
     }
     await this.hold(widget)
     await this.sweep()
+    // A call waiting on a live talk with another agent (on the phone, say,
+    // with the orb free) is not shown until the talk ends (#2854).
     return this.deps.store.list({ status: ["ringing"], kind: "voice", limit: 20 }).reverse()
+      .filter((c) => !(this.waiting.has(c.id) && this.otherTalk(c)))
   }
 
   /** A busy widget cannot ring: the ring time of each call it is not
@@ -516,7 +607,8 @@ export class CallService {
         }
         continue
       }
-      if (!widget.busy) continue
+      // A live talk with another agent holds it too (#2854).
+      if (!widget.busy && !this.otherTalk(call)) continue
       const held = this.waiting.get(call.id)
       if (held && now - held.since >= busy.maxWaitMinutes * 60_000) continue
       if (!this.deps.store.transition(call.id, "ringing", { ringingSince: now })) continue
@@ -595,7 +687,12 @@ export class CallService {
   }
 
   private openerOf(call: Call): string {
-    if (call.origin !== "callback") return openerPrompt(call)
+    return openerPrompt(call, this.briefsOf(call))
+  }
+
+  /** A call-back's one line per request it is about; none for other calls. */
+  private briefsOf(call: Call): string[] {
+    if (call.origin !== "callback") return []
     const briefs: string[] = []
     for (const ref of call.about ?? []) {
       try {
@@ -603,7 +700,7 @@ export class CallService {
         if (b) briefs.push(b)
       } catch { /* a brief that fails leaves the reason */ }
     }
-    return openerPrompt(call, briefs)
+    return briefs
   }
 
   decline(id: string): CallResult {
@@ -691,8 +788,9 @@ export interface PhoneRing {
 }
 
 /** How a call reached the owner: on the widget, through notify, waiting
- *  for a busy widget, or not at all (held as missed). */
-export type Rang = "widget" | "notify" | "waiting" | false
+ *  for a busy widget, said in an open live talk with the same agent
+ *  (#2854), or not at all (held as missed). */
+export type Rang = "widget" | "notify" | "waiting" | "in-talk" | false
 
 /** What `callback` did: rang (or waits for a busy widget), joined a
  *  call-back still ringing, kept as missed with a notice (Focus, another
@@ -724,6 +822,7 @@ export function busyText(busy: BusyInfo, now: number = Date.now(), timeZone?: st
   const at = (ms: number) => `${new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZoneName: "short", timeZone })} (in ${Math.max(1, Math.round((ms - now) / 60_000))} min)`
   const why = busy.why === "call" ? `The owner is busy in another call${busy.with ? ` (with ${busy.with})` : ""}.`
     : busy.why === "ringing" ? `The owner is busy: another call${busy.with ? ` (from ${busy.with})` : ""} is ringing.`
+    : busy.why === "talk" ? `The owner is busy in a live talk${busy.with ? ` with ${busy.with}` : ""}.`
     : "The owner is busy on the voice widget."
   return `${why} They were told you are calling, and why. Your call waits and rings by itself as soon as they are free: do not call again. ` +
     (busy.remindAt !== null ? `Still busy at ${at(busy.remindAt)}, they are told again that you are waiting. ` : "") +

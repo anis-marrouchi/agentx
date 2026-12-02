@@ -6,7 +6,10 @@
 //                               X-AgentX-Chat: a running turn of agentId
 //                               201 ringing {call, rang}, or waiting
 //                               for a busy owner {call, rang: "waiting",
-//                               busy: {why, with, remindAt, waitsUntil}};
+//                               busy: {why, with, remindAt, waitsUntil}}
+//                               (why "talk": a live talk with another
+//                               agent); rang "in-talk": said in the open
+//                               live talk with the same agent, no ring;
 //                               202 held as a missed call (Focus)
 //                               {call, rang: false};
 //                               403 no such running turn, or not in

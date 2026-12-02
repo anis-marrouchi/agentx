@@ -104,7 +104,7 @@ export class LiveSession {
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
-  private parts: Array<{ task: string; content: string; asResult: boolean }> = []
+  private parts: Array<{ task: string; content: string; asResult: boolean; done?: (sent: boolean) => void }> = []
   /** Sends the waiting parts; done when none is left. */
   private outbox: Promise<void> = Promise.resolve()
   private draining = false
@@ -172,6 +172,20 @@ export class LiveSession {
   }
 
   get open(): boolean { return !this.ended }
+
+  /** The agent this talk is with. */
+  get agent(): string { return this.d.agent }
+
+  /** Another run of this agent wants the owner (#2854): Qwen says it in
+   *  this talk, once the person is not talking, instead of a second ring.
+   *  `done` says whether it reached Qwen: false when the talk ended first,
+   *  so the call can ring instead. */
+  relay(message: string, done?: (said: boolean) => void): boolean {
+    if (this.ended) return false
+    this.d.log(`[voice-live] ${this.id} a call of ${this.d.agent} is said in this talk`)
+    this.toQwen("call", message, false, done)
+    return true
+  }
 
   /** A task Qwen handed over: counted at once, run after the ones before it. */
   private queueTask(id: string, message: string): void {
@@ -254,8 +268,8 @@ export class LiveSession {
   }
 
   /** Queues one part of a task's result; it goes once nobody is talking. */
-  private toQwen(task: string, content: string, asResult: boolean): void {
-    this.parts.push({ task, content, asResult })
+  private toQwen(task: string, content: string, asResult: boolean, done?: (sent: boolean) => void): void {
+    this.parts.push({ task, content, asResult, done })
     if (this.draining) return
     this.draining = true
     this.outbox = this.drain()
@@ -272,12 +286,16 @@ export class LiveSession {
         if (this.ended) break
         const p = this.parts.shift()!
         let content = p.content
+        const sent = [p.done]
         while (this.parts[0]?.task === p.task && !this.parts[0].asResult) {
-          const more = this.parts.shift()!.content
+          const next = this.parts.shift()!
+          const more = next.content
+          sent.push(next.done)
           content += " " + (more.startsWith(MORE_PREFIX) ? more.slice(MORE_PREFIX.length) : more)
         }
         if (p.asResult) this.q.sendResult(p.task, content)
         else this.q.sendCommentary(content)
+        for (const done of sent) done?.(true)
         this.partSentAt = this.now()
         this.unvoiced.push({ task: p.task, sentAt: this.partSentAt })
       }
@@ -337,6 +355,8 @@ export class LiveSession {
     this.ended = true
     this.keepExchange()
     for (const ac of this.tasks.values()) ac.abort()
+    // Parts never sent: a call waiting to be said rings instead (#2854).
+    for (const p of this.parts.splice(0)) p.done?.(false)
     const note = fromUpstream ? CLOSED_NOTES[reason] : undefined
     if (note) this.text({ type: "note", text: note })
     this.text({ type: "end", reason, fallback: fromUpstream && reason !== "close_requested" })
