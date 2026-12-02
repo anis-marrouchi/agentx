@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.367.0](https://github.com/anis-marrouchi/agentx/compare/v0.366.3...v0.367.0) (2026-12-02)
+
+
+### Features
+
+* **android:** signed APK on each release and in-app update ([#2906](https://github.com/anis-marrouchi/agentx/issues/2906)) ([#2910](https://github.com/anis-marrouchi/agentx/issues/2910)) ([cceb94c](https://github.com/anis-marrouchi/agentx/commit/cceb94ca9942b244dd176584e53de67bcf185180))
+
 ## [0.366.3](https://github.com/anis-marrouchi/agentx/compare/v0.366.2...v0.366.3) (2026-12-02)
 
 
