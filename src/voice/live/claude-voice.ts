@@ -75,8 +75,9 @@ export interface ClaudeVoiceDeps {
   /** One agent run. `onStart` is called when the run's first event comes
    *  (its steps and its process are ready), `onText` gets the answer's text
    *  as it is written, `onTool` each tool call, with what it is doing in
-   *  plain words when known (#2838). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void }, signal: AbortSignal) => Promise<string>
+   *  plain words when known (#2838), `onRead` the tokens the run read
+   *  (input and cache, #2902). Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void }, signal: AbortSignal) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -315,6 +316,7 @@ export class ClaudeVoiceSession {
     try {
       const answer = await this.d.ask(this.d.agent, t.words, {
         onStart: () => { if (live()) mark("agent started") },
+        onRead: (tokens) => { times.push(`read ${tokens} tokens`) },
         onText: (delta) => {
           if (!live() || !delta) return
           if (!streamed) { streamed = true; mark("first words") }

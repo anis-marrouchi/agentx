@@ -190,7 +190,7 @@ export const CLAUDE_VOICE_EFFORT = "low"
 
 /** What claudeVoiceRuns needs from the agent registry. */
 export interface VoiceRunner {
-  execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string }>
+  execute(task: any, onDelta?: (text: string) => void, onThinking?: undefined, onEvent?: (event: any) => void): Promise<{ content?: string; error?: string; usage?: { inputTokens: number; cacheReadTokens: number; cacheCreateTokens: number } }>
   cancelChatTasks(agentId: string, channel: string, chatId: string, reason?: string): number
 }
 
@@ -229,6 +229,8 @@ export function claudeVoiceRuns(o: {
         if (!started) { started = true; on.onStart?.() }
         if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined)
       })
+      // What the run read (#2902): the timings line shows it per turn.
+      if (r.usage) on.onRead?.(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreateTokens)
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""

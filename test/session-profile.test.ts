@@ -12,8 +12,10 @@ import {
   leanLoadsWorkspace,
   leanMcpServers,
   leanTools,
+  isSpokenChannel,
   onDemandContextNote,
   resolveSessionProfile,
+  SPOKEN_HISTORY_CAP,
   startTools,
 } from "../src/agents/session-profile"
 import { daemonConfigSchema, removedSettingNotes } from "../src/daemon/config"
@@ -23,9 +25,19 @@ const agentx = { type: "stdio" as const, command: "node", args: ["cli.js", "serv
 describe("resolveSessionProfile", () => {
   it("is lean for the automation channels and full for chat channels by default", () => {
     for (const ch of DEFAULT_LEAN_CHANNELS) expect(resolveSessionProfile(undefined, ch, "claude-code")).toBe("lean")
-    for (const ch of ["telegram", "whatsapp", "voice", "dashboard", "desktop", "api", "exec"]) {
+    for (const ch of ["telegram", "whatsapp", "dashboard", "desktop", "api", "exec"]) {
       expect(resolveSessionProfile(undefined, ch, "claude-code")).toBe("full")
     }
+  })
+
+  it("starts a spoken turn lean, with only the talk's last lines pushed (#2902)", () => {
+    expect(resolveSessionProfile(undefined, "voice", "claude-code")).toBe("lean")
+    expect(resolveSessionProfile({ profileByChannel: { voice: "full" } }, "voice", "claude-code")).toBe("full")
+    expect(isSpokenChannel("voice")).toBe(true)
+    expect(isSpokenChannel("telegram")).toBe(false)
+    expect(SPOKEN_HISTORY_CAP.maxMessages).toBeLessThanOrEqual(6)
+    // The note does not send the agent after history it already has.
+    expect(onDemandContextNote("voice", "voice:pm-agent", { historyPushed: true })).not.toContain("agentx_recent with channel")
   })
 
   it("lets the config override one channel without losing the other defaults", () => {

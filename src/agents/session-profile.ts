@@ -19,9 +19,9 @@ import { agentxToolServer, type McpServerConfig, type McpServerMap } from "./age
 //   system prompt  the project CLAUDE.md is not appended when Claude Code
 //                  loads it from the workspace itself
 //
-// Chat channels (telegram, whatsapp, voice, dashboard …) keep the `full`
-// start; only the channels listed in `session.profileByChannel`, or in
-// DEFAULT_LEAN_CHANNELS when unlisted, are lean.
+// Chat channels (telegram, whatsapp, dashboard …) keep the `full` start;
+// only the channels listed in `session.profileByChannel`, or in
+// DEFAULT_LEAN_CHANNELS when unlisted, are lean. Voice is lean since #2902.
 //
 // A full claude-code session gets one flag of its own (#668): `--mcp-config`
 // with this install's agentx tool server, on top of whatever the user and
@@ -68,7 +68,15 @@ export interface SessionProfileConfig {
 }
 
 /** Channels that are lean unless `session.profileByChannel` says otherwise. */
-export const DEFAULT_LEAN_CHANNELS: readonly string[] = ["github", "a2a", "workflow", "cron"]
+export const DEFAULT_LEAN_CHANNELS: readonly string[] = ["github", "a2a", "workflow", "cron", "voice"]
+
+/** Spoken channels (#2902): the person waits in silence for the first
+ *  word, so a turn starts lean, skips the skill and intent steps, and a
+ *  fresh start still gets the last few lines of the talk pushed. */
+export const isSpokenChannel = (channel: string): boolean => channel === "voice"
+
+/** How much of the talk a fresh spoken start is given (#2902). */
+export const SPOKEN_HISTORY_CAP = { maxMessages: 6, maxChars: 2400 } as const
 
 /** Tiers whose sessions can reach the agentx MCP tools, so a lean start
  *  can hand them context on demand. Other tiers always start full. */

@@ -6,7 +6,9 @@ describe("daemonConfigSchema", () => {
     const config = { node: { id: "test", name: "Test" }, session: { tierTwoThresholdTokensByChannel: { voice: 60_000, github: 80_000 } } }
     expect(daemonConfigSchema.parse(config).session.tierTwoThresholdTokensByChannel).toEqual({ voice: 60_000, github: 80_000 })
     expect(daemonConfigSchema.parse({ node: config.node }).session.tierTwoThresholdTokensByChannel).toEqual({})
-    for (const tokens of [49_999, 200_001, 60_000.5]) {
+    // Down to 20k since #2902 (a voice session cap).
+    expect(daemonConfigSchema.safeParse({ ...config, session: { tierTwoThresholdTokensByChannel: { voice: 20_000 } } }).success).toBe(true)
+    for (const tokens of [19_999, 200_001, 60_000.5]) {
       expect(daemonConfigSchema.safeParse({ ...config, session: { tierTwoThresholdTokensByChannel: { voice: tokens } } }).success).toBe(false)
     }
   })
