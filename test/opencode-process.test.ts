@@ -45,6 +45,19 @@ describe("OpenCode warm servers", () => {
     }
     expect(calls().filter(c => c.args[0] === "serve")).toHaveLength(6)
   })
+  it("makes a second turn on a busy chat wait for the first's release (#2934)", async () => {
+    const o = options()
+    const first = await pool.acquire(o)
+    let secondReady = false
+    const second = pool.acquire(o).then(s => { secondReady = true; return s })
+    await new Promise(r => setTimeout(r, 20))
+    expect(secondReady).toBe(false)
+    first.release()
+    const s = await second
+    expect(s.reused).toBe(true)
+    s.release()
+    expect(calls().filter(c => c.args[0] === "serve")).toHaveLength(1)
+  })
   it("evicts idle servers and refuses to evict active ones", async () => {
     pool.stop(); pool = new OpenCodeProcessPool(2, 20)
     const o = options()
