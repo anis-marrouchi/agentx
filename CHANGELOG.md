@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.374.0](https://github.com/anis-marrouchi/agentx/compare/v0.373.0...v0.374.0) (2026-12-02)
+
+
+### Features
+
+* **assistant:** "What I asked" recap on each Hub chat answer ([#2724](https://github.com/anis-marrouchi/agentx/issues/2724) PR 1) ([#2961](https://github.com/anis-marrouchi/agentx/issues/2961)) ([3a19c50](https://github.com/anis-marrouchi/agentx/commit/3a19c502fc1129694253bf2a27d0f8902a11c62e))
+* computer use parity for agent sessions and live talk ([#2955](https://github.com/anis-marrouchi/agentx/issues/2955)) ([#2960](https://github.com/anis-marrouchi/agentx/issues/2960)) ([a75c4ad](https://github.com/anis-marrouchi/agentx/commit/a75c4ad82fd7ffa01bc010cd3ecd1773b4e70ff2))
+* **orb:** ring agent calls with a phone ring, not Submarine ([#2963](https://github.com/anis-marrouchi/agentx/issues/2963)) ([#2965](https://github.com/anis-marrouchi/agentx/issues/2965)) ([b7fd86d](https://github.com/anis-marrouchi/agentx/commit/b7fd86d0e1d4622ae24ca7f82e664254d9c9cffb))
+
+
+### Bug Fixes
+
+* **requests:** a plan nudge that waited does not run after its request is closed ([#2966](https://github.com/anis-marrouchi/agentx/issues/2966)) ([#2967](https://github.com/anis-marrouchi/agentx/issues/2967)) ([386856e](https://github.com/anis-marrouchi/agentx/commit/386856e75e23031b4bb05a3d30aaf19860f79871))
+
 ## [0.373.0](https://github.com/anis-marrouchi/agentx/compare/v0.372.0...v0.373.0) (2026-12-02)
 
 
