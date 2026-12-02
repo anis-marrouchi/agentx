@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
 import { isLiveNoise } from "../src/voice/noise"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
@@ -804,7 +804,7 @@ describe("ClaudeVoiceSession answering an agent's call", () => {
     expect(said).toEqual(["Hi Anis."])
   })
 
-  it("the opener is never carried into the owner's own words", async () => {
+  it("the owner speaks before any of the opener was said: it goes ahead of their words, so the call's item is answered (call-21e7e2e5)", async () => {
     const asked: string[] = []
     const { s, orb } = session({
       opener: OPENER,
@@ -813,6 +813,20 @@ describe("ClaudeVoiceSession answering an agent's call", () => {
     await s.start()
     await until(() => asked.length === 1)
     talk(orb) // the owner speaks before the agent said anything
+    await until(() => asked.length === 2)
+    expect(asked[1]).toBe(`${openerCarried(OPENER)} what is on my list`)
+  })
+
+  it("an opener already said is not carried into the owner's words", async () => {
+    const asked: string[] = []
+    const { s, orb, said } = session({
+      opener: OPENER,
+      ask: async (_a, m, on) => { asked.push(m); on.onText(asked.length === 1 ? "Hi Anis, the release is done." : "Sure."); return "" },
+    })
+    await s.start()
+    await until(() => said.length === 1)
+    await tick()
+    talk(orb)
     await until(() => asked.length === 2)
     expect(asked[1]).toBe("what is on my list")
   })

@@ -157,7 +157,8 @@ A waiting call survives a restart of AgentX. It keeps the time it started waitin
 You don't have to ask again when a long request is finished. When a request **you** asked for is done, waits on your answer, or is stuck and needs you, the agent that has it calls you. It only does this when the request took longer than `calls.callback.afterMinutes` (3 minutes by default), so quick answers don't ring. Say "call me when it's done" in your request and it calls even when the work is quick.
 
 - **What counts as your request:** one you asked on AgentX Voice, in the Hub, in the phone app, or in your own Telegram or WhatsApp chat. Work agents ask each other, scheduled jobs and requests you closed yourself never call.
-- **Answer**, and the agent speaks first: the result in two or three sentences, the one question it needs answered, or what is stuck and what would unblock it. AgentX then counts the request as told, so the requests check doesn't tell you again.
+- **Answer**, and the agent speaks first: the result in two or three sentences, the one question it needs answered, or what is stuck and what would unblock it. AgentX then counts the request as told, so the requests check doesn't tell you again. If you speak before the agent has said anything, it still answers about the request the ring named first.
+- **Right after you hang up:** a call-back doesn't ring at once. It waits `calls.callback.pauseAfterHangupSeconds` (2 minutes by default), and other call-backs that come in that time join it, so you get one call. Set it to `0` to ring at once.
 - **Calls.allow doesn't apply.** You asked for the work, so any agent that has your request may call you back.
 - **Focus:** a call-back doesn't ring. It is kept as a missed call, and you get its notice when Focus ends. Set `calls.callback.quietWhenFocus` to `false` to let call-backs ring through Focus.
 - **"Done" turned out wrong:** when the agent called to say a request is done and the owner-words check then opens it again (the close didn't do what you asked), the agent calls once more: "Not done after all", and when you answer it says what is still missing. It calls once per reopen, under the same rules (your own request, Focus, `calls.callback.enabled`). When the work is really done, you get a new "Done" call. You reopening a request yourself never rings.
@@ -203,6 +204,7 @@ All settings are under `calls` in `agentx.json`:
 | `calls.callback.enabled` | `true` | The agent calls you back when a long request you asked for is done, waits on you or needs you. See [When an agent calls you back](#when-an-agent-calls-you-back). |
 | `calls.callback.afterMinutes` | `3` | Requests shorter than this don't call back, unless you said "call me when it's done". |
 | `calls.callback.quietWhenFocus` | `true` | In Focus, a call-back doesn't ring: it is kept as missed and you are told when Focus ends. |
+| `calls.callback.pauseAfterHangupSeconds` | `120` | After you hang up, a call-back waits this long before it rings; others join it. `0` rings at once. |
 
 For example:
 

@@ -130,6 +130,12 @@ export function runningNote(brief: string, forMs: number, doing?: string): strin
   return `[Work you handed over is still running (${Math.round(forMs / 1000)} s so far): ${brief.slice(0, BRIEF_NOTE_MAX)}.${step} If the person asks about it, say where it is; do not hand it over again.]`
 }
 
+/** A call's opener the owner spoke over before any of it was said: it goes
+ *  ahead of their words, so the answer starts with the call's own item. */
+export function openerCarried(opener: string): string {
+  return `${opener}\n[The owner spoke before you said any of this. Answer them, starting with the item above. They said:]`
+}
+
 /** A filler line, never the same as `last`. */
 export function pickFiller(last: string, random: () => number = Math.random): string {
   const pool = FILLER_LINES.filter((l) => l !== last)
@@ -176,7 +182,8 @@ interface Turn {
   /** Audio of this turn reached the orb. */
   spoke: boolean
   asking: boolean
-  /** The call's opener: never carried into the owner's next words. */
+  /** The call's opener (or work told back): not the owner's words. An
+   *  opener cut before any of it was said goes ahead of their next words. */
   opener?: boolean
 }
 
@@ -382,8 +389,11 @@ export class ClaudeVoiceSession {
     const prev = this.turn
     // Said but not answered yet (the agent was still thinking, or speech to
     // text failed): those words go with these. Read from the last turn even
-    // when a cut-in already stopped it.
-    const carried = this.last && !this.last.spoke && !this.last.opener ? this.last.words : ""
+    // when a cut-in already stopped it. A call's opener the owner spoke over
+    // before a word of it was said goes too, marked as the agent's own, so
+    // the answer is about the item the ring named, not the chat's last talk.
+    const carried = !this.last || this.last.spoke || !this.last.words ? ""
+      : this.last.opener ? openerCarried(this.last.words) : this.last.words
     if (prev) {
       this.d.log(`[voice-live] ${this.id} turn ${prev.n} stopped: new words in turn ${t.n}, answered together`)
       this.abort(prev)
