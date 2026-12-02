@@ -119,34 +119,43 @@ export function planNotice(plans: PlanStore, r: RequestRecord): { title: string;
   }
 }
 
-const STEP_MARK = /^\[agentx:plan-step id=(\S+) step=(\d+)\]/
+/** A plan turn the daemon writes: a hand-off (dispatchText), a nudge
+ *  (nudgeText, #2966) or a continue (continueText). On a line of its own,
+ *  not only the first: a same-work note may come before it (work-lane.ts). */
+const STEP_MARK = /^\[agentx:plan-(step|nudge|continue) id=(\S+) step=(\d+)\]/m
+const TURN_NAME: Record<string, string> = { step: "hand-off", nudge: "nudge", continue: "continue turn" }
 
-/** A queued hand-off of a plan step (dispatchText), asked again when its
- *  turn comes (#2280): while it waited, the step may have been done, or a
- *  running session of the same agent may have taken it up. Then it is not
- *  run, and the drop is written in the request's log with the reason.
- *  Returns what was logged; null for any other message, and for a step
- *  still open. */
-export function outdatedStepTurn(plans: PlanStore, agentId: string, text: string, queuedAt: number, now: number): string | null {
+/** A plan turn that waited, asked again when its turn comes (#2280) and
+ *  again just before its run starts (#2966): while it waited, the request
+ *  may have been closed, the step done, or a running session of the same
+ *  agent may have taken it up. Then it is not run, and the drop is written
+ *  in the request's log with the reason. `queuedAt` null: no progress
+ *  check, only the request, plan and step states. `requestState` reads the
+ *  request's state, so a closed request counts before the sweep closes its
+ *  plan. Returns what was logged; null for any other message, and for a
+ *  step still open. */
+export function outdatedStepTurn(plans: PlanStore, agentId: string, text: string, queuedAt: number | null, now: number, requestState?: (id: string) => string | undefined): string | null {
   const m = STEP_MARK.exec(text)
   if (!m) return null
-  const [requestId, idx] = [m[1], Number(m[2])]
+  const [kind, requestId, idx] = [TURN_NAME[m[1]], m[2], Number(m[3])]
   const plan = plans.get(requestId)
   if (!plan) return null
   const step = plans.step(requestId, idx)
+  const rState = requestState?.(requestId)
   let reason: string | null = null
-  if (plan.state !== "active") reason = `the plan is already ${plan.state}`
+  if (rState && CLOSED_STATES.includes(rState as any)) reason = `the request is already ${rState}`
+  else if (plan.state !== "active") reason = `the plan is already ${plan.state}`
   else if (!step) reason = `the plan has no step ${idx}`
   else if (isFinished(step)) reason = `step ${idx} is already ${step.state}`
   else if (step.state !== "active") reason = `step ${idx} is ${step.state}`
   else if (step.agentId !== agentId) reason = `step ${idx} now belongs to ${step.agentId}`
-  else {
+  else if (queuedAt !== null) {
     const taken = plans.stepEvents(requestId, idx, "progress", 20)
       .find((e) => e.at >= queuedAt && e.detail.startsWith(`${agentId}:`))
     if (taken) reason = `${agentId} already took step ${idx} up in a running session`
   }
   if (!reason) return null
-  const detail = `queued hand-off to ${agentId} not run: ${reason}`
+  const detail = `queued ${kind} to ${agentId} not run: ${reason}`
   plans.event(requestId, step ? idx : null, "dropped", detail, now)
   return detail
 }

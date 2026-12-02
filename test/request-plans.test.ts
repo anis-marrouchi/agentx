@@ -328,6 +328,41 @@ describe("a queued step hand-off (#2280)", () => {
   })
 })
 
+describe("a plan nudge that waited (#2966)", () => {
+  // The daemon's wiring at run start: no queue time, the request's state read.
+  const state = (id: string) => requests.get(id)?.state
+  let nudge: string
+  beforeEach(async () => {
+    makePlan([{ name: "Build", done: "PR merged" }, { name: "Review the PR", agent: "devops", done: "verdict posted" }])
+    api({ action: "step", agentId: "coder", id: "req-1", step: 1, status: "done", evidence: "PR 7" })
+    await sweep()
+    clock += 31 * MIN
+    await sweep()
+    nudge = turns.at(-1)!.text
+    expect(nudge).toContain("[agentx:plan-nudge id=req-1 step=2]")
+  })
+
+  it("starts no run once its request is closed, before the sweep closes the plan, and logs the drop", () => {
+    requests.close("req-1", "done", "shipped", clock)
+    expect(plans.get("req-1")?.state).toBe("active")
+    expect(outdatedStepTurn(plans, "devops", nudge, null, clock, state)).toBe("queued nudge to devops not run: the request is already done")
+    expect(plans.events("req-1").filter((e) => e.kind === "dropped")).toEqual([
+      expect.objectContaining({ step: 2, detail: "queued nudge to devops not run: the request is already done" }),
+    ])
+  })
+
+  it("starts no run once its step is done, with a same-work note before the mark", () => {
+    api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "done", evidence: "verdict on PR 7" })
+    const withNote = `[agentx:same-work req-1] Another run already answered.\n\n${nudge}`
+    expect(outdatedStepTurn(plans, "devops", withNote, null, clock, state)).toMatch(/^queued nudge to devops not run: /)
+  })
+
+  it("runs while the request and step are open", () => {
+    expect(outdatedStepTurn(plans, "devops", nudge, null, clock, state)).toBeNull()
+    expect(plans.events("req-1").some((e) => e.kind === "dropped")).toBe(false)
+  })
+})
+
 describe("nudges", () => {
   beforeEach(() => {
     makePlan([{ name: "Build", done: "PR merged" }, { name: "Deploy", agent: "devops", done: "live" }])

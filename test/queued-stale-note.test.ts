@@ -196,6 +196,44 @@ describe("registry flush of a queued channel message", () => {
     }
   })
 
+  it("starts no run for a plan nudge whose request was closed while it waited for its lane (#2966)", async () => {
+    const req = "req-01M8R20MESN7HEC00P3WXEJZ0X"
+    const r = new AgentRegistry(config(), () => {})
+    let closed = false
+    const asked: string[] = []
+    r.setRunOutdated((_agentId, channel, text) => {
+      if (channel !== "requests" || !text.includes("[agentx:plan-nudge")) return false
+      asked.push(text)
+      return closed
+    })
+    // A run of ops already holds the request, in another chat.
+    let onStart!: (id: string) => void
+    const started = new Promise<string>((res) => { onStart = res })
+    const holder = r.execute({ message: `Working on ${req}`, agentId: "ops", context: { channel: "a2a", chatId: "a2a:pm:ops" }, onStart })
+    const holderId = await started
+    // The nudge waits behind it.
+    let nudgeStarted = false
+    const nudge = r.execute({
+      message: `[agentx:plan-nudge id=${req} step=4]\nStep 4 has had no progress for 30 minutes.`,
+      agentId: "ops",
+      context: { channel: "requests", chatId: req, sender: "operator" },
+      onStart: () => { nudgeStarted = true },
+    })
+    await new Promise((res) => setTimeout(res, 50))
+    // The request is closed meanwhile; then the holder ends.
+    closed = true
+    r.cancelRunningTask(holderId, "done")
+    await holder
+    const res = await nudge
+    expect(asked).toHaveLength(1)
+    expect(res).toMatchObject({ content: "" })
+    expect(res.error).toBeUndefined()
+    expect(nudgeStarted).toBe(false)
+    const state = (r as any).agents.get("ops")
+    expect(state.runningTasks).toHaveLength(0)
+    expect(state.activeTasks).toBe(0)
+  })
+
   it("records a follow-up from the dashboard as the owner's place in the line (#443)", async () => {
     const seen: any[] = []
     const listen = (p: any) => { seen.push(p) }
