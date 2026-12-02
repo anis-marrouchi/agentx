@@ -1,18 +1,16 @@
 # Roadmap
 
-What is being built now, what comes next, and what was done recently. The live list is on GitHub: the [milestones](https://github.com/anis-marrouchi/agentx/milestones) and the issues labelled `priority: p1` and `priority: p2`. This page follows them; the weekly maintainer review checks the two match.
+What is being built now, what comes next, and what was done recently. The live list is on GitHub: the [milestones](https://github.com/anis-marrouchi/agentx/milestones) and the issues labelled `priority: p0`, `priority: p1` and `priority: p2`. This page follows them; the weekly maintainer review checks the two match.
 
-Last checked: 30 November 2026.
+Last checked: 2 December 2026.
 
 ## Now
 
-The open `priority: p0` issues (milestone [2026-11](https://github.com/anis-marrouchi/agentx/milestones) is due 30 November and still has open issues):
+The open `priority: p0` issues. Milestone [2026-11](https://github.com/anis-marrouchi/agentx/milestones) passed its due date (30 November) with 36 issues still open; [2026-12](https://github.com/anis-marrouchi/agentx/milestones) is due 31 December.
 
-- Talk to AgentX while agents work: the voice and chat layer split from the workers ([#2654](https://github.com/anis-marrouchi/agentx/issues/2654)).
+- Talk to AgentX while agents work, and an event bus for agents ([#2654](https://github.com/anis-marrouchi/agentx/issues/2654)).
 - The desktop and phone app adopt the Orca layout and style ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101)), and reach Orca's score where AgentX scores lower ([#2106](https://github.com/anis-marrouchi/agentx/issues/2106)).
-- First-run setup in the app without outside help ([#2143](https://github.com/anis-marrouchi/agentx/issues/2143)).
 - Google Gemini CLI or Antigravity as a third engine ([#2348](https://github.com/anis-marrouchi/agentx/issues/2348)).
-- Workers an agent starts shown under that agent in the Hub ([#2145](https://github.com/anis-marrouchi/agentx/issues/2145)).
 - Merge to live faster in CI and release ([#2227](https://github.com/anis-marrouchi/agentx/issues/2227)).
 - Contributors, stars and visible releases ([#2105](https://github.com/anis-marrouchi/agentx/issues/2105)).
 
@@ -20,19 +18,19 @@ The open `priority: p0` issues (milestone [2026-11](https://github.com/anis-marr
 
 The open `priority: p1` issues, by area (full list: [p1 issues](https://github.com/anis-marrouchi/agentx/issues?q=is%3Aopen+label%3A%22priority%3A+p1%22)):
 
-- Daemon stability and upgrades: frozen event loop on task scans ([#2319](https://github.com/anis-marrouchi/agentx/issues/2319)), drain the run queue on upgrade ([#2360](https://github.com/anis-marrouchi/agentx/issues/2360), [#2502](https://github.com/anis-marrouchi/agentx/issues/2502)), Hub layout kept on upgrade ([#2466](https://github.com/anis-marrouchi/agentx/issues/2466)).
-- Agent start cost: cache-friendly prefix, smaller start context, cheaper models for routine jobs, warm sessions ([#2000](https://github.com/anis-marrouchi/agentx/issues/2000), [#2009](https://github.com/anis-marrouchi/agentx/issues/2009), [#2012](https://github.com/anis-marrouchi/agentx/issues/2012), [#2010](https://github.com/anis-marrouchi/agentx/issues/2010), [#1999](https://github.com/anis-marrouchi/agentx/issues/1999)).
-- Desktop app and orb: voice in the app, floating orb, desktop control, account switch ([#2108](https://github.com/anis-marrouchi/agentx/issues/2108), [#2265](https://github.com/anis-marrouchi/agentx/issues/2265), [#2564](https://github.com/anis-marrouchi/agentx/issues/2564), [#2113](https://github.com/anis-marrouchi/agentx/issues/2113)).
-- Requests and jobs: jobs ledger at creation, request project, proof links opened ([#2555](https://github.com/anis-marrouchi/agentx/issues/2555), [#2587](https://github.com/anis-marrouchi/agentx/issues/2587), [#2122](https://github.com/anis-marrouchi/agentx/issues/2122)).
-- Hub: React app with one extension registry, menu per user, Ideas inbox ([#2218](https://github.com/anis-marrouchi/agentx/issues/2218), [#2149](https://github.com/anis-marrouchi/agentx/issues/2149), [#2156](https://github.com/anis-marrouchi/agentx/issues/2156)).
-- Channels and safety: Slack ([#2118](https://github.com/anis-marrouchi/agentx/issues/2118)), guardrails for Codex and OpenCode ([#2119](https://github.com/anis-marrouchi/agentx/issues/2119)), nightly memory tidy ([#2117](https://github.com/anis-marrouchi/agentx/issues/2117)).
-- Docs: remove old pages and re-take screenshots ([#2463](https://github.com/anis-marrouchi/agentx/issues/2463)), an interactive app demo ([#2639](https://github.com/anis-marrouchi/agentx/issues/2639)).
+- Voice: Claude voice answers in 2 to 3 seconds ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902)), full-duplex live voice on the desktop orb ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)), room voices kept out of live talk ([#2848](https://github.com/anis-marrouchi/agentx/issues/2848)), the orb says what the agent is doing ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)), a review of the whole voice widget ([#2089](https://github.com/anis-marrouchi/agentx/issues/2089)).
+- Phone app: live talk ([#2823](https://github.com/anis-marrouchi/agentx/issues/2823)), agent calls that ring like a WhatsApp call ([#2713](https://github.com/anis-marrouchi/agentx/issues/2713)), call hang-up ([#2878](https://github.com/anis-marrouchi/agentx/issues/2878)).
+- Desktop app and orb: voice in the app, floating orb, desktop control, account switch, running sessions view, orb fixes ([#2108](https://github.com/anis-marrouchi/agentx/issues/2108), [#2265](https://github.com/anis-marrouchi/agentx/issues/2265), [#2564](https://github.com/anis-marrouchi/agentx/issues/2564), [#2113](https://github.com/anis-marrouchi/agentx/issues/2113), [#2109](https://github.com/anis-marrouchi/agentx/issues/2109), [#2549](https://github.com/anis-marrouchi/agentx/issues/2549), [#2625](https://github.com/anis-marrouchi/agentx/issues/2625)).
+- Token use and limits: cut token usage ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)), every model account under 80% of its weekly window ([#2920](https://github.com/anis-marrouchi/agentx/issues/2920)), smaller start context, warm sessions, resume gate in shadow ([#2009](https://github.com/anis-marrouchi/agentx/issues/2009), [#2010](https://github.com/anis-marrouchi/agentx/issues/2010), [#1999](https://github.com/anis-marrouchi/agentx/issues/1999)).
+- Daemon stability: AgentX senses its machine and acts ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914)), frozen event loop on task scans ([#2319](https://github.com/anis-marrouchi/agentx/issues/2319)), the desktop app when the daemon stalls ([#2648](https://github.com/anis-marrouchi/agentx/issues/2648)), a short drain on upgrade ([#2502](https://github.com/anis-marrouchi/agentx/issues/2502)), a second message on a busy Codex chat ([#2934](https://github.com/anis-marrouchi/agentx/issues/2934)).
+- Hub and requests: React app with one extension registry ([#2218](https://github.com/anis-marrouchi/agentx/issues/2218)), a member tracks their own requests ([#2242](https://github.com/anis-marrouchi/agentx/issues/2242)), proof links opened ([#2122](https://github.com/anis-marrouchi/agentx/issues/2122)), coordination borrowed from Vercel Board ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150)), a recap button on answers ([#2724](https://github.com/anis-marrouchi/agentx/issues/2724)).
+- Channels and docs: Slack ([#2118](https://github.com/anis-marrouchi/agentx/issues/2118)), remove old doc pages and re-take screenshots ([#2463](https://github.com/anis-marrouchi/agentx/issues/2463)).
 
 `priority: p2` issues follow these; see the [p2 list](https://github.com/anis-marrouchi/agentx/issues?q=is%3Aopen+label%3A%22priority%3A+p2%22).
 
 ## Done recently
 
-**Late November:** one job ledger so assigned work is visible and keeps going ([#1861](https://github.com/anis-marrouchi/agentx/issues/1861)), and workflow step proof: ownership check, environment exposure and log leak ([#1852](https://github.com/anis-marrouchi/agentx/issues/1852)).
+**Late November and early December:** first-run setup in the app without outside help ([#2143](https://github.com/anis-marrouchi/agentx/issues/2143)); workers an agent starts shown under that agent ([#2145](https://github.com/anis-marrouchi/agentx/issues/2145)); a menu that fits each user ([#2149](https://github.com/anis-marrouchi/agentx/issues/2149)) and the Ideas inbox ([#2156](https://github.com/anis-marrouchi/agentx/issues/2156)); the Hub layout kept on upgrade ([#2466](https://github.com/anis-marrouchi/agentx/issues/2466)); a start prefix reused from cache ([#2000](https://github.com/anis-marrouchi/agentx/issues/2000)) and a cheaper model for routine jobs ([#2012](https://github.com/anis-marrouchi/agentx/issues/2012)); the jobs ledger at creation ([#2555](https://github.com/anis-marrouchi/agentx/issues/2555)) and requests sorted by project ([#2587](https://github.com/anis-marrouchi/agentx/issues/2587)); guardrails for Codex and OpenCode ([#2119](https://github.com/anis-marrouchi/agentx/issues/2119)); a nightly memory tidy ([#2117](https://github.com/anis-marrouchi/agentx/issues/2117)); an interactive demo of the apps on the docs site ([#2639](https://github.com/anis-marrouchi/agentx/issues/2639)); one job ledger ([#1861](https://github.com/anis-marrouchi/agentx/issues/1861)); and workflow step proof ([#1852](https://github.com/anis-marrouchi/agentx/issues/1852)).
 
 **Phase 1** ([milestone](https://github.com/anis-marrouchi/agentx/milestone/1)):
 
