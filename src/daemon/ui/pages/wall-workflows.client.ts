@@ -39,7 +39,7 @@ import { afLoaderHtml } from "../affect.css"
 import { icon, stateIcon } from "../icons"
 
 export const WALL_WORKFLOWS_SCRIPT = String.raw`
-  var WFP = { defs: null, runs: null, capped: false, error: '', note: '', bad: false, detail: {}, fu: null, req: null, busy: {}, dlg: null, loading: false };
+  var WFP = { defs: null, runs: null, capped: false, error: '', note: '', bad: false, detail: {}, fu: null, req: null, busy: {}, dlg: null, loading: false, menu: '' };
   S.wfv = { tab: '', q: '', project: '', open: '' };
   /** Off this long with no run: "looks stale", as Jobs (#1355). */
   var WF_STALE_DAYS = 30;
@@ -235,9 +235,12 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
     var items = (wf.state === 'active' && runs.length && !WFP.busy[wf.id] ? item(' wwf__own', 'data-wf-again="' + esc(wf.id) + '"', 'Run again') : '') +
       item(' wwf__ed', 'href="#page=editor&amp;e-wf=' + encodeURIComponent(wf.id) + '"', 'Open in the editor') +
       item('', 'href="/workflows#' + encodeURIComponent(wf.id) + '"', WFP.capped || !runs.length ? 'All runs' : runs.length === 1 ? 'Its 1 run' : 'All ' + runs.length + ' runs');
-    var label = 'More for ' + (wf.title || wf.id);
-    return '<div class="ax-menu wwf__more" data-slot="dropdown-menu"><button type="button" class="ax-btn ax-btn--ghost ax-btn--icon-7" data-slot="button" data-size="icon-7" data-tip="More" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis", 14)}<span class="ax-sr">' + esc(label) + '</span></button>' +
-      '<div class="ax-menu__content" data-slot="dropdown-menu-content" role="menu" aria-label="' + esc(label) + '" hidden>' + items + '</div></div>';
+    // Open or shut from WFP.menu, so a repaint of the page keeps it open
+    // (the Agents page's agm-more works the same way). The old Hub has no
+    // shared menu script.
+    var label = 'More for ' + (wf.title || wf.id), on = WFP.menu === wf.id;
+    return '<div class="ax-menu wwf__more" data-slot="dropdown-menu"><button type="button" class="ax-btn ax-btn--ghost ax-btn--icon-7" data-slot="button" data-size="icon-7" data-tip="More" data-wf-menu="' + esc(wf.id) + '" aria-haspopup="menu" aria-expanded="' + on + '">${icon("ellipsis", 14)}<span class="ax-sr">' + esc(label) + '</span></button>' +
+      '<div class="ax-menu__content" data-slot="dropdown-menu-content" role="menu" aria-label="' + esc(label) + '"' + (on ? '' : ' hidden') + '>' + items + '</div></div>';
   }
   function wfOpenHtml(wf, runs) {
     var links = wf.description ? '<p class="wwf__desc">' + esc(String(wf.description).slice(0, 400)) + '</p>' : '';
@@ -353,7 +356,8 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
     var a = document.activeElement, key = '';
     if (a && el.contains && el.contains(a)) {
       if (a.id === 'wf-q') key = '#wf-q';
-      else ['data-wf-open', 'data-wf-toggle', 'data-wf-run', 'data-wf-again', 'data-wf-tab'].forEach(function (k) { if (!key && a.getAttribute(k) != null) key = '[' + k + '="' + CSS.escape(a.getAttribute(k)) + '"]'; });
+      else if (a.getAttribute('role') === 'menuitem' && WFP.menu) key = '[data-wf-menu="' + CSS.escape(WFP.menu) + '"] + [role=menu] [role=menuitem]:nth-child(' + (Array.prototype.indexOf.call(a.parentNode.children, a) + 1) + ')';
+      else ['data-wf-open', 'data-wf-toggle', 'data-wf-run', 'data-wf-again', 'data-wf-tab', 'data-wf-menu'].forEach(function (k) { if (!key && a.getAttribute(k) != null) key = '[' + k + '="' + CSS.escape(a.getAttribute(k)) + '"]'; });
     }
     el.innerHTML = workflowsPageHtml();
     if (key) {
@@ -478,7 +482,26 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
   }
 
   function wfSet(k, v) { S.wfv[k] = v; writeHash(); render(); }
+  // The row's ... menu: one open at a time; an item, a click outside or Esc shuts it.
+  function wfMenuBtn(id) {
+    var all = document.querySelectorAll ? document.querySelectorAll('[data-wf-menu]') : [];
+    for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-wf-menu') === id) return all[i];
+    return null;
+  }
+  function wfMenuItems(id) {
+    var b = wfMenuBtn(id), c = b && b.nextElementSibling;
+    return c ? Array.prototype.slice.call(c.querySelectorAll('[role=menuitem]')) : [];
+  }
+  function wfMenu(id, focus) {
+    WFP.menu = id; render();
+    var el = id ? wfMenuItems(id)[0] : focus && wfMenuBtn(focus);
+    if (el && el.focus) el.focus();
+  }
   document.addEventListener('click', function (ev) {
+    var m = ev.target.closest('[data-wf-menu]');
+    if (m) { var mid = m.getAttribute('data-wf-menu'); wfMenu(WFP.menu === mid ? '' : mid, mid); return; }
+    // An item or a click outside shuts it; the click then does what it does.
+    if (WFP.menu && (!ev.target.closest('.wwf__more') || ev.target.closest('[role=menuitem]'))) { WFP.menu = ''; render(); }
     var t = ev.target.closest('[data-wf-tab],[data-wf-open],[data-wf-toggle],[data-wf-run],[data-wf-again],[data-wf-close],[data-wf-start],[data-wf-clear],[data-wf-retry],[data-wf-run-retry]');
     if (!t) return;
     if (t.hasAttribute('data-wf-tab')) wfSet('tab', t.getAttribute('data-wf-tab'));
@@ -512,7 +535,15 @@ export const WALL_WORKFLOWS_SCRIPT = String.raw`
     if (t && t.id === 'wf-project') { wfSet('project', t.value); return; }
     wfField(t);
   });
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && WFP.dlg) { ev.preventDefault && ev.preventDefault(); wfCloseDialog(); } });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && WFP.dlg) { ev.preventDefault && ev.preventDefault(); wfCloseDialog(); return; }
+    if (!WFP.menu) return;
+    var open = WFP.menu, items = wfMenuItems(open);
+    var i = items.indexOf(document.activeElement), n = items.length;
+    if (ev.key === 'Escape') { ev.preventDefault && ev.preventDefault(); wfMenu('', open); }
+    else if (ev.key === 'Tab') { WFP.menu = ''; render(); }
+    else if (n && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) { ev.preventDefault && ev.preventDefault(); items[(i + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n].focus(); }
+  });
 `
 
 export const WALL_WORKFLOWS_CSS = `
@@ -541,7 +572,21 @@ export const WALL_WORKFLOWS_CSS = `
 .wwf__sw:disabled { opacity: .5; cursor: default; }
 .wwf__runbtn { margin-top: 8px; }
 @media (hover: hover) and (pointer: fine) { .wwf:not(:hover):not(:focus-within) .wwf__runbtn { opacity: 0; } }
-.wwf__more { flex: none; }
+/* The row's ... menu (C12). The old Hub has no shared menu CSS, so the
+   rules of components.css.ts .ax-menu are here, placed under the button. */
+.wwf__more { flex: none; position: relative; display: inline-flex; }
+.wwf__more .ax-menu__content { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; min-width: 11rem; padding: 4px; background: var(--ax-surface); border: var(--ax-border-w, 1px) solid var(--ax-border); border-radius: var(--ax-radius-md, var(--ax-radius)); box-shadow: var(--ax-shadow-lg); transform-origin: top right; animation: wwf-pop 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+.wwf__more .ax-menu__content[hidden] { display: none; }
+/* At the row's right end, after the switch, or alone when there is none. */
+.wwf__top > .wwf__more { margin-left: auto; }
+.wwf__top > .wwf__sw + .wwf__more { margin-left: 0; }
+@media (max-width: 640px) { .wwf__top > .wwf__sw + .wwf__more { margin-left: auto; } }
+.wwf__more .ax-menu__item { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--ax-radius-sm); background: none; color: var(--ax-text); font: inherit; font-size: var(--ax-fs-sm); text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.wwf__more .ax-menu__item:focus-visible { outline: none; background: var(--ax-surface-3, var(--ax-surface-2)); }
+@media (hover: hover) { .wwf__more .ax-menu__item:hover { background: var(--ax-surface-3, var(--ax-surface-2)); } }
+@keyframes wwf-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes wwf-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wwf__more .ax-menu__content { animation-name: wwf-fade; } }
 .wwf__open { margin-top: 10px; padding: 12px 14px; background: var(--ax-bg); border: 1px solid var(--ax-border); border-radius: var(--ax-radius-lg); display: flex; flex-direction: column; gap: 10px; }
 .wwf__run { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .wwf__run small, .wwf__desc { color: var(--ax-text-2); font-size: var(--ax-fs-sm); }
@@ -557,9 +602,9 @@ a.ax-menu__item { text-decoration: none; }
 /* Run…: a dialog over the page. */
 #wall-wf-dialog { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; }
 .wwf__scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ax-text) 35%, transparent); }
-.wwf__scrim { animation: ax-fade-flat 200ms ease-out; }
-.wwf__dlg { position: relative; width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--ax-surface); color: var(--ax-text); border: var(--ax-border-w, 1px) solid var(--ax-border); border-radius: var(--ax-radius-lg); padding: 20px; box-shadow: var(--ax-shadow-lg); display: flex; flex-direction: column; gap: 12px; animation: ax-pop 200ms cubic-bezier(0.16, 1, 0.3, 1); }
-@media (prefers-reduced-motion: reduce) { .wwf__dlg { animation-name: ax-fade-flat; } }
+.wwf__scrim { animation: wwf-fade 200ms ease-out; }
+.wwf__dlg { position: relative; width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--ax-surface); color: var(--ax-text); border: var(--ax-border-w, 1px) solid var(--ax-border); border-radius: var(--ax-radius-lg); padding: 20px; box-shadow: var(--ax-shadow-lg); display: flex; flex-direction: column; gap: 12px; animation: wwf-pop 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .wwf__dlg { animation-name: wwf-fade; } }
 .wwf__dlg h2 { margin: 0; font-size: 18px; font-weight: var(--ax-fw-strong); }
 .wwf__fld { display: flex; flex-direction: column; gap: 4px; font-size: var(--ax-fs-sm); }
 .wwf__fld label { color: var(--ax-text-2); }

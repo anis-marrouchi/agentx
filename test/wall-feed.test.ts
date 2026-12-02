@@ -2758,6 +2758,16 @@ describe("The Workflows page on the Wall (#1445)", () => {
     expect(html).not.toContain("wwf__links")
     // Step and state marks are the S2 icons, not glyphs.
     expect(html).not.toMatch(/[✓…•–]<\/span>/)
+    // The ... opens its menu from the page's own state: the old Hub has no shared menu script.
+    w.click({ "data-wf-menu": "support-reply" })
+    const open = w.el("wall-workflows").innerHTML
+    expect(open).toMatch(/data-wf-menu="support-reply" aria-haspopup="menu" aria-expanded="true">[\s\S]*?role="menu" aria-label="More for [^"]*">/)
+    // A repaint keeps it open; a click anywhere else shuts it.
+    w.hashchange()
+    await w.settle()
+    expect(w.el("wall-workflows").innerHTML).toContain('data-wf-menu="support-reply" aria-haspopup="menu" aria-expanded="true"')
+    w.click({ "data-wf-tab": "" })
+    expect(w.el("wall-workflows").innerHTML).toContain('data-wf-menu="support-reply" aria-haspopup="menu" aria-expanded="false"')
   })
 
   it("Run… asks for the inputs, says what will happen, then starts the run with the owner's token", async () => {

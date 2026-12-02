@@ -92,8 +92,9 @@ describe("Wall Cost page numbers (#1423)", () => {
     const m = costPageModel(buildCost(db!, 60), BUDGETS, 30)
     const html = costPageHtml(m, { coder: "Coder", pm: "Planner" })
     expect(html).toContain("<b>$97.50</b> this month of $500.00")
-    // One range control, the shared Tabs (Hub review batch 14, page 21).
-    expect(html).toMatch(/class="ax-tabs__tab" data-slot="tabs-trigger" data-crange="30" aria-selected="true" tabindex="0">30 days/)
+    // One range control, the old Hub's shared view tabs, as on Workflows (Hub review batch 14, page 21).
+    expect(html).toMatch(/class="ax-wall__views wc__tabs" role="tablist"/)
+    expect(html).toMatch(/data-crange="30" aria-selected="true" class="is-on" tabindex="0">30 days/)
     expect(html.match(/role="tablist"/g)).toHaveLength(1)
     // Trends are lucide icons, muted; red only past a reached cap. No glyphs, no title= tooltips.
     expect(html).toContain("lucide-trending-up")

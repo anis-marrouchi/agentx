@@ -150,7 +150,7 @@ export function hubMobilePageHtml(): string {
         <li><b>Add it to the home screen</b>: iPhone Safari, Share, then Add to Home Screen; Android Chrome, the ⋮ menu, then Install app.</li>
       </ol>
       <p class="hm__note">The app is for your own phone only: it opens chat with every agent of yours. A teammate gets their own work page instead. The pairing code works once, for 10 minutes.</p>
-      <p class="hm__links"><a class="ax-btn ax-btn--sm" data-slot="button" data-size="sm" href="${PAIR_DOC}" target="_blank" rel="noopener">${hubIcon("external-link", "", 14)}Full guide, with screenshots</a></p>
+      <p class="hm__links"><a class="ax-btn ax-btn--ghost ax-btn--sm" data-slot="button" data-size="sm" href="${PAIR_DOC}" target="_blank" rel="noopener">${hubIcon("external-link", "", 14)}Full guide, with screenshots</a></p>
     </section>`
 }
 
@@ -362,9 +362,12 @@ button.hf__item { width: 100%; border: 0; background: none; font: inherit; font-
 .hm__why { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; color: var(--ax-text-2); }
 .hm__why b { color: var(--ax-text); }
 .hm__steps { padding-left: 20px; display: grid; gap: 10px; font-size: 14px; }
+/* A grid item is as wide as its longest line by default: let the commands
+   scroll inside their box, so Copy stays on screen on a phone. */
+.hm__steps > li { min-width: 0; }
 .hm__cmd { position: relative; margin: 6px 0 0; }
 .hm pre { margin: 0; padding: 8px 44px 8px 10px; overflow-x: auto; border-radius: var(--ax-radius-sm); background: var(--ax-surface); border: 1px solid var(--ax-border); font-size: 12.5px; }
-.hm__copy { position: absolute; top: 4px; right: 4px; color: var(--ax-muted); }
+.hm__copy { position: absolute; top: 4px; right: 4px; color: var(--ax-muted); background: var(--ax-surface); }
 .hm__note { font-size: 13px; color: var(--ax-muted); }
 .hm__links { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 1180px) { .hm { padding: 8px 16px 32px; } }

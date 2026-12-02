@@ -203,7 +203,7 @@ export const WALL_COST_CSS = `
 .wc__trend { vertical-align: -2px; margin-right: 2px; }
 .wc__spark30 { grid-column: 2; grid-row: 1 / span 2; width: 160px; height: 40px; }
 .wc svg polyline { fill: none; stroke: var(--ax-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.wc__tabs { margin: 0 0 8px; }
+.wc__tabs { margin: 0 0 8px; border-bottom: 1px solid var(--ax-border); }
 .wc__warn { margin: 0 0 8px; padding: 6px 10px; border-radius: var(--ax-radius-sm); background: color-mix(in oklch, var(--ax-amber) 14%, transparent); font-size: var(--ax-fs-sm); }
 .wc__chart { margin: 0 0 12px; }
 .wc__chart svg { width: 100%; height: 160px; display: block; background: var(--ax-surface); border-radius: var(--ax-radius-sm); }
@@ -239,6 +239,8 @@ export const WALL_COST_CSS = `
 /* Export CSV and Budgets in the pane header's action slot (wall.ts). */
 .ax-wall__titlebar .wc__acts { display: inline-flex; gap: 8px; margin-left: 8px; }
 .ax-wall__titlebar .wc__acts[hidden] { display: none; }
+/* Desk actions: on a phone the header has no room, as on Workflows; the budgets are further down the page. */
+@media (max-width: 640px) { .ax-wall__titlebar .wc__acts { display: none; } }
 .wc .k { color: var(--ax-muted); }
 /* Details: the classic page's KPIs, token mix, cache and daily table. */
 .wc__more { margin: 14px 0 0; border-top: 1px solid var(--ax-border); padding-top: 10px; }

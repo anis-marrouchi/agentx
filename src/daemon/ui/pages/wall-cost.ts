@@ -305,9 +305,10 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
       (m.spend7d != null ? "<span>7 days <b>" + usd(m.spend7d) + "</b>" + (m.wow ? ' <i class="' + (m.wow > 0 ? "up" + (m.month && m.month.state === "paused" ? " is-over" : "") : "down") + '">' + pct(m.wow) + " vs the week before</i>" : "") + "</span>" : "") +
     "</div>" + spark(m.spark30, "wc__spark30", "Spend per day, last 30 days") + "</header>"
 
-  // The one range control: the shared Tabs (components.ts tabs()), with data-crange for the page's click.
-  const tabs = '<div class="ax-tabs wc__tabs" data-slot="tabs-list" role="tablist" aria-label="Range">' + [7, 14, 30, 90, 0].map((n) =>
-    '<button type="button" role="tab" class="ax-tabs__tab" data-slot="tabs-trigger" data-crange="' + n + '" aria-selected="' + (m.range === n ? "true" : "false") + '" tabindex="' + (m.range === n ? "0" : "-1") + '">' + (n ? n + " days" : "All") + "</button>").join("") + "</div>"
+  // The one range control: the old Hub's shared view tabs (ax-wall__views, as
+  // on Workflows); its page has no .ax-tabs CSS. data-crange for the page's click.
+  const tabs = '<div class="ax-wall__views wc__tabs" role="tablist" aria-label="Range">' + [7, 14, 30, 90, 0].map((n) =>
+    '<button type="button" role="tab" data-crange="' + n + '" aria-selected="' + (m.range === n ? "true" : "false") + '" class="' + (m.range === n ? "is-on" : "") + '" tabindex="' + (m.range === n ? "0" : "-1") + '">' + (n ? n + " days" : "All") + "</button>").join("") + "</div>"
 
   // One reason once: "a, b (this dashboard has no address for it)".
   const whys: Record<string, string[]> = {}
