@@ -53,7 +53,7 @@ describe("the Mobile app pane", () => {
     expect(html).toContain(MOBILE_LEDE)
     expect(old).not.toContain("hm__hero")
     expect(old.match(/data-hm-copy/g)).toHaveLength(2)
-    expect(old).toMatch(/class="ax-btn ax-btn--sm"[^>]*href="[^"]+mobile-app"[^>]*><svg[^>]*lucide-external-link/)
+    expect(old).toMatch(/class="ax-btn ax-btn--ghost ax-btn--sm"[^>]*href="[^"]+mobile-app"[^>]*><svg[^>]*lucide-external-link/)
   })
 })
 
