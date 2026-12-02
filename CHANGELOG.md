@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.375.1](https://github.com/anis-marrouchi/agentx/compare/v0.375.0...v0.375.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **cli:** floor daemon uptime, monitor help and plain errors, shared sleep, two new tests ([#2982](https://github.com/anis-marrouchi/agentx/issues/2982)) ([74603bb](https://github.com/anis-marrouchi/agentx/commit/74603bbf5848b79e939bbd5880b3ca4ac92dfc8d))
+* **hub:** a live run reads "Working" on the Task page and Files panel ([#2557](https://github.com/anis-marrouchi/agentx/issues/2557)) ([#2986](https://github.com/anis-marrouchi/agentx/issues/2986)) ([75c403d](https://github.com/anis-marrouchi/agentx/commit/75c403d6b40c1f9be2c85e7e7c4509ef073495b4))
+* **hub:** Task page Facts show agent names, not ids ([#2976](https://github.com/anis-marrouchi/agentx/issues/2976)) ([#2977](https://github.com/anis-marrouchi/agentx/issues/2977)) ([4e77434](https://github.com/anis-marrouchi/agentx/commit/4e774340594b5e618a438bfbd024df9fde924758)), closes [#2557](https://github.com/anis-marrouchi/agentx/issues/2557)
+
 ## [0.375.0](https://github.com/anis-marrouchi/agentx/compare/v0.374.0...v0.375.0) (2026-12-02)
 
 
