@@ -32,12 +32,12 @@ describe("the bottom tabs (#2101 C1a)", () => {
     expect(html).toContain('id="tab-agents" aria-controls="panel-agents" aria-selected="true"')
   })
 
-  it("keep Fleet and Activity as pages under More, with a way back", () => {
-    for (const p of ["fleet", "activity"]) {
+  it("keep Fleet, Activity and Ideas (#2156) as pages under More, with a way back", () => {
+    for (const p of ["fleet", "activity", "ideas"]) {
       expect(html).toContain(`<a href="#${p}" data-more="${p}">`)
       expect(html).toContain(`id="panel-${p}" aria-labelledby="tab-more" tabindex="0" data-more-page hidden`)
     }
-    expect(html.match(/class="more-back" href="#more"/g)).toHaveLength(2)
+    expect(html.match(/class="more-back" href="#more"/g)).toHaveLength(3)
   })
 
   it("ship the Agents script with every list function it calls, and it parses", () => {
