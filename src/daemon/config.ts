@@ -1544,8 +1544,9 @@ export const callsSchema = z.object({
    *  slept, `agentx call answer` without a conversation) ends after this,
    *  so the agent can call again. */
   maxCallMinutes: z.number().int().min(1).max(240).default(30),
-  /** Ring sound: a name from /System/Library/Sounds, without the extension. */
-  ringSound: z.string().regex(/^[\w -]+$/).default("Submarine"),
+  /** Ring sound: "Phone", the phone ring the desktop app ships (#2963), or a
+   *  name from /System/Library/Sounds, without the extension. */
+  ringSound: z.string().regex(/^[\w -]+$/).default("Phone"),
   /** After hang-up, ask the agent for a short summary and file it in the
    *  dashboard's conversation history. */
   summary: z.boolean().default(true),

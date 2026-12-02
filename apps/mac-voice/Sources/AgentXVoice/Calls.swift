@@ -79,8 +79,11 @@ final class Ringer {
     func start(sound name: String) {
         stop()
         // Names only, as the daemon checks them: never a path from the wire.
-        guard name.range(of: #"^[\w -]+$"#, options: .regularExpression) != nil,
-              let s = NSSound(contentsOfFile: "/System/Library/Sounds/\(name).aiff", byReference: true) else { return }
+        guard name.range(of: #"^[\w -]+$"#, options: .regularExpression) != nil else { return }
+        // "Phone" (the default since #2963) is the desktop app's own ring and
+        // not a system sound: the widget rings with Submarine, as before.
+        guard let s = NSSound(contentsOfFile: "/System/Library/Sounds/\(name).aiff", byReference: true)
+                ?? NSSound(contentsOfFile: "/System/Library/Sounds/Submarine.aiff", byReference: true) else { return }
         sound = s
         s.play()
         timer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in

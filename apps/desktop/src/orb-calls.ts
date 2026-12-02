@@ -19,7 +19,7 @@
 import { spawn, type ChildProcess } from "child_process"
 import { existsSync } from "fs"
 import { ipcMain } from "electron"
-import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQuery, ringingTitle, safeSoundName, type IncomingCall } from "./orb-call-flow.js"
+import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQuery, ringFile, ringingTitle, type IncomingCall } from "./orb-call-flow.js"
 import { newestPhrase, readingOf } from "./orb-flow.js"
 import type { CallLive } from "./orb-live.js"
 import type { OrbView } from "./orb-preload.js"
@@ -41,8 +41,13 @@ export interface OrbCallsOptions {
   idleSeconds?: () => number | null
   send: (channel: string, ...args: unknown[]) => void
   log: (message: string, err?: unknown) => void
+  /** The app's resources folder: the phone ring is `ring/phone.wav` in it (#2963). */
+  resources?: string
   /** Tests swap these. */
   fetch?: typeof fetch
+  exists?: (path: string) => boolean
+  /** Plays a ring file once (afplay on the Mac). */
+  playFile?: (file: string) => ChildProcess
   platform?: NodeJS.Platform
   /** The wait between tries while AgentX restarts (#2731). */
   sleep?: (ms: number) => Promise<void>
@@ -137,36 +142,60 @@ function stopRinging(): void {
 }
 
 /**
- * The ring: on macOS the configured system sound (Ring Sound in calls
- * config), played again every 2.5 s as the widget did; elsewhere, or when
- * the sound is not there, a ring tone the orb page makes. It stops after
- * `seconds` even if no poll said so.
+ * The ring: on macOS the bundled phone ring (#2963), looped back to back, or
+ * the system sound named in calls.ringSound, played again every 2.5 s as the
+ * widget did; elsewhere, or when the file is not there or will not play, a
+ * ring tone the orb page makes. It stops after `seconds` even if no poll
+ * said so, and at once on answer or decline (the player is killed).
  */
 function startRinger(sound: string, seconds: number): { stop: () => void } {
-  const name = safeSoundName(sound)
-  const file = name ? `/System/Library/Sounds/${name}.aiff` : ""
   const platform = o.platform ?? process.platform
+  const ring = platform === "darwin" ? ringFile(sound, o.resources ?? "", o.exists ?? existsSync) : null
+  const playFile = o.playFile ?? ((file: string) => spawn("afplay", [file], { stdio: "ignore" }))
   let stopped = false
+  let tone = false
   let child: ChildProcess | null = null
   let every: NodeJS.Timeout | null = null
-  const useFile = platform === "darwin" && !!file && existsSync(file)
-  if (useFile) {
+  /** The page's own tone: no file here, or it would not play. */
+  const pageTone = (): void => {
+    if (stopped || tone) return
+    tone = true
+    if (every) clearInterval(every)
+    o.send("orb:ring", true)
+  }
+  if (ring) {
     const play = (): void => {
-      if (stopped || child) return
-      child = spawn("afplay", [file], { stdio: "ignore" })
-      child.on("error", (err) => o.log("orb call: the ring sound could not play", err))
-      child.on("exit", () => (child = null))
+      if (stopped || tone || child) return
+      const c = playFile(ring.file)
+      child = c
+      c.on("error", (err) => {
+        if (child !== c) return
+        child = null
+        o.log("orb call: the ring sound could not play", err)
+        pageTone()
+      })
+      c.on("exit", (code) => {
+        if (child !== c) return
+        child = null
+        if (stopped) return
+        if (code !== 0) {
+          o.log(`orb call: the ring sound stopped with code ${code}`)
+          return pageTone()
+        }
+        if (ring.loop) play()
+      })
     }
     play()
-    every = setInterval(play, RING_EVERY_MS)
-  } else o.send("orb:ring", true)
+    if (!ring.loop) every = setInterval(play, RING_EVERY_MS)
+  } else pageTone()
   const stop = (): void => {
     if (stopped) return
     stopped = true
     clearTimeout(cap)
     if (every) clearInterval(every)
     child?.kill()
-    if (!useFile) o.send("orb:ring", false)
+    child = null
+    if (tone) o.send("orb:ring", false)
   }
   const cap = setTimeout(stop, Math.max(5, seconds) * 1000)
   return { stop }

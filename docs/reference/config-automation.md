@@ -413,7 +413,7 @@ Agents ringing you for a live voice call on AgentX Voice and your phone. See [Ca
 | `calls.maxPerHour` | number (1–60) | `3` | Most calls and camera asks one agent may place in an hour, together. |
 | `calls.ringSeconds` | number (10–300) | `45` | Seconds a call rings, or a camera ask waits on the phone, before it counts as missed. |
 | `calls.maxCallMinutes` | number (1–240) | `30` | An answered call nobody hung up ends after this many minutes (the widget quit or crashed, the Mac slept), so the agent can call again. |
-| `calls.ringSound` | string | `"Submarine"` | The ring: a sound from `/System/Library/Sounds`, without the extension. |
+| `calls.ringSound` | string | `"Phone"` | The ring: `"Phone"`, the phone ring the desktop app ships, or a sound from `/System/Library/Sounds`, without the extension. |
 | `calls.summary` | boolean | `true` | After hang-up, the agent writes a short summary, filed in the dashboard's Ask history. |
 | `calls.busy.retryMinutes` | number (1–60) | `5` | While a call waits because AgentX Voice is busy (you are in another call, in a turn, or recording), you get the call-waiting notice again this often. |
 | `calls.busy.maxWaitMinutes` | number (1–240) | `10` | The longest a call waits. Still busy then, it counts as missed. |

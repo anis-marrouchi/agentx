@@ -1,7 +1,8 @@
 // The orb's ring tone for an agent call (#2523 item 0), made here with Web
-// Audio, no sound file. The app uses it where it has no system ring sound
-// (Windows, Linux, or a ring sound that is not on the Mac); on macOS it plays
-// the configured system sound itself. A call always rings: the tray's "Orb
+// Audio, no sound file. The app uses it where it has no ring file to play
+// (Windows, Linux, or a ring sound that is not on the Mac or will not play);
+// on macOS it plays the phone ring (#2963) or the configured system sound
+// itself. A call always rings: the tray's "Orb
 // sounds" turns the cues off, not this.
 //   one ring = four short alternating notes (about 0.8 s), again every 2.5 s
 //   (RING_EVERY_MS in src/orb-call-flow.ts), until the app says stop.

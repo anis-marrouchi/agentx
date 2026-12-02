@@ -424,6 +424,8 @@ if (!app.requestSingleInstanceLock()) {
         isOrb: (e) => isOrbContents(e.sender),
         send: sendToOrb,
         log,
+        // The phone ring ships here (#2963).
+        resources: RESOURCES,
         // An answered call opens live, as a talk the owner starts does.
         live: callLive,
       })

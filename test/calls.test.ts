@@ -83,7 +83,7 @@ describe("config", () => {
   it("defaults to nobody allowed", () => {
     const d = callsSchema.parse(undefined)
     expect(d.allow).toEqual([])
-    expect(d).toMatchObject({ maxPerHour: 3, ringSeconds: 45, maxCallMinutes: 30, ringSound: "Submarine", summary: true })
+    expect(d).toMatchObject({ maxPerHour: 3, ringSeconds: 45, maxCallMinutes: 30, ringSound: "Phone", summary: true })
   })
 
   it("setCaller adds and removes an agent in calls.allow", () => {
@@ -460,7 +460,7 @@ describe("routes", () => {
     const id = (placed.body as any).call.id
 
     const ringing = await get("/calls/ringing")
-    expect(ringing).toMatchObject({ status: 200, body: { ringSound: "Submarine", ringSeconds: 45 } })
+    expect(ringing).toMatchObject({ status: 200, body: { ringSound: "Phone", ringSeconds: 45 } })
     expect((ringing.body as any).calls.map((c: Call) => c.id)).toEqual([id])
 
     const answered = await post(`/calls/${id}/answer`)

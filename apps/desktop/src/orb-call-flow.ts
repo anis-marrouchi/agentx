@@ -6,7 +6,8 @@
 
 /** The widget polled every two seconds; the daemon counts it alive for WIDGET_FRESH_MS (10 s). */
 export const CALL_POLL_MS = 2_000
-/** The ring sound plays again this often while the call rings (Swift Ringer). */
+/** A system ring sound plays again this often while the call rings (Swift
+ *  Ringer). The bundled phone ring loops back to back instead (ringFile). */
 export const RING_EVERY_MS = 2_500
 
 /** A voice call ringing on the daemon (GET /calls/ringing). */
@@ -76,6 +77,23 @@ export function parseRinging(d: unknown): RingingCalls | null {
 /** A ring sound name as the daemon checks it: a name only, never a path from the wire. */
 export function safeSoundName(name: string): string | null {
   return /^[\w -]+$/.test(name) && name.length <= 64 ? name : null
+}
+
+/** The `calls.ringSound` name of the phone ring the app ships (#2963), the default. */
+export const PHONE_RING = "Phone"
+
+/**
+ * The file the Mac rings with for a `calls.ringSound` name, or null when
+ * there is none (the orb page then makes its own tone). "Phone" (or no name)
+ * is the bundled ring, `<resources>/ring/phone.wav`: it is a whole ring cycle
+ * ending in silence, so it plays again at once (`loop`). Any other name is a
+ * sound in /System/Library/Sounds, played again every RING_EVERY_MS.
+ */
+export function ringFile(sound: string, resources: string, exists: (path: string) => boolean): { file: string; loop: boolean } | null {
+  const name = sound === "" ? PHONE_RING : safeSoundName(sound)
+  if (!name) return null
+  const ring = name === PHONE_RING ? { file: resources ? `${resources}/ring/phone.wav` : "", loop: true } : { file: `/System/Library/Sounds/${name}.aiff`, loop: false }
+  return ring.file && exists(ring.file) ? ring : null
 }
 
 /** Said during a call to end it (Swift CallModel.isHangUp). */
