@@ -9,6 +9,7 @@
 //                          {"type":"flush"}            the person cut in: drop queued audio
 //                          {"type":"working","tasks":n} agent runs under way
 //                          (Claude voice adds "doing": the step line, #2838)
+//                          {"type":"said","text":…}    Claude voice: the line whose audio comes next (#2950)
 //                          {"type":"note","text":…}    something went wrong, to say aloud
 //                          {"type":"end","reason":…,"fallback":bool}
 //

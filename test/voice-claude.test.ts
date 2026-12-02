@@ -264,6 +264,25 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("timings"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, agent started \d+ ms, first words \d+ ms, first audio \d+ ms/)
   })
 
+  it("sends each line's words just before its first audio, never a filler's (#2950)", async () => {
+    const { s, orb, said } = session({ ask: async (_a, _m, on) => { on.onTool("Checking GitLab"); on.onText("Two issues are open."); return "" } })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 2)
+    // The order on the socket: each said frame right before that line's audio.
+    const seq = orb.out.filter((x) => Buffer.isBuffer(x) || JSON.parse(x as string).type === "said")
+      .map((x) => (Buffer.isBuffer(x) ? "audio" : JSON.parse(x as string).text))
+    expect(said).toEqual([FILLER_LINES[0], "Two issues are open."])
+    expect(seq).toEqual(["audio", "Two issues are open.", "audio"])
+  })
+
+  it("the opener of an answered call is shown as it is said (#2950)", async () => {
+    const { s, orb } = session({ opener: "[Call answered] why", ask: async (_a, _m, on) => { on.onText("Hi Anis. The release needs your yes."); return "" } })
+    await s.start()
+    await until(() => orb.events.filter((e) => e.type === "said").length === 2)
+    expect(orb.events.filter((e) => e.type === "said").map((e) => e.text)).toEqual(["Hi Anis.", "The release needs your yes."])
+  })
+
   it("puts the tokens the run read on the timings line (#2902)", async () => {
     const { s, orb, logs } = session({ ask: async (_a, _m, on) => { on.onText("Done."); on.onRead?.(14_200); return "Done." } })
     await s.start()

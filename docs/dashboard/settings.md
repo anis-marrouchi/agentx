@@ -201,7 +201,7 @@ With **Qwen Live** picked, the desktop orb talks in full duplex:
 
 The live voice speaks as the agent picked on the orb: it starts from that agent's persona (the first paragraph of its system prompt) and the last turns of its newest Hub chat, so it carries on what you were talking about. What you say and what it answers are added to that chat, and the next talk remembers them.
 
-During a live talk, with either engine, the line under the orb says whether it is listening or speaking and what you can do: talk to cut in, or press the orb to end. **Mute** (or the **M** key on the orb) mutes your microphone: the talk goes on, but the voice hears silence, so echo and room noise don't reach it and nothing cuts in. The line then says "Muted". Press **Unmute** to talk again, or **End** to end the talk.
+During a live talk, with either engine, the line under the orb says whether it is listening or speaking and what you can do: talk to cut in, or press the orb to end. With Claude voice, the pill also shows the words being said, each line as its audio starts, with that hint in small grey text under them. Short lines such as "Let me check" are not shown, so the pill keeps saying what the agent is doing while a tool runs. If you cut in, lines not yet said are dropped. Qwen Live shows only the hint. **Mute** (or the **M** key on the orb) mutes your microphone: the talk goes on, but the voice hears silence, so echo and room noise don't reach it and nothing cuts in. The line then says "Muted". Press **Unmute** to talk again, or **End** to end the talk.
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 

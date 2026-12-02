@@ -61,7 +61,7 @@ function page(opts = {}) {
   if (opts.liveStart) {
     bridge.liveStart = () => (calls.push(["liveStart"]), opts.liveStart())
     for (const k of ["liveAudio", "liveStop"]) bridge[k] = (...a) => calls.push([k, ...a])
-    for (const k of ["onLiveAudio", "onLiveFlush", "onLiveEnd"]) bridge[k] = (cb) => (on[k] = cb)
+    for (const k of ["onLiveAudio", "onLiveSaid", "onLiveFlush", "onLiveEnd"]) bridge[k] = (cb) => (on[k] = cb)
   }
   // The ring tone (#2523, orb-ring.js): on or off, in order.
   const rings = []
@@ -1009,6 +1009,39 @@ test("#2838: the live hint says listening or speaking and always how to end", as
   p.on.onLiveEnd()
   assert.equal(p.els.hint.hidden, true)
   assert.equal(p.els["live-actions"].hidden, true)
+})
+
+test("#2950: the words being said show when their audio plays, the hint under them", async () => {
+  const p = await openTalk()
+  p.on.onLiveSaid("Hi Anis. The release needs your yes.")
+  p.on.onLiveAudio(new Int16Array(24000).buffer) // 1 s of voice
+  assert.equal(p.text(), "", "not before its audio plays")
+  assert.deepEqual(p.tick(), [50], "shown as the audio starts, 50 ms ahead")
+  assert.equal(p.text(), "Hi Anis. The release needs your yes.")
+  assert.match(p.els.hint.textContent, /^Speaking\./, "the hint stays, under the words")
+  // The next line waits for the end of the one before it.
+  p.on.onLiveSaid("Shall I go on?")
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.deepEqual(p.tick(), [1050])
+  assert.equal(p.text(), "Shall I go on?")
+  // Audio with no line before it changes nothing on the pill.
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.deepEqual(p.tick(), [])
+})
+
+test("#2950: a cut-in drops the words not yet said", async () => {
+  const p = await openTalk()
+  p.on.onLiveSaid("A line that is never said.")
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  p.on.onLiveFlush()
+  p.tick()
+  assert.equal(p.text(), "")
+  // A line sent with no audio after it is dropped by the cut-in too.
+  p.on.onLiveSaid("Nor this one.")
+  p.on.onLiveFlush()
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  assert.deepEqual(p.tick(), [])
+  assert.equal(p.text(), "")
 })
 
 test("#2838: the pill stays up during a live talk even with no text", async () => {

@@ -45,6 +45,9 @@
 // End on the pill ends it. When it cannot start, the orb records turn by turn
 // as before. During the talk a hint line says listening, speaking or muted and
 // how to cut in or end; Mute (or M) sends silence instead of the microphone.
+// The words being said (#2950): the app sends each line just before its
+// audio (orb:live-said); the pill shows it when that audio starts to play,
+// the hint under it. A cut-in drops the lines not yet said.
 //
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
@@ -390,8 +393,16 @@
     return true
   }
 
+  /** Shows a spoken line on the pill, the hint stays under it (#2950). */
+  function liveSay(text) {
+    put({ text })
+    $("pill").hidden = false
+    fit()
+  }
+
   async function openLive() {
-    const mine = { stream: null, ctx: null, proc: null, out: null, next: 0, playing: new Set() }
+    // said: the line whose audio comes next; shows: its timers, until played.
+    const mine = { stream: null, ctx: null, proc: null, out: null, next: 0, playing: new Set(), said: "", shows: new Set() }
     live = mine
     liveMuted = false
     liveChrome()
@@ -466,6 +477,10 @@
     }
     l.playing.clear()
     l.next = 0
+    // Words not yet said are dropped with their audio.
+    l.shows.forEach(clearTimeout)
+    l.shows.clear()
+    l.said = ""
     liveHintChanged()
   }
 
@@ -486,11 +501,24 @@
     src.start(at)
     l.next = at + b.duration
     l.playing.add(src)
+    // The first audio of a said line: its words show as it starts to play (#2950).
+    if (l.said) {
+      const text = l.said
+      l.said = ""
+      const id = setTimeout(() => {
+        l.shows.delete(id)
+        if (live === l) liveSay(text)
+      }, Math.max(0, (at - l.out.currentTime) * 1000))
+      l.shows.add(id)
+    }
     src.onended = () => {
       l.playing.delete(src)
       if (live === l) liveHintChanged()
     }
     liveHintChanged()
+  })
+  bridge?.onLiveSaid?.((text) => {
+    if (live && text) live.said = String(text)
   })
   bridge?.onLiveFlush?.(() => live && flushLive(live))
   bridge?.onLiveEnd?.(() => closeLive(false))
