@@ -4377,7 +4377,6 @@ export class AgentXDaemon {
 
   private stopReminders?: (() => void) | null
 
-  /** Hand due Apple Reminders back to the agent that created them (src/reminders). */
   /** Sense the machine every few minutes and do the safe fixes (self-care.ts, #2914). */
   private startSelfCare(): void {
     const dataDir = resolve(process.cwd(), ".agentx")
@@ -4396,6 +4395,7 @@ export class AgentXDaemon {
     )
   }
 
+  /** Hand due Apple Reminders back to the agent that created them (src/reminders). */
   private startReminders(): void {
     const dest = this.config.notifications?.destination
     this.stopReminders = startRemindersPoller({

@@ -7,8 +7,9 @@
 // Safe fixes run on their own, each logged as
 // `[self-care] <action>: <what>, freed <N> MB`:
 // - always: logs over 100 MB are cut to their last 10 MB (kept in <log>.1),
-//   AgentX's own `agentx-*` scratch in the temp folder older than a day is
-//   deleted, and AgentX's own claude/codex processes left without a parent
+//   AgentX's own `mkdtemp` scratch folders (`agentx-<name>-XXXXXX`) in the
+//   temp folder older than a day are deleted (files, git checkouts and the
+//   teach Chrome profile are kept), and AgentX's own claude/codex processes left without a parent
 //   (no task can read them) and idle for 30 min are stopped;
 // - when free disk is under `lowDiskMB` (5 GB): the npm and pnpm caches are
 //   cleared and release folders beyond the last 2 are deleted, so the
@@ -16,7 +17,9 @@
 //
 // Never touched: key or token files, the live database, the user's files,
 // other apps' processes. A folder or file a running process names is kept.
-// Nothing here blocks the main thread: every command is async.
+// Commands run async, except the in-use check (inUseText, a sync `ps` read
+// once per scratch pass and once per release before its delete, so a run
+// that just started on a folder is seen).
 
 import { execFile } from "child_process"
 import { existsSync } from "fs"
@@ -36,6 +39,14 @@ export interface SelfCareSettings {
 export const LOG_MAX_MB = 100
 export const LOG_KEEP_MB = 10
 export const TMP_MAX_AGE_MS = 24 * 3600_000
+
+/** Fixed-name AgentX folders in the temp folder that are not scratch. */
+const TMP_KEEP = new Set(["agentx-teach-chrome"])
+
+/** A `mkdtemp("agentx-<name>-")` name: the 6-character random suffix. */
+export function isScratchName(n: string): boolean {
+  return !TMP_KEEP.has(n) && /^agentx-[A-Za-z0-9_.-]+-[A-Za-z0-9]{6}$/.test(n)
+}
 export const LEFTOVER_IDLE_MS = 30 * 60_000
 export const KEEP_RELEASES = 2
 const MB = 1024 * 1024
@@ -334,15 +345,18 @@ export class SelfCare {
     return out
   }
 
-  /** AgentX's own `agentx-*` scratch in the temp folder, older than a day
-   *  and not named by a running process. */
+  /** AgentX's own scratch in the temp folder: `mkdtemp` folders shaped
+   *  `agentx-<name>-XXXXXX`, older than a day and not named by a running
+   *  process. Files (the daemon's pid file), git checkouts and fixed-name
+   *  folders (the teach Chrome profile) are never touched. */
   async cleanTmp(): Promise<Freed[]> {
-    const names = (await readdir(this.paths.tmpDir).catch(() => [] as string[])).filter((n) => n.startsWith("agentx-"))
+    const names = (await readdir(this.paths.tmpDir).catch(() => [] as string[])).filter(isScratchName)
     const old: string[] = []
     for (const n of names) {
       const p = join(this.paths.tmpDir, n)
       const st = await stat(p).catch(() => null)
-      if (st && this.d.now() - st.mtimeMs > TMP_MAX_AGE_MS) old.push(p)
+      if (!st?.isDirectory() || existsSync(join(p, ".git"))) continue
+      if (this.d.now() - st.mtimeMs > TMP_MAX_AGE_MS) old.push(p)
     }
     if (!old.length) return []
     const named = this.d.inUseText()

@@ -2819,7 +2819,8 @@ export const daemonConfigSchema = z.object({
   /** Self-care (src/daemon/self-care.ts, #2914): every few minutes the
    *  daemon reads its machine and does the safe fixes on its own (big logs,
    *  old scratch, leftover claude/codex; caches and old releases when disk
-   *  is low). AGENTX_SELF_CARE=off turns it off without a restart. */
+   *  is low). AGENTX_SELF_CARE=off turns it off without a config change (the
+   *  daemon reads it at start, so it needs a restart). */
   selfCare: z.object({
     enabled: z.boolean().default(true),
     intervalMinutes: z.number().int().min(1).default(5),

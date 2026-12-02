@@ -4,7 +4,7 @@ import { join } from "path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { ResourceSample } from "../src/native/resources"
 import {
-  SelfCare, agentCli, parseDuration, parsePs, parentless, procName, readingLine, freedLine,
+  SelfCare, agentCli, isScratchName, parseDuration, parsePs, parentless, procName, readingLine, freedLine,
   type SelfCareDeps, type SelfCarePaths,
 } from "../src/daemon/self-care"
 
@@ -125,16 +125,35 @@ describe("self-care safe fixes", () => {
   })
   it("deletes agentx-* scratch older than a day, not newer, not others, not in use", async () => {
     const t = join(paths.tmpDir)
-    for (const n of ["agentx-old", "agentx-new", "agentx-used", "other-old"]) mkdirSync(join(t, n))
+    for (const n of ["agentx-old-a1B2c3", "agentx-new-a1B2c3", "agentx-used-a1B2c3", "other-old"]) mkdirSync(join(t, n))
     const old = Date.now() / 1000 - 2 * 86400
-    for (const n of ["agentx-old", "agentx-used", "other-old"]) utimesSync(join(t, n), old, old)
-    const d = deps({ inUseText: () => `chrome --user-data-dir=${join(t, "agentx-used")}` })
+    for (const n of ["agentx-old-a1B2c3", "agentx-used-a1B2c3", "other-old"]) utimesSync(join(t, n), old, old)
+    const d = deps({ inUseText: () => `chrome --user-data-dir=${join(t, "agentx-used-a1B2c3")}` })
     const freed = await new SelfCare(settings(), paths, d).tick()
-    expect(existsSync(join(t, "agentx-old"))).toBe(false)
-    expect(existsSync(join(t, "agentx-new"))).toBe(true)
-    expect(existsSync(join(t, "agentx-used"))).toBe(true)
+    expect(existsSync(join(t, "agentx-old-a1B2c3"))).toBe(false)
+    expect(existsSync(join(t, "agentx-new-a1B2c3"))).toBe(true)
+    expect(existsSync(join(t, "agentx-used-a1B2c3"))).toBe(true)
     expect(existsSync(join(t, "other-old"))).toBe(true)
     expect(freed.find((f) => f.action === "scratch deleted")?.what).toMatch(/^1 agentx-\*/)
+  })
+  it("keeps the daemon pid file, a git checkout and the teach Chrome profile, however old", async () => {
+    const t = paths.tmpDir
+    writeFileSync(join(t, "agentx-daemon.pid"), "123")
+    mkdirSync(join(t, "agentx-wt-a1B2c3", ".git"), { recursive: true })
+    mkdirSync(join(t, "agentx-teach-chrome"))
+    mkdirSync(join(t, "agentx-fixed-name"))
+    const old = Date.now() / 1000 - 30 * 86400
+    for (const n of ["agentx-daemon.pid", "agentx-wt-a1B2c3", "agentx-teach-chrome", "agentx-fixed-name"]) utimesSync(join(t, n), old, old)
+    const freed = await new SelfCare(settings(), paths, deps()).tick()
+    for (const n of ["agentx-daemon.pid", "agentx-wt-a1B2c3", "agentx-teach-chrome", "agentx-fixed-name"]) expect(existsSync(join(t, n))).toBe(true)
+    expect(freed.find((f) => f.action === "scratch deleted")).toBeUndefined()
+  })
+  it("knows a mkdtemp scratch name", () => {
+    expect(isScratchName("agentx-codex-Xy12Zq")).toBe(true)
+    expect(isScratchName("agentx-spec-2914-Xy12Zq")).toBe(true)
+    expect(isScratchName("agentx-teach-chrome")).toBe(false)
+    expect(isScratchName("agentx-daemon.pid")).toBe(false)
+    expect(isScratchName("agentx-old")).toBe(false)
   })
   it("stops only AgentX's own parentless claude/codex idle for 30 min", async () => {
     let now = 1_000_000

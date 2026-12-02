@@ -546,7 +546,7 @@ Self-care: every few minutes the daemon reads its machine and does the safe fixe
 **What it does on its own**, each logged as `[self-care] <action>: <what>, freed <N> MB`:
 
 - A log in `~/.agentx/logs` or `.agentx/logs` over 100 MB keeps its last 10 MB in `<log>.1` and starts empty.
-- AgentX's own `agentx-*` scratch folders in the temp folder, older than a day and not used by a running program, are deleted.
+- AgentX's own scratch folders in the temp folder (named `agentx-<name>-` plus 6 random characters), older than a day and not used by a running program, are deleted. Files such as the daemon's pid file, git checkouts and the `agentx-teach-chrome` profile are kept.
 - AgentX's own `claude` or `codex` processes whose parent is gone (no task can read them), running for 30 minutes and idle for 30 minutes, are stopped. Only processes started by AgentX are stopped (they carry `AGENTX_AGENT_ID`); others are only counted.
 - When disk is under `lowDiskMB`: `npm cache clean --force`, `pnpm store prune`, and release folders beside the running one beyond the last 2 (the same rules as `agentx daemon upgrade`: a folder a launchd file, a link or a running program names is kept).
 
