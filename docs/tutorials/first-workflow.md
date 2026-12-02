@@ -32,7 +32,7 @@ You need a source checkout of AgentX that has been built with `pnpm build` (see 
 
    ![The Hub's Workflows page in the demo: one row per workflow, one opened on its last run](/screenshots/wall/workflows.png)
 
-6. Select **Open in the editor**. The workflow editor opens on the Hub.
+6. Select **…** at the end of the workflow's row, then **Open in the editor**. The workflow editor opens on the Hub.
 
 ## 2. Follow the visual walkthrough
 

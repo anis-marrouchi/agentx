@@ -45,15 +45,16 @@ A workflow that is off and has not run for 30 days shows **looks stale** in ambe
 1. Select a workflow's name. Its last run opens under the row.
 2. The first line says when the run started, how it ended, how long it took and what started it.
 3. Under it, one line per step: a green tick for a step that finished, a red mark for the step where it stopped, with the reason, and a grey circle for steps it did not reach. Each step names the agent that did it and how long it took.
-4. Under the steps:
+4. The **…** button at the end of the workflow's row holds the rarer actions:
    - **Run again** starts it once more with the same input as that run.
    - **Open in the editor** opens the workflow on the canvas, in the same tab. See [Edit a workflow](#edit-a-workflow).
    - **All runs** opens the classic page, where every run is listed.
+   If the run could not be read, the line says so with **Retry**.
 5. Select the name again to close it.
 
 ## Start a run
 
-1. On the Hub's **Workflows** page, select **Run…** under a workflow that is on.
+1. On the Hub's **Workflows** page, point at a workflow that is on (or move to it with Tab) and select **Run…** under it. On a touch screen it always shows.
 2. A box opens. Fill in the inputs the workflow asks for. A field marked **\*** is needed.
 3. To send the input as text in JSON format instead, open **Inputs as JSON**.
 4. Read the line above the buttons: it says who does the steps, and, for a workflow that something else normally starts (a message or a time of day), that this run stands in for that.
@@ -106,7 +107,7 @@ The editor is a page of the Hub. It has two columns: a **side menu** on the left
 ### Open the editor
 
 1. **Browser:** on the Hub, select **Workflows** in the nav.
-2. To change a workflow, select its name, then **Open in the editor**. To start a new one, select **New workflow** next to the page's title.
+2. To change a workflow, select **…** at the end of its row, then **Open in the editor**. To start a new one, select **New workflow** next to the page's title.
 3. The editor opens in the same tab. Its address is `/hub#page=editor&e-wf=` followed by the workflow's ID (its short name), so you can save it as a bookmark. The old address, `/workflows/editor?id=…`, opens the same page.
 
 A workflow that has never been laid out (for example one written as a file) is arranged for you when it opens.
