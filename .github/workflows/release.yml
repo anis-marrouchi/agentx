@@ -218,7 +218,12 @@ jobs:
         run: |
           apk=apps/android/app/build/outputs/apk/release/app-release.apk
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          out=$("$apksigner" verify --print-certs "$apk" 2>&1) || { echo "$out"; echo "::error::apksigner could not verify the APK"; exit 1; }
+          echo "$out" | grep -v '^WARNING'
+          # build-tools ≤36 print "Signer #1 certificate SHA-256 digest: …",
+          # 37 prints "V2 Signer: certificate SHA-256 digest: …". Every
+          # signer must carry the expected key.
+          got=$(echo "$out" | sed -n 's/^.*Signer.* certificate SHA-256 digest: //p' | sort -u)
           if [ "$got" != "$EXPECTED_CERT_SHA256" ]; then
             echo "::error::The APK is signed with ${got:-no key}, not the key on the phones ($EXPECTED_CERT_SHA256). Phones would refuse it."
             exit 1
