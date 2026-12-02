@@ -279,19 +279,24 @@ const LOOP_CHECK: Record<string, string> = {
   held: "check met, held after a mismatch", proof_missing: "check met, waits for proof links",
 }
 
-/** `copy`: an id, drawn in mono with a Copy button (#2557 W6). */
-export interface Fact { label: string; value: string; at?: number; mono?: boolean; copy?: boolean }
+/** `copy`: an id, drawn in mono with a Copy button (#2557 W6).
+ *  `agent`: the agent id behind a display name in `value`, for its tooltip (W5). */
+export interface Fact { label: string; value: string; at?: number; mono?: boolean; copy?: boolean; agent?: string }
 
 /** Who asked, where, the times and the estimate, as label and value pairs;
- *  rows with nothing to say are left out. `at` marks a time to draw. */
-export function taskFacts(p: TaskPost): Fact[] {
+ *  rows with nothing to say are left out. `at` marks a time to draw.
+ *  Agents show by `nameOf`, their id kept for the tooltip; a value that is
+ *  not a known agent (a person, `owner`) shows as it is (#2557 W5). */
+export function taskFacts(p: TaskPost, nameOf: (id: string) => string = (id) => id): Fact[] {
   const loop = p.loop
+  const who = (id: string) => ({ value: nameOf(id), ...(nameOf(id) !== id ? { agent: id } : {}) })
+  const qaBy = p.qa ? who(p.qa.by) : null
   const rows: (Fact | null)[] = [
-    p.askedBy ? { label: "Asked by", value: p.askedBy } : null,
+    p.askedBy ? { label: "Asked by", ...who(p.askedBy) } : null,
     p.group ? { label: "Chat", value: p.group.channel + " · " + p.group.chatId, mono: true, copy: true } : null,
     p.project ? { label: "Project", value: p.project, mono: true } : null,
     p.goal ? { label: "Goal", value: p.goal.title } : null,
-    loop?.promise && loop.owedTo ? { label: "Promised to", value: loop.owedTo === "owner" ? "you" : loop.owedTo } : null,
+    loop?.promise && loop.owedTo ? { label: "Promised to", ...(loop.owedTo === "owner" ? { value: "you" } : who(loop.owedTo)) } : null,
     loop?.dueAt ? { label: "Due", value: "", at: loop.dueAt } : null,
     loop?.check ? { label: "Closes when", value: loop.check + (loop.verifyState ? " (" + (LOOP_CHECK[loop.verifyState] ?? loop.verifyState) + (loop.verifyDetail ? ": " + loop.verifyDetail : "") + ")" : "") } : null,
     p.standing ? { label: "Standing order", value: p.standing } : null,
@@ -299,7 +304,7 @@ export function taskFacts(p: TaskPost): Fact[] {
     p.lastMoveAt ? { label: "Last move", value: "", at: p.lastMoveAt } : null,
     p.closedAt ? { label: "Closed", value: "", at: p.closedAt } : null,
     { label: "Time", value: (p.runMs ? mins(p.runMs) + " min of runs" : "No runs yet") + (p.estimateMinutes ? " against " + hm(p.estimateMinutes) : "") },
-    p.qa || p.awaitingQa ? { label: "QA", value: p.qa ? p.qa.verdict.toUpperCase() + " by " + p.qa.by + (p.qa.note ? ": " + p.qa.note : "") + (p.awaitingQa ? " (new verdict asked)" : "") : "Awaiting sign-off" } : null,
+    p.qa || p.awaitingQa ? { label: "QA", value: p.qa ? p.qa.verdict.toUpperCase() + " by " + qaBy!.value + (p.qa.note ? ": " + p.qa.note : "") + (p.awaitingQa ? " (new verdict asked)" : "") : "Awaiting sign-off", ...(qaBy?.agent ? { agent: qaBy.agent } : {}) } : null,
     p.node?.name ? { label: "Machine", value: p.node.name, mono: true } : null,
     { label: "Request", value: p.id, mono: true, copy: true },
   ]

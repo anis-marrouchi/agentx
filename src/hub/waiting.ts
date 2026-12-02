@@ -98,6 +98,14 @@ export function waitingSoon(item: Pick<WaitingItem, "expires">, now = Date.now()
   return t > 0 && t - now < DAY
 }
 
+/** The row's badge: "Answer in 3 h" when it expires within a day, and
+ *  "Answer expired" once the time has passed, never "Answer today" (#2976);
+ *  "" with no badge. */
+export function answerBadge(item: Pick<WaitingItem, "expires">, now = Date.now()): string {
+  const by = answerByWord(item, now)
+  return waitingSoon(item, now) && by ? "Answer " + by : ""
+}
+
 // --- Going through them, one at a time (#2499 part 2) ---
 
 /** A deploy waits on the owner: first in the wizard (Anis 11-28, "client

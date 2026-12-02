@@ -14,7 +14,7 @@ import { LIVE_KEY } from "../live"
 import { shortAgo } from "../tasks"
 import { allAgents, type LiveSnapshot } from "../task/task-data"
 import {
-  WAITING_URL, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon,
+  WAITING_URL, answerBadge, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon,
   type WaitingItem, type WaitingList, type WaitingReply,
 } from "../waiting"
 import { navigate } from "../router"
@@ -43,11 +43,10 @@ function Stamped({ at, children, className }: { at: number; children: ReactNode;
 
 function When({ item, now }: { item: WaitingItem; now: number }) {
   const asked = item.askedAt ? Date.parse(item.askedAt) : NaN
-  const soon = waitingSoon(item, now)
-  const by = answerByWord(item, now)
+  const badge = answerBadge(item, now)
   return (
     <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
-      {soon && by ? <Stamped at={Date.parse(item.expires!)}><Badge variant="warn" className="text-[11px]">Answer {by}</Badge></Stamped> : null}
+      {badge ? <Stamped at={Date.parse(item.expires!)}><Badge variant="warn" className="text-[11px]">{badge}</Badge></Stamped> : null}
       {Number.isFinite(asked) ? <Stamped at={asked}>{shortAgo(asked, now)}</Stamped> : null}
     </span>
   )
