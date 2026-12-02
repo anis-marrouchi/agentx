@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { daemonConfigSchema, literalSecretProblems } from "../src/daemon/config"
-import { claudeVoiceIo, liveConfigOf, testLive } from "../src/daemon/voice-live-wiring"
+import { claudeVoiceIo, liveConfigOf, sturdyTranscriber, testLive } from "../src/daemon/voice-live-wiring"
 import { providerOptions, ProviderOptionsError } from "../src/daemon/voice-providers-api"
 import { applyVoiceSettings, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
 import { missingProviders, providersFor, voiceProvider, VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, VOICE_PROVIDERS } from "../src/voice/providers"
@@ -276,5 +276,70 @@ describe("/voice/settings: jobs and providers", () => {
   })
   it("every provider is in the registry by the id the config allows", () => {
     for (const id of VOICE_PROVIDER_IDS) expect(voiceProvider(id)?.id).toBe(id)
+  })
+})
+
+describe("speech to text in a Claude voice talk survives a failed request (#2902 step 4)", () => {
+  const ears = (label: string, answers: Array<string | Error>) => {
+    let n = 0
+    return { label, calls: () => n, run: async () => { const a = answers[Math.min(n++, answers.length - 1)]; if (a instanceof Error) throw a; return a } }
+  }
+
+  it("retries the picked provider once", async () => {
+    const first = ears("ElevenLabs", [new Error("fetch failed"), "hello"])
+    const logs: string[] = []
+    expect(await sturdyTranscriber(first, null, (l) => logs.push(l))(Buffer.alloc(4), signal())).toBe("hello")
+    expect(first.calls()).toBe(2)
+    expect(logs).toEqual(["[voice-live] speech to text failed on ElevenLabs (fetch failed), trying again"])
+  })
+
+  it("after two failures, the other provider hears it", async () => {
+    const first = ears("ElevenLabs", [new Error("fetch failed")])
+    const other = ears("OpenAI", ["hello"])
+    const logs: string[] = []
+    expect(await sturdyTranscriber(first, other, (l) => logs.push(l))(Buffer.alloc(4), signal())).toBe("hello")
+    expect([first.calls(), other.calls()]).toEqual([2, 1])
+    expect(logs[1]).toBe("[voice-live] speech to text failed on ElevenLabs (fetch failed), trying OpenAI")
+  })
+
+  it("all failed: the last error goes to the turn, which says it did not catch that", async () => {
+    const t = sturdyTranscriber(ears("ElevenLabs", [new Error("a")]), ears("OpenAI", [new Error("b")]), () => {})
+    await expect(t(Buffer.alloc(4), signal())).rejects.toThrow("b")
+  })
+
+  it("a stopped turn is not retried", async () => {
+    const ac = new AbortController()
+    const first = { label: "ElevenLabs", run: async () => { ac.abort(); throw new Error("aborted") } }
+    const other = ears("OpenAI", ["hello"])
+    await expect(sturdyTranscriber(first, other, () => {})(Buffer.alloc(4), ac.signal)).rejects.toThrow("aborted")
+    expect(other.calls()).toBe(0)
+  })
+
+  it("wired: ElevenLabs down twice, OpenAI (it has a key) writes the turn down", async () => {
+    const calls: Array<{ url: string; init: any }> = []
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: any = {}) => {
+      calls.push({ url, init })
+      return url.includes("openai")
+        ? new Response(JSON.stringify({ text: "from openai" }), { status: 200 })
+        : new Response("down", { status: 503 })
+    }))
+    const logs: string[] = []
+    const io = claudeVoiceIo(parse({ live: { engine: "claude" } }), "pm", keys({ elevenlabs: "xi", openai: "sk-o" }), (l) => logs.push(l))
+    if ("refuse" in io) throw new Error(io.refuse)
+    expect(await io.transcribe(Buffer.alloc(10), signal())).toBe("from openai")
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://api.elevenlabs.io/v1/speech-to-text",
+      "https://api.elevenlabs.io/v1/speech-to-text",
+      "https://api.openai.com/v1/audio/transcriptions",
+    ])
+    expect(logs).toHaveLength(2)
+  })
+
+  it("wired: no key for the other provider, only the retry", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })))
+    const io = claudeVoiceIo(parse({ live: { engine: "claude" } }), "pm", keys({ elevenlabs: "xi" }))
+    if ("refuse" in io) throw new Error(io.refuse)
+    await expect(io.transcribe(Buffer.alloc(10), signal())).rejects.toThrow()
+    expect((fetch as any).mock.calls).toHaveLength(2)
   })
 })
