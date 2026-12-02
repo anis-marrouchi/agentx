@@ -22,6 +22,7 @@ import { parseStanding, standingRefusal, type StandingNumbers } from "./standing
 import { blockedBody, closingRecord, judgeBudget, warnNote, type BeforeCloseCtx, type OwnerWordsNote } from "./before-close"
 import { CHECK_BY, type OwnerVerdict } from "./owner-check"
 import { normalizeProject } from "./project"
+import { COMMIT_LINK_HINT, isCommitLink, type CommitProofCheck } from "./commit-proof"
 
 // --- The daemon's /requests endpoints (#356) ---
 //
@@ -116,6 +117,9 @@ export interface RequestsApiDeps {
   /** What the checker said about this request's closeWhen: the second
    *  pass of a done (handleRequestsCall). */
   verdict?: { requestId: string; result: CheckResult }
+  /** Checks a `commit:<sha>` proof link in a repo with no remote
+   *  (commit-proof.ts, #2781). Unset: commit links are refused. */
+  commitProof?: CommitProofCheck
   /** Opens a done's proof links (proof-check.ts, #2122). Unset: off. */
   proofCheck?: ProofChecker
   /** What the proof links showed: the second pass of a done. */
@@ -143,7 +147,12 @@ const DELIVERABLE_NAME_MAX = 80
 
 /** `proofs` of step and done (#692): one link per deliverable, as
  *  [{deliverable: number or name, link}]. A string when malformed. */
-export function parseProofs(v: unknown, r: RequestRecord, hasPlan: boolean): Array<{ deliverable: string; link: string }> | string {
+export function parseProofs(
+  v: unknown,
+  r: RequestRecord,
+  hasPlan: boolean,
+  commitCheck?: (link: string) => string | null,
+): Array<{ deliverable: string; link: string }> | string {
   if (v === undefined || v === null) return []
   if (!Array.isArray(v)) return "proofs must be a list of {deliverable, link}"
   if (!v.length) return []
@@ -167,7 +176,15 @@ export function parseProofs(v: unknown, r: RequestRecord, hasPlan: boolean): Arr
         return `${at}.deliverable "${deliverable}" is not one of: ${list.map((n, j) => `${j + 1}. ${n}`).join("; ")}`
       }
     }
-    if (!/^https?:\/\/\S+$/i.test(link) || link.length > HOME_LINK_MAX) return `${at}.link must be an http(s) address of at most ${HOME_LINK_MAX} characters`
+    // A commit in a repo with no remote (#2781): checked now, in that repo.
+    if (isCommitLink(link)) {
+      if (!commitCheck) return `${at}.link: commit links are not checked on this node; give an http(s) address`
+      const why = commitCheck(link)
+      if (why) return `${at}.link: ${why}`
+      out.push({ deliverable, link: link.trim() })
+      continue
+    }
+    if (!/^https?:\/\/\S+$/i.test(link) || link.length > HOME_LINK_MAX) return `${at}.link must be an http(s) address of at most ${HOME_LINK_MAX} characters, or ${COMMIT_LINK_HINT}`
     if (isRefusedLink(r, link)) return `${at}.link is the request's own issue or check, which proves nothing asked. Give the note or comment that shows this item done`
     out.push({ deliverable, link })
   }
@@ -853,7 +870,7 @@ export function handleRequestsApi(
     }
 
     // Proof links per deliverable (close-proof.ts, #692), in every mode.
-    const proofs = action === "step" || action === "done" ? parseProofs(input.proofs, request, deps.plans?.get(request.id)?.state === "active") : []
+    const proofs = action === "step" || action === "done" ? parseProofs(input.proofs, request, deps.plans?.get(request.id)?.state === "active", deps.commitProof ? (link) => deps.commitProof!(agentId, link) : undefined) : []
     if (typeof proofs === "string") return { status: 400, body: { error: proofs } }
     if (action === "step" && (input.step === undefined || input.step === null) && proofs.length) {
       if (request.agentId !== agentId) return { status: 403, body: { error: `request "${request.id}" belongs to another agent` } }

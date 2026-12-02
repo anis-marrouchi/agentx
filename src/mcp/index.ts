@@ -1242,7 +1242,8 @@ const TOOLS = [
           type: "array",
           items: { type: "object" },
           description: "step or done, optional, for a request with no plan: one proof link per thing the owner asked for, as [{deliverable:<number in the request's deliverables list, or its name>, link:'<url of the note, comment, commit or deploy that shows it done>'}]. " +
-            "When the owner named several things, a close by check waits for a link for each. The request's own issue is no proof. Give them on step (no step number) as you go.",
+            "When the owner named several things, a close by check waits for a link for each. The request's own issue is no proof. Give them on step (no step number) as you go. " +
+            "Work in a git repo with no remote: link 'commit:<sha>' (your workspace repo) or 'commit:<sha>@<repo path>'; it must be a commit in that repo. A repo with a remote takes its http(s) commit URL instead.",
         },
         reason: { type: "string", description: "decline: why you will not do it." },
         reasonKind: {
