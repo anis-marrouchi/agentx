@@ -25,9 +25,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # The full unit suite runs here too, so every OS gets install + tsc + tests (#2971).
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -42,6 +46,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+      - name: Typecheck
+        if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        run: pnpm typecheck
+      - name: Unit tests
+        if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        run: pnpm exec vitest run
       - name: Install and exercise package
         env:
           PACKAGE_SPEC: ${{ github.event_name == 'schedule' && 'agentix-cli@latest' || inputs.package }}

@@ -125,7 +125,7 @@ export async function fetchAgents(): Promise<AgentSummary[]> {
         .filter((x): x is AgentSummary => x !== null)
     }
     if (body && typeof body === "object" && "agents" in body) {
-      const arr = (body as { agents: unknown[] }).agents
+      const arr = (body as { agents: Array<{ id?: unknown; name?: unknown }> }).agents
       if (Array.isArray(arr)) return arr.map((a) => ({ id: String(a.id ?? a), name: String(a.name ?? a.id ?? a) }))
     }
     return []

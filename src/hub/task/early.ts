@@ -45,7 +45,7 @@ export function taskEarlyStart(w: Window & { AX_HUB?: { pages?: string[] }; AX_L
     if (w.AX_LOCAL_TOKEN) h.Authorization = "Bearer " + w.AX_LOCAL_TOKEN
     if (read.peer) h["X-Agentx-Peer"] = read.peer
     const reply = w.fetch(read.path, { credentials: "same-origin", headers: h })
-      .then((r) => r.ok ? r.json().then((body) => ({ ok: true, body })) : { ok: false, body: null })
+      .then((r): Promise<{ ok: boolean; body: unknown }> | { ok: boolean; body: unknown } => r.ok ? r.json().then((body) => ({ ok: true, body })) : { ok: false, body: null })
       .catch(() => null)
     w.AX_TASK_EARLY = { path: read.path, peer: read.peer, reply }
   } catch { /* the page reads it itself */ }
