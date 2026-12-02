@@ -60,6 +60,11 @@ export const SHELL_MORE: Readonly<Partial<Record<HubShowItem, ShellNavItem>>> = 
   usage: { id: "usage", label: "Usage", icon: "gauge", href: "#page=home&pane=usage" },
 }
 
+/** The owner's Ideas inbox (#2156). Not a Settings › Layout switch: the
+ *  saved menu lists it (the Solo builder and Everything presets); before
+ *  the menu is saved, search (⌘K) finds it. */
+export const SHELL_IDEAS: ShellNavItem = { id: "ideas", label: "Ideas", icon: "lightbulb", href: "#page=home&pane=ideas" }
+
 /** The pages the agents list now shows (#2101 R1: one live list): what is
  *  running (Running now), the live sessions (Sessions, the old Live) and
  *  every run (Activity). They are not drawn in the menu, saved or not; ⌘K
@@ -105,6 +110,7 @@ function defaultNav(view: HubLayoutView, owner: boolean): ShellNav {
     if (IN_AGENT_LIST.has(item.id)) hidden.push(item)
     else if (view.show[id]) more.push(item)
   }
+  if (owner) hidden.push(SHELL_IDEAS)
   return { main: [...SHELL_MAIN], more, hidden, foot: owner ? [SHELL_SETTINGS] : [] }
 }
 
@@ -128,10 +134,10 @@ export interface ShellMenu {
  *  is Automations (the same reply), Live is Sessions, Cost is Usage. */
 export const PAGE_SHELL: Readonly<Record<string, string>> = {
   wall: "hub", jobs: "automations", needs: "needs", projects: "projects", agents: "agents",
-  workflows: "workflows", activity: "activity", org: "org", live: "sessions", cost: "usage",
+  workflows: "workflows", activity: "activity", org: "org", live: "sessions", cost: "usage", ideas: "ideas",
 }
 
-const SHELL_BY_ID = new Map<string, ShellNavItem>([...SHELL_MAIN, ...Object.values(SHELL_MORE) as ShellNavItem[]].map((i) => [i.id, i]))
+const SHELL_BY_ID = new Map<string, ShellNavItem>([...SHELL_MAIN, ...Object.values(SHELL_MORE) as ShellNavItem[], SHELL_IDEAS].map((i) => [i.id, i]))
 
 /** A catalog page as a shell item: the shell's own one, else the old Hub's page. */
 function pageItem(page: MenuCatalogPage): ShellNavItem | null {
@@ -162,7 +168,7 @@ export function menuNav(m: ShellMenu, owner: boolean, view?: HubLayoutView): She
     if (it.kind === "view") { main.push({ id: it.id, label: it.label, icon: it.icon || "bookmark", href: viewHref(it.filter) }); continue }
     const page = pages.get(it.page)
     const item = page && pageItem(page)
-    if (!item || shown.has(item.id) || IN_AGENT_LIST.has(item.id)) continue
+    if (!item || shown.has(item.id) || IN_AGENT_LIST.has(item.id) || (!owner && item.id === SHELL_IDEAS.id)) continue
     shown.add(item.id)
     main.push({ ...item, label: it.label || item.label, icon: it.icon || item.icon })
     // The Hub feed was Tasks before #2593: a saved menu with it keeps Tasks,
@@ -172,7 +178,7 @@ export function menuNav(m: ShellMenu, owner: boolean, view?: HubLayoutView): She
   const hidden: ShellNavItem[] = []
   for (const page of pages.values()) {
     const item = pageItem(page)
-    if (item && !shown.has(item.id)) { shown.add(item.id); hidden.push(item) }
+    if (item && !shown.has(item.id) && (owner || item.id !== SHELL_IDEAS.id)) { shown.add(item.id); hidden.push(item) }
   }
   // A group header with nothing under it is not drawn.
   const kept = main.filter((i, n) => !i.group || (n + 1 < main.length && !main[n + 1].group))

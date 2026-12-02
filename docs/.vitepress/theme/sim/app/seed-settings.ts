@@ -119,6 +119,21 @@ function cost(ctx: SeedCtx, cfg: any, q: URLSearchParams) {
   return { generatedAt: iso(ctx.now), kpis: { spendToday: since(1), spend7d: since(7) }, days }
 }
 
+/** A few demo ideas, newest first: two open, one started, one dropped. */
+function ideasReply(ctx: SeedCtx) {
+  const at = (h: number) => iso(ctx.now - h * HOUR)
+  const idea = (n: number, text: string, h: number, more: Record<string, string> = {}) => ({ id: `idea_demo0000000${n}`, text, createdAt: at(h), updatedAt: at(h), state: "open", ...more })
+  return {
+    ideas: [
+      idea(1, "Send a short weekly summary of open tasks every Friday", 2),
+      idea(2, "Add a price list page to the shop site", 26),
+      idea(3, "Check the shop's broken links", 50, { state: "done", request: "wp-demo-1", agent: cast(ctx).all[0]?.id ?? "coder", project: "example/shop" }),
+      idea(4, "Move the blog to a new theme", 90, { state: "dropped" }),
+    ],
+    revision: 4, damaged: false, limits: { text: 2000, open: 500, doneWhen: 300 },
+  }
+}
+
 function grants(ctx: SeedCtx): Grant[] {
   const { second } = cast(ctx)
   return [
@@ -187,6 +202,9 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
   if (path === "/api/admin/observability/budgets") return budgets(ctx, cfg)
   // Usage (#2457): the cost read (observability-panel.ts buildCost).
   if (path === "/api/admin/observability/cost") return cost(ctx, cfg, q)
+  // Ideas (#2156): the owner's inbox and what Start can pick (hub-ideas-routes.ts).
+  if (path === "/api/admin/wall/ideas") return ideasReply(ctx)
+  if (path === "/api/admin/wall/ideas/choices") return { agents: Object.entries(cfg.agents || {}).map(([id, a]: [string, any]) => ({ id, name: a?.name || id })), projects: ["example/shop", "example/site"] }
   // Settings › Menu and the side menu (hub-menu-routes.ts handleHubMenu).
   if (path === "/api/admin/wall/menu") return menuReply(v.menu, v.menuSaved)
   // Jobs › wiki notes (the daemon's /wiki/notes, proxied).

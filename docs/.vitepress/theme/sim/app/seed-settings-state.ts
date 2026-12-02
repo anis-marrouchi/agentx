@@ -127,6 +127,7 @@ export const MENU_CATALOG: MenuCatalog = [
     { key: "jobledger", label: "Jobs", icon: "jobledger", href: "#page=jobledger" },
     { key: "live", label: "Live", icon: "space", href: "#page=live" },
     { key: "projects", label: "Projects", icon: "projects", href: "#status=open&view=projects" },
+    { key: "ideas", label: "Ideas", icon: "ideas", href: "#page=home&pane=ideas" },
     { key: "activity", label: "Activity", icon: "activity", href: "#page=activity" },
     { key: "numbers", label: "Numbers", icon: "numbers", href: "#page=numbers" },
   ] },
@@ -147,7 +148,7 @@ export const MENU_CATALOG: MenuCatalog = [
 ]
 
 const PRESETS: Record<MenuPresetId, { label: string; pages: string[] }> = {
-  solo: { label: "Solo builder", pages: ["wall", "needs", "projects", "live", "agents"] },
+  solo: { label: "Solo builder", pages: ["wall", "needs", "ideas", "projects", "live", "agents"] },
   team: { label: "Team / agency", pages: ["wall", "needs", "projects", "live", "agents", "jobledger", "workflows", "reviews", "people", "org"] },
   automation: { label: "Business automation", pages: ["needs", "live", "jobs", "workflows", "events", "failures", "numbers", "activity"] },
   everything: { label: "Everything", pages: [] },

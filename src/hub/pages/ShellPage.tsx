@@ -48,6 +48,8 @@ import { OrgPane } from "./ShellOrg"
 import { WikiPane } from "./ShellWiki"
 import { SessionsPane } from "./ShellSessions"
 import { UsagePane } from "./ShellUsage"
+import { IdeasPane } from "./ShellIdeas"
+import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
@@ -379,6 +381,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "wiki": return <WikiPane open={props.openTask ?? null} phoneBar={bar} />
     case "sessions": return <SessionsPane phoneBar={bar} />
     case "usage": return <UsagePane agents={props.agents} phoneBar={bar} />
+    case "ideas": return <IdeasPane open={props.openTask ?? null} phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane
@@ -623,6 +626,10 @@ export default function ShellPage({ params }: HubPageProps) {
   // Waiting on you's count: the same read as its pane (ShellWaiting.tsx).
   const waiting = useQuery({ queryKey: ["shell-waiting"], queryFn: () => apiGet<WaitingReply>(WAITING_URL), refetchInterval: 15_000 })
   const needs = waitingCount(waiting.data)
+  // The open ideas, the Ideas item's count (#2156): the same read as its
+  // pane (ShellIdeas.tsx). The owner's inbox, so only the owner reads it.
+  const ideaList = useQuery({ queryKey: IDEAS_QUERY_KEY, queryFn: () => apiGet<IdeasReply>(IDEAS_URL), enabled: boot.owner, refetchInterval: 60_000 })
+  const ideas = openIdeas(ideaList.data)
   // The Hub's menu (#2149): the owner's, so only the owner reads it (the
   // route is the owner's too). Until it is saved, or while the request
   // fails, the side menu is the default list. A saved menu.json that can't
@@ -634,7 +641,7 @@ export default function ShellPage({ params }: HubPageProps) {
   const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
       pane={pane} openTask={open} project={project} tasksView={tasksView} onTasksView={onTasksView}
     />
   )

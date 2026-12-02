@@ -344,7 +344,7 @@ describe("Wall nav and phone bar, design #1451 frame 0", () => {
       // Workspace (#2101 P4, hub-nav.ts): Waiting on you · Jobs · Workflows · Mobile app, then Settings.
       "needs", "jobledger", "workflows", "mobile", "settings",
       // The hidden page links: the ⌘K switcher's Pages and the counts' source.
-      "wall", "needs", "Work", "jobledger", "live", "projects", "activity", "numbers", "Automation", "jobs", "workflows", "reviews", "events", "failures",
+      "wall", "needs", "Work", "jobledger", "live", "projects", "ideas", "activity", "numbers", "Automation", "jobs", "workflows", "reviews", "events", "failures",
       "Fleet", "agents", "people", "org", "operations", "cost", "Owner", "settings", "dashboard", "creator"])
     expect([...nav.matchAll(/<details class="ax-wall__navgroup"><summary>(\w+)<\/summary>/g)].map((m) => m[1])).toEqual(["Work", "Automation", "Fleet"])
     // People (#1441), Org (#1419) and Workflows (#1445) are on the Wall.
@@ -356,6 +356,8 @@ describe("Wall nav and phone bar, design #1451 frame 0", () => {
     const otherNav = other.slice(other.indexOf('<nav class="ax-wall__nav"'), other.indexOf("</nav>"))
     expect(otherNav).not.toContain(">Owner<")
     expect(otherNav).not.toContain('data-nav="settings"')
+    // Ideas (#2156) is the owner's inbox: no one else's nav lists it.
+    expect(otherNav).not.toContain('data-nav="ideas"')
   })
 
   it("has no phone bar or More sheet: a top bar's menu button opens the side menu as a left Sheet (orca-design C26)", () => {

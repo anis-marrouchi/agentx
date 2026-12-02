@@ -52,6 +52,7 @@ import { APP_CHANGES_CSS, APP_CHANGES_SCRIPT } from "./app-changes.client"
 import { APP_AGENTS_CSS, APP_AGENTS_SCRIPT } from "./app-agents.client"
 import { agTapOpens } from "./app-agents-logic"
 import { APP_AGENTS_MANAGE_CSS, APP_AGENTS_MANAGE_SCRIPT } from "./app-agents-manage.client"
+import { APP_IDEAS_CSS, APP_IDEAS_SCRIPT } from "./app-ideas.client"
 import { agmCreateErrors, agmCreateSteps, agmEditSteps, agmField, agmFieldProblem, agmFields, agmFirstError, agmFormOf, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmWorkspacePath } from "@/agents/agent-form"
 import { agmEsc, agmFormHtml, agmIcon, agmModelListHtml, agmRemoveHtml, agmTrapTarget, agmWorkspaceLine } from "./wall-agents"
 import { haGroups, haListHtml, haRowHref, haRowHtml, haRunsHtml, haStateIcon, haStateIconName, haStateWord } from "./hub-agents"
@@ -110,6 +111,7 @@ const TAB_ICONS: Record<string, IconName> = {
   activity: "activity",
   alerts: "bell",
   desk: "inbox",
+  ideas: "lightbulb",
 }
 
 // The bottom tabs (#2101 C1a): Agents · Chat · Desk · Alerts · More.
@@ -121,18 +123,21 @@ const TABS = [
   { id: "more", label: "More", soon: "" },
 ] as const
 
-/** Pages opened from More: their panels belong to the More tab (#fleet, #activity). */
-const MORE_PAGES = [
+/** Pages opened from More: their panels belong to the More tab (#fleet,
+ *  #activity, #ideas). A page with a scope is listed only once
+ *  /api/app/me says the phone has it (Ideas: `app:ideas`, #2156). */
+const MORE_PAGES: ReadonlyArray<{ id: string; label: string; soon: string; hint: string; scope?: string }> = [
   { id: "fleet", label: "Fleet", soon: "Loading your machines…", hint: "Your machines, their health and updates" },
   { id: "activity", label: "Activity", soon: "Loading what your agents are doing…", hint: "Runs going now and what waits for approval" },
-] as const
+  { id: "ideas", label: "Ideas", soon: "Loading your ideas…", hint: "Catch an idea; start it as work when it is ready", scope: "ideas" },
+]
 
 export function renderAppPage(): string {
   const tabs = TABS.map((t, i) =>
     `<button type="button" role="tab" id="tab-${t.id}" aria-controls="panel-${t.id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-tab="${t.id}"><span class="tab-icon">${icon(TAB_ICONS[t.id])}</span><span>${t.label}</span></button>`,
   ).join("")
   const more = `<ul class="more-list">${MORE_PAGES.map((p) =>
-    `<li><a href="#${p.id}" data-more="${p.id}"><span class="tab-icon">${icon(TAB_ICONS[p.id])}</span><span><b>${p.label}</b><small>${p.hint}</small></span></a></li>`).join("")}</ul>`
+    `<li${p.scope ? ` data-more-scope="${p.scope}" hidden` : ""}><a href="#${p.id}" data-more="${p.id}"><span class="tab-icon">${icon(TAB_ICONS[p.id])}</span><span><b>${p.label}</b><small>${p.hint}</small></span></a></li>`).join("")}</ul>`
   const panels = TABS.map((t, i) =>
     `<section role="tabpanel" id="panel-${t.id}" aria-labelledby="tab-${t.id}" tabindex="0"${i === 0 ? "" : " hidden"}>
       <h2>${t.label}</h2>
@@ -148,7 +153,7 @@ export function renderAppPage(): string {
 
   return `<!doctype html>
 <html lang="en">
-<head>${head("AgentX")}<style>${APP_CSS}${APP_FLEET_CSS}${APP_LIVE_CSS}${APP_DESK_CSS}${APP_CHAT_CSS}${APP_CHAT_STRIP_CSS}${APP_VOICE_CSS}${CAMERA_CSS}${CAMERA_ASKS_CSS}${CALLS_CSS}${APP_SWIPE_CSS}${APP_PLACES_CSS}${APP_REDESIGN_CSS}${APP_PINS_CSS}${APP_DICTATE_CSS}${APP_CHAT_HEAD_CSS}${APP_CHANGES_CSS}${HUB_NAV_CSS}${APP_AGENTS_CSS}${APP_AGENTS_MANAGE_CSS}</style></head>
+<head>${head("AgentX")}<style>${APP_CSS}${APP_FLEET_CSS}${APP_LIVE_CSS}${APP_DESK_CSS}${APP_CHAT_CSS}${APP_CHAT_STRIP_CSS}${APP_VOICE_CSS}${CAMERA_CSS}${CAMERA_ASKS_CSS}${CALLS_CSS}${APP_SWIPE_CSS}${APP_PLACES_CSS}${APP_REDESIGN_CSS}${APP_PINS_CSS}${APP_DICTATE_CSS}${APP_CHAT_HEAD_CSS}${APP_CHANGES_CSS}${HUB_NAV_CSS}${APP_AGENTS_CSS}${APP_AGENTS_MANAGE_CSS}${APP_IDEAS_CSS}</style></head>
 <body>
 <header class="bar">
   <div>
@@ -184,6 +189,7 @@ ${CAMERA_BODY}
 <script>var HA_IC = ${JSON.stringify(hubIconMap(HUB_NAV_ICON_NAMES))};${injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml, agTapOpens })}${APP_AGENTS_SCRIPT}</script>
 <script>${injectFns({ cameraConstraints, shareClock, streamLabel, talkRelease })}${CAMERA_SCRIPT}</script>
 <script>${CAMERA_ASKS_SCRIPT}</script>
+<script>${APP_IDEAS_SCRIPT}</script>
 <script>${injectFns({ phoneCallTick })}${CALLS_SCRIPT}</script>
 </body>
 </html>`

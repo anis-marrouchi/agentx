@@ -41,8 +41,12 @@ describe("the catalog and presets", () => {
     expect(items.filter((i) => i.kind === "group").map((i) => (i as any).label)).toEqual(["Work", "Automation", "Fleet"])
   })
   it("builds each preset from pages this version has", () => {
-    expect(pages(presetItems("solo", catalog))).toEqual(["wall", "needs", "projects", "live", "agents"])
+    expect(pages(presetItems("solo", catalog))).toEqual(["wall", "needs", "ideas", "projects", "live", "agents"])
     expect(pages(presetItems("team", catalog))).toHaveLength(10)
+    // Ideas (#2156) is in Solo builder and Everything only.
+    expect(pages(presetItems("team", catalog))).not.toContain("ideas")
+    expect(pages(presetItems("automation", catalog))).not.toContain("ideas")
+    expect(pages(presetItems("everything", catalog))).toContain("ideas")
     expect(pages(presetItems("automation", catalog))).toEqual(["needs", "live", "jobs", "workflows", "events", "failures", "numbers", "activity"])
     expect(presetItems("blank", catalog)).toEqual([])
     // A page a later version drops is skipped, never an error.
@@ -195,7 +199,7 @@ describe("MenuStore", () => {
     const r = s.menu.reset({ revision: 0, preset: "solo" })
     if (!r.ok) throw new Error(r.error)
     expect(r.menu.preset).toBe("solo")
-    expect(r.menu.items.map((i) => i.kind === "page" ? i.page : i.id)).toEqual(["wall", "needs", "projects", "live", "agents", PIN_A.id])
+    expect(r.menu.items.map((i) => i.kind === "page" ? i.page : i.id)).toEqual(["wall", "needs", "ideas", "projects", "live", "agents", PIN_A.id])
     expect(s.menu.reset({ revision: 1, preset: "nope" })).toMatchObject({ ok: false, status: 400 })
     expect(s.menu.reset({ revision: 1, preset: "blank" }).ok).toBe(true)
   })
@@ -218,13 +222,13 @@ describe("MenuStore", () => {
     const s = setup()
     mkdirSync(s.dir, { recursive: true })
     writeFileSync(s.menuPath, JSON.stringify({ version: 1, revision: 3, preset: "solo", items: [
-      { id: "m_aaaaaa", kind: "page", page: "live" }, { id: "m_future", kind: "page", page: "ideas" },
+      { id: "m_aaaaaa", kind: "page", page: "live" }, { id: "m_future", kind: "page", page: "someday" },
     ], bar: ["m_future", "m_aaaaaa"], lastUsed: {} }))
     const r = s.menu.read()
     expect(r).toMatchObject({ damaged: false, menu: { bar: ["m_aaaaaa"] } })
     expect(pages(r.menu.items)).toEqual(["live"])
     expect(s.menu.save({ revision: 3, items: r.menu.items, bar: [] }).ok).toBe(true)
-    expect(JSON.parse(readFileSync(s.menuPath, "utf-8")).items.map((i: any) => i.page)).toEqual(["live", "ideas"])
+    expect(JSON.parse(readFileSync(s.menuPath, "utf-8")).items.map((i: any) => i.page)).toEqual(["live", "someday"])
   })
 
   it("refuses every change to a damaged menu file, the pins included", () => {

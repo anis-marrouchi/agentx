@@ -38,6 +38,7 @@ export const PAGE_ICONS: Record<string, string> = {
   wall: "layout-list", needs: "bell-dot", jobledger: "list-checks", live: "radio", running: "activity", projects: "folder",
   activity: "history", numbers: "chart-line", jobs: "clock", workflows: "workflow", reviews: "message-square", events: "megaphone",
   failures: "triangle-alert", agents: "bot", people: "users", org: "network", operations: "layout-dashboard", cost: "circle-dollar-sign",
+  ideas: "lightbulb",
 }
 
 /** Icons a saved view or a link may take (lucide names the kit has). */

@@ -40,7 +40,7 @@ import {
 } from "./menu"
 
 /** The menu item each centre pane belongs to. */
-const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org", wiki: "wiki", sessions: "sessions", usage: "usage" }
+const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org", wiki: "wiki", sessions: "sessions", usage: "usage", ideas: "ideas" }
 
 /** Is this item the one in view: the page's item outside the shell, else the pane's. */
 function isOn(id: string, pane: ShellPane, current?: string): boolean {
@@ -61,6 +61,8 @@ export interface SideMenuProps {
   model?: HaModel
   /** How many things wait on the owner (Waiting on you's count). */
   needs?: number
+  /** How many ideas are open (the Ideas item's count, #2156). */
+  ideas?: number
   agent?: string
   onAgent?: (id: string) => void
   /** Called after a pick, so the phone sheet closes. */
@@ -118,7 +120,10 @@ function AgentsHeader({ needs, unread, working }: { needs: number; unread: numbe
   )
 }
 
-function MenuLink({ item, onOpen, active, count }: { item: ShellNavItem; onOpen?: () => void; active?: boolean; count?: number }) {
+/** An item's count: what waits on you (warn), the open ideas (quiet). */
+type ItemCount = { n: number; tone?: "warn"; label: string }
+
+function MenuLink({ item, onOpen, active, count }: { item: ShellNavItem; onOpen?: () => void; active?: boolean; count?: ItemCount }) {
   return (
     <a
       href={item.href} data-shell-item={item.id} onClick={onOpen} aria-current={active ? "page" : undefined} className={cn(itemCls, active ? itemOn : itemIdle)}
@@ -126,7 +131,7 @@ function MenuLink({ item, onOpen, active, count }: { item: ShellNavItem; onOpen?
     >
       <Icon name={item.icon} />
       <span className="flex-1 truncate">{item.label}</span>
-      {count ? <AfCount n={count} tone="warn" label={count + (count === 1 ? " thing waits" : " things wait") + " on you"} /> : null}
+      {count?.n ? <AfCount n={count.n} tone={count.tone} label={count.label} /> : null}
     </a>
   )
 }
@@ -293,7 +298,7 @@ function flipTheme() {
 
 /** The full side menu: header, search, the agents by state, Workspace,
  *  More (the items switched on in Settings › Layout) and the foot. */
-export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pane = "chat", tasksView = "list", onTasksView, action, focusSearch, menu, hubHref, current, local }: SideMenuProps) {
+export function SideMenu({ view, owner, model, needs, ideas, agent, onAgent, onDone, pane = "chat", tasksView = "list", onTasksView, action, focusSearch, menu, hubHref, current, local }: SideMenuProps) {
   const [q, setQ] = useState("")
   const box = useRef<HTMLInputElement>(null)
   useEffect(() => { if (focusSearch) { box.current?.focus(); box.current?.select() } }, [focusSearch])
@@ -346,6 +351,10 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
     onDone?.()
   }
   const down = downWords(model?.down)
+  const countOf = (id: string): ItemCount | undefined =>
+    id === "needs" && needs ? { n: needs, tone: "warn", label: needs + (needs === 1 ? " thing waits" : " things wait") + " on you" }
+      : id === "ideas" && ideas ? { n: ideas, label: ideas + (ideas === 1 ? " open idea" : " open ideas") }
+        : undefined
   return (
     <nav aria-label="Side menu" data-shell="menu" className="flex h-full min-h-0 flex-col px-4 pt-3 pb-0">
       <div className="mb-2 flex min-h-9 items-center gap-1 pr-10 has-[[data-slot=menu-action]]:pr-0">
@@ -396,7 +405,7 @@ export function SideMenu({ view, owner, model, needs, agent, onAgent, onDone, pa
               <div className="flex flex-col gap-px">
                 {menuChunks(workspace).map((chunk, n) => {
                   const rows = chunk.items.map((item) => (
-                    <MenuLink key={item.id} item={item} onOpen={onDone} active={isOn(item.id, pane, current)} count={item.id === "needs" ? needs : undefined} />
+                    <MenuLink key={item.id} item={item} onOpen={onDone} active={isOn(item.id, pane, current)} count={countOf(item.id)} />
                   ))
                   if (!chunk.head) return <div key={"top-" + n} className="contents">{rows}</div>
                   const key = savedGroupFold(chunk.head.id)
