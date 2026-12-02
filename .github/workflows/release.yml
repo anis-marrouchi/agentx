@@ -131,11 +131,26 @@ jobs:
       - run: pnpm build
       - name: Check packed files
         run: node scripts/check-package.mjs
+      # A run started by hand for a tag that npm already has (to retry the
+      # phone APK, for one) skips only the publish. npm refuses a version it
+      # already has, and the failed publish would skip android-apk too.
+      - name: Is this version already on npm?
+        id: npm
+        run: |
+          spec=$(node -p 'const p=require("./package.json"); `${p.name}@${p.version}`')
+          if npm view "$spec" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "::notice::$spec is already on npm, not publishing it again"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Enable npm trusted publishing
+        if: ${{ steps.npm.outputs.published != 'true' }}
         run: |
           npm install -g npm@11.6.2
           npm --version
       - name: Publish to npm
+        if: ${{ steps.npm.outputs.published != 'true' }}
         run: npm publish --access public --provenance --registry https://registry.npmjs.org
 
   # The phone app's signed APK on the release (#2906), so phones update
