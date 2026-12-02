@@ -95,5 +95,25 @@ do {
     check(ring.recent(within: 10, now: 4).map(\.frame) == [2, 3, 4], "recent is everything when the window is wider")
 }
 
+// Click guard: the hit Chrome gives for a web control (#2984 repro).
+do {
+    let found = { true }, missing = { false }
+    check(ClickGuard.allows(expected: "Show as chart", role: "AXWebArea", label: "AgentX · Hub",
+                            ancestors: ["AXGroup ", "AXWindow AgentX · Hub"], windowShows: found),
+          "a page-area hit passes when the window has the control at the point")
+    check(!ClickGuard.allows(expected: "Show as chart", role: "AXWebArea", label: "AgentX · Hub",
+                             ancestors: [], windowShows: missing),
+          "a page-area hit fails when no control by that name is at the point")
+    check(!ClickGuard.allows(expected: "Show as chart", role: "AXButton", label: "Close",
+                             ancestors: ["AXWindow Panel"], windowShows: found),
+          "another named control on top is refused without looking in the window")
+    check(ClickGuard.allows(expected: "send", role: "AXStaticText", label: "",
+                            ancestors: ["AXButton Send"], windowShows: missing),
+          "a named ancestor passes")
+    check(ClickGuard.allows(expected: "Show as chart", role: "AXGroup", label: "",
+                            ancestors: [], windowShows: found),
+          "an unnamed layer still checks the window")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")
