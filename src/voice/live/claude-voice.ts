@@ -43,6 +43,7 @@ import type { OrbSocket } from "./session"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
+import { isLiveNoise } from "../noise"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -187,6 +188,8 @@ export class ClaudeVoiceSession {
   private hearing = new Set<Turn>()
   private cancelledAt = 0
   private turns = 0
+  /** Turns dropped as not words, by why: for the per-talk log (#2848). */
+  private dropped = { empty: 0, noise: 0 }
   private ended = false
   private micBytes = 0
   private playUntil = 0
@@ -246,6 +249,10 @@ export class ClaudeVoiceSession {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${seconds} s of audio, ${this.turns} turn(s)`)
+    // Levels and counts only, never audio or words: to tune the near gate.
+    const st = this.ep.stats
+    this.d.log(`[voice-live] ${this.id} room: floor ${st.floor.toFixed(4)}, owner ${st.owner ? st.owner.toFixed(4) : "not learned"}, `
+      + `far voices kept out ${st.farStarts}, dropped turns ${this.dropped.empty} empty + ${this.dropped.noise} noise`)
   }
 
   get open(): boolean { return !this.ended }
@@ -271,7 +278,7 @@ export class ClaudeVoiceSession {
           if (p) this.d.log(`[voice-live] ${this.id} voice played, no cut-in: ${peakText(p)}`)
         }
       } else {
-        void this.run(ev.audio)
+        void this.run(ev.audio, ev.level)
       }
     }
   }
@@ -295,7 +302,7 @@ export class ClaudeVoiceSession {
     if (this.turn === t) this.turn = null
   }
 
-  private async run(audio: Buffer): Promise<void> {
+  private async run(audio: Buffer, level = 0): Promise<void> {
     const endAt = this.now()
     const t: Turn = { n: ++this.turns, ac: new AbortController(), words: "", spoke: false, asking: false }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
@@ -317,12 +324,17 @@ export class ClaudeVoiceSession {
       this.hearing.delete(t)
     }
     if (this.ended || t.ac.signal.aborted) return
-    if (!failed && !heard.trim()) {
-      // Nothing said: the answer under way, if any, carries on, and the
-      // last turn's unanswered words still wait for more.
-      if (this.turn) this.d.log(`[voice-live] ${this.id} turn ${t.n} nothing heard, turn ${this.turn.n} goes on`)
+    if (!failed && (!heard.trim() || isLiveNoise(heard))) {
+      // Nothing said, or only room noise: dropped with no spoken line. The
+      // answer under way, if any, carries on, and the last turn's unanswered
+      // words still wait for more (#2848).
+      const why = heard.trim() ? "noise" : "empty"
+      this.dropped[why]++
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} dropped: ${why}${this.turn ? `, turn ${this.turn.n} goes on` : ""}`)
       return
     }
+    // Words from the owner: the near gate learns how loud they speak.
+    if (!failed) this.ep.learnOwner(level)
     // An answer already being said goes on to its end: these words are
     // answered right after it, never dropped (#2902: turns 16 and 17 of a
     // 12-02 talk lost their answers to "stopped: new words"). A cut-in over

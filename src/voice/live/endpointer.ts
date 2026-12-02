@@ -24,6 +24,13 @@
 // Speech that began before the voice (a line said after the longest hold)
 // cuts in the same way once it has been that loud for that long: a second
 // "start" for the same turn.
+//
+// Near voice only (#2848): voices across the room (children talking) are
+// above the room gate too. Once the session has learned the owner's own
+// speaking level (`learnOwner`, from turns that turned out to be words),
+// a new turn or a cut-in must also reach `nearShare` of that level. Speech
+// already under way goes on at the room gate, so the owner's quieter
+// syllables do not end a turn early.
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -42,9 +49,15 @@ export interface EndpointerOptions {
   loudStartMs?: number
   /** While the voice plays: loudStartMs of frames above the gate within this long cut in. */
   loudWindowMs?: number
+  /** Share of the owner's learned speaking level a new turn must reach (#2848). */
+  nearShare?: number
 }
 
-export type EndpointEvent = { type: "start" } | { type: "end"; audio: Buffer; voicedMs: number }
+/** `level`: the mean level of the turn's voiced frames, for `learnOwner`. */
+export type EndpointEvent = { type: "start" } | { type: "end"; audio: Buffer; voicedMs: number; level: number }
+
+/** The levels behind the gate, for the per-talk log (#2848). */
+export interface EndpointerStats { floor: number; owner: number; farStarts: number }
 
 export class Endpointer {
   private carry = Buffer.alloc(0)
@@ -62,12 +75,19 @@ export class Endpointer {
   /** Loudest frame, the gate it had to pass, and the longest speech counted
    *  toward a cut-in, while the voice played. */
   private playPeak: PlayPeak | null = null
+  /** Sum of the voiced frames' levels, in the speech under way. */
+  private voicedSum = 0
+  /** The owner's speaking level, learned from turns that were words; 0 = not yet. */
+  private owner = 0
+  /** Starts the room gate would have taken but the near gate refused. */
+  private farStarts = 0
+  private farRun = 0
   private o: Required<EndpointerOptions>
 
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
       threshold: 0.012, startMs: 60, endMs: 800, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
-      loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, ...opts,
+      loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, nearShare: 0.5, ...opts,
     }
   }
 
@@ -100,13 +120,23 @@ export class Endpointer {
     return p
   }
 
+  /** A turn of this level was words from the owner: the near gate follows it. */
+  learnOwner(level: number): void {
+    if (!(level > 0)) return
+    this.owner = this.owner === 0 ? level : this.owner * 0.7 + level * 0.3
+  }
+
+  get stats(): EndpointerStats {
+    return { floor: this.floor, owner: this.owner, farStarts: this.farStarts }
+  }
+
   /** Drops a turn under way (the talk ended). */
   reset(): void {
     this.carry = Buffer.alloc(0)
     this.frames = []
     this.preroll = []
     this.inSpeech = false
-    this.above = this.below = this.voiced = 0
+    this.above = this.below = this.voiced = this.voicedSum = this.farRun = 0
     this.recent = []
     this.cut = false
   }
@@ -137,14 +167,21 @@ export class Endpointer {
     this.playPeak = p
   }
 
+  /** The room gate: speech under way goes on while above it. */
   private gate(loud: boolean): number {
     const g = Math.max(this.o.threshold, this.floor * 3)
     return loud ? g * this.o.loudFactor : g
   }
 
+  /** The gate a new turn or a cut-in must pass: the room gate, and near the owner's level once known. */
+  private startGate(loud: boolean): number {
+    return Math.max(this.gate(loud), this.owner * this.o.nearShare)
+  }
+
   private frame(f: Buffer, loud: boolean): EndpointEvent | null {
     const level = rms(f)
-    const gate = this.gate(loud)
+    const room = this.gate(loud)
+    const gate = this.inSpeech ? room : this.startGate(loud)
     const on = level > gate
     const copy = Buffer.from(f)
     if (!loud) this.cut = false
@@ -154,39 +191,49 @@ export class Endpointer {
       this.preroll.push(copy)
       // The frames that started the speech are kept too, ahead of the pre-roll.
       if (this.preroll.length > (this.o.prerollMs + Math.max(this.o.startMs, this.o.loudWindowMs)) / FRAME_MS) this.preroll.shift()
+      const startMs = loud ? this.o.loudStartMs : this.o.startMs
+      // Above the room gate but under the near gate: a voice further away.
+      this.farRun = level > room && !on ? this.farRun + 1 : 0
+      if (this.farRun * FRAME_MS === startMs) this.farStarts++
+      // While the voice plays the count holds across dips, so the sum does too.
+      this.voicedSum = on ? this.voicedSum + level : loud ? this.voicedSum : 0
       this.count(on, loud)
       if (loud) this.peak(level, gate, on)
-      if (this.above * FRAME_MS < (loud ? this.o.loudStartMs : this.o.startMs)) return null
+      if (this.above * FRAME_MS < startMs) return null
       this.inSpeech = true
       this.cut = loud
       this.frames = this.preroll
       this.preroll = []
       this.voiced = this.above
       this.below = 0
+      this.farRun = 0
       this.clear()
       return { type: "start" }
     }
     // Speech from before the voice: `above` is free during a turn, so it
     // counts how long the person has been louder than the voice's own echo.
+    // A cut-in has to pass the near gate too (#2848).
     let over = false
     if (loud && !this.cut) {
-      this.count(on, true)
-      this.peak(level, gate, on)
+      const near = this.startGate(true)
+      this.count(level > near, true)
+      this.peak(level, near, level > near)
       over = this.cut = this.above * FRAME_MS >= this.o.loudStartMs
     }
     if (!loud || this.cut) this.clear()
     this.frames.push(copy)
-    if (on) { this.voiced++; this.below = 0 } else this.below++
+    if (on) { this.voiced++; this.voicedSum += level; this.below = 0 } else this.below++
     const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
     if (this.below * FRAME_MS < this.o.endMs && !tooLong) return over ? { type: "start" } : null
     const audio = Buffer.concat(this.frames)
     const voicedMs = this.voiced * FRAME_MS
+    const meanLevel = this.voiced ? this.voicedSum / this.voiced : 0
     this.inSpeech = false
     this.frames = []
-    this.below = this.voiced = 0
+    this.below = this.voiced = this.voicedSum = 0
     this.clear()
     if (voicedMs < this.o.minVoicedMs) return null
-    return { type: "end", audio, voicedMs }
+    return { type: "end", audio, voicedMs, level: meanLevel }
   }
 }
 

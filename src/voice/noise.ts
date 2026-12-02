@@ -30,3 +30,23 @@ export function isNoiseTranscript(text: string, markers: string[] = NOISE_MARKER
     known.has(key(square ?? round)) ? "" : group)
   return !/[\p{L}\p{N}]/u.test(rest)
 }
+
+/** Sounds speech to text writes for a noise, not words (#2848). */
+const FILLER = new Set(["uh", "uhh", "um", "umm", "uhm", "hm", "hmm", "mm", "mmm", "mhm", "ah", "ahh", "er", "erm", "eh"])
+
+/**
+ * Live talk (Claude voice) hears the room the whole time, so it drops more:
+ * any tag ("[noise]", "(children talking)", "*cough*"), not only the known
+ * markers, and filler alone ("Hmm."). Room noise taken as speech, not
+ * something said to the agent; dropped with no spoken line (#2848, Anis
+ * 12-01). Words beside a tag are still speech.
+ */
+export function isLiveNoise(words: string): boolean {
+  const left = words
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+  return left.every((w) => FILLER.has(w))
+}

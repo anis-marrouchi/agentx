@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
+import { isLiveNoise } from "../src/voice/noise"
 import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
@@ -173,6 +174,49 @@ describe("Endpointer", () => {
     const evs = []
     for (let i = 0; i < all.length; i += 333) evs.push(...ep.push(all.subarray(i, i + 333)))
     expect(evs.map((e) => e.type)).toEqual(["start", "end"])
+  })
+
+  describe("near voice only (#2848, Anis 12-01: children in the room)", () => {
+    const OWNER = 0.2
+    const FAR = 0.06 // above the room gate (3 × quiet), under half the owner's level
+    const turn = (ep: Endpointer, amp: number, loud = false) =>
+      ep.push(Buffer.concat([ms(200, QUIET), ms(400, amp), ms(900, QUIET)]), loud)
+
+    it("a first turn before any level is learned still opens, and reports its level", () => {
+      const ep = new Endpointer()
+      const evs = turn(ep, FAR)
+      expect(evs.map((e) => e.type)).toEqual(["start", "end"])
+      expect((evs[1] as any).level).toBeCloseTo(FAR, 3)
+    })
+
+    it("once the owner's level is learned, a far voice opens no turn; the owner still does", () => {
+      const ep = new Endpointer()
+      ep.learnOwner(OWNER)
+      expect(turn(ep, FAR)).toEqual([])
+      expect(turn(ep, OWNER).map((e) => e.type)).toEqual(["start", "end"])
+      expect(ep.stats.farStarts).toBe(1)
+      expect(ep.stats.owner).toBeCloseTo(OWNER, 3)
+    })
+
+    it("a far voice is no cut-in while the voice plays; the owner's is", () => {
+      const ep = new Endpointer()
+      ep.push(ms(400, QUIET))
+      ep.learnOwner(OWNER)
+      expect(ep.push(ms(400, FAR), true)).toEqual([])
+      ep.push(ms(200, QUIET), true)
+      expect(ep.push(ms(300, OWNER), true).map((e) => e.type)).toEqual(["start"])
+    })
+
+    it("the owner's quieter syllables do not end a turn under way", () => {
+      const ep = new Endpointer()
+      ep.learnOwner(OWNER)
+      ep.push(ms(200, QUIET))
+      expect(ep.push(ms(200, OWNER)).map((e) => e.type)).toEqual(["start"])
+      expect(ep.push(ms(1000, FAR))).toEqual([]) // softer, but still speech
+      const end = ep.push(ms(900, QUIET))
+      expect(end.map((e) => e.type)).toEqual(["end"])
+      expect((end[0] as any).voicedMs).toBeGreaterThanOrEqual(1100)
+    })
   })
 
   it("wraps PCM as a 16 kHz mono WAV", () => {
@@ -466,7 +510,8 @@ describe("ClaudeVoiceSession", () => {
     t += 5000 // the voice has ended
     orb.mic(ms(200, SPEECH))
     expect(orb.events.some((e) => e.type === "flush")).toBe(false)
-    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.036, loud for 0 of 240 ms \(0 ms in all\)/)
+    // The gate is half the owner's level learned from the first turn (#2848).
+    expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.100, loud for 0 of 240 ms \(0 ms in all\)/)
   })
 
   it("speech to text fails: earlier unanswered words still go with the next turn", async () => {
@@ -553,12 +598,12 @@ describe("ClaudeVoiceSession", () => {
       await until(() => said.length === 1)
       await sleep(320) // the voice is quiet: the agent runs a tool
       talk(orb) // a cough
-      await until(() => logs.some((l) => l.includes("nothing heard")))
+      await until(() => logs.some((l) => l.includes("dropped: empty")))
       gap()
       await until(() => said.length === 2)
       expect(said).toEqual(["First sentence.", "Second sentence."])
       expect(cancelled).toEqual([])
-      expect(logs.find((l) => l.includes("nothing heard"))).toMatch(/turn 2 nothing heard, turn 1 goes on/)
+      expect(logs.find((l) => l.includes("dropped: empty"))).toMatch(/turn 2 dropped: empty, turn 1 goes on/)
     })
 
     it("agent mid-sentence when the next part arrives: the sentence finishes, the next comes after", async () => {
@@ -651,6 +696,40 @@ describe("ClaudeVoiceSession", () => {
     talk(b.orb)
     await until(() => b.said.length === 1)
     expect(b.said[0]).toMatch(/didn't catch that/)
+  })
+
+  describe("room noise is dropped quietly (#2848)", () => {
+    it("tells noise tags and filler from words", () => {
+      for (const w of ["", "Hmm.", "um, uh...", "[noise]", "(children talking)", "*cough*", "[BLANK_AUDIO]", "(laughs) mm"]) expect(isLiveNoise(w)).toBe(true)
+      for (const w of ["yes", "(laughs) yes please", "what is on my list", "Hmm, check GitHub"]) expect(isLiveNoise(w)).toBe(false)
+    })
+
+    it("a noise transcript runs no agent, says nothing, and is counted in the talk's log", async () => {
+      let asked = 0
+      const { s, orb, said, logs } = session({ transcribe: async () => "(children talking)", ask: async () => { asked++; return "" } })
+      await s.start()
+      talk(orb)
+      await until(() => logs.some((l) => l.includes("dropped: noise")))
+      expect(asked).toBe(0)
+      expect(said).toEqual([])
+      orb.say(JSON.stringify({ type: "stop" }))
+      const room = logs.find((l) => l.includes(" room: "))!
+      expect(room).toMatch(/floor \d\.\d{4}, owner not learned, far voices kept out 0, dropped turns 0 empty \+ 1 noise/)
+      expect(room).not.toMatch(/children/)
+    })
+
+    it("words teach the owner's level, so a far voice after them opens no turn", async () => {
+      let heardN = 0
+      const { s, orb, logs } = session({ transcribe: async () => { heardN++; return "what is on my list" } })
+      await s.start()
+      talk(orb) // the owner, at SPEECH
+      await until(() => logs.some((l) => l.includes("timings")))
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH / 4), ms(900, QUIET)])) // a voice across the room
+      await new Promise((r) => setTimeout(r, 20))
+      expect(heardN).toBe(1)
+      orb.say(JSON.stringify({ type: "stop" }))
+      expect(logs.find((l) => l.includes(" room: "))).toMatch(/owner 0\.2000, far voices kept out 1/)
+    })
   })
 
   it("nothing heard: no agent run", async () => {
