@@ -20,24 +20,27 @@ import android.widget.TextView
 import kotlin.concurrent.thread
 
 /**
- * Talk to AgentX (#1664): the start button. Opened from its own icon, the
- * long-press shortcut or the call's notification. With an agent chosen, it
+ * Talk to AgentX (#1664): the start button. Opened from the app icon's
+ * long-press shortcut or the call's notification (no icon of its own, #2651). With an agent chosen, it
  * rings the watch at once; the first time, it asks which agent.
  */
 class TalkActivity : Activity() {
     companion object {
-        /** The launcher icon and the shortcut: start at once when an agent is chosen. */
+        /** The shortcut: start at once when an agent is chosen. */
         const val ACTION_TALK = "dev.agentx.phone.action.TALK"
         private const val REQ_PERMISSIONS = 1
         private const val REQ_WATCH = 2
         private const val REQ_ROLE = 3
 
-        /** Long-press the app icon: Talk to <agent>. Kept next to Place reminders. */
+        /** Long-press the app icon: Talk to <agent>, kept next to Place reminders.
+         *  Talk has no launcher icon of its own (#2651), so the shortcut is
+         *  there before an agent is chosen too; Talk then asks which agent. */
         fun shortcut(activity: Activity, target: TalkTarget?): ShortcutInfo? {
-            target ?: return null
+            val long = if (target == null) activity.getString(R.string.talk_title)
+                else activity.getString(R.string.talk_to, target.name)
             return ShortcutInfo.Builder(activity, "talk")
                 .setShortLabel(activity.getString(R.string.talk_short))
-                .setLongLabel(activity.getString(R.string.talk_to, target.name))
+                .setLongLabel(long)
                 .setIcon(Icon.createWithResource(activity, R.drawable.ic_talk))
                 .setIntent(Intent(activity, TalkActivity::class.java).setAction(ACTION_TALK))
                 .build()

@@ -26,12 +26,12 @@ If the watch already rings when someone calls the phone, it is ready.
 
 You do this once. The phone remembers the agent until you choose another.
 
-1. **Phone:** open **Talk to AgentX** from the app list. It has its own icon next to **AgentX**.
+1. **Phone:** long-press the **AgentX** icon and tap **Talk**.
 2. **Phone:** under **Choose another agent**, tap the agent you want. Only agents on computers that are online are listed. With more than one computer, each agent shows its computer in brackets.
 
 ## Talk
 
-1. **Phone:** open **Talk to AgentX**, or long-press the **AgentX** icon and tap **Talk**. The first time, Android asks for three things:
+1. **Phone:** long-press the **AgentX** icon and tap **Talk**. The first time, Android asks for three things:
    1. **Phone:** allow the **microphone**. Without it the agent can't hear you.
    2. **Phone:** allow **Nearby devices**. Without it the call stays on the phone's speaker instead of the watch.
    3. **Phone:** allow **notifications**. They give you a **Hang up** button in the notification shade.
