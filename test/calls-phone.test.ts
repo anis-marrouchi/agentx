@@ -192,6 +192,33 @@ describe("Web Push: a call", () => {
     expect(() => new Function(APP_SERVICE_WORKER)).not.toThrow()
   })
 
+  it("the service worker shows a waiting call and its ring as one notification (#2713)", async () => {
+    const listeners: Record<string, (e: any) => void> = {}
+    const shown: Array<{ title: string; opts: any }> = []
+    const self = {
+      addEventListener: (type: string, fn: (e: any) => void) => { listeners[type] = fn },
+      registration: { showNotification: async (title: string, opts: any) => { shown.push({ title, opts }) } },
+      clients: { matchAll: async () => [], claim: async () => {} },
+      skipWaiting: () => {},
+      location: { origin: "https://mac.example.ts.net" },
+    }
+    new Function("self", "caches", "fetch", APP_SERVICE_WORKER)(self, {}, async () => ({}))
+    const push = async (data: unknown) => {
+      let done: Promise<unknown> = Promise.resolve()
+      listeners.push({ data: { json: () => data }, waitUntil: (p: Promise<unknown>) => { done = p } })
+      await done
+    }
+    await push({ title: "Call waiting: Hakim", body: "Test", call: { id: "call-1", state: "waiting", urgent: true } })
+    await push({ title: "Hakim is calling", body: "Test", call: { id: "call-1", state: "ringing", urgent: true } })
+
+    expect(shown.map((s) => s.opts.tag)).toEqual(["call-call-1", "call-call-1"])
+    // The waiting notice is heard but not kept on screen; the ring is.
+    expect(shown[0].opts).toMatchObject({ renotify: true })
+    expect(shown[0].opts.silent).toBeUndefined()
+    expect(shown[0].opts.requireInteraction).toBeUndefined()
+    expect(shown[1].opts).toMatchObject({ renotify: true, requireInteraction: true })
+  })
+
   it("callAppPath escapes the id", () => {
     expect(callAppPath("call-1a2b")).toBe("/app#call=call-1a2b")
   })

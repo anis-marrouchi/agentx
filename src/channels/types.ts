@@ -132,9 +132,13 @@ export interface OutgoingMessage {
   ring?: CallRing
 }
 
+/** "waiting": the call waits for the busy widget (#2713). It shares the
+ *  call's one notification on the phone, which the ring then replaces. */
+export type RingState = "ringing" | "waiting" | "missed"
+
 export interface CallRing {
   callId: string
-  state: "ringing" | "missed"
+  state: RingState
   urgent: boolean
   /** Absolute link that opens the call in the phone app, for ntfy. */
   url?: string

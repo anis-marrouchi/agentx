@@ -1,4 +1,4 @@
-import { callAppPath, type CallRing, type ChannelAdapter, type IncomingMessage, type OutgoingMessage } from "./types"
+import { callAppPath, type CallRing, type RingState, type ChannelAdapter, type IncomingMessage, type OutgoingMessage } from "./types"
 import type { PushStore, PushSubscriptionRow } from "./push-store"
 import type { PushKeys } from "./push-keys"
 import { splitTitle } from "./ntfy"
@@ -59,7 +59,7 @@ const RING_CALL_ID = /^[A-Za-z0-9_-]{4,64}$/
 export function channelRing(v: unknown): CallRing | undefined {
   const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>
   if (typeof r.callId !== "string" || !RING_CALL_ID.test(r.callId)) return undefined
-  if (r.state !== "ringing" && r.state !== "missed") return undefined
+  if (r.state !== "ringing" && r.state !== "waiting" && r.state !== "missed") return undefined
   return { callId: r.callId, state: r.state, urgent: r.urgent === true }
 }
 
@@ -88,7 +88,7 @@ export interface PushPayload {
   /** A voice call (#1605): the service worker shows it as one
    *  notification per call, kept on screen while it rings, and a missed
    *  call replaces it. */
-  call?: { id: string; state: "ringing" | "missed"; urgent: boolean }
+  call?: { id: string; state: RingState; urgent: boolean }
 }
 
 /** What web-push's sendNotification needs; injected so tests stay offline. */
@@ -183,8 +183,10 @@ export class PushAdapter implements ChannelAdapter {
 
   async send(msg: OutgoingMessage & { origin?: string }): Promise<string | void> {
     const keys = this.deps.keys()
+    // A waiting call is a notice, not a ring: it stays off FCM (#2713).
+    const fcmRing = msg.ring?.state === "waiting" ? undefined : msg.ring
     // Without VAPID keys no Web Push can go, but a call still goes over FCM.
-    if (!keys && !(msg.ring && this.deps.fcm)) throw new Error("push: no keys — run `agentx app push-keys` on this node")
+    if (!keys && !(fcmRing && this.deps.fcm)) throw new Error("push: no keys — run `agentx app push-keys` on this node")
     const requested = (msg.chatId || "").trim()
     let device = requested && requested !== "default" ? requested : undefined
     // A relay addressed one of its own phones: only the id it has here, so
@@ -214,7 +216,7 @@ export class PushAdapter implements ChannelAdapter {
     // A call also goes to each phone's own app over FCM, with the same
     // checks as its Web Push rows (#2713).
     const fcmPhones: Array<{ deviceId: string; deviceName: string; token: string }> = []
-    if (msg.ring && this.deps.fcm) {
+    if (fcmRing && this.deps.fcm) {
       for (const t of this.deps.store.fcmTokens(device)) {
         if (onlyOrigin && !t.deviceId.startsWith(onlyOrigin)) continue
         if (!this.deps.deviceActive(t.deviceId)) { this.deps.store.dropFcmToken(t.deviceId); continue }
@@ -261,8 +263,8 @@ export class PushAdapter implements ChannelAdapter {
     }))
     let fcmDelivered = 0
     const fcm = this.deps.fcm
-    if (fcm && msg.ring) {
-      const ring = msg.ring
+    if (fcm && fcmRing) {
+      const ring = fcmRing
       await Promise.all(fcmPhones.map(async (t) => {
         try {
           await fcm.send(t.token, ring, fcm.ringTtlSeconds)

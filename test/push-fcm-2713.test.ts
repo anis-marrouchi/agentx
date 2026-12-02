@@ -162,6 +162,14 @@ describe("PushAdapter with FCM", () => {
     expect(sent).toEqual([])
   })
 
+  it("keeps a call waiting for the busy widget off FCM: it is a notice, not a ring", async () => {
+    store.subscribe({ endpoint: "https://push.example.com/1", p256dh: "k", auth: "a", deviceId: "tok_a", deviceName: "A", publicKey: "pub" })
+    store.setFcmToken({ deviceId: "tok_a", deviceName: "A", token: TOKEN_A })
+    const { sent, fcm } = fcmSpy()
+    await adapter({ fcm }).send({ channel: "push", chatId: "default", text: "Call waiting: Hakim", ring: { ...RING, state: "waiting" } })
+    expect(sent).toEqual([])
+  })
+
   it("rings only the relay's phones, and drops revoked and unregistered tokens", async () => {
     store.setFcmToken({ deviceId: "laptop:tok_a", deviceName: "A (laptop)", token: TOKEN_A })
     store.setFcmToken({ deviceId: "mac:tok_b", deviceName: "B (mac)", token: TOKEN_B })

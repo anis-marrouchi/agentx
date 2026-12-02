@@ -51,6 +51,7 @@ import { ownerFocus } from "@/situations/sources/owner-busy"
 import { callEndedSignal } from "@/situations/sources/calls"
 import { publishSignal } from "@/situations/sources/hub"
 import type { CallsConfig } from "@/daemon/config"
+import type { RingState } from "@/channels/types"
 import { LIVE, type Call, type CallbackRef, type CallKind, type CallStore, type CallUrgency, type RingOn, type Waiting } from "./store"
 
 export const REASON_MAX = 200
@@ -648,7 +649,10 @@ export class CallService {
 
   private async callWaiting(call: Call): Promise<void> {
     const busy = this.deps.config().busy
-    await this.notice(call, busy.title.replaceAll("{agent}", this.name(call.agentId)), busy.notice)
+    // Tagged as the call, so its ring later replaces this notice on the
+    // phone: one notification per call (#2713).
+    await this.notice(call, busy.title.replaceAll("{agent}", this.name(call.agentId)), busy.notice,
+      call.kind === "voice" ? { callId: call.id, state: "waiting", since: this.now() } : undefined)
   }
 
   /** Why the owner cannot take `call` now, and how long it waits. */
@@ -954,7 +958,7 @@ export class CallService {
  *  started, so each ring is its own item for the told-the-owner record. */
 export interface PhoneRing {
   callId: string
-  state: "ringing" | "missed"
+  state: RingState
   since: number
   /** It rings on the widget too: no banner or sound on this computer. */
   widget?: boolean
