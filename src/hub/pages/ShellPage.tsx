@@ -33,6 +33,7 @@ import { AgentSwitch, answeringAgent, useAgentPictures } from "../shell/AgentSwi
 import { PanelGrip, useHistoryNav, useShellPanels, useViewport } from "../shell/PanelGrip"
 import { shellPanelRange, shellWidths, type HubPanelId } from "../shell/panels"
 import { callNote } from "@/calls/call-note"
+import { recapFallback } from "@/daemon/assistant-recap"
 import { rowOpens, runHref } from "../shell/latest"
 import { readTasksView, saveTasksView, shellPane, type TasksView } from "../tasks"
 import { WAITING_URL, waitingCount, waitingList, type WaitingReply } from "../waiting"
@@ -53,7 +54,7 @@ import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
-  AfSkeletonRows, Button, EmptyState, Icon, Sheet, SheetContent, SheetTitle,
+  AfSkeletonRows, Button, EmptyState, Icon, Popover, PopoverContent, PopoverTrigger, Sheet, SheetContent, SheetTitle,
   Tooltip, TooltipContent, TooltipTrigger, cn,
 } from "../ui"
 
@@ -74,7 +75,8 @@ export function shellAgents(reply: RawAgent[] | AgentsReply | null | undefined):
 
 // --- Chat ---
 
-interface ChatMessage { seq: number; role: "user" | "assistant"; content: string; status: "pending" | "done" | "error"; taskId?: string | null }
+/** `recap`: a question's one-line recap, made once by the daemon (#2724). */
+interface ChatMessage { seq: number; role: "user" | "assistant"; content: string; status: "pending" | "done" | "error"; taskId?: string | null; recap?: string }
 /** `node`: the daemon that holds the thread, added by the dashboard. */
 interface ChatThread { node?: string; thread?: { id: string; agentId: string; node: string | null }; messages?: ChatMessage[] }
 
@@ -118,26 +120,74 @@ function CopyAnswer({ text }: { text: string }) {
     return () => clearTimeout(t)
   }, [done])
   return (
-    <div className="mt-1 flex items-center gap-1" data-shell="actions">
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost" size="icon-sm" aria-label={done ? "Copied" : "Copy"} className="size-7 text-muted-foreground"
+          onClick={() => { void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {}) }}
+        >
+          <Icon name={done ? "check" : "copy"} className="size-3.5" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{done ? "Copied" : "Copy"}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The question an answer replies to: the user row before it. Null for a
+ *  daemon call prompt (a system line, not the owner's words). */
+export function askedBefore(messages: ChatMessage[], i: number): ChatMessage | null {
+  for (let j = i - 1; j >= 0; j--) {
+    const m = messages[j]
+    if (m.role === "user") return callNote(m.content) ? null : m
+  }
+  return null
+}
+
+/** What the "What I asked" popover shows (#2724): the recap on top and the
+ *  full words below. A turn with no recap yet shows its first line; a
+ *  request that is its own recap shows once. */
+export function askedView(asked: Pick<ChatMessage, "content" | "recap">): { recap: string; words: string | null } {
+  const recap = asked.recap || recapFallback(asked.content)
+  const words = asked.content.trim()
+  return { recap, words: words && words !== recap ? words : null }
+}
+
+/** "What I asked", on every answer (#2724): an icon button that opens the
+ *  recap of the question and its full words. Esc or a click outside closes it. */
+function WhatIAsked({ asked }: { asked: Pick<ChatMessage, "content" | "recap"> }) {
+  const view = askedView(asked)
+  return (
+    <Popover>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            variant="ghost" size="icon-sm" aria-label={done ? "Copied" : "Copy"} className="size-7 text-muted-foreground"
-            onClick={() => { void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {}) }}
-          >
-            <Icon name={done ? "check" : "copy"} className="size-3.5" />
-          </Button>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="size-7 text-muted-foreground" data-shell="what-i-asked">
+              <Icon name="message-square-quote" className="size-3.5" />
+              <span className="sr-only">What I asked</span>
+            </Button>
+          </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{done ? "Copied" : "Copy"}</TooltipContent>
+        <TooltipContent>What I asked</TooltipContent>
       </Tooltip>
-    </div>
+      <PopoverContent className="flex w-80 flex-col gap-1.5 p-3" data-shell="asked">
+        <p className="text-sm font-medium" data-shell="asked-recap">{view.recap}</p>
+        {view.words ? (
+          <p className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-sm text-muted-foreground" data-shell="asked-words">{view.words}</p>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   )
 }
 
 /** One turn of the chat. A failed answer shows its error with Try again,
  *  which sends the question before it again (P10). `who`: the answering
  *  agent's label, above every answer (#2721). */
-export function ChatTurn({ m, live = "", last = false, onRetry, who }: { m: ChatMessage; live?: string; last?: boolean; onRetry?: () => void; who?: ReactNode }) {
+export function ChatTurn({ m, live = "", last = false, onRetry, who, asked }: {
+  m: ChatMessage; live?: string; last?: boolean; onRetry?: () => void; who?: ReactNode
+  /** The question this answer replies to, for "What I asked" (#2724). */
+  asked?: Pick<ChatMessage, "content" | "recap"> | null
+}) {
   // The daemon's own call prompt is not the owner's message (#2101): a system line.
   const note = m.role === "user" ? callNote(m.content) : ""
   if (note) return <div data-role="system" data-shell="call-note" className="self-center rounded-full bg-muted px-3 py-0.5 text-xs text-muted-foreground">{note}</div>
@@ -154,7 +204,12 @@ export function ChatTurn({ m, live = "", last = false, onRetry, who }: { m: Chat
         : m.role === "assistant" ? (
           <>
             <ChatAnswer md={storedAnswer(m.content)} streaming={false} />
-            {last ? <CopyAnswer text={storedAnswer(m.content)} /> : null}
+            {last || asked ? (
+              <div className="mt-1 flex items-center gap-1" data-shell="actions">
+                {last ? <CopyAnswer text={storedAnswer(m.content)} /> : null}
+                {asked ? <WhatIAsked asked={asked} /> : null}
+              </div>
+            ) : null}
           </>
         )
         : m.content}
@@ -315,6 +370,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
               <ChatTurn
                 key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
                 onRetry={m.status === "error" ? retry(i) : undefined} who={who}
+                asked={m.role === "assistant" ? askedBefore(messages, i) : null}
               />
             ))}
           </div>
