@@ -208,3 +208,22 @@ describe("status line and panel tabs (#2101 R18)", () => {
     expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "plan", "result", "facts", "links"], first: "run" })
   })
 })
+
+describe("the Task page thread names agents (#2557 W5)", () => {
+  it("shows display names, never ids or @ids", async () => {
+    const { createElement } = await import("react")
+    const { renderToStaticMarkup } = await import("react-dom/server")
+    const { Thread } = await import("../src/hub/task/parts")
+    const { TooltipProvider } = await import("../src/hub/ui")
+    const names: Record<string, string> = { "builder-agent": "Builder", "writer-agent": "Writer" }
+    const events = [
+      { at: 1, kind: "reply", who: "builder-agent", text: "Done", mentions: ["writer-agent"] },
+      { at: 2, kind: "handoff", who: "builder-agent", text: "Over to you", route: { from: "builder-agent", to: "writer-agent" } },
+    ]
+    const out = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(Thread, { events, now: 3, nameOf: (id: string) => names[id] || id })))
+    expect(out).toContain(">Builder<")
+    expect(out).toContain("→ Writer")
+    expect(out).not.toContain("builder-agent")
+    expect(out).not.toContain("@writer")
+  })
+})

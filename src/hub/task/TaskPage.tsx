@@ -185,7 +185,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
         </header>
 
         <section data-slot="task-conversation" aria-label="Thread" className="flex flex-col gap-4">
-          <Thread events={events} now={now} />
+          <Thread events={events} now={now} nameOf={nameOf} />
           {view.live && (
             <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
               <TaskRuns runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} part="live" watched={watched} onWatch={setWatched} />

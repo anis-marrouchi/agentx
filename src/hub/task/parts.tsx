@@ -120,7 +120,8 @@ export function LinkRow({ links }: { links: TaskLink[] }) {
 
 // --- The thread ---
 
-export function Thread({ events, now }: { events: TaskEvent[]; now: number }) {
+/** `nameOf` gives an agent's display name, so a line never shows its id (#2557 W5). */
+export function Thread({ events, now, nameOf = (id) => id }: { events: TaskEvent[]; now: number; nameOf?: (id: string) => string }) {
   const folded = foldEvents(events)
   if (!folded.length) return <p className="px-1 text-[13px] text-muted-foreground">Nothing yet. A comment below starts the thread.</p>
   return (
@@ -132,10 +133,10 @@ export function Thread({ events, now }: { events: TaskEvent[]; now: number }) {
             <span className={cn("mt-1 size-1.5 shrink-0 rounded-full", failed ? "bg-destructive" : "bg-muted-foreground/50")} aria-hidden="true" />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{e.who || "Hub"}</span>
+                <span className="font-medium text-foreground">{e.who ? nameOf(e.who) : "Hub"}</span>
                 <span>{EVENT_WORD[e.kind] ?? e.kind}</span>
-                {e.route && <span>→ @{e.route.to}</span>}
-                {(e.mentions ?? []).map((m) => <span key={m}>→ @{m}</span>)}
+                {e.route && <span>→ {nameOf(e.route.to)}</span>}
+                {(e.mentions ?? []).map((m) => <span key={m}>→ {nameOf(m)}</span>)}
                 {failed && <span className="inline-flex items-center gap-1 text-err-ink"><Icon name="circle-alert" className="size-3" />{e.status === "timeout" ? "Timed out" : "Failed"}</span>}
                 {count > 1 && <span className="tabular-nums">×{count}</span>}
                 <Ago at={e.at} now={now} className="ml-auto" />

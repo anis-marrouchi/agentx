@@ -5,7 +5,7 @@
 // known, what yes and no do and when it must be answered, in the same pane,
 // and answers it there (NeedsWizard.tsx AnswerBar). "Go through them" opens
 // the wizard: one at a time, most urgent first (#2499 part 2).
-import { useQuery } from "@tanstack/react-query"
+import { skipToken, useQuery } from "@tanstack/react-query"
 import { useMemo, useState, type ReactNode } from "react"
 import { apiGet } from "../api"
 import { AgentName } from "../feed/parts"
@@ -26,7 +26,7 @@ import { Badge, Button, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, Too
  *  works where no LiveProvider is, such as the chat's questions block);
  *  the id itself when the agent is not known (#2557 W5). */
 export function useAgentNameOf(): (id: string) => string {
-  const live = useQuery<LiveSnapshot>({ queryKey: LIVE_KEY, enabled: false, staleTime: Infinity })
+  const live = useQuery<LiveSnapshot>({ queryKey: LIVE_KEY, queryFn: skipToken, staleTime: Infinity })
   const names = useMemo(() => Object.fromEntries(allAgents(live.data).map((a) => [a.id, a.name || a.id])), [live.data])
   return (id: string) => names[id] || id
 }
