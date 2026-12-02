@@ -763,6 +763,17 @@ describe("presence picks the Mac orb or the phone (#2854)", () => {
     expect(rings()).toHaveLength(1)
   })
 
+  it("a hands-free talk on the orb (busy, no input past awaySeconds): another agent's call waits, the phone stays quiet", async () => {
+    cfg = { ...cfg, phone: { ...cfg.phone, ring: "away" } }
+    phoneAt = now - 30 * 60_000
+    await calls.ringing({ client: "orb", busy: true, idleSeconds: 660 })
+    const r = await place({ agentId: "writer", reason: "Second call" })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.rang).toBe("waiting")
+    expect(r.call).toMatchObject({ ringOn: "orb", ringWhy: "the desktop orb is open; it waits until the owner is free" })
+    expect(rings()).toEqual([])
+  })
+
   it("Mac away and no phone ever seen: the call holds, then rings when he is back at the Mac", async () => {
     await orb({ locked: true })
     const r = await place({ agentId: "writer", reason: "Later is fine" })

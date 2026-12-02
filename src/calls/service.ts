@@ -411,7 +411,7 @@ export class CallService {
     const desk = this.desk()
     if (desk) {
       const here = desk === "orb" ? "the desktop orb is open" : "the desktop orb is not open; AgentX Voice is running"
-      const away = await this.whenAway(call)
+      const away = await this.whenAway(call, desk)
       if (away) return away
       // Busy by its last poll, by a call placed since that it will show
       // first, or by a live talk with another agent.
@@ -489,9 +489,11 @@ export class CallService {
     try { await this.ring(again) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not ring after the talk ended: ${e?.message ?? e}`) }
   /** Presence (#2854): an agent's voice call while the Mac is away rings
    *  the phone when the phone app was used lately, else holds until the
-   *  owner is back. Null: the Mac is not away; ring on the desk as usual. */
-  private async whenAway(call: Call): Promise<Rang | null> {
+   *  owner is back. Null: the Mac is not away, or the desk is busy (a
+   *  hands-free talk has no input, so it is not away): ring or wait on the desk as usual. */
+  private async whenAway(call: Call, desk: RingOn): Promise<Rang | null> {
     if (call.placedBy === "owner") return null
+    if (this.widget.busy || this.otherCalls(call).length) return null
     const p = await this.presence()
     if (p.mac.state !== "away") return null
     const mac = `the Mac is away (${macWhy(p.mac)})`
@@ -499,9 +501,9 @@ export class CallService {
     // its push is the best chance to reach the owner (as a locked Mac did
     // before #2854). Only with no phone at all does the call hold.
     if (p.phone.seenAt !== null) {
-      await this.ringPhone(call, true)
+      const rang = await this.ringPhone(call, true)
       const used = `the phone app was used ${ago(this.now() - p.phone.seenAt)}`
-      this.rangOn(call, "phone", `${mac}; ${used}${p.phone.reachable ? "" : " (not lately, rung anyway)"}; the desktop orb rings too`)
+      this.rangOn(call, rang ? "phone" : desk, `${mac}; ${used}${p.phone.reachable ? "" : " (not lately, rung anyway)"}; the desktop orb rings too`)
       return "widget"
     }
     // Held: no phone to ring. It does not ring anywhere (no ring time) until the owner is back.
