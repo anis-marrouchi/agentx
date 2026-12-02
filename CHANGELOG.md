@@ -2,6 +2,21 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.372.0](https://github.com/anis-marrouchi/agentx/compare/v0.371.0...v0.372.0) (2026-12-02)
+
+
+### Features
+
+* **events:** peer-wake defaults, node root guard and per-peer budget ([#1062](https://github.com/anis-marrouchi/agentx/issues/1062) Event E) ([#2946](https://github.com/anis-marrouchi/agentx/issues/2946)) ([934152d](https://github.com/anis-marrouchi/agentx/commit/934152d7a779b2808a7f941b8a7643a43e8cf03b))
+
+
+### Bug Fixes
+
+* **agents:** queue a second turn on a busy Codex/OpenCode chat ([#2934](https://github.com/anis-marrouchi/agentx/issues/2934)) ([#2935](https://github.com/anis-marrouchi/agentx/issues/2935)) ([d1dbf36](https://github.com/anis-marrouchi/agentx/commit/d1dbf36b958f56abcb9683b790efb2c71679634b))
+* **calls:** the orb sends a hang-up again until the daemon takes it ([#2878](https://github.com/anis-marrouchi/agentx/issues/2878)) ([#2879](https://github.com/anis-marrouchi/agentx/issues/2879)) ([b908df6](https://github.com/anis-marrouchi/agentx/commit/b908df6a8abb4dee63330f257f0ff80651a521f2))
+* **hub:** keep the tool row state word inside its card ([#2936](https://github.com/anis-marrouchi/agentx/issues/2936)) ([#2937](https://github.com/anis-marrouchi/agentx/issues/2937)) ([ad557ed](https://github.com/anis-marrouchi/agentx/commit/ad557edd84013510e66f283ed6d597c55f57d7b9))
+* **voice:** live talk keeps far room voices and noise tags out ([#2848](https://github.com/anis-marrouchi/agentx/issues/2848)) ([#2865](https://github.com/anis-marrouchi/agentx/issues/2865)) ([2e975fa](https://github.com/anis-marrouchi/agentx/commit/2e975fa875325e98272a467ee9bb952aad834fd4))
+
 ## [0.371.0](https://github.com/anis-marrouchi/agentx/compare/v0.370.2...v0.371.0) (2026-12-02)
 
 
