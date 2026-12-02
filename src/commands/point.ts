@@ -15,6 +15,7 @@ import {
 } from "@/decisions/seats/ui-element"
 import { HELPER, HELPER_MISSING, readScreen, rectFor, type ScreenRead } from "@/computer-use/screen"
 import { closeBlocked } from "@/computer-use/candidates"
+import { matchByLabel } from "@/computer-use/act"
 import { daemon } from "@/commands/call"
 import { GUIDE_EXPRESSIONS, GUIDE_HOLD, GUIDE_MARKS } from "@/voice/guide"
 
@@ -185,8 +186,34 @@ export const point = new Command()
       { features: { app: screen.app, candidates: candidates.length, ocr: screen.usedOCR } },
     )
     if (!result) {
-      console.log(chalk.red(`  the ui-element seat is unavailable — set decisions.seats.${UI_ELEMENT_SEAT}.mode`))
-      process.exit(1)
+      // No seat to choose (#2955: it is off on the Mac): the control whose
+      // words match the request, then the words read off the window.
+      let read = screen
+      let pick = matchByLabel(request, read.candidates.filter((c) => rectFor(read, c.id)))
+      if (!pick && !read.usedOCR) {
+        read = await readScreen({ max: Number(opts.max) || 100, request, ocr: "always" }).catch(() => read)
+        pick = matchByLabel(request, read.candidates.filter((c) => rectFor(read, c.id)))
+      }
+      const at = pick ? rectFor(read, pick.id) : null
+      if (!pick || !at) {
+        console.log(chalk.yellow(`  nothing on screen reads "${request}"`) +
+          chalk.dim(` (matched by words: the ${UI_ELEMENT_SEAT} seat is off or unavailable)`))
+        process.exit(2)
+      }
+      const wordBlocked = closeBlocked(pick, request)
+      if (opts.json) {
+        printJson(read, request, read.candidates, at, wordBlocked,
+                  { id: pick.id, confidence: 1, present: null, ranked: [{ id: pick.id, score: 1 }] })
+        if (wordBlocked) process.exit(4)
+        return
+      }
+      if (wordBlocked) {
+        console.log(chalk.yellow(`  the best match, ${chalk.bold(pick.shown ?? pick.label)}, would close a window, tab or app; not pointing at it`))
+        process.exit(4)
+      }
+      console.log(`  ${chalk.green("→")} ${chalk.bold(pick.label)} ` + chalk.dim(`(matched by its words; the ${UI_ELEMENT_SEAT} seat is off)`))
+      await show(at, pick.label, opts)
+      return
     }
 
     const sel = toSelection(result.answers as UIElementAnswers, candidates)

@@ -9,6 +9,7 @@ import type { OutputType } from "@/agent/providers/types"
 import { existsSync, readFileSync } from "fs"
 import { describeQueue } from "@/daemon/voice-queue-api"
 import { describeScreen, type ScreenView } from "@/daemon/screen-api"
+import { describeComputer } from "@/daemon/computer-api"
 import type { QueueView } from "@/voice/speaking-queue"
 import { resolve } from "path"
 import { busyText, callerHeaders } from "@/calls/service"
@@ -861,6 +862,30 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {},
+    },
+  },
+  {
+    name: "agentx_computer",
+    description:
+      "Use this computer's screen with the owner, live (#2955). look: the controls and text in the front window. " +
+      "point: your own drawn cursor glides to target (the words on it) and highlights it, text in its bubble; it never moves the owner's mouse. " +
+      "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
+      "click: target. type: target (the field) and text. key: keys like cmd+l, tab, down. " +
+      "look, point, scroll and open always work; click, type and key only when the owner allowed actions for you, else point and let them do it. " +
+      "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
+      "Asked to show, find, scroll, open, click or fill something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key"] },
+        target: { type: "string", description: "The words on the control or text (point, scroll, click, type), or the address or path (open)." },
+        text: { type: "string", description: "type: what to type. scroll: up/down/left/right and lines. point: the bubble line." },
+        keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
+        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest)." },
+        ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
+        confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
+      },
+      required: ["action"],
     },
   },
   {
@@ -1975,6 +2000,18 @@ async function handleToolCall(
       const res = await daemonFetch(`${daemonUrl()}/screen`)
       if (!res.ok) return { content: [{ type: "text", text: `Could not read what is on the owner's screen: HTTP ${res.status}` }] }
       return { content: [{ type: "text", text: describeScreen(await res.json() as ScreenView) }] }
+    }
+
+    case "agentx_computer": {
+      const agentId = process.env.AGENTX_AGENT_ID
+      if (!agentId) return { content: [{ type: "text", text: "Not done: only an agent's own run can use the screen (AGENTX_AGENT_ID is not set)." }] }
+      const res = await daemonFetch(`${daemonUrl()}/computer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...callerHeaders() },
+        body: JSON.stringify({ ...args, agentId }),
+      })
+      const data = await res.json().catch(() => ({})) as any
+      return { content: [{ type: "text", text: describeComputer(data, res.status) }] }
     }
 
     case "agentx_call_owner": {

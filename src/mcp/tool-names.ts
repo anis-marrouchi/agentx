@@ -25,6 +25,7 @@ export const AGENTX_TOOL_NAMES: readonly string[] = [
   "agentx_lookup",
   "agentx_voice_queue",
   "agentx_screen",
+  "agentx_computer",
   "agentx_call_owner",
   "agentx_camera_ask",
   "agentx_camera_look",

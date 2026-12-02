@@ -2,12 +2,10 @@
 // OCR fallback) and its point/click/type verbs. Kept apart from
 // live-teach.ts so the lesson loop can be tested without a Mac.
 
-import { execFile } from "child_process"
-import { promisify } from "util"
 import { HELPER, readScreen, rectFor } from "@/computer-use/screen"
+import { helperScroll, helperVerb, openOnScreen } from "@/computer-use/act"
 import type { ScreenView, TeachDeps } from "./live-teach"
 
-const run = promisify(execFile)
 
 export async function readScreenView(): Promise<ScreenView> {
   // A drawing app with a shape selected shows ~75 controls (colour, fill,
@@ -21,20 +19,21 @@ export async function readScreenView(): Promise<ScreenView> {
   }
 }
 
-/** Run a helper verb; the helper answers JSON even when it refuses. */
-async function helper(argv: string[]): Promise<string | null> {
-  try {
-    const { stdout } = await run(HELPER, argv)
-    const parsed = JSON.parse(stdout || "{}")
-    return parsed.ok === false ? String(parsed.error ?? "refused") : null
-  } catch (e: any) {
-    try { return String(JSON.parse(e?.stdout || "{}").error ?? e?.message) } catch { return e?.message ?? "failed" }
-  }
-}
+const helper = (argv: string[]) => helperVerb(argv, HELPER)
 
 /** Press or type for real. The helper's own guards still apply: it will
  *  not click what something else covers, nor type into a send field. */
 export const helperAct: TeachDeps["act"] = async (step) => {
+  if (step.action === "open") return { error: (await openOnScreen(step.target)).error }
+  if (step.action === "scroll") {
+    // The wheel scrolls what is under the cursor: go there first.
+    if (step.rect) {
+      const r = step.rect
+      const pointed = await helper(["point", "--x", String(r.x), "--y", String(r.y), "--w", String(r.width), "--h", String(r.height), "--hold", "0.1"])
+      if (pointed) return { error: pointed }
+    }
+    return { error: await helperScroll(step.text) }
+  }
   if (step.action === "key") {
     // "shift+." → --name . --mod shift
     const parts = step.keys.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean)

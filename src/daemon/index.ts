@@ -329,6 +329,10 @@ import { handleGuide, isGuidePath } from "@/daemon/voice-guide-api"
 import { handleFloor, isFloorPath } from "@/daemon/voice-floor-api"
 import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
+import { handleComputer, isComputerPath } from "@/daemon/computer-api"
+import { openOnScreen, readFront } from "@/computer-use/act"
+import { helperAct } from "@/voice/live-teach-screen"
+import { wantsScreen } from "@/daemon/voice-presence"
 import { CallService, SUMMARY_PROMPT } from "@/calls/service"
 import { callAppPath, type CallRing, type OutgoingMessage } from "@/channels/types"
 import { phonePublicUrl } from "@/notify/phone-link"
@@ -6438,6 +6442,28 @@ export class AgentXDaemon {
         this.json(res, reply.status, reply.body)
         return
       }
+      // An agent session using this screen (#2955). Gated by isMeshGatedPath before this point.
+      if (isComputerPath(path)) {
+        const body = req.method === "POST" ? await readBody(req) : {}
+        const h = (name: string) => { const v = req.headers[name]; return (Array.isArray(v) ? v[0] : v) || undefined }
+        const proof = { taskId: h("x-agentx-task"), channel: h("x-agentx-channel"), chatId: h("x-agentx-chat") }
+        const reply = await handleComputer({
+          isRunningTurn: (id, p) => !!this.registry.findRunningTurn(id, p.taskId ? { taskId: p.taskId } : { channel: p.channel, chatId: p.chatId }),
+          allowActions: (id) => presenceLook(id, this.config.agents[id]).allowActions,
+          floorHeldByOther: (id) => {
+            const f = this.voiceTalk.floor.view()
+            return f.held && f.agentId !== id ? f.holder ?? "someone" : null
+          },
+          pointer: (id) => this.voiceTalk.presence.pointer(id),
+          read: readFront,
+          scroll: (text, rect) => helperAct({ action: "scroll", text, rect }).then((r) => r.error),
+          open: (target) => openOnScreen(target),
+          press: helperAct,
+          log: (m) => this.log(m),
+        }, req.method || "GET", body, proof)
+        this.json(res, reply.status, reply.body)
+        return
+      }
       // An agent watching the phone camera. Gated by isMeshGatedPath before this point.
       if (isCameraPath(path)) {
         if (!this.cameraWatch) { this.json(res, 404, { error: "Calls are off on this computer. Set channels.webrtc.enabled to true in agentx.json." }); return }
@@ -10474,8 +10500,9 @@ export class AgentXDaemon {
             // seat, decided on every voice turn). When the seat is active and
             // says teach, watch or act, a live lesson on this screen answers
             // instead of a full agent turn; the app only speaks the hand-off.
-            // Remote agents have no presence on this screen.
-            const presence = remote || liveTask ? null : await this.voiceTalk.presence.decide(agentId, message)
+            // Remote agents have no presence on this screen. A live talk
+            // turn skips the check unless it asks for the screen (#2955).
+            const presence = remote || (liveTask && !wantsScreen(message)) ? null : await this.voiceTalk.presence.decide(agentId, message)
             if (presence?.seat === "active" && (presence.mode === "teach" || presence.mode === "watch" || presence.mode === "act")) {
               const started = this.voiceTalk.startLesson(agentId, message, presence.mode, presence.app ?? undefined)
               if (started.status === 201) {

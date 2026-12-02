@@ -62,7 +62,9 @@ const THIN_TREE = 6
  *  between, and the candidate cap still bounds what reaches the model. */
 export const READ_MAX = 1000
 
-export async function readScreen(opts: { max?: number; ocr?: boolean; request?: string } = {}): Promise<ScreenRead> {
+/** `ocr`: false never, "always" even over a rich tree (web pages publish
+ *  little of their text), otherwise only when the tree is thin. */
+export async function readScreen(opts: { max?: number; ocr?: boolean | "always"; request?: string } = {}): Promise<ScreenRead> {
   if (!existsSync(HELPER)) throw new Error(HELPER_MISSING)
 
   const { stdout } = await run(HELPER, ["read", "--max", String(READ_MAX)], { maxBuffer: 8 * 1024 * 1024 })
@@ -74,7 +76,7 @@ export async function readScreen(opts: { max?: number; ocr?: boolean; request?: 
   const candidates = buildCandidates(snap.elements, opts.max ?? 60, { request: opts.request })
   const ocrRects = new Map<number, { x: number; y: number; width: number; height: number }>()
 
-  const wantOCR = opts.ocr !== false && candidates.length < THIN_TREE
+  const wantOCR = opts.ocr === "always" || (opts.ocr !== false && candidates.length < THIN_TREE)
   if (!wantOCR) {
     return {
       app: snap.app, window: snap.window ?? null,

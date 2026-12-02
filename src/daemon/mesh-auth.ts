@@ -114,6 +114,8 @@ export function isMeshGatedPath(path: string): boolean {
     // Calls agents place to the owner (calls-api.ts): the reasons are
     // agent-written text, and a call makes this host ring and speak.
     path === "/calls" || path.startsWith("/calls/") ||
+    // An agent session acting on this host's screen (#2955).
+    path === "/computer" ||
     // An agent watching the phone camera (camera-api.ts): a look runs the
     // agent's turn, and a snapshot writes a picture of the owner's
     // surroundings to disk.
