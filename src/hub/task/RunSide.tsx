@@ -66,7 +66,7 @@ export default function RunSide({ runs, taskNode, live, run, now, nameOf, watche
               <span className="shrink-0 font-medium">{shown !== current ? "An earlier run" : going ? "This run" : "Last run"}</span>
               <span className="truncate text-xs text-muted-foreground">{nameOf(shown.agentId)}{shown.at > 0 && <> · <Ago at={shown.at} now={now} /></>}</span>
             </span>
-            {going ? <AfStateLabel state="running" label="Running" /> : null}
+            {going ? <AfStateLabel state="running" label="Working" /> : null}
             {shown !== current ? <Button variant="outline" size="xs" onClick={() => setPicked(null)}>Current run</Button> : null}
             <Button variant="ghost" size="icon-xs" aria-label="Reload" title="Reload" onClick={reload}>
               <Icon name="refresh-cw" className="size-3.5" />
