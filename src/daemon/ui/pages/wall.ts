@@ -343,6 +343,7 @@ ${dashboard}
         <span class="fd-switch" id="wall-switch" role="tablist" aria-label="Show as"><button type="button" role="tab" data-view="feed" class="is-on">${hubIcon("rows-3")}Feed</button><button type="button" role="tab" data-view="list">${hubIcon("table")}List</button></span>
         <span class="ax-wall__switch" id="wall-act-switch" aria-label="Show as" hidden><button type="button" class="is-on" aria-pressed="true">Feed</button><a href="/activity" title="The classic lane view, and the Map">Timeline</a></span>
         <a class="ax-btn ax-btn--ghost wwf__new" id="wall-wf-new" href="#page=editor&amp;e-new=1" hidden>New workflow</a>
+        <span class="wc__acts" id="wall-cost-acts" hidden><button type="button" class="ax-btn ax-btn--sm" data-slot="button" data-size="sm" id="wall-cost-csv" data-ccsv>${hubIcon("download", "", 14)}Export CSV</button><button type="button" class="ax-btn ax-btn--sm" data-slot="button" data-size="sm" data-cbudgets>Budgets</button></span>
         <div class="fd-tools" id="wall-tools">${feedToolsHtml()}</div>
         <a class="wbl is-wait" id="wall-build" href="#page=live" aria-hidden="true">&nbsp;</a>${hubPanelReopenHtml()}${hubSearchButtonHtml()}${wallChatButtonHtml()}</div>
     </header>

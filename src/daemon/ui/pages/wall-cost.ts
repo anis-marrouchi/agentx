@@ -21,6 +21,7 @@
 // /api/admin/wall/budget behind the Wall's owner-only guard (wall-cost.client.ts).
 
 import { HUB_PATH } from "../hub-name"
+import { icon } from "../icons"
 
 /** Where the Cost page lives; /admin/cost and /cost send here. */
 export const WALL_COST_HREF = `${HUB_PATH}#status=open&view=cost`
@@ -284,7 +285,9 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
     return "$" + n.toFixed(dp == null ? 2 : dp)
   }
   const tok = (n: number): string => !n ? "0" : n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n))
-  const pct = (x: number): string => (x > 0 ? "▲ " : x < 0 ? "▼ " : "") + Math.abs(Math.round(x * 100)) + "%"
+  const SVG = costPageHtml.svg
+  // A rise is muted like a fall; red is kept for a reached cap (C6, C9).
+  const pct = (x: number): string => (x > 0 ? SVG.up : x < 0 ? SVG.down : "") + Math.abs(Math.round(x * 100)) + "%"
   const name = (id: string): string => names[id] || id
   const span = m.range > 0 ? "the last " + m.range + " days" : "every day kept"
   const spark = (vals: number[], cls: string, label: string): string => {
@@ -299,11 +302,12 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
       : '<span class="k">This month\'s total is not available: the budgets could not be read.</span>') + "</div>" +
     '<div class="wc__kpis">' +
       (m.spendToday != null ? "<span>Today <b>" + usd(m.spendToday) + "</b></span>" : "") +
-      (m.spend7d != null ? "<span>7 days <b>" + usd(m.spend7d) + "</b>" + (m.wow ? ' <i class="' + (m.wow > 0 ? "up" : "down") + '">' + pct(m.wow) + " vs the week before</i>" : "") + "</span>" : "") +
+      (m.spend7d != null ? "<span>7 days <b>" + usd(m.spend7d) + "</b>" + (m.wow ? ' <i class="' + (m.wow > 0 ? "up" + (m.month && m.month.state === "paused" ? " is-over" : "") : "down") + '">' + pct(m.wow) + " vs the week before</i>" : "") + "</span>" : "") +
     "</div>" + spark(m.spark30, "wc__spark30", "Spend per day, last 30 days") + "</header>"
 
-  const tabs = '<div class="ax-wall__views wc__tabs" role="tablist" aria-label="Range">' + [7, 14, 30, 90, 0].map((n) =>
-    '<button type="button" role="tab" data-crange="' + n + '" class="' + (m.range === n ? "is-on" : "") + '" aria-selected="' + (m.range === n ? "true" : "false") + '">' + (n ? n + " days" : "All") + "</button>").join("") + "</div>"
+  // The one range control: the shared Tabs (components.ts tabs()), with data-crange for the page's click.
+  const tabs = '<div class="ax-tabs wc__tabs" data-slot="tabs-list" role="tablist" aria-label="Range">' + [7, 14, 30, 90, 0].map((n) =>
+    '<button type="button" role="tab" class="ax-tabs__tab" data-slot="tabs-trigger" data-crange="' + n + '" aria-selected="' + (m.range === n ? "true" : "false") + '" tabindex="' + (m.range === n ? "0" : "-1") + '">' + (n ? n + " days" : "All") + "</button>").join("") + "</div>"
 
   // One reason once: "a, b (this dashboard has no address for it)".
   const whys: Record<string, string[]> = {}
@@ -328,7 +332,7 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
       if (!x || !max) return ""
       const h = (x / max) * 100
       y -= h
-      return '<rect class="wc-s' + (k < m.top.length ? k : 5) + '" x="' + (i * w + w * 0.1).toFixed(2) + '" y="' + y.toFixed(2) + '" width="' + (w * 0.8).toFixed(2) + '" height="' + h.toFixed(2) + '"><title>' + esc(m.dates[i] + " · " + (k < m.top.length ? name(m.top[k]) : "others") + " · " + usd(x)) + "</title></rect>"
+      return '<rect class="wc-s' + (k < m.top.length ? k : 5) + '" x="' + (i * w + w * 0.1).toFixed(2) + '" y="' + y.toFixed(2) + '" width="' + (w * 0.8).toFixed(2) + '" height="' + h.toFixed(2) + '" data-tip="' + esc(m.dates[i] + ": " + (k < m.top.length ? name(m.top[k]) : "others") + " " + usd(x)) + '"></rect>'
     }).join("")
   }).join("")
   const legend = m.top.map((id, k) => '<span><i class="wc-s' + k + '"></i>' + esc(name(id)) + "</span>").join("") +
@@ -340,15 +344,15 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
 
   const rows = m.agents.length ? '<ol class="wc__rows">' + m.agents.map((a) => {
     const bar = a.cap
-      ? '<span class="wc__bar' + (a.state === "paused" ? " is-err" : a.state === "warn" ? " is-warn" : "") + '" title="' + esc("Month: " + usd(a.monthSpent || 0) + " of " + usd(a.cap)) + '"><i style="width:' + Math.min(100, ((a.monthSpent || 0) / a.cap) * 100).toFixed(1) + '%"></i></span><small>' + usd(a.monthSpent || 0) + " of " + usd(a.cap) + " this month</small>"
+      ? '<span class="wc__bar' + (a.state === "paused" ? " is-err" : a.state === "warn" ? " is-warn" : "") + '" aria-hidden="true"><i style="width:' + Math.min(100, ((a.monthSpent || 0) / a.cap) * 100).toFixed(1) + '%"></i></span><small>' + usd(a.monthSpent || 0) + " of " + usd(a.cap) + " this month</small>"
       : "<small>no cap</small>"
     const np = a.unpriced ? a.unpriced + " not priced" : a.unpricedMonth ? a.unpricedMonth + " not priced this month" : ""
     // Picks this agent in the budgets form, on the machine it runs on. Only when the budgets were read.
-    const capBtn = m.month ? ' <button type="button" class="wc__link" data-ccap="' + esc(a.id) + '" title="' + esc("Set the monthly cap of " + name(a.id)) + '">' + (a.cap ? "Change cap" : "Set a cap") + "</button>" : ""
-    return '<li class="wc__row"><button type="button" class="wc__who" data-cagent="' + esc(a.id) + '" title="' + esc(name(a.id)) + ': profile and posts">' +
+    const capBtn = m.month ? ' <button type="button" class="wc__link" data-ccap="' + esc(a.id) + '">' + (a.cap ? "Change cap" : "Set a cap") + '<span class="ax-sr"> of ' + esc(name(a.id)) + "</span></button>" : ""
+    return '<li class="wc__row"><button type="button" class="wc__who" data-cagent="' + esc(a.id) + '">' +
         (avatarOf ? avatarOf(a.id) : "") + "<span><b>" + esc(name(a.id)) + "</b><small>@" + esc(a.id) + "</small></span></button>" +
       '<span class="wc__amt"><b>' + usd(a.spend) + "</b>" +
-        (a.change == null ? (a.spend && m.range > 0 ? '<i class="new">new</i>' : "") : '<i class="' + (a.change > 0 ? "up" : a.change < 0 ? "down" : "") + '">' + pct(a.change) + "</i>") + "</span>" +
+        (a.change == null ? (a.spend && m.range > 0 ? '<i class="new">new</i>' : "") : '<i class="' + (a.change > 0 ? "up" + (a.state === "paused" ? " is-over" : "") : a.change < 0 ? "down" : "") + '">' + pct(a.change) + "</i>") + "</span>" +
       '<span class="wc__cap">' + bar + capBtn + "</span>" +
       '<span class="wc__runs">' + a.runs + " run" + (a.runs === 1 ? "" : "s") + (a.perRun != null ? " · " + usd(a.perRun) + " per run" : "") +
         (np ? ' · <b class="wc__np">' + np + "</b>" : "") + "</span></li>"
@@ -362,8 +366,7 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
       "<li><span>" + esc(name(x.id)) + "</span><b>" + usd(x.week) + "</b><small>" + (x.before ? pct((x.week - x.before) / x.before) : "new") + " vs " + usd(x.before) + "</small></li>").join("") + "</ul>"
       : '<p class="k">No change against the week before.</p>') +
     "<h3>Cache</h3><p>" + (m.cacheHit == null ? '<span class="k">No input tokens in this range.</span>' : "<b>" + Math.round(m.cacheHit * 100) + "%</b> of input read from the cache, about <b>" + usd(m.cacheSaved) + "</b> saved") + "</p>" +
-    "<h3>Runs without a cost</h3><p>" + unpricedRail + "</p>" +
-    '<p class="wc__acts"><button type="button" class="ax-btn ax-btn--ghost" data-ccsv>Export CSV</button> <a href="#wall-cost-budgets" data-cbudgets>Budgets</a></p></aside>'
+    "<h3>Runs without a cost</h3><p>" + unpricedRail + "</p></aside>"
 
   // The rest of the classic page, folded: KPIs, token mix, cache, daily table.
   const t = m.tokens, tt = t.input + t.output + t.cacheRead + t.cacheCreate
@@ -404,6 +407,19 @@ export function costPageHtml(m: CostPageModel, names: Record<string, string>, av
   return '<div class="wc">' + head + tabs + sum + chart + '<div class="wc__grid">' + rows + rail + "</div>" + details +
     '<section id="wall-cost-budgets" class="wc__budgets" aria-label="Monthly budgets">' + (v.budgetsHtml || "") + "</section></div>"
 }
+// Lucide (icons.ts), size-3.5 in the dense figures. injectFns writes this
+// property into the page with the function (inject.ts).
+costPageHtml.svg = { up: icon("trending-up", 14, "wc__trend"), down: icon("trending-down", 14, "wc__trend") }
+
+/** A failed read, said where it happened, with Retry beside it (C15): the
+ *  markup of components.ts errorLine(), which a shipped function cannot
+ *  import. The page's click handler reads data-cretry. */
+export function costRetryHtml(message: string): string {
+  const esc = (s: unknown): string => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c])
+  return '<div class="ax-error" data-slot="error" role="alert"><span>' + esc(message) + "</span>" +
+    '<button type="button" class="ax-btn ax-btn--ghost ax-btn--sm" data-slot="button" data-size="sm" data-cretry>' + costRetryHtml.svg.retry + "Retry</button></div>"
+}
+costRetryHtml.svg = { retry: icon("refresh-cw", 14) }
 
 /** One machine's budgets, for the budgets section: its name, where to send a change, and its reply. */
 export interface CostBudgetMachine { name: string; peer: string | null; budgets: BudgetsReply | null }
@@ -418,7 +434,7 @@ export function costBudgetsHtml(machines: CostBudgetMachine[], form: { machine?:
   const usd = (x: number): string => { const n = Number(x) || 0; return n === 0 ? "$0" : Math.abs(n) >= 10000 ? "$" + (n / 1000).toFixed(1) + "K" : "$" + n.toFixed(2) }
   const ok = machines.filter((x) => x.budgets && x.budgets.fleet)
   const head = '<h2 class="wc__h">Monthly budgets</h2><p class="ax-wall__count">Spend this month (UTC) against each cap. A cap pauses the agent, the project or every agent once it is reached, until the month ends or you raise it.</p>'
-  if (!ok.length) return head + '<p class="ax-wall__empty">The budgets could not be read. Select Refresh to try again.</p>'
+  if (!ok.length) return head + costRetryHtml("The budgets could not be read.")
   const multi = ok.length > 1
   const line = (label: string, b: BudgetRowLike): string => {
     // One status per cap: On track, Near cap, Paused or No cap.

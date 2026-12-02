@@ -49,8 +49,8 @@ export function profileSpendHtml(budgets: { agents?: Array<SpendRow & { agentId:
     : row.state === "warn" ? '<span class="chip chip--warn">near cap</span>'
     : ""
   const unpriced = row.unpricedRuns
-    ? ' <span title="Runs on a model with no price, such as a local model. The cap does not count them.">· ' + Number(row.unpricedRuns) + " not priced</span>"
+    ? ' <span>· ' + Number(row.unpricedRuns) + " not priced, so the cap does not count them</span>"
     : ""
   return '<div class="wpf__spend">' + text + unpriced + (chip ? " " + chip : "") +
-    ' <a href="#status=open&amp;view=cost" title="Spend and caps for every agent; raise a cap there">Cost</a></div>'
+    ' <a href="#status=open&amp;view=cost">Raise a cap on Cost</a></div>'
 }

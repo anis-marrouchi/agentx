@@ -92,21 +92,32 @@ describe("Wall Cost page numbers (#1423)", () => {
     const m = costPageModel(buildCost(db!, 60), BUDGETS, 30)
     const html = costPageHtml(m, { coder: "Coder", pm: "Planner" })
     expect(html).toContain("<b>$97.50</b> this month of $500.00")
-    expect(html).toMatch(/data-crange="30" class="is-on" aria-selected="true">30 days/)
+    // One range control, the shared Tabs (Hub review batch 14, page 21).
+    expect(html).toMatch(/class="ax-tabs__tab" data-slot="tabs-trigger" data-crange="30" aria-selected="true" tabindex="0">30 days/)
+    expect(html.match(/role="tablist"/g)).toHaveLength(1)
+    // Trends are lucide icons, muted; red only past a reached cap. No glyphs, no title= tooltips.
+    expect(html).toContain("lucide-trending-up")
+    expect(html).not.toMatch(/[▲▼]/)
+    expect(html).not.toContain("is-over")
+    expect(html).not.toContain("title=")
+    expect(html).not.toContain("<title>")
+    expect(html).toContain('data-tip="2026-')
     expect(html).toContain('data-crange="7"')
     expect(html).toContain('data-crange="90"')
     expect(html).toContain('<button type="button" class="wc__who" data-cagent="coder"')
     expect(html).toContain("$85.00 of $100.00 this month")
     expect(html).toContain('class="wc__bar is-warn"')
     // Each row links to the budgets form for that agent; none when the budgets were not read.
-    expect(html).toContain('data-ccap="pm" title="Set the monthly cap of Planner">Change cap</button>')
-    expect(html).toContain('data-ccap="local" title="Set the monthly cap of local">Set a cap</button>')
+    expect(html).toContain('data-ccap="pm">Change cap<span class="ax-sr"> of Planner</span></button>')
+    expect(html).toContain('data-ccap="local">Set a cap<span class="ax-sr"> of local</span></button>')
     expect(costPageHtml(costPageModel(buildCost(db!, 60), null, 30), {})).not.toContain("data-ccap")
     expect(html).toContain("Biggest movers this week")
     // Everything the classic page did is here (#1449): CSV, budgets, details.
     expect(html).not.toContain("/admin/cost")
-    expect(html).toContain("data-ccsv>Export CSV</button>")
-    expect(html).toContain('href="#wall-cost-budgets"')
+    // Export CSV and Budgets sit in the pane header's action slot (wall.ts), not in the rail.
+    expect(html).not.toContain("data-ccsv")
+    const page = renderWallPage()
+    expect(page).toMatch(/id="wall-cost-acts" hidden>.*lucide-download.*Export CSV<\/button>.*data-cbudgets>Budgets<\/button>/)
     expect(html).toContain("Show details: tokens, cache and every day")
     // The budgets form comes only from costBudgetsHtml.
     expect(html).not.toMatch(/<form|<input|method=/)
@@ -233,6 +244,10 @@ describe("Everything /admin/cost did, on the Wall (#1423, #1449)", () => {
     expect(two).toContain('<option value="agent:builder">Agent @builder</option>')
     expect(two).not.toContain('value="agent:pm"')
     expect(costBudgetsHtml([{ name: "node-a", peer: null, budgets: null }], {})).toContain("The budgets could not be read.")
+    // A failed read gives Retry where it failed, not "Select Refresh" (C15).
+    const failed = costBudgetsHtml([{ name: "node-a", peer: null, budgets: null }], {})
+    expect(failed).toMatch(/class="ax-error" data-slot="error" role="alert">.*data-cretry>.*Retry<\/button>/)
+    expect(failed).not.toContain("Select Refresh")
   })
 })
 

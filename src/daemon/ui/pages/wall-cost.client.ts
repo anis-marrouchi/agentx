@@ -84,6 +84,7 @@ export const WALL_COST_SCRIPT = String.raw`
   function renderCost(view) {
     var on = view === 'cost';
     $('wall-cost').hidden = !on;
+    $('wall-cost-acts').hidden = !on;
     var all = costBudgets(), f = all && all.fleet;
     var n = $('wall-cost-n');
     n.textContent = f ? money(f.spentUsd || 0) : '';
@@ -97,7 +98,8 @@ export const WALL_COST_SCRIPT = String.raw`
     var a = document.activeElement;
     if (a && a.id && /^cb-/.test(a.id)) return;
     var budgetsHtml = costBudgetsHtml(costBudgetMachines(), C.form);
-    $('wall-cost').innerHTML = C.error ? '<p class="ax-wall__empty" role="alert">Could not read the cost: ' + esc(C.error) + '. The rest of the ${HUB_NAME} still works. Select Refresh to try again.</p>' +
+    $('wall-cost-csv').disabled = !C.data;
+    $('wall-cost').innerHTML = C.error ? costRetryHtml('Could not read the cost: ' + C.error + '. The rest of the ${HUB_NAME} still works.') +
         '<section class="wc__budgets" aria-label="Monthly budgets">' + budgetsHtml + '</section>'
       : !C.data ? '<p class="ax-wall__empty">Loading…</p>'
       : costPageHtml(costPageModel(C.data, all, C.range), costNames(), function (id) { return avatar(id, 'sm'); },
@@ -145,8 +147,14 @@ export const WALL_COST_SCRIPT = String.raw`
     render();
   }
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-crange],[data-cagent],[data-ccap],[data-ccsv],[data-cfilter],[data-cdetails],[data-cbudgets]');
+    var t = ev.target.closest('[data-crange],[data-cagent],[data-ccap],[data-ccsv],[data-cfilter],[data-cdetails],[data-cbudgets],[data-cretry]');
     if (!t) return;
+    // Retry beside a failed read: read the cost and every machine's budgets again.
+    if (t.hasAttribute('data-cretry')) {
+      C.data = null; C.error = ''; C.key = ''; C.peerBudgets = {};
+      getJson('/api/admin/observability/budgets').then(function (d) { S.budgets = d; render(); }, function () {});
+      render(); return;
+    }
     if (t.hasAttribute('data-crange')) {
       var r = Number(t.getAttribute('data-crange'));
       C.range = r > 0 ? r : 0; C.data = null; C.error = ''; C.key = '';
@@ -188,13 +196,14 @@ export const WALL_COST_SCRIPT = String.raw`
 export const WALL_COST_CSS = `
 .wc__head { display: grid; grid-template-columns: 1fr 160px; gap: 4px 12px; align-items: center; margin-bottom: 8px; }
 .wc__big { font-size: var(--ax-fs-group); }
-.wc__big b { font-size: 1.6em; font-weight: 700; }
+.wc__big b { font-size: var(--ax-fs-pane); font-weight: var(--ax-fw-strong); font-variant-numeric: tabular-nums; }
 .wc__kpis { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ax-text-2); font-size: var(--ax-fs-sm); }
 .wc__kpis i, .wc__amt i, .wc__rail small { font-style: normal; color: var(--ax-muted); font-size: var(--ax-fs-xs); margin-left: 4px; }
-.wc i.up { color: var(--ax-red-ink, var(--ax-err)); } .wc i.down { color: var(--ax-green-d); }
+.wc i.up, .wc i.down { color: var(--ax-muted); } .wc i.is-over { color: var(--ax-red-ink, var(--ax-err)); }
+.wc__trend { vertical-align: -2px; margin-right: 2px; }
 .wc__spark30 { grid-column: 2; grid-row: 1 / span 2; width: 160px; height: 40px; }
 .wc svg polyline { fill: none; stroke: var(--ax-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.wc__tabs { margin: 0 0 8px; border-bottom: 1px solid var(--ax-border); }
+.wc__tabs { margin: 0 0 8px; }
 .wc__warn { margin: 0 0 8px; padding: 6px 10px; border-radius: var(--ax-radius-sm); background: color-mix(in oklch, var(--ax-amber) 14%, transparent); font-size: var(--ax-fs-sm); }
 .wc__chart { margin: 0 0 12px; }
 .wc__chart svg { width: 100%; height: 160px; display: block; background: var(--ax-surface); border-radius: var(--ax-radius-sm); }
@@ -227,8 +236,9 @@ export const WALL_COST_CSS = `
 .wc__rail li { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; padding: 2px 0; }
 .wc__rail li small { grid-column: 1 / -1; margin: 0; }
 .wc__rail p { margin: 0 0 4px; }
-.wc__acts { display: flex; gap: 10px; align-items: center; margin-top: 8px !important; }
-.wc__acts .ax-btn { font-size: var(--ax-fs-xs); padding: 3px 12px; }
+/* Export CSV and Budgets in the pane header's action slot (wall.ts). */
+.ax-wall__titlebar .wc__acts { display: inline-flex; gap: 8px; margin-left: 8px; }
+.ax-wall__titlebar .wc__acts[hidden] { display: none; }
 .wc .k { color: var(--ax-muted); }
 /* Details: the classic page's KPIs, token mix, cache and daily table. */
 .wc__more { margin: 14px 0 0; border-top: 1px solid var(--ax-border); padding-top: 10px; }
@@ -237,7 +247,7 @@ export const WALL_COST_CSS = `
 .wc__cache { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 .wc__grid4 div, .wc__cache div { background: var(--ax-surface); border-radius: var(--ax-radius); padding: 8px 10px; min-width: 0; }
 .wc__grid4 dt, .wc__cache dt { font-size: var(--ax-fs-xs); color: var(--ax-muted); }
-.wc__grid4 dd, .wc__cache dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wc__grid4 dd, .wc__cache dd { margin: 0; font-weight: var(--ax-fw-strong); font-variant-numeric: tabular-nums; }
 .wc__grid4 dd small { display: block; font-weight: 400; color: var(--ax-muted); font-size: var(--ax-fs-xs); }
 .wc__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .wc__mix { list-style: none; margin: 0; padding: 0; font-size: var(--ax-fs-sm); }
@@ -246,7 +256,7 @@ export const WALL_COST_CSS = `
 .wc-m { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
 .wc-m.in { background: var(--ax-accent); } .wc-m.out { background: var(--ax-green); } .wc-m.cr { background: var(--ax-amber); } .wc-m.cw { background: var(--ax-muted); }
 .wc__chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
-.wc__chips button { font: inherit; font-size: var(--ax-fs-xs); font-weight: 600; background: var(--ax-bg); color: var(--ax-text); border: 1px solid var(--ax-border-2); border-radius: var(--ax-radius-md); padding: 3px 12px; cursor: pointer; }
+.wc__chips button { font: inherit; font-size: var(--ax-fs-xs); font-weight: 500; background: var(--ax-bg); color: var(--ax-text); border: 1px solid var(--ax-border-2); border-radius: var(--ax-radius-md); padding: 3px 12px; cursor: pointer; }
 .wc__chips button[aria-pressed="true"] { background: var(--ax-text); color: var(--ax-bg); border-color: var(--ax-text); }
 .wc__scroll { overflow-x: auto; }
 .wc__daily td { white-space: nowrap; }

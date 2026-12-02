@@ -34,6 +34,7 @@ import CircleX from "lucide-static/dist/esm/icons/circle-x.js"
 import Clock from "lucide-static/dist/esm/icons/clock.js"
 import Contrast from "lucide-static/dist/esm/icons/contrast.js"
 import Copy from "lucide-static/dist/esm/icons/copy.js"
+import Download from "lucide-static/dist/esm/icons/download.js"
 import Ellipsis from "lucide-static/dist/esm/icons/ellipsis.js"
 import ExternalLink from "lucide-static/dist/esm/icons/external-link.js"
 import Eye from "lucide-static/dist/esm/icons/eye.js"
@@ -89,6 +90,8 @@ import Tag from "lucide-static/dist/esm/icons/tag.js"
 import Terminal from "lucide-static/dist/esm/icons/terminal.js"
 import Timer from "lucide-static/dist/esm/icons/timer.js"
 import Trash2 from "lucide-static/dist/esm/icons/trash-2.js"
+import TrendingDown from "lucide-static/dist/esm/icons/trending-down.js"
+import TrendingUp from "lucide-static/dist/esm/icons/trending-up.js"
 import TriangleAlert from "lucide-static/dist/esm/icons/triangle-alert.js"
 import Unplug from "lucide-static/dist/esm/icons/unplug.js"
 import Users from "lucide-static/dist/esm/icons/users.js"
@@ -122,6 +125,7 @@ const SVG = {
   "clock": Clock,
   "contrast": Contrast,
   "copy": Copy,
+  "download": Download,
   "ellipsis": Ellipsis,
   "external-link": ExternalLink,
   "eye": Eye,
@@ -177,6 +181,8 @@ const SVG = {
   "terminal": Terminal,
   "timer": Timer,
   "trash-2": Trash2,
+  "trending-down": TrendingDown,
+  "trending-up": TrendingUp,
   "triangle-alert": TriangleAlert,
   "unplug": Unplug,
   "users": Users,
