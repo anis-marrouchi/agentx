@@ -48,7 +48,10 @@ export class PushStore {
       CREATE INDEX IF NOT EXISTS push_subscriptions_device ON push_subscriptions(device_id);
       CREATE TABLE IF NOT EXISTS push_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, title TEXT NOT NULL,
-      body TEXT NOT NULL, url TEXT, delivered INTEGER NOT NULL, device_id TEXT);`)
+      body TEXT NOT NULL, url TEXT, delivered INTEGER NOT NULL, device_id TEXT);
+      CREATE TABLE IF NOT EXISTS push_fcm_tokens (
+      device_id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, device_name TEXT NOT NULL,
+      created_at INTEGER NOT NULL);`)
     this.prefs = new PushPrefs(db)
   }
 
@@ -91,6 +94,28 @@ export class PushStore {
     }))
   }
 
+  /** The phone app's FCM token (#2713): one per phone. A token belongs to
+   *  one app install, so a phone re-paired under a new id takes it over. */
+  setFcmToken(row: { deviceId: string; deviceName: string; token: string }, now = Date.now()): void {
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM push_fcm_tokens WHERE token = ? AND device_id != ?").run(row.token, row.deviceId)
+      this.db.prepare("INSERT OR REPLACE INTO push_fcm_tokens (device_id, token, device_name, created_at) VALUES (?, ?, ?, ?)")
+        .run(row.deviceId, row.token, row.deviceName, now)
+    })()
+  }
+
+  /** Removes one phone's FCM token. True when it had one. */
+  dropFcmToken(deviceId: string): boolean {
+    return this.db.prepare("DELETE FROM push_fcm_tokens WHERE device_id = ?").run(deviceId).changes > 0
+  }
+
+  fcmTokens(deviceId?: string): Array<{ deviceId: string; deviceName: string; token: string }> {
+    const cols = "device_id AS deviceId, device_name AS deviceName, token"
+    return (deviceId === undefined
+      ? this.db.prepare(`SELECT ${cols} FROM push_fcm_tokens ORDER BY created_at`).all()
+      : this.db.prepare(`SELECT ${cols} FROM push_fcm_tokens WHERE device_id = ?`).all(deviceId)) as any[]
+  }
+
   /** Removes the subscriptions of phones paired with relaying node
    *  `origin` whose token id isn't in `active` (revoked, expired or
    *  removed there). Returns how many rows went. */
@@ -102,12 +127,17 @@ export class PushStore {
         if (this.unsubscribe(s.endpoint)) removed++
       }
     }
+    for (const t of this.fcmTokens()) {
+      if (t.deviceId.startsWith(`${origin}:`) && !keep.has(t.deviceId) && this.dropFcmToken(t.deviceId)) removed++
+    }
     return removed
   }
 
-  /** Removes every subscription of one device id. Returns how many went. */
+  /** Removes every subscription and FCM token of one device id. Returns
+   *  how many went. */
   forgetDevice(deviceId: string): number {
     return this.db.prepare("DELETE FROM push_subscriptions WHERE device_id = ?").run(deviceId).changes
+      + this.db.prepare("DELETE FROM push_fcm_tokens WHERE device_id = ?").run(deviceId).changes
   }
 
   /** Records a sent push and keeps only the newest `keep` rows. */

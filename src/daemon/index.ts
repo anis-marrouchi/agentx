@@ -4844,6 +4844,7 @@ export class AgentXDaemon {
               ? peerOrigins(this.config.mesh.peers).has(id.slice(0, id.indexOf(":")))
               : tokens.isActive(id),
             sender: (sub, payload, opts) => webpush.sendNotification(sub, payload, opts),
+            fcm: await this.pushFcm(pushCfg.fcm),
             log: this.log,
           })
           this.router.addChannel(push)
@@ -11500,6 +11501,22 @@ export class AgentXDaemon {
       this.log(`[workflows] /workflow/event failed: ${e.message}`)
       this.json(res, 500, { error: e.message })
     }
+  }
+
+  /** channels.push.fcm as the PushAdapter's FCM sender, or undefined when no
+   *  service-account file is named (#2713). The file is read at each send,
+   *  so one added later works without a restart; a missing one fails only
+   *  the FCM copy, never the Web Push. */
+  private async pushFcm(cfg: { serviceAccountPath?: string; ringTtlSeconds: number }) {
+    if (!cfg.serviceAccountPath) return undefined
+    const { createFcmSender, readServiceAccount } = await import("@/channels/push-fcm")
+    const path = resolve(cfg.serviceAccountPath.replace(/^~(?=\/|$)/, homedir()))
+    try {
+      this.log(`  push: FCM on for calls (project ${readServiceAccount(path).projectId})`)
+    } catch (e: any) {
+      this.log(`  push: FCM set up but its service-account file can't be used yet: ${e?.message ?? e}`)
+    }
+    return { send: createFcmSender({ account: () => readServiceAccount(path) }), ringTtlSeconds: cfg.ringTtlSeconds }
   }
 
   /** POSTs to the mesh peer hosting the phone app: /channel/send for

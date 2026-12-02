@@ -163,6 +163,16 @@ To stop announcement notifications on one phone, and keep the others:
 
 The switch shows on any computer with notifications turned on. On a computer that passes its notifications to the host, it reads the host's setting as of the last time this phone opened **Alerts**. More about announcements: [Events › Announcements](../reference/events.md#announcements).
 
+## Calls when the app is closed
+
+An agent's call reaches the phone through Chrome. If the phone has stopped Chrome, which MIUI phones do, the call does not ring. The Android app can also get the call straight from Firebase.
+
+1. **Computer that hosts the phone app:** put the Firebase service-account file in a folder outside the project, and make it readable only by you (`chmod 600`).
+2. **Computer that hosts the phone app:** in `agentx.json`, set `channels.push.fcm.serviceAccountPath` to that file's path. Restart AgentX.
+3. **Phone:** use an Android app built with the same Firebase project. It sends its Firebase token when you pair it.
+
+The call message holds only the call id. The phone gets the caller's name and the reason from your computer. All settings: [Config › push](../reference/config-channels.md#push).
+
 ## Check it worked
 
 1. **Terminal (computer):** run `agentx notifications show`. The `push` line says `on`, `subject set` and `keys set`.
