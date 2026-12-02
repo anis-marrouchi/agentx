@@ -101,6 +101,12 @@ const shots = [
   { name: "monitor-inbox", path: "/monitor", wait: "#you .bf-act", full: true },
   { name: "monitor-only-you", path: "/monitor", wait: "#you .bf-act", steps: [{ scroll: "#you" }] },
   { name: "monitor-agents-handle", path: "/monitor", wait: "#agents .bf-act", steps: [{ scroll: "#agents" }] },
+  // The Hub in the React shell (#2463): the README's main image, light and
+  // dark, and the start pages' Settings panes (the new Settings, #2101).
+  { name: "hub/home", path: "/hub#status=open&view=feed", wait: "body" },
+  { name: "hub/home-dark", path: "/hub#status=open&view=feed", wait: "body", dark: true },
+  { name: "hub/settings-general", path: "/hub#page=settings-preview&section=general", wait: "body" },
+  { name: "hub/settings-channels", path: "/hub#page=settings-preview&section=channels", wait: "body" },
   // Hub Settings sections, which /admin opens since #1447.
   { name: "settings-channels", path: "/hub#page=settings&section=channels", wait: "#wall-settings [data-st-form=tg]" },
   { name: "settings-crons", path: "/hub#page=settings&section=schedules", wait: "#wall-settings [data-st-form=cron]" },
@@ -224,7 +230,7 @@ try {
   await cdp("Runtime.enable")
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] })
-  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('ax-theme', 'light'); localStorage.removeItem('ax-assistant-open'); localStorage.removeItem('ax-assistant-thread') } catch {}" })
+  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('ax-theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); localStorage.removeItem('ax-assistant-open'); localStorage.removeItem('ax-assistant-thread') } catch {}" })
   mkdirSync(out, { recursive: true })
   const requested = process.env.DOCS_SHOTS?.split(",")
   const selected = requested ? shots.filter(s => requested.includes(s.name)) : shots
@@ -290,7 +296,9 @@ try {
       await sleep(300)
     }
     await evaluate("document.fonts.ready")
-    await evaluate("(() => { const s=document.createElement('style'); s.textContent='*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';document.head.append(s) })()")
+    await evaluate("(() => { const s=document.createElement('style'); s.textContent='*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}#hub-status{display:none!important}';document.head.append(s) })()")
+    // The Hub status bar (#hub-status) reads the host's own Claude and Codex
+    // accounts, not the demo's, so it stays out of every shot.
     const params = { format: "png", captureBeyondViewport: !!shot.full }
     if (shot.full) {
       const { cssContentSize } = await cdp("Page.getLayoutMetrics")

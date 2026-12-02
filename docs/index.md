@@ -23,7 +23,7 @@ AgentX has two parts that run side by side:
 - The **daemon** is the background service that receives messages, runs agents and runs schedules (work that starts at set times).
 - The **dashboard** is the website you open in your browser to set things up and watch the work.
 
-![The Hub in the demo: the nav on the left and every task as a post](/screenshots/wall/wall.png)
+![The Hub in the demo: the side menu on the left and the open tasks, with a decision waiting on you](/screenshots/hub/home.png)
 
 ## Install, for those who use a terminal
 

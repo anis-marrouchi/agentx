@@ -56,7 +56,7 @@ The filled-in demo is the one used for the screenshots on this site. It adds mad
    pnpm docs:seed
    ```
 4. **Browser:** open `http://127.0.0.1:18931`. The Hub opens.
-5. **Browser:** select **Workflows** in the Hub's nav, under **Automation**. Select **Draft the demo shop report**, then **Open in the editor**.
+5. **Browser:** open `http://127.0.0.1:18931/workflows`. Select **Draft the demo shop report**, then **Open in the editor**.
 6. **Browser:** select **Ask AI to build…**, type `Build the demo report workflow`, and send it. The demo answers with a fixed example.
 
 ![The workflow editor in the filled-in demo](/screenshots/editor-chat-closed.png)

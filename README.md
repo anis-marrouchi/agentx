@@ -55,9 +55,12 @@ The quickest way is to [try it in your browser](https://agentx-docs.pages.dev/tr
 
 The terminal demo starts three local AgentX daemons (the background service that runs the agents) and sends a task between them. Routing, network calls and the event record are real. Model responses are scripted, so the demo makes no billable model calls. The terminal prints the dashboard addresses. The first run downloads the package, which takes a minute or two. [What to expect](docs/see-it-first.md).
 
-![AgentX Monitor showing tasks that need your attention in the current dashboard](docs/public/screenshots/monitor-only-you.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/hub/home-dark.png">
+  <img src="docs/public/screenshots/hub/home.png" alt="The AgentX Hub: the side menu on the left, a box to give an agent a task, and the open tasks with a decision waiting on you">
+</picture>
 
-*The Monitor dashboard in the isolated demo. All displayed tasks are fictional.*
+*The Hub in the isolated demo. All displayed tasks are fictional.*
 
 Short videos show one task each: [the **Learn AgentX** playlist on YouTube](https://www.youtube.com/playlist?list=PLWyRWfXkYvlw).
 
