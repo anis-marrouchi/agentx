@@ -309,6 +309,11 @@ describe("one run per agent and home, in the registry", () => {
 
   it("#2337 C1: a run whose free slot is taken in the gap waits after the lease, and is kept if that wait runs out", async () => {
     const { r } = registry(1)
+    // An immediate acquisition can cross a clock tick without queuing.
+    let now = Date.now()
+    const lanes = new WorkLanes({ now: () => now++ })
+    const registryLanes = r as unknown as { workLanes: WorkLanes }
+    registryLanes.workLanes = lanes
     // The run without a home is sent first but has not taken the slot yet,
     // so the home run, in the same tick, sees it free and does not wait
     // before its lease; the other run then takes the slot first.
