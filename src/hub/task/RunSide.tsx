@@ -35,14 +35,18 @@ export default function RunSide({ runs, taskNode, live, run, now, nameOf, watche
    *  draws the run itself beside (TaskPage.tsx RunAlone, #2777). */
   past?: boolean
 }) {
-  const node = runNodeUrl(taskNode, live)
   const running = useMemo(() => runningTaskIds(live), [live])
   const view = runView(runs, run, running, watched)
-  // The past run opened in the list below; the address can name one.
+  // The past run opened in the list below; the address can name one, and
+  // a new `run=` there (a link, Back) picks it again (#2478 C3).
   const [picked, setPicked] = useState<string | null>(view.opened)
+  const [seen, setSeen] = useState(view.opened)
+  if (view.opened !== seen) { setSeen(view.opened); setPicked(view.opened) }
   const shown = sideRun(view, picked)
   const current = sideRun(view, null)
   const going = !!shown && isRunning(shown, running)
+  // A run going on another machine streams from there (#2478 C1).
+  const node = runNodeUrl(taskNode, live, going ? shown.taskId : null)
   const src: StreamRun | null = shown && node ? { node, agent: shown.agentId, task: shown.taskId } : null
   const [reopen, setReopen] = useState(0)
   // While it goes, the files come from its output; once it ends, from its

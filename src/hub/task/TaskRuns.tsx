@@ -65,7 +65,7 @@ export default function TaskRuns({ runs, taskNode, live, run, now, nameOf, part 
 
   return (
     <>
-      {part !== "past" && view.live && <RunPanel key={view.live.taskId} run={view.live} node={node} running={running} now={now} nameOf={nameOf} />}
+      {part !== "past" && view.live && <RunPanel key={view.live.taskId} run={view.live} node={runNodeUrl(taskNode, live, view.live.taskId)} running={running} now={now} nameOf={nameOf} />}
       {part !== "live" && view.past.length > 0 && <PastRuns runs={view.past} opened={view.opened} node={node} running={running} now={now} nameOf={nameOf} onOpen={onOpen} />}
       {part === "past" && !view.past.length && <p className="px-1 text-[13px] text-muted-foreground">No other runs.</p>}
     </>
@@ -145,6 +145,14 @@ function PastRuns({ runs, opened, node, running, now, nameOf, onOpen }: {
 }) {
   const [open, setOpen] = useState<string | null>(opened)
   const [all, setAll] = useState(() => !!opened && runs.findIndex((r) => r.taskId === opened) >= SHOWN)
+  // A new `run=` in the address (a link, Back) opens that run (#2478 C3);
+  // a click here only replaces the address, so it does not come back here.
+  const [seen, setSeen] = useState(opened)
+  if (opened !== seen) {
+    setSeen(opened)
+    setOpen(opened)
+    if (opened && runs.findIndex((r) => r.taskId === opened) >= SHOWN) setAll(true)
+  }
   const shown = all ? runs : runs.slice(0, SHOWN)
   const toggle = (id: string) => {
     const next = open === id ? null : id
