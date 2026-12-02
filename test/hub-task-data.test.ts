@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   allAgents, closeCall, closeConfirmText, closeNoteLabel, dueWord, foldEvents, hm, isOpen, mentionedAgents, mentionText, nodeAgents,
   shortAgo, stateWord, taskAddress, taskFacts, taskFlags, taskLinks, taskPageHref, taskRead,
-  statusLine, taskStages, taskTabs, taskThreadPath, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
+  nextStepLine, statusLine, taskStages, taskTabs, taskThreadPath, taskTitle, waitReason, waitsOn, type TaskEvent, type TaskPlanStep, type TaskPost,
 } from "../src/hub/task/task-data"
 
 const NOW = Date.UTC(2026, 10, 26, 12, 0, 0)
@@ -182,8 +182,20 @@ describe("status line and panel tabs (#2101 R18)", () => {
     expect(dueWord(post({ state: "done", loop: { dueAt: NOW - 3600_000 } }), NOW)).toBe("")
   })
   it("one status line: state · due · owner, without the parts it lacks", () => {
-    expect(statusLine(due(NOW + 3600_000), "Coder", NOW)).toEqual(["Working", "due in 1h", "@Coder"])
-    expect(statusLine(post({ state: "done" }), "Coder", NOW)).toEqual(["Done", "@Coder"])
+    expect(statusLine(due(NOW + 3600_000), "Coder", NOW)).toEqual(["Working", "due in 1h", "Coder"])
+    expect(statusLine(post({ state: "done" }), "Coder", NOW)).toEqual(["Done", "Coder"])
+  })
+  it("titles with the headline, else an untitled line by the owner's name, never the id (#2557 W2, W6)", () => {
+    expect(taskTitle(post(), "Coder")).toEqual({ text: "Relaunch the demo shop", untitled: false })
+    expect(taskTitle(post({ headline: "  " }), "Coder")).toEqual({ text: "Untitled request from Coder", untitled: true })
+  })
+  it("names the next step and who holds it (#2557 W3)", () => {
+    const nameOf = (id: string) => ({ coder: "Coder", devops: "DevOps" } as Record<string, string>)[id] || id
+    const plan = [step({ idx: 1, name: "Build", state: "done" }), step({ idx: 2, name: "Deploy", agentId: "devops", state: "pending" })]
+    expect(nextStepLine(post(), plan, nameOf)).toBe("Next: Deploy · DevOps")
+    expect(nextStepLine(post(), [], nameOf)).toBe("Next: Coder works on it")
+    expect(nextStepLine(post({ state: "done" }), plan, nameOf)).toBe("")
+    expect(nextStepLine(post({ state: "waiting_owner" }), plan, nameOf)).toBe("")
   })
   it("tabs that have something, in order; Run opens first once there is a run, else the result, else the first", () => {
     const r = (over: Partial<TaskPost> = {}, plan: TaskPlanStep[] = []) => ({ post: post(over), plan })
@@ -194,5 +206,24 @@ describe("status line and panel tabs (#2101 R18)", () => {
     // One run, the live one alone: Run is there and open (Anis 2026-11-30).
     expect(taskTabs(r({}, [step()]), 1, 0)).toEqual({ tabs: ["run", "plan", "facts"], first: "run" })
     expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "plan", "result", "facts", "links"], first: "run" })
+  })
+})
+
+describe("the Task page thread names agents (#2557 W5)", () => {
+  it("shows display names, never ids or @ids", async () => {
+    const { createElement } = await import("react")
+    const { renderToStaticMarkup } = await import("react-dom/server")
+    const { Thread } = await import("../src/hub/task/parts")
+    const { TooltipProvider } = await import("../src/hub/ui")
+    const names: Record<string, string> = { "builder-agent": "Builder", "writer-agent": "Writer" }
+    const events = [
+      { at: 1, kind: "reply", who: "builder-agent", text: "Done", mentions: ["writer-agent"] },
+      { at: 2, kind: "handoff", who: "builder-agent", text: "Over to you", route: { from: "builder-agent", to: "writer-agent" } },
+    ]
+    const out = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(Thread, { events, now: 3, nameOf: (id: string) => names[id] || id })))
+    expect(out).toContain(">Builder<")
+    expect(out).toContain("→ Writer")
+    expect(out).not.toContain("builder-agent")
+    expect(out).not.toContain("@writer")
   })
 })

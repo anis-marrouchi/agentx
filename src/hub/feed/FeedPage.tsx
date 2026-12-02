@@ -37,6 +37,8 @@ import { FEED_BAR, FEED_COMPOSER, FEED_HEAD, FEED_SWITCH, FEED_TITLE, FeedColumn
 import { FeedActionsContext, FeedEmpty, FeedRow, FeedSection, IconButton, type DecideAction, type FeedActions } from "./parts"
 
 const FEED_KEY = ["feed-posts"] as const
+/** Tabs that can hold a Needs you group: there an empty one says so (W1). */
+const NEEDS_TABS = new Set(["", "open", "waiting"])
 /** Groups that start folded: noisy and done with (C22). */
 const START_CLOSED = new Set(["done", "cancelled"])
 
@@ -184,7 +186,14 @@ export default function FeedPage({ params }: HubPageProps) {
                 {(posts.error as Error | null)?.message || "No answer from the daemon."}
               </EmptyState>
             ) : !view.total ? <FeedEmpty onClear={() => location.replace(feedHash({}))} />
-            : view.groups.map((g) => {
+            : <>
+            {/* W1: the page answers "what needs me?" first, even when nothing does. */}
+            {NEEDS_TABS.has(status) && view.groups[0]?.key !== "needs" && (
+              <p data-slot="feed-none-for-you" className="flex items-center gap-1.5 border-b border-border py-3 text-[13px] text-muted-foreground">
+                <Icon name="circle-check" className="size-3.5" />Nothing waits on you.
+              </p>
+            )}
+            {view.groups.map((g) => {
               const open = folds.isOpen(g.key)
               const showAll = folds.isAll(g.key) && !!hubCapLabel(g.posts.length, true, HUB_CAP)
               return (
@@ -197,6 +206,7 @@ export default function FeedPage({ params }: HubPageProps) {
                 </FeedSection>
               )
             })}
+            </>}
         </section>
       </FeedColumn>
     </FeedActionsContext.Provider>

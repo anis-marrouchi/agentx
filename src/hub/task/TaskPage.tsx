@@ -39,7 +39,7 @@ import { INPUT } from "../settings/parts"
 import { TASKS_URL, taskPosts, taskProjects, type TasksReply } from "../tasks"
 import { Ago, FactList, LinkRow, Prose, TaskSkeleton, Thread } from "./parts"
 import {
-  allAgents, closeCall, closeConfirmText, closeNoteLabel, isOpen, mentionText, mentionedAgents, nodeAgents, statusLine,
+  allAgents, closeCall, closeConfirmText, closeNoteLabel, isOpen, mentionText, mentionedAgents, nextStepLine, nodeAgents, statusLine, taskTitle,
   taskAddress, taskFacts, taskFlags, taskLinks, taskLoadError, taskRead, taskTabs, taskThreadPath, taskThreadQuery, waitReason,
   type CloseKind, type LiveSnapshot, type TaskAddress, type TaskLink, type TaskRead, type TaskTab,
 } from "./task-data"
@@ -93,7 +93,7 @@ export default function TaskPage({ params }: HubPageProps) {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
-  useEffect(() => { if (read) document.title = (read.post.headline || read.post.id) + " · " + HUB_NAME }, [read?.post.headline, read?.post.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (read) document.title = (read.post.headline || "Task") + " · " + HUB_NAME }, [read?.post.headline]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div data-slot="task-page" className="mx-auto flex w-full max-w-[1140px] flex-col gap-6 px-6 pb-6 pt-6 max-sm:gap-5 max-sm:px-4 max-sm:pt-3">
@@ -144,6 +144,8 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
   const wide = usePanelWide()
   const [sheet, setSheet] = useState(false)
   const line = statusLine(p, nameOf(p.owner), now)
+  const title = taskTitle(p, nameOf(p.owner))
+  const next = nextStepLine(p, plan, nameOf)
   // The projects the Tasks pane names, for the picker that moves the
   // request (#2587); the pane's own read, shared by its key.
   const tasks = useQuery({ queryKey: ["shell-tasks"], queryFn: () => apiGet<TasksReply>(TASKS_URL), staleTime: 30_000 })
@@ -160,7 +162,7 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
               </TooltipTrigger>
               <TooltipContent>Back <Kbd>Esc</Kbd></TooltipContent>
             </Tooltip>
-            <h1 className="min-w-0 flex-1 text-xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-lg">{p.headline || p.id}</h1>
+            <h1 className={cn("min-w-0 flex-1 text-xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-lg", title.untitled && "text-muted-foreground")}>{title.text}</h1>
             {!wide && (
               <Button variant="ghost" size="sm" aria-label="Details" onClick={() => setSheet(true)} className="shrink-0 text-[13px] text-muted-foreground">
                 <Icon name="panel-right" /><span className="max-sm:sr-only">Details</span>
@@ -178,11 +180,12 @@ function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot
             <RequestProjectPicker post={p} projects={projects} />
           </p>
           {why && <p className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="clock" className="mt-0.5 size-3.5 shrink-0" />{why}</p>}
+          {next && <p data-slot="task-next" className="flex items-start gap-1.5 text-[13px] text-muted-foreground"><Icon name="arrow-right" className="mt-0.5 size-3.5 shrink-0" />{next}</p>}
           {flags.map((f) => <p key={f} className="flex items-start gap-1.5 text-[13px] text-warn-ink"><Icon name="triangle-alert" className="mt-0.5 size-3.5 shrink-0" />{f}</p>)}
         </header>
 
         <section data-slot="task-conversation" aria-label="Thread" className="flex flex-col gap-4">
-          <Thread events={events} now={now} />
+          <Thread events={events} now={now} nameOf={nameOf} />
           {view.live && (
             <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
               <TaskRuns runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} part="live" watched={watched} onWatch={setWatched} />
@@ -288,7 +291,7 @@ function RunAlone({ addr, live, now }: { addr: TaskAddress; live: LiveSnapshot |
             </Tooltip>
             <span>Run</span>
             <span aria-hidden="true">·</span>
-            <span className="min-w-0 flex-1 truncate">@{nameOf(run.agentId)}</span>
+            <span className="min-w-0 flex-1 truncate">{nameOf(run.agentId)}</span>
             {!wide && (
               <Button variant="ghost" size="sm" aria-label="Details" onClick={() => setSheet(true)} className="shrink-0 text-[13px] text-muted-foreground">
                 <Icon name="panel-right" /><span className="max-sm:sr-only">Details</span>
@@ -476,7 +479,7 @@ function TaskComposer({ read, live, nameOf, going, last, node, onNewRun }: {
         )}
         {closing && (
           <div role="alertdialog" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-[13px]">
-            <span className="min-w-0 basis-full">{closeConfirmText(closing.kind, p.headline || p.id, nameOf(closing.agentId), !!closeNote.trim())}</span>
+            <span className="min-w-0 basis-full">{closeConfirmText(closing.kind, taskTitle(p, nameOf(p.owner)).text, nameOf(closing.agentId), !!closeNote.trim())}</span>
             <input data-slot="close-note" aria-label={closeNoteLabel(closing.kind)} placeholder={closeNoteLabel(closing.kind)} value={closeNote} disabled={busy} autoFocus autoComplete="off"
               onChange={(e) => setCloseNote(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void confirm() } else if (e.key === "Escape") { e.preventDefault(); setClosing(null) } }}

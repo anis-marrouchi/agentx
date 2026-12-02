@@ -90,6 +90,18 @@ export function RelTime({ ms, now = Date.now(), className }: { ms: number; now?:
   )
 }
 
+/** An agent by its display name only; its id sits in the tooltip, in mono (W5). */
+export function AgentName({ id, name, className }: { id: string; name: string; className?: string }) {
+  const label = <span data-slot="feed-agent" className={cn("font-medium text-foreground", className)}>{name}</span>
+  if (!id || id === name) return label
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{label}</TooltipTrigger>
+      <TooltipContent><code className="font-mono text-xs">{id}</code></TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** A quiet icon button with its tooltip and screen-reader name. */
 export function IconButton({ label, icon, className, ...rest }: { label: string; icon: string } & Omit<ButtonProps, "children">) {
   return (
@@ -213,6 +225,7 @@ const META = "inline-flex items-center gap-[5px] whitespace-nowrap [&_[aria-hidd
 
 /** The thread under a post, from the read the old Hub's opened post makes. */
 function Thread({ post }: { post: FeedPost }) {
+  const a = useFeedActions()
   const peer = post.node?.peer
   const q = useQuery({
     queryKey: ["feed-thread", post.id, peer],
@@ -227,7 +240,7 @@ function Thread({ post }: { post: FeedPost }) {
       {events.map((e, i) => (
         <li key={i} className="flex flex-col gap-0.5 py-1.5 text-[13px]">
           <span className="flex items-baseline gap-2 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{e.who || e.kind}</span>
+            {e.who ? <AgentName id={e.who} name={a.nameOf(e.who)} /> : <span className="font-medium text-foreground">{e.kind}</span>}
             <RelTime ms={e.at} />
           </span>
           <span className="line-clamp-3 text-foreground-2 [overflow-wrap:anywhere]">{e.text}</span>
@@ -244,7 +257,7 @@ export function FeedRow({ post, state, running, now }: { post: FeedPost; state: 
   const [thread, setThread] = useState(false)
   const text = fdExcerpt(post)
   const cards = post.ownerCards ?? []
-  const wait = state === "waiting" || (state === "needs" && !cards.length) ? waitLine(post, now) : ""
+  const wait = state === "waiting" || (state === "needs" && !cards.length) ? waitLine(post, now, a.nameOf) : ""
   const said = a.said[post.id]
   const name = a.nameOf(post.owner)
   return (
@@ -257,8 +270,7 @@ export function FeedRow({ post, state, running, now }: { post: FeedPost; state: 
       <Avatar name={name} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 items-baseline gap-2 text-[13px] text-muted-foreground">
-          <span className="font-medium text-foreground">{name}</span>
-          <span className="min-w-0 truncate font-mono text-xs max-sm:hidden">{post.owner}</span>
+          <AgentName id={post.owner} name={name} />
           <a href={postHash(post)} onClick={(e) => { e.preventDefault(); a.open(post) }} className="shrink-0 font-normal text-muted-foreground can-hover:hover:underline">
             <RelTime ms={post.lastMoveAt} now={now} />
           </a>

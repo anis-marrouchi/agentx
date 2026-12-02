@@ -17,7 +17,7 @@ import {
   DECIDE_URL, answerWords, decideBody, oneByOne, sendsOutside, sentSummary, stepGone, waitingTaskId, wizardSteps,
   type SentAnswer, type WaitingItem, type WizardAction, type WizardStep,
 } from "../waiting"
-import { WaitingDetail } from "./ShellWaiting"
+import { WaitingDetail, useAgentNameOf } from "./ShellWaiting"
 import { taskHref } from "./ShellTasks"
 import { Button, Icon, buttonVariants, cn } from "../ui"
 
@@ -118,6 +118,7 @@ function RequestsStep({ items, live, onDone, onOneByOne, onSkip }: {
   const qc = useQueryClient()
   const left = live ? items.filter((i) => live.has(i.key)) : items
   const shown = all ? left : left.slice(0, 3)
+  const nameOf = useAgentNameOf()
   const run = async (action: "yes" | "no") => {
     const out: SentAnswer[] = []
     setDone(0)
@@ -137,7 +138,7 @@ function RequestsStep({ items, live, onDone, onOneByOne, onSkip }: {
         {shown.map((i) => (
           <li key={i.key} className="flex items-center gap-3 px-3 py-2">
             <span className="min-w-0 flex-1 truncate">{i.title}</span>
-            {i.agent ? <span className="max-w-[120px] shrink-0 truncate text-xs text-muted-foreground">@{i.agent}</span> : null}
+            {i.agent ? <span className="max-w-[120px] shrink-0 truncate text-xs text-muted-foreground">{nameOf(i.agent)}</span> : null}
           </li>
         ))}
         {left.length > 3 ? (
@@ -172,9 +173,10 @@ function RequestsStep({ items, live, onDone, onOneByOne, onSkip }: {
 function SummaryGroup({ agent, answers }: { agent: string; answers: SentAnswer[] }) {
   const [all, setAll] = useState(false)
   const shown = all ? answers : answers.slice(0, 3)
+  const nameOf = useAgentNameOf()
   return (
     <section className="flex flex-col gap-1.5" data-summary-agent={agent}>
-      <h3 className="text-xs text-muted-foreground">{agent ? "@" + agent : "No agent named"} · {answers.length}</h3>
+      <h3 className="text-xs text-muted-foreground">{agent ? nameOf(agent) : "No agent named"} · {answers.length}</h3>
       <ul className="divide-y divide-border rounded-md border border-border text-[13px]">
         {shown.map((a) => (
           <li key={a.key} className="flex items-center gap-3 px-3 py-2">
