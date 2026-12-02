@@ -19,6 +19,10 @@ import { newEventId, type EventEnvelope } from "./envelope"
 // An event can carry a deadline (`expiresIn` or `expiresAt`, #1596): a
 // "restarts in 1 minute" warning is useless 20 minutes later, so a wake
 // that has not started by then is dropped instead of run late.
+//
+// `urgent: true` (#2654) asks for a run now: a `notice` subscription,
+// which otherwise keeps the event for the agent's next run, wakes on it.
+// The shared names agents use are in standard.ts.
 
 /** Event names: a letter or digit, then letters, digits and `:._-`. */
 export const EVENT_NAME_PATTERN = /^[a-z0-9][a-z0-9:._-]{0,63}$/i
@@ -93,6 +97,8 @@ export function publishNamedEvent(
   if (ref && ref.length > EMIT_REF_MAX) return { ok: false, error: `ref is longer than ${EMIT_REF_MAX} characters` }
   const expiry = readExpiry(body, now)
   if (expiry.error) return { ok: false, error: expiry.error }
+  if (body.urgent !== undefined && typeof body.urgent !== "boolean") return { ok: false, error: "urgent must be true or false" }
+  const urgent = body.urgent === true
   // The running turn names the author; otherwise `by`, when it is an agent
   // here, does. Anyone else is named in the summary.
   const by = typeof body.by === "string" ? body.by.trim().slice(0, 100) : ""
@@ -110,6 +116,7 @@ export function publishNamedEvent(
     agentId,
     ...(ref ? { ref } : {}),
     ...(expiry.expiresAt ? { expiresAt: expiry.expiresAt } : {}),
+    ...(urgent ? { urgent: true } : {}),
   })
   return { ok: true, event }
 }

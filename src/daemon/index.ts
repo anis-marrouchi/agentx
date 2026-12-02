@@ -367,7 +367,7 @@ import { getEventBus as getAgentEventBus, type AgentXEvents } from "@/events/bus
 import { currentRoot, withNewRoot, withRoot } from "@/events/envelope"
 import { WakeJournal } from "@/events/wake-journal"
 import { nodeEventsFeed } from "@/events/hub-feed"
-import { EventWaker, wakeMessage } from "@/events/wake"
+import { EventWaker, noticeText, wakeMessage } from "@/events/wake"
 import { clampLimit, eventsForAgent } from "@/events/subscriptions"
 import { recentFeed, streamEnvelopes } from "@/events/feed-http"
 import { MeshFeedFollower } from "@/events/peer-feed"
@@ -770,6 +770,13 @@ export class AgentXDaemon {
         return response.errorKind === "dispatch_hold" || response.errorKind === "agent_busy"
           ? { held: response.error || "dispatch held" }
           : response
+      },
+      // A `notice` subscription keeps the event for the agent's next run
+      // instead of starting one (#2654); full notices refuse it.
+      notice: (agentId, e, sub) => {
+        if (this.registry.notices.count(agentId) >= MAX_NOTICES) return false
+        this.registry.notices.add(agentId, "the event bus", noticeText(e, sub.prompt))
+        return true
       },
       log: (msg) => this.log(msg),
       // Peer events (mesh feed) wake only subscriptions naming their node.

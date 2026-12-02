@@ -72,7 +72,7 @@ export interface GroupedFeed {
   threads: FeedThread[]
   /** Threads before the limit. */
   total: number
-  counts: { events: number; wakes: number; ran: number; waiting: number; timedOut: number; failed: number; skipped: number }
+  counts: { events: number; wakes: number; ran: number; waiting: number; timedOut: number; failed: number; skipped: number; noticed: number }
 }
 
 export function groupEventsFeed(shares: NodeEventsShare[], opts: { limit?: number; now?: number } = {}): GroupedFeed {
@@ -142,6 +142,7 @@ export function groupEventsFeed(shares: NodeEventsShare[], opts: { limit?: numbe
       timedOut: count(["timed-out", "dropped"]),
       failed: count(["failed"]),
       skipped: count(["skipped"]),
+      noticed: count(["noticed"]),
     },
   }
 }

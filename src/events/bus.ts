@@ -353,6 +353,7 @@ export interface PublishInput {
   agentId?: string
   ref?: string
   expiresAt?: string
+  urgent?: boolean
   id?: string
   at?: string
   rootId?: string
@@ -423,6 +424,7 @@ export class TypedEventBus {
     if (input.agentId) envelope.agentId = input.agentId
     if (input.ref) envelope.ref = input.ref
     if (input.expiresAt) envelope.expiresAt = input.expiresAt
+    if (input.urgent === true) envelope.urgent = true
     this.ring.push(envelope)
     for (const fn of this.envelopeListeners) {
       try { fn(envelope, input.data) } catch { /* a bad listener must not break peers */ }
@@ -465,6 +467,7 @@ export class TypedEventBus {
     if (input.agentId) envelope.agentId = input.agentId
     if (input.ref) envelope.ref = input.ref
     if (input.expiresAt) envelope.expiresAt = input.expiresAt
+    if (input.urgent === true) envelope.urgent = true
     this.ring.push(envelope)
     for (const fn of this.envelopeListeners) {
       try { fn(envelope) } catch { /* a bad listener must not break peers */ }

@@ -30,6 +30,8 @@ export type WakeStatus =
   | "dropped"
   /** Not woken: own-root, duplicate-root or rate-limit. */
   | "skipped"
+  /** Kept as a notice for the agent's next run, no run of its own (#2654). */
+  | "noticed"
 
 export interface WakeRecord {
   agentId: string
@@ -87,6 +89,14 @@ export class WakeJournal {
       status: skipped ? "skipped" : "waiting",
       ...(skipped ? { reason: skipped } : {}),
       decidedAt: this.now(), attempts: skipped ? 0 : 1,
+    })
+  }
+
+  /** A `notice` subscription kept it for the agent's next run (#2654). */
+  noticed(agentId: string, e: EventEnvelope): void {
+    this.put({
+      agentId, eventId: e.id, eventNode: e.node, rootId: e.rootId,
+      status: "noticed", decidedAt: this.now(), attempts: 0,
     })
   }
 

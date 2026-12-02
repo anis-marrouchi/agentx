@@ -28,10 +28,22 @@ import type { WakeJournal } from "./wake-journal"
 // subscription's `maxDelayMin` after the event. A wake not started by then
 // is dropped and logged, never run late, and the woken turn is told the
 // deadline so it can still skip when it starts just after it.
+//
+// A `notice` subscription (#2654) goes through the same guards (own
+// event, own root, one per root, deadline) but costs no run: the event is
+// handed to `deps.notice` and goes at the head of the agent's next run
+// (agents/notices.ts). An event sent with `urgent: true` wakes a notice
+// subscription like a wake one, within the same hourly limit; an urgent
+// event over that limit falls back to a notice instead of being lost.
+// When a wake and a notice subscription both match, the wake wins.
 
 export type WakeOutcome =
   | { agentId: string; eventId: string; woke: true }
-  | { agentId: string; eventId: string; woke: false; reason: "own-event" | "own-root" | "duplicate-root" | "rate-limit" | "expired" }
+  | { agentId: string; eventId: string; woke: false; noticed: true }
+  | { agentId: string; eventId: string; woke: false; reason: "own-event" | "own-root" | "duplicate-root" | "rate-limit" | "expired" | "notices-full" }
+
+/** Subscriptions the waker acts on: wake and notice. */
+const ACTED: ReadonlySet<string | undefined> = new Set(["wake", "notice"])
 
 export interface WakeDeps {
   /** Current agent definitions (read on every event, so reloads apply). */
@@ -41,6 +53,10 @@ export interface WakeDeps {
    *  stayed busy: it is retried. `deadline` (epoch ms), when set, bounds
    *  how long the dispatch may wait for a slot. */
   dispatch: (agentId: string, e: EventEnvelope, sub: SubscriptionInput, opts: WakeRunOptions) => Promise<WakeDispatch | unknown> | void
+  /** Keep the event for the agent's next run (a `notice` subscription).
+   *  Return false when it could not be kept (the agent's notices are
+   *  full). Without it, notice subscriptions are ignored. */
+  notice?: (agentId: string, e: EventEnvelope, sub: SubscriptionInput) => boolean
   log: (msg: string) => void
   /** True for events this node published itself (bus.isLocal). Without
    *  it every event counts as local. */
@@ -103,7 +119,10 @@ export class EventWaker {
     const t = this.now()
     const local = this.deps.isLocal ? this.deps.isLocal(e) : true
     for (const [agentId, def] of Object.entries(agents)) {
-      const subs = subscriptionsFor(def.subscriptions, "wake")
+      const subs = [
+        ...subscriptionsFor(def.subscriptions, "wake"),
+        ...(this.deps.notice ? subscriptionsFor(def.subscriptions, "notice") : []),
+      ]
       if (subs.length === 0) continue
       // An agent's own event never wakes it. Its root is remembered, so a
       // later event under the same root is recognised as its own doing.
@@ -119,11 +138,19 @@ export class EventWaker {
       // each has its own rate bucket.
       const hits = (def.subscriptions ?? [])
         .map((s, index) => ({ s, index }))
-        .filter(({ s }) => s.delivery === "wake" && matchesSubscription(s, e, agentId) &&
-          (local || (s.nodes?.includes(e.node) ?? false)))
+        .filter(({ s }) => ACTED.has(s.delivery) && (s.delivery === "wake" || !!this.deps.notice) &&
+          matchesSubscription(s, e, agentId) && (local || (s.nodes?.includes(e.node) ?? false)))
       if (hits.length === 0) continue
-      const { outcome, sub } = this.decide(agentId, e, hits, t)
+      let { outcome, sub } = this.decide(agentId, e, hits, t)
+      if ("noticed" in outcome && !this.deps.notice!(agentId, e, sub!)) {
+        outcome = { agentId, eventId: e.id, woke: false, reason: "notices-full" }
+      }
       out.push(outcome)
+      if ("noticed" in outcome) {
+        this.deps.journal?.noticed(agentId, e)
+        this.deps.log(`[events] notice kept for ${agentId} — ${formatEventLine(e)} root=${e.rootId.slice(0, 8)}`)
+        continue
+      }
       this.deps.journal?.decided(agentId, e, outcome.woke ? undefined : outcome.reason)
       if (!outcome.woke) {
         this.deps.log(`[events] wake skipped for ${agentId}: ${outcome.reason} — ${formatEventLine(e)} root=${e.rootId.slice(0, 8)}`)
@@ -212,9 +239,10 @@ export class EventWaker {
     // event from a peer's catch-up, say) does not take the wake.
     const live = hits.filter(({ s }) => { const d = wakeDeadline(e, s); return d === undefined || t < d })
     if (live.length === 0) return { outcome: { ...base, woke: false, reason: "expired" } }
-    // The first matching subscription with room in its own hourly bucket
-    // takes the wake; when every bucket is full the wake is skipped.
+    // The first matching subscription that may run it (wake, or notice on
+    // an urgent event) with room in its own hourly bucket takes the wake.
     for (const { s, index } of live) {
+      if (s.delivery !== "wake" && !e.urgent) continue
       const key = `${agentId}#${index}`
       const recent = (this.wakes.get(key) ?? []).filter((w) => t - w < HOUR_MS)
       if (recent.length >= (s.maxPerHour ?? 4)) { this.wakes.set(key, recent); continue }
@@ -222,6 +250,12 @@ export class EventWaker {
       this.wakes.set(key, recent)
       remember(this.woken, agentId, e.rootId, t)
       return { outcome: { ...base, woke: true }, sub: s }
+    }
+    // No run: a notice subscription keeps it for the next run instead.
+    const notice = live.find(({ s }) => s.delivery === "notice")
+    if (notice) {
+      remember(this.woken, agentId, e.rootId, t)
+      return { outcome: { ...base, woke: false, noticed: true }, sub: notice.s }
     }
     return { outcome: { ...base, woke: false, reason: "rate-limit" } }
   }
@@ -258,6 +292,13 @@ function errorOf(result: unknown): string | undefined {
   if (!result || typeof result !== "object") return undefined
   const err = (result as { error?: unknown }).error
   return typeof err === "string" && err.trim() ? err : undefined
+}
+
+/** The notice line a `notice` subscription keeps for the next run: the
+ *  event line, then the subscription's instruction when it has one. */
+export function noticeText(e: EventEnvelope, prompt?: string): string {
+  const line = `event ${formatEventLine(e)}`
+  return prompt?.trim() ? `${line}. When this arrives: ${prompt.trim()}` : line
 }
 
 /** The message a woken turn receives: what happened, who emitted it, where

@@ -12,11 +12,14 @@ Each subscription has a **delivery** mode:
 |---|---|
 | `pull` (default) | Nothing happens on its own. The agent asks when it wants to know, with the `agentx_events` tool. You can ask too, with `agentx events --agent <id>`. |
 | `digest` | When the agent starts a **fresh** conversation (not a continued one), a short list of matching events since its last finished task is added to what it reads first. At most 10 events are listed. A continued conversation gets nothing added, so it never grows turn after turn. |
+| `notice` | The event is kept and put at the top of the agent's next task, as a short line. No task starts for it, so it costs nothing until the agent works anyway. If no task comes within an hour, the waiting notices go as one task. An event sent as **urgent** starts a task straight away, like `wake`. |
 | `wake` | A matching event starts a task for the agent straight away. Use it with care. It is off unless you choose it. |
 
 Every subscription can also be read with `pull`, whatever its delivery.
 
-A woken agent is protected against loops and floods:
+For events other agents send you, `notice` is usually the right choice: you hear about every one, and only urgent ones cost a task.
+
+A woken agent is protected against loops and floods. Notices follow the same rules, except the hourly limit:
 
 - An agent is never woken by its own events.
 - An agent is never woken by an event that came out of its own work. Events share a `rootId` with the message, schedule or webhook that started them. When an agent has worked on a `rootId`, later events with that `rootId` don't wake it.
@@ -38,9 +41,9 @@ Subscriptions go in `agentx.json`, under `agents.<id>.subscriptions`. It is a li
 | `agents` | list of text | — | Only events about these agents. |
 | `nodes` | list of text | — | Only events from these machines (their `node.name`). |
 | `match` | text | — | Only events whose summary contains this text. Upper and lower case count as the same. |
-| `delivery` | `"pull"` \| `"digest"` \| `"wake"` | `"pull"` | How the agent hears about a match (see the table above). |
-| `maxPerHour` | number (1–60) | `4` | For `wake` only: the most times this subscription wakes the agent in an hour. Each subscription counts its own wakes. |
-| `prompt` | text (up to 2,000 characters) | — | For `wake` only: what the agent should do when this event arrives. It is added to the woken task's message, after the event. |
+| `delivery` | `"pull"` \| `"digest"` \| `"notice"` \| `"wake"` | `"pull"` | How the agent hears about a match (see the table above). |
+| `maxPerHour` | number (1–60) | `4` | For `wake`, and `notice` on an urgent event: the most times this subscription wakes the agent in an hour. Each subscription counts its own wakes. Plain notices have no limit. |
+| `prompt` | text (up to 2,000 characters) | — | For `wake` and `notice`: what the agent should do when this event arrives. It is added after the event, in the woken task's message or the notice. |
 | `maxDelayMin` | number (1–1440) | — | For `wake` only: the most minutes after the event that the woken task may start. A wake that is still waiting (for a busy agent, or a dispatch limit) after that is dropped. Without it, a wake can start hours late. |
 
 An agent does not see its own events unless it lists its own id in `agents`.
@@ -103,9 +106,25 @@ An agent sends one with the `agentx_emit` tool (`name`, and optionally `summary`
 | `--ref <ref>` | Where to find the details: an issue, a file path, a run ID. |
 | `--by <name>` | Who sent it. An agent ID is recorded as that agent. Any other name goes in front of the summary. Inside an agent's task, the default is that agent. |
 | `--expires-in <duration>` | How long the event stays worth acting on, for example `90s`, `5m` or `2h` (at most 7 days). A woken task that has not started by then is dropped. The `agentx_emit` tool takes the same value as `expiresIn`. |
+| `--urgent` | The agents that follow it must act now: a `notice` subscription starts a task instead of keeping a notice. It still counts against the subscription's `maxPerHour`; over that, the event is kept as a notice. The `agentx_emit` tool takes `urgent: true`. |
 | `--node <url>`, `--token <token>` | Send it to another machine's daemon. That needs its mesh token. |
 
-The woken task's message gives the event's name, summary, `ref` and who sent it, followed by the subscription's `prompt`.
+The woken task's message gives the event's name, summary, `ref` and who sent it, followed by the subscription's `prompt`. A notice gives the same line, with the `prompt` after it.
+
+### Standard names
+
+Use these names so the agent that sends and the agents that follow agree without asking:
+
+| Name | Send it when |
+|---|---|
+| `pr.ready` | a pull or merge request is ready for review (`ref`: its link) |
+| `pr.merged` | a pull or merge request was merged (`ref`: its link) |
+| `deploy.done` | a deploy or release finished (`ref`: the version or run) |
+| `job.done` | a job others wait for is done (`ref`: its issue or request) |
+| `job.blocked` | a job is stuck and needs someone (`ref`: its issue or request) |
+| `article.posted` | an article or post went live (`ref`: its link) |
+
+Any other name still works.
 
 To wake an agent on another machine, list the sending machine in that agent's subscription: `"nodes": ["<machine name>"]`.
 
