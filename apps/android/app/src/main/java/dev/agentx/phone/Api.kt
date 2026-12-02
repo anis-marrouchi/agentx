@@ -64,6 +64,17 @@ object Api {
         return status
     }
 
+    /** POST /api/app/device: the app version running on this phone (#2906),
+     *  shown in `agentx app devices`. */
+    fun postDevice(base: String, token: String, appVersion: String) {
+        val conn = open("$base/api/app/device", "POST", token)
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(JSONObject().put("appVersion", appVersion).toString().toByteArray()) }
+        val status = conn.responseCode
+        if (status != 200) throw HttpError(status, errorText(conn))
+        conn.inputStream.close()
+    }
+
     // --- Talk to AgentX (#1636): the phone app's own Chat and voice routes ---
 
     /** GET /api/app/agents: the agents this phone may talk to, by node. */

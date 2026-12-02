@@ -57,6 +57,38 @@ class PlacesActivity : Activity() {
             if (prefs.paired) MainActivity.openApp(this, prefs)
         }
         findViewById<Button>(R.id.forget).setOnClickListener { confirmForget() }
+        findViewById<Button>(R.id.update).setOnClickListener { updateTapped() }
+    }
+
+    /** Install the offer found at the last check, or check now (#2906). */
+    private fun updateTapped() {
+        if (UpdateLogic.isNewer(prefs.updateOffer, Updates.installedCode(this))) {
+            startActivity(Intent(this, UpdateActivity::class.java))
+            return
+        }
+        val line = findViewById<TextView>(R.id.app_version)
+        line.text = getString(R.string.update_checking)
+        thread {
+            val error = try { Updates.check(this); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+            runOnUiThread {
+                renderVersion()
+                if (error != null) line.text = getString(R.string.update_check_failed, error)
+                else if (prefs.updateOffer == null) line.text = getString(R.string.update_latest, Updates.installedName())
+            }
+        }
+    }
+
+    private fun renderVersion() {
+        val line = findViewById<TextView>(R.id.app_version)
+        val button = findViewById<Button>(R.id.update)
+        if (!Updates.enabled) {
+            line.text = getString(R.string.app_version_manual, Updates.installedName())
+            button.visibility = View.GONE
+            return
+        }
+        line.text = getString(R.string.app_version, Updates.installedName())
+        val offer = prefs.updateOffer?.takeIf { UpdateLogic.isNewer(it, Updates.installedCode(this)) }
+        button.text = if (offer != null) getString(R.string.update_install, offer.version) else getString(R.string.update_check)
     }
 
     override fun onResume() {
@@ -103,6 +135,7 @@ class PlacesActivity : Activity() {
         prefs.lastError?.let { lines += it }
         status.text = lines.joinToString("\n")
         findViewById<TextView>(R.id.computer).text = getString(R.string.paired_with, Uri.parse(prefs.baseUrl ?: "").host ?: "")
+        renderVersion()
     }
 
     private fun notificationsAllowed(): Boolean =

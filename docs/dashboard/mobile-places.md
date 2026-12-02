@@ -47,6 +47,16 @@ The app is in the AgentX source code, in `apps/android`. Build it once, then ins
 
 Every change to `apps/android` is also built by the **Android app** check on GitHub; the app it builds is attached to that run as `agentx-android-debug`.
 
+### Or: the signed app from a release, which updates itself
+
+Each AgentX release that changes the Android app carries a signed `AgentX-<version>.apk` under **Assets** on its [GitHub release page](https://github.com/anis-marrouchi/agentx/releases). Download it on the phone, open it, and allow the install when Android asks.
+
+This app keeps itself up to date. When it opens, and once a day, it asks GitHub for a newer release with an app. When there is one, a notification says **AgentX 0.367.0 is ready**. Tap it: the app downloads the new version and Android asks you to confirm the install. The first time, Android asks you to turn on **Allow from this source** for AgentX; turn it on and go back.
+
+The version on the phone is shown on the **Place reminders** screen (long-press the app icon), with **Check for an update**. On the computer, `agentx app devices` shows it as `app: 0.367.0` for each phone.
+
+An app you built yourself, or one signed with another key, does not update itself: Android only installs an update signed with the key the installed app has.
+
 ### Or: the Flutter app (preview)
 
 `apps/phone` is the same app written once in Flutter, so that one codebase can also become an iPhone app later. It talks to the computer in the same way and uses the same name on the phone (`dev.agentx.phone`), so install this one **or** the one above, not both. It is a preview: it has not yet been checked on a real phone.

@@ -138,6 +138,98 @@ jobs:
       - name: Publish to npm
         run: npm publish --access public --provenance --registry https://registry.npmjs.org
 
+  # The phone app's signed APK on the release (#2906), so phones update
+  # themselves from it. Built only when apps/android changed since the
+  # previous release (a run started by hand with a tag always builds): the
+  # phone offers the newest release that carries an APK. A failure here
+  # does not undo the npm release.
+  android-apk:
+    needs: [version, publish]
+    if: ${{ always() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: release-android
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || needs.version.outputs.tag }}
+      # The key the phones already have the app signed with (the hand-built
+      # 0.364.1 APK). Android refuses an update signed with any other key.
+      EXPECTED_CERT_SHA256: e38ec7081dfad89e4b2b1a26d10b87941ceed5a946b15f971ea16d4e13e8cd4e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+      - name: Did the phone app change?
+        id: changed
+        env:
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "$RELEASE_TAG^" 2>/dev/null || true)
+          if [ "$BY_HAND" = "true" ] || [ -z "$prev" ] || ! git diff --quiet "$prev" "$RELEASE_TAG" -- apps/android; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "previous release ${prev:-none}"
+      - name: Version
+        if: steps.changed.outputs.build == 'true'
+        id: v
+        # Same scheme as the hand-built APKs and UpdateLogic.versionCode:
+        # major × 10 000 000 + minor × 100 + patch (0.364.1 is 36401).
+        run: |
+          node -e '
+            const v = require("./package.json").version
+            const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v)
+            if (!m || Number(m[3]) > 99) throw Error(`version ${v} does not fit the version code`)
+            console.log(`name=${v}`)
+            console.log(`code=${Number(m[1]) * 10000000 + Number(m[2]) * 100 + Number(m[3])}`)
+          ' >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.changed.outputs.build == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.changed.outputs.build == 'true'
+      - name: Build the signed APK
+        if: steps.changed.outputs.build == 'true'
+        working-directory: apps/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_agentxKeystorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_agentxKeyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_agentxKeyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::ANDROID_KEYSTORE_BASE64 is not set"; exit 1; fi
+          keystore="$RUNNER_TEMP/agentx-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease \
+            -PagentxKeystore="$keystore" \
+            -PagentxVersionName="${{ steps.v.outputs.name }}" \
+            -PagentxVersionCode="${{ steps.v.outputs.code }}" \
+            -PagentxUpdateRepo="$GITHUB_REPOSITORY"
+          rm -f "$keystore"
+      - name: Check the signing key
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          apk=apps/android/app/build/outputs/apk/release/app-release.apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          if [ "$got" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::The APK is signed with ${got:-no key}, not the key on the phones ($EXPECTED_CERT_SHA256). Phones would refuse it."
+            exit 1
+          fi
+          cp "$apk" "AgentX-${{ steps.v.outputs.name }}.apk"
+      - name: Attach the APK to the release
+        if: steps.changed.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" "AgentX-${{ steps.v.outputs.name }}.apk" --clobber --repo "$GITHUB_REPOSITORY"
+
   # Install what was just published every supported way, and record the
   # pass rate the README shows (#1294). A failure here does not undo the
   # release; it shows on the badge and in the run.

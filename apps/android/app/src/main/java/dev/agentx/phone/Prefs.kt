@@ -91,6 +91,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("ringSetupDone", false)
         set(v) = p.edit().putBoolean("ringSetupDone", v).apply()
 
+    /** When the app last asked GitHub for a newer release (#2906). */
+    var updateCheckedAt: Long
+        get() = p.getLong("updateCheckedAt", 0)
+        set(v) = p.edit().putLong("updateCheckedAt", v).apply()
+
+    /** The newer release found at that check, or null when this is the latest. */
+    var updateOffer: AppRelease?
+        get() = AppRelease.fromJson(p.getString("updateOffer", null))
+        set(v) = p.edit().putString("updateOffer", v?.toJson()).apply()
+
     val paired: Boolean get() = baseUrl != null && token != null
 
     fun forget() {

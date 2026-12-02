@@ -3,7 +3,7 @@ import { readFileSync } from "fs"
 import { createRequire } from "module"
 import { TokenStore, recordHasScope, type TokenRecord } from "./token-store"
 import { appIconPng } from "./app-icon"
-import { handleAppFleet, type AppFleetDeps } from "./app-fleet"
+import { handleAppFleet, readJson, type AppFleetDeps } from "./app-fleet"
 import { handleAppDesk, type AppDeskDeps } from "./app-desk"
 import { handleAppChanges, type AppChangesDeps } from "./app-changes"
 import { handleAppAgents, type AppAgentsDeps } from "./hub-agents-api"
@@ -54,6 +54,8 @@ import {
 
 export const APP_COOKIE = "agentx_app"
 const COOKIE_MAX_AGE = 400 * 86400 // the longest browsers honour
+/** What POST /api/app/device takes as appVersion: a release version. */
+const APP_VERSION_RE = /^\d{1,3}\.\d{1,5}\.\d{1,3}$/
 
 export interface AppRouteCtx {
   nodeName?: string
@@ -181,6 +183,15 @@ export async function handleAppRequest(
   }
   if (method === "GET" && path === "/api/app/me") {
     return sendJson(res, 200, { id: rec.id, device: rec.name, node: ctx.nodeName ?? null, live: rec.scopes.includes("app:live"), agents: rec.scopes.includes(APP_AGENTS_SCOPE), ideas: rec.scopes.includes(APP_IDEAS_SCOPE) })
+  }
+  // The Android app says which version it runs (#2906), for `agentx app devices`.
+  if (method === "POST" && path === "/api/app/device") {
+    let body: Record<string, unknown>
+    try { body = await readJson(req, 1024) } catch { return sendJson(res, 400, { error: "expected a small JSON object" }) }
+    const version = typeof body.appVersion === "string" ? body.appVersion.trim() : ""
+    if (!APP_VERSION_RE.test(version)) return sendJson(res, 400, { error: "appVersion must look like 0.367.0" })
+    tokens.setAppVersion(rec.id, version)
+    return sendJson(res, 200, { ok: true })
   }
   // A paired call is the owner on the phone app (#1138 step B).
   ctx.reach?.touch("phone")

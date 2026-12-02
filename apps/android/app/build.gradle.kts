@@ -18,6 +18,16 @@ android {
         targetSdk = 35
         versionCode = (prop("agentxVersionCode") ?: "1").toInt()
         versionName = prop("agentxVersionName") ?: "0.1.0"
+        // The GitHub repo (owner/name) whose releases carry this app's APK
+        // (#2906). Set by the release workflow; a build made by hand leaves
+        // it empty and never updates itself.
+        val updateRepo = prop("agentxUpdateRepo") ?: ""
+        require(updateRepo.isEmpty() || Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(updateRepo)) { "agentxUpdateRepo must be owner/name" }
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     // A release build is signed with your own key when these are set:
