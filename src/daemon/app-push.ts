@@ -57,6 +57,8 @@ const READ_MAX = 200
 
 const MAX_ENDPOINT = 2048
 const B64URL = /^[A-Za-z0-9_-]{8,256}$/
+/** An FCM registration token: ~150–200 characters of this set today. */
+const FCM_TOKEN = /^[A-Za-z0-9:_-]{32,4096}$/
 
 export async function handleAppPush(
   req: IncomingMessage,
@@ -213,6 +215,16 @@ export function runAppPush(call: AppPushCall, deps: AppPushDeps): AppPushResult 
     if (!ids) return ok(400, { error: "send { ids: [push ids] }" })
     const items = store ? store.recent(deps.keepRecent, device.id).filter((r) => ids.includes(r.id)) : []
     return ok(200, { ok: true, seen: items.length && deps.alertsRead ? deps.alertsRead(items) : 0 })
+  }
+  if (method === "POST" && path === "/api/app/push/fcm") {
+    // { token }: the Android app's FCM token, sent at pairing and when
+    // Firebase replaces it; { token: null } removes it (#2713). Needs no
+    // VAPID keys: FCM is a separate path, and off until the host sets it up.
+    if (!store) return ok(503, { error: unavailable })
+    if (body.token === null) return ok(200, { ok: true, removed: store.dropFcmToken(device.id) })
+    if (typeof body.token !== "string" || !FCM_TOKEN.test(body.token)) return ok(400, { error: "send { token: <FCM registration token> } or { token: null }" })
+    store.setFcmToken({ deviceId: device.id, deviceName: device.name, token: body.token })
+    return ok(200, { ok: true })
   }
   if (method !== "POST" || (path !== "/api/app/push/subscribe" && path !== "/api/app/push/unsubscribe" && path !== "/api/app/push/prefs")) {
     return ok(404, { error: "not found" })

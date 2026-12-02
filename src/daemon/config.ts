@@ -906,6 +906,16 @@ const channelsConfigSchema = z.object({
     allowedHosts: z.array(z.string().min(1)).default([
       "fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com",
     ]),
+    /** FCM to the Android app (#2713): an agent's call wakes the app even
+     *  when it and Chrome are closed. Sent next to the Web Push. Off unless
+     *  `serviceAccountPath` names a Google service-account JSON file on this
+     *  node (keep it mode 600, outside the repo). */
+    fcm: z.object({
+      serviceAccountPath: z.string().min(1).optional(),
+      /** How long FCM keeps trying to deliver a ring; a later one never
+       *  rings a call that is already over. Keep it near calls.ringSeconds. */
+      ringTtlSeconds: z.number().int().min(10).max(600).default(60),
+    }).default({}),
   }).default({}),
   webrtc: z.object({
     enabled: z.boolean().default(false),

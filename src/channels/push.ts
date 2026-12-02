@@ -2,6 +2,7 @@ import { callAppPath, type CallRing, type ChannelAdapter, type IncomingMessage, 
 import type { PushStore, PushSubscriptionRow } from "./push-store"
 import type { PushKeys } from "./push-keys"
 import { splitTitle } from "./ntfy"
+import type { FcmSend } from "./push-fcm"
 
 // --- push channel — Web Push to the phone app ---
 //
@@ -107,6 +108,9 @@ export interface PushAdapterDeps {
   /** False for a phone whose device token was revoked or expired. */
   deviceActive: (deviceId: string) => boolean
   sender: PushSender
+  /** Set when channels.push.fcm is set up: a call also goes to each phone's
+   *  own app as an FCM message, so it rings with Chrome stopped (#2713). */
+  fcm?: { send: FcmSend; ringTtlSeconds: number }
   log?: (...args: unknown[]) => void
 }
 
@@ -206,10 +210,21 @@ export class PushAdapter implements ChannelAdapter {
       if (msg.pushKind && !this.deps.store.prefs.on(s.deviceId, msg.pushKind)) { heldBySetting++; continue }
       subs.push(s)
     }
-    if (subs.length === 0 && heldBySetting > 0) {
+    // A call also goes to each phone's own app over FCM, with the same
+    // checks as its Web Push rows (#2713).
+    const fcmPhones: Array<{ deviceId: string; deviceName: string; token: string }> = []
+    if (msg.ring && this.deps.fcm) {
+      for (const t of this.deps.store.fcmTokens(device)) {
+        if (onlyOrigin && !t.deviceId.startsWith(onlyOrigin)) continue
+        if (!this.deps.deviceActive(t.deviceId)) { this.deps.store.dropFcmToken(t.deviceId); continue }
+        if (msg.pushKind && !this.deps.store.prefs.on(t.deviceId, msg.pushKind)) continue
+        fcmPhones.push(t)
+      }
+    }
+    if (subs.length === 0 && fcmPhones.length === 0 && heldBySetting > 0) {
       throw new Error(`${PUSH_HELD_BY_SETTING}: every subscribed phone has "${msg.pushKind}" notifications off`)
     }
-    if (subs.length === 0) {
+    if (subs.length === 0 && fcmPhones.length === 0) {
       throw new Error(device
         ? `push: phone ${device} has not turned on notifications`
         : "push: no phone has turned on notifications — open Alerts in the phone app")
@@ -242,6 +257,26 @@ export class PushAdapter implements ChannelAdapter {
         }
       }
     }))
+    let fcmDelivered = 0
+    const fcm = this.deps.fcm
+    if (fcm && msg.ring) {
+      const ring = msg.ring
+      await Promise.all(fcmPhones.map(async (t) => {
+        try {
+          await fcm.send(t.token, ring, fcm.ringTtlSeconds)
+          fcmDelivered++
+        } catch (e: any) {
+          if (e?.unregistered) {
+            this.deps.store.dropFcmToken(t.deviceId)
+            this.log(`push: removed expired FCM token for ${t.deviceName}`)
+          } else {
+            errors.push(`${t.deviceName} (FCM): ${e?.message ?? e}`.slice(0, 200))
+          }
+        }
+      }))
+    }
+    // A phone reached by both counts once in the log: Web Push first, as before.
+    if (delivered === 0) delivered = fcmDelivered
 
     if (delivered === 0) throw new Error(`push: not delivered — ${errors.join("; ") || "every subscription had expired"}`)
     if (errors.length) this.log(`push: ${errors.length} phone(s) failed: ${errors.join("; ")}`)
