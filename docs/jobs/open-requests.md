@@ -185,7 +185,7 @@ A check on an issue's state ("closes when the issue is closed") says nothing abo
 With `requests.closeProof.mode` set, a close by check needs one proof link for each thing you asked for:
 
 1. AgentX reads your words once, with the owner-words check's model, and keeps a short numbered list of what you asked for. The agent sees it with `agentx_request list`. A request with a plan of steps needs no reading: its steps are the list, and each step's own link is its proof.
-2. The agent gives one link per item as it goes: a note, a comment, a commit or a deploy that shows that item done. The request's own issue does not count.
+2. The agent gives one link per item as it goes: a note, a comment, a commit or a deploy that shows that item done. The request's own issue does not count. Work in a git repo with no remote has no web address: there the link is `commit:<sha>` (the agent's workspace repo) or `commit:<sha>@<repo path>`. AgentX takes it only when the repo has no remote and the commit is in it; a repo with a remote gives its `https` commit URL instead.
 3. When the check is met, AgentX looks for a link for each item. One item, or words it could not read, closes as before.
 
 The mode decides what happens when items have no link:
@@ -210,6 +210,7 @@ A link given as proof is kept as text unless `requests.proofCheck.mode` is set. 
 - Any other `http` or `https` link must answer with success and, when the close names a commit or an issue number, hold it. Only public addresses are opened, as for the `url` check below.
 - A page that answers 404 or 410 did not check out. A page that would not let AgentX read it (401, 403, 407, 429, or a server error) could not be checked; that never counts against the close.
 - Whether something is merged, closed, fixed or resolved is read only from the closer's own words: the agent's done evidence, or the delegate's answer. The request's headline is never read as that claim ("Review PR #5 before it is merged" does not claim #5 is merged); it may still name the commit or number a page should hold.
+- A `commit:<sha>` link was checked in its repo when the agent gave it, so it counts as checked and nothing is opened.
 - At most `maxLinks` links are opened per close, all at once, with one time limit on all of them (`totalTimeoutMs`).
 - The settle pass opens the links of at most `perSweep` hand-backs per requests check (default 3); the rest wait for the next check.
 

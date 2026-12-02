@@ -2,6 +2,7 @@ import { checkIssue, type CommitReader, type ForgeReader } from "./checkers/issu
 import { checkUrl } from "./checkers/url"
 import { safeFetch } from "./checkers/fetch-guard"
 import type { CheckResult, IssueState } from "./checkers"
+import { parseCommitLink } from "./commit-proof"
 
 // --- Open a proof link and check it matches the claim (#2122) ---
 //
@@ -128,6 +129,9 @@ export interface ProofClaim { said: string; about?: string }
 export async function checkProofLink(link: string, claim: string | ProofClaim, ctx: ProofLinkContext = {}): Promise<ProofLinkResult> {
   const { said, about } = typeof claim === "string" ? { said: claim, about: "" } : { said: claim?.said ?? "", about: claim?.about ?? "" }
   const raw = (link ?? "").trim()
+  // A commit in a repo with no remote (#2781): the requests API checked it
+  // in its repo when it was given, and refuses it otherwise.
+  if (parseCommitLink(raw)) return { state: "verified", detail: `${raw} is a commit found in its repo (no remote) when it was given` }
   let u: URL
   try { u = new URL(raw) } catch { return { state: "unverifiable", detail: `${raw.slice(0, 200) || "the proof"} is not a link` } }
   if (u.protocol !== "http:" && u.protocol !== "https:") return { state: "unverifiable", detail: `${raw.slice(0, 200)} is not an http(s) link` }

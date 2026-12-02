@@ -251,6 +251,7 @@ import { setMesh } from "@/a2a/mesh-instance"
 import { extractArtifacts } from "@/utils/artifact-sentinel"
 import { APP_FILES_PATH, handleAppFilesApi } from "@/daemon/app-files-api"
 import { readWorkspace } from "@/daemon/workspace-files-api"
+import { commitProofChecker } from "@/requests/commit-proof"
 import { cachedProjectRoot, findProjectRoot, projectName, readProject } from "@/daemon/project-files-api"
 import { voiceArtifacts } from "@/daemon/voice-artifacts"
 import { prepareOutbox } from "@/utils/app-outbox"
@@ -6817,6 +6818,7 @@ export class AgentXDaemon {
           flow: this.config.requests.flow,
           check: loopChecker(() => this.requestCheckContext(requests)),
           proofCheck: this.proofCheck(),
+          commitProof: commitProofChecker((id) => this.registry.getAgent(id)?.workspace ?? null),
           closeProof: {
             mode: this.config.requests.closeProof?.mode ?? "off",
             ownerCheckOn: !!this.config.requests.ownerCheck?.enabled,
