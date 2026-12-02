@@ -94,6 +94,31 @@ function budgets(ctx: SeedCtx, cfg: any): BudgetView & { agentIds: string[] } {
   return { month: iso(ctx.now).slice(0, 7), agents, projects: [], fleet: { spentUsd: total, warnRatio: 0.8, state: "uncapped" }, agentIds: [...ids].sort() }
 }
 
+/**
+ * observability-panel.ts buildCost, as Usage reads it (#2457): a day per
+ * date over the range ("all" = 30 days here), each agent's share, and the
+ * KPIs worked out from the days as the API does.
+ */
+function cost(ctx: SeedCtx, cfg: any, q: URLSearchParams) {
+  const range = q.get("range") === "all" ? 30 : Math.max(1, Math.min(90, Number(q.get("range")) || 30))
+  const ids = Object.keys(cfg.agents || {})
+  const share = [0.55, 0.3, 0.15]
+  const days = Array.from({ length: range }, (_, i) => {
+    const date = iso(ctx.now - (range - 1 - i) * DAY).slice(0, 10)
+    const dayCost = Math.round((1.2 + ((i * 7) % 5) * 0.35) * 100) / 100
+    const agents: Record<string, { tasks: number; cost: number; input: number; output: number; cacheRead: number; cacheCreate: number; unpriced: number }> = {}
+    ids.forEach((id, j) => {
+      const c = Math.round(dayCost * (share[j] ?? 0.05) * 100) / 100
+      const tasks = 2 + ((i + j) % 4)
+      agents[id] = { tasks, cost: c, input: tasks * 4_000, output: tasks * 1_200, cacheRead: tasks * 30_000, cacheCreate: tasks * 2_500, unpriced: 0 }
+    })
+    const sum = (k: keyof (typeof agents)[string]) => Object.values(agents).reduce((s, a) => s + a[k], 0)
+    return { date, cost: sum("cost"), tasks: sum("tasks"), input: sum("input"), output: sum("output"), cacheRead: sum("cacheRead"), cacheCreate: sum("cacheCreate"), unpriced: 0, agents }
+  })
+  const since = (n: number) => days.slice(-n).reduce((s, d) => s + d.cost, 0)
+  return { generatedAt: iso(ctx.now), kpis: { spendToday: since(1), spend7d: since(7) }, days }
+}
+
 function grants(ctx: SeedCtx): Grant[] {
   const { second } = cast(ctx)
   return [
@@ -160,6 +185,8 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
   if (path === "/api/admin/observability/routing") return rows(routing(ctx), q)
   if (path === "/api/admin/observability/rotations") return rows(rotations(ctx), q)
   if (path === "/api/admin/observability/budgets") return budgets(ctx, cfg)
+  // Usage (#2457): the cost read (observability-panel.ts buildCost).
+  if (path === "/api/admin/observability/cost") return cost(ctx, cfg, q)
   // Settings › Menu and the side menu (hub-menu-routes.ts handleHubMenu).
   if (path === "/api/admin/wall/menu") return menuReply(v.menu, v.menuSaved)
   // Jobs › wiki notes (the daemon's /wiki/notes, proxied).

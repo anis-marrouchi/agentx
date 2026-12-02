@@ -57,7 +57,7 @@ export const SHELL_MORE: Readonly<Partial<Record<HubShowItem, ShellNavItem>>> = 
   activity: { id: "activity", label: "Activity", icon: "activity", href: "#page=home&pane=activity" },
   org: { id: "org", label: "Org", icon: "network", href: "#page=home&pane=org" },
   sessions: { id: "sessions", label: "Sessions", icon: "radio", href: "#page=home&pane=sessions" },
-  usage: { id: "usage", label: "Usage", icon: "gauge", href: "#view=cost" },
+  usage: { id: "usage", label: "Usage", icon: "gauge", href: "#page=home&pane=usage" },
 }
 
 /** The pages the agents list now shows (#2101 R1: one live list): what is
