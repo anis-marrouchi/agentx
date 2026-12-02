@@ -220,6 +220,14 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("timings"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, agent started \d+ ms, first words \d+ ms, first audio \d+ ms/)
   })
 
+  it("puts the tokens the run read on the timings line (#2902)", async () => {
+    const { s, orb, logs } = session({ ask: async (_a, _m, on) => { on.onText("Done."); on.onRead?.(14_200); return "Done." } })
+    await s.start()
+    talk(orb)
+    await until(() => logs.some((l) => l.includes("timings")))
+    expect(logs.find((l) => l.includes("timings"))).toMatch(/first words \d+ ms, read 14200 tokens/)
+  })
+
   it("speaks the whole answer when the run streams no text", async () => {
     const { s, orb, said } = session({ ask: async () => "Done. It is merged." })
     await s.start()
@@ -817,6 +825,16 @@ describe("wiring", () => {
     expect(starts).toBe(1)
     r.cancel("pm-agent")
     expect(cancels).toEqual(["pm-agent voice voice:pm-agent"])
+  })
+
+  it("hands what the run read, input and cache, to onRead (#2902)", async () => {
+    const r = claudeVoiceRuns({
+      registry: { execute: async () => ({ content: "Hi.", usage: { inputTokens: 10, cacheReadTokens: 9_000, cacheCreateTokens: 900 } }), cancelChatTasks: () => 0 },
+      append: () => "", owner: (ctx) => ctx, isQueued: () => false,
+    })
+    const read: number[] = []
+    await r.ask("pm-agent", "hi", { onText: () => {}, onTool: () => {}, onRead: (n) => read.push(n) }, new AbortController().signal)
+    expect(read).toEqual([9_910])
   })
 
   it("a busy agent or a failed run throws, so the voice says so", async () => {

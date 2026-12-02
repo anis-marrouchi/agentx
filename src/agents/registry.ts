@@ -96,7 +96,7 @@ import { situationContextFor } from "@/situations/context"
 import { surfaceForTurn } from "@/situations/surfaces"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
-import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, startTools } from "./session-profile"
+import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, isSpokenChannel, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, SPOKEN_HISTORY_CAP, startTools } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { resolve } from "path"
 import { homedir } from "os"
@@ -3732,6 +3732,9 @@ export class AgentRegistry {
     // demand: only its own message.
     const isolated = task.isolated === true
     const leanOnDemand = !isolated && sessionProfile === "lean" && lean.contextOnDemand
+    // A spoken turn (#2902): no skill or intent step before it, and a fresh
+    // lean start still gets the last lines of the talk.
+    const spoken = isSpokenChannel(channel)
     // A full Claude Code start can fetch the landscape on demand too
     // (#2009), behind its own switch (on by default since part 2); its history and
     // other chats stay pushed. Only Claude Code: the full profile adds the
@@ -3838,7 +3841,7 @@ export class AgentRegistry {
     let intent: ClassifyResult | undefined
     let intentPending: Promise<void> | undefined
     const classifier = this.classifier
-    if (classifier && channel !== "a2a" && !isCodexCli) {
+    if (classifier && channel !== "a2a" && !spoken && !isCodexCli) {
       traceStep("classify")
       const classifyStartedAt = Date.now()
       intentPending = classifier
@@ -3970,7 +3973,9 @@ export class AgentRegistry {
 
     // Auto-inject skills matched to current message
     let skillInjection = ""
-    if (!isCodexCli) {
+    // Not on a spoken turn: on 12-02 this step alone held a voice turn past
+    // its 10 s budget while the person waited (#2902).
+    if (!isCodexCli && !spoken) {
       try {
         const { loadLocalSkills, getAutoInjectSkills } = await import("@/agent/skills/loader")
         const loaded = await step("skills", () => loadLocalSkills(state.def.workspace))
@@ -4372,13 +4377,14 @@ export class AgentRegistry {
       ? this.precedentBrief?.({ channel, chatId, text: task.requestText?.trim() || task.message || "" })
       : undefined
 
-    // Lean sessions fetch earlier turns with agentx_recent instead.
-    const sessionHistory = !resumeSessionId && !leanOnDemand
+    // Lean sessions fetch earlier turns with agentx_recent instead, except
+    // a spoken one: its last few lines are pushed, short (#2902).
+    const sessionHistory = !resumeSessionId && (!leanOnDemand || spoken)
       ? this.sessions.buildHistoryContext(
           task.agentId,
           channel,
           chatId,
-          historyCap,
+          spoken ? SPOKEN_HISTORY_CAP : historyCap,
         )
       : undefined
 
@@ -4825,7 +4831,7 @@ export class AgentRegistry {
       contextOnDemand: resumeSessionId
         ? undefined
         : leanOnDemand
-          ? onDemandContextNote(channel, chatId)
+          ? onDemandContextNote(channel, chatId, { historyPushed: spoken })
           : fullLandscapeOnDemand ? onDemandContextNote(channel, chatId, { historyPushed: true }) : undefined,
       wikiContext,
       handoverNote: this.buildHandoverNote(task.agentId, channel, chatId),

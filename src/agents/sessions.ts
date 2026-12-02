@@ -105,6 +105,13 @@ const DEFAULT_MAX_TURNS_PER_SESSION = 40
  *  context leaves headroom for the next turn's additions before we'd
  *  enter the multiplier. (Must match the config schema default.) */
 const DEFAULT_TIER_TWO_THRESHOLD_TOKENS = 180_000
+/** Lowest per-channel rotation limit. A spoken talk wants a small one
+ *  (#2902): every turn re-reads the whole session before its first word. */
+export const MIN_CHANNEL_THRESHOLD_TOKENS = 20_000
+/** Per-channel limits used when the config names none for the channel.
+ *  Voice: a lean start is under 20k, so 40k keeps a few turns of the talk
+ *  and stops the 85k–900k reads per spoken turn seen on 12-02 (#2902). */
+export const DEFAULT_TIER_TWO_BY_CHANNEL: Readonly<Record<string, number>> = { voice: 40_000 }
 
 /** Session has a compacted summary prepended to its messages */
 const COMPACTION_MARKER = "[Compacted conversation summary"
@@ -293,7 +300,8 @@ export class SessionStore {
     this.maxTurnsPerSession = Math.max(2, opts.maxTurnsPerSession ?? DEFAULT_MAX_TURNS_PER_SESSION)
     this.tierTwoThresholdTokens = Math.max(50_000, opts.tierTwoThresholdTokens ?? DEFAULT_TIER_TWO_THRESHOLD_TOKENS)
     this.tierTwoThresholdTokensByChannel = Object.fromEntries(
-      Object.entries(opts.tierTwoThresholdTokensByChannel ?? {}).map(([channel, tokens]) => [channel, Math.max(50_000, tokens)]),
+      Object.entries({ ...DEFAULT_TIER_TWO_BY_CHANNEL, ...(opts.tierTwoThresholdTokensByChannel ?? {}) })
+        .map(([channel, tokens]) => [channel, Math.max(MIN_CHANNEL_THRESHOLD_TOKENS, tokens)]),
     )
   }
 
