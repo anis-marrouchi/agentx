@@ -26,6 +26,13 @@ export function commandWord(text: string): string | null {
   return m ? m[0] : null
 }
 
+/** True when the whole message is a context command (/usage): it shows
+ *  here and is never sent to the agent. */
+export function isLocalCommand(text: string): boolean {
+  const t = text.trim()
+  return CONTEXT_COMMANDS.some((c) => c.name === t)
+}
+
 /** The commands the word could mean, best first, each with its marked parts. */
 export function commandMatches(word: string, list: ContextCommand[] = CONTEXT_COMMANDS) {
   return list
@@ -62,9 +69,9 @@ export function ContextCard({ text, onPick }: { text: string; onPick: (name: str
   const found = commandMatches(word)
   if (!found.length) return null
   return (
-    <ul data-shell="context-commands" role="listbox" aria-label="Commands" className="flex flex-col gap-0.5">
+    <ul data-shell="context-commands" aria-label="Commands" className="flex flex-col gap-0.5">
       {found.map((c) => (
-        <li key={c.name} role="option" aria-selected={false}>
+        <li key={c.name}>
           <button type="button" className="flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted" onClick={() => onPick(c.name)}>
             <span className="font-mono">
               {c.parts.map((p, i) => <span key={i} className={cn(p.match ? "font-semibold text-foreground" : "text-muted-foreground")}>{p.text}</span>)}

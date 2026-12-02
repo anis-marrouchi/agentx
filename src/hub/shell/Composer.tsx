@@ -22,7 +22,7 @@ import { modelChoices } from "../../daemon/assistant-model"
 import { HubApiError } from "../api"
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { MicButton, appendWords, useRecorder } from "./Mic"
-import { ContextCard } from "./ContextCard"
+import { ContextCard, isLocalCommand } from "./ContextCard"
 
 /** Files one message may carry (assistant-upload.ts ATTACH_MAX). */
 export const ATTACH_MAX = 5
@@ -264,6 +264,8 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
   const sendNow = async (message: string, spoken?: boolean): Promise<boolean> => {
     const words = message.trim() || (ready.length ? filesOnlyText(ready.length) : "")
     if (!words || !agent || rests || busy || uploading) return false
+    // A context command (/usage) is read here, above the box; the agent never gets it.
+    if (!ready.length && isLocalCommand(words)) { say(`${words} shows above the box; it is not sent.`); return false }
     const ok = await onSend({ message: words, attachments: ready.length ? ready : undefined, model: model || undefined, spoken: spoken || undefined })
     if (ok) { setDrafts([]); say("") }
     return ok

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { HubUsage } from "../src/daemon/hub-usage-api"
-import { CONTEXT_COMMANDS, ContextCard, commandMatches, commandWord, usageAccounts, USAGE_URL } from "../src/hub/shell/ContextCard"
+import { CONTEXT_COMMANDS, ContextCard, commandMatches, commandWord, isLocalCommand, usageAccounts, USAGE_URL } from "../src/hub/shell/ContextCard"
 import { TooltipProvider } from "../src/hub/ui"
 
 const H = 3600_000
@@ -30,6 +30,13 @@ describe("context commands", () => {
     expect(m.parts).toEqual([{ text: "/us", match: true }, { text: "age", match: false }])
     expect(commandMatches("/zz")).toEqual([])
   })
+  it("keeps a whole command local, never a message that only starts with one", () => {
+    expect(isLocalCommand("/usage")).toBe(true)
+    expect(isLocalCommand("  /usage \n")).toBe(true)
+    expect(isLocalCommand("/usage please")).toBe(false)
+    expect(isLocalCommand("/us")).toBe(false)
+    expect(isLocalCommand("what is my /usage")).toBe(false)
+  })
   it("has /usage on the hub usage reading", () => {
     expect(CONTEXT_COMMANDS.map((c) => c.name)).toContain("/usage")
     expect(USAGE_URL).toBe("/api/admin/hub/usage")
@@ -45,6 +52,10 @@ describe("the card", () => {
     expect(html).toContain('data-shell="context-commands"')
     expect(html).toMatch(/font-semibold[^>]*>\/us<\/span>/)
     expect(html).toContain("Will we hit a limit")
+    // Plain buttons, reached with Tab: no listbox role that the keys do not drive.
+    expect(html).toContain('<button type="button"')
+    expect(html).not.toContain("listbox")
+    expect(html).not.toContain('role="option"')
   })
   it("shows the usage meter for /usage from the reading", () => {
     const now = Date.now()
