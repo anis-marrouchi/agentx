@@ -1,0 +1,40 @@
+import { createRoot } from "react-dom/client"
+import { version } from "react"
+import "../styles.css"
+import ChatMarkdown from "../shell/ChatMarkdown"
+import { TooltipProvider } from "../ui"
+import { AX_TOKENS_CSS } from "../../daemon/ui/tokens"
+
+const H = 3600_000
+const now = Date.now()
+const spec = {
+  root: "s",
+  elements: {
+    s: { type: "Stack", props: {}, children: ["t", "u"] },
+    t: { type: "Text", props: { text: "Claude is at 40% of this week." } },
+    u: {
+      type: "UsageMeter",
+      props: {
+        title: "Usage now",
+        windows: [
+          { id: "w", label: "Claude, this week", used: 0.4, startAt: now - 48 * H, resetsAt: now + 72 * H, active: true },
+          { id: "s", label: "Claude, this session", used: 0.15, startAt: now - 1 * H, resetsAt: now + 4 * H, active: true },
+        ],
+      },
+    },
+  },
+}
+const md = "Here is your usage right now:\n\n```json-render\n" + JSON.stringify(spec, null, 2) + "\n```\n\nAsk me again after the reset.\n"
+const theme = new URLSearchParams(location.search).get("theme") ?? "light"
+document.documentElement.setAttribute("data-theme", theme)
+const style = document.createElement("style")
+style.textContent = AX_TOKENS_CSS + "body{margin:0;background:var(--ax-bg,#fff)}"
+document.head.appendChild(style)
+document.title = "react " + version
+createRoot(document.getElementById("root")!).render(
+  <TooltipProvider>
+    <div className="ax-hub" style={{ padding: 24, width: 720 }}>
+      <ChatMarkdown md={md} streaming={false} />
+    </div>
+  </TooltipProvider>,
+)
