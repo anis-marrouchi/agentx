@@ -25,6 +25,9 @@ export interface OrbView {
   full?: string
   /** An agent call is on (#2523): the pill shows Hang up. */
   call?: boolean
+  /** The title is the agent that answers (#2721): the page shows it as the
+   *  button that opens the agent list. */
+  agent?: boolean
 }
 
 /** A run of rich text on the pill (#2722): built by the page from text nodes, never HTML. */
@@ -55,6 +58,8 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   /** `quiet`: the page shows its own words, the app does not rest the pill. */
   cancel: (quiet?: boolean) => ipcRenderer.send("orb:cancel", quiet === true),
   played: () => ipcRenderer.send("orb:played"),
+  /** Open the agent list at the pointer (#2721); the app sets the pick. */
+  pickAgent: () => ipcRenderer.send("orb:pick-agent"),
   /** An agent call's buttons (#2523): "answer", "later", "decline" or "hangup". */
   call: (action: "answer" | "later" | "decline" | "hangup") => ipcRenderer.send("orb:call", action),
   /** The page's own ring tone, where the app has no system sound: on or off. */

@@ -36,7 +36,7 @@
 // A request that fits in one phrase has no `full` and opens nothing.
 //
 // For screenshots and checks the state can also come from the address:
-// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call)
+// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call; agent=1: the title is the answering agent, #2721)
 //
 // Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
 // press (a tap is enough) starts a live talk that goes on hands-free: the microphone goes to
@@ -69,7 +69,7 @@
   const orb = $("orb")
   let shown = { state: "idle" }
 
-  /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string}} s */
+  /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
   function render(s) {
     const before = shown
     shown = s
@@ -81,7 +81,11 @@
     stage.dataset.state = state
     // A calm notice or a real error (#2598); empty for the agent's own words.
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
-    $("title").textContent = s.title || ""
+    // #2721: an agent's turn names it on a button that switches the agent.
+    const who = s.agent === true && !!s.title
+    $("who").hidden = !who
+    $("who-name").textContent = who ? s.title : ""
+    $("title").textContent = who ? "" : s.title || ""
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
@@ -749,6 +753,15 @@
   grip.addEventListener("pointerup", moveEnd)
   grip.addEventListener("pointercancel", moveEnd)
 
+  // --- The agent switch (#2721) ---
+  // A click on the agent's name, or a right-click on the orb, opens the
+  // app's agent list; the next talk goes to the one picked.
+  $("who").addEventListener("click", () => bridge?.pickAgent?.())
+  orb.addEventListener("contextmenu", (e) => {
+    e.preventDefault()
+    bridge?.pickAgent?.()
+  })
+
   // --- The orb: hold to talk, drag to move, tap to stop ---
   // A move of more than 4 px drags the window; a press in idle records until
   // release; a press while the agent works or speaks stops it; a tap in idle
@@ -882,7 +895,7 @@
   })
 
   const q = new URLSearchParams(location.search)
-  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1" })
+  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1", agent: q.get("agent") === "1" })
   bridge?.onState(render)
   // The tray's "Orb sounds" (#2626): asked once, then told on every change.
   bridge?.onSounds?.((yes) => cues?.enable(yes))

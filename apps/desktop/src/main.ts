@@ -11,7 +11,7 @@ import { join } from "path"
 import { allowsMedia, dashboardUrl, hubUrl, isDashboardOrigin, opensOutside } from "./hub.js"
 import { offlinePage } from "./offline.js"
 import { cliArgs, daemonTarget, isLoopbackUrl, managedService, readStatus, restartTarget, runCli, startRefusal, stopDaemon, type DaemonStatus } from "./daemon.js"
-import type { TrayActions, TrayState } from "./menu.js"
+import { orbAgentItems, type TrayActions, type TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
@@ -426,6 +426,19 @@ if (!app.requestSingleInstanceLock()) {
         live: callLive,
       })
       ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
+      // #2721: the agent's name on the pill (or a right-click on the orb)
+      // opens the same list as the tray's "Orb talks to"; the pick is the
+      // orbAgent setting, so the next talk goes to it.
+      ipcMain.on("orb:pick-agent", (e) => {
+        if (!isOrbContents(e.sender)) return
+        const items = orbAgentItems(trayState(), trayActions)
+        if (!items.length) {
+          log("orb: the agent list is empty (the dashboard has not answered yet); asking again")
+          void refreshAgents()
+          return
+        }
+        Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined })
+      })
       void refreshAgents()
       setInterval(() => void refreshAgents(), 60_000)
       if (settings.orbVisible) showOrb()

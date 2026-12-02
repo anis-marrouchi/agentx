@@ -210,6 +210,29 @@ body {
 .pill p { margin: 0; }
 .pill-title { font-weight: 500; }
 .pill-title:empty, .pill-text:empty { display: none; }
+/* #2721: the answering agent, as a ghost xs button with a chevron. */
+.pill-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--ax-radius-md) - 2px);
+  background: transparent;
+  color: var(--ax-text);
+  font: 500 13px/1 var(--ax-font);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.pill-agent[hidden] { display: none; }
+.pill-agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-agent .icon-chevron { width: 12px; height: 12px; flex: none; fill: none; stroke: var(--ax-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pill-agent:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 1px; }
+@media (hover: hover) {
+  .pill-agent:hover { background: var(--ax-surface-3); }
+}
 /* The text is never cut (#2597): long text comes as phrases of about
    100 characters (orb-flow.ts phrasesOf) and the pill reads them one at a
    time, fading between them (FADE_MS in orb.js). A long link still wraps. */

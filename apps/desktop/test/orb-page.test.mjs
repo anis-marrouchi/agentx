@@ -52,7 +52,7 @@ function page(opts = {}) {
   const calls = []
   const on = {}
   const bridge = {}
-  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "call"]) {
+  for (const k of ["resize", "dragStart", "dragMove", "dragEnd", "begin", "partial", "final", "cancel", "played", "call", "pickAgent"]) {
     bridge[k] = (...a) => calls.push([k, ...a])
   }
   for (const k of ["onState", "onTalk", "onPartial", "onPlay", "onSounds", "onRing", "onListen", "onHush"]) bridge[k] = (cb) => (on[k] = cb)
@@ -1061,4 +1061,34 @@ test("#2838: M does nothing outside a live talk", () => {
   p.els.orb.listeners.keydown({ key: "m", preventDefault() {} })
   assert.equal(p.els.hint.hidden, true)
   assert.equal(p.calls.filter((c) => c[0] === "begin").length, 0)
+})
+
+test("#2721: an agent's turn names it on the switch button, not in the plain title", () => {
+  const p = page()
+  p.on.onState({ state: "speaking", title: "Nadia", text: "Done.", agent: true })
+  assert.equal(p.els.who.hidden, false)
+  assert.equal(p.els["who-name"].textContent, "Nadia")
+  assert.equal(p.els.title.textContent, "", "the name shows once")
+  assert.equal(p.els.pill.hidden, false)
+})
+
+test("#2721: a note that is not the agent keeps the plain title and no switch", () => {
+  const p = page()
+  p.on.onState({ state: "speaking", title: "Nadia", text: "Done.", agent: true })
+  p.on.onState({ state: "idle", title: "The microphone is blocked", text: "Allow AgentX." })
+  assert.equal(p.els.who.hidden, true)
+  assert.equal(p.els["who-name"].textContent, "")
+  assert.equal(p.els.title.textContent, "The microphone is blocked")
+  p.on.onState({ state: "thinking", text: "x", agent: true })
+  assert.equal(p.els.who.hidden, true, "no name, no button")
+})
+
+test("#2721: one click on the name, or a right-click on the orb, opens the agent list", () => {
+  const p = page()
+  p.on.onState({ state: "idle", title: "Nadia", text: "Done.", agent: true })
+  p.els.who.listeners.click({})
+  let prevented = false
+  p.els.orb.listeners.contextmenu({ preventDefault: () => (prevented = true) })
+  assert.deepEqual(p.calls.filter((c) => c[0] === "pickAgent"), [["pickAgent"], ["pickAgent"]])
+  assert.ok(prevented, "no page menu under the agent list")
 })
