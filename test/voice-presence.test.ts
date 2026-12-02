@@ -160,3 +160,32 @@ describe("POST /teach/live", () => {
     answers.current = null
   })
 })
+
+describe("PresenceHost.pointer (#2955)", () => {
+  it("keeps one warm overlay between tool calls and fades it after 20 s idle, unless a lesson holds it", () => {
+    vi.useFakeTimers()
+    try {
+      const log: string[] = []
+      let made = 0
+      const host = new PresenceHost(() => agents, () => {}, { overlay: (look) => { made++; return overlayLog(log)(look) } })
+      const a = host.pointer("coder-agent")
+      vi.advanceTimersByTime(15_000)
+      expect(host.pointer("coder-agent")).toBe(a)
+      expect(made).toBe(1)
+      vi.advanceTimersByTime(15_000)
+      expect(host.onScreen).toEqual(["coder-agent"])
+      vi.advanceTimersByTime(6_000)
+      expect(host.onScreen).toEqual([])
+      expect(log).toContain("Coder close")
+
+      // A lesson on the same overlay is not faded by the tool's idle timer.
+      host.pointer("coder-agent")
+      ;(host as any).lessonPointer("coder-agent")
+      vi.advanceTimersByTime(25_000)
+      expect(host.onScreen).toEqual(["coder-agent"])
+      host.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

@@ -1,0 +1,211 @@
+import { describe, it, expect } from "vitest"
+import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../src/daemon/computer-api"
+import { matchByLabel, openTarget, scrollDelta } from "../src/computer-use/act"
+import { wantsScreen } from "../src/daemon/voice-presence"
+import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
+import type { Presence } from "../src/voice/presence"
+
+const TREE: ComputerScreen = {
+  app: "Safari", window: "GitHub", ocr: false,
+  items: [
+    { id: 1, role: "AXLink", label: "People", rect: { x: 100, y: 200, width: 60, height: 20 } },
+    { id: 2, role: "AXTextField", label: "Search repositories", rect: { x: 300, y: 80, width: 200, height: 24 } },
+    { id: 3, role: "AXButton", label: "Send", rect: { x: 500, y: 600, width: 50, height: 24 } },
+    { id: 4, role: "AXButton", label: "Close tab", rect: { x: 10, y: 10, width: 16, height: 16 }, closes: true },
+  ],
+}
+const OCR_HIT = { id: 9, role: "OCRText", label: "Pinned repositories", rect: { x: 120, y: 400, width: 160, height: 18 } }
+
+function setup(over: Partial<ComputerDeps> & { allow?: boolean; floor?: string | null } = {}) {
+  const log: string[] = []
+  const moves: string[] = []
+  const pressed: string[] = []
+  const reads: boolean[] = []
+  const pointer: Presence = {
+    moveTo: (r, o) => moves.push(`move ${r.x},${r.y}${o?.highlight ? " highlight" : ""}`),
+    say: (t) => moves.push(`say ${t}`), clear() {}, park() {}, close() {},
+  }
+  let clock = 0
+  const deps: ComputerDeps = {
+    isRunningTurn: (id, p) => id === "coder-agent" && p.taskId === "t1",
+    allowActions: () => over.allow ?? false,
+    floorHeldByOther: () => over.floor ?? null,
+    pointer: () => pointer,
+    read: async ({ ocr }) => { reads.push(ocr); clock += ocr ? 700 : 80; return ocr ? { ...TREE, ocr: true, items: [...TREE.items, OCR_HIT] } : TREE },
+    scroll: async (text, rect) => { pressed.push(`scroll ${text}${rect ? ` @${rect.x}` : ""}`); return null },
+    open: async (t) => { pressed.push(`open ${t}`); return { opened: t, error: null } },
+    press: async (s) => { pressed.push(s.action === "key" ? `key ${s.keys}` : `${s.action} ${s.label}${s.text ? ` ${s.text}` : ""}`); return { error: null } },
+    log: (m) => log.push(m),
+    now: () => clock,
+    ...over,
+  }
+  const call = (body: Record<string, unknown>, proof = { taskId: "t1" }) => handleComputer(deps, "POST", { agentId: "coder-agent", ...body }, proof)
+  return { call, log, moves, pressed, reads }
+}
+
+describe("POST /computer (#2955)", () => {
+  it("only an agent's own running turn may use the screen", async () => {
+    const s = setup()
+    expect((await s.call({ action: "look" }, { taskId: "other" })).status).toBe(403)
+    expect((await s.call({ action: "fly" })).status).toBe(400)
+  })
+
+  it("look lists the front window's controls with rects and logs its time", async () => {
+    const s = setup()
+    const r = await s.call({ action: "look" })
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, app: "Safari", window: "GitHub", ms: { readMs: 80 } })
+    expect((r.body as any).items).toHaveLength(4)
+    expect(s.log[0]).toMatch(/^\[computer\] coder-agent look readMs=80 totalMs=80$/)
+  })
+
+  it("point by words moves the drawn cursor and highlights, never the real mouse", async () => {
+    const s = setup()
+    const r = await s.call({ action: "point", target: "people" })
+    expect(r.body).toMatchObject({ ok: true, pointed: { label: "People", at: "130,210" } })
+    expect(s.moves).toEqual(["move 100,200 highlight", "say People"])
+    expect(s.pressed).toEqual([])
+  })
+
+  it("point with a rect skips the read: the fastest path", async () => {
+    const s = setup()
+    const r = await s.call({ action: "point", rect: { x: 1, y: 2, width: 3, height: 4 }, text: "here" })
+    expect(r.body).toMatchObject({ ok: true, ms: { overlayMs: 0 } })
+    expect(s.reads).toEqual([])
+    expect(s.moves).toEqual(["move 1,2 highlight", "say here"])
+  })
+
+  it("words not in the tree are read off the window (OCR) once", async () => {
+    const s = setup()
+    const r = await s.call({ action: "point", target: "Pinned repositories" })
+    expect(r.body).toMatchObject({ ok: true, pointed: { label: "Pinned repositories" }, ms: { readMs: 80, ocrMs: 700 } })
+    expect(s.reads).toEqual([false, true])
+    expect((await s.call({ action: "point", target: "Wallet" })).status).toBe(404)
+  })
+
+  it("scroll, open and point work with actions off; nothing is pressed", async () => {
+    const s = setup({ allow: false })
+    expect((await s.call({ action: "scroll", text: "down 5" })).status).toBe(200)
+    expect((await s.call({ action: "scroll", text: "up", target: "People" })).status).toBe(200)
+    expect((await s.call({ action: "open", target: "github.com" })).status).toBe(200)
+    expect(s.pressed).toEqual(["scroll down 5", "scroll up @100", "open github.com"])
+  })
+
+  it("click, type and key need allowActions", async () => {
+    const s = setup({ allow: false })
+    for (const body of [{ action: "click", target: "People" }, { action: "type", target: "Search", text: "agentx" }, { action: "key", keys: "down" }]) {
+      const r = await s.call(body)
+      expect(r.status).toBe(403)
+      expect((r.body as any).error).toContain("presence.allowActions")
+    }
+    expect(s.pressed).toEqual([])
+  })
+
+  it("with actions allowed: click and type go through the helper (its --expect and send-field guards)", async () => {
+    const s = setup({ allow: true })
+    expect((await s.call({ action: "click", target: "People" })).body).toMatchObject({ ok: true, clicked: { label: "People" } })
+    expect((await s.call({ action: "type", target: "search repositories", text: "agentx" })).body).toMatchObject({ ok: true, typed: { label: "Search repositories" } })
+    expect((await s.call({ action: "type", target: "search repositories" })).status).toBe(400)
+    expect(s.pressed).toEqual(["click People", "type Search repositories agentx"])
+    // The person sees where it presses first.
+    expect(s.moves[0]).toBe("move 100,200 highlight")
+  })
+
+  it("send, submit, pay, delete and Enter need the person's spoken yes", async () => {
+    const s = setup({ allow: true })
+    const send = await s.call({ action: "click", target: "Send" })
+    expect(send.status).toBe(409)
+    expect((send.body as any).error).toContain("confirmed: true")
+    expect((await s.call({ action: "key", keys: "return" })).status).toBe(409)
+    expect((await s.call({ action: "click", target: "Send", confirmed: true })).status).toBe(200)
+    expect((await s.call({ action: "key", keys: "enter", confirmed: true })).status).toBe(200)
+    expect(s.pressed).toEqual(["click Send", "key enter"])
+  })
+
+  it("close controls and cmd+w only when the words ask to close; no key leaves the app", async () => {
+    const s = setup({ allow: true })
+    // "tab" finds the Close tab button, but did not ask to close anything.
+    expect((await s.call({ action: "click", target: "tab" })).status).toBe(409)
+    expect((await s.call({ action: "key", keys: "cmd+w" })).status).toBe(409)
+    expect((await s.call({ action: "key", keys: "cmd+space" })).status).toBe(409)
+    expect((await s.call({ action: "key", keys: "cmd+tab" })).status).toBe(409)
+    expect((await s.call({ action: "key", keys: "cmd+w", target: "close this tab" })).status).toBe(200)
+    expect(s.pressed).toEqual(["key cmd+w"])
+  })
+
+  it("nothing is shown or done while another holds the floor; look still reads", async () => {
+    const s = setup({ allow: true, floor: "a demo recording" })
+    for (const body of [{ action: "point", target: "People" }, { action: "scroll", text: "down" }, { action: "open", target: "github.com" }, { action: "click", target: "People" }]) {
+      const r = await s.call(body)
+      expect(r.status).toBe(409)
+      expect((r.body as any).error).toContain("a demo recording holds the floor")
+    }
+    expect((await s.call({ action: "look" })).status).toBe(200)
+    expect(s.moves).toEqual([])
+    expect(s.pressed).toEqual([])
+  })
+
+  it("the tool is listed and its answers name the time taken", () => {
+    expect(AGENTX_TOOL_NAMES).toContain("agentx_computer")
+    expect(describeComputer({ ok: true, action: "point", pointed: { label: "People" }, ms: { readMs: 80, overlayMs: 1 } }, 200))
+      .toBe('Pointing at "People" (read 80 ms, overlay 1 ms).')
+    expect(describeComputer({ ok: false, error: "nope" }, 403)).toBe("Not done (403): nope")
+  })
+})
+
+describe("scrollDelta", () => {
+  it("reads a direction and lines; negative dy scrolls down", () => {
+    expect(scrollDelta("down")).toMatchObject({ dy: -200, dx: 0, lines: 5 })
+    expect(scrollDelta("up 3 lines")).toMatchObject({ dy: 120, lines: 3 })
+    expect(scrollDelta("page down")).toMatchObject({ dy: -600, lines: 15 })
+    expect(scrollDelta("down 999")?.lines).toBe(50)
+    expect(scrollDelta("sideways")).toBeNull()
+  })
+})
+
+describe("openTarget", () => {
+  it("opens web addresses and paths that exist, nothing that runs", () => {
+    expect(openTarget("github.com")).toEqual({ kind: "url", value: "https://github.com/" })
+    expect(openTarget("https://example.com/a?b=1")).toEqual({ kind: "url", value: "https://example.com/a?b=1" })
+    expect(openTarget("/tmp")).toMatchObject({ kind: "path" })
+    expect(openTarget("~", "/tmp")).toEqual({ kind: "path", value: "/tmp" })
+    expect(openTarget("/no/such/place")).toMatchObject({ error: expect.stringContaining("does not exist") })
+    expect(openTarget("file:///etc/passwd")).toMatchObject({ error: expect.stringContaining("file:") })
+    expect(openTarget("javascript:alert(1)")).toMatchObject({ error: expect.any(String) })
+    expect(openTarget("/bin/ls")).toMatchObject({ error: expect.stringContaining("program") })
+    expect(openTarget("hello there")).toMatchObject({ error: expect.any(String) })
+  })
+
+  it("refuses apps and scripts", () => {
+    if (process.platform !== "darwin") return
+    expect(openTarget("/System/Applications/Calculator.app")).toMatchObject({ error: expect.stringContaining(".app") })
+  })
+})
+
+describe("matchByLabel", () => {
+  const items = [
+    { id: 1, label: "People" }, { id: 2, label: "Search repositories" },
+    { id: 3, label: "Repositories" }, { id: 4, label: "Search" },
+  ]
+  it("an exact label wins, then the most words shared", () => {
+    expect(matchByLabel("click Search", items)?.id).toBe(4)
+    expect(matchByLabel("the search repositories box", items)?.id).toBe(2)
+    expect(matchByLabel("highlight people", items)?.id).toBe(1)
+    expect(matchByLabel("Wallet", items)).toBeNull()
+    expect(matchByLabel("click the", items)).toBeNull()
+  })
+})
+
+describe("wantsScreen: live talk asks for the presence check again (#2955)", () => {
+  it("screen asks bring it back", () => {
+    for (const said of ["scroll down", "Can you open github.com", "click the People link", "please highlight People",
+      "show me how to add a row", "teach me Numbers", "fill the name field", "what's on my screen", "go to the settings page"]) {
+      expect(wantsScreen(said), said).toBe(true)
+    }
+  })
+  it("plain talk stays fast", () => {
+    for (const said of ["how are you", "where are we on the HeyGen test", "is the PR open", "what did Hakim say", "tell me about the deploy"]) {
+      expect(wantsScreen(said), said).toBe(false)
+    }
+  })
+})

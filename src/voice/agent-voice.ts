@@ -332,7 +332,8 @@ export function talkSpeaker(agentId: string, agents: DaemonConfig["agents"], int
 export const VOICE_MODE_INSTRUCTION =
   "[VOICE MODE] This question arrived by voice and your reply will be spoken aloud by a " +
   "TTS engine. Answer in two or three short sentences. Plain language, no markdown, no " +
-  "code blocks, no bullet points, no URLs. Speak conversationally."
+  "code blocks, no bullet points, no URLs. Speak conversationally. Asked to show, scroll, open, " +
+  "click or fill something on screen, do it with agentx_computer while you talk."
 
 /** What a mesh peer sends in `context.voice` when a remote Mac speaks for
  *  one of this node's agents. Only these fields cross the mesh, never

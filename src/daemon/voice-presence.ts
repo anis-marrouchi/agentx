@@ -8,7 +8,7 @@ import { promisify } from "util"
 import type { DaemonConfig } from "@/daemon/config"
 import { askSeat, getSeatMode } from "@/decisions/seat"
 import {
-  PRESENCE_MODE_SEAT, presenceModeQuestions, presenceModeState, toPresence,
+  PRESENCE_MODE_SEAT, asksToBeShown, presenceModeQuestions, presenceModeState, toPresence,
   type PresenceDecision, type PresenceMode, type PresenceModeAnswers,
 } from "@/decisions/seats/presence-mode"
 import { HELPER } from "@/computer-use/screen"
@@ -25,6 +25,8 @@ const run = promisify(execFile)
 const DECIDE_MS = 2_500
 /** Held overlays are pinged this often, well inside the helper's idle timeout. */
 const PING_MS = (IDLE_SECONDS * 1000) / 3
+/** The tool's cursor stays this long after its last call (#2955). */
+const TOOL_IDLE_MS = 20_000
 type Agents = DaemonConfig["agents"]
 
 /** The one overlay an agent has on screen. */
@@ -54,6 +56,22 @@ export interface PresenceTurn extends PresenceDecision {
   app: string | null
 }
 
+/** Asks that start with doing something on screen: "scroll down", "open
+ *  github.com", "click Sign in", "fill the name field". */
+const DO_ON_SCREEN =
+  /^\s*(?:(?:please|can you|could you|now|ok(?:ay)?|and)[,\s]+)*(scroll|click|tap|press|type|fill|submit|open|go\s+to|navigate|highlight|point\s+(?:to|at|out)|select|find)\b/i
+/** …or name the screen anywhere in the sentence. */
+const ABOUT_SCREEN = /\b(on\s+(?:the|my)\s+screen|this\s+(?:page|window|tab|app)|highlight|scroll\s+(?:up|down))\b/i
+
+/**
+ * A live talk turn (#2820) skips the presence check for speed. These
+ * words bring it back (#2955), so "show me on screen", "teach me Numbers"
+ * or "scroll down" start a lesson as they did before; plain talk stays fast.
+ */
+export function wantsScreen(message: string): boolean {
+  return asksToBeShown(message) || DO_ON_SCREEN.test(message) || ABOUT_SCREEN.test(message)
+}
+
 async function helperFrontmostApp(): Promise<string | null> {
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
@@ -67,6 +85,9 @@ export class PresenceHost {
   /** At most one overlay per agent. */
   private slots = new Map<string, Slot>()
   private lastMode = new Map<string, PresenceMode>()
+  /** Agents whose overlay a lesson holds: the tool's idle fade leaves it. */
+  private inLesson = new Set<string>()
+  private toolIdle = new Map<string, NodeJS.Timeout>()
 
   constructor(
     private agents: () => Agents,
@@ -124,6 +145,7 @@ export class PresenceHost {
 
   private lessonPointer(agentId: string): Presence {
     const slot = this.acquire(agentId)
+    this.inLesson.add(agentId)
     // The lesson ends by closing its presence: that releases the slot,
     // unless a newer lesson has already taken it over.
     return {
@@ -144,10 +166,31 @@ export class PresenceHost {
     }
   }
 
+  /**
+   * The agent's drawn cursor for the agentx_computer tool (#2955): the
+   * overlay already on screen, else a new one, kept warm between calls so
+   * each move is one line to a running helper, not a new process. It fades
+   * after TOOL_IDLE_MS without a call, unless a lesson holds it.
+   */
+  pointer(agentId: string): Presence {
+    const slot = this.acquire(agentId)
+    clearTimeout(this.toolIdle.get(agentId))
+    const t = setTimeout(() => {
+      this.toolIdle.delete(agentId)
+      if (this.slots.get(agentId) === slot && !this.inLesson.has(agentId)) this.hide(agentId)
+    }, TOOL_IDLE_MS)
+    t.unref?.()
+    this.toolIdle.set(agentId, t)
+    return slot.presence
+  }
+
   /** Fade the agent's overlay out; the helper process exits. */
   hide(agentId: string): void {
     const slot = this.slots.get(agentId)
     if (!slot) return
+    this.inLesson.delete(agentId)
+    clearTimeout(this.toolIdle.get(agentId))
+    this.toolIdle.delete(agentId)
     clearInterval(slot.ping)
     slot.presence.close()
     this.slots.delete(agentId)
