@@ -103,6 +103,10 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   onLiveAudio: (cb: (pcm: ArrayBuffer) => void) => {
     ipcRenderer.on("orb:live-audio", (_e, pcm: ArrayBuffer) => cb(pcm))
   },
+  /** The words of the line whose audio comes next (#2950). */
+  onLiveSaid: (cb: (text: string) => void) => {
+    ipcRenderer.on("orb:live-said", (_e, text: string) => cb(String(text)))
+  },
   /** The person cut in: drop the audio queued to play. */
   onLiveFlush: (cb: () => void) => {
     ipcRenderer.on("orb:live-flush", () => cb())

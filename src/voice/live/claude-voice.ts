@@ -528,6 +528,10 @@ export class ClaudeVoiceSession {
     await this.floorFree(t)
     if (t.ac.signal.aborted || this.ended) return
     let odd: Buffer | null = null
+    // The line's words go to the orb just before its first audio, so the
+    // pill shows them as they are said (#2950). Filler lines are not shown:
+    // the pill keeps the step (#2838).
+    let shown = filler
     try {
       await this.d.speak(line, t.ac.signal, (pcm) => {
         if (t.ac.signal.aborted || this.ended) return
@@ -539,6 +543,7 @@ export class ClaudeVoiceSession {
         first?.()
         if (!filler) t.spoke = true
         this.playUntil = Math.max(this.playUntil, this.now()) + b.length / OUT_BYTES_PER_MS
+        if (!shown) { shown = true; this.text({ type: "said", text: line }) }
         try { this.orb.send(b) } catch { /* the orb is gone */ }
       })
     } catch (e: any) {

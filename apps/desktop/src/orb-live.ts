@@ -73,6 +73,8 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     audio: (pcm) => o.send("orb:live-audio", pcm),
     flush: () => o.send("orb:live-flush"),
     working: (tasks, doing) => showView({ state: "listening", title, text: liveText(tasks, doing) }),
+    // The page shows it when its audio starts to play (#2950).
+    said: (text) => o.send("orb:live-said", text),
     ended: (reason, fallback, text) => {
       o.send("orb:live-end")
       stopVoice()

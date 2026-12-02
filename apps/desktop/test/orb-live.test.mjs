@@ -22,12 +22,13 @@ class FakeWs {
 }
 
 function link(limitMs = 1_000) {
-  const seen = { audio: [], flush: 0, working: [], ended: [], logs: [] }
+  const seen = { audio: [], flush: 0, working: [], said: [], ended: [], logs: [] }
   let ws
   const l = new LiveLink({
     audio: (b) => seen.audio.push(b),
     flush: () => seen.flush++,
     working: (n, doing) => seen.working.push(doing ? `${n} ${doing}` : n),
+    said: (text) => seen.said.push(text),
     ended: (reason, fallback, note) => seen.ended.push({ reason, fallback, note }),
     log: (m) => seen.logs.push(m),
   }, (url, headers) => (ws = new FakeWs(url, headers)), limitMs)
@@ -84,6 +85,11 @@ test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   // With no agent at work the page's hint line speaks; the text stays empty.
   assert.equal(liveText(0, "Searching the web"), "")
   assert.equal(liveText(0), "")
+  // #2950: the words of the line about to be said, trimmed; empty ones are dropped.
+  ws().text({ type: "said", text: "  Hi Anis. " })
+  ws().text({ type: "said", text: " " })
+  ws().text({ type: "said" })
+  assert.deepEqual(seen.said, ["Hi Anis."])
 })
 
 test("refused before ready: turn by turn, with the daemon's reason", async () => {
