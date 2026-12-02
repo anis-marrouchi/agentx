@@ -17,6 +17,9 @@ export const MOBILE_WHY: readonly { icon: string; title: string; text: string }[
   { icon: "smartphone", title: "Nothing to download.", text: "No app store, no account. It is a page your own computer serves, added to the home screen, on iPhone and Android." },
 ]
 
+/** One line under the title, the same on the old Hub's page (hub-nav.ts). */
+export const MOBILE_LEDE = "The same agents and the same chats as here, on your phone."
+
 export const MOBILE_SERVE = "tailscale serve --bg --set-path /app http://127.0.0.1:4202/app\ntailscale serve --bg --set-path /api/app http://127.0.0.1:4202/api/app"
 export const MOBILE_PAIR = 'agentx app pair --name "My phone"'
 
@@ -71,7 +74,7 @@ export function MobilePane({ phoneBar }: { phoneBar?: ReactNode }) {
         <div className="mx-auto grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 sm:px-6 sm:py-8 lg:max-w-5xl lg:grid-cols-[minmax(0,42rem)_15rem] lg:justify-between lg:gap-x-12">
           <div data-mobile="why">
             <h2 className="text-xl font-semibold tracking-tight text-foreground">Your agents, in your pocket</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">The same agents and the same chats as here, on your phone. Hold to talk to the agent you are with, answer what waits for you on the Desk with one tap, and get a note when a run ends or an agent asks you something.</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{MOBILE_LEDE}</p>
             <ul className="mt-5 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
               {MOBILE_WHY.map((w) => (
                 <li key={w.title} className="flex gap-3 bg-background p-4">
