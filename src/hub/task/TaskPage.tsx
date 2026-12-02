@@ -257,34 +257,64 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
 
 /** A run no request tracks (a schedule's, a chat's), by the old run page's
  *  address: the head, then the run, live with the composer to steer and
- *  Stop it while it goes, else open as its record. */
+ *  Stop it while it goes, else open as its record. Its Run artifacts sit
+ *  at the side as on a request's page (RunSide.tsx), in a sheet from
+ *  "Details" below 1181 px (#2777). */
 function RunAlone({ addr, live, now }: { addr: TaskAddress; live: LiveSnapshot | undefined; now: number }) {
   const run = useMemo(() => addressRun(addr)!, [addr.task, addr.agent]) // eslint-disable-line react-hooks/exhaustive-deps
+  const runs = useMemo(() => [run], [run])
   const names = useMemo(() => Object.fromEntries(allAgents(live).map((a) => [a.id, a.name || a.id])), [live])
   const nameOf = (id: string) => names[id] || id
   const taskNode = addr.peer ? { peer: addr.peer, daemonUrl: addr.peer } : null
+  const wide = usePanelWide()
+  const [sheet, setSheet] = useState(false)
+  const [watched, setWatched] = useState<string | null>(null)
   useEffect(() => { document.title = "Run · " + HUB_NAME }, [])
+  const side = (
+    <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-24 w-full rounded-xl" />}>
+      <RunSide runs={runs} taskNode={taskNode} live={live} run={run.taskId} now={now} nameOf={nameOf} watched={watched} onWatch={setWatched} past={false} />
+    </Suspense>
+  )
   return (
-    <div className="mx-auto flex w-full max-w-[768px] flex-col gap-6">
-      <header data-slot="task-head" className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Back" onClick={leave} className="-ml-2 size-7 text-muted-foreground"><Icon name="arrow-left" /></Button>
-            </TooltipTrigger>
-            <TooltipContent>Back <Kbd>Esc</Kbd></TooltipContent>
-          </Tooltip>
-          <span>Run</span>
-          <span aria-hidden="true">·</span>
-          <span>@{nameOf(run.agentId)}</span>
-        </div>
-        <h1 className="text-2xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-xl">A run of {nameOf(run.agentId)}</h1>
-        <p className="text-sm leading-6 text-muted-foreground">No request tracks this run, so it shows on its own.</p>
-      </header>
-      <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
-        <TaskRuns runs={[run]} taskNode={taskNode} live={live} run={run.taskId} now={now} nameOf={nameOf} />
-      </Suspense>
-      <RunComposer run={run} node={runNodeUrl(taskNode, live)} live={live} nameOf={nameOf} />
+    <div data-slot="task-chat" className={cn("grid w-full gap-6", wide && "grid-cols-[minmax(0,1fr)_320px]")}>
+      <div className="mx-auto flex w-full min-w-0 max-w-[768px] flex-col gap-6">
+        <header data-slot="task-head" className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Back" onClick={leave} className="-ml-2 size-7 text-muted-foreground"><Icon name="arrow-left" /></Button>
+              </TooltipTrigger>
+              <TooltipContent>Back <Kbd>Esc</Kbd></TooltipContent>
+            </Tooltip>
+            <span>Run</span>
+            <span aria-hidden="true">·</span>
+            <span className="min-w-0 flex-1 truncate">@{nameOf(run.agentId)}</span>
+            {!wide && (
+              <Button variant="ghost" size="sm" aria-label="Details" onClick={() => setSheet(true)} className="shrink-0 text-[13px] text-muted-foreground">
+                <Icon name="panel-right" /><span className="max-sm:sr-only">Details</span>
+              </Button>
+            )}
+          </div>
+          <h1 className="text-2xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-xl">A run of {nameOf(run.agentId)}</h1>
+          <p className="text-sm leading-6 text-muted-foreground">No request tracks this run, so it shows on its own.</p>
+        </header>
+        <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>
+          <TaskRuns runs={runs} taskNode={taskNode} live={live} run={run.taskId} now={now} nameOf={nameOf} />
+        </Suspense>
+        <RunComposer run={run} node={runNodeUrl(taskNode, live)} live={live} nameOf={nameOf} />
+      </div>
+
+      {wide ? (
+        <aside data-slot="task-panel" aria-label="Details" className="min-w-0 border-l border-border pl-4">{side}</aside>
+      ) : (
+        <Sheet open={sheet} onOpenChange={setSheet}>
+          <SheetContent side="right" closeLabel="Close details" aria-describedby={undefined}
+            onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus() }}>
+            <SheetTitle className="sr-only">Details</SheetTitle>
+            <div className="px-3 pb-2 pt-1">{side}</div>
+          </SheetContent>
+        </Sheet>
+      )}
     </div>
   )
 }

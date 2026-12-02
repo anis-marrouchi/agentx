@@ -785,8 +785,9 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     // per-node header: that view is mesh-wide by definition.
     const named = url.searchParams.get("peer") === "fleet" ? "fleet"
       : String(req.headers["x-agentx-peer"] || "").trim() || url.searchParams.get("peer") || ""
-    // This node by its own daemon URL is this node: an old run address names
-    // its node that way, and the Task page reads it as the peer (#2101 T3).
+    // This node by its own daemon URL or name is this node: an old run
+    // address names its node that way, and the Task page reads it as the
+    // peer (#2101 T3, #2777).
     const peerId = isOwnDaemonUrl(named, ctx.config) ? "" : named
     // This block runs before the /api/admin/* token gate below, and both the
     // fleet fan-out and the per-peer proxy call peers with their own tokens,
@@ -4470,6 +4471,10 @@ async function proxyAdminToPeer(
 
 /** Is this peer id this node's own daemon URL (`dashboard.daemonUrl`)? */
 export function isOwnDaemonUrl(id: string, config: DaemonConfig): boolean {
+  if (!id) return false
+  // By its own name too: the Hub's live snapshot names this node by it
+  // (localNodeName), and a link made from that reads as the peer (#2777).
+  if (id === localNodeName(config) || id === config.node?.id) return true
   const own = (config.dashboard?.daemonUrl || "").replace(/\/+$/, "")
   return !!own && id.replace(/\/+$/, "") === own
 }

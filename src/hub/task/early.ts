@@ -27,7 +27,8 @@ export function taskEarlyRead(hash: string, reactPages: readonly string[]): { pa
     id = q.get("post"); task = null
   }
   if (id) return { path: "/api/admin/wall/thread?id=" + encodeURIComponent(id), peer }
-  if (task) return { path: "/api/admin/wall/thread?task=" + encodeURIComponent(task), peer }
+  const agent = q.get("agent")
+  if (task) return { path: "/api/admin/wall/thread?task=" + encodeURIComponent(task) + (agent ? "&agent=" + encodeURIComponent(agent) : ""), peer }
   return null
 }
 

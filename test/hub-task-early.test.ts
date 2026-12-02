@@ -21,7 +21,7 @@ describe("taskEarlyRead: the read a Task page address needs", () => {
   it("reads a request by id, else by run, with its peer", () => {
     expect(taskEarlyRead("#page=task&id=req-1", PAGES)).toEqual({ path: "/api/admin/wall/thread?id=req-1", peer: null })
     expect(taskEarlyRead("#page=task&id=a%2Fb&peer=http%3A%2F%2Fp", PAGES)).toEqual({ path: "/api/admin/wall/thread?id=a%2Fb", peer: "http://p" })
-    expect(taskEarlyRead("#page=task&task=t1&agent=ops&node=http%3A%2F%2Fn", PAGES)).toEqual({ path: "/api/admin/wall/thread?task=t1", peer: "http://n" })
+    expect(taskEarlyRead("#page=task&task=t1&agent=ops&node=http%3A%2F%2Fn", PAGES)).toEqual({ path: "/api/admin/wall/thread?task=t1&agent=ops", peer: "http://n" })
     // The old post link and the T1/T2 review id go to the Task page too.
     expect(taskEarlyRead("#post=req-2", PAGES)).toEqual({ path: "/api/admin/wall/thread?id=req-2", peer: null })
     expect(taskEarlyRead("#page=task-preview&id=req-3", PAGES)?.path).toBe("/api/admin/wall/thread?id=req-3")

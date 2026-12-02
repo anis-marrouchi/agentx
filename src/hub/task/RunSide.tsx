@@ -28,9 +28,12 @@ import type { LiveSnapshot, TaskNode } from "./task-data"
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-export default function RunSide({ runs, taskNode, live, run, now, nameOf, watched, onWatch }: {
+export default function RunSide({ runs, taskNode, live, run, now, nameOf, watched, onWatch, past = true }: {
   runs: RequestRun[]; taskNode: TaskNode | null | undefined; live: LiveSnapshot | undefined; run: string | null; now: number
   nameOf: (id: string) => string; watched: string | null; onWatch: (taskId: string) => void
+  /** Off for a run no request tracks: it has no other runs, and the page
+   *  draws the run itself beside (TaskPage.tsx RunAlone, #2777). */
+  past?: boolean
 }) {
   const node = runNodeUrl(taskNode, live)
   const running = useMemo(() => runningTaskIds(live), [live])
@@ -57,7 +60,7 @@ export default function RunSide({ runs, taskNode, live, run, now, nameOf, watche
           <div className="flex min-h-8 items-center gap-2">
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[13px]">
               <span className="shrink-0 font-medium">{shown !== current ? "An earlier run" : going ? "This run" : "Last run"}</span>
-              <span className="truncate text-xs text-muted-foreground">{nameOf(shown.agentId)} · <Ago at={shown.at} now={now} /></span>
+              <span className="truncate text-xs text-muted-foreground">{nameOf(shown.agentId)}{shown.at > 0 && <> · <Ago at={shown.at} now={now} /></>}</span>
             </span>
             {going ? <AfStateLabel state="running" label="Running" /> : null}
             {shown !== current ? <Button variant="outline" size="xs" onClick={() => setPicked(null)}>Current run</Button> : null}
@@ -69,7 +72,7 @@ export default function RunSide({ runs, taskNode, live, run, now, nameOf, watche
             : <Artifacts key={shown.taskId} task={shown.taskId} files={files} live={going} loading={rec.isLoading} error={rec.error} onReload={reload} />}
         </section>
       )}
-      <TaskRuns runs={runs} taskNode={taskNode} live={live} run={run} now={now} nameOf={nameOf} part="past" watched={watched} onWatch={onWatch} onOpen={setPicked} />
+      {past && <TaskRuns runs={runs} taskNode={taskNode} live={live} run={run} now={now} nameOf={nameOf} part="past" watched={watched} onWatch={onWatch} onOpen={setPicked} />}
     </div>
   )
 }

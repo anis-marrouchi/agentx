@@ -40,10 +40,11 @@ export function taskLoadError(err: unknown): "missing" | "failed" {
   return err instanceof HubApiError && err.status === 404 && !/^unknown peer/.test(err.message) ? "missing" : "failed"
 }
 
-/** Where the request is read: by its id, or by a run of it. */
-export function taskThreadPath(a: Pick<TaskAddress, "id" | "task">): string | null {
+/** Where the request is read: by its id, or by a run of it, with the
+ *  run's agent so the node finds it from its run id too (#2777). */
+export function taskThreadPath(a: Pick<TaskAddress, "id" | "task"> & { agent?: string | null }): string | null {
   if (a.id) return "/api/admin/wall/thread?id=" + encodeURIComponent(a.id)
-  if (a.task) return "/api/admin/wall/thread?task=" + encodeURIComponent(a.task)
+  if (a.task) return "/api/admin/wall/thread?task=" + encodeURIComponent(a.task) + (a.agent ? "&agent=" + encodeURIComponent(a.agent) : "")
   return null
 }
 

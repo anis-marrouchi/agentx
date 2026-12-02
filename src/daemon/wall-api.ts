@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { issueKeysOfHome, LOCAL_NODE } from "@/channels/run-on"
 import { redactSecrets } from "@/agents/memory-trust"
+import { runIdTime, TRACE_AFTER_RUN_MS } from "@/agents/run-id"
 import type { DecisionCard, IfSilent } from "@/approvals/cards"
 import { cardWords, loopOf, summarize, type RequestCard } from "@/requests/card-view"
 import { activeStepAgentOf, stalledWhy, waitsOn } from "@/requests/loops"
@@ -742,6 +743,30 @@ export function a2aRoute(chatId: string): { from: string; to: string } | null {
   return m ? { from: m[1], to: m[2] } : null
 }
 
+/**
+ * The request a run belongs to, by either of its ids (#2777). A request's
+ * run link holds the run's trace id (task_traces.task_id, a ULID); the
+ * Hub's run address holds its run id (`<epoch ms>-<random>`, the
+ * registry's). From a run id: the traces its agent started within
+ * TRACE_AFTER_RUN_MS after it, nearest first, the first one a request
+ * links. Null when no request tracks the run.
+ */
+export function requestOfRun(task: string, agent: string | null, deps: Pick<WallDeps, "store" | "db">): RequestRecord | null {
+  const direct = deps.store.byLink("run", task)
+  if (direct) return direct
+  const at = runIdTime(task)
+  const db = deps.db
+  if (at === null || !db) return null
+  const traces = safe(() => db.prepare(
+    `SELECT task_id FROM task_traces WHERE started_at >= ? AND started_at <= ?${agent ? " AND agent_id = ?" : ""} ORDER BY started_at LIMIT 5`,
+  ).all(...[at, at + TRACE_AFTER_RUN_MS, ...(agent ? [agent] : [])]) as Array<{ task_id: string }>, [])
+  for (const t of traces) {
+    const r = deps.store.byLink("run", t.task_id)
+    if (r) return r
+  }
+  return null
+}
+
 export function wallThread(r: RequestRecord, deps: WallDeps): WallEvent[] {
   const events: WallEvent[] = []
   events.push(event({ at: r.createdAt, kind: "asked", who: r.person ?? r.sender ?? r.channel, text: clean(r.text) }, r.text))
@@ -954,7 +979,7 @@ export function handleWallApi(path: string, q: URLSearchParams, deps: WallDeps |
     if (!deps) return { status: 404, body: { error: "no requests on this node" } }
     const id = q.get("id")
     const task = q.get("task")
-    const r = id ? deps.store.get(id) : task ? deps.store.byLink("run", task) : null
+    const r = id ? deps.store.get(id) : task ? requestOfRun(task, q.get("agent"), deps) : null
     // A run no request tracks is the usual case for the Wall's Task page
     // (#1439): an answer, not a failed request.
     if (!r && !id && task) return { status: 200, body: { node, syncedAt, post: null } }
