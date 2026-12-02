@@ -2,6 +2,8 @@
 
 The **Ideas** inbox is where you drop an idea before it is work: one line, saved at once, on the Hub or on your phone. When an idea is ready, **Start** gives it to one of your agents as a task, filed under a project if you pick one. The idea then links to its task, and the task links back to the idea.
 
+![From an idea to a task: you drop an idea on the Hub or your phone, it waits in your inbox on the computer, you start it with an agent, a project and a Done when line; the agent gets a task within a minute, the task and the idea link to each other, and starting again opens the same task](/diagrams/idea-start.svg)
+
 The inbox is yours alone: only the owner of the Hub sees it, and a phone sees it only once you allow it. Your ideas stay in one file on the computer, `.agentx/ideas.json`, and their words are never written to the logs.
 
 ![The Ideas page in the Hub: the line to drop an idea at the top, two open ideas with Start, and the started, done and dropped ones folded under them](/screenshots/hub-shell/ideas.png)
