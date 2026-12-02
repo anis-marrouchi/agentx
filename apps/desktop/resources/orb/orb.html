@@ -24,6 +24,12 @@
     <span id="unread" class="unread" data-slot="orb-unread" hidden></span>
   </div>
   <section id="pill" class="pill" data-slot="orb-pill" role="status" aria-live="polite" hidden>
+    <!-- #2721: the answering agent; one click opens the agent list (the
+         app's menu, as the tray's "Orb talks to"), one more picks. -->
+    <button id="who" class="pill-agent" data-slot="orb-agent" type="button" aria-haspopup="menu" title="Talk to another agent" hidden>
+      <span id="who-name"></span>
+      <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
     <p id="title" class="pill-title"></p>
     <p id="text" class="pill-text"></p>
     <div id="actions" class="pill-actions" hidden>

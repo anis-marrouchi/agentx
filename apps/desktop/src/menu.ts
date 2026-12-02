@@ -48,20 +48,31 @@ function daemonLine(s: TrayState): string {
   return `Daemon: running${by}`
 }
 
-/** "Orb talks to": the chosen agent, or the node's first while none is chosen or it is gone. */
-function orbAgentMenu(s: TrayState, a: TrayActions): MenuItemConstructorOptions {
+type OrbAgentState = Pick<TrayState, "orbAgents" | "orbDefault"> & { settings: Pick<AppSettings, "orbAgent"> }
+
+/** The agent the orb talks to: the chosen one, or the node's default (then its first) while none is chosen or it is gone. */
+export function currentOrbAgent(s: OrbAgentState): { id: string; name: string } | undefined {
   const list = s.orbAgents
-  const current = list.find((x) => x.id === s.settings.orbAgent) || list.find((x) => x.id === s.orbDefault) || list[0]
+  return list.find((x) => x.id === s.settings.orbAgent) || list.find((x) => x.id === s.orbDefault) || list[0]
+}
+
+/** One radio item per agent, the current one checked: the tray's submenu
+ *  and the orb's agent list (#2721) are the same list. */
+export function orbAgentItems(s: OrbAgentState, a: Pick<TrayActions, "onSetting">): MenuItemConstructorOptions[] {
+  const current = currentOrbAgent(s)
+  return s.orbAgents.map((x) => ({
+    label: x.name === x.id ? x.id : `${x.name} (${x.id})`,
+    type: "radio" as const,
+    checked: x.id === current?.id,
+    click: () => a.onSetting({ orbAgent: x.id }),
+  }))
+}
+
+/** "Orb talks to": the current agent, with the list to pick another. */
+function orbAgentMenu(s: TrayState, a: TrayActions): MenuItemConstructorOptions {
+  const current = currentOrbAgent(s)
   if (!current) return { label: "Orb talks to: no agent yet", enabled: false }
-  return {
-    label: `Orb talks to: ${current.name}`,
-    submenu: list.map((x) => ({
-      label: x.name === x.id ? x.id : `${x.name} (${x.id})`,
-      type: "radio" as const,
-      checked: x.id === current.id,
-      click: () => a.onSetting({ orbAgent: x.id }),
-    })),
-  }
+  return { label: `Orb talks to: ${current.name}`, submenu: orbAgentItems(s, a) }
 }
 
 /** The menu, as plain data (no Electron calls), so its shape is easy to check. */

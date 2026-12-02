@@ -89,6 +89,19 @@ test("Orb talks to: the chosen agent, picked from the node's agents", () => {
   assert.deepEqual(calls, [{ orbAgent: "coder" }])
 })
 
+test("#2721: the orb's agent list is the tray's list, with the current one checked", () => {
+  const agents = [{ id: "secretary", name: "Secretary" }, { id: "coder", name: "Coder" }, { id: "pm", name: "pm" }]
+  const s = state({ orbAgents: agents, orbDefault: "coder" })
+  const items = menu.orbAgentItems(s, actions)
+  assert.deepEqual(items.map((x) => [x.label, x.type, x.checked]), [["Secretary (secretary)", "radio", false], ["Coder (coder)", "radio", true], ["pm", "radio", false]])
+  assert.deepEqual(items.map((x) => x.label), byLabel(s, "Orb talks to").submenu.map((x) => x.label), "same list as the tray")
+  assert.equal(menu.currentOrbAgent(s).id, "coder")
+  calls.length = 0
+  items[0].click()
+  assert.deepEqual(calls, [{ orbAgent: "secretary" }], "the pick is the orbAgent setting: the next talk goes to it")
+  assert.deepEqual(menu.orbAgentItems(state(), actions), [], "no agents yet: nothing to open")
+})
+
 test("the build line sits above Quit, shown only when given (#2605 follow-up)", () => {
   const items = menu.menuTemplate(state({ appBuild: "AgentX 0.322.0 · 1a2b3c4d" }), actions)
   const at = items.findIndex((i) => i.label === "AgentX 0.322.0 · 1a2b3c4d")

@@ -267,13 +267,13 @@ export async function ownerToken(): Promise<string> {
   return (h.Authorization || "").replace(/^Bearer /, "")
 }
 
-/** The agent the orb talks to now, "" when none answers (#2796 live talk). */
-export async function chosenAgentId(): Promise<string> {
+/** The agent the orb talks to now, null when none answers (#2796 live talk; its name on the pill, #2721). */
+export async function chosenAgent(): Promise<{ id: string; name: string } | null> {
   try {
-    return (await agentNow())?.id || ""
+    return await agentNow()
   } catch (err) {
     o.log("orb: no agent for the live talk; the daemon picks its default", err)
-    return ""
+    return null
   }
 }
 
@@ -331,7 +331,7 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
     if (!read || !live()) return
     const before = read.value.length
     // Its newest phrase; all of it on hover or focus (#2723).
-    o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words })
+    o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true })
     const sendWords = async (): Promise<void> => {
       const r = await call("/api/assistant", {
         method: "POST",
@@ -348,7 +348,7 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
     const taken = thread
       ? async (): Promise<boolean> => (await readThread()).slice(before).some((m) => m.role === "user" && String(m.content || "").trim() === words)
       : undefined
-    const sent = await kept(sendWords, live, { idempotent: false, taken, back: () => o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words }) })
+    const sent = await kept(sendWords, live, { idempotent: false, taken, back: () => o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true }) })
     if (!live() || (!sent && !taken)) return
     await answer(agent.name, before, live)
   } catch (err) {
@@ -373,7 +373,7 @@ async function answer(name: string, before: number, live: () => boolean): Promis
     const read = await kept(readThread, live, { idempotent: true, during: "answer", back: () => {
       noticeShown = ""
       doingShown = ""
-      o.show({ state: "thinking", title: name })
+      o.show({ state: "thinking", title: name , agent: true })
     } })
     if (!read || !live()) return
     const a = answerOf(read.value, before + 1)
@@ -385,14 +385,14 @@ async function answer(name: string, before: number, live: () => boolean): Promis
       // why it waits (room on the machine, an upgrade).
       if (a.partial) {
         noticeShown = ""
-        o.show({ state: "thinking", title: name, text: newestPhrase(a.partial) })
+        o.show({ state: "thinking", title: name, text: newestPhrase(a.partial) , agent: true })
       } else if (a.notice && a.notice !== noticeShown) {
         noticeShown = a.notice
         // heldLine and the upgrade-hold line run past PHRASE_MAX: read them whole.
-        o.show({ state: "thinking", title: name, text: a.notice, tone: "notice", phrases: readingOf(a.notice) })
+        o.show({ state: "thinking", title: name, text: a.notice, tone: "notice", phrases: readingOf(a.notice) , agent: true })
       } else if (!a.notice && a.doing && a.doing !== doingShown) {
         doingShown = a.doing
-        o.show({ state: "thinking", title: name, text: a.doing })
+        o.show({ state: "thinking", title: name, text: a.doing , agent: true })
       }
       continue
     }
@@ -404,7 +404,7 @@ async function answer(name: string, before: number, live: () => boolean): Promis
 async function speak(name: string, text: string, live: () => boolean): Promise<void> {
   // All of the answer, phrase by phrase (#2597), in step with the voice
   // (#2708): the page holds the first phrase until the audio starts.
-  o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true })
+  o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true , agent: true })
   let r: Response | null = null
   try {
     r = await call("/api/assistant/voice/speak", {

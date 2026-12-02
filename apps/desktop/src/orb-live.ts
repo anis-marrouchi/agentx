@@ -14,7 +14,7 @@
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
 import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
-import { chosenAgentId, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
+import { chosenAgent, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
 
 /** An agent's call as a live talk, for orb-calls. */
 export interface CallLive {
@@ -57,8 +57,10 @@ export interface OrbLiveOptions {
 const OFF: LiveStart = { ok: false, note: "" }
 
 export function setupOrbLive(o: OrbLiveOptions): void {
-  // The engine of the talk now (Qwen Live or Claude voice), for the pill's title.
-  let title = liveTitle("qwen")
+  // The engine of the talk now (Qwen Live or Claude voice), and the pill's
+  // title: the agent's name before it when the owner opened the talk (#2721).
+  let engineTitle = liveTitle("qwen")
+  let title = engineTitle
   /** The agent's call being opened or talked live, if any. */
   let callTalk: CallTalk | null = null
   /** The call's talk is over: orb-calls hangs up, or goes on turn by turn. */
@@ -137,7 +139,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     try {
       const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
       const engine = r.ok ? liveEngineOf(await r.json()) : null
-      if (engine) title = liveTitle(engine)
+      if (engine) engineTitle = liveTitle(engine)
       const on = engine !== null
       if (!on) o.log(`orb live: not used (${r.ok ? "Settings › Voice engine is classic" : `voice settings answered ${r.status}`})`)
       return on
@@ -177,12 +179,19 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     try {
       if (!(await wanted())) return OFF
       newTurn()
+      title = engineTitle
       showView({ state: "listening", title, text: "Connecting…" })
       // No dashboard.token on this daemon: the Hub page has none, and the
       // daemon lets this machine open the talk without one.
       const token = await ownerToken()
       // An answered call talks with the calling agent, on its opener.
-      const url = call ? liveUrlOf(o.daemonUrl, call.agentId, call.id) : liveUrlOf(o.daemonUrl, await chosenAgentId())
+      let url: string
+      if (call) url = liveUrlOf(o.daemonUrl, call.agentId, call.id)
+      else {
+        const who = await chosenAgent()
+        if (who) title = `${who.name} · ${engineTitle}`
+        url = liveUrlOf(o.daemonUrl, who?.id || "")
+      }
       const r = await link.start(url, token)
       if (r.ok) showView({ state: "listening", title, text: liveText(0) })
       return r

@@ -69,7 +69,7 @@
   const orb = $("orb")
   let shown = { state: "idle" }
 
-  /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string}} s */
+  /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
   function render(s) {
     const before = shown
     shown = s
@@ -81,7 +81,11 @@
     stage.dataset.state = state
     // A calm notice or a real error (#2598); empty for the agent's own words.
     stage.dataset.tone = s.tone === "error" || s.tone === "notice" ? s.tone : ""
-    $("title").textContent = s.title || ""
+    // #2721: an agent's turn names it on a button that switches the agent.
+    const who = s.agent === true && !!s.title
+    $("who").hidden = !who
+    $("who-name").textContent = who ? s.title : ""
+    $("title").textContent = who ? "" : s.title || ""
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
@@ -748,6 +752,15 @@
   grip.addEventListener("pointermove", moveTo)
   grip.addEventListener("pointerup", moveEnd)
   grip.addEventListener("pointercancel", moveEnd)
+
+  // --- The agent switch (#2721) ---
+  // A click on the agent's name, or a right-click on the orb, opens the
+  // app's agent list; the next talk goes to the one picked.
+  $("who").addEventListener("click", () => bridge?.pickAgent?.())
+  orb.addEventListener("contextmenu", (e) => {
+    e.preventDefault()
+    bridge?.pickAgent?.()
+  })
 
   // --- The orb: hold to talk, drag to move, tap to stop ---
   // A move of more than 4 px drags the window; a press in idle records until

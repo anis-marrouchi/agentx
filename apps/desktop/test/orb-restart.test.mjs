@@ -89,6 +89,11 @@ test("a question asked while AgentX restarts is kept and sent once it is back", 
   assert.ok(away.every((v) => v.state === "thinking" && v.tone === "notice"), "calm: the waiting sound stops (orb.js)")
   assert.match(away[0].text, /kept/)
   assert.ok(!shown.some((v) => v.tone === "error"), "no error on the way")
+  // #2721: the agent's own turn is marked, so the pill makes its name the
+  // agent switch; AgentX's notices are not.
+  const speaking = shown.find((v) => v.state === "speaking")
+  assert.equal(speaking.agent, true)
+  assert.ok(away.every((v) => v.agent !== true), "a notice is not the agent")
   assert.ok(logs.some((l) => /POST \/api\/assistant answered HTTP 200 in \d+ ms/.test(l)), "each request is logged with status and time")
   assert.ok(!logs.some((l) => l.includes("What is on today?")), "never the words")
 })
