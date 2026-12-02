@@ -68,8 +68,9 @@ describe("every box you write to an agent in has the mic", () => {
       }
     }
     walk("src/hub")
-    // Not a box to an agent: the workflow's inputs as JSON.
-    const notToAgent = new Set(["src/hub/pages/ShellWorkflows.tsx"])
+    // Not a box to an agent: the workflow's inputs as JSON; an idea's words
+    // edited in the owner's inbox (#2156), which reach an agent only by Start.
+    const notToAgent = new Set(["src/hub/pages/ShellWorkflows.tsx", "src/hub/pages/ShellIdeas.tsx"])
     const listed = new Set(list.map((b) => b.file))
     const unlisted = files.filter((f) => !listed.has(f) && !notToAgent.has(f) && /<form[\s\S]*?<textarea/.test(read(f)))
     expect(unlisted, "add the box to docs/design/screens.md with the mic").toEqual([])

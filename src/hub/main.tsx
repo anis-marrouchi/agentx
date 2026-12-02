@@ -13,6 +13,7 @@ import { readBoot } from "./boot"
 import "./extensions/core"
 import { LiveProvider } from "./live-react"
 import { LiveStream } from "./live"
+import { ideaLinkHash } from "./ideas"
 import { shellLandingHash } from "./shell"
 import { taskEarlyRead, type TaskEarly } from "./task/early"
 import { taskThreadQuery } from "./task/task-data"
@@ -24,7 +25,9 @@ if (el) {
   // as it came (the old script has already turned a bare /hub into its chat
   // page). replace(): Back does not return to it; the old script follows
   // the hashchange.
-  const landing = shellLandingHash(window.AX_HUB_HASH ?? location.hash, boot)
+  // A task's link back to its idea (`/hub#idea=<id>`, #2156) opens Ideas.
+  const came = window.AX_HUB_HASH ?? location.hash
+  const landing = ideaLinkHash(came, boot.pages) ?? shellLandingHash(came, boot)
   if (landing) location.replace(landing)
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false, retry: 1 } } })
   // Opened on the Task page (req-01M8CTCW): its code loads now, and its read,

@@ -30,7 +30,7 @@ export const HUB_PAGE_ICON: Record<string, string> = {
   projects: "folder", activity: "history", numbers: "chart-line", jobs: "calendar-clock",
   workflows: "workflow", reviews: "message-square-check", events: "megaphone", failures: "triangle-alert",
   agents: "bot", people: "users", org: "network", operations: "layout-dashboard", cost: "circle-dollar-sign",
-  settings: "settings", dashboard: "layout-dashboard", creator: "square-pen", mobile: "smartphone",
+  settings: "settings", dashboard: "layout-dashboard", creator: "square-pen", mobile: "smartphone", ideas: "lightbulb",
 }
 
 /** The icons the page script draws with (rows, rail, ⌘K, row menu). */

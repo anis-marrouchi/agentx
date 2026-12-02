@@ -65,7 +65,8 @@ export interface Menu {
 // --- Presets ---
 
 export const MENU_PRESETS = {
-  solo: { label: "Solo builder", pages: ["wall", "needs", "projects", "live", "agents"] },
+  // Ideas (#2156) is in Solo builder and Everything only (Hakim's review).
+  solo: { label: "Solo builder", pages: ["wall", "needs", "ideas", "projects", "live", "agents"] },
   team: { label: "Team / agency", pages: ["wall", "needs", "projects", "live", "agents", "jobledger", "workflows", "reviews", "people", "org"] },
   automation: { label: "Business automation", pages: ["needs", "live", "jobs", "workflows", "events", "failures", "numbers", "activity"] },
   everything: { label: "Everything", pages: [] as string[] },

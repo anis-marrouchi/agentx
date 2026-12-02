@@ -134,6 +134,7 @@ const NAV_ICON = {
   space: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>',
   numbers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/></svg>',
   jobledger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10"/></svg>',
+  ideas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></svg>',
   dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
 }
 
@@ -142,7 +143,8 @@ type NavIcon = keyof typeof NAV_ICON
 /** One nav destination: data-nav key, label, link, icon, count id, tooltip. */
 /** hidden: drawn hidden; the page script shows it once it has something
  *  to show (Numbers, #1826: only once a machine has a number). */
-interface NavItem { key: string; label: string; href: string; icon: NavIcon; count?: string; title?: string; hidden?: boolean }
+/** ownerOnly: only the owner's nav and menu list it (Ideas, #2156). */
+interface NavItem { key: string; label: string; href: string; icon: NavIcon; count?: string; title?: string; hidden?: boolean; ownerOnly?: boolean }
 
 /**
  * The nav, grouped (#1451 frame 0): one list for the left nav and the
@@ -158,6 +160,8 @@ export const WALL_NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     { key: "jobledger", label: "Jobs", href: "#page=jobledger", icon: "jobledger", count: "nav-n-jobledger", title: "Jobs: every piece of assigned work and what it is doing now" },
     { key: "live", label: "Live", href: "#page=live", icon: "space", count: "nav-n-live" },
     { key: "projects", label: "Projects", href: "#status=open&amp;view=projects", icon: "projects", count: "nav-n-projects" },
+    // The owner's Ideas inbox (#2156): drawn by the React shell.
+    { key: "ideas", label: "Ideas", href: "#page=home&amp;pane=ideas", icon: "ideas", count: "nav-n-ideas", title: "Ideas: catch an idea, start it as work when it is ready", ownerOnly: true },
     { key: "activity", label: "Activity", href: "#page=activity", icon: "activity", title: "Activity: every run, newest first" },
     { key: "numbers", label: "Numbers", href: "#page=numbers", icon: "numbers", count: "nav-n-numbers", title: "Numbers: tracked measures, their newest reading and trend", hidden: true },
   ] },
@@ -199,7 +203,7 @@ export function wallSettingsHref(newSettings: boolean): string {
 
 /** The nav for this viewer: without Settings (and its Owner group) unless owner. */
 function wallNavGroups(owner: boolean): typeof WALL_NAV_GROUPS {
-  return owner ? WALL_NAV_GROUPS : WALL_NAV_GROUPS.filter((g) => g.label !== "Owner")
+  return owner ? WALL_NAV_GROUPS : WALL_NAV_GROUPS.filter((g) => g.label !== "Owner").map((g) => ({ ...g, items: g.items.filter((i) => !i.ownerOnly) }))
 }
 
 /** A page's link in the hidden page list (the ⌘K Pages, #2101 R22), with

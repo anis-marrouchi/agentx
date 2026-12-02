@@ -47,6 +47,7 @@ import Hourglass from "lucide-static/dist/esm/icons/hourglass.js"
 import House from "lucide-static/dist/esm/icons/house.js"
 import Inbox from "lucide-static/dist/esm/icons/inbox.js"
 import LayoutDashboard from "lucide-static/dist/esm/icons/layout-dashboard.js"
+import Lightbulb from "lucide-static/dist/esm/icons/lightbulb.js"
 import Link from "lucide-static/dist/esm/icons/link.js"
 import ListChecks from "lucide-static/dist/esm/icons/list-checks.js"
 import ListFilter from "lucide-static/dist/esm/icons/list-filter.js"
@@ -134,6 +135,7 @@ const SVG = {
   "house": House,
   "inbox": Inbox,
   "layout-dashboard": LayoutDashboard,
+  "lightbulb": Lightbulb,
   "link": Link,
   "list-checks": ListChecks,
   "list-filter": ListFilter,

@@ -37,7 +37,9 @@ describe("shell side menu per layout", () => {
       const nav = shellNav(v, { owner: true })
       expect(ids([...nav.main, ...nav.more])).not.toEqual(expect.arrayContaining(["activity"]))
       expect(ids([...nav.main, ...nav.more])).not.toEqual(expect.arrayContaining(["sessions"]))
-      expect(ids(nav.hidden)).toEqual(["activity", "sessions"])
+      // Ideas (#2156): the owner's, found by search until the menu is saved.
+      expect(ids(nav.hidden)).toEqual(["activity", "sessions", "ideas"])
+      expect(ids(shellNav(v, { owner: false }).hidden)).toEqual(["activity", "sessions"])
     }
   })
   it("one switch on in simple shows that item only", () => {
