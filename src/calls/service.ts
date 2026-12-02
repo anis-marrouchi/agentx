@@ -172,6 +172,10 @@ export function inTalkPrompt(call: Pick<Call, "reason" | "origin">, briefs: stri
 export const IN_TALK_NOTE = "said in the open live talk"
 /** A call the open talk took but has not said yet (#2854). */
 export const IN_TALK_WAIT_NOTE = "waits to be said in the open live talk"
+/** The note on a call-back waiting for the pause after a hang-up. */
+export const HANGUP_PAUSE_NOTE = "waits: the owner just hung up"
+/** The note on an answered call the sweep ended. */
+const NO_HANGUP_NOTE = "no hang-up"
 /** If the talk never reports back, the call rings after this. */
 const IN_TALK_SAFETY_MS = 10 * 60_000
 
@@ -319,7 +323,21 @@ export class CallService {
       answeredAt: null, endedAt: null, ringAgainAt: null, note: held, summary: null, channel: null, chatId: null,
       origin: "callback", about: [ref], ...(held ? { ringOn: "notice" as const, ringWhy: `held: ${held}` } : {}),
     }
+    // The owner just hung up a call: this one waits for a pause, and
+    // call-backs that come meanwhile join it (call-21e7e2e5 rang 4 s after
+    // a hang-up).
+    const pauseUntil = held ? null : this.hungUpPauseUntil(now)
+    if (pauseUntil !== null) {
+      call.status = "later"
+      call.ringingSince = null
+      call.ringAgainAt = pauseUntil
+      call.note = HANGUP_PAUSE_NOTE
+    }
     this.deps.store.insert(call)
+    if (pauseUntil !== null) {
+      this.deps.log?.(`[calls] call-back from ${agentId} for ${ref.id} (${ref.state}) waits until ${new Date(pauseUntil).toISOString()}: the owner just hung up`)
+      return { placed: "held", call: this.deps.store.get(call.id)! }
+    }
     if (held) {
       this.deps.log?.(`[calls] call-back from ${agentId} for ${ref.id} (${ref.state}) kept as missed: ${held}`)
       await this.notice(call, `${this.name(agentId)}: ${callbackTitle(ref.state)}`)
@@ -328,6 +346,18 @@ export class CallService {
     this.deps.log?.(`[calls] ${agentId} calls back for ${ref.id} (${ref.state}): ${input.headline}`)
     const rang = await this.ring(call)
     return { placed: rang === false ? "held" : "rang", rang, call: this.deps.store.get(call.id)! }
+  }
+
+  /** When the pause after the owner's last hang-up ends, or null when it
+   *  is over (or off). A call ended by the sweep or said in a talk is no
+   *  hang-up. */
+  private hungUpPauseUntil(now: number): number | null {
+    const pause = this.deps.config().callback.pauseAfterHangupSeconds * 1000
+    if (!pause) return null
+    const last = this.deps.store.list({ status: ["ended"], kind: "voice", limit: 20 })
+      .filter((c) => c.answeredAt !== null && c.endedAt !== null && c.note !== IN_TALK_NOTE && c.note !== NO_HANGUP_NOTE)
+      .reduce((m, c) => Math.max(m, c.endedAt!), 0)
+    return now - last < pause ? last + pause : null
   }
 
   /** The caller withdraws its own voice call while it waits or rings, for
@@ -642,12 +672,14 @@ export class CallService {
         this.deps.log?.(`[calls] ${call.id} from ${call.agentId} missed`)
         await this.notice(call, this.missedTitle(call), undefined, call.kind === "voice" ? { callId: call.id, state: "missed", since: now } : undefined)
       } else if (call.status === "answered" && call.answeredAt !== null && now - call.answeredAt >= talkFor) {
-        const over = this.deps.store.transition(call.id, "answered", { status: "ended", endedAt: now, note: "no hang-up" })
+        const over = this.deps.store.transition(call.id, "answered", { status: "ended", endedAt: now, note: NO_HANGUP_NOTE })
         if (!over) continue
         this.left(over)
         this.deps.log?.(`[calls] ${call.id} from ${call.agentId} ended: no hang-up in ${this.deps.config().maxCallMinutes} min`)
       } else if (call.status === "later" && call.ringAgainAt !== null && now >= call.ringAgainAt) {
-        const again = this.deps.store.transition(call.id, "later", { status: "ringing", ringingSince: now, ringAgainAt: null })
+        const again = this.deps.store.transition(call.id, "later", {
+          status: "ringing", ringingSince: now, ringAgainAt: null, ...(call.note === HANGUP_PAUSE_NOTE ? { note: null } : {}),
+        })
         if (!again) continue
         // A wait from before the snooze does not carry over.
         this.setWaiting(call.id, null)

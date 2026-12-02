@@ -1584,6 +1584,9 @@ export const callsSchema = z.object({
     /** In Focus a call-back does not ring: it is kept as a missed call,
      *  and its notice waits until Focus ends. */
     quietWhenFocus: z.boolean().default(true),
+    /** After the owner hangs up a call, a call-back waits this long
+     *  before it rings; later ones join it. 0 rings at once. */
+    pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(120),
   }).default({}),
 }).default({})
 

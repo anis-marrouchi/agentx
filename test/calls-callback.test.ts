@@ -69,8 +69,8 @@ const callbacks = () => callStore.list({ limit: 200 }).filter((c) => c.origin ==
 const rings = () => notices.filter((n) => n.ring?.state === "ringing")
 
 describe("call-back settings", () => {
-  it("defaults: on, 3 minutes, quiet in Focus", () => {
-    expect(callsSchema.parse({}).callback).toEqual({ enabled: true, afterMinutes: 3, quietWhenFocus: true })
+  it("defaults: on, 3 minutes, quiet in Focus, a 2-minute pause after a hang-up", () => {
+    expect(callsSchema.parse({}).callback).toEqual({ enabled: true, afterMinutes: 3, quietWhenFocus: true, pauseAfterHangupSeconds: 120 })
   })
 })
 
@@ -270,6 +270,10 @@ describe("correction after a reopen (#2281)", () => {
     calls.hangup(done.id)
     expect(reopen(id, now + 1)).toBe(true)
     await settle()
+    // Right after the hang-up it waits for the pause, then rings.
+    expect(callbacks().find((c) => c.id !== done.id)!.status).toBe("later")
+    now += cfg.callback.pauseAfterHangupSeconds * 1000
+    await calls.sweep()
     const correction = callbacks().find((c) => c.id !== done.id)!
     expect(correction).toMatchObject({ status: "ringing", about: [{ id, state: "reopened", round: 1 }] })
     expect(correction.reason).toBe("Not done after all: Fix the login page")
@@ -310,6 +314,7 @@ describe("correction after a reopen (#2281)", () => {
   })
 
   it("one per reopen; the real done after a correction rings again", async () => {
+    cfg = callsSchema.parse({ callback: { pauseAfterHangupSeconds: 0 } })
     const id = ask()
     for (let round = 1; round <= 2; round++) {
       closeDone(id, now + round * 10)
@@ -354,6 +359,9 @@ describe("correction after a reopen (#2281)", () => {
     inFocus = true
     reopen(id, now + 1)
     await settle()
+    // After the pause after the hang-up, Focus still holds it.
+    now += cfg.callback.pauseAfterHangupSeconds * 1000
+    await calls.sweep()
     const correction = callbacks().find((c) => c.id !== done.id)!
     expect(correction.status).toBe("missed")
     expect(correction.about).toEqual([{ id, state: "reopened", round: 1 }])
@@ -498,6 +506,69 @@ describe("never lost (C5)", () => {
     requests.close(id, "done", "https://example.com/pr/1", now, null, "ghost")
     await settle()
     expect(callbacks()).toEqual([])
+  })
+})
+
+// call-c7c415ba ended at 10:49:14Z on 12-01 and call-21e7e2e5 rang 4 s
+// later for another request.
+describe("after the owner hangs up", () => {
+  /** The owner answers the first call-back and hangs up. */
+  async function hungUp(): Promise<void> {
+    await calls.ringing()
+    const first = ask({ text: "Install the latest APK" })
+    requests.close(first, "done", "https://example.com/pr/1", now, null, "coder")
+    await settle()
+    calls.answer(callbacks()[0].id)
+    now += 1 * MIN
+    expect(calls.hangup(callbacks()[0].id).ok).toBe(true)
+  }
+
+  it("a call-back right after it does not ring: it waits for the pause, then rings", async () => {
+    await hungUp()
+    const ringsBefore = rings().length
+    now += 4_000
+    const next = ask({ text: "Stop unneeded processes" })
+    requests.close(next, "done", "https://example.com/pr/2", now, null, "coder")
+    await settle()
+    const waiting = callbacks().find((c) => c.about![0].id === next)!
+    expect(waiting).toMatchObject({ status: "later", note: "waits: the owner just hung up", ringingSince: null })
+    expect(rings()).toHaveLength(ringsBefore)
+    await calls.sweep()
+    expect(callStore.get(waiting.id)!.status).toBe("later")
+    now += cfg.callback.pauseAfterHangupSeconds * 1000
+    await calls.sweep()
+    expect(callStore.get(waiting.id)).toMatchObject({ status: "ringing", note: null })
+    expect(rings()).toHaveLength(ringsBefore + 1)
+  })
+
+  it("call-backs during the pause are folded into one call", async () => {
+    await hungUp()
+    const a = ask({ text: "Stop unneeded processes" })
+    const b = ask({ text: "Update the docs" })
+    requests.close(a, "done", "https://example.com/pr/2", now, null, "coder")
+    await settle()
+    now += 30_000
+    requests.close(b, "done", "https://example.com/pr/3", now, null, "coder")
+    await settle()
+    const after = callbacks().filter((c) => c.status === "later")
+    expect(after).toHaveLength(1)
+    expect(after[0].about!.map((r) => r.id)).toEqual([a, b])
+  })
+
+  it("after the pause a call-back rings at once; a pause of 0 never waits", async () => {
+    await hungUp()
+    now += cfg.callback.pauseAfterHangupSeconds * 1000
+    const a = ask()
+    requests.close(a, "done", "https://example.com/pr/2", now, null, "coder")
+    await settle()
+    expect(callbacks().find((c) => c.about![0].id === a)!.status).toBe("ringing")
+    cfg = callsSchema.parse({ callback: { pauseAfterHangupSeconds: 0 } })
+    calls.answer(callbacks().find((c) => c.about![0].id === a)!.id)
+    calls.hangup(callbacks().find((c) => c.about![0].id === a)!.id)
+    const b = ask()
+    requests.close(b, "done", "https://example.com/pr/3", now, null, "coder")
+    await settle()
+    expect(callbacks().find((c) => c.about![0].id === b)!.status).toBe("ringing")
   })
 })
 
