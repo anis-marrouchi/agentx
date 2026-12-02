@@ -56,7 +56,7 @@ These pages are still served, because the Hub does not do everything they do yet
 | Projects | `/admin/projects` | Creating and editing projects |
 | Intent ledger | `/admin/ledger` | The record of incoming work and which agent it was sent to |
 
-Tool pages stay on purpose, outside the Hub: `/setup` (run setup again or add an agent), the org chart editor at `/org` ([Edit the org chart](../dashboard/org.md#edit-the-org-chart)), `/login` (sign in from another device) and the wiki at `/admin/wiki/` ([Wiki](../dashboard/wiki.md); each agent's own pages at `/admin/wiki/agents`).
+Tool pages stay on purpose, outside the Hub: `/setup` (run setup again or add an agent), the org chart editor at `/org` ([Edit the org chart](../dashboard/org.md#edit-the-org-chart)), `/login` (sign in from another device) and the wiki at `/admin/wiki/` ([Wiki](../dashboard/wiki.md); each agent's own pages at `/admin/wiki/agents`). The Hub's **Wiki** menu item shows that same wiki inside the Hub, at `/hub#page=home&pane=wiki`.
 
 ## Retired pages
 

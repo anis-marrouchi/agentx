@@ -11,8 +11,9 @@ Two words used on this page:
 
 ## Open it
 
-1. **Browser:** open the dashboard and go to `/admin/wiki/`.
-2. Or, **Terminal:** run `agentx wiki serve` and open `http://localhost:4200`.
+1. **Browser:** in the Hub, turn **Wiki** on in [Settings › Layout](./settings.md#layout) and select **Wiki** under **More** in the side menu, or open `/hub#page=home&pane=wiki`. The wiki opens in the centre with the Hub's look and theme, beside the Hub's menu. The bar above it shows the page's title, **Wiki home**, **Reload** and **Open on its own** (the same page at `/admin/wiki/`, in its own tab and its own look). The page you are on is kept in the address, so a reload or a shared link opens it again.
+2. Or, **Browser:** go to `/admin/wiki/` on the dashboard for the wiki on its own.
+3. Or, **Terminal:** run `agentx wiki serve` and open `http://localhost:4200`.
 
 The sidebar holds only **Home**, up to five pinned pages and the pillars.
 
