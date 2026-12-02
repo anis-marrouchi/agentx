@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.370.0](https://github.com/anis-marrouchi/agentx/compare/v0.369.0...v0.370.0) (2026-12-02)
+
+
+### Features
+
+* **hub:** Sessions opens in the React shell ([#2457](https://github.com/anis-marrouchi/agentx/issues/2457)) ([#2926](https://github.com/anis-marrouchi/agentx/issues/2926)) ([7073ef1](https://github.com/anis-marrouchi/agentx/commit/7073ef102f5b1ccc8af103a55307cc17337071ff))
+* **hub:** Usage opens in the React shell ([#2457](https://github.com/anis-marrouchi/agentx/issues/2457)) ([#2915](https://github.com/anis-marrouchi/agentx/issues/2915)) ([87ae6ac](https://github.com/anis-marrouchi/agentx/commit/87ae6ace1b18c200183e7e75e003b5dc9c65063e))
+
+
+### Bug Fixes
+
+* **release:** a hand-run release for a published tag skips npm publish ([#2906](https://github.com/anis-marrouchi/agentx/issues/2906)) ([#2928](https://github.com/anis-marrouchi/agentx/issues/2928)) ([a6edbe9](https://github.com/anis-marrouchi/agentx/commit/a6edbe9b154bb479bcf8ca6fa38749c5b52aa274))
+* **release:** read the APK signing key from apksigner 37 output ([#2906](https://github.com/anis-marrouchi/agentx/issues/2906)) ([#2923](https://github.com/anis-marrouchi/agentx/issues/2923)) ([ac846b2](https://github.com/anis-marrouchi/agentx/commit/ac846b26072fa1b189ab2dd6b237d82d0f95ec94))
+
 ## [0.369.0](https://github.com/anis-marrouchi/agentx/compare/v0.368.0...v0.369.0) (2026-12-02)
 
 
