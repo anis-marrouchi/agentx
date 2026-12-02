@@ -47,6 +47,7 @@ import { WorkflowsPane } from "./ShellWorkflows"
 import { OrgPane } from "./ShellOrg"
 import { WikiPane } from "./ShellWiki"
 import { SessionsPane } from "./ShellSessions"
+import { UsagePane } from "./ShellUsage"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
@@ -377,6 +378,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "org": return <OrgPane phoneBar={bar} />
     case "wiki": return <WikiPane open={props.openTask ?? null} phoneBar={bar} />
     case "sessions": return <SessionsPane phoneBar={bar} />
+    case "usage": return <UsagePane agents={props.agents} phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane

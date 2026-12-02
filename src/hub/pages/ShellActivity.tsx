@@ -20,8 +20,8 @@ const ActivityMap = lazy(() => import("./ActivityMap"))
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
-/** A row of pressed/unpressed buttons, as the Tasks List/Kanban switch. */
-function Segmented<T extends string | number>({ label, value, items, onPick, name }: {
+/** A row of pressed/unpressed buttons, as the Tasks List/Kanban switch. Usage uses it too. */
+export function Segmented<T extends string | number>({ label, value, items, onPick, name }: {
   label: string; value: T; items: readonly { value: T; label: string; icon?: string }[]; onPick: (v: T) => void; name: string
 }) {
   return (

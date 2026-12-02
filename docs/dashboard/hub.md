@@ -1527,6 +1527,18 @@ The **People** page lists everyone who talks to your agents: you, your teammates
 
 The **Cost** page shows what your agents spent, in total and per agent, on every machine the Hub reads. It also holds everything the old Cost page had: the token mix, cache use, every day's figures, the CSV export and the monthly budgets. Old links to the classic Cost page open this page. For what the dollar figures mean, see [Costs](../help/costs.md).
 
+**In the simple shell:** turn **Usage** on in [Settings › Layout](./settings.md#layout) and select **Usage** under **More** in the side menu, or open `/hub#page=home&pane=usage`. It opens in the centre with the same numbers, from the same machines:
+
+1. A cap that paused work, or is near its limit, comes first, with **Raise the cap**.
+2. Four figures: this month against the cap for all agents, the spend in the period with the change against the period before, the runs with the cost of a run, and the share read from the cache.
+3. Pick the period: **7 days**, **14 days**, **30 days**, **90 days** or **All**. A machine that was not read, and runs with no price, are named under the figures.
+4. **By agent** lists each agent, costliest first: spend, runs, cost of a run, change and this month against its cap. Point at a row for **Set a cap** or **Change cap**. Eight show at first; **Show all** lists the rest.
+5. **What the work used, by day** has a bar per day; point at one for that day's tasks and tokens, or switch it to a table.
+6. **Monthly caps** lists every cap with **On track**, **Near cap**, **Paused** or **No cap**. **Set a cap** (or **Change** on a row) opens a form: the machine when there are several, what the cap is for, and the dollars a month (empty removes the cap). Only the owner can save.
+7. The download button at the top saves the period's days as a CSV file, as **Export CSV** does below.
+
+On the old Hub page:
+
 1. **Browser:** select **Cost** in the nav (under **More** on a phone). With the simple layout, the default, Cost is not in the menus: turn **Cost page** on in [Settings › Layout](./settings.md#layout), or open `/hub#status=open&view=cost`, which always works. The amount next to it is what every machine spent this month.
 2. The top line shows this month's total, against the budget for all agents when one is set, with **near cap** or **fleet cap reached** when that applies. Under it: today, the last 7 days and the change against the 7 days before. The small line on the right is the spend per day over the last 30 days.
 3. Pick a range: **7 days**, **14 days**, **30 days**, **90 days** or **All**. The range is kept in the page's address, so you can share the view. The line under the tabs gives the total, the runs, the cost per run and, with more than one machine, how many were read.

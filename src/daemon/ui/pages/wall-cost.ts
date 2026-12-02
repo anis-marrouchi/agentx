@@ -30,13 +30,13 @@ export const COST_RANGES = [7, 14, 30, 90, 0] as const
 
 interface CostAgentDay { tasks?: number; cost?: number; input?: number; output?: number; cacheRead?: number; cacheCreate?: number; unpriced?: number }
 interface CostDay { date: string; cost?: number; tasks?: number; input?: number; output?: number; cacheRead?: number; cacheCreate?: number; unpriced?: number; agents?: Record<string, CostAgentDay> }
-interface CostReply {
+export interface CostReply {
   generatedAt?: string
   kpis?: { spendToday?: number; spend7d?: number; spendDeltaWoW?: number; tasksDeltaWoW?: number }
   days?: CostDay[]
 }
-interface BudgetRowLike { agentId?: string; name?: string; spentUsd?: number; capUsd?: number; state?: string; unpricedRuns?: number }
-interface BudgetsReply { month?: string; agents?: BudgetRowLike[]; projects?: BudgetRowLike[]; fleet?: BudgetRowLike; agentIds?: string[] }
+export interface BudgetRowLike { agentId?: string; name?: string; spentUsd?: number; capUsd?: number; state?: string; unpricedRuns?: number }
+export interface BudgetsReply { month?: string; agents?: BudgetRowLike[]; projects?: BudgetRowLike[]; fleet?: BudgetRowLike; agentIds?: string[] }
 
 /** The ?range= a range reads: twice it, at least 30 days; "all" for All. */
 export function costFetchRange(range: number): string {
