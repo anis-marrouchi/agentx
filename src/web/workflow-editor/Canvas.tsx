@@ -148,7 +148,7 @@ interface MinimapProps {
   edges: GraphEdge[]
   viewBox: ViewBox
   selection: Selection | null
-  hostRef: RefObject<HTMLDivElement>
+  hostRef: RefObject<HTMLDivElement | null>
 }
 
 function Minimap({ nodes, edges, viewBox, selection, hostRef }: MinimapProps) {
