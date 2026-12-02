@@ -83,8 +83,8 @@ describe("desktop simulator fake backend (#2639)", () => {
     const paths = new Set<string>()
     for (const f of files) for (const m of readFileSync(f, "utf8").matchAll(/["`](\/api\/[a-zA-Z0-9_/\-]+)/g)) paths.add(m[1])
     // Streams, uploads, voice and write-only endpoints are not GET pages;
-    // wall/settings/* and wall/live/cli take saves only; task/artifact is a file link, not a read.
-    const skip = /\/wall\/settings\/|\/wall\/live\/cli$|\/task\/artifact$|stream|ticket|upload|voice|\/decide$|\/comment$|\/diff-comments$|\/post$|\/call$|\/close$|\/handoff$|\/run$|\/test$|\/access$|\/hold$|\/restart$|\/action$|^\/api\/assistant$|\/project$|qr$|\/$/
+    // wall/settings/*, wall/live/cli and wall/budget take saves only; task/artifact is a file link, not a read.
+    const skip = /\/wall\/settings\/|\/wall\/live\/cli$|\/wall\/budget$|\/task\/artifact$|stream|ticket|upload|voice|\/decide$|\/comment$|\/diff-comments$|\/post$|\/call$|\/close$|\/handoff$|\/run$|\/test$|\/access$|\/hold$|\/restart$|\/action$|^\/api\/assistant$|\/project$|qr$|\/$/
     const b = new SimBackend({ agents: seed().agents })
     const failed: string[] = []
     for (const p of [...paths].filter((x) => !skip.test(x))) {
