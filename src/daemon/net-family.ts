@@ -67,3 +67,14 @@ export function configPathFromArgv(argv: string[]): string | undefined {
   }
   return undefined
 }
+
+/**
+ * The daemon's own /ask address, for callers inside the daemon (the live
+ * voice, the upgrade replay). A wildcard or missing bind host becomes
+ * 127.0.0.1; one bound IPv6 address goes in square brackets, without which
+ * the URL is not valid (#2825).
+ */
+export function selfAskUrl(host: string | undefined, port: number): string {
+  const h = host && host !== "0.0.0.0" && host !== "::" ? host : "127.0.0.1"
+  return `http://${net.isIPv6(h) ? `[${h}]` : h}:${port}/ask`
+}
