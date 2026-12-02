@@ -16,6 +16,11 @@ import { LockBusyError, withLock } from "@/wiki/facts/ledger-file"
 // home, and the idea is done. Start runs once (C4): a second Start on the
 // same idea gives back the request it already made.
 //
+// Start writes the request's id into the idea before the request is made
+// (N2). If the file can't be written then, no request is made; if it can't
+// be written after, the idea already names its request, so a second Start
+// finds that request and finishes, instead of making another.
+//
 // Done and dropped ideas go 90 days after their last change, on the next
 // write, except an idea that became a request (C3): the request's link
 // back to it must keep working.
@@ -97,13 +102,25 @@ function writeFile(path: string, data: unknown): void {
 
 export type IdeasChanged<T = { idea: Idea }> = ({ ok: true; revision: number } & T) | { ok: false; status: 400 | 404 | 409 | 503; error: string }
 
-/** What Start makes: a request, by the caller (hub-ideas-routes.ts). */
-export type StartWork = (idea: Idea) => { ok: true; request: string; agent: string; project?: string } | { ok: false; status: 400 | 404 | 409 | 503; error: string }
+export type StartMade = { ok: true; request: string; agent: string; project?: string } | { ok: false; status: 400 | 404 | 409 | 503; error: string }
+
+/** What Start makes: a request, by the caller (hub-ideas-routes.ts).
+ *  `request` is the id a new request gets; `make` opens the request with
+ *  the id it is given, or gives back the one that already has it, so it
+ *  can run twice for the same idea and make one request (N2). */
+export interface StartWork {
+  request: string
+  make: (idea: Idea, request: string) => StartMade
+}
+
+/** Writes the whole file (temp + rename). Tests swap it to fail a write. */
+export type WriteIdeas = (path: string, file: IdeasFile) => void
 
 export const IDEA_GONE = "This idea is no longer in the inbox."
+const SAVE_FAILED = "The inbox could not be saved on the computer. Nothing changed; try again."
 
 export class IdeaStore {
-  constructor(private path: string, private now: () => number = Date.now) {}
+  constructor(private path: string, private now: () => number = Date.now, private write: WriteIdeas = writeFile) {}
 
   /** Every idea, newest first. A file that can't be read whole is shown
    *  empty and marked damaged; every change is refused until it is fixed
@@ -151,6 +168,9 @@ export class IdeaStore {
       if (text !== undefined && body.revision !== file.revision) {
         return { ok: false, status: 409, error: "The inbox was changed somewhere else. Reload it and make the change again." }
       }
+      if (idea.request && idea.state === "open") {
+        return { ok: false, status: 409, error: "This idea is being started. Press Start again to finish it." }
+      }
       if (idea.request && (text !== undefined || state === "open")) {
         return { ok: false, status: 409, error: "This idea is already work. Change the request instead." }
       }
@@ -166,22 +186,62 @@ export class IdeaStore {
 
   /** Start: the idea becomes a request, once (C4). The check and the
    *  request run under the file's lock, so two Starts at the same moment
-   *  make one request; a later Start gets the same request back. */
+   *  make one request; a later Start gets the same request back.
+   *
+   *  N2: the request's id goes into the file first, then the request is
+   *  made, then the idea is marked done. A failed first write makes no
+   *  request; a failed last write leaves the idea naming its request, and
+   *  the next Start finishes it with that same request. */
   start(id: string, work: StartWork): IdeasChanged<{ idea: Idea; existing: boolean }> {
-    return this.change<{ idea: Idea; existing: boolean }>((file) => {
-      const idea = file.ideas.find((i) => i.id === id)
-      if (!idea) return { ok: false, status: 404, error: IDEA_GONE }
-      if (idea.request) return { ok: true, idea, existing: true, unchanged: true }
-      if (idea.state !== "open") return { ok: false, status: 409, error: `This idea is ${idea.state}. Open it again to start it.` }
-      const made = work(idea)
-      if (!made.ok) return made
-      idea.request = made.request
-      idea.agent = made.agent
-      if (made.project) idea.project = made.project
-      idea.state = "done"
-      idea.updatedAt = new Date(this.now()).toISOString()
-      return { ok: true, idea, existing: false }
-    })
+    try {
+      return withLock(this.path, (): IdeasChanged<{ idea: Idea; existing: boolean }> => {
+        const r = this.load()
+        if (!r.ok && r.damaged) return this.damagedReply()
+        const file: IdeasFile = r.ok ? r.file : { version: IDEAS_VERSION, revision: 0, ideas: [] }
+        const idea = file.ideas.find((i) => i.id === id)
+        if (!idea) return { ok: false, status: 404, error: IDEA_GONE }
+        if (idea.request && idea.state !== "open") return { ok: true, idea, existing: true, revision: file.revision }
+        if (idea.state !== "open") return { ok: false, status: 409, error: `This idea is ${idea.state}. Open it again to start it.` }
+        const pending = idea.request
+        if (!pending) {
+          idea.request = work.request
+          if (!this.save(file)) return { ok: false, status: 503, error: SAVE_FAILED }
+        }
+        const made = work.make(idea, idea.request!)
+        if (!made.ok) {
+          // Nothing was made: the idea is plain open again.
+          if (!pending) { delete idea.request; this.save(file) }
+          return made
+        }
+        idea.request = made.request
+        idea.agent = made.agent
+        if (made.project) idea.project = made.project
+        idea.state = "done"
+        idea.updatedAt = new Date(this.now()).toISOString()
+        if (!this.save(file)) {
+          return { ok: false, status: 503, error: "The request was made, but the inbox could not be saved. Press Start again to finish: it opens the same request." }
+        }
+        return { ok: true, idea, existing: !!pending, revision: file.revision }
+      }, { what: "The ideas file" })
+    } catch (e) {
+      if (e instanceof LockBusyError) return { ok: false, status: 409, error: e.message }
+      throw e
+    }
+  }
+
+  /** One write of the whole file; false when it failed (the revision is
+   *  put back, so the file and the reply agree). */
+  private save(file: IdeasFile): boolean {
+    file.revision += 1
+    file.ideas = this.kept(file.ideas)
+    try { this.write(this.path, file); return true } catch {
+      file.revision -= 1
+      return false
+    }
+  }
+
+  private damagedReply(): { ok: false; status: 409; error: string } {
+    return { ok: false, status: 409, error: `The ideas file (${this.path}) can't be read. Fix or remove it on the computer, then try again.` }
   }
 
   private load(): { ok: true; file: IdeasFile } | { ok: false; damaged: boolean } {
@@ -201,15 +261,13 @@ export class IdeaStore {
     try {
       return withLock(this.path, () => {
         const r = this.load()
-        if (!r.ok && r.damaged) return { ok: false as const, status: 409 as const, error: `The ideas file (${this.path}) can't be read. Fix or remove it on the computer, then try again.` }
+        if (!r.ok && r.damaged) return this.damagedReply()
         const file: IdeasFile = r.ok ? r.file : { version: IDEAS_VERSION, revision: 0, ideas: [] }
         const out = fn(file)
         if (!out.ok) return out
         const { unchanged, ...rest } = out as { ok: true; unchanged?: boolean } & T
         if (unchanged) return { ...rest, revision: file.revision } as IdeasChanged<T>
-        file.revision += 1
-        file.ideas = this.kept(file.ideas)
-        writeFile(this.path, file)
+        if (!this.save(file)) return { ok: false, status: 503, error: SAVE_FAILED }
         return { ...rest, revision: file.revision } as IdeasChanged<T>
       }, { what: "The ideas file" })
     } catch (e) {

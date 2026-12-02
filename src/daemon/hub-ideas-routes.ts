@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "http"
 import { randomUUID } from "crypto"
+import { resolve } from "path"
 import { requestStoreFor, type InboxContext } from "@/approvals/inbox"
+import { ProjectRulesStore } from "@/projects/rules"
 import { readRequestSettings } from "@/requests/settings"
-import { TEXT_MAX } from "@/requests/store"
+import { OPEN_STATES, TEXT_MAX } from "@/requests/store"
 import { readJson } from "./app-fleet"
 import { agentsOf } from "./requests-panel"
 import type { TokenRecord } from "./token-store"
@@ -22,12 +24,14 @@ import { IDEA_GONE, IDEA_TEXT_MAX, IDEAS_OPEN_MAX, IdeaStore, ideasFile, isIdeaI
 //          A phone without it gets 403 on every verb.
 //
 //   GET  <prefix>                { ideas, revision, damaged, limits }  newest first
-//   POST <prefix>                { text }                       adds one
+//   GET  <prefix>/choices        { agents, projects }  what Start can pick
+//   POST <prefix>                { text }                       adds one (200, not 201)
 //   GET  <prefix>/<id>           { idea }, or 404 "no longer in the inbox" (C3)
 //   POST <prefix>/<id>           { text, revision } | { state }  edit, done, drop, open again
 //   POST <prefix>/<id>/start     { agent, project?, doneWhen? }  the idea becomes a
 //                                request owed to the owner, its home the idea;
-//                                a second Start returns that request (C4)
+//                                a second Start returns that request (C4);
+//                                a project must be one this computer knows (N1)
 
 export const HUB_IDEAS_PATH = "/api/admin/wall/ideas"
 export const APP_IDEAS_PATH = "/api/app/ideas"
@@ -48,6 +52,36 @@ export function isAppIdeasPath(path: string): boolean {
 export interface IdeasDeps {
   store: IdeaStore
   start: (body: Record<string, unknown>) => StartWork | { error: string }
+  /** What the Start dialog offers: the agents on this computer and the
+   *  project keys it knows (N1: Start takes no other). */
+  choices: () => IdeaChoices
+}
+
+export interface IdeaChoices {
+  agents: Array<{ id: string; name: string }>
+  projects: string[]
+}
+
+/** The project keys this computer knows (N1): its project rules
+ *  (`.agentx/projects`), the Hub's projects (`dashboard.wall.projects`),
+ *  and the projects its open requests are filed under. Sorted, once each. */
+export function knownProjectKeys(root: string, configPath?: string, wallProjects: () => readonly { name?: unknown }[] = () => []): string[] {
+  const keys = new Set<string>()
+  try {
+    const rules = new ProjectRulesStore(resolve(root, ".agentx/projects"), () => {})
+    rules.load()
+    for (const r of rules.list()) keys.add(r.project)
+  } catch { /* no rules directory */ }
+  for (const p of wallProjects()) if (typeof p?.name === "string" && p.name.trim()) keys.add(p.name.trim())
+  try {
+    for (const c of requestStoreFor({ root, configPath })?.projectCounts(OPEN_STATES) ?? []) if (c.project) keys.add(c.project)
+  } catch { /* no requests database */ }
+  return [...keys].sort((a, b) => a.localeCompare(b))
+}
+
+/** A project key as the computer knows it (any case), or null. */
+export function knownProject(key: string, known: readonly string[]): string | null {
+  return known.find((k) => k === key) ?? known.find((k) => k.toLowerCase() === key.toLowerCase()) ?? null
 }
 
 /** The link a request made from an idea carries back to it. */
@@ -61,38 +95,57 @@ export function ideaRequestText(text: string, doneWhen: string): string {
   return doneWhen ? `${text}\n\nDone when: ${doneWhen}` : text
 }
 
+/** A new request's id, as the Wall's new post gives one. */
+export function newIdeaRequestId(at: number = Date.now()): string {
+  return `wp-${at}-${randomUUID().slice(0, 8)}`
+}
+
 /** Start as the Wall's new post makes a request (wall-actions.ts
  *  WALL_POST_PATH): in progress at once, owed to the owner, picked up by
- *  the agent within a minute; then its project and its home, the idea. */
-export function ideaStartWork(inbox: InboxContext, now: () => number = Date.now): IdeasDeps["start"] {
+ *  the agent within a minute; then its project and its home, the idea.
+ *  A request that already has the id is given back, not made again (N2). */
+export function ideaStartWork(inbox: InboxContext, now: () => number = Date.now, projects: () => readonly string[] = () => knownProjectKeys(inbox.root, inbox.configPath)): IdeasDeps["start"] {
   return (body) => {
     const agentId = typeof body.agent === "string" ? body.agent.trim() : ""
-    const project = typeof body.project === "string" ? body.project.trim() : ""
+    const asked = typeof body.project === "string" ? body.project.trim() : ""
     const doneWhen = typeof body.doneWhen === "string" ? body.doneWhen.trim() : ""
     if (!AGENT_RE.test(agentId)) return { error: "Choose the agent that does it." }
-    if (project && !PROJECT_RE.test(project)) return { error: "Not a project key." }
+    if (asked && !PROJECT_RE.test(asked)) return { error: "Not a project key." }
+    const project = asked ? knownProject(asked, projects()) : ""
+    if (project === null) return { error: `"${asked}" is not a project on this computer. Pick one from the list, or add it on the Projects page first.` }
     if (doneWhen.length > DONE_WHEN_MAX) return { error: `"Done when" is at most ${DONE_WHEN_MAX} characters.` }
-    return (idea) => {
-      const agent = agentsOf(inbox.configPath).find((a) => a.id === agentId)
-      if (!agent) return { ok: false, status: 404, error: `"${agentId}" is not an agent on this computer` }
-      if (!readRequestSettings(inbox.configPath).enabled) {
-        return { ok: false, status: 409, error: "Requests are off on this computer, so nothing would give the agent the idea." }
-      }
-      const store = requestStoreFor(inbox)
-      if (!store) return { ok: false, status: 503, error: "the requests store is not available" }
-      const at = now()
-      const id = `wp-${at}-${randomUUID().slice(0, 8)}`
-      store.addWallPost({ id, agentId, text: ideaRequestText(idea.text, doneWhen).slice(0, TEXT_MAX), now: at })
-      if (project) store.setProject(id, project)
-      store.setHome(id, { kind: "idea", link: ideaHomeLink(idea.id) }, at, { touch: false })
-      return { ok: true, request: id, agent: agentId, ...(project ? { project } : {}) }
+    return {
+      request: newIdeaRequestId(now()),
+      make: (idea, id) => {
+        const store = requestStoreFor(inbox)
+        if (!store) return { ok: false, status: 503, error: "the requests store is not available" }
+        const had = store.get(id)
+        if (had) return { ok: true, request: id, agent: had.agentId, ...(had.project ? { project: had.project } : {}) }
+        const agent = agentsOf(inbox.configPath).find((a) => a.id === agentId)
+        if (!agent) return { ok: false, status: 404, error: `"${agentId}" is not an agent on this computer` }
+        if (!readRequestSettings(inbox.configPath).enabled) {
+          return { ok: false, status: 409, error: "Requests are off on this computer, so nothing would give the agent the idea." }
+        }
+        const at = now()
+        store.addWallPost({ id, agentId, text: ideaRequestText(idea.text, doneWhen).slice(0, TEXT_MAX), now: at })
+        if (project) store.setProject(id, project)
+        store.setHome(id, { kind: "idea", link: ideaHomeLink(idea.id) }, at, { touch: false })
+        return { ok: true, request: id, agent: agentId, ...(project ? { project } : {}) }
+      },
     }
   }
 }
 
-/** Built per request, so a config reload is picked up. */
-export function ideasDeps(root: string): IdeasDeps {
-  return { store: new IdeaStore(ideasFile(root)), start: ideaStartWork({ root }) }
+/** Built per request, so a config reload is picked up. `wallProjects` is
+ *  the config's `dashboard.wall.projects` (the Hub's Projects). */
+export function ideasDeps(root: string, wallProjects: () => readonly { name?: unknown }[] = () => []): IdeasDeps {
+  const inbox: InboxContext = { root }
+  const projects = () => knownProjectKeys(root, undefined, wallProjects)
+  return {
+    store: new IdeaStore(ideasFile(root)),
+    start: ideaStartWork(inbox, Date.now, projects),
+    choices: () => ({ agents: agentsOf(inbox.configPath), projects: projects() }),
+  }
 }
 
 /** What a phone without the scope hears, on every verb. */
@@ -115,6 +168,9 @@ export async function handleHubIdeas(req: IncomingMessage, res: ServerResponse, 
 
 async function handleIdeas(req: IncomingMessage, res: ServerResponse, rest: string, method: string, deps: IdeasDeps): Promise<true> {
   const parts = rest.split("/").filter(Boolean)
+  if (parts.length === 1 && parts[0] === "choices") {
+    return method === "GET" ? json(res, 200, deps.choices()) : json(res, 405, { error: "method not allowed" })
+  }
   if (parts.length > 2 || (parts.length === 2 && parts[1] !== "start")) return json(res, 404, { error: "not found" })
   const id = parts[0]
   if (id !== undefined && !isIdeaId(id)) return json(res, 404, { error: IDEA_GONE })

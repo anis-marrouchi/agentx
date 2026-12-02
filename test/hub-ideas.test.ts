@@ -5,7 +5,10 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import { IDEA_GONE, IDEA_TEXT_MAX, IDEAS_KEEP_DAYS, IDEAS_OPEN_MAX, IdeaStore, type Idea, type StartWork } from "../src/daemon/hub-ideas"
-import { APP_IDEAS_SCOPE, handleAppIdeas, handleHubIdeas, ideaHomeLink, ideaRequestText, type IdeasDeps } from "../src/daemon/hub-ideas-routes"
+import { APP_IDEAS_SCOPE, handleAppIdeas, handleHubIdeas, ideaHomeLink, ideaRequestText, ideaStartWork, knownProject, knownProjectKeys, type IdeasDeps } from "../src/daemon/hub-ideas-routes"
+import { RequestStore } from "../src/requests/store"
+import { createProjectRule } from "../src/daemon/projects-mutate"
+import Database from "better-sqlite3"
 import { TokenStore, type TokenRecord } from "../src/daemon/token-store"
 import { setIdeasAccess } from "../src/commands/app"
 
@@ -27,10 +30,15 @@ function added(store: IdeaStore, text: string): Idea {
 }
 
 /** A Start that counts its calls and makes request wp-<n>. */
+let seq = 0
 function counting(): { work: StartWork; calls: number[] } {
   const calls: number[] = []
-  return { calls, work: () => { calls.push(1); return { ok: true, request: `wp-${calls.length}`, agent: "coder", project: "noqta/agentx" } } }
+  const made = new Set<string>()
+  return { calls, get work(): StartWork {
+    return { request: `wp-${++seq}`, make: (_idea, id) => { calls.push(1); made.add(id); return { ok: true, request: id, agent: "coder", project: "example/shop" } } }
+  } }
 }
+const fixed = (make: StartWork["make"]): StartWork => ({ request: "wp-1", make })
 
 describe("the ideas file", () => {
   it("has no file and no ideas until the first one", () => {
@@ -105,17 +113,19 @@ describe("Start (C4: once)", () => {
     const { store } = setup()
     const idea = added(store, "Write the onboarding mail")
     const c = counting()
-    const r = store.start(idea.id, c.work)
-    expect(r).toMatchObject({ ok: true, existing: false, idea: { state: "done", request: "wp-1", agent: "coder", project: "noqta/agentx" } })
+    const work = c.work
+    const r = store.start(idea.id, work)
+    expect(r).toMatchObject({ ok: true, existing: false, idea: { state: "done", request: work.request, agent: "coder", project: "example/shop" } })
     expect(c.calls.length).toBe(1)
   })
   it("gives a second Start the request it already made, without a new one", () => {
     const { store } = setup()
     const idea = added(store, "x")
     const c = counting()
-    store.start(idea.id, c.work)
+    const first = c.work
+    store.start(idea.id, first)
     const before = store.read().revision
-    expect(store.start(idea.id, c.work)).toMatchObject({ ok: true, existing: true, idea: { request: "wp-1" } })
+    expect(store.start(idea.id, c.work)).toMatchObject({ ok: true, existing: true, idea: { request: first.request } })
     expect(c.calls.length).toBe(1)
     expect(store.read().revision).toBe(before)
   })
@@ -123,16 +133,16 @@ describe("Start (C4: once)", () => {
     const { store, path } = setup()
     const idea = added(store, "x")
     let locked = false
-    store.start(idea.id, () => {
+    store.start(idea.id, fixed((_i, id) => {
       try { statSync(`${path}.lock`); locked = true } catch { locked = false }
-      return { ok: true, request: "wp-1", agent: "coder" }
-    })
+      return { ok: true, request: id, agent: "coder" }
+    }))
     expect(locked).toBe(true)
   })
   it("keeps the idea open when the request can't be made", () => {
     const { store } = setup()
     const idea = added(store, "x")
-    expect(store.start(idea.id, () => ({ ok: false, status: 409, error: "Requests are off" }))).toMatchObject({ ok: false, status: 409 })
+    expect(store.start(idea.id, fixed(() => ({ ok: false, status: 409, error: "Requests are off" })))).toMatchObject({ ok: false, status: 409 })
     expect(store.get(idea.id)).toMatchObject({ state: "open" })
     expect(store.get(idea.id)?.request).toBeUndefined()
   })
@@ -197,7 +207,11 @@ async function serve(handler: (req: any, res: any) => Promise<boolean>): Promise
 beforeAll(async () => {
   const { store } = setup()
   const c = counting()
-  deps = { store, start: (body) => (typeof body.agent === "string" && body.agent ? c.work : { error: "Choose the agent that does it." }) }
+  deps = {
+    store,
+    start: (body) => (typeof body.agent === "string" && body.agent ? c.work : { error: "Choose the agent that does it." }),
+    choices: () => ({ agents: [{ id: "coder", name: "Coder" }], projects: ["example/shop"] }),
+  }
   hub = await serve((req, res) => handleHubIdeas(req, res, new URL(req.url, "http://x").pathname, req.method, deps))
   phone = await serve((req, res) => handleAppIdeas(req, res, new URL(req.url, "http://x").pathname, req.method, phoneRec(phoneScopes), deps))
 })
@@ -230,6 +244,14 @@ describe("the routes", () => {
       expect((await r.json()).error).toBe(IDEA_GONE)
     }
   })
+  it("lists what Start can pick, for the owner and an allowed phone", async () => {
+    expect(await (await fetch(`${hub}/api/admin/wall/ideas/choices`)).json()).toEqual({ agents: [{ id: "coder", name: "Coder" }], projects: ["example/shop"] })
+    expect((await post(hub, "/api/admin/wall/ideas/choices", {})).status).toBe(405)
+    phoneScopes = ["app"]
+    expect((await fetch(`${phone}/api/app/ideas/choices`)).status).toBe(403)
+    phoneScopes = ["app", APP_IDEAS_SCOPE]
+    expect((await fetch(`${phone}/api/app/ideas/choices`)).status).toBe(200)
+  })
   it("takes a JSON body only", async () => {
     expect((await post(hub, "/api/admin/wall/ideas", { text: "x" }, "text/plain")).status).toBe(415)
   })
@@ -250,6 +272,95 @@ describe("the routes", () => {
     const { idea } = await add.json()
     const list = await (await fetch(`${hub}/api/admin/wall/ideas`)).json()
     expect(list.ideas.map((i: Idea) => i.id)).toContain(idea.id)
+  })
+})
+
+// --- N1 and N2 (#2156 PR 2): a known project only; one request, even when
+// the ideas file can't be written ---
+
+function startSetup() {
+  const dir = join(root, `start-${n++}`)
+  mkdirSync(dir, { recursive: true })
+  const configPath = join(dir, "agentx.json")
+  writeFileSync(configPath, JSON.stringify({ agents: { coder: { name: "Coder" } }, requests: { enabled: true } }))
+  const db = new Database(join(dir, "db.sqlite"))
+  const requests = new RequestStore(db)
+  const count = () => (db.prepare("SELECT COUNT(*) AS n FROM requests").get() as { n: number }).n
+  return { dir, configPath, db, requests, count }
+}
+
+describe("Start takes a project this computer knows (N1)", () => {
+  it("knows the project rules, the Hub's projects and the open requests' projects", () => {
+    const { dir, configPath, db } = startSetup()
+    createProjectRule({ projectKey: "example/shop", cwd: dir, kind: "other" })
+    const keys = knownProjectKeys(dir, configPath, () => [{ name: "Garden" }, { name: 3 }])
+    expect(keys).toEqual(["example/shop", "Garden"].sort((a, b) => a.localeCompare(b)))
+    expect(knownProject("EXAMPLE/shop", keys)).toBe("example/shop")
+    expect(knownProject("example/other", keys)).toBeNull()
+    db.close()
+  })
+  it("refuses an unknown project key with a clear message, before any request", () => {
+    const { dir, configPath, db, requests, count } = startSetup()
+    const start = ideaStartWork({ root: dir, configPath, requests }, () => T0, () => ["example/shop"])
+    const refused = start({ agent: "coder", project: "example/nope" })
+    expect(refused).toEqual({ error: '"example/nope" is not a project on this computer. Pick one from the list, or add it on the Projects page first.' })
+    const store = new IdeaStore(join(dir, "ideas.json"), () => T0)
+    const idea = added(store, "Price list for the shop")
+    const work = start({ agent: "coder", project: "Example/Shop" })
+    if ("error" in work) throw new Error(work.error)
+    const r = store.start(idea.id, work)
+    expect(r).toMatchObject({ ok: true, idea: { project: "example/shop" } })
+    expect(requests.get(r.ok ? r.idea.request! : "")?.project).toBe("example/shop")
+    expect(count()).toBe(1)
+    db.close()
+  })
+})
+
+describe("Start when the ideas file can't be written (N2)", () => {
+  /** A writer that fails on the listed calls (1-based). */
+  function flaky(fail: number[]) {
+    let calls = 0
+    return (path: string, file: unknown) => {
+      calls += 1
+      if (fail.includes(calls)) throw new Error("disk full")
+      writeFileSync(path, JSON.stringify(file))
+    }
+  }
+  it("makes no request when the request's id can't be recorded first", () => {
+    const { dir, configPath, db, requests, count } = startSetup()
+    const store = new IdeaStore(join(dir, "ideas.json"), () => T0, flaky([2]))
+    const idea = added(store, "Write the welcome mail")
+    const work = ideaStartWork({ root: dir, configPath, requests }, () => T0, () => [])({ agent: "coder" })
+    if ("error" in work) throw new Error(work.error)
+    expect(store.start(idea.id, work)).toMatchObject({ ok: false, status: 503 })
+    expect(count()).toBe(0)
+    expect(store.get(idea.id)).toMatchObject({ state: "open" })
+    expect(store.get(idea.id)?.request).toBeUndefined()
+    db.close()
+  })
+  it("leaves no orphan and makes no second request when the last write fails", () => {
+    const { dir, configPath, db, requests, count } = startSetup()
+    const path = join(dir, "ideas.json")
+    const store = new IdeaStore(path, () => T0, flaky([3]))
+    const idea = added(store, "Write the welcome mail")
+    const start = ideaStartWork({ root: dir, configPath, requests }, () => T0, () => [])
+    const first = start({ agent: "coder" })
+    if ("error" in first) throw new Error(first.error)
+    expect(store.start(idea.id, first)).toMatchObject({ ok: false, status: 503 })
+    // The request exists, and the idea names it: not an orphan.
+    expect(count()).toBe(1)
+    const pending = store.get(idea.id)!
+    expect(pending.request).toBe(first.request)
+    expect(requests.get(first.request)?.home).toMatchObject({ kind: "idea", link: ideaHomeLink(idea.id) })
+    // It can't be edited or dropped half way.
+    expect(store.update(idea.id, { state: "dropped" })).toMatchObject({ ok: false, status: 409 })
+    // Start again (a new id offered): the same request, done, still one.
+    const again = start({ agent: "coder" })
+    if ("error" in again) throw new Error(again.error)
+    expect(again.request).not.toBe(first.request)
+    expect(store.start(idea.id, again)).toMatchObject({ ok: true, idea: { state: "done", request: first.request, agent: "coder" } })
+    expect(count()).toBe(1)
+    db.close()
   })
 })
 
