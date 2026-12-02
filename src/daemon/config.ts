@@ -272,7 +272,9 @@ const voiceSchema = z.object({
 /** One event subscription (src/events/subscriptions.ts). An envelope
  *  matches when its kind or type is in `kinds` and every other set filter
  *  agrees. Every subscription is readable with `agentx_events`; `digest`
- *  also briefs a fresh session and `wake` also starts a turn. */
+ *  also briefs a fresh session, `notice` puts the event at the head of the
+ *  agent's next run (a run of its own only when the event is urgent,
+ *  #2654) and `wake` also starts a turn. */
 export const eventSubscriptionSchema = z.object({
   /** Envelope `kind` ("agent", "run") or `type` ("task:completed"); "*" matches all. */
   kinds: z.array(z.string().min(1)).min(1),
@@ -282,9 +284,9 @@ export const eventSubscriptionSchema = z.object({
   nodes: z.array(z.string().min(1)).optional(),
   /** Only events whose summary contains this text (case-insensitive). */
   match: z.string().min(1).optional(),
-  delivery: z.enum(["pull", "digest", "wake"]).default("pull"),
-  /** wake only: no wake when the agent was already woken this many times
-   *  in the past hour. */
+  delivery: z.enum(["pull", "digest", "notice", "wake"]).default("pull"),
+  /** wake, and notice on an urgent event: no wake when the agent was
+   *  already woken this many times in the past hour. */
   maxPerHour: z.number().int().min(1).max(60).default(4),
   /** wake only: what to do next when this event arrives. Added to the
    *  woken turn's message after the event itself (#1284). */

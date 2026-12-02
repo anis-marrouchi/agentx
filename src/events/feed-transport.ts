@@ -62,6 +62,7 @@ export function toEnvelope(raw: unknown): EventEnvelope | null {
   if (str("expiresAt") && (r.expiresAt as string).length <= 40 && !Number.isNaN(Date.parse(r.expiresAt as string))) {
     e.expiresAt = r.expiresAt as string
   }
+  if (r.urgent === true) e.urgent = true
   return e
 }
 

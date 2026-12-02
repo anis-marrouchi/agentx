@@ -16,6 +16,7 @@ import { SITUATION_TOOL, SITUATION_TOOL_DESCRIPTION, SITUATION_TOOL_ENV, SITUATI
 import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_SCHEMA } from "@/situations/sources-tool"
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
 import { HUB_NAME } from "@/daemon/ui/hub-name"
+import { standardEventsLine } from "@/events/standard"
 
 // --- MCP Server: expose agentx as a Model Context Protocol server ---
 // This allows Claude Code, Cursor, Windsurf, and any MCP client to use
@@ -658,8 +659,9 @@ const TOOLS = [
     name: "agentx_emit",
     description:
       "Publish a named event on this node, for example `render:ready` or `build:done`, so agents subscribed to it move on without being asked. " +
-      "An agent whose subscription lists the name with delivery `wake` starts a turn that sees the event; others can read it with agentx_events. " +
-      "Use it when you finish something another agent or a later step is waiting for. Your own event never wakes you.",
+      "An agent whose subscription lists the name with delivery `notice` gets it at the head of its next run (urgent: a run now); with `wake` it starts a turn; others can read it with agentx_events. " +
+      "Use it when you finish something another agent or a later step is waiting for: a cue instead of a message. Your own event never wakes you. " +
+      `Standard names: ${standardEventsLine()}.`,
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -667,6 +669,7 @@ const TOOLS = [
         summary: { type: "string", description: "One short line on what happened, for example `batch 3 done`." },
         ref: { type: "string", description: "Optional pointer to the details: an issue, a file path, a run id." },
         expiresIn: { type: "string", description: "Optional deadline, for example `90s`, `5m` or `2h`: a woken turn that has not started by then is dropped. Use it for time-bound warnings." },
+        urgent: { type: "boolean", description: "Optional. True only when subscribers must act now: a `notice` subscriber then gets a run instead of a notice. Costs a run per subscriber; leave it off for news." },
       },
       required: ["name"],
     },
@@ -2137,6 +2140,7 @@ async function handleToolCall(
           ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
           ...(typeof args.ref === "string" ? { ref: args.ref } : {}),
           ...(typeof args.expiresIn === "string" || typeof args.expiresIn === "number" ? { expiresIn: args.expiresIn } : {}),
+          ...(args.urgent === true ? { urgent: true } : {}),
           senderAgentId: process.env.AGENTX_AGENT_ID,
           ...(process.env.AGENTX_AGENT_ID ? { by: process.env.AGENTX_AGENT_ID } : {}),
           ...callerFields(),

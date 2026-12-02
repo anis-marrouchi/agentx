@@ -1487,7 +1487,7 @@ An **event** is one short record of something that happened, such as `daemon:res
 It lists named events (sent with `agentx events emit` or the `agentx_emit` tool) and mesh announcements, from every connected machine. It reads what each machine keeps in memory, so it starts empty after a daemon restarts. Nothing is sent from this view.
 
 1. **Browser:** select **Events** in the nav, under **Automation**. The number next to it counts the events listed.
-2. The line at the top counts the events and the wakes, and how the wakes went: **ran**, **waiting**, **timed out or gave up**, **failed** and **skipped**.
+2. The line at the top counts the events and the wakes, and how the wakes went: **ran**, **waiting**, **timed out or gave up**, **failed** and **skipped**, and, when there are any, how many were **kept as notices**.
 3. Each card is one event, newest activity first. Its first line gives the event's name, who sent it, when, its **ref** (where the details are, as the sender gave it) and the first characters of its id. The summary follows when there is one.
 4. Under it, **N wakes** sums up the agents it woke. Select it to see one line per agent, with the machine it is on when you have more than one:
    - **ran**: the task ran. **waited 4 min** is added when it had to wait for a free slot (the agent was busy) before it started.
@@ -1495,7 +1495,8 @@ It lists named events (sent with `agentx events emit` or the `agentx_emit` tool)
    - **held**: a dispatch limit is holding it. The daemon tries again on its own; **try 2** counts the tries.
    - **timed out**: it waited too long for a slot, or its run hit its time limit. **gave up**: it was held too many times.
    - **failed**: the task ended with an error, shown under the line.
-   - **skipped**: the agent was not woken. The reason follows: `rate-limit`, `own-root` (the event came from its own work) or `duplicate-root` (it was already woken for it).
+   - **skipped**: the agent was not woken. The reason follows: `rate-limit`, `own-root` (the event came from its own work), `duplicate-root` (it was already woken for it) or `notices-full` (the agent already has 20 notices waiting).
+   - **notice**: a `notice` subscription kept the event for the agent's next task; no task started for it.
    - **run** opens the woken task on the Hub's **Task** page.
 5. Events sent in reply are listed under the event that caused them, marked **in reply to** with that event's name and id. Each has its own wakes.
 

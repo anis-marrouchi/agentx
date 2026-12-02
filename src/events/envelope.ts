@@ -34,6 +34,9 @@ export interface EventEnvelope {
    *  example a "restarts in 1 minute" warning. A wake that has not started
    *  by then is dropped (#1596). */
   expiresAt?: string
+  /** The sender asks for a run now (#2654): a `notice` subscription
+   *  wakes on it instead of keeping it for the next run. */
+  urgent?: true
 }
 
 /** The `expiresAt` of an envelope as epoch ms, when it has a valid one. */

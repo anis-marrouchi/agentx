@@ -24,8 +24,8 @@ export const WALL_EVENTS_SCRIPT = String.raw`
     if (s < 5400) return Math.round(s / 60) + ' min';
     return (Math.round(s / 360) / 10) + ' h';
   }
-  var EV_LABEL = { waiting: 'waiting', held: 'held', running: 'running', ran: 'ran', failed: 'failed', 'timed-out': 'timed out', dropped: 'gave up', skipped: 'skipped' };
-  var EV_CLS = { ran: 'chip--done', failed: 'chip--err', 'timed-out': 'chip--err', dropped: 'chip--err', held: 'chip--warn', waiting: 'chip--warn', running: '', skipped: 'chip--ghost' };
+  var EV_LABEL = { waiting: 'waiting', held: 'held', running: 'running', ran: 'ran', failed: 'failed', 'timed-out': 'timed out', dropped: 'gave up', skipped: 'skipped', noticed: 'notice' };
+  var EV_CLS = { ran: 'chip--done', failed: 'chip--err', 'timed-out': 'chip--err', dropped: 'chip--err', held: 'chip--warn', waiting: 'chip--warn', running: '', skipped: 'chip--ghost', noticed: 'chip--ghost' };
   /** Waited this long before its turn began: shown when it is worth saying. */
   var EV_LATE_MS = 60000;
   function evNodeOf(name) {
@@ -80,7 +80,7 @@ export const WALL_EVENTS_SCRIPT = String.raw`
     var multi = nodes.length > 1;
     var c = v.counts || {};
     var head = '<p class="ax-wall__count">' + (c.events || 0) + ' events · ' + (c.wakes || 0) + ' wakes: ' + (c.ran || 0) + ' ran, ' + (c.waiting || 0) + ' waiting, ' +
-      (c.timedOut || 0) + ' timed out or gave up, ' + (c.failed || 0) + ' failed, ' + (c.skipped || 0) + ' skipped' +
+      (c.timedOut || 0) + ' timed out or gave up, ' + (c.failed || 0) + ' failed, ' + (c.skipped || 0) + ' skipped' + (c.noticed ? ', ' + c.noticed + ' kept as notices' : '') +
       (v.total > (v.threads || []).length ? ' · newest ' + v.threads.length + ' of ' + v.total + ' shown' : '') + '</p>' +
       (down.length ? '<p class="ax-wall__count wev__down" role="status">' + down.map(function (n) { return esc(n.name) + ': ' + esc(n.error || 'did not answer'); }).join(' · ') +
         '. Its events and wakes are missing; the rest still shows.</p>' : '');
