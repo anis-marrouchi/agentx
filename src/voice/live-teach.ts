@@ -27,7 +27,7 @@ import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 export { closesByKeys, leavesApp, parsePlan, screenSignature, teachSystemPrompt, type Plan } from "./live-teach-plan"
 
 export type TeachMode = "teach" | "watch" | "act"
-export type StepAction = "point" | "highlight" | "click" | "type" | "key" | "wait_for_user" | "done"
+export type StepAction = "point" | "highlight" | "click" | "type" | "key" | "scroll" | "open" | "wait_for_user" | "done"
 
 export interface ScreenView {
   app: string
@@ -46,8 +46,14 @@ export interface TeachDeps {
   model: LineModel
   /** Press, type or press keys for real. Only ever called in act mode with
    *  actions allowed. `role` is the target's, for the helper's check that
-   *  the click lands on it. */
-  act(step: { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string } | { action: "key"; keys: string }): Promise<{ error: string | null }>
+   *  the click lands on it. Scroll (over `rect` when given) and open (a web
+   *  address or a file) change nothing, so they run in teach mode too
+   *  (#2955). */
+  act(step:
+    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string }
+    | { action: "key"; keys: string }
+    | { action: "scroll"; text: string; rect: Rect | null }
+    | { action: "open"; target: string }): Promise<{ error: string | null }>
 }
 
 export interface LiveTeachOpts {
@@ -287,9 +293,13 @@ export class LiveTeach {
     if (mayAct && plan.action === "key" && plan.text && leavesApp(plan.text)) return this.refuseToLeave(n, plan.text, screen.app)
     // Nor closes a tab or window from the keyboard unless the goal asks to.
     if (mayAct && plan.action === "key" && plan.text && closesByKeys(plan.text) && !asksToClose(this.opts.goal)) return this.refuseToClose(n, plan.text)
+    // Scroll and open change nothing, so the lesson does them itself,
+    // except while the listener drives (watch).
+    const navigates = this.opts.mode !== "watch" && !!plan.text && (plan.action === "scroll" || plan.action === "open")
     // Click and type only when allowed; otherwise show it instead.
     const action: StepAction =
-      plan.action === "key" ? (mayAct && plan.text ? "key" : rect ? "highlight" : "wait_for_user")
+      plan.action === "scroll" || plan.action === "open" ? (navigates ? plan.action : rect ? "highlight" : "wait_for_user")
+      : plan.action === "key" ? (mayAct && plan.text ? "key" : rect ? "highlight" : "wait_for_user")
       : (plan.action === "click" || plan.action === "type") && (!mayAct || !rect) ? "highlight" : plan.action
     this.emit({ type: "step", n, action, target: label || null, say: plan.say, ...this.took })
 
@@ -302,7 +312,7 @@ export class LiveTeach {
     const spoken = plan.say ? speech.say({ voice: this.opts.speaker.voice, text: plan.say, agentId: this.opts.speaker.agentId, kind: "lesson" }) : Promise.resolve(true)
     // Act mode does the step while saying it, and plans the next one while
     // the line plays out, instead of speaking, then pressing, then thinking.
-    const acts = mayAct && (action === "key" ? !!plan.text : (action === "click" || action === "type") && !!rect)
+    const acts = navigates || mayAct && (action === "key" ? !!plan.text : (action === "click" || action === "type") && !!rect)
     if (acts) this.speaking = spoken
     else await Promise.race([spoken, this.poked()])
     if (!this.is("running") || this.doorQueue.length) {
@@ -310,6 +320,23 @@ export class LiveTeach {
       return this.is("ended") ? "stopped" : "next"
     }
     if (action === "done") return "done"
+
+    if (navigates && plan.text) {
+      const now = await this.recheck({ ...plan, target: null }, screen)
+      if ("stale" in now) return now
+      const r = await this.deps.act(action === "open" ? { action: "open", target: plan.text } : { action: "scroll", text: plan.text, rect })
+      this.emit({ type: "acted", n, error: r.error })
+      this.history.push(r.error
+        ? `Step ${n}: you tried to ${action} ${plan.text} and it failed: ${r.error}`
+        : action === "open" ? `Step ${n}: you opened ${plan.text}; the lesson follows the app it opened in.` : `Step ${n}: you scrolled ${plan.text}.`)
+      if (!r.error) {
+        // What opened comes to the front: the lesson goes on there.
+        if (action === "open") this.opts.app = undefined
+        await this.settle()
+      }
+      this.idleSteps = 0
+      return "next"
+    }
 
     if (action === "key" && plan.text) {
       const now = await this.recheck({ ...plan, target: null }, screen)

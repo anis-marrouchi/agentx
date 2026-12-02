@@ -61,7 +61,11 @@ function setup(mode: TeachMode, replies: string[], opts: { actionsAllowed?: bool
   const deps: TeachDeps = {
     readScreen: async () => { if (waitingNow && opts.readMsWhileWaiting) await sleep(opts.readMsWhileWaiting); return app.view() },
     presence, speech, model,
-    act: async (s) => { acted.push(s.action === "key" ? `key ${s.keys}` : `${s.action} ${s.label}`); app.open(); return { error: null } },
+    act: async (s) => {
+      acted.push(s.action === "key" ? `key ${s.keys}` : s.action === "open" ? `open ${s.target}` : s.action === "scroll" ? `scroll ${s.text}${s.rect ? ` @${s.rect.x}` : ""}` : `${s.action} ${s.label}`)
+      app.open()
+      return { error: null }
+    },
   }
   if (opts.userActsAfter !== undefined) setTimeout(app.open, opts.userActsAfter)
   const t = new LiveTeach({
@@ -82,6 +86,13 @@ describe("parsePlan", () => {
       .toEqual({ target: null, action: "key", text: "shift+.", say: "Turn it." })
     expect(parsePlan("TARGET: 99\nACTION: jump\nSAY: Hmm.", new Set([7])))
       .toEqual({ target: null, action: "wait_for_user", text: null, say: "Hmm." })
+  })
+
+  it("reads scroll and open (#2955)", () => {
+    expect(parsePlan("TARGET: none\nACTION: scroll\nTEXT: down 5\nSAY: Further down.", new Set([7])))
+      .toEqual({ target: null, action: "scroll", text: "down 5", say: "Further down." })
+    expect(parsePlan("TARGET: none\nACTION: Open\nTEXT: github.com\nSAY: Opening it.", new Set([7])).action).toBe("open")
+    expect(teachSystemPrompt("p", "Anis")).toContain("ACTION: point | highlight | click | type | key | scroll | open | wait_for_user | done")
   })
 
   it("reads an empty TEXT line as no text, not as the line after it", () => {
@@ -181,6 +192,44 @@ describe("LiveTeach", () => {
     await teach.t.run()
     expect(teach.acted).toEqual([])
     expect(teach.said[0]).toBe("Shift and period turns it a little.")
+  })
+
+  it("scroll and open (#2955): done by the lesson in teach and act mode, actions allowed or not", async () => {
+    const SCROLL = "TARGET: 1\nACTION: scroll\nTEXT: down 5\nSAY: The settings are further down."
+    const OPEN = "TARGET: none\nACTION: open\nTEXT: github.com\nSAY: Opening GitHub."
+    const teach = setup("teach", [SCROLL, OPEN, DONE])
+    await teach.t.run()
+    expect(teach.acted).toEqual(["scroll down 5 @10", "open github.com"])
+    expect(teach.model.prompts[1]).toContain("you scrolled down 5.")
+    expect(teach.model.prompts[2]).toContain("you opened github.com")
+
+    const act = setup("act", [SCROLL, DONE], { actionsAllowed: false })
+    await act.t.run()
+    expect(act.acted).toEqual(["scroll down 5 @10"])
+  })
+
+  it("scroll and open: never while the listener drives (watch), and never without TEXT", async () => {
+    const watch = setup("watch", ["TARGET: 1\nACTION: scroll\nTEXT: down\nSAY: Scroll down there.", DONE], { userActsAfter: 40 })
+    await watch.t.run()
+    expect(watch.acted).toEqual([])
+    expect(watch.log).toContain("move 10 highlight")
+
+    const bare = setup("teach", ["TARGET: none\nACTION: open\nTEXT: none\nSAY: Open it.", DONE], { userActsAfter: 40 })
+    await bare.t.run()
+    expect(bare.acted).toEqual([])
+  })
+
+  it("after open, the lesson follows the app that came to the front", async () => {
+    const s = setup("teach", ["TARGET: none\nACTION: open\nTEXT: github.com\nSAY: Opening GitHub.", DONE])
+    let front = "Notes"
+    const deps = (s.t as any).deps as TeachDeps
+    const read = deps.readScreen
+    deps.readScreen = async () => ({ ...(await read()), app: front })
+    const act = deps.act
+    deps.act = async (a) => { if (a.action === "open") front = "Safari"; return act(a) }
+    await s.t.run()
+    expect(s.model.prompts[1]).toContain("App: Safari")
+    expect(s.said.some((l) => l.startsWith("Bring"))).toBe(false)
   })
 
   it("the door cuts in: speech stops and the next plan answers the user first", async () => {

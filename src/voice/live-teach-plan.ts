@@ -6,7 +6,7 @@ import type { ScreenView, StepAction } from "./live-teach"
 
 export interface Plan { target: number | null; action: StepAction; text: string | null; say: string }
 
-const ACTIONS: StepAction[] = ["point", "highlight", "click", "type", "key", "wait_for_user", "done"]
+const ACTIONS: StepAction[] = ["point", "highlight", "click", "type", "key", "scroll", "open", "wait_for_user", "done"]
 
 export function teachSystemPrompt(persona: string, listener: string): string {
   return [
@@ -17,7 +17,9 @@ export function teachSystemPrompt(persona: string, listener: string): string {
       "Pick TARGET only from the ids listed; if what is needed is not on screen, pick none and say where to look. " +
       "For a keyboard shortcut use ACTION key with TEXT like shift+. or cmd+d (the target can be none). " +
       "In a drawing app, clicking the canvas with a shape or text tool places one there. " +
-      "Stay in the app on screen: never open Spotlight or switch apps; if the goal needs another app, ACTION is done and say so. " +
+      "To bring something into view, use ACTION scroll with TEXT up or down and a number of lines (down 5); TARGET is the area to scroll, or none. " +
+      "To go to a web page or show a file or folder, use ACTION open with TEXT the address or the full path (github.com, ~/Documents); the lesson goes on in what opens. " +
+      "Otherwise stay in the app on screen: never open Spotlight or switch apps; if the goal needs another app, ACTION is done and say so. " +
       "SAY sounds like a friend at the keyboard, not a tutorial: one sentence, two at most, under thirty words, plain words, no ids, no markdown. " +
       "Lead with the purpose, then the action and where it is: 'to add a LUT, right-click that node labeled zero one'. " +
       "Your cursor is already on the target, so say 'that' and say where it sits (top right, bottom center, left sidebar); do not recite long labels. " +
@@ -31,8 +33,8 @@ export function teachSystemPrompt(persona: string, listener: string): string {
       "When the goal is reached, ACTION is done: say so in one line and, if it fits, name one thing worth trying next.",
     "Reply with exactly these lines and nothing else:",
     "TARGET: <id or none>",
-    "ACTION: point | highlight | click | type | key | wait_for_user | done",
-    "TEXT: <text to type, or the keys for key>",
+    "ACTION: point | highlight | click | type | key | scroll | open | wait_for_user | done",
+    "TEXT: <text to type, the keys for key, up/down N for scroll, the address or path for open>",
     "SAY: <what you say>",
   ].join("\n")
 }

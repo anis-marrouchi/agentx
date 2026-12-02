@@ -1,0 +1,160 @@
+// Scroll, open and find-by-words: the computer-use steps that lessons, the
+// agentx_computer tool and `agentx point` share (#2955). The helper's own
+// verbs do the work; this file decides what may be asked of them.
+
+import { execFile } from "child_process"
+import { existsSync, statSync } from "fs"
+import { homedir } from "os"
+import { extname, resolve } from "path"
+import { promisify } from "util"
+import { HELPER, readScreen, rectFor } from "./screen"
+
+const run = promisify(execFile)
+
+/** Run a helper verb; the helper answers JSON even when it refuses.
+ *  Null when it worked, else why not. */
+export async function helperVerb(argv: string[], helper = HELPER): Promise<string | null> {
+  try {
+    const { stdout } = await run(helper, argv, { maxBuffer: 8 * 1024 * 1024 })
+    const parsed = JSON.parse(stdout || "{}")
+    return parsed.ok === false ? String(parsed.error ?? "refused") : null
+  } catch (e: any) {
+    try { return String(JSON.parse(e?.stdout || "{}").error ?? e?.message) } catch { return e?.message ?? "failed" }
+  }
+}
+
+// --- Scroll ---
+
+/** Pixels per spoken "line": about one line of body text. */
+export const LINE_PX = 40
+const MAX_LINES = 50
+
+export type ScrollDirection = "up" | "down" | "left" | "right"
+
+/** "down", "down 5", "up 3 lines", "page down" → the helper's wheel
+ *  deltas (negative dy scrolls down). Null when it names no direction. */
+export function scrollDelta(text: string): { dx: number; dy: number; lines: number; direction: ScrollDirection } | null {
+  const said = text.toLowerCase()
+  const direction = (/\b(up|down|left|right)\b/.exec(said)?.[1] ?? null) as ScrollDirection | null
+  if (!direction) return null
+  const n = Number.parseInt(/\d+/.exec(said)?.[0] ?? "", 10)
+  // A page is about 15 lines of a browser window.
+  const lines = Math.min(MAX_LINES, Math.max(1, Number.isFinite(n) ? n : /\bpage\b/.test(said) ? 15 : 5))
+  const px = lines * LINE_PX
+  return {
+    lines, direction,
+    dx: direction === "left" ? px : direction === "right" ? -px : 0,
+    dy: direction === "up" ? px : direction === "down" ? -px : 0,
+  }
+}
+
+/** Scroll where the cursor is, `text` as for scrollDelta. */
+export async function helperScroll(text: string, helper = HELPER): Promise<string | null> {
+  const d = scrollDelta(text)
+  if (!d) return `no direction in "${text}": say up, down, left or right`
+  return helperVerb(["scroll", "--dx", String(d.dx), "--dy", String(d.dy)], helper)
+}
+
+// --- Open ---
+
+/** What opening runs instead of showing: apps, installers, scripts. */
+const RUNS = new Set([
+  ".app", ".command", ".sh", ".bash", ".zsh", ".tool", ".pkg", ".mpkg", ".dmg", ".scpt", ".applescript",
+  ".workflow", ".terminal", ".jar", ".exe", ".bat", ".ps1", ".py", ".rb", ".pl", ".js", ".mjs", ".prefpane", ".mobileconfig",
+])
+
+export type OpenTarget = { kind: "url"; value: string } | { kind: "path"; value: string } | { error: string }
+
+/** A web address or a file or folder to show. Only http(s) addresses
+ *  (a bare "github.com" counts) and paths that exist; never something
+ *  that runs (an app, a script, an installer) or another URL scheme. */
+export function openTarget(raw: string, home = homedir()): OpenTarget {
+  const t = raw.trim()
+  if (!t) return { error: "nothing to open" }
+  if (/^https?:\/\//i.test(t)) {
+    try { return { kind: "url", value: new URL(t).toString() } } catch { return { error: `"${t}" is not a web address` } }
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[a-z]:\\/i.test(t)) return { error: `only web addresses and files open; "${t.split(":")[0]}:" links do not` }
+  if (t.startsWith("/") || t.startsWith("~")) {
+    const path = resolve(t.startsWith("~") ? home + t.slice(1) : t)
+    if (!existsSync(path)) return { error: `${path} does not exist` }
+    const ext = extname(path.replace(/\/+$/, "")).toLowerCase()
+    if (RUNS.has(ext)) return { error: `${path} would run something (${ext}), so it is not opened; open its folder to see it` }
+    const st = statSync(path)
+    if (st.isFile() && (st.mode & 0o111) && !ext) return { error: `${path} is a program; it is not run` }
+    return { kind: "path", value: path }
+  }
+  // "github.com", "github.com/anis-marrouchi/agentx"
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(t)) return { kind: "url", value: new URL(`https://${t}`).toString() }
+  return { error: `"${t}" is neither a web address nor a file path` }
+}
+
+/** Open a web address in the default browser, or a file or folder in the
+ *  app that shows it. */
+export async function openOnScreen(raw: string, platform = process.platform): Promise<{ opened: string | null; error: string | null }> {
+  const target = openTarget(raw)
+  if ("error" in target) return { opened: null, error: target.error }
+  const cmd = platform === "darwin" ? "open" : platform === "win32" ? "explorer" : "xdg-open"
+  try {
+    await run(cmd, [target.value], { timeout: 5_000 })
+    return { opened: target.value, error: null }
+  } catch (e: any) {
+    // explorer exits 1 even when it worked.
+    if (platform === "win32") return { opened: target.value, error: null }
+    return { opened: null, error: String(e?.stderr || e?.message || "open failed").trim() }
+  }
+}
+
+// --- Find by words ---
+
+const STOP = new Set(["the", "a", "an", "to", "on", "in", "of", "for", "me", "my", "it", "this", "that", "button", "link", "field", "click", "press", "point", "show", "highlight", "where", "is", "find", "at", "please"])
+
+const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w))
+
+/**
+ * The control a request names, by its words, when no decision seat is
+ * there to choose (#2955: `agentx point` failed with ui-element off). An
+ * exact label wins, then the most request words found in the label.
+ * Null when nothing shares a word with the request.
+ */
+export function matchByLabel<C extends { id: number; label: string; shown?: string }>(request: string, candidates: C[]): C | null {
+  const want = words(request)
+  if (!want.length) return null
+  const phrase = want.join(" ")
+  let best: { c: C; score: number } | null = null
+  for (const c of candidates) {
+    const label = words(c.shown ?? c.label).join(" ")
+    if (!label) continue
+    const own = words(c.label).join(" ")
+    let score = own === phrase || label === phrase ? 100 : 0
+    if (!score) {
+      const have = new Set(label.split(" "))
+      const hits = want.filter((w) => have.has(w)).length
+      if (!hits) continue
+      // Most of the request found, and little else in the label.
+      score = hits * 10 - Math.max(0, have.size - hits) + (label.includes(phrase) ? 5 : 0)
+    }
+    if (!best || score > best.score) best = { c, score }
+  }
+  return best?.c ?? null
+}
+
+/** Every word of the request is on the control: no need to look further. */
+export function coversRequest(request: string, c: { label: string; shown?: string }): boolean {
+  const have = new Set(words(`${c.label} ${c.shown ?? ""}`))
+  return words(request).every((w) => have.has(w))
+}
+
+// --- The front window, for the agentx_computer tool ---
+
+/** Controls and text in the front window, each with its rect (#2955). */
+export async function readFront(opts: { ocr: boolean; request?: string }): Promise<{
+  app: string; window: string | null; ocr: boolean
+  items: Array<{ id: number; role: string; label: string; shown?: string; rect: { x: number; y: number; width: number; height: number } | null; closes?: boolean }>
+}> {
+  const s = await readScreen({ max: 120, request: opts.request, ...(opts.ocr ? { ocr: "always" as const } : {}) })
+  return {
+    app: s.app, window: s.window, ocr: s.usedOCR,
+    items: s.candidates.map((c) => ({ id: c.id, role: c.role, label: c.label, ...(c.shown ? { shown: c.shown } : {}), rect: rectFor(s, c.id), ...(c.closes ? { closes: c.closes } : {}) })),
+  }
+}
