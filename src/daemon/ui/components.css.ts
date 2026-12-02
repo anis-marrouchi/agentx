@@ -9,49 +9,7 @@
 
 import { ICONS_CSS } from "./icons"
 
-export const AX_COMPONENTS_CSS = `${ICONS_CSS}
-/* --- Dots --- */
-.ax-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ax-muted); }
-.ax-dot--ok, .ax-dot--live { background: var(--ax-ok); }
-.ax-dot--warn { background: var(--ax-warn); }
-.ax-dot--err { background: var(--ax-err); }
-.ax-dot--off { background: var(--ax-border-2); }
-/* .ax-dot--pulse is a still dot now: a pulse is decoration, the label
-   next to the dot carries the state (orca-design motion rule 7). */
-
-/* --- Badges --- */
-.ax-badge {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 10px; border-radius: var(--ax-radius-pill); font-size: var(--ax-fs-xs); line-height: 18px;
-  border: var(--ax-border-w) solid var(--ax-border-2); color: var(--ax-text-2);
-  background: var(--ax-surface); font-weight: 600;
-}
-.ax-badge--mono {
-  font-family: var(--ax-mono); letter-spacing: 0.02em;
-  text-transform: uppercase; font-size: 10px;
-}
-.ax-badge--accent {
-  color: var(--ax-accent);
-  border-color: color-mix(in oklch, var(--ax-accent) 50%, transparent);
-}
-.ax-badge--live {
-  color: var(--ax-accent);
-  background: color-mix(in oklch, var(--ax-accent) 14%, transparent);
-  border-color: color-mix(in oklch, var(--ax-accent) 60%, transparent);
-  font-weight: 600; letter-spacing: 0.06em;
-}
-.ax-badge--warn {
-  color: var(--ax-warn);
-  border-color: color-mix(in oklch, var(--ax-warn) 50%, transparent);
-}
-.ax-badge--err {
-  color: var(--ax-err);
-  border-color: color-mix(in oklch, var(--ax-err) 50%, transparent);
-}
-.ax-badge--ghost {
-  color: var(--ax-muted); border-color: var(--ax-border); background: var(--ax-surface-2);
-}
-
+export const AX_BUTTON_CSS = `
 /* --- Buttons (Orca: flat, 1px line, neutral primary) --- */
 .ax-btn {
   background: var(--ax-surface); color: var(--ax-text);
@@ -108,7 +66,65 @@ export const AX_COMPONENTS_CSS = `${ICONS_CSS}
 .ax-btn--icon-7 { width: 28px; height: 28px; padding: 0; }
 .ax-btn--icon-6 { width: 24px; height: 24px; padding: 0; }
 .ax-btn svg { flex: none; }
+`
 
+export const AX_TOOLTIP_CSS = `
+/* Tooltip (C14): names a control, above it, after 600ms. */
+.ax-tip {
+  position: fixed; z-index: 90; max-width: 300px; padding: 4px 8px;
+  border-radius: var(--ax-radius-sm); background: var(--ax-text); color: var(--ax-bg);
+  font-size: var(--ax-fs-xs); line-height: 1.35; pointer-events: none;
+  transform-origin: bottom center; animation: ax-pop 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ax-tip[data-side="bottom"] { transform-origin: top center; }
+.ax-tip[hidden] { display: none; }
+.ax-tip kbd { margin-left: 6px; font: 500 11px/1 var(--ax-mono); opacity: 0.7; }
+`
+
+export const AX_COMPONENTS_CSS = `${ICONS_CSS}
+/* --- Dots --- */
+.ax-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ax-muted); }
+.ax-dot--ok, .ax-dot--live { background: var(--ax-ok); }
+.ax-dot--warn { background: var(--ax-warn); }
+.ax-dot--err { background: var(--ax-err); }
+.ax-dot--off { background: var(--ax-border-2); }
+/* .ax-dot--pulse is a still dot now: a pulse is decoration, the label
+   next to the dot carries the state (orca-design motion rule 7). */
+
+/* --- Badges --- */
+.ax-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; border-radius: var(--ax-radius-pill); font-size: var(--ax-fs-xs); line-height: 18px;
+  border: var(--ax-border-w) solid var(--ax-border-2); color: var(--ax-text-2);
+  background: var(--ax-surface); font-weight: 600;
+}
+.ax-badge--mono {
+  font-family: var(--ax-mono); letter-spacing: 0.02em;
+  text-transform: uppercase; font-size: 10px;
+}
+.ax-badge--accent {
+  color: var(--ax-accent);
+  border-color: color-mix(in oklch, var(--ax-accent) 50%, transparent);
+}
+.ax-badge--live {
+  color: var(--ax-accent);
+  background: color-mix(in oklch, var(--ax-accent) 14%, transparent);
+  border-color: color-mix(in oklch, var(--ax-accent) 60%, transparent);
+  font-weight: 600; letter-spacing: 0.06em;
+}
+.ax-badge--warn {
+  color: var(--ax-warn);
+  border-color: color-mix(in oklch, var(--ax-warn) 50%, transparent);
+}
+.ax-badge--err {
+  color: var(--ax-err);
+  border-color: color-mix(in oklch, var(--ax-err) 50%, transparent);
+}
+.ax-badge--ghost {
+  color: var(--ax-muted); border-color: var(--ax-border); background: var(--ax-surface-2);
+}
+
+${AX_BUTTON_CSS}
 /* --- Chips (read-only labels used in kanban filters, etc.) --- */
 .ax-chip {
   display: inline-block; padding: 0 6px; font-family: var(--ax-mono);
@@ -1489,17 +1505,7 @@ textarea.ax-builder__inp { min-height: 80px; line-height: 1.5; resize: vertical;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 
-/* Tooltip (C14): names a control, above it, after 600ms. */
-.ax-tip {
-  position: fixed; z-index: 90; max-width: 300px; padding: 4px 8px;
-  border-radius: var(--ax-radius-sm); background: var(--ax-text); color: var(--ax-bg);
-  font-size: var(--ax-fs-xs); line-height: 1.35; pointer-events: none;
-  transform-origin: bottom center; animation: ax-pop 150ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.ax-tip[data-side="bottom"] { transform-origin: top center; }
-.ax-tip[hidden] { display: none; }
-.ax-tip kbd { margin-left: 6px; font: 500 11px/1 var(--ax-mono); opacity: 0.7; }
-
+${AX_TOOLTIP_CSS}
 /* Error line (C15): what failed, then Retry. */
 .ax-error {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;

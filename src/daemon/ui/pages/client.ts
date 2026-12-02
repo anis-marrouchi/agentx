@@ -13,12 +13,13 @@
 // No backticks, backslashes or dollar-brace inside the client script: it
 // sits in a TS template literal.
 
-import { AX_PRIMARY_COLOR, AX_TOKENS_CSS } from "../tokens"
+import { AX_TOOLTIP_SCRIPT } from "../components.client"
+import { AX_PRIMARY_COLOR } from "../tokens"
 import { injectFns } from "../inject"
-import { ageText, memberBar, memberHead } from "./member"
+import { MEMBER_THEME_BUTTON, ageText, memberBar, memberHead } from "./member"
 import { connectionNote, plainPreview } from "./member-logic"
 import { clientRequestState, clientSentState, clientSummary } from "./client-logic"
-import { BASE_CSS, WORK_CSS } from "./member-styles"
+import { WORK_CSS } from "./member-styles"
 
 export const CLIENT_MANIFEST_PATH = "/member/client.webmanifest"
 export const CLIENT_PAGE_TITLE = "Your project"
@@ -51,10 +52,10 @@ const CLIENT_CSS = `
 export function renderClientPage(): string {
   return `<!doctype html>
 <html lang="en">
-<head>${memberHead(`${CLIENT_PAGE_TITLE} · AgentX`, { manifest: CLIENT_MANIFEST_PATH, appTitle: CLIENT_PAGE_TITLE })}<style>${AX_TOKENS_CSS}${BASE_CSS}${WORK_CSS}${CLIENT_CSS}</style></head>
+<head>${memberHead(`${CLIENT_PAGE_TITLE} · AgentX`, { manifest: CLIENT_MANIFEST_PATH, appTitle: CLIENT_PAGE_TITLE })}<style>${WORK_CSS}${CLIENT_CSS}</style></head>
 <body>
 ${memberBar("Connecting…", `
-  <button type="button" id="theme" class="icon-btn" aria-label="Switch theme">◐</button>`, CLIENT_PAGE_TITLE)}
+  ${MEMBER_THEME_BUTTON}`, CLIENT_PAGE_TITLE)}
 <p id="offline" class="strip" role="status" hidden><span id="offline-text"></span><button type="button" id="retry" hidden>Try now</button></p>
 <aside id="install" class="install" aria-label="Keep this window" hidden>To keep this window on your desktop: in Edge or Chrome open the browser menu, then <b>Apps</b>, then <b>Install this site as an app</b>.</aside>
 <main class="wrap">
@@ -66,6 +67,7 @@ ${memberBar("Connecting…", `
   </section>
   <p id="updated" class="foot"></p>
 </main>
+${AX_TOOLTIP_SCRIPT}
 <script>${injectFns({ ageText, connectionNote, plainPreview, clientSentState, clientRequestState, clientSummary })}${CLIENT_SCRIPT}</script>
 </body>
 </html>`
@@ -109,6 +111,8 @@ export const CLIENT_SCRIPT = `
   window.addEventListener('online', function () { failed = false; showConn(); load(); });
   window.addEventListener('offline', function () { failed = true; showConn(); });
   retry.addEventListener('click', function () { load(); });
+  // Check again in the empty list loads now instead of at the next round.
+  asked.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('[data-again]')) load(); });
   function get(url) {
     var ac = new AbortController();
     var giveUp = setTimeout(function () { ac.abort(); }, GIVE_UP_MS);
@@ -154,8 +158,10 @@ export const CLIENT_SCRIPT = `
     var others = (w.other || []).concat(asks);
     var tones = runs.map(function (r) { return clientSentState(r).tone; }).concat(others.map(function (r) { return clientRequestState(r.state).tone; }));
     sum.textContent = clientSummary(tones);
-    asked.innerHTML = runs.map(function (r) { return sent(r, now); }).join('') + others.map(function (r) { return request(r, now); }).join('') ||
-      '<li class="blank"><p>Nothing here yet. When you ask us for something on WhatsApp, Telegram, GitLab or GitHub, it appears here as soon as work on it starts.</p><p>You see when it is being worked on, when it waits on us, and when it is finished.</p></li>';
+    var rows = runs.map(function (r) { return sent(r, now); }).join('') + others.map(function (r) { return request(r, now); }).join('');
+    if (!rows && asked.querySelector('[data-again]')) return;
+    asked.innerHTML = rows ||
+      '<li class="blank"><p>Nothing here yet. When you ask us for something on WhatsApp, Telegram, GitLab or GitHub, it appears here as soon as work on it starts.</p><p>You see when it is being worked on, when it waits on us, and when it is finished.</p><p><button type="button" class="ax-btn ax-btn--sm" data-again>Check again</button></p></li>';
   }
   function loadName() {
     if (named) return;

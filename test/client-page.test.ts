@@ -88,8 +88,8 @@ describe("the page's script", () => {
       if (!els.has(id)) {
         const tag = new RegExp(`<[^>]*id="${id}"[^>]*>([^<]*)`).exec(page)
         if (!tag) throw new Error(`no element #${id} on the page`)
-        const listeners: Record<string, () => void> = {}
-        els.set(id, { hidden: /\shidden[\s>]/.test(tag[0]), textContent: tag[1], innerHTML: "", disabled: false, addEventListener: (t: string, f: () => void) => { listeners[t] = f }, click: () => listeners.click() })
+        const listeners: Record<string, (event?: unknown) => void> = {}
+        els.set(id, { hidden: /\shidden[\s>]/.test(tag[0]), textContent: tag[1], innerHTML: "", disabled: false, addEventListener: (t: string, f: (event?: unknown) => void) => { listeners[t] = f }, click: (event?: unknown) => listeners.click(event), querySelector: () => els.get(id).innerHTML.includes("data-again") ? {} : null })
       }
       return els.get(id)
     }
@@ -157,6 +157,10 @@ describe("the page's script", () => {
     await p.settle()
     expect(p.el("sum").textContent).toBe("Nothing asked for yet.")
     expect(p.el("asked").innerHTML).toContain("Nothing here yet.")
+    p.el("asked").click({ target: { closest: (selector: string) => selector === "[data-again]" } })
+    expect(p.pending()).toEqual([15_000])
+    await p.settle()
+    expect(p.pending()).toEqual([30_000])
     const q = openPage({ work: [401] })
     await q.settle()
     expect(q.left).toEqual(["/member"])

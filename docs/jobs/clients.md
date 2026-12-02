@@ -100,6 +100,8 @@ It refreshes every 30 seconds. Opened without a connection, it shows what was la
 
 A client's machines are managed like a teammate's: on the Hub's [People](../dashboard/people.md) page, where the client's row carries the badge **Client**, or from a terminal with `agentx people devices`, `agentx people revoke-device <id>` and `agentx people remove acme`. See [Manage machines](./members.md#manage-machines). A machine's key lasts 90 days; invite again after that.
 
+If **Your project** is empty, select **Check again** to refresh it. The page also refreshes by itself.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx people list`. The client's line ends with `· client`.

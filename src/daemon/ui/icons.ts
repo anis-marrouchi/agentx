@@ -26,6 +26,13 @@ export function icon(name: IconName, size: 14 | 16 | number = 16, cls = ""): str
   return hubIcon(name, cls, size)
 }
 
+/** One lucide icon as a CSS `url(...)` for `mask-image`, so a `::before`
+ *  drawn with `background: currentColor` shows it in the text's colour. For
+ *  marks a page's script writes as a class only (a state word, a fold). */
+export function iconMask(name: IconName): string {
+  return `url("data:image/svg+xml,${encodeURIComponent(icon(name))}")`
+}
+
 /** The states of a task, run or agent, in the order lists group them (what needs the user first). */
 export type State = "waiting-on-you" | "failed" | "running" | "live" | "waiting" | "not-started" | "paused" | "cancelled" | "done" | "idle"
 

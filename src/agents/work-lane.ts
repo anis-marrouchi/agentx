@@ -225,7 +225,7 @@ export class WorkLanes {
     return {
       holderId: id,
       note,
-      waitedMs: this.now() - start,
+      waitedMs: told ? this.now() - start : 0,
       setTaskId: (taskId: string) => { mine.taskId = taskId },
       release: ({ text, ok, ran = true }) => {
         if (released) return

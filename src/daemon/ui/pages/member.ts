@@ -12,6 +12,9 @@
 // they sit in TS template literals.
 
 import { AX_THEME_BOOT, AX_TOKENS_CSS } from "../tokens"
+import { AX_TOOLTIP_SCRIPT } from "../components.client"
+import { tip } from "../components"
+import { icon } from "../icons"
 import { injectFns } from "../inject"
 import { esc } from "../util"
 import { HUB_NAME } from "../hub-name"
@@ -98,6 +101,9 @@ self.addEventListener('fetch', function (e) {
 });
 `
 
+/** The theme switch in the top bar of the member and client pages. */
+export const MEMBER_THEME_BUTTON = `<button type="button" id="theme" class="icon-btn" aria-label="Switch theme" ${tip("Switch theme")}>${icon("sun-moon", 20)}</button>`
+
 /** The top bar every member page shares. */
 export function memberBar(who: string, extra = "", heading = "My work"): string {
   return `<header class="bar">
@@ -122,16 +128,17 @@ export function renderMemberPage(): string {
 <head>${head("My work · AgentX")}<style>${WORK_CSS}</style></head>
 <body>
 ${bar("Connecting…", `
-  <button type="button" id="theme" class="icon-btn" aria-label="Switch theme">◐</button>`)}
+  ${MEMBER_THEME_BUTTON}`)}
 <p id="offline" class="strip" role="status" hidden><span id="offline-text"></span><button type="button" id="retry" hidden>Try now</button></p>
 <aside id="install" class="install" aria-label="Keep this window" hidden>To keep this window on your desktop: in Edge or Chrome open the browser menu, then <b>Apps</b>, then <b>Install this site as an app</b>.</aside>
 <main class="wrap">
   <p id="sum" class="sum" aria-live="polite">Loading…</p>
   <section id="need" class="need" aria-labelledby="h-need" hidden><h2 id="h-need" tabindex="-1">Needs a person</h2><ul id="need-list" role="list"></ul></section>
-  <section id="agents-box" aria-labelledby="h-agents" hidden><h2 id="h-agents" tabindex="-1">Your agents</h2><ul id="agents" class="agents" role="list"></ul><button type="button" id="notify" class="notify" hidden>Tell me when an agent is free</button></section>
+  <section id="agents-box" aria-labelledby="h-agents" hidden><h2 id="h-agents" tabindex="-1">Your agents</h2><ul id="agents" class="agents" role="list"></ul><button type="button" id="notify" class="notify ax-btn ax-btn--sm" hidden>Tell me when an agent is free</button></section>
   <section aria-labelledby="h-sent"><h2 id="h-sent" tabindex="-1">What you sent <span class="n">(last 7 days)</span></h2><ul id="sent" class="rows" role="list"></ul></section>
   <p id="updated" class="foot"></p>
 </main>
+${AX_TOOLTIP_SCRIPT}
 <script>${injectFns({ workState, ageText, connectionNote, plainPreview, agentLine, sentState, requestState, summaryLine, freedAgents })}${WORK_SCRIPT}</script>
 </body>
 </html>`
@@ -245,6 +252,7 @@ ${bar(signedIn ? "You are signed in" : "This machine is paired")}
       ? "This is your first sign-in. The owner has to let you in once; this page opens your work by itself when they do."
       : "This machine is paired. The owner has to approve it once; this page opens your work by itself when they do."}</p>
     <p class="help">${signedIn ? "If they say no, this page asks you to sign in again." : "If they say no, this page asks for a new code."}</p>
+    <p class="help"><button type="button" id="again" class="ax-btn ax-btn--sm">Check again</button></p>
   </div>
 </main>
 <script>${WAITING_SCRIPT.replace("__REFUSED__", signedIn
@@ -267,6 +275,7 @@ ${bar("You are signed in as the owner")}
       ? "A yes for this browser was given outside the popup on the home machine, so it does not count. Ask for a new link, then answer its card in the popup on the home machine."
       : `This is a new browser for the owner. Answer its card in the popup on the home machine (Show on Mac on its Approvals page brings it up). A yes anywhere else is refused. This page opens the ${HUB_NAME} by itself once it is confirmed.`}</p>
     <p class="help">Until then this browser has no owner rights.${elsewhere ? ` <a href="/member/signin">Ask for a new link</a>.` : ""}</p>
+    <p class="help"><button type="button" id="again" class="ax-btn ax-btn--sm">Check again</button></p>
   </div>
 </main>
 <script>${WAITING_SCRIPT.replace("__REFUSED__", "This browser was not confirmed. Sign in again to ask once more.").replace("__AGAIN__", "/member/signin")}</script>
@@ -401,12 +410,34 @@ const SIGNIN_SCRIPT = `
 const WAITING_SCRIPT = `
 (function () {
   var msg = document.getElementById('msg');
-  function check() {
-    fetch('/api/member/me', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
-      if (r.status === 200) { location.replace('/member'); return; }
-      if (r.status === 401) { msg.textContent = '__REFUSED__'; setTimeout(function () { location.replace('__AGAIN__'); }, 4000); return; }
-    }).catch(function () {});
+  var again = document.getElementById('again'), busy = false, finished = false;
+  function check(ev) {
+    if (busy || finished) return;
+    busy = true;
+    var manual = !!ev;
+    if (manual) again.textContent = 'Checking…';
+    var request = new AbortController();
+    var timeout = setTimeout(function () { request.abort(); }, 15000);
+    fetch('/api/member/me', { credentials: 'same-origin', cache: 'no-store', signal: request.signal }).then(function (r) {
+      if (r.status === 200) { finished = true; location.replace('/member'); return; }
+      if (r.status === 401) {
+        finished = true;
+        again.hidden = true;
+        msg.textContent = '__REFUSED__';
+        setTimeout(function () { location.replace('__AGAIN__'); }, 4000);
+        return;
+      }
+      if (manual && r.status === 403) msg.textContent = 'Still waiting for confirmation. This page checks again automatically.';
+      else if (manual) msg.textContent = 'Could not check. Try again.';
+    }).catch(function () {
+      if (manual) msg.textContent = 'Could not check. Try again.';
+    }).finally(function () {
+      clearTimeout(timeout);
+      busy = false;
+      again.textContent = 'Check again';
+    });
   }
   setInterval(check, 5000);
+  again.addEventListener('click', check);
 })();
 `

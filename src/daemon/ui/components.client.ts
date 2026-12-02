@@ -12,8 +12,7 @@
 // Everything is delegated from document, so pages that redraw their HTML
 // need no wiring.
 
-export const AX_COMPONENTS_SCRIPT = String.raw`<script>
-(function () {
+const TOOLTIP_BEHAVIOR = String.raw`
   // --- Tooltip ---
   var tip = null, next = null, timer = 0;
   function key(k) { return /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' + k : 'Ctrl+' + k; }
@@ -54,7 +53,16 @@ export const AX_COMPONENTS_SCRIPT = String.raw`<script>
   document.addEventListener('focusout', tipHide);
   document.addEventListener('pointerdown', tipHide);
 
-  // --- Row ... menu ---
+`
+
+export const AX_TOOLTIP_SCRIPT = `<script>(function () {${TOOLTIP_BEHAVIOR}
+  document.addEventListener('scroll', tipHide, true);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') tipHide(); });
+})();</script>`
+
+export const AX_COMPONENTS_SCRIPT = String.raw`<script>
+(function () {
+${TOOLTIP_BEHAVIOR}  // --- Row ... menu ---
   var menu = null;
   function menuItems() { return Array.prototype.slice.call(menu.content.querySelectorAll('[role=menuitem]')); }
   function menuClose(refocus) {
