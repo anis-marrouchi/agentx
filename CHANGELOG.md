@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.370.1](https://github.com/anis-marrouchi/agentx/compare/v0.370.0...v0.370.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **voice:** never drop an answer for new words, answer them after it ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902) step 3) ([#2911](https://github.com/anis-marrouchi/agentx/issues/2911)) ([d7e3de9](https://github.com/anis-marrouchi/agentx/commit/d7e3de97388fd212e97d77ab395e5afcbaac59ce))
+* **voice:** speech to text retries once, then the other provider ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902) step 4) ([#2912](https://github.com/anis-marrouchi/agentx/issues/2912)) ([4b992ee](https://github.com/anis-marrouchi/agentx/commit/4b992ee7ddf4683f4ad95755c2440d7edce5eaa0))
+* **voice:** voice session cap 40k → 80k, a lean start is 44k live ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902) step 1) ([#2913](https://github.com/anis-marrouchi/agentx/issues/2913)) ([c273076](https://github.com/anis-marrouchi/agentx/commit/c27307690ec522dc8990f87e4ffb3f4dba884c21))
+
 ## [0.370.0](https://github.com/anis-marrouchi/agentx/compare/v0.369.0...v0.370.0) (2026-12-02)
 
 
