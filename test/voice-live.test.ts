@@ -136,6 +136,20 @@ describe("a live talk", () => {
     expect(t.s.relay("x")).toBe(false)
   })
 
+  it("a call sent to Qwen reports said; one still waiting when the talk stops reports not said (#2854 review)", async () => {
+    const t = session()
+    await t.s.start()
+    const sent: boolean[] = []
+    t.s.relay("[Call during this talk] one", (v) => sent.push(v))
+    for (let i = 0; i < 20 && !sent.length; i++) await tick()
+    expect(sent).toEqual([true])
+    // The voice has not said the first yet, so the next one waits; then the talk stops.
+    t.s.relay("[Call during this talk] two", (v) => sent.push(v))
+    t.s.stop("close_requested")
+    for (let i = 0; i < 5; i++) await tick()
+    expect(sent).toEqual([true, false])
+  })
+
   it("cutting in while the voice talks tells the orb to drop its queued audio, once", async () => {
     const t = session()
     await t.s.start()

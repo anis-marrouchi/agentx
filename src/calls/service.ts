@@ -133,7 +133,7 @@ export interface CallDeps {
   callbackAnswered?: (call: Call) => void
   /** The owner's open live talks (/voice/live), with their agent (#2854):
    *  a call checks them before it rings. */
-  talks?: () => Array<{ agentId: string; relay: (message: string) => boolean }>
+  talks?: () => Array<{ agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }>
   now?: () => number
   log?: (m: string) => void
 }
@@ -170,6 +170,10 @@ export function inTalkPrompt(call: Pick<Call, "reason" | "origin">, briefs: stri
 
 /** The note on a call that was said in an open live talk instead of ringing. */
 export const IN_TALK_NOTE = "said in the open live talk"
+/** A call the open talk took but has not said yet (#2854). */
+export const IN_TALK_WAIT_NOTE = "waits to be said in the open live talk"
+/** If the talk never reports back, the call rings after this. */
+const IN_TALK_SAFETY_MS = 10 * 60_000
 
 export const SUMMARY_PROMPT =
   "[Call ended] The owner hung up. In two or three plain sentences, summarise what " +
@@ -295,7 +299,8 @@ export class CallService {
     await this.sweep()
     const reason = callbackReason(ref.state, input.headline)
     const live = this.deps.store.list({ status: LIVE, limit: 200 }).filter((c) => c.agentId === agentId)
-    const joinable = live.find((c) => c.origin === "callback" && (c.status === "ringing" || c.status === "later"))
+    // A call waiting in the open talk already has its words: none join it.
+    const joinable = live.find((c) => c.origin === "callback" && (c.status === "ringing" || c.status === "later") && c.note !== IN_TALK_WAIT_NOTE)
     if (joinable) {
       const n = (joinable.about?.length ?? 1) + 1
       const joined = this.deps.store.addAbout(joinable.id, [ref], `${n} of your requests need you or are done`.slice(0, REASON_MAX))
@@ -389,7 +394,7 @@ export class CallService {
   }
 
   /** The owner's open live talks; none when the daemon has no /voice/live. */
-  private openTalks(): Array<{ agentId: string; relay: (message: string) => boolean }> {
+  private openTalks(): Array<{ agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }> {
     try { return this.deps.talks?.() ?? [] } catch { return [] }
   }
 
@@ -399,28 +404,52 @@ export class CallService {
   }
 
   /** An agent's voice call while the owner talks live with that same agent
-   *  (#2854): the talk says why it called, and the call is over at once,
-   *  recorded as "in-talk". A call the owner placed still rings. */
+   *  (#2854): the talk says why it called, once the answer under way is
+   *  said. Until then the call waits as "later"; it ends as "in-talk" (and
+   *  a call-back's requests count as told) only when the talk reports it
+   *  said. If the talk ends first, it rings as usual; if the talk never
+   *  answers, the "later" time rings it. A call the owner placed rings. */
   private async sayInTalk(call: Call): Promise<boolean> {
     if (call.kind !== "voice" || call.placedBy === "owner") return false
     const talk = this.openTalks().find((t) => t.agentId === call.agentId)
     if (!talk) return false
-    let said = false
-    try { said = talk.relay(inTalkPrompt(call, this.briefsOf(call))) } catch (e: any) {
+    const held = this.deps.store.transition(call.id, "ringing", {
+      status: "later", ringingSince: null, ringAgainAt: this.now() + IN_TALK_SAFETY_MS, note: IN_TALK_WAIT_NOTE,
+    })
+    if (!held) return false
+    this.rangOn(call, "in-talk", `the owner is already talking live with ${this.name(call.agentId)}; said there once the answer under way is said`)
+    let taken = false
+    try { taken = talk.relay(inTalkPrompt(call, this.briefsOf(call)), (said) => { void this.saidInTalk(call, said) }) } catch (e: any) {
       this.deps.log?.(`[calls] ${call.id}: could not say it in the open talk: ${e?.message ?? e}`)
     }
-    if (!said) return false
-    const now = this.now()
-    const over = this.deps.store.transition(call.id, "ringing", {
-      status: "ended", ringingSince: null, answeredAt: now, endedAt: now, note: IN_TALK_NOTE,
-    })
-    if (!over) return false
-    this.rangOn(call, "in-talk", `the owner is already talking live with ${this.name(call.agentId)}; said there`)
-    if (call.origin === "callback") {
-      try { this.deps.callbackAnswered?.(over) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not mark its requests told: ${e?.message ?? e}`) }
+    if (!taken) {
+      // The talk refused it (closing): ring as if there were no talk.
+      if (!this.deps.store.transition(call.id, "later", { status: "ringing", ringingSince: call.ringingSince ?? this.now(), ringAgainAt: null, note: null })) return true
+      return false
     }
-    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} said in the open live talk, no ring`)
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} waits to be said in the open live talk, no ring`)
     return true
+  }
+
+  /** The open talk reports on a call it took (#2854): said, the call is
+   *  over; not said (the talk ended first), it rings as usual. */
+  private async saidInTalk(call: Call, said: boolean): Promise<void> {
+    const now = this.now()
+    if (said) {
+      const over = this.deps.store.transition(call.id, "later", {
+        status: "ended", ringAgainAt: null, answeredAt: now, endedAt: now, note: IN_TALK_NOTE,
+      })
+      if (!over) return
+      if (call.origin === "callback") {
+        try { this.deps.callbackAnswered?.(over) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not mark its requests told: ${e?.message ?? e}`) }
+      }
+      this.deps.log?.(`[calls] ${call.id} from ${call.agentId} said in the open live talk`)
+      return
+    }
+    const again = this.deps.store.transition(call.id, "later", { status: "ringing", ringingSince: now, ringAgainAt: null, note: null })
+    if (!again) return
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId}: the talk ended before it was said; it rings`)
+    try { await this.ring(again) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not ring after the talk ended: ${e?.message ?? e}`) }
   }
 
   /** Record where `call` rang and why (#2854). */

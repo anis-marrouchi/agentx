@@ -221,13 +221,14 @@ export class ClaudeVoiceSession {
 
   /** The agent's call was answered: its opener is the first turn, said
    *  like any answer, so the owner can cut in on it. */
-  private async speakFirst(opener: string): Promise<void> {
+  private async speakFirst(opener: string): Promise<Turn> {
     const t: Turn = { n: ++this.turns, ac: new AbortController(), words: opener, spoke: false, asking: false, opener: true }
     this.turn = t
     this.last = t
     const startAt = this.now()
     const times: string[] = []
     await this.reply(t, (what) => { times.push(`${what} ${this.now() - startAt} ms`) }, times)
+    return t
   }
 
   stop(reason: string): void {
@@ -257,22 +258,27 @@ export class ClaudeVoiceSession {
 
   /** Another run of this agent wants the owner (#2854): instead of a
    *  second ring, it becomes a turn of this talk, taken once the answer
-   *  under way is said and the person is quiet (at most RELAY_WAIT_MAX_MS),
-   *  so it never cuts in on either. */
-  relay(prompt: string): boolean {
+   *  under way is said and the person is quiet, so it never cuts in on
+   *  either. `done` says whether any of it was said: false when the talk
+   *  ended first, so the call can ring instead. */
+  relay(prompt: string, done?: (said: boolean) => void): boolean {
     if (this.ended) return false
     this.d.log(`[voice-live] ${this.id} a call of ${this.d.agent} is said in this talk`)
-    void this.relayWhenFree(prompt)
+    void this.relayWhenFree(prompt).then((said) => done?.(said), () => done?.(false))
     return true
   }
 
-  private async relayWhenFree(prompt: string): Promise<void> {
-    const from = this.now()
-    while (!this.ended && (this.turn || this.hearing.size || this.ep.speaking || this.playing) && this.now() - from < RELAY_WAIT_MAX_MS) {
+  /** A turn under way is waited out however long it runs: two turns never
+   *  talk at once. Room noise (the person, or the voice still playing)
+   *  holds it RELAY_WAIT_MAX_MS at most after the last turn ended. */
+  private async relayWhenFree(prompt: string): Promise<boolean> {
+    let from = this.now()
+    while (!this.ended && (this.turn || ((this.hearing.size || this.ep.speaking || this.playing) && this.now() - from < RELAY_WAIT_MAX_MS))) {
+      if (this.turn) from = this.now()
       await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
     }
-    if (this.ended) return
-    await this.speakFirst(prompt)
+    if (this.ended) return false
+    return (await this.speakFirst(prompt)).spoke
   }
 
   /** True while the orb is still playing the voice. */

@@ -774,6 +774,54 @@ describe("ClaudeVoiceSession answering an agent's call", () => {
     expect(said).toEqual(["First answer.", "Relayed."])
   })
 
+  it("relay: an answer that runs past the 60 s room-noise limit is still waited out (#2854 review)", async () => {
+    let t = 0
+    const asked: string[] = []
+    let release!: () => void
+    const { s, orb, said } = session({
+      now: () => t,
+      ask: async (_a, m, on) => {
+        asked.push(m)
+        if (asked.length === 1) { on.onText("Long answer. "); await new Promise<void>((r) => { release = r }) }
+        else on.onText("Relayed.")
+        return ""
+      },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    let saidIt: boolean | undefined
+    s.relay("[Call during this talk] x", (v) => { saidIt = v })
+    t += 5 * 60_000 // a tool call keeps the first answer going for minutes
+    await new Promise((r) => setTimeout(r, 150))
+    expect(asked).toHaveLength(1) // no second turn talks over it
+    release()
+    await until(() => saidIt !== undefined)
+    expect(saidIt).toBe(true)
+    expect(said).toEqual(["Long answer.", "Relayed."])
+  })
+
+  it("relay: the talk ends before it is said, so it reports not said (#2854 review)", async () => {
+    const asked: string[] = []
+    const { s, orb, said } = session({
+      ask: async (_a, m, on, signal) => {
+        asked.push(m)
+        on.onText("First answer. ")
+        await new Promise((r) => signal.addEventListener("abort", r))
+        return ""
+      },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    let saidIt: boolean | undefined
+    expect(s.relay("[Call during this talk] x", (v) => { saidIt = v })).toBe(true)
+    orb.say(JSON.stringify({ type: "stop" }))
+    await until(() => saidIt !== undefined)
+    expect(saidIt).toBe(false)
+    expect(asked).toHaveLength(1)
+  })
+
   it("relay on an ended talk says no", async () => {
     const { s, orb } = session()
     await s.start()

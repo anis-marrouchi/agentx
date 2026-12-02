@@ -29,13 +29,14 @@ interface LiveSession {
   /** The agent the talk is with, and a way to say another run's call in it (#2854). */
   readonly agent?: string
   readonly open?: boolean
-  relay?(message: string): boolean
+  relay?(message: string, done?: (said: boolean) => void): boolean
 }
 
 /** An open talk, as the call service sees it (#2854). */
 export interface OpenTalk {
   agentId: string
-  relay: (message: string) => boolean
+  /** True when the talk takes it; `done` then says whether it was said. */
+  relay: (message: string, done: (said: boolean) => void) => boolean
 }
 
 export const VOICE_LIVE_PATH = "/voice/live"
@@ -121,7 +122,7 @@ export function attachVoiceLive(server: Server, deps: {
       const out: OpenTalk[] = []
       for (const s of sessions) {
         if (s.open === false || !s.agent || !s.relay) continue
-        out.push({ agentId: s.agent, relay: (m) => s.relay!(m) })
+        out.push({ agentId: s.agent, relay: (m, done) => s.relay!(m, done) })
       }
       return out
     },
