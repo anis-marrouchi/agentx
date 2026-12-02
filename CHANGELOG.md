@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.368.0](https://github.com/anis-marrouchi/agentx/compare/v0.367.0...v0.368.0) (2026-12-02)
+
+
+### Features
+
+* **admission:** a live voice turn always gets through, held only under 500 MB disk or short memory ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2863](https://github.com/anis-marrouchi/agentx/issues/2863)) ([9536ee4](https://github.com/anis-marrouchi/agentx/commit/9536ee4d548639383109325a589fa670285c4c24))
+* **desktop:** orb pill names the answering agent, one-click switch ([#2721](https://github.com/anis-marrouchi/agentx/issues/2721)) ([#2907](https://github.com/anis-marrouchi/agentx/issues/2907)) ([5c12acd](https://github.com/anis-marrouchi/agentx/commit/5c12acdb24fa5f48ab481f1605ce7b835291ae17))
+* **voice:** a lighter talk model for Claude voice, real work to the agent's model ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902) step 2) ([#2909](https://github.com/anis-marrouchi/agentx/issues/2909)) ([febc55a](https://github.com/anis-marrouchi/agentx/commit/febc55a00bbb626d70e9d3ff77670c22d90d229e))
+
 ## [0.367.0](https://github.com/anis-marrouchi/agentx/compare/v0.366.3...v0.367.0) (2026-12-02)
 
 
