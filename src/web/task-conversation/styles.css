@@ -71,6 +71,10 @@
   background: none; border: 0; border-radius: var(--ax-radius, 6px); cursor: pointer; text-align: left;
   font: var(--ax-fs-sm, 13px)/1.45 var(--ax-font, system-ui); color: var(--ax-text-2);
 }
+/* The Hub's form reset (.ax-hub :is(button, …) { width: auto }, src/hub/styles.css)
+   outranks the line above, and an auto-width button grows to its text and
+   pushes the state word past the card (#2936). */
+.axc .axc-tool__head, .axc .axc-reason__head { width: 100%; }
 .axc-tool__head:hover, .axc-reason__head:hover { background: var(--ax-surface-2); }
 .axc-tool__head:focus-visible, .axc-reason__head:focus-visible { outline: 2px solid var(--ax-ring, var(--ax-accent)); outline-offset: 1px; }
 .axc-tool__chev { width: 12px; height: 12px; flex: none; color: var(--ax-muted); transition: transform .15s ease-out; }
@@ -80,7 +84,7 @@
 .axc-tool__obj { font-family: var(--ax-mono, monospace); font-size: .95em; color: var(--ax-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .axc-tool__counts { flex: none; font: var(--ax-fs-xs, 12px) var(--ax-mono, monospace); }
 .axc-add { color: var(--ax-ok, #1a7f37); } .axc-del { color: var(--ax-err, #cf222e); }
-.axc-tool__state { margin-left: auto; }
+.axc-tool__state { margin-left: auto; flex: none; white-space: nowrap; }
 .axc-tool--error .axc-tool__verb { color: var(--ax-err); }
 .axc-tool__body { margin: 2px 0 6px 22px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .axc-tool__input, .axc-tool__result { border: 1px solid var(--ax-border); border-radius: var(--ax-radius, 6px); background: var(--ax-surface-2); max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
