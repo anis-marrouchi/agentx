@@ -40,6 +40,7 @@
     { "name": "react-on-settings", "path": "/hub?react=1#page=settings&old=1", "ready": "#wall-settings .wst__sec" },
     { "name": "react-tasks", "path": "/hub?react=1#page=home&pane=tasks", "ready": "[data-shell=tasks] a[data-task]" },
     { "name": "react-tasks-old-open", "path": "/hub?react=1#page=home&pane=tasks&open=req-docs-plan", "ready": "[data-slot=task-chat] [data-slot=task-composer]" },
+    { "name": "react-ideas", "path": "/hub?react=1#page=home&pane=ideas", "ready": "[data-shell=ideas] [data-ideas=capture]" },
     { "name": "on-this-mac", "path": "/hub?react=1#page=home&pane=mac&open=demo-cc-shop", "ready": "[data-shell=local-session] [data-shell=local-turn]" }
   ]
 }

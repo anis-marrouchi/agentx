@@ -253,6 +253,10 @@ With no project yet, the page says how a project is made and shows **Add project
 - **"… is not a repo":** write the repo as `group/project`, as in its address on GitLab or GitHub.
 - **The new project shows 0 open:** no open task names its repo or agents yet. A task belongs to the first project that names its home repo, else its agent.
 
+### Ideas in the shell
+
+**Ideas** is your inbox for ideas that are not work yet: one line at the top saves an idea when you press **Enter**, and **Start** on an idea gives it to an agent as a task. Its address is `/hub#page=home&pane=ideas`; it is in the side menu with the **Solo builder** and **Everything** presets of **Settings › Menu**, and **Search agents and pages** finds it in any menu. See [Ideas inbox](./ideas.md).
+
 ### Check the simple shell worked
 
 - `/hub` as the owner opens on three columns, and the address ends in `#page=home`.
