@@ -6,10 +6,11 @@ import { join } from "path"
 // Two voice turns in a row must share context. Under the tier-2 limit the
 // second turn resumes the first turn's Claude session. Over it, the fresh
 // session is rebuilt from today's history, and that rebuild must carry the
-// turn just before, not only the oldest turns of the day.
+// turn just before, not only the oldest turns of the day. Voice rotates at
+// 40k by default (#2902), so "under the limit" is 15k here.
 
 const calls = vi.hoisted(() => [] as Array<{ context: string; resume?: string }>)
-const reply = vi.hoisted(() => ({ sessionId: "sess-v1", contextTokens: 40_000 }))
+const reply = vi.hoisted(() => ({ sessionId: "sess-v1", contextTokens: 15_000 }))
 vi.mock("../src/agents/runtime", async (importOriginal) => {
   const real: any = await importOriginal()
   return {
@@ -39,7 +40,7 @@ beforeEach(() => {
   process.chdir(dir)
   calls.length = 0
   reply.sessionId = "sess-v1"
-  reply.contextTokens = 40_000
+  reply.contextTokens = 15_000
   getEventBus().removeAllListeners()
 })
 afterEach(() => {
@@ -82,7 +83,7 @@ describe("voice session continuity", () => {
     reply.contextTokens = 250_000 // over every tier-2 limit: next turn rotates
     await say(r, "let us test the MTGL fixes")
     reply.sessionId = "sess-v2"
-    reply.contextTokens = 40_000
+    reply.contextTokens = 15_000
     await say(r, "okay, I don't know, maybe it's the previous step")
 
     expect(calls[1].resume).toBeUndefined()
