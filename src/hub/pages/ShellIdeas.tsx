@@ -89,6 +89,9 @@ function EditBox({ idea, onSave, onDone }: { idea: Idea; onSave: IdeaActions["on
  *  one, the rest in ... . */
 export function IdeaRow({ idea, focus, actions, agentName }: { idea: Idea; focus?: boolean; actions: IdeaActions; agentName?: (id: string) => string }) {
   const [editing, setEditing] = useState(false)
+  // Edit picked: the menu must not take the focus back to its button as it
+  // closes, or the edit box would lose it (and close) at once.
+  const toEdit = useRef(false)
   const line = ideaLine(idea, agentName)
   const open = idea.state === "open"
   const pending = open && !!idea.request
@@ -120,10 +123,10 @@ export function IdeaRow({ idea, focus, actions, agentName }: { idea: Idea; focus
             </TooltipTrigger>
             <TooltipContent>More actions</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent align="end" aria-label="Idea actions">
+          <DropdownMenuContent align="end" aria-label="Idea actions" onCloseAutoFocus={(e) => { if (toEdit.current) { e.preventDefault(); toEdit.current = false } }}>
             {open ? (
               <>
-                <DropdownMenuItem onSelect={() => setEditing(true)}><Icon name="pencil" className="text-muted-foreground" />Edit</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { toEdit.current = true; setEditing(true) }}><Icon name="pencil" className="text-muted-foreground" />Edit</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => actions.onState(idea, "done")}><Icon name="circle-check" className="text-muted-foreground" />Mark done</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => actions.onState(idea, "dropped")}><Icon name="trash-2" className="text-muted-foreground" />Drop</DropdownMenuItem>
