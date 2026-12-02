@@ -25,6 +25,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |
 | Activity | `src/hub/pages/ShellActivity.tsx` | #2491 (d63a0e79) | `wall-activity.client.ts`: frozen |
 | Org | `src/hub/pages/ShellOrg.tsx` | #2622 | `wall-org.client.ts`: frozen |
+| Wiki (in the shell, the Hub's look on `/admin/wiki/`) | `src/hub/pages/ShellWiki.tsx`, data `src/hub/wiki.ts`; the wiki itself `src/wiki/serve.ts` | #2457 Wiki PR | none: `/admin/wiki/` stays the wiki's own page |
 | Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4) | none |
 | Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa) | none |

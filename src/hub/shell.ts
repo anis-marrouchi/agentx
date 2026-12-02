@@ -53,7 +53,7 @@ export const SHELL_MAIN: readonly ShellNavItem[] = [
 export const SHELL_MORE: Readonly<Partial<Record<HubShowItem, ShellNavItem>>> = {
   mobile: { id: "mobile", label: "Mobile app", icon: "smartphone", href: "#page=home&pane=mobile" },
   workflows: { id: "workflows", label: "Workflows", icon: "workflow", href: "#page=home&pane=workflows" },
-  wiki: { id: "wiki", label: "Wiki", icon: "book-open", href: "/admin/wiki/" },
+  wiki: { id: "wiki", label: "Wiki", icon: "book-open", href: "#page=home&pane=wiki" },
   activity: { id: "activity", label: "Activity", icon: "activity", href: "#page=home&pane=activity" },
   org: { id: "org", label: "Org", icon: "network", href: "#page=home&pane=org" },
   sessions: { id: "sessions", label: "Sessions", icon: "radio", href: "#page=live" },
