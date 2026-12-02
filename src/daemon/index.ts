@@ -6235,6 +6235,14 @@ export class AgentXDaemon {
     const accepted = collectAcceptedMeshTokens(this.config)
 
     const addr = req.socket?.remoteAddress || ""
+    // The caller left before this request was read (a busy daemon, #2878):
+    // its address is gone with its socket, so where it came from is not
+    // known. It is not run, and nobody is there to answer; say so rather
+    // than blame a mesh token.
+    if (!addr && req.socket?.destroyed) {
+      this.log(`[auth] dropped ${path}: the caller left before it was read`)
+      return false
+    }
     const decision = decideMeshAuth({
       remoteAddress: addr,
       authorizationHeader: String(req.headers["authorization"] || ""),

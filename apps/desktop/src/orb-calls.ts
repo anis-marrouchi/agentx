@@ -23,7 +23,7 @@ import { CALL_POLL_MS, RING_EVERY_MS, callAction, isHangUp, parseRinging, pollQu
 import { newestPhrase, readingOf } from "./orb-flow.js"
 import type { CallLive } from "./orb-live.js"
 import type { OrbView } from "./orb-preload.js"
-import { awayKind, awayNote, errorCode, gaveUpNote, untilBack, type Failure } from "./orb-retry.js"
+import { awayKind, awayNote, BACK_CAP_MS, backoffMs, errorCode, gaveUpNote, untilBack, type Failure } from "./orb-retry.js"
 // The pill is shown through orb-voice, so every view gets the call's flag.
 import { markPlaying, newTurn, note, setCallHooks, showView, stopVoice, voiceBusy } from "./orb-voice.js"
 
@@ -246,7 +246,47 @@ export function hangUp(): void {
   stopVoice()
   o.send("orb:hush")
   showView({ state: "idle" })
-  void post(call.id, "hangup")
+  void sendHangUp(call.id)
+}
+
+/** One hang-up try waits this long: a daemon under load can take a while (#2878). */
+const HANGUP_TRY_MS = 20_000
+
+/**
+ * Tell the daemon the call is over, until it has heard it (#2878). A busy
+ * daemon once read a hang-up only after the orb had stopped waiting, so the
+ * call stayed open for 30 min. Sending it twice does no harm: the daemon
+ * ends an answered call once and answers 409 after. Any HTTP answer below
+ * 500 is final; no answer or a 5xx is tried again, for up to BACK_CAP_MS.
+ */
+async function sendHangUp(id: string): Promise<void> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const t0 = Date.now()
+  for (let n = 1; ; n++) {
+    let why: string
+    try {
+      const r = await http()(`${o.daemonUrl}/calls/${encodeURIComponent(id)}/hangup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        signal: AbortSignal.timeout(HANGUP_TRY_MS),
+      })
+      if (r.status < 500) {
+        if (r.status !== 200) o.log(`orb call: hangup ${id} answered HTTP ${r.status}`)
+        return
+      }
+      why = `HTTP ${r.status}`
+    } catch (err) {
+      why = errorCode(err)
+    }
+    const wait = backoffMs(n)
+    if (Date.now() - t0 + wait > BACK_CAP_MS) {
+      o.log(`orb call: hangup ${id} did not reach the daemon in ${Math.round((Date.now() - t0) / 1000)} s (${why}); it ends the call itself after 30 min`)
+      return
+    }
+    o.log(`orb call: hangup ${id} not taken (${why}); trying again in ${wait / 1000} s`)
+    await sleep(wait)
+  }
 }
 
 /** A turn the daemon did not take because it restarts (#2731). */
