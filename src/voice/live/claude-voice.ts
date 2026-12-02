@@ -311,14 +311,26 @@ export class ClaudeVoiceSession {
       if (this.turn) this.d.log(`[voice-live] ${this.id} turn ${t.n} nothing heard, turn ${this.turn.n} goes on`)
       return
     }
-    // Words (or speech we could not write down): they take over.
+    // An answer already being said goes on to its end: these words are
+    // answered right after it, never dropped (#2902: turns 16 and 17 of a
+    // 12-02 talk lost their answers to "stopped: new words"). A cut-in over
+    // the voice still stops it.
+    if (this.turn?.spoke) {
+      const going = this.turn
+      this.d.log(`[voice-live] ${this.id} turn ${going.n} goes on, turn ${t.n} is answered after it`)
+      while (this.turn?.spoke && !this.ended && !t.ac.signal.aborted) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+      if (this.ended || t.ac.signal.aborted) return
+      mark("waited for the answer before")
+    }
+    // Words (or speech we could not write down) while nothing was said yet:
+    // the answer under way is replaced by one to the whole question.
     const prev = this.turn
     // Said but not answered yet (the agent was still thinking, or speech to
     // text failed): those words go with these. Read from the last turn even
     // when a cut-in already stopped it.
     const carried = this.last && !this.last.spoke && !this.last.opener ? this.last.words : ""
     if (prev) {
-      this.d.log(`[voice-live] ${this.id} turn ${prev.n} stopped: new words in turn ${t.n}`)
+      this.d.log(`[voice-live] ${this.id} turn ${prev.n} stopped: new words in turn ${t.n}, answered together`)
       this.abort(prev)
     }
     this.turn = t

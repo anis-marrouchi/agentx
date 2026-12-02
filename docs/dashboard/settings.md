@@ -217,7 +217,7 @@ With **Claude voice** picked, the orb talks hands-free with the agent itself:
 
 1. Press the orb once to start. Talk any time; a short pause ends what you said.
 2. ElevenLabs writes down what you said, and the orb's agent answers as a normal run, with its own identity and voice rules. Each sentence is said in the agent's ElevenLabs voice as soon as it is written.
-3. Start speaking while it talks to cut in: the voice stops and the agent's run is stopped. The agent's process stays open, so your next words get an answer as fast as the first. Anything you say while the agent is still thinking is added to your question.
+3. Start speaking while it talks to cut in: the voice stops and the agent's run is stopped. The agent's process stays open, so your next words get an answer as fast as the first. Anything you say while the agent is still thinking is added to your question. Words you say once it has started answering, without speaking over the voice (for example while it runs a step), are answered right after that answer ends: no answer is dropped.
    While the agent runs a step and the voice is quiet, the voice says a short human line, such as **Wait, let me have a look at it** or **One moment, I'm checking that**, so the wait is not silent. What the agent is doing, such as **Checking GitHub**, is shown on the orb, never spoken: no tool, command, path or id is said. The voice waits while you speak, never says the same line twice in a row, and says at most one such line every 3 seconds. Each one leaves a `said a filler line … ms after the call` line in the log.
 
 Voice turns run at low effort, so the agent starts speaking after a short think instead of a long one.
