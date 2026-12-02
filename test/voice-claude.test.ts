@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, pickFiller, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, pickFiller, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
-import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, liveCallOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
+import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, claudeVoiceWorkChat, liveCallOf, liveSessionFactory, talkModelOf, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
 // #2796: the Claude voice engine — hands-free turns, the agent's answer
@@ -845,5 +845,95 @@ describe("wiring", () => {
     const on = { onText: () => {}, onTool: () => {} }
     await expect(mk({ error: "__queued__" }).ask("a", "m", on, new AbortController().signal)).rejects.toThrow(/busy/)
     await expect(mk({ error: "spawn failed" }).ask("a", "m", on, new AbortController().signal)).rejects.toThrow(/spawn failed/)
+  })
+})
+
+describe("a lighter talk model hands real work to the agent's model (#2902)", () => {
+  it("HandoffTap: says what comes before HANDOFF:, keeps the brief, even split across pieces", () => {
+    const t = new HandoffTap()
+    expect(t.push("On it. HAND")).toBe("On it. ")
+    expect(t.push("OFF: check the")).toBe("")
+    expect(t.push(" release notes")).toBe("")
+    expect(t.flush()).toBe("")
+    expect(t.work).toBe("check the release notes")
+  })
+
+  it("HandoffTap: text that only looks like the marker's start is said in the end", () => {
+    const t = new HandoffTap()
+    expect(t.push("Ask HA")).toBe("Ask ")
+    expect(t.push("kim.")).toBe("HAkim.")
+    expect(t.push(" H")).toBe(" ")
+    expect(t.flush()).toBe("H")
+    expect(t.work).toBe("")
+  })
+
+  it("the spoken turn runs on the talk model; the brief is never said, runs as work, and its answer is said then told to the next turn", async () => {
+    const asks: Array<{ m: string; model?: string }> = []
+    const briefs: string[] = []
+    let finish: (a: string) => void = () => {}
+    const { s, orb, said, logs } = session({
+      talkModel: "claude-haiku-5-5",
+      ask: async (_a, m, on, _sig, opts) => {
+        asks.push({ m, model: opts?.model })
+        if (asks.length === 1) { on.onText("Sure, I'm on it. HANDOFF: list"); on.onText(" the open PRs"); return "" }
+        on.onText("Yes."); return "Yes."
+      },
+      work: (_a, brief) => { briefs.push(brief); return new Promise((r) => { finish = r }) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => briefs.length === 1)
+    expect(asks[0]).toEqual({ m: "what is on my list", model: "claude-haiku-5-5" })
+    expect(briefs).toEqual(["list the open PRs"])
+    await until(() => said.length === 1)
+    expect(said).toEqual(["Sure, I'm on it."])
+    await until(() => logs.some((l) => l.includes("timings")))
+    expect(logs.find((l) => l.includes("timings"))).toMatch(/handed work over \d+ ms/)
+    finish("Three PRs are open. All green.")
+    await until(() => said.length === 3)
+    expect(said.slice(1)).toEqual(["Three PRs are open.", "All green."])
+    expect(logs.some((l) => l.includes("handed-over work done"))).toBe(true)
+    talk(orb)
+    await until(() => asks.length === 2)
+    expect(asks[1].m).toBe("[The work you handed over is done; the person was told its answer: Three PRs are open. All green.]\nwhat is on my list")
+    expect(asks[1].model).toBe("claude-haiku-5-5")
+  })
+
+  it("with no talk model, nothing changes: no model, no hand-over", async () => {
+    const opts: any[] = []
+    const work: string[] = []
+    const { s, orb, said } = session({
+      ask: async (_a, _m, on, _sig, o) => { opts.push(o); on.onText("Done."); return "Done." },
+      work: async (_a, b) => { work.push(b); return "" },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    expect(opts).toEqual([undefined])
+    expect(work).toEqual([])
+  })
+
+  it("talkModelOf: only a picked Claude voice model other than the agent's own", () => {
+    const c = (live: any) => daemonConfigSchema.parse({
+      node: { id: "n", name: "n" }, agents: {}, voice: { jobs: { live } },
+    } as any)
+    expect(talkModelOf(c({ provider: "claude" }))).toBeUndefined()
+    expect(talkModelOf(c({ provider: "claude", model: "agent" }))).toBeUndefined()
+    expect(talkModelOf(c({ provider: "claude", model: "claude-sonnet-5-5" }))).toBe("claude-sonnet-5-5")
+    expect(talkModelOf(c({ provider: "qwen", model: "qwen3-omni" }))).toBeUndefined()
+  })
+
+  it("the talk run gets the model and the hand-over rule; work runs on the agent's model in its own chat", async () => {
+    const seen: any[] = []
+    const r = claudeVoiceRuns({
+      registry: { execute: async (task) => { seen.push(task); return { content: "ok" } }, cancelChatTasks: () => 0 },
+      append: () => "voice rules", owner: (ctx) => ({ ...ctx, owner: true }), isQueued: () => false,
+    })
+    await r.ask("pm-agent", "hi", { onText: () => {}, onTool: () => {} }, new AbortController().signal, { model: "claude-haiku-5-5" })
+    expect(seen[0]).toMatchObject({ model: "claude-haiku-5-5", systemPromptAppend: `voice rules\n${TALK_MODEL_RULE}` })
+    expect(await r.work!("pm-agent", "list the PRs")).toBe("ok")
+    expect(seen[1]).toMatchObject({ message: "list the PRs", systemPromptAppend: "voice rules", context: { ...claudeVoiceWorkChat("pm-agent"), owner: true }, extraSlot: true })
+    expect(seen[1].model).toBeUndefined()
+    expect(seen[1].effort).toBeUndefined()
   })
 })

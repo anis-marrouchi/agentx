@@ -11,7 +11,8 @@ import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/
 import type { LiveUsageStore } from "@/voice/live/usage-store"
 import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
-import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import { AGENT_MODEL } from "@/voice/providers/claude"
 import { voiceProvider } from "@/voice/providers"
 import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/providers/jobs"
 import { providerKey } from "@/voice/providers/keys"
@@ -23,7 +24,7 @@ import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 export type LiveTalk = LiveSession | ClaudeVoiceSession
 
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
-export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel">
+export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
 
 /** A provider's key as this daemon has it loaded (#2859); tests swap it. */
 export type KeyOf = (provider: string) => string | null
@@ -185,6 +186,16 @@ export function liveSessionFactory(o: {
 /** The chat a Claude voice talk runs in: the agent's voice conversation. */
 export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
 
+/** The chat handed-over work runs in (#2902): its own, so the talk model's
+ *  warm process and the agent model's one do not replace each other. */
+export const claudeVoiceWorkChat = (agent: string) => ({ channel: "voice", chatId: `voice-work:${agent}` })
+
+/** The talk model picked for Claude voice (#2902); undefined: the agent's own. */
+export function talkModelOf(cfg: DaemonConfig): string | undefined {
+  const job = liveJob(cfg.voice)
+  return job.provider === "claude" && job.set && job.model && job.model !== AGENT_MODEL ? job.model : undefined
+}
+
 /** How hard a Claude voice turn thinks before it speaks (#2839). */
 export const CLAUDE_VOICE_EFFORT = "low"
 
@@ -212,11 +223,13 @@ export function claudeVoiceRuns(o: {
   isQueued: (error: string | undefined) => boolean
 }): ClaudeVoiceRuns {
   return {
-    ask: async (agent, message, on, signal) => {
+    ask: async (agent, message, on, signal, opts) => {
       let started = false
       const r = await o.registry.execute({
         agentId: agent, message,
-        systemPromptAppend: o.append(agent),
+        // A talk model talks and hands real work over (#2902).
+        systemPromptAppend: opts?.model ? `${o.append(agent)}\n${TALK_MODEL_RULE}` : o.append(agent),
+        ...(opts?.model ? { model: opts.model } : {}),
         context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
         callerSignal: signal,
         effort: CLAUDE_VOICE_EFFORT,
@@ -231,6 +244,19 @@ export function claudeVoiceRuns(o: {
       })
       // What the run read (#2902): the timings line shows it per turn.
       if (r.usage) on.onRead?.(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreateTokens)
+      if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
+      if (r.error) throw new Error(r.error)
+      return r.content ?? ""
+    },
+    // Work a talk model handed over (#2902): the agent's own model, at its
+    // own effort, in its own chat. Not stopped by a cut-in.
+    work: async (agent, brief) => {
+      const r = await o.registry.execute({
+        agentId: agent, message: brief,
+        systemPromptAppend: o.append(agent),
+        context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
+        extraSlot: true,
+      })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""
@@ -279,6 +305,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   if ("refuse" in io) return io
   return new ClaudeVoiceSession(socket, {
     agent, via, ...o.claude, ...io,
+    ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),
   })
