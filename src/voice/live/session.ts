@@ -80,6 +80,13 @@ export const MORE_PREFIX = "More from the agent on that task: "
 /** The end of a sentence in streamed text: the first part goes at the first one. */
 const SENTENCE_END = /[.!?…](?=\s)|\n/g
 
+/** Longest words kept in one log line. */
+const LOG_WORDS_MAX = 300
+const clipLog = (s: string): string => {
+  const t = s.replace(/\s+/g, " ").trim()
+  return t.length > LOG_WORDS_MAX ? t.slice(0, LOG_WORDS_MAX - 1) + "…" : t
+}
+
 const CLOSED_NOTES: Record<string, string> = {
   connection_lost: "Qwen Live dropped the connection. I'll carry on turn by turn.",
   rate_limited: "Qwen Live is at its request limit, so I'll carry on turn by turn. Try live again in a minute.",
@@ -100,6 +107,9 @@ export class LiveSession {
   /** The exchange being heard and said, until the person speaks again. */
   private heard = ""
   private said = ""
+  /** Tasks handed over in this exchange, for the turn log. */
+  private handed = 0
+  private turnNo = 0
   /** When the person's last words were heard. */
   private lastHeardAt = 0
   /** Tasks run one after another: they share the agent's voice chat. */
@@ -139,8 +149,13 @@ export class LiveSession {
         this.heard += words
       },
       voiceSpeech: (words) => { this.said += words },
-      delegation: (t) => this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n")),
+      delegation: (t) => {
+        this.handed++
+        this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
+        this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n"))
+      },
       usage: (s) => { this.seconds = s },
+      error: (msg) => this.d.log(`[voice-live] ${this.id} Qwen Live error: ${msg}`),
       closed: (reason) => this.end(reason, true),
     }, d.ws)
     orb.on("message", (data, isBinary) => {
@@ -337,13 +352,19 @@ export class LiveSession {
     else if (this.lastHeardAt > this.lastAudioAt) this.d.log(`[voice-live] ${this.id} voice answered ${at - this.lastHeardAt}ms after the last words heard`)
   }
 
-  /** Writes the finished exchange to the chat. A failure is logged, never
-   *  said: the talk goes on without the record. */
+  /** Logs the finished exchange and writes it to the chat, when the person
+   *  speaks again or the talk ends. A failure is logged, never said: the
+   *  talk goes on without the record. */
   private keepExchange(): void {
     const said = this.heard.trim(), answer = this.said.trim()
+    const handed = this.handed
     this.heard = ""
     this.said = ""
-    if (!this.d.record || (!said && !answer)) return
+    this.handed = 0
+    if (!said && !answer) return
+    // What was heard and said, so a turn with no hand-over can be read (#2796).
+    this.d.log(`[voice-live] ${this.id} turn ${++this.turnNo}: heard "${clipLog(said)}", said "${clipLog(answer)}", ${handed} handed over`)
+    if (!this.d.record) return
     try {
       this.d.record(said, answer)
     } catch (e: any) {
