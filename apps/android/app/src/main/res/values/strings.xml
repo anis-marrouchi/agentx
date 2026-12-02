@@ -131,6 +131,11 @@
     <string name="ring_setup_full_screen">4. Allow full-screen calls.</string>
     <string name="ring_setup_full_screen_where">Not found here. In Settings, open Apps, AgentX, and allow full-screen notifications.</string>
     <string name="ring_setup_done">Done</string>
+    <string name="ring_setup_hub_app">First, remove the AgentX Hub from your home screen.</string>
+    <string name="ring_setup_hub_app_why">While it is there, Chrome gives it the agents\' calls, so they only show as a notification and never ring. This app opens the same Hub.</string>
+    <string name="ring_setup_hub_app_remove">Remove it</string>
+    <string name="ring_setup_hub_app_where">On this page, tap Uninstall.</string>
+    <string name="ring_setup_hub_app_gone">Removed. Calls now ring in this app.</string>
 
     <!-- Start from the watch (#1664): the watch calls the AgentX contact -->
     <string name="watch_heading">Start from your watch</string>

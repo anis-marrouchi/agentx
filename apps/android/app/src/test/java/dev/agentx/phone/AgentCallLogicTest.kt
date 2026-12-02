@@ -20,6 +20,14 @@ class AgentCallLogicTest {
     }
 
     @Test
+    fun aHubOnTheHomeScreenIsFoundAmongTheAppsThatOpenIt() {
+        // The POCO X3 of the 12-02 test: Chrome and the Hub's WebAPK open the Hub (#2713).
+        val handlers = listOf("org.chromium.webapk.ad541c3d36ab1104b_v2", "com.android.chrome", "org.chromium.webapk.ad541c3d36ab1104b_v2")
+        assertEquals(listOf("org.chromium.webapk.ad541c3d36ab1104b_v2"), AgentCallLogic.hubWebApks(handlers))
+        assertEquals(emptyList<String>(), AgentCallLogic.hubWebApks(listOf("com.android.chrome", "dev.agentx.phone")))
+    }
+
+    @Test
     fun callIdKeepsTheComputersCallPrefix() {
         // The computer's ids are "call-<8 hex>" and the push tag is "call-<id>" (#2727).
         assertEquals("call-1a2b3c4d", AgentCallLogic.callIdFromTag("call-call-1a2b3c4d"))
