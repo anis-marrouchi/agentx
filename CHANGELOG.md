@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.369.0](https://github.com/anis-marrouchi/agentx/compare/v0.368.0...v0.369.0) (2026-12-02)
+
+
+### Features
+
+* **hub:** Wiki opens in the React shell with the Hub's look ([#2457](https://github.com/anis-marrouchi/agentx/issues/2457)) ([#2927](https://github.com/anis-marrouchi/agentx/issues/2927)) ([3c00ab8](https://github.com/anis-marrouchi/agentx/commit/3c00ab8776c2417fa7028841dd59c9966b6b5a40))
+
 ## [0.368.0](https://github.com/anis-marrouchi/agentx/compare/v0.367.0...v0.368.0) (2026-12-02)
 
 
