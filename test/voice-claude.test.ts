@@ -597,19 +597,46 @@ describe("ClaudeVoiceSession", () => {
       expect(logs.some((l) => /turn 1 held a line \d+ ms while the person spoke/.test(l))).toBe(true)
     })
 
-    it("new words while the voice is quiet take over, with the unanswered words", async () => {
-      const { s, orb, said, asked, cancelled, logs } = twoPart("and the budget")
+    it("new words while an answer is being said: it goes on to its end, then they are answered (#2902)", async () => {
+      const { s, orb, said, asked, cancelled, logs, gap } = twoPart("and the budget")
       await s.start()
       talk(orb)
       await until(() => said.length === 1)
       await sleep(320)
       talk(orb)
-      await until(() => asked.length === 2)
-      await until(() => said.length === 2)
+      await until(() => logs.some((l) => l.includes("turn 1 goes on, turn 2 is answered after it")))
+      await sleep(30)
+      expect(asked).toHaveLength(1) // turn 2 waits; turn 1 is not stopped
+      gap()
+      await until(() => said.length === 3)
+      expect(said).toEqual(["First sentence.", "Second sentence.", "Sure."])
       expect(asked[1]).toBe("and the budget") // turn 1 already spoke: its words were answered
-      expect(said).toEqual(["First sentence.", "Sure."])
+      expect(cancelled).toEqual([])
+      expect(logs.some((l) => l.includes("stopped: new words"))).toBe(false)
+      await until(() => logs.filter((l) => l.includes("timings")).length === 2)
+      expect(logs.filter((l) => l.includes("timings"))[1]).toMatch(/waited for the answer before \d+ ms/)
+    })
+
+    it("new words before anything was said: one answer to the whole question", async () => {
+      let n = 0
+      const asked: string[] = []
+      const { s, orb, said, cancelled, logs } = session({
+        transcribe: async () => (++n === 1 ? "what is on my list" : "and the budget"),
+        ask: async (_a, m, on, signal) => {
+          asked.push(m)
+          if (asked.length === 1) { await new Promise<void>((r) => signal.addEventListener("abort", () => r())); throw new Error("aborted") }
+          on.onText("Two things and the budget."); return ""
+        },
+      })
+      await s.start()
+      talk(orb)
+      await until(() => asked.length === 1)
+      talk(orb)
+      await until(() => said.length === 1)
+      expect(asked[1]).toBe("what is on my list and the budget")
+      expect(said).toEqual(["Two things and the budget."])
       expect(cancelled).toEqual(["pm-agent"])
-      expect(logs.some((l) => l.includes("turn 1 stopped: new words in turn 2"))).toBe(true)
+      expect(logs.some((l) => l.includes("turn 1 stopped: new words in turn 2, answered together"))).toBe(true)
     })
   })
 
