@@ -7,7 +7,7 @@ import { join } from "path"
 // second turn resumes the first turn's Claude session. Over it, the fresh
 // session is rebuilt from today's history, and that rebuild must carry the
 // turn just before, not only the oldest turns of the day. Voice rotates at
-// 40k by default (#2902), so "under the limit" is 15k here.
+// 80k by default (#2902), so "under the limit" is 15k here.
 
 const calls = vi.hoisted(() => [] as Array<{ context: string; resume?: string }>)
 const reply = vi.hoisted(() => ({ sessionId: "sess-v1", contextTokens: 15_000 }))

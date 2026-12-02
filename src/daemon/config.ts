@@ -3328,7 +3328,7 @@ export const daemonConfigSchema = z.object({
     maxTurnsPerSession: z.number().int().min(2).max(200).default(40),
     tierTwoThresholdTokens: z.number().int().min(50_000).max(200_000).default(180_000),
     /** Per-channel context rotation limits; omitted channels use the global
-     *  limit, except `voice`, which is 40k unless set here (#2902: a spoken
+     *  limit, except `voice`, which is 80k unless set here (#2902: a spoken
      *  turn re-reads the session before its first word). Down to 20k. */
     tierTwoThresholdTokensByChannel: z.record(z.number().int().min(20_000).max(200_000)).default({}),
     /** Context assembly strategy:
