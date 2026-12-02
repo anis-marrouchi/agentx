@@ -92,7 +92,7 @@ import { handleOpenAICompat } from "./openai-compat"
 import { ProjectRulesStore } from "@/projects/rules"
 import { setKnownProjects } from "@/requests/project"
 import { Logger } from "./logger"
-import { applyConnectAttemptTimeout, DEFAULT_CONNECT_ATTEMPT_TIMEOUT_MS } from "./net-family"
+import { applyConnectAttemptTimeout, DEFAULT_CONNECT_ATTEMPT_TIMEOUT_MS, selfAskUrl } from "./net-family"
 import { buildInfo, diskBuild } from "@/utils/build-info"
 import { writeDaemonRoot } from "@/utils/daemon-root"
 import { EventBus, parseKindsParam } from "./event-bus"
@@ -1811,7 +1811,6 @@ export class AgentXDaemon {
     }
     if (!rows.length) return
     this.log(`[upgrade-keep] sending ${rows.length} widget request(s) kept during the upgrade`)
-    const target = host && host !== "0.0.0.0" && host !== "::" ? host : "127.0.0.1"
     this.voiceReplay = replayKept({
       store,
       log: (line) => this.log(line),
@@ -1819,7 +1818,7 @@ export class AgentXDaemon {
         this.replaySent.set(row.id, sent)
         try {
           await postKeptAsk(
-            `http://${target}:${port}/ask`,
+            selfAskUrl(host, port),
             { "content-type": "application/json", "user-agent": "AgentXVoice/replay", "x-agentx-replay": this.replayToken },
             { message: row.question, agent: row.agentId, request: row.id, ...(row.session ? { session: row.session } : {}) },
           )
@@ -5367,13 +5366,12 @@ export class AgentXDaemon {
       await this.handleHttp(req, res)
     })
 
-    const askHost = host && host !== "0.0.0.0" && host !== "::" ? host : "127.0.0.1"
     this.voiceLive = attachVoiceLive(this.httpServer, {
       ownerToken: () => this.config.dashboard?.token,
       allowedOrigins: () => liveAllowedOrigins([port, this.config.dashboard?.port]),
       session: liveSessionFactory({
         config: () => this.config,
-        askUrl: `http://${askHost}:${port}/ask`,
+        askUrl: selfAskUrl(host, port),
         usage: this.liveUsage,
         log: (line) => this.log(line),
         chat: (agent) => {
