@@ -119,32 +119,38 @@ export const HUB_CHEVRON_MASK = `url("data:image/svg+xml,${encodeURIComponent(hu
 // The docs website page, never the raw .md on GitHub (Anis 2026-11-25).
 const PAIR_DOC = "https://agentx-docs.pages.dev/dashboard/mobile-app"
 
-/** The Mobile app page (Anis, 2026-11-24): why to try it, then how. */
+/** A command to type, with Copy beside it; Copy turns into a check for
+ *  about 2s (A6). hub-nav.client.ts reads data-hm-copy. */
+function hmCmd(cmd: string): string {
+  return `<div class="hm__cmd"><pre><code>${cmd}</code></pre><button type="button" class="ax-btn ax-btn--ghost ax-btn--icon-7 hm__copy" data-slot="button" data-size="icon-7" data-hm-copy data-tip="Copy">${hubIcon("copy")}<span class="ax-sr">Copy the command</span></button></div>`
+}
+
+/** The Mobile app page (Anis, 2026-11-24): why to try it, then how. A
+ *  plain pane header, no hero card (orca-design anti-pattern, C6). */
 export function hubMobilePageHtml(): string {
   return `<section id="wall-mobile" class="hm" aria-labelledby="hm-h" hidden>
-      <div class="hm__hero ax-af-card">
+      <header class="hm__head">
         <h2 id="hm-h">Your agents, in your pocket</h2>
-        <p class="hm__lede">The same agents and the same chats as here, on your phone. Hold to talk to the agent you are with, answer what waits for you on the Desk with one tap, and get a note when a run ends or an agent asks you something.</p>
+        <p class="hm__lede">The same agents and the same chats as here, on your phone.</p>
+      </header>
         <ul class="hm__why">
           <li><b>Talk, don't type.</b> Hold the button, say it, let go. The agent answers aloud, and the talk stays in its chat.</li>
           <li><b>Say yes from anywhere.</b> Questions and approvals land on the phone's Desk; one tap answers, as here.</li>
           <li><b>See the diff on the go.</b> The Changes screen shows what an agent changed, and your line comment goes back to it.</li>
           <li><b>Nothing to download.</b> No app store, no account. It is a page your own computer serves, added to the home screen, on iPhone and Android.</li>
         </ul>
-      </div>
       <h3>Install it in five minutes</h3>
       <ol class="hm__steps">
         <li><b>Link the phone and this computer with Tailscale</b>, a free private network: install it on both and sign in to the same account. Nothing is opened to the internet.</li>
         <li><b>On this computer</b>, give the phone app its private address:
-          <pre><code>tailscale serve --bg --set-path /app http://127.0.0.1:4202/app
-tailscale serve --bg --set-path /api/app http://127.0.0.1:4202/api/app</code></pre></li>
+          ${hmCmd("tailscale serve --bg --set-path /app http://127.0.0.1:4202/app\ntailscale serve --bg --set-path /api/app http://127.0.0.1:4202/api/app")}</li>
         <li><b>Pair the phone</b> from the folder that holds <code>agentx.json</code>. A QR code and a pairing code appear:
-          <pre><code>agentx app pair --name "My phone"</code></pre></li>
+          ${hmCmd('agentx app pair --name "My phone"')}</li>
         <li><b>On the phone</b>, point the camera at the QR code and open the link.</li>
         <li><b>Add it to the home screen</b>: iPhone Safari, Share, then Add to Home Screen; Android Chrome, the ⋮ menu, then Install app.</li>
       </ol>
       <p class="hm__note">The app is for your own phone only: it opens chat with every agent of yours. A teammate gets their own work page instead. The pairing code works once, for 10 minutes.</p>
-      <p class="hm__links"><a class="ax-btn" href="${PAIR_DOC}" target="_blank" rel="noopener">Full guide, with screenshots</a></p>
+      <p class="hm__links"><a class="ax-btn ax-btn--ghost ax-btn--sm" data-slot="button" data-size="sm" href="${PAIR_DOC}" target="_blank" rel="noopener">${hubIcon("external-link", "", 14)}Full guide, with screenshots</a></p>
     </section>`
 }
 
@@ -348,15 +354,20 @@ button.hf__item { width: 100%; border: 0; background: none; font: inherit; font-
 }
 @media (prefers-reduced-motion: reduce) { .ax-wall.is-sheet .ax-wall__nav { animation: none; } }
 /* The Mobile app page. */
-.hm { max-width: 640px; padding: 8px 24px 40px; }
-.hm__hero { padding: 20px 22px; margin: 8px 0 20px; }
-.hm h2 { margin: 0 0 8px; font: 600 24px/1.2 var(--ax-font-head, inherit); }
-.hm h3 { margin: 18px 0 8px; font-size: 16px; }
-.hm__lede { margin: 0 0 12px; color: var(--ax-text-2); font-size: 15px; }
+.hm { max-width: 768px; padding: 8px 24px 40px; }
+.hm__head { margin: 8px 0 16px; }
+.hm h2 { margin: 0 0 4px; font-size: var(--ax-fs-pane); font-weight: var(--ax-fw-strong); line-height: 1.2; }
+.hm h3 { margin: 20px 0 8px; font-size: var(--ax-fs-group); font-weight: var(--ax-fw-strong); }
+.hm__lede { margin: 0; color: var(--ax-text-2); font-size: var(--ax-fs); }
 .hm__why { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; color: var(--ax-text-2); }
 .hm__why b { color: var(--ax-text); }
 .hm__steps { padding-left: 20px; display: grid; gap: 10px; font-size: 14px; }
-.hm pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--ax-radius-sm); background: var(--ax-surface); border: 1px solid var(--ax-border); font-size: 12.5px; }
+/* A grid item is as wide as its longest line by default: let the commands
+   scroll inside their box, so Copy stays on screen on a phone. */
+.hm__steps > li { min-width: 0; }
+.hm__cmd { position: relative; margin: 6px 0 0; }
+.hm pre { margin: 0; padding: 8px 44px 8px 10px; overflow-x: auto; border-radius: var(--ax-radius-sm); background: var(--ax-surface); border: 1px solid var(--ax-border); font-size: 12.5px; }
+.hm__copy { position: absolute; top: 4px; right: 4px; color: var(--ax-muted); background: var(--ax-surface); }
 .hm__note { font-size: 13px; color: var(--ax-muted); }
 .hm__links { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 1180px) { .hm { padding: 8px 16px 32px; } }

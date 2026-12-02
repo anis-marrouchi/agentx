@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { SHELL_MORE } from "../src/hub/shell"
 import { parseHash } from "../src/hub/router"
 import { shellPane } from "../src/hub/tasks"
-import { MOBILE_GUIDE, MOBILE_PAIR, MOBILE_SERVE, MOBILE_WHY, MobilePane } from "../src/hub/pages/ShellMobile"
+import { MOBILE_GUIDE, MOBILE_LEDE, MOBILE_PAIR, MOBILE_SERVE, MOBILE_WHY, MobilePane } from "../src/hub/pages/ShellMobile"
 import { PHONE_SCREEN_MS, PHONE_SCREENS } from "../src/hub/pages/PhonePreview"
 import { hubMobilePageHtml } from "../src/daemon/ui/pages/hub-nav"
 
@@ -48,6 +48,12 @@ describe("the Mobile app pane", () => {
     for (const line of MOBILE_SERVE.split("\n")) expect(old).toContain(line)
     expect(old).toContain(MOBILE_PAIR)
     expect(old).toContain(MOBILE_GUIDE)
+    // Hub review batch 14, page 24: one-line lede, same words; plain header, Copy, outline guide link.
+    expect(old).toContain(MOBILE_LEDE)
+    expect(html).toContain(MOBILE_LEDE)
+    expect(old).not.toContain("hm__hero")
+    expect(old.match(/data-hm-copy/g)).toHaveLength(2)
+    expect(old).toMatch(/class="ax-btn ax-btn--ghost ax-btn--sm"[^>]*href="[^"]+mobile-app"[^>]*><svg[^>]*lucide-external-link/)
   })
 })
 

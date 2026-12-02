@@ -268,6 +268,20 @@ export const HUB_NAV_SCRIPT = String.raw`
     if (stop) { ev.preventDefault(); haStop(stop.getAttribute('data-ha-stop'), stop.closest('#ha-menu') ? (HA.menu && HA.menu.btn) : stop); haMenuClose(true); return; }
     var mb = t.closest('[data-ha-menu]');
     if (mb) { ev.preventDefault(); haTipHide(); haMenuOpen(mb); return; }
+    // Mobile app page: Copy beside a command turns into a check for about 2s (A6).
+    var hc = t.closest('[data-hm-copy]');
+    if (hc) {
+      var code = hc.parentNode && hc.parentNode.querySelector('code');
+      var shown = function (ok) {
+        hc.innerHTML = (ok ? HA_IC.check : HA_IC.copy) + '<span class="ax-sr">' + (ok ? 'Copied' : 'Copy failed') + '</span>';
+        hc.setAttribute('data-tip', ok ? 'Copied' : 'Copy failed');
+        clearTimeout(hc._t);
+        hc._t = setTimeout(function () { hc.innerHTML = HA_IC.copy + '<span class="ax-sr">Copy the command</span>'; hc.setAttribute('data-tip', 'Copy'); }, 2000);
+      };
+      if (code && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code.textContent).then(function () { shown(true); }, function () { shown(false); });
+      else shown(false);
+      return;
+    }
     var cp = t.closest('[data-ha-copy]');
     if (cp) {
       var id = cp.getAttribute('data-ha-copy');
