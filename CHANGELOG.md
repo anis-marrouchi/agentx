@@ -2,6 +2,26 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.371.0](https://github.com/anis-marrouchi/agentx/compare/v0.370.2...v0.371.0) (2026-12-02)
+
+
+### Features
+
+* **events:** notice delivery, urgent events and standard cue names ([#2654](https://github.com/anis-marrouchi/agentx/issues/2654) PR 1) ([#2942](https://github.com/anis-marrouchi/agentx/issues/2942)) ([0b6b9da](https://github.com/anis-marrouchi/agentx/commit/0b6b9dad3adb03aeea22b39dc54e313a1cbea756))
+* **hub:** Ideas page on Hub and phone, Start dialog ([#2156](https://github.com/anis-marrouchi/agentx/issues/2156), PR 2) ([#2939](https://github.com/anis-marrouchi/agentx/issues/2939)) ([39cbd58](https://github.com/anis-marrouchi/agentx/commit/39cbd580639fbe196247112a62b99928451a26bc))
+
+
+### Bug Fixes
+
+* **hub:** context card review nits from [#2787](https://github.com/anis-marrouchi/agentx/issues/2787) ([#2755](https://github.com/anis-marrouchi/agentx/issues/2755)) ([#2921](https://github.com/anis-marrouchi/agentx/issues/2921)) ([4b5ea59](https://github.com/anis-marrouchi/agentx/commit/4b5ea5937da907a79864c982315f58193935fc3a))
+* **hub:** run page finds its request from a run id and shows Run artifacts ([#2777](https://github.com/anis-marrouchi/agentx/issues/2777)) ([#2941](https://github.com/anis-marrouchi/agentx/issues/2941)) ([b3938cd](https://github.com/anis-marrouchi/agentx/commit/b3938cddf9fdfa9642c11710d0cc83abaeebc046))
+* **voice:** live talk turn in its own lane, told how handed-over work goes ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902)) ([#2944](https://github.com/anis-marrouchi/agentx/issues/2944)) ([a5787d6](https://github.com/anis-marrouchi/agentx/commit/a5787d67a46ee1396f79cb34485d3f1f2c52f2d5))
+
+
+### Performance Improvements
+
+* **tokens:** per-turn blocks once per session, capped auto-memory, lean tool list ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) part 2) ([#2925](https://github.com/anis-marrouchi/agentx/issues/2925)) ([0fea2d9](https://github.com/anis-marrouchi/agentx/commit/0fea2d928f6ac6053b666817ccf8f1f754877458))
+
 ## [0.370.2](https://github.com/anis-marrouchi/agentx/compare/v0.370.1...v0.370.2) (2026-12-02)
 
 
