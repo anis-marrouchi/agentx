@@ -102,6 +102,29 @@ describe("FCM sender", () => {
     })
     await expect(send(TOKEN_A, RING, 45)).rejects.toMatchObject({ status: 404, unregistered: true })
   })
+
+  it("keeps the token on a 404 without UNREGISTERED (a wrong project_id)", async () => {
+    const send = createFcmSender({
+      account: () => account,
+      fetch: async (url) => url.includes("oauth2")
+        ? { ok: true, status: 200, text: async () => JSON.stringify({ access_token: "at" }) }
+        : { ok: false, status: 404, text: async () => JSON.stringify({ error: { code: 404, status: "NOT_FOUND", message: "Requested entity was not found." } }) },
+    })
+    await expect(send(TOKEN_A, RING, 45)).rejects.toMatchObject({ status: 404, unregistered: false })
+  })
+
+  it("shares one access-token request between phones rung at once", async () => {
+    let tokenCalls = 0
+    const send = createFcmSender({
+      account: () => account,
+      fetch: async (url) => {
+        if (url.includes("oauth2")) { tokenCalls++; await new Promise((r) => setTimeout(r, 5)); return { ok: true, status: 200, text: async () => JSON.stringify({ access_token: "at" }) } }
+        return { ok: true, status: 200, text: async () => "{}" }
+      },
+    })
+    await Promise.all([send(TOKEN_A, RING, 45), send(TOKEN_B, RING, 45)])
+    expect(tokenCalls).toBe(1)
+  })
 })
 
 describe("PushAdapter with FCM", () => {
@@ -118,6 +141,16 @@ describe("PushAdapter with FCM", () => {
     const { sent, fcm } = fcmSpy()
     expect(await adapter({ fcm }).send({ channel: "push", chatId: "default", text: "Hakim is calling", ring: RING })).toBe("1")
     expect(sent).toHaveLength(1)
+  })
+
+  it("rings over FCM on a host with no VAPID keys, and keeps its Web Push rows", async () => {
+    store.subscribe({ endpoint: "https://push.example.com/1", p256dh: "k", auth: "a", deviceId: "tok_a", deviceName: "A", publicKey: "pub" })
+    store.setFcmToken({ deviceId: "tok_a", deviceName: "A", token: TOKEN_A })
+    const { sent, fcm } = fcmSpy()
+    expect(await adapter({ fcm, keys: () => null }).send({ channel: "push", chatId: "default", text: "Hakim is calling", ring: RING })).toBe("1")
+    expect(sent).toHaveLength(1)
+    expect(store.list()).toHaveLength(1)
+    await expect(adapter({ fcm, keys: () => null }).send({ channel: "push", chatId: "default", text: "Build failed" })).rejects.toThrow(/no keys/)
   })
 
   it("sends nothing over FCM when it is not set up, or for a plain notice", async () => {

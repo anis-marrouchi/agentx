@@ -98,9 +98,18 @@ export function createFcmSender(deps: { account: () => FcmServiceAccount; fetch?
   const doFetch: Fetch = deps.fetch ?? ((url, init) => fetch(url, init))
   const now = deps.now ?? Date.now
   let cached: { token: string; until: number; email: string } | null = null
+  // Phones rung at once share one token request.
+  let pending: { email: string; promise: Promise<string> } | null = null
 
-  async function accessToken(account: FcmServiceAccount): Promise<string> {
-    if (cached && cached.email === account.clientEmail && now() < cached.until) return cached.token
+  function accessToken(account: FcmServiceAccount): Promise<string> {
+    if (cached && cached.email === account.clientEmail && now() < cached.until) return Promise.resolve(cached.token)
+    if (pending && pending.email === account.clientEmail) return pending.promise
+    const promise = mintToken(account).finally(() => { if (pending?.promise === promise) pending = null })
+    pending = { email: account.clientEmail, promise }
+    return promise
+  }
+
+  async function mintToken(account: FcmServiceAccount): Promise<string> {
     const res = await doFetch(account.tokenUri, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -125,9 +134,10 @@ export function createFcmSender(deps: { account: () => FcmServiceAccount; fetch?
     if (res.ok) return
     const text = await res.text()
     if (res.status === 401) cached = null
-    // 404 UNREGISTERED: the app was removed or its token replaced. A 400
-    // naming the token is a token that was never valid.
-    const unregistered = res.status === 404 || /UNREGISTERED/.test(text) || (res.status === 400 && /registration token/i.test(text))
+    // UNREGISTERED: the app was removed or its token replaced. A 400
+    // naming the token is a token that was never valid. A bare 404 is not
+    // enough: a wrong project_id answers 404 too, and would drop every phone.
+    const unregistered = /UNREGISTERED/.test(text) || (res.status === 400 && /registration token/i.test(text))
     throw new FcmError(`fcm: HTTP ${res.status} ${text.slice(0, 200)}`, res.status, unregistered)
   }
 }
