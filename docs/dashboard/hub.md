@@ -766,7 +766,7 @@ Each request has one **Task page**, in the new look: the request, its plan, its 
 
 *Scripted demo data; your team's names and machines will differ.*
 
-A run that no request tracks (a scheduled job's, a chat's) shows on its own Task page: **A run of** and the agent's name, then the run.
+A run that no request tracks (a scheduled job's, a chat's) shows on its own Task page: **A run of** and the agent's name, then the run. Its **Run artifacts** sit at the right, as on a request's page: on a window 1181 px wide or wider they are the right column; on a narrower window or a phone, select **Details**. An old run link names the run by the id the machine gives it, not the one a request keeps: the page still finds the run's request and opens it. A link that names this machine by its own name (`&node=` and the name in the status bar) opens it here.
 
 Anyone who is not the owner, and every viewer when `dashboard.hub.legacyPages` lists `task`, keeps the old pages: a Task page link opens the old post page or the old run page.
 
@@ -781,6 +781,7 @@ Anyone who is not the owner, and every viewer when `dashboard.hub.legacyPages` l
 - **No task in this address**: the address has no `id=`. Add the request id after `id=`.
 - **Could not load the task**: the machine that keeps the request did not answer. Select **Retry**; check that the machine shows as reachable.
 - **No request for this run**: the address names a run but not its agent (`&agent=`), and nobody tracks it as a request. Open the run from **Live** or **Activity** instead.
+- **Could not load the task** with **unknown peer**: the link names a machine this Hub does not know. Open the run from **Live** instead, or remove `&node=` and what follows it from the address when the run is on this machine.
 - **Task not found**: the machine that keeps it has no request with this id. The link may be wrong, or the request was removed.
 - A link opens the old post page or run page: you are not signed in as the owner, or `dashboard.hub.legacyPages` lists `task` (see [Configuration › Operations](../reference/config-operations.md)).
 - The action buttons are missing: only the owner sees **Call**, **Hand to…**, **Done** and **Drop**; Hand to, Done and Drop show only while the request is open.
