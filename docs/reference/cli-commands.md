@@ -272,6 +272,8 @@ Move this node (launchd) to a built release folder: holds new runs and waits for
 
 Show daemon status, agents, crons, and mesh.
 
+Uptime rounds down: 59 min 59 s shows as `59m`, not `1h`.
+
 | Flag | Default | What it does |
 |---|---|---|
 | `-c, --config <path>` | — | Path to agentx.json. |
@@ -965,6 +967,8 @@ Report one finished run of a registered session; sends the last 90 KB of its tra
 | `--run <id>` | required | Stable unique turn ID; reuse this ID when retrying delivery. |
 | `--transcript <file>` | required | Local transcript file; only the last 90 KB is submitted. |
 | `--url <url>` | `http://127.0.0.1:19900` | Daemon URL. |
+
+A missing or empty transcript file stops with `Transcript file not found: <path>` or `Transcript file is empty: <path>`. Bad input prints one line per field, for example `label: must not be empty`. Both exit with code 1.
 
 ## tui
 

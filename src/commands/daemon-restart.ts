@@ -11,6 +11,7 @@ import { detectService, launchdLoaded, launchdPlistPath, pidListeningOn } from "
 import { bootstrapJob } from "@/native/macos/launchd"
 import { daemonBase, drainLimitMs as drainLimit, getJson, readInflight } from "./daemon-http"
 import { SHUTDOWN_REQUEST_FILE, writeShutdownRequest } from "@/daemon/shutdown"
+import { sleep } from "@/utils/sleep"
 
 // --- agentx daemon restart [--when-idle] ---
 //
@@ -18,8 +19,6 @@ import { SHUTDOWN_REQUEST_FILE, writeShutdownRequest } from "@/daemon/shutdown"
 // detached process), optionally waiting until no task is running first, and
 // always waits for the new daemon to answer before reporting. See
 // docs/jobs/restart-safely.md.
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch { return false }

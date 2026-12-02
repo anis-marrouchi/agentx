@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "fs"
 import { restartCommand } from "./daemon-restart"
 import { upgradeCommand } from "./daemon-upgrade"
 import { checkoutMoved, pinnedBuildEnv, soakCommand, soakGate } from "./daemon-soak"
-import { lastBoot, statusBlock, stoppedBlock, type StatusService } from "./daemon-status"
+import { ago, lastBoot, statusBlock, stoppedBlock, type StatusService } from "./daemon-status"
 import { computerUseSupport, supportLine } from "@/computer-use/support"
 
 // --- agentx daemon: start/stop/status/logs ---
@@ -277,7 +277,7 @@ daemon
 
       console.log()
       console.log(chalk.bold(`  ${data.node.name}`) + chalk.dim(` (${data.node.id})`))
-      console.log(chalk.green("  Status: running") + chalk.dim(` — uptime ${formatDuration(data.uptime)}`))
+      console.log(chalk.green("  Status: running") + chalk.dim(` — uptime ${ago(data.uptime * 1000)}`))
       for (const line of statusBlock(data, service, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone)) console.log(`  ${line}`)
       console.log(computerUseLine)
       // A GitLab token GitLab now rejects: every write with it fails (#984).
@@ -613,13 +613,6 @@ daemon.action(async (opts) => {
   const d = new AgentXDaemon(opts.config)
   await d.start()
 })
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-  if (seconds < 86400) return `${Math.round(seconds / 3600)}h ${Math.round((seconds % 3600) / 60)}m`
-  return `${Math.round(seconds / 86400)}d ${Math.round((seconds % 86400) / 3600)}h`
-}
 
 /** Whether a process exists (signal 0 checks without sending anything). */
 function isAlive(pid: number): boolean {

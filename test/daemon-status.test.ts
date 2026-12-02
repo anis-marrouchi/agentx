@@ -166,6 +166,10 @@ describe("agentx daemon status block", () => {
     expect([ago(45_000), ago(5 * 60_000), ago(2 * HOUR + 5 * 60_000), ago(3 * DAY + 4 * HOUR)]).toEqual(["45s", "5m", "2h 05m", "3d 4h"])
     expect(stamp("2026-03-10T11:21:00Z", "UTC")).toBe("2026-03-10 11:21")
   })
+
+  it("rounds daemon uptime down, never up (#2762)", () => {
+    expect([3599, 6300, 86_399, 129_600].map((s) => ago(s * 1000))).toEqual(["59m", "1h 45m", "23h 59m", "1d 12h"])
+  })
 })
 
 describe("dashboard header build", () => {
