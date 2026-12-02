@@ -2,6 +2,7 @@ import { spawn, execFile, type ChildProcessWithoutNullStreams } from "node:child
 import { createHash, randomBytes } from "node:crypto"
 import { createInterface } from "node:readline"
 import { promisify } from "node:util"
+import { TurnQueue } from "./turn-queue"
 
 const exec = promisify(execFile)
 export class OpenCodeServerUnavailable extends Error {
@@ -50,6 +51,7 @@ export function openCodeMajor(env: NodeJS.ProcessEnv): Promise<1 | 2 | undefined
 export class OpenCodeProcessPool {
   private entries = new Map<string, Entry>()
   private versions = new Map<string, Promise<boolean>>()
+  private turns = new TurnQueue()
   constructor(private capacity = 8, private idleMs = 300_000) {}
   private close(entry: Entry) {
     if (entry.dead) return
@@ -66,7 +68,18 @@ export class OpenCodeProcessPool {
     this.entries.clear()
     this.versions.clear()
   }
+  /** A turn on a busy chat waits for the running one's release (#2934). */
   async acquire(o: Options) {
+    const leave = await this.turns.enter(o.key, o.signal)
+    try {
+      const server = await this.acquireNow(o)
+      return { ...server, release: (failed = false) => { server.release(failed); leave() } }
+    } catch (error) {
+      leave()
+      throw error
+    }
+  }
+  private async acquireNow(o: Options) {
     if (o.signal?.aborted) throw new Error("task cancelled by operator")
     const path = o.env.PATH || ""
     let version = this.versions.get(path)

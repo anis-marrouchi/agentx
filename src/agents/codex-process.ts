@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createInterface } from "node:readline"
+import { TurnQueue } from "./turn-queue"
 
 interface Options {
   key: string
@@ -134,12 +135,22 @@ export function codexGuardCalls(
 /** One process per conversation and effective configuration. Busy entries are never evicted. */
 export class CodexProcessPool {
   private entries = new Map<string, { fingerprint: string; connection: Connection }>()
+  private turns = new TurnQueue()
   constructor(private launchProcess: Spawn = launch, private capacity = 8, private idleMs = 300_000) {}
   stop() {
     for (const { connection } of this.entries.values()) connection.close()
     this.entries.clear()
   }
+  /** A turn on a busy chat waits for the running one, then runs (#2934). */
   async run(o: Options): Promise<Result> {
+    const start = Date.now()
+    let leave: () => void
+    try { leave = await this.turns.enter(o.key, o.signal) }
+    catch { return { content: "", error: "task cancelled by operator", duration: Date.now() - start } }
+    try { return await this.runTurn(o) }
+    finally { leave() }
+  }
+  private async runTurn(o: Options): Promise<Result> {
     const start = Date.now()
     if (o.signal?.aborted) return { content: "", error: "task cancelled by operator", duration: 0 }
     // The hash includes environment (including MCP identity), but never logs its contents.

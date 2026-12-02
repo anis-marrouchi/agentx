@@ -22,6 +22,13 @@ function fixture(mode = "ok") {
         if (mode === "init-error" && m.method === "initialize") { child.emit("exit", 1); return }
         if (m.method === "turn/start" && mode === "turn-error") { child.emit("exit", 1); return }
         send({ id: m.id, result: m.method.startsWith("thread/") ? { thread: { id: m.params.threadId || "thread-new" } } : {} })
+        if (m.method === "turn/start" && mode === "slow") {
+          setTimeout(() => {
+            send({ method: "item/agentMessage/delta", params: { threadId: "thread-new", delta: "hello" } })
+            send({ method: "turn/completed", params: { threadId: "thread-new", turn: { status: "completed" } } })
+          }, 30)
+          return
+        }
         if (m.method === "turn/start" && mode !== "hang") {
           send({ method: "item/agentMessage/delta", params: { threadId: "thread-new", delta: "hello" } })
           if (mode === "usage") {
@@ -86,6 +93,32 @@ describe("Codex persistent processes", () => {
     setTimeout(() => controller.abort(), 5)
     expect((await promise).error).toMatch(/cancelled/)
     f.pool.stop()
+  })
+  it("runs a second message on a busy chat after the first, never refusing it (#2934)", async () => {
+    const f = fixture("slow")
+    try {
+      const first = f.pool.run(f.options)
+      await new Promise(r => setTimeout(r, 1))
+      const second = f.pool.run({ ...f.options, resume: "thread-new" })
+      const results = await Promise.all([first, second])
+      expect(results.map(r => [r.content, r.error])).toEqual([["hello", undefined], ["hello", undefined]])
+      expect(f.spawned()).toBe(1)
+      expect(f.requests.filter(r => r.method === "turn/start")).toHaveLength(2)
+    } finally { f.pool.stop() }
+  })
+  it("cancels a waiting turn without touching the running one (#2934)", async () => {
+    const f = fixture("slow")
+    try {
+      const first = f.pool.run(f.options)
+      const controller = new AbortController()
+      const second = f.pool.run({ ...f.options, signal: controller.signal })
+      controller.abort()
+      expect((await second).error).toMatch(/cancelled/)
+      expect((await first).content).toBe("hello")
+      expect(f.requests.filter(r => r.method === "turn/start")).toHaveLength(1)
+      // The queue is free again: a third turn runs.
+      expect((await f.pool.run(f.options)).content).toBe("hello")
+    } finally { f.pool.stop() }
   })
   it("reports the whole turn's usage, with cached input split out", async () => {
     const f = fixture("usage")
