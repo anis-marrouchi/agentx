@@ -1638,6 +1638,23 @@ export class AgentRegistry {
     this.config = { ...this.config, decisions: { ...this.config.decisions, routing } }
   }
 
+  /** Swap the session rateLimit block on a config reload so standalone
+   *  session.rateLimit edits take effect on the next run without restart. */
+  setSessionRateLimit(rateLimit: DaemonConfig["session"]["rateLimit"]): void {
+    this.config = { ...this.config, session: { ...this.config.session, rateLimit } }
+  }
+
+  /** Effective per-minute / per-hour rate limits for an agent, read from live
+   *  config so both `agents.<id>.rateLimit` and `session.rateLimit` apply on save. */
+  effectiveRateLimits(agentId: string): { maxPerMinute: number; maxPerHour: number } {
+    const liveAgentDef = this.config.agents?.[agentId]
+    const agentRateLimit = liveAgentDef !== undefined ? liveAgentDef.rateLimit : this.agents?.get(agentId)?.def.rateLimit
+    return {
+      maxPerMinute: agentRateLimit?.maxPerMinute ?? this.config.session?.rateLimit?.maxPerMinute ?? DEFAULT_MAX_PER_MINUTE,
+      maxPerHour: agentRateLimit?.maxPerHour ?? this.config.session?.rateLimit?.maxPerHour ?? DEFAULT_MAX_PER_HOUR,
+    }
+  }
+
   /** People permissions (#379): the note a limited person is answered with
    *  instead of reaching `agentId`, or null when the turn may go ahead. The
    *  limit follows them through a delegation (the root's person). Every way
@@ -2265,7 +2282,7 @@ export class AgentRegistry {
   }
 
   private resolveTaskResponseFormat(task: AgentTask, def?: AgentDef): ResponseFormat | undefined {
-    const resolvedDef = def ?? this.agents.get(task.agentId)?.def
+    const resolvedDef = def ?? this.config.agents?.[task.agentId] ?? this.agents?.get(task.agentId)?.def
     return resolveStructuredResponseFormat({
       taskResponseFormat: task.responseFormat,
       agentResponseFormat: resolvedDef?.responseFormat,
@@ -3141,10 +3158,7 @@ export class AgentRegistry {
     // Rate limit — WAIT for a slot instead of failing. Dropping messages looks
     // like the bot is broken; queueing for ~5 minutes gives chatty channels a
     // smooth experience and still bails if something's genuinely stuck.
-    const rateLimits = {
-      maxPerMinute: state.def.rateLimit?.maxPerMinute ?? this.config.session?.rateLimit?.maxPerMinute ?? DEFAULT_MAX_PER_MINUTE,
-      maxPerHour: state.def.rateLimit?.maxPerHour ?? this.config.session?.rateLimit?.maxPerHour ?? DEFAULT_MAX_PER_HOUR,
-    }
+    const rateLimits = this.effectiveRateLimits(task.agentId)
     const rateResult = await this.rateLimiter.acquire(task.agentId, {
       maxWaitMs: task.leaseDeadline !== undefined ? Math.max(0, Math.min(5 * 60_000, task.leaseDeadline - Date.now())) : 5 * 60_000,
       limits: rateLimits,
@@ -4787,12 +4801,13 @@ export class AgentRegistry {
       ? ["project", "local"]
       : sessionProfile === "lean" ? lean.settingSources : ["user", "project", "local"]
 
-    const effectiveResponseFormat = this.resolveTaskResponseFormat(task, state.def)
+    const liveAgentDef = this.config.agents?.[task.agentId] ?? state.def
+    const effectiveResponseFormat = this.resolveTaskResponseFormat(task, liveAgentDef)
     const isStructuredOutput = Boolean(effectiveResponseFormat)
 
     const systemPromptAppend = isStructuredOutput
       ? [
-          state.def.systemPrompt || "",
+          liveAgentDef.systemPrompt || "",
           task.systemPromptAppend || "",
         ].filter((s) => s.trim().length > 0).join("\n\n") || undefined
       : [
@@ -4924,13 +4939,12 @@ export class AgentRegistry {
     }
     if (isolated || isStructuredOutput) {
       Object.assign(contextInput, {
-        ...(isStructuredOutput ? { structuredOutput: true } : {}),
         landscape: undefined, patternContext: undefined, procedureContext: undefined, workflowRunContext: undefined,
         references: undefined, skillInjection: undefined, sessionHistory: undefined, memoryContext: undefined,
         crossChatContext: undefined, longMemoryRecall: undefined, contextOnDemand: undefined, wikiContext: undefined,
-        handoverNote: undefined, rotationMemo: undefined, ownerDecisions: undefined, precedents: undefined,
-        rulesBlock: undefined, eventDigest: undefined, attachHint: undefined, situation: undefined,
-        ...(isStructuredOutput ? { intent: undefined } : {}),
+        handoverNote: undefined, rotationMemo: undefined, ownerDecisions: undefined, eventDigest: undefined,
+        attachHint: undefined, situation: undefined,
+        ...(isStructuredOutput ? { structuredOutput: true, precedents: undefined, rulesBlock: undefined, intent: undefined } : {}),
       } satisfies Partial<ContextInput>)
     }
 
