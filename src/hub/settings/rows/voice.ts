@@ -5,7 +5,7 @@ import type { SettingsRowDef } from "../panes"
 export const VOICE_ROWS = [
   { id: "talk", label: "Talking with the orb", help: "How the orb listens and answers. Applies at the next talk, no restart.", words: "voice orb talk integrations engine provider" },
   { id: "vo-engine", label: "Talk engine", help: "This computer waits for your turn. Qwen Live and Claude voice listen while they speak.", words: "voice engine duplex qwen live classic claude provider integrations switch" },
-  { id: "vo-live-model", label: "Engine model", words: "voice live model qwen realtime" },
+  { id: "vo-live-model", label: "Engine model", words: "voice live model qwen realtime claude talk model sonnet haiku lighter" },
   { id: "vo-live-voice", label: "Engine voice", words: "voice live speaker qwen" },
   { id: "vo-stt", label: "Hears with", help: "Writes down what you say in a Claude voice talk.", words: "voice speech to text stt transcribe scribe whisper openai elevenlabs provider" },
   { id: "vo-stt-model", label: "Hearing model", words: "voice stt model scribe transcribe" },

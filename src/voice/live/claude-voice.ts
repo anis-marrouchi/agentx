@@ -31,6 +31,12 @@
 // end of speech (after the endpointer's silence wait): written down, agent
 // started (its steps done and its process ready), first words of the agent,
 // first audio sent. No audio, words or keys are logged.
+//
+// A lighter talk model (voice.jobs.live.model, #2902): the spoken turn runs
+// on it, so the first words come fast. When the question needs real work,
+// it says a short line and ends its answer with a HANDOFF: line, never
+// spoken. The brief goes to the agent's own model as a background run; its
+// result is said when the voice is free, and the next turn is told it.
 
 import { randomUUID } from "crypto"
 import type { OrbSocket } from "./session"
@@ -60,6 +66,58 @@ export const FILLER_LINES: readonly string[] = [
   "Just a moment.",
 ]
 
+/** Starts the line a talk model writes to hand real work over (#2902). */
+export const HANDOFF = "HANDOFF:"
+
+/** What a talk model is told (#2902): talk short, hand real work over. */
+export const TALK_MODEL_RULE = [
+  "You are the quick voice of this agent in a live talk. Answer short questions yourself, at once, in a sentence or two.",
+  "When the question needs real work (looking things up, reading files, running commands, writing, sending, anything that takes more than a quick look), do not do it yourself:",
+  `say one short line that you are on it, then end your answer with one line that starts with "${HANDOFF}" followed by a clear brief of the work, with everything the person said that it needs.`,
+  "That line is never spoken. The agent's own model does the work in the background and its answer is said when it is ready.",
+].join(" ")
+
+/**
+ * Splits a talk model's streamed answer into what is said and the brief
+ * after HANDOFF:. Text that may be the start of the marker is held back
+ * until the next piece shows it is not.
+ */
+export class HandoffTap {
+  private held = ""
+  private brief: string | null = null
+
+  /** One piece of the answer in; the part to say out. */
+  push(delta: string): string {
+    if (this.brief !== null) { this.brief += delta; return "" }
+    const s = this.held + delta
+    const i = s.indexOf(HANDOFF)
+    if (i >= 0) {
+      this.brief = s.slice(i + HANDOFF.length)
+      this.held = ""
+      return s.slice(0, i)
+    }
+    let keep = 0
+    for (let k = Math.min(HANDOFF.length - 1, s.length); k > 0; k--) {
+      if (HANDOFF.startsWith(s.slice(-k))) { keep = k; break }
+    }
+    this.held = s.slice(s.length - keep)
+    return s.slice(0, s.length - keep)
+  }
+
+  /** The end of the answer: what was held back, to say. */
+  flush(): string {
+    const h = this.held
+    this.held = ""
+    return h
+  }
+
+  /** The work to hand over; "" when there is none. */
+  get work(): string { return (this.brief ?? "").trim() }
+}
+
+/** Longest result of handed-over work told to the next turn. */
+const RESULT_NOTE_MAX = 1_500
+
 /** A filler line, never the same as `last`. */
 export function pickFiller(last: string, random: () => number = Math.random): string {
   const pool = FILLER_LINES.filter((l) => l !== last)
@@ -77,7 +135,12 @@ export interface ClaudeVoiceDeps {
    *  as it is written, `onTool` each tool call, with what it is doing in
    *  plain words when known (#2838), `onRead` the tokens the run read
    *  (input and cache, #2902). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void }, signal: AbortSignal) => Promise<string>
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void }, signal: AbortSignal, opts?: { model?: string }) => Promise<string>
+  /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
+  talkModel?: string
+  /** Runs handed-over work on the agent's own model, outside the talk's
+   *  chat; resolves with its answer (#2902). */
+  work?: (agent: string, brief: string) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -119,6 +182,8 @@ export class ClaudeVoiceSession {
   private playUntil = 0
   /** The last filler said in this talk, so the next one differs. */
   private lastFiller = ""
+  /** Results of handed-over work, told to the next turn (#2902). */
+  private results: string[] = []
   private startedAt: number
   private now: () => number
 
@@ -287,6 +352,8 @@ export class ClaudeVoiceSession {
     let busy = 0
     let stepSeen = ""
     let stepAt = -Infinity
+    // Only a talk model hands work over: the agent's own model does it itself.
+    const tap = this.d.talkModel && this.d.work ? new HandoffTap() : null
     const enqueue = (say: () => Promise<void>): void => {
       busy++
       chain = chain.then(() => (live() ? say() : undefined)).finally(() => { busy-- })
@@ -313,14 +380,19 @@ export class ClaudeVoiceSession {
       }, true))
     }
     t.asking = true
+    const told = this.results.splice(0)
+    const message = told.length
+      ? `${told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.slice(0, RESULT_NOTE_MAX)}]`).join("\n")}\n${t.words}`
+      : t.words
     try {
-      const answer = await this.d.ask(this.d.agent, t.words, {
+      const answer = await this.d.ask(this.d.agent, message, {
         onStart: () => { if (live()) mark("agent started") },
         onRead: (tokens) => { times.push(`read ${tokens} tokens`) },
         onText: (delta) => {
           if (!live() || !delta) return
           if (!streamed) { streamed = true; mark("first words") }
-          for (const s of cutter.push(delta)) queue(s)
+          const say = tap ? tap.push(delta) : delta
+          if (say) for (const s of cutter.push(say)) queue(s)
         },
         onTool: (doing) => {
           if (!live()) return
@@ -332,11 +404,22 @@ export class ClaudeVoiceSession {
           this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })
           if (doing) sayFiller(doing)
         },
-      }, t.ac.signal)
+      }, t.ac.signal, this.d.talkModel ? { model: this.d.talkModel } : undefined)
       t.asking = false
       if (!live()) return
       // No text came as it was written (a tier without a stream): the whole answer.
-      for (const s of streamed ? cutter.flush() : new SentenceCutter().push(answer + "\n")) queue(s)
+      if (streamed) {
+        const rest = tap?.flush()
+        if (rest) for (const s of cutter.push(rest)) queue(s)
+        for (const s of cutter.flush()) queue(s)
+      } else {
+        const said = tap ? tap.push(answer) + tap.flush() : answer
+        for (const s of new SentenceCutter().push(said + "\n")) queue(s)
+      }
+      if (tap?.work) {
+        mark("handed work over")
+        void this.handOver(t.n, tap.work)
+      }
       if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
     } catch (e: any) {
       t.asking = false
@@ -354,6 +437,34 @@ export class ClaudeVoiceSession {
       t.words = "" // answered, even if its speech failed
       this.turn = null
     }
+  }
+
+  /** Handed-over work (#2902): the agent's own model does it in the
+   *  background; its answer is said once the voice is free, and the next
+   *  turn is told it. A cut-in stops the saying, not the work. */
+  private async handOver(n: number, brief: string): Promise<void> {
+    const at = this.now()
+    this.d.log(`[voice-live] ${this.id} turn ${n} handed work to the agent's model`)
+    let answer: string
+    try {
+      answer = (await this.d.work!(this.d.agent, brief)).trim()
+    } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work failed after ${this.now() - at} ms: ${String(e?.message ?? e).slice(0, 160)}`)
+      answer = "Sorry, the work I started failed. Ask me again."
+    }
+    this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
+    if (this.ended || !answer) return
+    this.results.push(answer)
+    // The voice is free first: no answer under way.
+    while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+    if (this.ended) return
+    const t: Turn = { n, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+    this.turn = t
+    for (const s of new SentenceCutter().push(answer + "\n")) {
+      const line = speakable(s)
+      if (line) await this.say(t, line)
+    }
+    if (this.turn === t) this.turn = null
   }
 
   /** Waits while the person speaks, or what they just said is still being

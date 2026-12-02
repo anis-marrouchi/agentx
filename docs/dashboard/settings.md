@@ -221,6 +221,8 @@ With **Claude voice** picked, the orb talks hands-free with the agent itself:
    While the agent runs a step and the voice is quiet, the voice says a short human line, such as **Wait, let me have a look at it** or **One moment, I'm checking that**, so the wait is not silent. What the agent is doing, such as **Checking GitHub**, is shown on the orb, never spoken: no tool, command, path or id is said. The voice waits while you speak, never says the same line twice in a row, and says at most one such line every 3 seconds. Each one leaves a `said a filler line … ms after the call` line in the log.
 
 Voice turns run at low effort, so the agent starts speaking after a short think instead of a long one.
+
+**A lighter model to talk.** Under **Talk engine**, **Engine model** picks the model the spoken turn runs on: **The agent's own model** (the default, as before), **Sonnet 5.5 to talk** or **Haiku 5.5 to talk**. Saved as `voice.jobs.live.model`. With a lighter model, the voice answers short questions itself, quickly. When a question needs real work (looking things up, reading files, running commands, sending), it says a short line such as "Sure, I'm on it" and hands the work to the agent's own model, which runs it in the background in its own chat (`voice-work:<agent>`) with its tools and memory. You can keep talking meanwhile. When the work is done, its answer is said as soon as the voice is free, and the next spoken turn is told what it was. Speaking over that answer stops the saying, not the work. The log shows `handed work to the agent's model` and `handed-over work done after … ms`, and the turn's timings line shows `handed work over`.
 4. Press the orb again to end the talk.
 
 Claude voice needs `ELEVENLABS_API_KEY` on this machine. **Test the connection** checks the key is there. Without it, the orb says so and talks turn by turn. The daemon's error log has a `[voice-live] … timings` line for each answer: after the silence that ends your turn, the time to the written words, to the agent's start, to its first words and to the first sound. A cut-in line, or a `voice played, no cut-in` line when you spoke only after the voice ended, gives the loudest microphone level heard while it played and the level speech had to pass to cut in.
@@ -232,14 +234,14 @@ Voice does three jobs: the **live talk**, **speech to text** (writing down what 
 | Provider | Jobs | Key in `.env` | Where its models and voices come from |
 |---|---|---|---|
 | This computer (`system`) | live talk (turn by turn), speech to text (Whisper or Parakeet), text to speech (Mac voices) | none | the installed voices |
-| Claude voice (`claude`) | live talk | none | the agent's own model; it hears and speaks through the other two jobs |
+| Claude voice (`claude`) | live talk | none | the agent's own model, or a lighter model to talk (Sonnet 5.5, Haiku 5.5) that hands real work to the agent's model; it hears and speaks through the other two jobs |
 | Qwen Live (`qwen`) | live talk | `QWEN_LIVE_API_KEY` | a fixed list |
 | ElevenLabs (`elevenlabs`) | speech to text, text to speech | `ELEVENLABS_API_KEY` | its API (models and voices); Scribe is fixed |
 | OpenAI (`openai`) | speech to text, text to speech | `OPENAI_API_KEY` | its API (models); its voices are a fixed list |
 
 In the Hub, open **Settings › Voice**:
 
-1. **Talk engine** picks the live talk's provider. When the engine has more than one model or any voices (Qwen Live), **Engine model** and **Engine voice** appear under it.
+1. **Talk engine** picks the live talk's provider. When the engine has more than one model or any voices (Qwen Live, Claude voice), **Engine model** and **Engine voice** appear under it.
 2. With **Claude voice**, two more rows appear: **Hears with** (speech to text) and **Speaks with** (text to speech). They list only the providers that can hear or speak inside a live talk. Under each, pick a model and, for speaking, a **Voice**. **Default** names the provider's own default. For speaking, the default is each agent's own voice.
 3. **Service keys** has a row for each provider that needs a key: paste it and press Enter or **Save**. A key that is set shows **Set** and **Replace**. Qwen Live keeps its key in its own group.
 
