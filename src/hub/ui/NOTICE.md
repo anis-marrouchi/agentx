@@ -56,3 +56,9 @@ The composer's context card (`../shell/ContextCard.tsx`, #2755) marks typed
 letters with the text match of [UI SDK](https://github.com/vercel-labs/ui)
 (`@ui-sdk/core`, Apache-2.0, Copyright 2026 Vercel, Inc.), used as a package and
 not copied. The card's look and code are ours.
+
+Hub parts inside an agent's answer (`../shell/AnswerSpec.tsx`, #2755) are
+drawn from a spec by [json-render](https://github.com/vercel-labs/json-render)
+(`@json-render/core` and `@json-render/react`, Apache-2.0, Copyright 2025
+Vercel Inc.), used as packages and not copied. The parts and their look are
+ours.
