@@ -189,7 +189,9 @@ export const APP_IDEAS_SCRIPT = `
 `
 
 export const APP_IDEAS_CSS = `
-.idp { display: grid; gap: 10px; }
+.idp { display: grid; gap: 10px; min-width: 0; }
+.idp *, .idp *::before, .idp *::after { box-sizing: border-box; }
+.idp-main { min-width: 0; }
 .idp-cap input, .idp-start select, .idp-start input {
   width: 100%; min-height: 44px; padding: 0 12px; font: inherit; font-size: 16px;
   border: var(--ax-border-w) solid var(--ax-border); border-radius: var(--ax-radius-sm); background: var(--ax-surface); color: var(--ax-text);
