@@ -22,7 +22,8 @@
     "paths": {
       "@/*": ["./src/*"],
       "ink": ["./node_modules/ink/build/index.d.ts"],
-      "@ui-sdk/core/text-match": ["./node_modules/@ui-sdk/core/dist/foundation/text/text-match.d.ts"]
+      "@ui-sdk/core/text-match": ["./node_modules/@ui-sdk/core/dist/foundation/text/text-match.d.ts"],
+      "@json-render/react/schema": ["./node_modules/@json-render/react/dist/schema"]
     },
     "jsx": "react-jsx"
   },
