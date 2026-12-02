@@ -13,7 +13,8 @@ import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, type
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
 import { AGENT_MODEL } from "@/voice/providers/claude"
-import { voiceProvider } from "@/voice/providers"
+import { VOICE_PROVIDERS, voiceProvider } from "@/voice/providers"
+import type { Transcriber } from "@/voice/providers/types"
 import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/providers/jobs"
 import { providerKey } from "@/voice/providers/keys"
 import { startsToolCall } from "@/voice/first-line"
@@ -278,9 +279,37 @@ export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice):
   return { id: tts.voice || own || fallback, ...(v.rate ? { rate: v.rate } : {}) }
 }
 
+/** One way to write speech down, named for the log. */
+export interface Ears { label: string; run: Transcriber }
+
+/**
+ * Speech to text that survives one failed request (#2902: turns 18 and 19
+ * of a 12-02 talk were lost to "fetch failed"): the picked provider is
+ * tried twice, then the other provider that can hear, when it has a key.
+ * A stopped turn (its signal aborted) is not retried.
+ */
+export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: string) => void): Transcriber {
+  const tries = [first, first, ...(other ? [other] : [])]
+  return async (wav, signal) => {
+    let failed: unknown
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        return await tries[i].run(wav, signal)
+      } catch (e: any) {
+        if (signal.aborted) throw e
+        failed = e
+        const next = tries[i + 1]
+        if (next) log(`[voice-live] speech to text failed on ${tries[i].label} (${String(e?.message ?? e).slice(0, 120)}), ${next === tries[i] ? "trying again" : `trying ${next.label}`}`)
+      }
+    }
+    throw failed
+  }
+}
+
 /** The ears and voice of a Claude voice talk (#2859): the speech-to-text
- *  and text-to-speech jobs' providers, ElevenLabs when none is picked. */
-export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf): Pick<ClaudeVoiceDeps, "transcribe" | "speak"> | { refuse: string } {
+ *  and text-to-speech jobs' providers, ElevenLabs when none is picked.
+ *  Hearing retries once, then falls back to the other provider (#2902). */
+export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, log: (line: string) => void = () => {}): Pick<ClaudeVoiceDeps, "transcribe" | "speak"> | { refuse: string } {
   const stt = liveSttJob(cfg.voice)
   const tts = liveTtsJob(cfg.voice)
   const ears = voiceProvider(stt.provider)
@@ -290,8 +319,13 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf): P
   for (const p of [ears, mouth]) {
     if (p.keyEnv && !keyOf(p.id)) return { refuse: `Claude voice needs the ${p.label} key (${p.keyEnv}).` }
   }
+  const spare = VOICE_PROVIDERS.find((p) => p.id !== ears.id && p.transcriber && (!p.keyEnv || keyOf(p.id)))
   return {
-    transcribe: ears.transcriber({ key: keyOf(ears.id) }, stt.model),
+    transcribe: sturdyTranscriber(
+      { label: ears.label, run: ears.transcriber({ key: keyOf(ears.id) }, stt.model) },
+      spare ? { label: spare.label, run: spare.transcriber!({ key: keyOf(spare.id) }, "") } : null,
+      log,
+    ),
     speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
   }
 }
@@ -301,7 +335,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
-  const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)))
+  const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log)
   if ("refuse" in io) return io
   return new ClaudeVoiceSession(socket, {
     agent, via, ...o.claude, ...io,
