@@ -105,7 +105,7 @@ Every turn the guest takes shows in your normal activity as channel `guest`, and
 - **`Join refused (429)`:** too many wrong codes from that address. Wait the minutes shown.
 - **`waiting for the host to approve the join`:** the card is still in the host's Approvals inbox.
 - **`no grant opens this`:** the host said no, ended the grant, or it reached its end date. Ask the host.
-- **`agent must be an agent on this node`:** the `--agent` id is not in your `agentx.json`. Run `agentx agents`.
+- **`agent must be an agent on this node`:** the `--agent` id is not in your `agentx.json`. Run `agentx agent list`.
 - **`Could not reach the daemon`:** `pause`, `resume`, `set` and `end` go through the running daemon, which also stops the guest's running turns. Start it.
 - **The guest's turn fails with `billing "api" needs ANTHROPIC_API_KEY in the agent's environment`:** the agent is set to bill your API key, but the daemon has none. Add `ANTHROPIC_API_KEY=…` to `.env` next to `agentx.json` and restart the daemon (`agentx daemon restart`). The run does not fall back to your sign-in.
 - **The guest's turns are refused with `autonomy "report" is only enforceable on the claude-code tier`:** `report` and `propose` need the agent on the `claude-code` tier. Use such an agent, or `act` with a narrow grant.
