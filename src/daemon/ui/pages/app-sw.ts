@@ -95,17 +95,18 @@ self.addEventListener('push', function (e) {
   };
   // A voice call (#1605): one notification per call that stays until
   // tapped, buzzes like a ring, and offers Decline. Its missed notice
-  // replaces it quietly.
+  // replaces it quietly. A call waiting for the busy widget (#2713) is
+  // the same notification, so the ring that follows replaces it.
   var call = d.call && typeof d.call.id === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(d.call.id) ? d.call : null;
   if (call) {
     opts.tag = 'call-' + call.id;
-    opts.renotify = call.state === 'ringing';
+    opts.renotify = call.state === 'ringing' || call.state === 'waiting';
     opts.data.callId = call.id;
     if (call.state === 'ringing') {
       opts.requireInteraction = true;
       opts.vibrate = [800, 400, 800, 400, 800, 400, 800, 1200, 800, 400, 800, 400, 800];
       opts.actions = [{ action: 'call-answer', title: 'Answer' }, { action: 'call-decline', title: 'Decline' }];
-    } else {
+    } else if (call.state !== 'waiting') {
       opts.silent = true;
     }
   }

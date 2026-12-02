@@ -69,6 +69,8 @@ describe("a call while the widget is busy", () => {
     expect(calls.get(call.id)?.status).toBe("ringing")
     expect(titles()).toEqual(["Call waiting: Writer"])
     expect(notices[0].message).toMatch(/^Pick a launch date\n.*busy/)
+    // Tagged as the call, so the phone keeps one notification for it (#2713).
+    expect(notices[0].ring).toMatchObject({ callId: call.id, state: "waiting" })
 
     // Free: the ring time runs from the poll where the widget first shows it.
     await poll(cfg.ringSeconds * 1000, { showing: call.id })

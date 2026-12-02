@@ -22,6 +22,8 @@ class MainActivity : Activity() {
         if (prefs.placesOn) Jobs.syncNow(this)
         Updates.schedule(this)
         openApp(this, prefs)
+        // Over the app: a Hub on the home screen takes the calls (#2713).
+        RingSetupActivity.showIfHubApp(this)
         finish()
     }
 

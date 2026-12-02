@@ -213,6 +213,7 @@ describe("PushRelayAdapter", () => {
 
   it("reads a relayed ring only when well formed", () => {
     expect(channelRing({ callId: "call-1", state: "missed", urgent: 1 })).toEqual({ callId: "call-1", state: "missed", urgent: false })
+    expect(channelRing({ callId: "call-1", state: "waiting", urgent: true })).toEqual({ callId: "call-1", state: "waiting", urgent: true })
     expect(channelRing({ callId: "x/../y", state: "ringing" })).toBeUndefined()
     expect(channelRing({ callId: "call-1", state: "answered" })).toBeUndefined()
     expect(channelRing("call-1")).toBeUndefined()

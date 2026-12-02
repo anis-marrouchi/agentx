@@ -18,6 +18,12 @@ object AgentCallLogic {
 
     fun callIdFromTag(tag: String?): String? = tag?.let { TAG.find(it)?.groupValues?.get(1) }
 
+    /** The Hub added to the home screen is a WebAPK. Chrome gives a WebAPK
+     *  the page's notifications before it asks this app, so while one opens
+     *  the Hub's address a call only shows as a notification (#2713).
+     *  [handlers]: the packages that open that address. */
+    fun hubWebApks(handlers: List<String>): List<String> = handlers.filter { it.startsWith("org.chromium.webapk.") }.distinct()
+
     /** The ringing push offers Answer; its missed notice replaces it with none. */
     fun isRinging(actionTitles: List<String>): Boolean = actionTitles.any { it.trim().equals("Answer", ignoreCase = true) }
 
