@@ -1,0 +1,37 @@
+import { createRoot } from "react-dom/client"
+import { version } from "react"
+import ChatMarkdown from "../shell/ChatMarkdown"
+import { AX_TOKENS_CSS } from "../../daemon/ui/tokens"
+
+const md = `## Release check for #2755
+
+The Hub moved to a new **React** version. Here is what I checked:
+
+1. Type check: \`tsc --noEmit\` is clean
+2. Unit tests: 858 passed
+3. Hub build: ok
+
+| Check | Result |
+| --- | --- |
+| Linux | pass |
+| macOS | pass |
+
+\`\`\`ts
+export function greet(name: string) {
+  return \`Hello, \${name}\`
+}
+\`\`\`
+
+> Next step: a live look at the Hub. See [the issue](https://github.com/anis-marrouchi/agentx/issues/2755).
+`
+const theme = new URLSearchParams(location.search).get("theme") ?? "light"
+document.documentElement.setAttribute("data-theme", theme)
+const style = document.createElement("style")
+style.textContent = AX_TOKENS_CSS + "body{margin:0;background:var(--ax-bg,#fff)}"
+document.head.appendChild(style)
+document.title = "react " + version
+createRoot(document.getElementById("root")!).render(
+  <div className="ax-hub" style={{ padding: 24, width: 720 }}>
+    <ChatMarkdown md={md} streaming={false} />
+  </div>,
+)
