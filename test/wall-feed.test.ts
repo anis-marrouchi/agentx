@@ -2825,6 +2825,37 @@ describe("The Workflows page on the Wall (#1445)", () => {
     await f.settle()
     expect(f.el("wall-failures").innerHTML).toContain('href="#page=workflows&amp;w-open=support-reply"')
   })
+
+  it("Failures follows orca-design: folds with counts, hairline rows capped at 3, N times in words, one action, issue titles shown (#2101 batch 10)", async () => {
+    const fail = (agentId: string, count: number) => ({ agentId, count, status: "error", lastAt: NOW - 600e3, lastTaskId: `t-${agentId}`, node, error: `boom ${agentId}` })
+    const data = { ...WALL, failures: [fail("cx", 3), fail("reviewer", 1), fail("sales", 2), fail("ops", 1)],
+      reported: [{ label: "incident", node: { name: "node-a" }, unread: [], truncated: [], groups: [
+        { signature: "disk full", count: 4, lastAt: NOW - 60e3, url: "https://example.com/demo/ops/issues/9", ref: "#9", title: "Disk full on box 2" },
+      ] }] }
+    const f = openWall({ hash: "#status=open&view=failures", data, wfRuns: RUNS })
+    await f.settle()
+    const html = f.el("wall-failures").innerHTML
+    expect(html).toContain('data-fold="fail.agents"')
+    expect(html).toMatch(/Agent runs, last 24 h<\/span><span class="ax-af-count"[^>]*>4</)
+    expect(html).toContain('data-cap="fail.agents"')
+    expect(html).toContain("3 times")
+    expect(html).not.toContain("×")
+    expect(html).toContain(">Open last run</a>")
+    expect(html).toContain("Disk full on box 2")
+    expect(html).not.toContain('title="Disk full on box 2"')
+    expect(html).toContain(">Open #9</a>")
+    expect(html).not.toContain("Loading…")
+    expect(html).not.toContain('class="wf"')
+  })
+
+  it("Failures shows skeleton rows, not Loading…, while the cron list loads (#2101 batch 10)", async () => {
+    const f = openWall({ hash: "#status=open&view=failures", live: new Promise(() => {}) as unknown })
+    await f.settle()
+    const html = f.el("wall-failures").innerHTML
+    expect(html).toContain('aria-label="Loading cron runs, last 24 h"')
+    expect(html).toContain("ax-af-skeleton")
+    expect(html).not.toContain("Loading…")
+  })
 })
 
 describe("The People page on the Wall (#1441)", () => {

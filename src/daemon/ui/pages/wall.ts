@@ -744,10 +744,21 @@ a.lt__wk:hover { background: var(--ax-surface-3); }
 .wl td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .wl a { color: var(--ax-text); }
 .ax-wall__failures { padding: 12px 16px; }
-.wf { border: 1px solid var(--ax-border); border-radius: var(--ax-radius-lg); padding: 10px 12px; margin-bottom: 10px; }
-.wf h3 { margin: 0 0 6px; font-size: var(--ax-fs); }
-.wf ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--ax-fs-sm); }
-.wf .err { color: var(--ax-text-2); font-family: var(--ax-mono); font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
+/* Failures (#2101 batch 10, orca-design): fold headers, hairline rows, one action per row. */
+.wfail + .wfail { margin-top: 8px; }
+.wfail__rows { list-style: none; padding: 0; margin: 0; }
+.wfail__row { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-bottom: 1px solid var(--ax-border); }
+.wfail__row:last-child { border-bottom: 0; }
+.wfail__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wfail__name { font-size: var(--ax-fs); font-weight: 600; color: var(--ax-text); overflow-wrap: anywhere; }
+.wfail__meta { font-size: var(--ax-fs-sm); color: var(--ax-muted); }
+.wfail__id { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); }
+.wfail__err { font-size: var(--ax-fs-sm); color: var(--ax-text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wfail__err.is-mono { font-family: var(--ax-mono); font-size: var(--ax-fs-xs); }
+.wfail__act { flex: none; }
+.wfail__note { padding: 6px; }
+.wfail__skel { padding: 2px 0; }
+@media (max-width: 640px) { .wfail__row { flex-wrap: wrap; } .wfail__act { margin-left: auto; } }
 
 /* Narrow widths: the column order is set in wall-space.ts. */
 @media (max-width: 640px) {

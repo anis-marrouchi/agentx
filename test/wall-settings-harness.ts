@@ -1,6 +1,8 @@
 import { renderWallPage } from "../src/daemon/ui/pages/wall"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
 import { CRON_VALUE_SCRIPT } from "../src/daemon/ui/cron-value"
+import { injectFns } from "../src/daemon/ui/inject"
+import { HUB_FOLDS_FNS } from "../src/daemon/ui/pages/hub-folds"
 
 // The Hub page's real script against a stubbed DOM and fetch, for the
 // Settings tests (#1428): test/wall-settings*.test.ts.
@@ -40,7 +42,8 @@ export type Route = (url: string, init: any) => Reply | undefined
 export function openWall(opts: { hash: string; owner?: boolean; business?: boolean; signIn?: boolean; route?: Route; hubPages?: string[] }) {
   const page = renderWallPage({ owner: opts.owner ?? true, business: opts.business, signIn: opts.signIn })
   const cfg = /<script>window\.AX_WALL_SETTINGS = (.*?);<\/script>/.exec(page)
-  const script = CRON_VALUE_SCRIPT + "\n" + WALL_PAGE_SCRIPT
+  // As on the page (wall.ts): the fold helpers are defined before the page script.
+  const script = injectFns(HUB_FOLDS_FNS) + "\n" + CRON_VALUE_SCRIPT + "\n" + WALL_PAGE_SCRIPT
   const els = new Map<string, any>()
   let paints = 0
   const classes = () => { const s = new Set<string>(); return { toggle: (c: string, on?: boolean) => { (on ?? !s.has(c)) ? s.add(c) : s.delete(c); return s.has(c) }, contains: (c: string) => s.has(c), add: (c: string) => s.add(c), remove: (c: string) => s.delete(c) } }
