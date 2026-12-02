@@ -102,7 +102,7 @@ One-time setup on the phone:
 2. **Phone, optional:** to let urgent calls through Do Not Disturb as well, open **Settings › Apps › AgentX › Notifications › Urgent agent calls** and turn on **Override Do Not Disturb**. The channel appears after the first urgent call.
 3. **Phone:** on Xiaomi, POCO and other phones that close apps in the background, allow AgentX to start by itself and set its battery use to **No restrictions**, for Chrome too. On a Xiaomi phone, **Let AgentX ring when closed** opens after pairing and from a long press on the app icon: it opens each of these screens for you, and shows how to lock AgentX in Recents.
 
-The call reaches the app through the phone app's notifications, so Chrome must be allowed to send them. If the app can't ring (another call is on), the usual notification shows instead.
+The call reaches the app through the phone app's notifications, so Chrome must be allowed to send them. Do not also add the Hub to the home screen from Chrome: Chrome then gives the calls to that home-screen Hub first, and they only show as a notification. While it is there, the AgentX app asks you to remove it each time you open the app. If the app can't ring (another call is on), the usual notification shows instead.
 
 ### Make the phone ring like a call
 
@@ -126,7 +126,7 @@ On phones that close apps in the background (Xiaomi, POCO, Huawei and others), a
 
 A second agent can call while you talk to the first. It works like call waiting on a phone:
 
-- **You** get a notification at once, with a sound: **Call waiting: Ops**, then the reason. The call you are in carries on. Nothing rings yet.
+- **You** get a notification at once, with a sound: **Call waiting: Ops**, then the reason. The call you are in carries on. Nothing rings yet. On the phone it is the call's own notification: when the call rings, the ring replaces it, so one call shows once.
 - **The calling agent** is told that you are busy in another call, and with which agent. It is also told that its call waits, so it doesn't call again, and until what time, for example `14:10 CET (in 10 min)`. The time is in the time zone of the computer that runs AgentX, and names it.
 - **When you hang up**, the waiting call rings on the pill, and its ring time starts then. If several agents wait, they ring one at a time, oldest first.
 - **While you stay busy**, you get the notification again every 5 minutes (`calls.busy.retryMinutes`).
@@ -288,6 +288,7 @@ To check where calls ring:
 - **The app says `This call is not on this computer`**: the agent runs on another computer than the one that hosts the phone app. Answer it in AgentX Voice there.
 - **The app says `Answered somewhere else` or `Missed call`**: the call was answered on the Mac, or rang out, before you tapped.
 - **The Android phone rings only while it is unlocked**: older daemons sent the call's push at normal urgency, which a locked, dozing phone holds back until it wakes. Calls now go out at high urgency. If it still does not ring, on a Xiaomi phone run **Let AgentX ring when closed** (long-press the app icon), and let Chrome run in the background without battery limits.
+- **The Android phone shows a call as a notification and never rings, locked or not**: the Hub is on the home screen as well as the AgentX app, and Chrome gives that home-screen Hub the call first. Open the AgentX app and tap **Remove it**, or uninstall the Hub icon from the home screen. `adb shell dumpsys notification` shows the call under a package named `org.chromium.webapk.…` when this is the cause.
 - **The Android call screen shows only as a banner on the lock screen**: on Android 14 or later, allow **Settings › Apps › AgentX › Full screen notifications**. To check, run `adb logcat -s AgentXCall` during a call: the line `full-screen intent allowed: false` means it is still off.
 - **The agent says you are busy, but you are not in a call**: AgentX Voice was in a turn of yours or recording. The call rings as soon as that ends.
 - **`has no call waiting or ringing`**: the agent tried to withdraw a call that was already answered, missed or ended.

@@ -80,6 +80,12 @@ How to build, install, pair and use it, step by step:
   3. AgentX locked in Recents (hold it in Recents, tap the lock).
   4. Full-screen notifications allowed (Android 14+).
   The pairing log line names the phone and its Android version.
+  On any phone, a Hub added to the home screen (a WebAPK that opens the
+  Hub's address) takes the calls: Chrome hands a page's notifications to
+  its WebAPK before it asks this app (`NotificationPlatformBridge`). While
+  one is there, the screen opens at every app open, steps 1-3 shown on
+  Xiaomi only, with a first step whose button opens the WebAPK's app info
+  page to uninstall it.
 - `TalkActivity` is **Talk to AgentX** (#1664), with its own launcher icon
   and a long-press shortcut: it rings a Bluetooth watch or headset with a
   self-managed call (`TalkConnectionService`). Only the incoming direction
