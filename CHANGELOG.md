@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.366.3](https://github.com/anis-marrouchi/agentx/compare/v0.366.2...v0.366.3) (2026-12-02)
+
+
+### Performance Improvements
+
+* **voice:** lean spoken turns and a 40k voice session cap ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902) step 1) ([#2904](https://github.com/anis-marrouchi/agentx/issues/2904)) ([59880a0](https://github.com/anis-marrouchi/agentx/commit/59880a0098353e458cb42ffcee4959a7ec39d106))
+
 ## [0.366.2](https://github.com/anis-marrouchi/agentx/compare/v0.366.1...v0.366.2) (2026-12-02)
 
 
