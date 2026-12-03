@@ -354,6 +354,10 @@ export interface HaDraw {
   /** The row's buttons: Stop (working) and "…"; "menu" is the "…" alone
    *  (the phone, #2144 PR 2: Stop needs app:live there). */
   acts?: boolean | "menu"
+  /** Needs you's heading number when known: Waiting on you's number, the
+   *  one the desktop shows (#2651; the phone's /api/app/hub/agents `waiting`).
+   *  Without it, the heading counts the group's rows. */
+  needs?: number
 }
 
 /** Where a row goes: a working row its run's Task page, `runHref(row)`
@@ -500,9 +504,10 @@ export function haListHtml(m: HaModel, cur: string, open: boolean | HaOpen, esc:
       : ""
     // Needs you and Working start open, as in the approved mock; the rest start folded.
     const isOpen = g.id === "needs" || g.id === "working" ? op[g.fold as keyof HaOpen] !== false : !!op[g.fold as keyof HaOpen]
+    const n = g.id === "needs" && o && typeof o.needs === "number" ? o.needs : all.length
     body += '<details class="ha__fold" data-key="g:' + g.id + '" data-ha-open="' + g.fold + '"' + (isOpen ? " open" : "") + ">" +
       '<summary class="ha__h">' + (ic["chevron-right"] ? '<span class="ha__chev" aria-hidden="true">' + ic["chevron-right"] + "</span>" : "") +
-      '<span class="ha__ht">' + g.label + '</span><span class="ha__hn" data-n="' + all.length + '">' + all.length + "</span></summary>" + list + more + "</details>"
+      '<span class="ha__ht">' + g.label + '</span><span class="ha__hn" data-n="' + n + '">' + n + "</span></summary>" + list + more + "</details>"
   }
   // Empty, with its action (#2152): set the first agent up.
   if (!body) body = '<div class="ax-af-empty" data-key="empty"><strong>No agents yet.</strong><span>An agent answers your messages and runs your work.</span><a class="ax-btn ax-btn--ghost" href="#page=agents">Set up an agent</a></div>'

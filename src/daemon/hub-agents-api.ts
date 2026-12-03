@@ -7,31 +7,41 @@
 
 import type { IncomingMessage, ServerResponse } from "http"
 import { listInbox } from "@/approvals/inbox"
-import { readOwnerList } from "@/desk/owner-list"
+import { readOwnerList, type OwnerList } from "@/desk/owner-list"
 import { hubAgentRows, type HaModel, type HaNeed, type HaWorker } from "./ui/pages/hub-agents"
 import { liveWorkCount, ltPlain, ltTitle, type LtNode, type LtTask } from "./ui/pages/wall-tree"
 import { ltRunIndex, ltWorkersOf } from "./ui/pages/wall-tree-workers"
 
-/** What waits on the owner, one entry per item, with the agent that asks. */
-export function hubNeeds(root: string, node: { url: string; name: string }): HaNeed[] {
+/** What waits on the owner, one entry per item, with the agent that asks.
+ *  `owner` is the owner's one list when the caller already read it. */
+export function hubNeeds(root: string, node: { url: string; name: string }, owner?: OwnerList): HaNeed[] {
   const out: HaNeed[] = []
   const seen = new Set<string>()
   for (const i of listInbox({ root }, { includeSnoozed: true }).items) {
     seen.add(i.key)
     out.push({ key: i.key, title: i.title, agent: i.raised_by, at: Date.parse(i.created_at) || 0, snoozed: i.snoozed_until ? Date.parse(i.snoozed_until) || 1 : 0 })
   }
-  for (const c of readOwnerList({ root }, node).items || []) {
+  for (const c of (owner ?? readOwnerList({ root }, node)).items || []) {
     if (seen.has(c.key) || !c.key.startsWith("request:")) continue
     out.push({ key: c.key, title: c.title, agent: c.agent, at: Date.parse(c.askedAt || "") || 0 })
   }
   return out
 }
 
-/** The rows, from a live snapshot's nodes (board-dashboard's buildLiveSnapshot, quick). */
-export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { at: string } {
+/** Waiting on you's number: the items of the owner's one list, counted as
+ *  the desktop's menu counts them (src/hub/waiting.ts waitingCount: every
+ *  item with a key), so the phone and the desktop show one number (#2651). */
+export function hubWaitingCount(owner: OwnerList): number {
+  return (owner.items || []).filter((i) => i && i.key).length
+}
+
+/** The rows, from a live snapshot's nodes (board-dashboard's buildLiveSnapshot, quick).
+ *  `waiting` is Waiting on you's number, the one the desktop shows. */
+export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { at: string; waiting: number } {
   const title = (t: LtTask) => ltTitle(t, null)
-  const model = hubAddWorkers(hubAgentRows(nodes || [], hubNeeds(root, node), now, dayStart, title, ltPlain, liveWorkCount(nodes || [])), nodes || [], now, title)
-  return { ...model, at: new Date(now).toISOString() }
+  const owner = readOwnerList({ root }, node)
+  const model = hubAddWorkers(hubAgentRows(nodes || [], hubNeeds(root, node, owner), now, dayStart, title, ltPlain, liveWorkCount(nodes || [])), nodes || [], now, title)
+  return { ...model, waiting: hubWaitingCount(owner), at: new Date(now).toISOString() }
 }
 
 /** Each working row's workers (#2145), as the old Hub's live tree finds

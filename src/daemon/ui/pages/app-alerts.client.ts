@@ -22,6 +22,8 @@ export const APP_ALERTS_SCRIPT = `
   panel.innerHTML = '<h2>Alerts</h2>' +
     '<div class="fx-card"><div class="fx-row"><h3>Notifications on this phone</h3><span id="al-pill" class="fx-pill"></span></div>' +
     '<p id="al-text" class="fx-muted">Checking…</p>' +
+    // When notifications cannot be on, one link to the steps that fix it (#2651).
+    '<p id="al-help" hidden><a href="https://agentx-docs.pages.dev/dashboard/mobile-alerts#if-something-is-wrong" target="_blank" rel="noopener">How to fix this</a></p>' +
     '<div class="fx-row fx-gap"><button type="button" id="al-btn" class="fx-btn fx-primary" hidden></button></div>' +
     SWITCHES.map(function (w) {
       return '<div id="' + w.id + '" class="fx-row al-finish" hidden><p id="' + w.id + '-l">' + w.label + '<small>' + w.hint + '</small></p>' +
@@ -92,6 +94,7 @@ export const APP_ALERTS_SCRIPT = `
     pill.textContent = state === 'on' ? 'On' : state === 'off' ? 'Off' : 'Unavailable';
     pill.className = 'fx-pill ' + (state === 'on' ? 'fx-on' : state === 'off' ? 'fx-warn' : 'fx-off');
     text.textContent = message;
+    document.getElementById('al-help').hidden = state !== 'na';
     btn.hidden = !action;
     // Settable before notifications are turned on, so it is ready then.
     SWITCHES.forEach(function (w) {

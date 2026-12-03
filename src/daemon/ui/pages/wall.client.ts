@@ -114,7 +114,7 @@ import { HUB_STATUS_SCRIPT } from "./hub-status.client"
 import { hubRegistry, hubPlanEngines, hubApiEngines, hubTokenEngines, hubTokens, hubEngineShort, hubEngineFull, hubAgentsShown, hubEnginesInUse, hubUsageRows, hubEngineTone, hubSpendView, hubUsd, hubSpan, hubStatusWord, hubIn, hubAgo, hubClock, hubEngineChipHtml, hubAccountRowsHtml, hubRowsHtml, hubUnreadHtml, hubEnginePopHtml, hubUsageChipHtml, hubUsagePopHtml, hubAgentsPopHtml, hubUseWithEmails } from "./hub-status-usage"
 import { HUB_USAGE_SCRIPT } from "./hub-status-usage.client"
 import { HUB_OPERATIONS_SCRIPT } from "./hub-operations"
-import { ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltRequestId, ltIssueRef, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml } from "./wall-tree"
+import { ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltRequestId, ltIssueRef, ltIsPath, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml } from "./wall-tree"
 import { ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltWorkersHtml } from "./wall-tree-workers"
 import { mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml } from "./wall-machines"
 import { engineIconKey, engineIcon } from "./engine-icons"
@@ -150,7 +150,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ taskHash, taskRedirect, taskFallback })}
   ${injectFns({ hubRegistry, hubPlanEngines, hubApiEngines, hubTokenEngines, hubTokens, hubEngineShort, hubEngineFull, hubAgentsShown, hubEnginesInUse, hubUsageRows, hubEngineTone, hubSpendView, hubUsd, hubSpan, hubStatusWord, hubIn, hubAgo, hubClock, hubEngineChipHtml, hubAccountRowsHtml, hubRowsHtml, hubUnreadHtml, hubEnginePopHtml, hubUsageChipHtml, hubUsagePopHtml, hubAgentsPopHtml, hubUseWithEmails })}
   ${injectFns({ hubAccountsText, hubLastMoveText, hubAccountLabel, hubAccountsHtml, hubAccountDialogHtml, hubAutoSwitchText, hubAccountLoginHtml, hubAccountsLoginRunning, hubAccountsTyping, hubConnState, hubEngines, hubEngineName, hubCliText, hubCliHtml, hubRunsWord, hubCliSavedText, hubCliWaitText })}
-  ${injectFns({ ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltRequestId, ltIssueRef, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml })}
+  ${injectFns({ ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltRequestId, ltIssueRef, ltIsPath, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml })}
   ${injectFns({ ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltWorkersHtml })}
   ${injectFns({ mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml })}
   ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml })}

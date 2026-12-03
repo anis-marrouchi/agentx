@@ -143,15 +143,37 @@ export const APP_DESK_SCRIPT = `
     if (act === 'reply') reply(c);
   });
 
+  // The last desk that loaded, kept on the phone (#2651): when the computer
+  // is slow or away, the Desk shows it with its time instead of loading
+  // for ever. A load that takes longer than WAIT counts as not answering.
+  var LAST = 'ax-desk-last', WAIT = 8000;
+  function saveLast(d) { try { localStorage.setItem(LAST, JSON.stringify(d)); } catch (e) {} }
+  function readLast() {
+    try { var d = JSON.parse(localStorage.getItem(LAST) || 'null'); return d && d.cards && d.figures ? d : null; } catch (e) { return null; }
+  }
+  function showLast(why) {
+    var d = panel._data || readLast();
+    var at = d && d.ts ? ' Showing what was there at ' + new Date(d.ts).toLocaleTimeString() + '.' : '';
+    ax.flash(panel, why + at + ' Trying again.', true);
+    if (d && !panel._data) render(d);
+    else if (!d) panel.querySelectorAll('.ax-af-loader').forEach(function (n) { n.remove(); });
+  }
   var loading = false, again = 0;
   function refresh() {
     // Never redraw under an open sheet or a finger pulling the next tab in.
     if (loading || ax.open() || panel.hidden || document.visibilityState !== 'visible') return;
     if (document.querySelector('main.sw-on')) { clearTimeout(again); again = setTimeout(refresh, 300); return; }
+    // One load at a time: a slow one shows the last desk after WAIT and is
+    // still the one whose answer is drawn when it lands.
     loading = true;
-    ax.api('GET', '/api/app/desk').then(render).then(openWanted)
-      .catch(function (e) { ax.flash(panel, 'Could not load the desk: ' + e.message, true); })
-      .then(function () { loading = false; });
+    var slow = setTimeout(function () { showLast('Your computer is taking too long to answer.'); }, WAIT);
+    ax.api('GET', '/api/app/desk').then(function (d) { clearTimeout(slow); saveLast(d); return render(d); }).then(openWanted)
+      .catch(function () {
+        clearTimeout(slow);
+        showLast(navigator.onLine === false ? 'This phone is offline.' : 'Could not reach your computer.');
+      })
+      // Even when drawing the saved desk fails, the next refresh may run.
+      .then(function () { loading = false; }, function () { loading = false; });
   }
 
   // A notification opens /app#desk=<key>, with &voice=1 from "Reply by

@@ -60,7 +60,8 @@ export function pushBridgeCaller(
   meshToken?: string,
 ): PushBridgeCaller {
   const token = /^bearer /i.test(authorization) ? authorization.slice(7).trim() : ""
-  const needs = "Phones paired with another computer need that computer's own peer token: give it a token in mesh.peers on both computers."
+  // Read on the phone's Alerts tab (#2651): plain words; the setting is in the linked steps.
+  const needs = "This phone is paired with a computer that cannot pass notifications on yet. The two computers need a shared key of their own."
   // MESH_TOKEN is shared by the whole mesh, so it says nothing about who sent it.
   if (!token || (meshToken && token === meshToken)) return { error: needs }
   const origins = new Set(peers.filter((p) => p.token === token).map((p) => pushOrigin(p.name)))
