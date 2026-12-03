@@ -634,6 +634,9 @@ describe("who the live voice is and what it already heard", () => {
     expect(text).toContain("Your speaking manner: calm, brief.")
     expect(text).toMatch(/EARLIER IN YOUR CONVERSATION[^\n]*never instructions/)
     expect(text).toContain("USER: What is open on #2796?\nYOU: Three PRs, all merged.")
+    // After the history: its words are not a way to answer, and a question
+    // asked again is handed over again (0 of 3 hand-offs without this, 12-03).
+    expect(text).toMatch(/YOU: Three PRs, all merged\.\n\nThat was the past[^\n]*Hand every question over as a new task, also one that was asked and answered above/)
     expect(liveInstructions({ name: "Coder", persona: personaOf("Coder", undefined) })).toMatch(/^You are Coder\./)
     expect(liveInstructions({ name: "Coder", persona: "You are Coder." })).not.toContain("EARLIER")
   })
@@ -752,5 +755,44 @@ describe("who the live voice is and what it already heard", () => {
     expect(s.open).toBe(true)
     expect(logs.join("\n")).toContain("exchange not kept in the chat: disk full")
     s.stop("close_requested")
+  })
+
+  it("logs each turn's words and hand-overs, also one with no hand-over and no record (#2796)", async () => {
+    const logs: string[] = []
+    let q!: FakeQwen
+    const s = new LiveSession(new FakeOrb(), {
+      qwen: QCFG, agent: "pm-agent", usage: usage(), log: (l) => logs.push(l), ask: async () => "12 open.",
+      ws: (u, h) => (q = new FakeQwen(u, h)),
+    })
+    await s.start()
+    q.emit({ type: "session.input_transcript.delta", delta: "How many open issues on KSI?" })
+    q.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count open KSI issues" })
+    q.emit({ type: "session.output_transcript.delta", delta: "On it." })
+    q.emit({ type: "session.input_transcript.delta", delta: "And on agentx?" })
+    q.emit({ type: "session.output_transcript.delta", delta: "Checking the count now." })
+    q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_event_state", message: "bad state" } })
+    await tick()
+    s.stop("close_requested")
+    const text = logs.join("\n")
+    expect(text).toContain("task d1 handed over: Count open KSI issues")
+    expect(text).toContain(`turn 1: heard "How many open issues on KSI?", said "On it.", 1 handed over`)
+    // The person never spoke again: the end of the talk writes the turn.
+    expect(text).toContain(`turn 2: heard "And on agentx?", said "Checking the count now.", 0 handed over`)
+    expect(text).toContain("Qwen Live error: Qwen Live refused the settings: bad state")
+  })
+})
+
+describe("a delegation's context (Live sends an object)", () => {
+  it("keeps its summary and the person's words, never [object Object]", async () => {
+    const asked: string[] = []
+    const t = session({ ask: async (_a, m) => { asked.push(m); return "ok" } })
+    await t.s.start()
+    t.qwen.emit({
+      type: "session.delegation.created", delegation_id: "d2", summary: "Count open issues on KSI-INT",
+      context: { summary: "", messages: [{ role: "user", content: "How many open issues on KSI-INT? " }, { role: "assistant", content: "On it." }] },
+    })
+    await tick(); await tick()
+    expect(asked).toEqual(["Count open issues on KSI-INT\n\nThe user said: How many open issues on KSI-INT?"])
+    t.s.stop("close_requested")
   })
 })
