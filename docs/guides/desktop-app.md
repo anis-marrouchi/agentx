@@ -122,6 +122,12 @@ agentx desktop orb --undo
 
 It turns off **Open at login** for the AgentX app and hides its orb, quits it, turns the AgentX Voice login item back on and starts AgentX Voice. Only the app can remove its own login item, so the undo starts it once in the background for a few seconds and quits it again. AgentX.app stays installed, and a copy the switch renamed stays renamed. To check, look under System Settings → General → Login Items.
 
+### Open a page from a link
+
+A link of the form `agentx://open?path=/hub/...` opens that dashboard page in the app's window. For example, `agentx://open?path=/hub` opens the Hub. The app registers `agentx://` links with the system when it starts.
+
+The link only opens pages. A path must start with one `/` and stay on the dashboard; any other link, or any other command after `agentx://`, is ignored and written to the log file. A link that starts the app opens its page once the window is ready.
+
 ## Settings
 
 | Setting | Where | Default | What it does |
