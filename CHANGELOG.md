@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.376.0](https://github.com/anis-marrouchi/agentx/compare/v0.375.7...v0.376.0) (2026-12-03)
+
+
+### Features
+
+* **hub:** engine card says state, request and run time ([#2641](https://github.com/anis-marrouchi/agentx/issues/2641)) ([#3005](https://github.com/anis-marrouchi/agentx/issues/3005)) ([3947aa4](https://github.com/anis-marrouchi/agentx/commit/3947aa465676528f4250c04a700c343a5c77dff4))
+
+
+### Bug Fixes
+
+* **app:** Desk gives up a hung load after 8 s, so retries run ([#2651](https://github.com/anis-marrouchi/agentx/issues/2651)) ([#3004](https://github.com/anis-marrouchi/agentx/issues/3004)) ([cecf4b7](https://github.com/anis-marrouchi/agentx/commit/cecf4b7943212c9379da16218ece0f73a93c1413))
+* **app:** phone Needs you = desktop number, last-known Desk, plain words ([#2651](https://github.com/anis-marrouchi/agentx/issues/2651) PR 2) ([#2992](https://github.com/anis-marrouchi/agentx/issues/2992)) ([c6fbae1](https://github.com/anis-marrouchi/agentx/commit/c6fbae19bb71bebec8d6dac3fdd39ce1663d3606))
+
 ## [0.375.7](https://github.com/anis-marrouchi/agentx/compare/v0.375.6...v0.375.7) (2026-12-03)
 
 
