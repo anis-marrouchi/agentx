@@ -43,6 +43,8 @@ describe("guestCommand", () => {
     "add a line about Nadia to the notes",
     "invite Bob",
     "Nadia, what is on my list",
+    "get Nadia here please",
+    "add Nadia's notes to the doc",
   ])("%s is no command", (text) => {
     expect(guestCommand(text, AGENTS)).toBeNull()
   })
@@ -218,6 +220,25 @@ describe("ClaudeVoiceSession with guests (#2979)", () => {
     expect(await s.guest("invite", "pm-agent")).toBe(false)
     expect(await s.guest("invite", "devops-agent")).toBe(true)
     expect(s.members).toEqual(["pm-agent", "devops-agent"])
+  })
+
+  it("the route's invite from inside the host's own turn does not wait for that turn (no deadlock)", async () => {
+    let invited: boolean | undefined
+    let session: ClaudeVoiceSession
+    const { s, said, say } = talkWithGuests({}, {
+      // The host calls the route mid-turn, as the skill's curl does.
+      ask: async (agent, _m, on) => {
+        if (agent === "pm-agent" && invited === undefined) invited = await session.guest("invite", "nadia")
+        on.onText("Bringing her in.")
+        return "Bringing her in."
+      },
+    })
+    session = s
+    await s.start()
+    await say("Hakim, can you get her on here", 1)
+    await until(() => said.length >= 2, 2000).catch(() => { throw new Error(JSON.stringify(said)) })
+    expect(invited).toBe(true)
+    expect(said).toEqual([{ voice: "host", text: "Bringing her in." }, { voice: "nadia", text: "Hi, Nadia here. I'm listening." }])
   })
 
   it("the guests route needs loopback or a mesh token, like the other talk controls", () => {

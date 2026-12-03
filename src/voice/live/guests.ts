@@ -54,12 +54,23 @@ export function guestCommand(text: string, agents: Addressable[]): GuestCommand 
       const m = re.exec(said)
       if (!m) continue
       const name = m[1].replace(/^(?:the agent |agent )/, "").trim()
-      // The name alone, set off as address.ts expects a misheard name.
+      // The name alone, set off as address.ts expects a misheard name. It
+      // must be the whole of what was captured: "get Nadia here please" is
+      // a sentence about Nadia, not a command.
       const agent = findAddressed(`${name},`, agents)
-      if (agent && name.split(" ").length <= 3) return { kind, agent }
+      if (agent && wholeName(name, agent)) return { kind, agent }
     }
   }
   return null
+}
+
+const words = (s: string): string => s.toLowerCase().replace(/^@/, "").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim()
+
+/** True when `name` is one of the agent's names, or one word (a misheard
+ *  name findAddressed matched one letter off). */
+function wholeName(name: string, agent: Addressable): boolean {
+  const n = words(name)
+  return !n.includes(" ") || [agent.id, agent.name ?? "", ...(agent.mentions ?? [])].map(words).includes(n)
 }
 
 /** The guest a turn is addressed to (it starts with the guest's name), or null. */

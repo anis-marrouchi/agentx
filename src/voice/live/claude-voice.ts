@@ -578,44 +578,48 @@ export class ClaudeVoiceSession {
   get members(): string[] { return [this.d.agent, ...this.guests.map((g) => g.id)] }
 
   /** Invites an agent into the talk, or lets it go (#2979): the orb's
-   *  button and the HTTP route. False when the agent is unknown, is the
-   *  host, or the talk is over. */
+   *  button and the HTTP route. The change is made at once, since the host
+   *  may call the route from inside its own turn; the greeting is said once
+   *  the floor is free. False when the agent is unknown, is the host, or
+   *  the talk is over. */
   async guest(kind: "invite" | "remove", agentId: string): Promise<boolean> {
     const agent = this.d.agents?.().find((a) => a.id === agentId)
     if (this.ended || !agent || agent.id === this.d.agent) return false
-    while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
-    if (this.ended) return false
-    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
-    await this.guestChange(t, kind, agent)
+    const said = this.changeGuests(kind, agent)
+    void (async () => {
+      while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+      if (this.ended) return
+      const t: Turn = { n: ++this.turns, agent: said.by, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+      this.turn = t
+      await this.say(t, said.line)
+      if (this.turn === t) this.turn = null
+    })()
     return true
   }
 
-  /** Adds or lets go a guest, and says so: the guest greets or says bye in
-   *  its own voice; the host says when there is nothing to change. */
+  /** "Invite Nadia" said in the talk: the change, then its line as a turn. */
   private async guestChange(t: Turn, kind: "invite" | "remove", agent: Addressable): Promise<void> {
     this.turn = t
+    const said = this.changeGuests(kind, agent)
+    t.agent = said.by
+    await this.say(t, said.line)
+    if (this.turn === t) this.turn = null
+  }
+
+  /** Adds or lets go a guest, and the line that says so: the guest greets
+   *  or says bye in its own voice; the host says when nothing changed. */
+  private changeGuests(kind: "invite" | "remove", agent: Addressable): { line: string; by: string } {
     const name = agent.name || agent.id
     const isIn = this.guests.some((g) => g.id === agent.id)
-    let line: string
-    if (agent.id === this.d.agent) line = `I'm already in this talk.`
-    else if (kind === "invite" && isIn) line = `${name} is already in the talk.`
-    else if (kind === "remove" && !isIn) line = `${name} is not in the talk.`
-    else if (kind === "invite") {
-      this.guests.push(agent)
-      t.agent = agent.id
-      line = `Hi, ${name} here. I'm listening.`
-    } else {
-      t.agent = agent.id
-      this.guests = this.guests.filter((g) => g.id !== agent.id)
-      line = `Okay, I'm leaving the talk. Bye.`
-    }
-    const changed = t.agent !== this.d.agent
-    if (changed) {
-      this.text({ type: "members", agents: this.members, names: this.members.map(this.nameOf) })
-      this.d.log(`[voice-live] ${this.id} ${agent.id} ${kind === "invite" ? "joined" : "left"} the talk; members: ${this.members.join(", ")}`)
-    }
-    await this.say(t, line)
-    if (this.turn === t) this.turn = null
+    const host = this.d.agent
+    if (agent.id === host) return { line: "I'm already in this talk.", by: host }
+    if (kind === "invite" && isIn) return { line: `${name} is already in the talk.`, by: host }
+    if (kind === "remove" && !isIn) return { line: `${name} is not in the talk.`, by: host }
+    if (kind === "invite") this.guests.push(agent)
+    else this.guests = this.guests.filter((g) => g.id !== agent.id)
+    this.text({ type: "members", agents: this.members, names: this.members.map(this.nameOf) })
+    this.d.log(`[voice-live] ${this.id} ${agent.id} ${kind === "invite" ? "joined" : "left"} the talk; members: ${this.members.join(", ")}`)
+    return { line: kind === "invite" ? `Hi, ${name} here. I'm listening.` : "Okay, I'm leaving the talk. Bye.", by: agent.id }
   }
 
   /** Handed-over work (#2902): the agent's own model does it in the
