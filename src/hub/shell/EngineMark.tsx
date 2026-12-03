@@ -9,18 +9,21 @@
 //   Pause/Resume  the Agents page hold: no new run until resumed (owner)
 //   Stop run      stops the run going now and keeps a resume plan; asks
 //                 first ("Stop it?"), as the status bar and Live page do
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiFetch, apiGet, apiPost } from "../api"
 import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "../ui"
 import { ltModel, ltProvider } from "../../daemon/ui/pages/wall-tree"
-import type { HaRow } from "../../daemon/ui/pages/hub-agents"
+import { haStateWord, type HaRow } from "../../daemon/ui/pages/hub-agents"
+import { shortAgo } from "../tasks"
 import { engineName, orgNode, type OrgReply } from "../settings/data"
 import { EngineLogo } from "../settings/parts"
 import { runHref } from "./latest"
 import { pauseUrl } from "../task/runs"
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+/** The shell's phone width (ShellPage.tsx PHONE_Q). */
+const PHONE_Q = "(max-width: 640px)"
 
 export type EngineActionId = "chat" | "run" | "hold" | "stop"
 export interface EngineAction { id: EngineActionId; label: string; tip: string; href?: string }
@@ -40,6 +43,22 @@ export function engineActions(r: Pick<HaRow, "id" | "state" | "taskId" | "nodeUr
   return out
 }
 
+/** One line of the card: `wrap` lets a request run to two lines, `at` is
+ *  a start time shown in a `<time>`. */
+export interface EngineFact { label: string; value: string; mono?: boolean; wrap?: boolean; title?: string; at?: number }
+
+/** What the card says about the agent (#2641): its state, what it is on
+ *  (or asks, or last answered), how long its run has gone, model and
+ *  computer. Lines with nothing to say are left out. */
+export function engineFacts(r: HaRow, now = Date.now()): EngineFact[] {
+  const out: EngineFact[] = [{ label: "State", value: haStateWord(r.state) }]
+  if (r.line) out.push({ label: r.state === "working" ? "Working on" : r.state === "needs" ? "Asks" : "Last answer", value: r.line, wrap: true, title: r.line })
+  if (r.state === "working" && r.startedAt) out.push({ label: "Running for", value: shortAgo(r.startedAt, now), at: r.startedAt })
+  out.push({ label: "Model", value: r.model ? ltModel(r.model) : "The engine's default", mono: !!r.model, title: r.model || undefined })
+  if (r.node) out.push({ label: "Computer", value: r.node })
+  return out
+}
+
 /** Where Stop run goes: the machine that holds the run (wall-live lvAct). */
 export function stopRunUrl(nodeUrl: string): string {
   return pauseUrl(nodeUrl, "pause")
@@ -55,6 +74,9 @@ export function EngineMark({ r, owner = false, onChat }: { r: HaRow; owner?: boo
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   if (!r.tier && !r.model) return null
   const engine = engineName(r.tier)
+  // On a phone the menu Sheet is full width: the card opens under the logo,
+  // inside the screen, not beside it (#2641).
+  const narrow = typeof window !== "undefined" && !!window.matchMedia?.(PHONE_Q).matches
   const hover = (v: boolean) => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setOpen(v), v ? 150 : 200)
@@ -71,12 +93,17 @@ export function EngineMark({ r, owner = false, onChat }: { r: HaRow; owner?: boo
         </TooltipTrigger>
         <TooltipContent>{engine}</TooltipContent>
       </Tooltip>
-      <PopoverContent side="right" className="w-64 p-3 text-xs" data-slot="menu-engine-details" onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
+      <PopoverContent side={narrow ? "bottom" : "right"} align={narrow ? "end" : "center"} collisionPadding={8} className="w-64 p-3 text-xs" data-slot="menu-engine-details" onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
         <p className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-foreground"><EngineLogo tier={r.tier} />{engine}</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-muted-foreground">
-          <dt>Model</dt>
-          <dd className="min-w-0 truncate font-mono text-foreground" title={r.model || undefined}>{r.model ? ltModel(r.model) : "The engine's default"}</dd>
-          {r.node ? <><dt>Computer</dt><dd className="min-w-0 truncate text-foreground">{r.node}</dd></> : null}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-muted-foreground" data-slot="menu-engine-facts">
+          {engineFacts(r).map((f) => (
+            <Fragment key={f.label}>
+              <dt>{f.label}</dt>
+              <dd className={cn("min-w-0 text-foreground", f.wrap ? "line-clamp-2 break-words" : "truncate", f.mono && "font-mono")} title={f.title}>
+                {f.at ? <time dateTime={new Date(f.at).toISOString()} title={"Started " + new Date(f.at).toLocaleString()}>{f.value}</time> : f.value}
+              </dd>
+            </Fragment>
+          ))}
         </dl>
         <EngineActions r={r} owner={owner} onChat={(id) => { setOpen(false); onChat?.(id) }} />
       </PopoverContent>
