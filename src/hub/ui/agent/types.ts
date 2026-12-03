@@ -20,7 +20,12 @@ export interface PlanStepPart {
   doneWhen?: string
   note?: string
   proof?: PartProof | null
+  /** The added and removed lines of the PR its proof names (#2101 v4 PR 4). */
+  counts?: LineCounts | null
 }
+
+/** A pull or merge request's added and removed lines: "+48 −112". */
+export interface LineCounts { adds: number; dels: number }
 
 /** One tool call: its input and output are shown as written, in mono. */
 export interface ToolCallPart {

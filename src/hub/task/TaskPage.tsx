@@ -21,7 +21,7 @@
 // tracks (a schedule's, a chat's) shows on its own: its head, then the run.
 // Reads and writes are the old post page's (task-data.ts), sent to the node
 // that keeps the request.
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { HUB_NAME } from "../../daemon/ui/hub-name"
 import { apiGet, apiPost } from "../api"
@@ -31,8 +31,9 @@ import type { HubPageProps } from "../registry"
 import {
   Button, EmptyState, Icon, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger, cn,
-  AgentPlan, planParts, planProgress,
+  AgentPlan, planParts, planProgress, planPrRefs,
 } from "../ui"
+import { prCounts, wallDiffQuery } from "../shell/ChangesTab"
 import { Composer, type ComposerPause, type ComposerSend } from "../shell/Composer"
 import { RequestProjectPicker } from "../pages/ShellTasks"
 import { INPUT } from "../settings/parts"
@@ -223,10 +224,15 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
   runs: RequestRun[]; links: TaskLink[]; watched: string | null; onWatch: (id: string) => void; inSheet?: boolean
 }) {
   const { post: p, plan } = read
-  const steps = planParts(plan, nameOf)
   const { tabs, first } = taskTabs(read, runs.length, links.length)
   const [tab, setTab] = useState<TaskTab>(first)
   const shown = tabs.includes(tab) ? tab : first
+  // "+N −M" on a step whose proof is a PR (#2101 v4 PR 4): read only while
+  // the Plan tab is open, once per PR, from the Changes tab's cache.
+  const refs = useMemo(() => planPrRefs(plan), [plan])
+  const diffs = useQueries({ queries: refs.map((ref) => ({ ...wallDiffQuery(p.id, p.node?.peer ?? null, ref), enabled: shown === "plan", retry: 0 })) })
+  const counted = new Map(refs.map((ref, i) => [ref.toLowerCase(), prCounts(diffs[i]?.data)]))
+  const steps = planParts(plan, nameOf, (ref) => counted.get(ref.toLowerCase()))
   return (
     <Tabs value={shown} onValueChange={(v) => setTab(v as TaskTab)} className={cn("flex h-full min-h-0 flex-col", inSheet && "px-3 pb-2 pt-1")} data-slot="task-tabs">
       <TabsList variant="line" aria-label="Details" className={cn("shrink-0", inSheet && "w-[calc(100%-2rem)]")}>

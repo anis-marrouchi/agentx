@@ -159,7 +159,7 @@ export class SimBackend {
       }
       // Files › Changes and File (#2682): sim requests have no PR, so the
       // diff is empty and the tab shows its "no changes" state.
-      if (p === "/api/admin/wall/diff") return ok({ prs: [], ref: null, headSha: null, files: [], truncated: false })
+      if (p === "/api/admin/wall/diff") return ok({ prs: [], ref: null, headSha: null, files: [], truncated: false, adds: 0, dels: 0 })
       if (p === "/api/admin/wall/diff-file") return ok({ ref: null, headSha: null, path: q.get("path") || "", status: "", lines: [], truncated: false, changed: [] })
       // Settings (#2664): agentx.json as /api/admin/state shows it, the org
       // chart, the tokens and the file itself.
