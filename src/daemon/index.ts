@@ -8744,6 +8744,15 @@ export class AgentXDaemon {
         return
       }
 
+      // Heavy work books room and holds it while it runs (#3026). The
+      // response stays open; closing it frees the booking. `agentx heavy`.
+      if (req.method === "POST" && path === "/api/queue/heavy") {
+        const body = await readJsonBody(req).catch(() => ({}))
+        const { handleHeavy } = await import("@/admission/heavy-route")
+        await handleHeavy(this.registry.admission, body as Record<string, unknown>, res, (m) => this.log(m))
+        return
+      }
+
       // The node's own environment (#1531): machine, programs, Claude
       // account and running work, each with its check time. `?format=text`
       // is what `agentx node` and agentx_node print.

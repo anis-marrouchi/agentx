@@ -33,6 +33,7 @@ import { process_ as processCmd } from "@/commands/process"
 import { signalCmd } from "@/commands/signal"
 import { situationCmd } from "@/commands/situation"
 import { queue } from "@/commands/queue"
+import { heavy } from "@/commands/heavy"
 import { node as nodeCmd } from "@/commands/node"
 import { reviewGateCmd } from "@/commands/review-gate"
 import { cloudSessionsCmd } from "@/commands/cloud-sessions"
@@ -114,6 +115,7 @@ export async function buildProgram(): Promise<Command> {
     appCmd,                      // the phone app
     daemon, doctor,              // operate
     queue,                       // what runs on this node, what waits, why
+    heavy,                       // heavy work: wait for room, run, clean up
     nodeCmd,                     // what the node knows about its machine and account
     agent, channel, schedule,    // configure the things that carry work
     team,                        // ready-made teams, installed in one step
