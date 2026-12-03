@@ -575,6 +575,8 @@ agentx archive restore 2026-12-03  # bring a date back; files that exist are kep
 
 Restored files get today's date, so they are not archived again for `olderThanDays`.
 
+**Check it worked:** `agentx archive test` prints `… works`, and after a run `agentx archive list` shows the archive. **If it fails:** the error names the step (no destination, checksum does not match, ssh exited); nothing local was removed. For ssh, `ssh <host> true` must work without a password prompt.
+
 ## environment
 
 What the node reports about itself: read it with `agentx node`. How it works: [Ask the node about its machine and account](/jobs/node-facts).
