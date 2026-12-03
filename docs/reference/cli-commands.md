@@ -353,6 +353,19 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 | `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
 | `--json` | — | Print the raw JSON. |
 
+## heavy
+
+`agentx heavy [options] -- <command...>`: Run heavy work (a build, an install, an encode, a browser, a dev server) once the node has room for it, then clean up. See [Let heavy work take turns](/jobs/session-queue#let-heavy-work-take-turns).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--mem <MB>` | `1024` | Memory the work needs. |
+| `--disk <MB>` | `0` | Disk the work needs. |
+| `--label <text>` | the command | Short text for the queue view. |
+| `--agent <id>` | `$AGENTX_AGENT_ID` | Agent running the work. |
+| `-c, --config <path>` | — | Daemon config file. |
+| `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
+
 ## node
 
 `agentx node`: Show what this node knows about itself: the machine, its programs, the Claude account's limits and the work running now, each with the time it was checked. See [Ask the node about its machine and account](/jobs/node-facts).

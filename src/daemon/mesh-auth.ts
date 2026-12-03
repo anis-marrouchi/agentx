@@ -158,6 +158,8 @@ export function isMeshGatedPath(path: string): boolean {
 export function isControlPost(path: string): boolean {
   return path === "/reload" || path === "/api/processes/kill" ||
     path === "/send" || path === "/send/agent" || path === "/send/contact" ||
+    // Heavy work books memory and disk on this node (#3026).
+    path === "/api/queue/heavy" ||
     // A note to the whole mesh, published in this node's name.
     path === "/mesh/announce" ||
     // A named event that can wake agents here (#1284).

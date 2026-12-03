@@ -53,6 +53,7 @@
 
 import { processKeyToString, type CloseIdleRequest, type ProcessKey } from "../agents/process-registry"
 import type { ResourceSample, ResourceSampler } from "../native/resources"
+import { reservedOf, roomReasons, type HeavyReserve, type Reserved } from "./heavy"
 
 export type AdmissionPriority = "owner" | "critical" | "normal" | "background"
 export const PRIORITY_ORDER: AdmissionPriority[] = ["owner", "critical", "normal", "background"]
@@ -191,6 +192,13 @@ export interface AdmissionRequest {
    *  No timer of its own: the re-check every sampleSeconds while work
    *  waits is what sees the time pass. */
   longWait?: { afterMs: number; notify: (w: HeldWait) => void }
+  /** Heavy work (#3026): the memory and disk it books while it runs. It
+   *  waits until that fits next to the room other heavy work booked, takes
+   *  no session seat, is not paced, and never holds back other runs. */
+  reserve?: HeavyReserve
+  /** Called on every pass that holds the run, with why and its place
+   *  (1 = next). Errors are logged, never thrown. */
+  onHeld?: (w: HeldWait) => void
   signal?: AbortSignal
 }
 
@@ -235,6 +243,7 @@ interface Entry {
   cls: string | null
   delegated: boolean
   label: string
+  reserve?: HeavyReserve
   enqueuedAt: number
   /** Since when the node (not its own agent or class) has held it; the
    *  maxWaitMinutes clock. Null while only its own limits hold it. */
@@ -258,6 +267,7 @@ interface Running {
   label: string
   startedAt: number
   waitedMs: number
+  reserve?: HeavyReserve
 }
 
 const baseChannel = (c: string) => (c || "").toLowerCase().split("@")[0]
@@ -426,6 +436,7 @@ export class AdmissionQueue {
       id, agentId: req.agentId, channel: req.channel || "api", chatId: req.chatId,
       priority: priorityOf(req, s), cls: classOf(req, s),
       label: (req.label || "").replace(/\s+/g, " ").slice(0, 80),
+      reserve: req.reserve,
     }
     if (this.closed) {
       if (req.keepOnClose) return new Promise(() => {})
@@ -487,7 +498,7 @@ export class AdmissionQueue {
     const now = this.now()
     if (!this.holding(now)) {
       this.hold = { by, since: now, until: untilMs }
-      this.log(`[admission] new starts held for ${by} until ${new Date(untilMs).toISOString()}; ${this.waiting.length} waiting, ${this.running.size} running`)
+      this.log(`[admission] new starts held for ${by} until ${new Date(untilMs).toISOString()}; ${this.waiting.length} waiting, ${this.sessionCount()} running`)
     } else this.hold = { ...this.hold!, until: Math.min(this.hold!.until, untilMs) }
     void this.pump()
     return this.startHold!
@@ -505,7 +516,7 @@ export class AdmissionQueue {
   get startHold(): StartHold | null {
     if (!this.holding(this.now())) return null
     const h = this.hold!
-    return { by: h.by, since: new Date(h.since).toISOString(), until: new Date(h.until).toISOString(), waiting: this.waiting.length, running: this.running.size }
+    return { by: h.by, since: new Date(h.since).toISOString(), until: new Date(h.until).toISOString(), waiting: this.waiting.length, running: this.sessionCount() }
   }
 
   /** The hold is on; one past its deadline ends here. */
@@ -543,7 +554,8 @@ export class AdmissionQueue {
   private start(e: Omit<Running, "startedAt" | "waitedMs">, waitedMs: number): AdmissionTicket {
     const at = this.now()
     this.running.set(e.id, { ...e, startedAt: at, waitedMs })
-    this.starts.push(at)
+    // Heavy work is not a session start: it does not move the pace.
+    if (!e.reserve) this.starts.push(at)
     let done = false
     return {
       id: e.id,
@@ -572,6 +584,13 @@ export class AdmissionQueue {
       if (recent.length >= s.boot.startsPerInterval) wait = Math.max(wait, recent[0] + span - now)
     }
     return wait
+  }
+
+  /** Runs that take a session seat: heavy work (#3026) does not. */
+  private sessionCount(): number {
+    let n = 0
+    for (const r of this.running.values()) if (!r.reserve) n++
+    return n
   }
 
   private classCount(cls: string): number {
@@ -625,6 +644,7 @@ export class AdmissionQueue {
       if (hold && heldByStartHold(e)) {
         e.blockedBy = [`start hold: ${hold.by}`]
         this.noticeLongWait(e, waitedMs)
+        this.tellHeld(e, waitedMs)
         continue
       }
       // Only time the node held it counts: waiting for its own busy agent
@@ -647,17 +667,21 @@ export class AdmissionQueue {
       if (!e.req.live && (holdAll === "all" || (holdAll === "soft" && !skipsSoft))) node.push("behind earlier work")
       const extra = e.priority === "owner" ? s.ownerExtraSessions : 0
       const sessionCap = cap + Math.max(extra, e.delegated ? s.delegationHeadroom : 0)
-      if (!e.req.live && this.running.size >= sessionCap) node.push(`session cap: ${this.running.size}/${sessionCap} running`)
+      const sessions = this.sessionCount()
+      if (!e.req.live && !e.reserve && sessions >= sessionCap) node.push(`session cap: ${sessions}/${sessionCap} running`)
       const holds: string[] = []
       const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority, sample))
-      if (mine.length && !(s.allowOneWhenIdle && this.running.size === 0)) {
+      // Heavy work never starts past the gate when idle: it must fit.
+      const idlePass = s.allowOneWhenIdle && sessions === 0 && !e.reserve
+      if (mine.length && !idlePass) {
         holds.push(...(e.req.live || e.priority === "critical" ? mine.map(atDiskFloor) : mine))
         if (!own.length) heldByResources = true
       }
+      if (e.reserve) holds.push(...roomReasons(sample, limitsFor(s, sample), reservedOf(this.running.values()), e.reserve))
       // Gate reasons this run went past, for the start line.
-      const passed = mine.length === reasons.length || (s.allowOneWhenIdle && this.running.size === 0)
+      const passed = mine.length === reasons.length || idlePass
         ? [] : reasons.filter((r) => !mine.includes(r))
-      const pace = e.req.live ? 0 : this.paceWait(e.priority, s, now)
+      const pace = e.req.live || e.reserve ? 0 : this.paceWait(e.priority, s, now)
       if (pace > 0) holds.push(`start pace: next start in ${Math.ceil(pace / 1000)}s`)
       node.push(...holds)
 
@@ -675,11 +699,13 @@ export class AdmissionQueue {
         e.blockedBy = [...node, ...own]
         if (node.length) e.nodeHeldSince ??= now
         else e.nodeHeldSince = null
-        if (holds.length) {
+        // Held heavy work does not hold the runs behind it (#3026).
+        if (holds.length && !e.reserve) {
           const soft = holds.every((h) => !holdsPriority(h, "critical", sample))
           holdAll = soft && holdAll !== "all" ? "soft" : "all"
         }
         this.noticeLongWait(e, waitedMs)
+        this.tellHeld(e, waitedMs)
         continue
       }
       this.admitEntry(e, waitedMs, passed)
@@ -698,6 +724,16 @@ export class AdmissionQueue {
       lw.notify({ waitedMs, blockedBy: [...e.blockedBy], position: order.indexOf(e) + 1, of: order.length })
     } catch (err) {
       this.log(`[admission] ${e.agentId} long-wait notice failed: ${(err as Error)?.message ?? err}`)
+    }
+  }
+
+  private tellHeld(e: Entry, waitedMs: number): void {
+    if (!e.req.onHeld) return
+    const order = this.ordered()
+    try {
+      e.req.onHeld({ waitedMs, blockedBy: [...e.blockedBy], position: order.indexOf(e) + 1, of: order.length })
+    } catch (err) {
+      this.log(`[admission] ${e.agentId} held notice failed: ${(err as Error)?.message ?? err}`)
     }
   }
 
@@ -768,6 +804,7 @@ export class AdmissionQueue {
       position: i + 1, id: e.id, agentId: e.agentId, channel: e.channel, chatId: e.chatId ?? null,
       priority: e.priority, class: e.cls, label: e.label,
       waitingSeconds: Math.round((now - e.enqueuedAt) / 1000), blockedBy: e.blockedBy,
+      ...(e.reserve ? { reserve: e.reserve } : {}),
     }))
     const classes: AdmissionSnapshot["caps"]["classes"] = {}
     for (const [name, c] of Object.entries(s.classes)) classes[name] = { max: c.max, running: this.classCount(name) }
@@ -785,7 +822,9 @@ export class AdmissionQueue {
       running: [...this.running.values()].map((x) => ({
         id: x.id, agentId: x.agentId, channel: x.channel, chatId: x.chatId ?? null, priority: x.priority, class: x.cls,
         label: x.label, startedAt: new Date(x.startedAt).toISOString(), waitedSeconds: Math.round(x.waitedMs / 1000),
+        ...(x.reserve ? { reserve: x.reserve } : {}),
       })),
+      reserved: reservedOf(this.running.values()),
       waiting,
       next: waiting[0] ?? null,
       hold: this.startHold,
@@ -808,8 +847,10 @@ export interface AdmissionSnapshot {
   gate: { open: boolean; reasons: string[] }
   caps: { maxSessions: number | null; ownerExtraSessions: number; delegationHeadroom: number; classes: Record<string, { max: number; running: number }> }
   warmUp: { active: boolean; until: string; startsPerInterval: number; intervalSeconds: number }
-  running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number }>
-  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; waitingSeconds: number; blockedBy: string[] }>
+  running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve }>
+  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; waitingSeconds: number; blockedBy: string[]; reserve?: HeavyReserve }>
+  /** Room booked by heavy work running now (#3026). */
+  reserved?: Reserved
   next: AdmissionSnapshot["waiting"][number] | null
   /** New starts held for a daemon upgrade (#2360); null when not. */
   hold?: StartHold | null

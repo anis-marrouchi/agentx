@@ -117,6 +117,23 @@ To let only one browser job run at a time:
 
 A class can also match by channel, with `"channels": ["cron"]`. A full class holds only its own work; the rest of the queue keeps moving.
 
+## Let heavy work take turns
+
+A build, an install, a video encode, a browser or a dev server can use more memory and disk than a whole session. Run it through `agentx heavy` with what it needs:
+
+```bash
+agentx heavy --mem 2048 --disk 1024 -- pnpm build
+```
+
+1. It books 2048 MB of memory and 1024 MB of disk in the queue. Room booked by heavy work already running counts as used.
+2. If the work does not fit next to that, it waits and prints why and its place, for example `waiting, place 1 of 2: room: needs 2048 MB memory, 1500 MB available after 1 heavy run(s) booked 1500 MB (keeps 819 MB free)`.
+3. When it fits, the command runs in its own process group, with its own temp folder (`TMPDIR`).
+4. When the command ends, or `agentx heavy` is stopped, it stops every process the command left running, deletes the temp folder and frees the booking. If `agentx heavy` itself dies, the daemon frees the booking when its connection closes.
+
+Heavy work takes no session seat and does not hold back chat runs. It never starts past the gate when the node is idle: it must fit. `agentx queue` shows heavy work with `[heavy … MB mem, … MB disk]` and the total booked.
+
+A run the queue refuses after `maxWaitMinutes` exits with code 75 and never starts. When no daemon answers, the command runs at once with a warning.
+
 ## Try it without holding anything
 
 1. Run this in a terminal: `agentx config set admission.mode observe`
