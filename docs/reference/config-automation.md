@@ -395,6 +395,7 @@ Messages about finished, failed or long tasks. See [get notified](/jobs/notifica
 | `notifications.told.addresses` | list of strings | `[]` | Your other private chats, as `channel:chatId`, for example `telegram:123456789`. |
 | `notifications.told.record` | list of strings | `[]` | Your chats with agents, as `channel:chatId`, for example `telegram:123456789`. Each message an agent sends there is written down for [the number](/jobs/notifications#8-how-many-reached-you-the-number), and nothing else: never held back, never checked for a repeat, never sent on to another channel. A chat also in `addresses` is checked as before instead. |
 | `notifications.told.digestNags` | boolean | `true` | System reminders, such as "Not finished", a missing voice or a channel that stopped, wait for the daily digest (`approvals.digest`) instead of a notification each. Off, or with no digest destination: each is sent at once. |
+| `notifications.told.dailyCap` | number (0 to 1000) | `15` | At most this many messages reach you in any 24 hours. Past it, a message waits for the next digest and is one line there; the same item is named once. Urgent messages and replies to your own messages always go and are not counted. Nothing is kept back without a digest destination. `0`: no cap. |
 | `notifications.reach` | object | `{}` | Urgent messages that follow you. Seen and answered marks, where you were last seen and channel health are always recorded; this switches only the second send. See [Did it land](/jobs/notifications#7-did-it-land-seen-answered-and-urgent-messages). |
 | `notifications.reach.enabled` | boolean | `false` | An urgent message goes where you were seen last and, unseen, once to the next address. |
 | `notifications.reach.escalateAfterMinutes` | integer (1 to 1440) | `10` | Minutes an urgent message waits to be seen or answered before it is sent once to the next address. |
@@ -443,6 +444,7 @@ The Approvals inbox. See [Approvals](/dashboard/approvals#settings).
 | `approvals.digest` | object | `{}` | One reminder a day of what is waiting. |
 | `approvals.digest.enabled` | boolean | `true` | Sends the daily reminder. |
 | `approvals.digest.time` | string | `"09:00"` | Time of day, 24-hour `HH:MM`. |
+| `approvals.digest.secondTime` | string | — | A second digest later the same day, 24-hour `HH:MM`, after `time`. It carries what the daily cap (`notifications.told.dailyCap`) kept back since the first. Unset: one digest a day. |
 | `approvals.digest.timezone` | string | — | Timezone for `time`, for example `Europe/Paris`. Unset: this machine's. |
 | `approvals.digest.destination` | object | — | Where the reminder goes. Unset: `notifications.destination`. |
 | `approvals.digest.destination.channel` | string | required | Channel for the reminder. |

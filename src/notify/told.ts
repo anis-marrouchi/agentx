@@ -19,6 +19,12 @@ import type Database from "better-sqlite3"
 //            once a day. An agent's answer has no key: never a repeat.
 //   digest   a nag ("not finished", "disk low", "channel down") waits for
 //            the daily digest, which folds every waiting one into a line.
+//   capped   (#2467 item 6, the owner's attention budget) past
+//            notifications.told.dailyCap messages in 24 hours, a message
+//            waits for the next digest like a nag (outcome digest), so the
+//            day's rest reaches him as one or two batched lists
+//            (approvals.digest.time, secondTime). The digest folds the
+//            same item told several times into one name.
 //   send     anything else. Focus and calls still hold it (notify()).
 //
 // Urgent messages always go. The record is the base for "did he get it?"
@@ -102,10 +108,14 @@ export interface TellSettings {
   /** A daily digest can go out (on, with a destination). False: a nag is
    *  sent at once, or it would never reach anyone. Unset: true. */
   digestAvailable?: boolean
+  /** At most this many messages reach the owner in 24 hours; past it they
+   *  wait for the digest (#2467 item 6). Urgent ones and answers to his
+   *  own messages always go and are not counted. 0 or unset: no cap. */
+  dailyCap?: number
 }
 
 export const DEFAULT_TELL_SETTINGS: TellSettings = {
-  enabled: true, repeatWindowHours: 24, channels: ["push", "ntfy"], addresses: [], digestNags: true, record: [],
+  enabled: true, repeatWindowHours: 24, channels: ["push", "ntfy"], addresses: [], digestNags: true, record: [], dailyCap: 15,
 }
 
 /** A text shorter than this is not its own key: "Done." twice in a day is
@@ -229,6 +239,15 @@ export class ToldLedger {
     return r ? toRow(r) : null
   }
 
+  /** Messages that reached the owner since `since` and count against the
+   *  daily cap: sent or held, not urgent, not an answer to him, not a
+   *  digest (#2467 item 6). */
+  budgetUsed(since: number): number {
+    return (this.db.prepare(
+      `SELECT COUNT(*) AS n FROM owner_told WHERE at >= ? AND outcome IN ('sent', 'held') AND urgent = 0 AND reply = 0 AND item_key NOT LIKE 'digest:%'`,
+    ).get(since) as { n: number }).n
+  }
+
   /** Nags waiting for the digest, oldest first. */
   waitingForDigest(limit = 500): ToldRow[] {
     return this.db.prepare("SELECT * FROM owner_told WHERE outcome = 'digest' AND digested_at IS NULL ORDER BY at LIMIT ?").all(limit).map(toRow)
@@ -286,6 +305,8 @@ export class ToldLedger {
 export interface TellDecision {
   verdict: "send" | "repeat" | "digest"
   key: string | null
+  /** The digest verdict came from the daily cap, not from a nag. */
+  capped?: boolean
   /** The row written for it; for send, update it with the outcome. */
   rowId: number
 }
@@ -321,12 +342,21 @@ export class OwnerGate {
     let verdict: TellDecision["verdict"] = "send"
     if (!meta.urgent && key && this.ledger.lastTold(key, now - windowMs, digestWaits)) verdict = "repeat"
     else if (!meta.urgent && kind === "nag" && digestWaits) verdict = "digest"
+    // The attention budget (#2467 item 6): past the cap, the rest of the
+    // day waits for the digest. Only where a digest can carry it, and never
+    // an urgent message or an answer to the owner's own message.
+    let capped = false
+    if (verdict === "send" && !meta.urgent && !meta.reply && (s.dailyCap ?? 0) > 0 && s.digestAvailable !== false
+      && this.ledger.budgetUsed(now - 24 * HOUR) >= s.dailyCap!) {
+      verdict = "digest"
+      capped = true
+    }
     const rowId = this.ledger.add({
       at: now, key: key ?? `once:${now}`, requestId: meta.requestId ?? null,
       kind, channel: msg.channel, chatId: msg.chatId, from: meta.from ?? null, title: msg.title, text: msg.text,
       outcome: verdict === "send" ? "sent" : verdict, urgent: meta.urgent === true, reply: meta.reply === true,
     })
-    return { verdict, key, rowId }
+    return { verdict, key, rowId, ...(capped ? { capped } : {}) }
   }
 
   /** Is this one of the owner's chats with agents that is only recorded?
@@ -361,7 +391,12 @@ export class OwnerGate {
   digestLine(): { line: string; ids: number[] } | null {
     const rows = this.ledger.waitingForDigest()
     if (!rows.length) return null
-    return { line: nagLine(rows), ids: rows.map((r) => r.id) }
+    // The same item kept back twice is one name in the line, its newest
+    // words (#2467 item 6); every row is cleared once the digest went.
+    // A row with no item of its own (once:<time>) is always its own.
+    const byItem = new Map<string, ToldRow>()
+    for (const r of rows) byItem.set(r.key.startsWith("once:") ? `row:${r.id}` : r.key, r)
+    return { line: nagLine([...byItem.values()]), ids: rows.map((r) => r.id) }
   }
 
   markDigested(ids: number[]): void {

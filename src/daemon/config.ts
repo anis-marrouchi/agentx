@@ -1687,6 +1687,12 @@ const notificationsSchema = z.object({
     addresses: z.array(z.string().regex(/^[a-z0-9_-]+:\S+$/i, "use channel:chatId, for example telegram:123456789")).default([]),
     /** Nags wait for the daily digest. Off: each is sent like any notice. */
     digestNags: z.boolean().default(true),
+    /** The owner's attention budget (#2467 item 6): at most this many
+     *  messages reach him in any 24 hours. Past it, a message waits for
+     *  the next digest instead, folded into its one line. Urgent messages
+     *  and answers to his own messages always go and are not counted.
+     *  0: no cap. */
+    dailyCap: z.number().int().min(0).max(1000).default(15),
     /** The owner's chats with agents, as "channel:chatId" (#1936): each
      *  message that goes out there is recorded for the number, never
      *  gated, never on the urgent ladder, never checked for a repeat. An
@@ -2367,6 +2373,10 @@ export const approvalsConfigSchema = z.object({
     enabled: z.boolean().default(true),
     /** Local time, 24-hour HH:MM. */
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM, 24-hour").default("09:00"),
+    /** A second list later the same day, local HH:MM, after `time`
+     *  (#2467 item 6): what the daily cap kept back since the morning
+     *  waits half a day, not a whole one. Unset: one digest a day. */
+    secondTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM, 24-hour").optional(),
     /** IANA timezone for `time`. Unset: this machine's. */
     timezone: z.string().refine((tz) => {
       try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true } catch { return false }
