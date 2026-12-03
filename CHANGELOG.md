@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.379.0](https://github.com/anis-marrouchi/agentx/compare/v0.378.1...v0.379.0) (2026-12-03)
+
+
+### Features
+
+* **desktop:** What I asked on the orb pill ([#2724](https://github.com/anis-marrouchi/agentx/issues/2724) PR 2) ([#3019](https://github.com/anis-marrouchi/agentx/issues/3019)) ([da19116](https://github.com/anis-marrouchi/agentx/commit/da19116f7990e0ae427d7ebecf029fcdd07fefa9))
+
 ## [0.378.1](https://github.com/anis-marrouchi/agentx/compare/v0.378.0...v0.378.1) (2026-12-03)
 
 
