@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.384.0](https://github.com/anis-marrouchi/agentx/compare/v0.383.0...v0.384.0) (2026-12-03)
+
+
+### Features
+
+* **db:** built-in db vacuum, at boot when the daemon holds the files, and orphan decision rows cleaned ([#3033](https://github.com/anis-marrouchi/agentx/issues/3033)) ([#3034](https://github.com/anis-marrouchi/agentx/issues/3034)) ([6898d93](https://github.com/anis-marrouchi/agentx/commit/6898d93a2642b6ee6c7702ce0ddc9d4037c87822))
+
+
+### Bug Fixes
+
+* **hub:** a refused machine's old runs are not counted on /mesh ([#2469](https://github.com/anis-marrouchi/agentx/issues/2469)) ([#3016](https://github.com/anis-marrouchi/agentx/issues/3016)) ([88d871b](https://github.com/anis-marrouchi/agentx/commit/88d871b04dc198547d728182ba2f4e7076518464))
+
 ## [0.383.0](https://github.com/anis-marrouchi/agentx/compare/v0.382.0...v0.383.0) (2026-12-03)
 
 
