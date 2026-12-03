@@ -5,7 +5,7 @@ import path from "path"
 import Database from "better-sqlite3"
 import { JobStore } from "../src/jobs/store"
 import { JOBS_HUB_PATH, isJobsHubPath, jobsHubReply } from "../src/jobs/hub-api"
-import { jlDetailHtml, jlGroup, jlHomeHtml, jlName, jlPlain, jlRowHtml, jlSpan, jlTitle, jlTitleHtml, jlTone, jobLedgerPageHtml, type HubJob, type JobLedgerModel } from "../src/daemon/ui/pages/wall-jobledger"
+import { jlDetailHtml, jlGroup, jlHomeHtml, jlName, jlPlain, jlRowHtml, jlSpan, jlTitle, jlTitleHtml, jlTone, jlWhen, jobLedgerPageHtml, type HubJob, type JobLedgerModel } from "../src/daemon/ui/pages/wall-jobledger"
 import { renderWallPage } from "../src/daemon/ui/pages/wall"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
 import { CRON_VALUE_SCRIPT } from "../src/daemon/ui/cron-value"
@@ -89,10 +89,39 @@ describe("the rows", () => {
   it("titles a job by its headline, never by its text cut short (#2555)", () => {
     expect(jlTitle(job({ headline: "Ship the report" }))).toBe("Ship the report")
     expect(jlTitle(job({ headline: null, text: "word ".repeat(60), requester: "pm-agent" }))).toBe("Untitled job from pm-agent")
-    expect(jlTitle(job({ headline: null, requester: "cron:nightly" }))).toBe("Untitled job from schedule nightly")
-    expect(jlTitle(job({ headline: null, requester: null, assignee: "coder" }))).toBe("Untitled job for coder")
-    expect(jlTitleHtml(job({ headline: null, requester: "pm-agent" }))).toBe('<span class="wjl__untitled">Untitled job from pm-agent</span>')
+    expect(jlTitle(job({ headline: null, text: "", requester: "cron:nightly" }))).toBe("Untitled job from schedule nightly")
+    expect(jlTitle(job({ headline: null, text: "", requester: null, assignee: "coder" }))).toBe("Untitled job for coder")
+    expect(jlTitleHtml(job({ headline: null, text: "", requester: "pm-agent" }))).toBe('<span class="wjl__untitled">Untitled job from pm-agent</span>')
     expect(jlTitleHtml(job({ headline: "A <b>" }))).toBe("A &lt;b&gt;")
+  })
+
+  it("names a job with no headline from its kin or its text in whole words (#2852, W2)", () => {
+    expect(jlTitle(job({ headline: null, kin: "Merge and release PR 2863" }))).toBe("Merge and release PR 2863")
+    expect(jlTitle(job({ headline: "Own one", kin: "Kin" }))).toBe("Own one")
+    expect(jlTitle(job({ headline: null, text: "[Event] A subscription of yours matched:\n2026-12-02 04:31 task:completed coder-agent@MacBook-Local: failed after 819ms" }))).toBe("Event: task:completed from coder-agent")
+    expect(jlTitle(job({ headline: null, text: "[GitHub PR #2900 CI FAILED] anis/agentx: workflow \"CI\" failed" }))).toBe("GitHub PR #2900 CI FAILED")
+    expect(jlTitle(job({ headline: null, text: "Yes, chase it." }))).toBe("Yes, chase it.")
+    expect(jlTitle(job({ headline: null, text: "Okay, so we are back. Tell me where we are, " + "and what is left ".repeat(8) }))).toBe("Okay, so we are back.")
+    expect(jlTitle(job({ headline: null, text: "Check the merge run status, advance it, and report what is merged and what is blocking right now." }))).toBe("Check the merge run status")
+    // A daemon tag of its own is no title.
+    expect(jlTitle(job({ headline: null, text: "[agentx:notices count=1] " + "x".repeat(100), requester: "pm" }))).toBe("Untitled job from pm")
+    expect(jlTitleHtml(job({ headline: null, text: "Yes, chase it." }))).toBe("Yes, chase it.")
+  })
+
+  it("writes UTC stamps as the reader's local time, and a plan hold in one plain line (#2852, W6, W8)", () => {
+    const at = Date.parse("2026-12-04T15:59:59.842Z")
+    const local = (ms: number) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }
+    const day = (ms: number) => ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][new Date(ms).getMonth()] + " " + new Date(ms).getDate() + " "
+    expect(jlWhen(at, at)).toBe(local(at))
+    expect(jlWhen(at, at - 2 * 86_400_000)).toBe(day(at) + local(at))
+    const held = "blocked: devops-agent failed: Claude plan at 76% of the seven day window: agent runs are held past 80% (it resets in about 4889 min (2026-12-04T15:59:59.842Z)). A person writing and open conversations still go through. Change the thresholds under session.planPriority in agentx.json (applies on save)."
+    expect(jlPlain(held, undefined, at - 2 * 86_400_000)).toBe("Held: Claude week at 76%, goes on " + day(at) + local(at - 59_842))
+    const due = Date.parse("2026-12-03T15:30:00.000Z")
+    expect(jlPlain("sleeping until 16:30 for It is due now (2026-12-03T15:30:00.000Z), owed to owner: Tell Anis when it is ready.", undefined, due)).toBe("sleeping until 16:30 for Tell Anis when it is ready.")
+    expect(jlPlain("blocked: Past its due time (2026-12-03 15:30 UTC), still open 30 min later", undefined, due)).toBe("blocked: Past its due time (" + local(due) + "), still open 30 min later")
+    expect(jlPlain("stalled, waited on CI (check 2026-12-03 15:30Z)", undefined, due)).toBe("stalled, waited on CI (check " + local(due) + ")")
+    // A card id that starts with a date is not a stamp.
+    expect(jlPlain("waiting on Anis, decision card 2026-11-24-ring-drop")).toBe("waiting on Anis, decision card 2026-11-24-ring-drop")
   })
 
   it("gives the status line a tone by state, and reads an unheld job as stalled", () => {
@@ -250,14 +279,15 @@ describe("the Hub's Jobs page", () => {
     expect(w.el("wall-jobledger").hidden).toBe(false)
     expect(w.calls).toContain("/api/admin/job-ledger?state=open")
     const html = w.html()
-    expect(html).toContain('<span class="wjl__h">Deploy the report</span>' + '<span class="wjl__st is-stalled" title="stalled, run ended 3 h ago with no state">stalled, run ended 3 h ago with no state</span>')
+    // The hand-off job-2 folds under job-1, its parent (#2852, W1).
+    expect(html).toContain('<ul class="wjl__kids wjl__folded"><li><button type="button" class="wjl__link" data-jlopen="job-2" data-jlnode="">Handed to <span title="ops">ops</span></button> <span class="wjl__st is-stalled" title="stalled, run ended 3 h ago with no state">stalled, run ended 3 h ago with no state</span></li></ul>')
+    expect(html).not.toContain('<span class="wjl__h">Deploy the report</span><span class="wjl__st is-stalled"')
     expect(html).toContain('<span class="wjl__st is-working" title="working, last tool call 40 s ago">working, last tool call 40 s ago</span>')
     expect(html).toContain('<span class="wjl__st is-continue" title="sleeping until 18:00 for the build">sleeping until 18:00 for the build</span>')
-    expect(html).toContain('<span title="coder">coder</span> → <span title="ops">ops</span>')
     expect(html).toContain('<a href="https://git.example.com/shop/-/issues/12"')
     expect(html).toContain("Your request")
-    // Most recently active first.
-    expect([...html.matchAll(/class="wjl__row" data-jlopen="([\w-]+)"/g)].map((m) => m[1])).toEqual(["job-1", "req-1", "job-2"])
+    // Most recently active first; the folded hand-off has no row of its own.
+    expect([...html.matchAll(/class="wjl__row" data-jlopen="([\w-]+)"/g)].map((m) => m[1])).toEqual(["job-1", "req-1"])
     // The nav count: jobs stalled or blocked.
     expect(w.el("nav-n-jobledger").textContent).toBe("1")
   })
@@ -370,6 +400,27 @@ describe("the open list reads by what it needs (#2556)", () => {
     expect(jlPlain("waiting on owner until 14:30")).toBe("waiting on you until 14:30")
     expect(jlName("coder-agent@clawd-server", { "coder-agent": "Coder" })).toBe("Coder on clawd-server")
     expect(jlName("owner")).toBe("you")
+  })
+
+  it("folds a hand-off under its parent, one row per piece of work, and the untitled one borrows the other's headline (#2852, W1, W2)", () => {
+    const list = [
+      j({ id: "p", headline: null, text: "", requester: "pm-agent", state: "blocked", status: "blocked: on its hand-off" }),
+      j({ id: "c", headline: "Merge PR 2863", parentId: "p", assignee: "pm-agent", state: "blocked", status: "blocked: waits on DevOps" }),
+      j({ id: "o", headline: "Other", parentId: "gone" }),
+    ]
+    const html = page(list)
+    expect([...html.matchAll(/class="wjl__row" data-jlopen="([\w-]+)"/g)].map((m) => m[1])).toEqual(["p", "o"])
+    expect(html).toContain('<span class="wjl__h">Merge PR 2863</span>')
+    expect(html).toContain('data-jlopen="c" data-jlnode="">Handed to <span title="pm-agent">Hakim</span></button> <span class="wjl__st is-blocked" title="blocked: waits on DevOps">blocked: waits on DevOps</span>')
+    expect(html).toContain('data-fold="jobs.you" open><summary class="axp-fold__h"><span class="axp-fold__t">Needs you</span><span class="ax-af-count" data-n="1">1</span>')
+    expect(html).not.toContain("Untitled job")
+    // A hand-off of the hand-off folds under the row shown, not under the folded one.
+    const deep = page([...list, j({ id: "g", headline: "Release it", parentId: "c", assignee: "devops-agent", status: "working, on the release" })])
+    expect([...deep.matchAll(/class="wjl__row" data-jlopen="([\w-]+)"/g)].map((m) => m[1])).toEqual(["p", "o"])
+    expect(deep).toContain('data-jlopen="g" data-jlnode="">Handed to <span title="devops-agent">devops-agent</span>')
+    // The hand-off opened keeps a row of its own; the same id on another machine is not folded.
+    expect(page(list, { open: "c" })).toContain('class="wjl__row" data-jlopen="c"')
+    expect(page([list[0], { ...list[1], node: "clawd" }])).toContain('class="wjl__row" data-jlopen="c" data-jlnode="clawd"')
   })
 
   it("groups blocked jobs under Needs you", () => {
