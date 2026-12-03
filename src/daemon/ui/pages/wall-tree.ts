@@ -183,17 +183,28 @@ export function ltTitle(t: LtTask, post: LtPost | null): string {
   // A plan step names its step in quotes: use that.
   const step = /plan for the owner's request [^:]*: "([^"\n]+)/.exec(raw)
   if (step) return step[1].slice(0, 120)
-  const from = String(t.sender || "").replace(/^agent:/, "")
+  const sender = String(t.sender || "").replace(/^agent:/, "")
+  // The daemon's own senders ("system:job-wake") are no one a person knows (#2651).
+  const from = /^system:/.test(sender) ? "" : sender
   // A scheduled run: its schedule id says which job it is.
   if (t.channel === "cron" && t.chatId) {
     const job = String(t.chatId).replace(/^cron:/, "").trim()
-    if (job) return job.slice(0, 120)
+    if (job && !ltIsPath(job)) return job.slice(0, 120)
   }
+  // The daemon woke the agent to go on with work it left open.
+  if (/^\s*\[agentx:job-wake\b/.test(raw)) return "Back on open work"
   // The job-state reminder is a preamble the daemon puts first: say who asked.
   if (/^\s*\[Job state\]/.test(raw)) return from && from !== "agent" ? "Job for " + from : "A job check"
   let s = ltPlain(raw).replace(/^\s*(\[[^\]\n]{1,40}\]\s*)+/, "").trim()
   s = s.split("\n")[0].trim()
+  if (ltIsPath(s)) s = ""
   return (s || (from ? "From " + from : "A run")).slice(0, 120)
+}
+
+/** A line that is only a file path ("/Users/x/repo", "~/dev/app"): no words
+ *  a person reads as what the agent is doing (#2651). */
+export function ltIsPath(s: string): boolean {
+  return /^(~|\.{0,2})?\/[^\s]*$/.test(String(s || "").trim()) && String(s).trim().length > 1
 }
 
 /** Where a run sits in the tree: its project and work item. */

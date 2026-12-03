@@ -3274,7 +3274,7 @@ function appPlacesDeps(config: DaemonConfig): PlacesDeps {
     ? daemonFireDeps({ url, token: dashboardTokenForNode(config.dashboard, url), operatorKey: loadOperatorKey(process.cwd()) ?? undefined })
     : null
   const reason = push.relayTo
-    ? `this computer relays notifications to ${push.relayTo}; place reminders work on a phone paired with ${push.relayTo}.`
+    ? "Place reminders only reach a phone paired with the computer that sends your notifications. Pair this phone with that computer to use them."
     : appPushDeps(config).reason
   return placesDeps(config, process.cwd(), fire, reason)
 }
