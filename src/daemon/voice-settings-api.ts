@@ -344,6 +344,8 @@ export function checkJobs(jobs: unknown): SettingsError[] {
 
 /** The most pairs voice.pronunciations holds, as the config schema has it. */
 export const PRONUNCIATIONS_MAX = 200
+/** The most heard forms one pair lists (#2996). */
+export const HEARD_MAX = 10
 
 /** A pronunciation list as the window or the CLI sends it. */
 export function checkPronunciations(list: unknown): SettingsError[] {
@@ -360,7 +362,10 @@ export function checkPronunciations(list: unknown): SettingsError[] {
     if (p?.languages !== undefined && (!Array.isArray(p.languages) || p.languages.some((l: unknown) => !["en", "fr", "ar"].includes(l as string)))) {
       errors.push({ path: `${at}.languages`, message: `Pronunciation ${i + 1}: languages must be en, fr or ar` })
     }
-    for (const k of Object.keys(p ?? {})) if (!["written", "spoken", "languages"].includes(k)) errors.push({ path: `${at}.${k}`, message: `Pronunciation ${i + 1}: "${k}" is not a field (written, spoken, languages)` })
+    if (p?.heard !== undefined && (!Array.isArray(p.heard) || p.heard.length > HEARD_MAX || p.heard.some((h: unknown) => typeof h !== "string" || !h.trim() || h.trim().length > 80))) {
+      errors.push({ path: `${at}.heard`, message: `Pronunciation ${i + 1}: heard must be at most ${HEARD_MAX} forms of 1 to 80 characters` })
+    }
+    for (const k of Object.keys(p ?? {})) if (!["written", "spoken", "languages", "heard"].includes(k)) errors.push({ path: `${at}.${k}`, message: `Pronunciation ${i + 1}: "${k}" is not a field (written, spoken, languages, heard)` })
     const key = written.toLowerCase().replace(/\s+/g, " ")
     if (key && seen.has(key)) errors.push({ path: `${at}.written`, message: `"${written}" has two pronunciations; keep one` })
     seen.add(key)
@@ -417,6 +422,7 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
       const list = (g.pronunciations ?? []).map((p) => ({
         written: p.written.trim(), spoken: p.spoken.trim(),
         ...(p.languages?.length ? { languages: p.languages } : {}),
+        ...(p.heard?.length ? { heard: p.heard.map((h) => h.trim()) } : {}),
       }))
       if (list.length) raw.voice.pronunciations = list
       else delete raw.voice.pronunciations

@@ -582,6 +582,30 @@ describe("which settings and agent a talk opens with", () => {
     expect(made.sent.at(-1)).toMatchObject({ type: "session.commentary.append", delegation_id: "z1", content: "Two PRs are open." })
     s.stop("close_requested")
   })
+  it("a misheard project name reaches the agent run and the chat in its written form (#2996)", async () => {
+    let made!: FakeQwen
+    const asked: string[] = []
+    const kept: string[][] = []
+    const logs: string[] = []
+    const c = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } })
+    c.voice.pronunciations = [{ written: "KSI-INT", spoken: "K S I int", heard: ["KSI and", "KSIANT", "kasi"] }]
+    const make = liveSessionFactory({
+      config: () => c, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: (l) => logs.push(l), ws: (u, h) => (made = new FakeQwen(u, h)),
+      claude: { ask: async (agent, m, on) => { asked.push(m); on.onText("Done."); return "Done." }, cancel: () => {} },
+      chat: () => ({ history: [], record: (said, answer) => kept.push([said, answer]) }),
+    })
+    const orb: OrbSocket = { send: () => {}, close: () => {}, on: () => {} }
+    const s = make(orb, { url: "/voice/live?agent=pm" }) as LiveSession
+    await s.start()
+    made.emit({ type: "session.input_transcript.delta", delta: "open issues on the KSI and project" })
+    made.emit({ type: "session.delegation.created", delegation_id: "k1", summary: "List open issues on the KSI  and project", context: "project named kasi" })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(asked).toEqual(["List open issues on the KSI-INT project\n\nproject named KSI-INT"])
+    s.stop("close_requested")
+    expect(kept[0][0]).toBe("open issues on the KSI-INT project")
+    // The log keeps what was really heard.
+    expect(logs.some((l) => l.includes('heard "open issues on the KSI and project"'))).toBe(true)
+  })
   it("a talk on an answered call (?call=) is with the calling agent, and Qwen is told why it called", async () => {
     let made!: FakeQwen
     const c = cfg({ engine: "qwen", qwen: { apiKey: KEY, workspace: "ws-abc123" } })

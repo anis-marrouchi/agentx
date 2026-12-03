@@ -300,7 +300,7 @@ voice
  *  `written` added or replaced (`spoken` given), or taken away (`spoken`
  *  null). Matching on the written form ignores case and spacing. */
 export function setPronunciation(
-  list: Pronunciation[], written: string, spoken: string | null, languages?: string[],
+  list: Pronunciation[], written: string, spoken: string | null, languages?: string[], heard?: string[],
 ): Pronunciation[] {
   const key = (w: string) => w.trim().toLowerCase().replace(/\s+/g, " ")
   const rest = list.filter((p) => key(p.written) !== key(written))
@@ -308,13 +308,14 @@ export function setPronunciation(
     if (rest.length === list.length) throw new Error(`No pronunciation for "${written}". See \`agentx voice pronounce\`.`)
     return rest
   }
-  return [...rest, { written: written.trim(), spoken: spoken.trim(), ...(languages?.length ? { languages } : {}) }]
+  return [...rest, { written: written.trim(), spoken: spoken.trim(), ...(languages?.length ? { languages } : {}), ...(heard?.length ? { heard } : {}) }]
 }
 
 voice
   .command("pronounce [written] [spoken]")
   .description("how a word is said aloud without changing how it is written: list the pairs, or set one (\"Marrouchi\" \"Ma-roo-shee\")")
   .option("--lang <langs>", "only lines in these languages, comma-separated: en, fr, ar")
+  .option("--heard <words>", "what speech to text hears instead, comma-separated: put back as <written> in live talk hand-overs")
   .option("--remove", "take the pair for <written> away")
   .option("-c, --config <path>", "agentx.json to read or change")
   .action((written: string | undefined, spoken: string | undefined, opts) => {
@@ -323,14 +324,15 @@ voice
       if (written !== undefined) {
         if (!opts.remove && spoken === undefined) throw new Error("Give the spoken form too, or --remove")
         const languages = opts.lang ? String(opts.lang).split(",").map((l: string) => l.trim().toLowerCase()).filter(Boolean) : undefined
-        const list = setPronunciation(loadDaemonConfig(file).voice.pronunciations, written, opts.remove ? null : spoken!, languages)
+        const heard = opts.heard ? String(opts.heard).split(",").map((h: string) => h.trim()).filter(Boolean) : undefined
+        const list = setPronunciation(loadDaemonConfig(file).voice.pronunciations, written, opts.remove ? null : spoken!, languages, heard)
         saveSettings(file, { general: { pronunciations: list as Pronunciation[] } })
       }
       const config = loadDaemonConfig(file)
       const pairs = config.voice.pronunciations
       const people = config.people.filter((p) => p.say)
       if (!pairs.length && !people.length) console.log(chalk.dim("  Every word is said as written. Add one: agentx voice pronounce <written> <spoken>"))
-      for (const p of pairs) console.log(`  ${p.written.padEnd(24)} said "${p.spoken}"${p.languages?.length ? chalk.dim(` (${p.languages.join(", ")} lines only)`) : ""}`)
+      for (const p of pairs) console.log(`  ${p.written.padEnd(24)} said "${p.spoken}"${p.languages?.length ? chalk.dim(` (${p.languages.join(", ")} lines only)`) : ""}${p.heard?.length ? chalk.dim(`, heard as ${p.heard.map((h) => `"${h}"`).join(", ")}`) : ""}`)
       for (const p of people) console.log(`  ${p.name.padEnd(24)} said "${p.say}" ${chalk.dim(`(people: ${p.id})`)}`)
       if (written !== undefined) console.log(chalk.dim("  A running daemon uses this on its next spoken line."))
     } catch (e: any) {
