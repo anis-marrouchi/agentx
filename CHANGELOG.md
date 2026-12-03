@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.383.0](https://github.com/anis-marrouchi/agentx/compare/v0.382.0...v0.383.0) (2026-12-03)
+
+
+### Features
+
+* **a2a:** name the sender on every hand-off ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 5) ([#3036](https://github.com/anis-marrouchi/agentx/issues/3036)) ([d598b45](https://github.com/anis-marrouchi/agentx/commit/d598b45b952af73fc1ed4bfa1630c80b57f6d720))
+
 ## [0.382.0](https://github.com/anis-marrouchi/agentx/compare/v0.381.0...v0.382.0) (2026-12-03)
 
 
