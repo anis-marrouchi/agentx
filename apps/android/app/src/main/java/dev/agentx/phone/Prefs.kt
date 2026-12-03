@@ -69,6 +69,12 @@ class Prefs(context: Context) {
         get() = p.getBoolean("watchStartOn", false)
         set(v) = p.edit().putBoolean("watchStartOn", v).apply()
 
+    /** AgentX as the phone's assistant (#1848): the owner's switch. Off by
+     *  default; while off, the power button's sheet only says how to turn it on. */
+    var assistantOn: Boolean
+        get() = p.getBoolean("assistantOn", false)
+        set(v) = p.edit().putBoolean("assistantOn", v).apply()
+
     /** The number of the AgentX contact the watch calls. */
     val watchNumber: String get() = AgentNumber.DEFAULT
 

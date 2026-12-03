@@ -48,6 +48,7 @@ const groups = [
     { text: "Phone app: Share camera", link: "/dashboard/mobile-camera" },
     { text: "Phone app: Place reminders", link: "/dashboard/mobile-places" },
     { text: "Phone app: Talk on your watch", link: "/dashboard/mobile-talk" },
+    { text: "Phone app: Assistant", link: "/dashboard/mobile-assistant" },
     { text: "Phone app: Pinned pages", link: "/dashboard/mobile-pins" },
   ] },
   { text: "Automations", collapsed: true, items: [

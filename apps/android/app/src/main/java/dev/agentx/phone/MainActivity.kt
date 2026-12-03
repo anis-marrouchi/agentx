@@ -27,7 +27,7 @@ class MainActivity : Activity() {
         finish()
     }
 
-    /** Long-press the app icon: Place reminders, and Talk once an agent is chosen. */
+    /** Long-press the app icon: Place reminders, Talk, Assistant, and the Xiaomi ring steps. */
     private fun addShortcut() {
         val sm = getSystemService(ShortcutManager::class.java) ?: return
         val shortcut = ShortcutInfo.Builder(this, "places")
@@ -41,7 +41,15 @@ class MainActivity : Activity() {
             .setIcon(Icon.createWithResource(this, R.drawable.ic_talk))
             .setIntent(Intent(this, RingSetupActivity::class.java).setAction(Intent.ACTION_VIEW))
             .build()
-        try { sm.dynamicShortcuts = listOfNotNull(shortcut, TalkActivity.shortcut(this, Prefs(this).talkTarget), ring) } catch (_: Exception) { /* launcher without shortcuts */ }
+        // The assistant's switch (#1848): no launcher icon of its own (C1).
+        val assistant = ShortcutInfo.Builder(this, "assistant")
+            .setShortLabel(getString(R.string.assist_title))
+            .setIcon(Icon.createWithResource(this, R.drawable.ic_talk))
+            .setIntent(Intent(this, AssistantActivity::class.java).setAction(Intent.ACTION_VIEW))
+            .build()
+        // Over the launcher's limit Android refuses the whole list: keep the first ones.
+        val all = listOfNotNull(shortcut, TalkActivity.shortcut(this, Prefs(this).talkTarget), assistant, ring)
+        try { sm.dynamicShortcuts = all.take(sm.maxShortcutCountPerActivity) } catch (_: Exception) { /* launcher without shortcuts */ }
     }
 
     companion object {
