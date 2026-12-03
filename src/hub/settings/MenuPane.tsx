@@ -17,7 +17,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRef, useState, type ReactNode } from "react"
 import { apiGet, apiPost, HubApiError } from "../api"
-import { HUB_SWITCH_ITEMS, hubHiddenItems, type HubLayoutPatch, type HubLayoutView } from "../layout"
+import { HUB_SWITCH_ITEMS, showHubLayoutNow, type HubLayoutPatch, type HubLayoutView } from "../layout"
 import { Button, Icon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, Switch, cn } from "../ui"
 import type { AdminState } from "./data"
 import { MenuItems } from "./MenuItems"
@@ -184,8 +184,8 @@ function Advanced({ reply }: { reply: MenuReply }) {
     mutationFn: (patch: HubLayoutPatch) => apiPost<{ layout: HubLayoutView }>("/api/admin/wall/settings/hub-layout", patch),
     onSuccess: (r) => {
       setError("")
-      // As the old page does: the Hub shows and hides at once, no reload.
-      document.documentElement.setAttribute("data-hub-hide", hubHiddenItems(r.layout).join(" "))
+      // As the old page does: the Hub and the shell's More show and hide at once, no reload.
+      showHubLayoutNow(r.layout)
       client.setQueryData(["settings", "state"], (d: object | undefined) => d && { ...d, hubLayout: r.layout })
     },
     onError: (e) => setError("Not saved: " + (e as Error).message),

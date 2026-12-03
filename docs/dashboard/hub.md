@@ -70,7 +70,13 @@ The Hub is being rebuilt page by page (the setting `dashboard.hub.react`, on by 
    **Check it worked:** ask an agent to write a short file, for example "Write a file notes/hello.md with one line". Then ask it to run `cp notes/hello.md notes/copy.md` in the shell: when the run ends, **copy.md** appears under **Run artifacts** with **wrote**. While it works, **hello.md** appears under **Run artifacts** with **wrote**. Pick an earlier run under **Other runs in this chat**: the list changes to that run's files. Open **Session**: **hello.md** is there with the run that wrote it at the right; select that run name and **Run artifacts** opens on that run.
 
    **If something is wrong:** if **Run artifacts** stays on **Nothing yet** until the run ends, the browser could not open the run's live output; the files still show when the run ends (press the reload button at the top right of the tabs). If **Project** is missing, the agent's runs touched no file inside a Git repository and its workspace is not one. If **Session** says a run's record could not be read, the machine that ran it did not answer: press the reload button. If a file under **Sent with an answer** opens on an error, the error says why the machine refused it (for example a file outside the agent's workspace: the agent must copy it into its outbox first).
-5. **Items you switch on** in [Settings › Layout](./settings.md#layout), such as **Workflows**, **Wiki**, **Mobile app**, **Org** and **Usage**, show under **More** in the side menu. **Sessions** (the Live page) and **Activity** are not menu items in the shell, in a saved menu either, and **Running now** is gone ([Running now](#running-now)): the agent list shows what runs now, and a click on an agent opens its live run or its latest conversation. Type their name in **Search agents and pages** to open them. Switch one on, go back to `/hub#page=home`, and it is there, with no restart and no reload. The full layout shows them all:
+5. **Items you switch on** in **Settings › Menu**, under **Advanced** (the switches of [Layout](./settings.md#layout)), such as **Workflows**, **Wiki**, **Mobile app**, **Org** and **Usage**, show under **More** in the side menu. **Sessions** (the Live page) and **Activity** are not menu items in the shell, in a saved menu either, and **Running now** is gone ([Running now](#running-now)): the agent list shows what runs now, and a click on an agent opens its live run or its latest conversation. Type their name in **Search agents and pages** to open them. Switch one on, select **Back to app**, and it is there under **More**, with no restart and no reload:
+
+   ![Turning on Workflows page in Settings › Menu › Advanced: back in the Hub, Workflows shows under More](/screenshots/hub-shell/turn-on.gif)
+
+   *Demo data; your agents will differ.*
+
+   The full layout shows them all:
 
    ![The simple shell with the full layout: the items switched on, under More](/screenshots/hub-shell/full.png)
 
@@ -266,7 +272,7 @@ With no project yet, the page says how a project is made and shows **Add project
 ### Check the simple shell worked
 
 - `/hub` as the owner opens on three columns, and the address ends in `#page=home`.
-- In Settings › Layout, turn **Workflows page** on, then open `/hub#page=home`: **Workflows** is under **More**.
+- In Settings › Menu › **Advanced**, turn **Workflows page** on, then select **Back to app**: **Workflows** is under **More**, with no reload.
 - Select an agent in the side menu: the box at the bottom reads **To** and the agent's name, with **+**, the model, the mic and a blue arrow.
 
 ### If the simple shell is wrong
