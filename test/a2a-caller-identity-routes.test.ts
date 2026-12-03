@@ -159,4 +159,36 @@ describe("reading a none hand-off the way its receipt says (review items 1, 2)",
     expect(r.status).toBe(202)
     expect(localRuns[before].context.sender).toBe("agent:watch-script")
   })
+
+  // #2467 item 5: a named sender on every hand-off.
+  it("records a script's name as the sender: on the callee's run and the hand-off root", async () => {
+    const before = localRuns.length
+    const r = await post(base, "/send/agent", { agentId: "helper", script: "watchdog", text: "disk low" })
+    expect(r.status).toBe(202)
+    const body = await r.json() as Record<string, unknown>
+    expect(localRuns[before].context.sender).toBe("script:watchdog")
+    const row = db.prepare("SELECT caller, root_json FROM handoffs WHERE id = ?").get(String(body.taskId)) as { caller: string; root_json: string }
+    expect(row.caller).toBe("?")
+    expect(JSON.parse(row.root_json).sender).toBe("script:watchdog")
+  })
+
+  it("warns by default: a send that names nobody still goes", async () => {
+    const r = await post(base, "/send/agent", { agentId: "helper", text: "who am I" })
+    expect(r.status).toBe(202)
+  })
+
+  it("with requireSender refuse, answers 400 to a send or task that names nobody", async () => {
+    const strict = buildDaemon()
+    strict.config.mesh.delegation.requireSender = "refuse"
+    const b = await serve(strict)
+    const send = await post(b, "/send/agent", { agentId: "helper", text: "who am I" })
+    expect(send.status).toBe(400)
+    expect(String((await send.json() as { error: string }).error)).toMatch(/senderAgentId.*script/)
+    const task = await post(b, "/task", { agent: "helper", message: "who am I" })
+    expect(task.status).toBe(400)
+    // A script name, an agent or a context channel names it.
+    expect((await post(b, "/send/agent", { agentId: "helper", script: "watchdog", text: "named" })).status).toBe(202)
+    expect((await post(b, "/send/agent", { agentId: "helper", senderAgentId: "builder", text: "named too" })).status).toBe(202)
+    expect((await post(b, "/task", { agent: "helper", message: "from the app", context: { channel: "app", chatId: "app:c9" } })).status).not.toBe(400)
+  })
 })

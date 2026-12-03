@@ -52,7 +52,7 @@ export const SIGNAL_MEANING: Record<SignalKind, string> = {
   owner_reopened: "the owner reopened a closed request",
   owner_check_mismatch: "a close did not do what the owner asked (owner-words check)",
   request_stalled: "a request needs attention: failed, timed out, cut off or quiet",
-  handoff_refused: "a hand-off was refused (budget, cycle, permissions or capability), or its receiver was blocked by missing information",
+  handoff_refused: "a hand-off was refused (budget, cycle, permissions, capability or an unnamed sender), or its receiver was blocked by missing information",
   delegation_failed: "a hand-off ended in error, timeout or lost",
   callback_repeat_skipped: "a helper's end repeated what it had already written",
   same_work_waited: "a run waited for another run of the same agent on the same request",

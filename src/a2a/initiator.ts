@@ -63,7 +63,8 @@ export const AGENT_CHANNELS: ReadonlySet<string> = new Set([
   "guest",
 ])
 
-const AGENT_SENDER_PREFIXES = ["agent:", "cron:", "workflow:", "mesh:", "system:", "internal:"]
+// "script:" is a named script's hand-off (#2467 item 5).
+const AGENT_SENDER_PREFIXES = ["agent:", "cron:", "workflow:", "mesh:", "system:", "internal:", "script:"]
 
 function validRoot(v: unknown): RootInitiator | null {
   if (!v || typeof v !== "object") return null

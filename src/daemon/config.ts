@@ -1327,6 +1327,12 @@ const meshConfigSchema = z.object({
      *  409 with the agent to send it to instead; "warn" only logs it and
      *  counts a signal; "off" skips the check. */
     capabilityCheck: z.enum(["refuse", "warn", "off"]).default("refuse"),
+    /** A /send/agent or /task request from this machine that names no
+     *  sender (#2467 item 5): no `senderAgentId`, no `script`, and on /task
+     *  no context channel or sender. "refuse" answers 400; "warn" lets it
+     *  go, logs it and counts a `handoff_unnamed` signal; "off" skips the
+     *  check. Requests from a mesh peer are not checked. */
+    requireSender: z.enum(["refuse", "warn", "off"]).default("warn"),
     /** An agent's send_agent from a turn no person waits on (#1100): the
      *  answer, failure or timeout comes back as a turn in the asking
      *  agent's own chat, and a message the callee writes back to it lands

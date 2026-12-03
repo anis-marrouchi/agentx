@@ -463,7 +463,8 @@ daemon
         body = { peer: opts.peer, message, agent }
       } else {
         url = `${baseUrl}/task`
-        body = { agent, message }
+        // Names its sender (#2467 item 5).
+        body = { agent, message, script: "agentx-cli" }
       }
 
       console.log(chalk.dim(`  Sending to ${opts.peer ? `${opts.peer}/${agent}` : agent}...`))
