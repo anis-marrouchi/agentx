@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.378.0](https://github.com/anis-marrouchi/agentx/compare/v0.377.0...v0.378.0) (2026-12-03)
+
+
+### Features
+
+* **admission:** critical runs start down to the 500 MB disk floor ([#3009](https://github.com/anis-marrouchi/agentx/issues/3009)) ([#3010](https://github.com/anis-marrouchi/agentx/issues/3010)) ([dddc46e](https://github.com/anis-marrouchi/agentx/commit/dddc46ef12233f0f7fe709323296852e96aeb4ab))
+
 ## [0.377.0](https://github.com/anis-marrouchi/agentx/compare/v0.376.0...v0.377.0) (2026-12-03)
 
 
