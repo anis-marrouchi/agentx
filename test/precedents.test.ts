@@ -145,6 +145,7 @@ describe("cards attached to a brief", () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].namedClosed).toBe(1)
     expect(countsSince(store, NOW - DAY).closedReminders).toBe(1)
+    expect(countsSince(store, NOW - DAY, NOW).closedReminders).toBe(0)
   })
 })
 
@@ -229,6 +230,8 @@ describe("counts", () => {
     store.add(prCard({ ...swapHold, number: 1900, title: "fix: swap hold lets a second turn in", mergedAt: NOW - 5 * DAY }))
     store.add(prCard({ ...hubPr, title: "fix: headline wraps", mergedAt: NOW - 2 * DAY }))
     expect(countsSince(store, NOW - 7 * DAY).regressions).toBe(1)
+    expect(countsSince(store, NOW - 7 * DAY, NOW - 5 * DAY).regressions).toBe(0)
+    expect(countsSince(store, NOW - 7 * DAY, NOW - 5 * DAY + 1).regressions).toBe(1)
     expect(isFailingVerdict("Verdict: **CHANGES** — breaks Rule B")).toBe(true)
     expect(isFailingVerdict("PASS, follows Rule B")).toBe(false)
     expect(citedRules("no Impacted list (Rule A); Orca spacing")).toEqual(["Rule A", "Orca"])

@@ -24,7 +24,7 @@ function store(): PrecedentStore | null {
   // openDb creates the file: only in a node's folder, the one with agentx.json.
   if (!existsSync(findConfigPath())) { console.error(chalk.red("  no agentx.json here: run this from the install folder, the one that holds agentx.json")); process.exitCode = 1; return null }
   const db = openDb({ quiet: true })
-  if (!db) { process.exitCode = 1; return null }
+  if (!db) { console.error(chalk.red("  could not open the DB (.agentx/db.sqlite): run it with the Node version the daemon uses")); process.exitCode = 1; return null }
   return new PrecedentStore(db)
 }
 
@@ -78,15 +78,18 @@ precedents
   .command("counts")
   .description("the weekly counts (approximate)")
   .option("--since <date>", "from this date (YYYY-MM-DD)", day(Date.now() - 7 * 86_400_000))
+  .option("--until <date>", "up to this date, not included (YYYY-MM-DD); default now")
   .option("--json", "as JSON")
-  .action((opts: { since: string; json?: boolean }) => {
-    const s = store()
-    if (!s) return
+  .action((opts: { since: string; until?: string; json?: boolean }) => {
     const since = Date.parse(`${opts.since}T00:00:00Z`)
     if (!Number.isFinite(since)) { console.error(chalk.red("  --since must be a date, YYYY-MM-DD")); process.exitCode = 1; return }
-    const c = countsSince(s, since)
+    const until = opts.until ? Date.parse(`${opts.until}T00:00:00Z`) : Date.now()
+    if (!Number.isFinite(until) || until <= since) { console.error(chalk.red("  --until must be a date, YYYY-MM-DD, after --since")); process.exitCode = 1; return }
+    const s = store()
+    if (!s) return
+    const c = countsSince(s, since, until)
     if (opts.json) { console.log(JSON.stringify({ ...c, approximate: true }, null, 2)); return }
-    console.log(`  Since ${opts.since} (approximate counts):`)
+    console.log(`  From ${opts.since}${opts.until ? ` to ${opts.until}` : ""} (approximate counts):`)
     console.log(`  Regressions (approximate): ${c.regressions}`)
     console.log(`  Reminders about closed items (approximate): ${c.closedReminders}`)
     console.log(`  Rule violations caught in review (approximate): ${c.ruleViolations}`)

@@ -34,6 +34,8 @@ export const REGRESSION_WINDOW_MS = 14 * 86_400_000
 
 export interface Counts {
   since: number
+  /** End of the window, exclusive (the weekly report's next Monday). */
+  until: number
   /** Merged fix or revert PRs in an area another PR changed in the 14 days before. */
   regressions: number
   /** Briefs that raised, by its number, an item a card shows as closed. */
@@ -42,15 +44,17 @@ export interface Counts {
   ruleViolations: number
 }
 
-export function countsSince(store: PrecedentStore, since: number): Counts {
+export function countsSince(store: PrecedentStore, since: number, until = Number.MAX_SAFE_INTEGER): Counts {
+  const inWindow = (at: number) => at >= since && at < until
   const prs = store.all({ kinds: ["pr"], since: since - REGRESSION_WINDOW_MS })
-  const regressions = prs.filter((c) => c.at >= since && /^Merged:\s*(fix|revert)\b/i.test(c.decision) && prs.some((o) =>
+  const regressions = prs.filter((c) => inWindow(c.at) && /^Merged:\s*(fix|revert)\b/i.test(c.decision) && prs.some((o) =>
     o.ref !== c.ref && o.at < c.at && o.at >= c.at - REGRESSION_WINDOW_MS && o.areas.some((a) => c.areas.includes(a)))).length
   return {
     since,
+    until,
     regressions,
-    closedReminders: store.attaches(since).filter((r) => r.namedClosed > 0).length,
-    ruleViolations: store.ruleCites(since).length,
+    closedReminders: store.attaches(since).filter((r) => inWindow(r.at) && r.namedClosed > 0).length,
+    ruleViolations: store.ruleCites(since).filter((r) => inWindow(r.at)).length,
   }
 }
 
