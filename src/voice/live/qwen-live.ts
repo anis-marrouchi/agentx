@@ -172,6 +172,14 @@ export class QwenLive {
     this.send({ type: "session.commentary.append", content })
   }
 
+  /** Words for the voice to answer, as a message in the talk. A result of a
+   *  task Qwen never handed over goes this way: commentary without a
+   *  delegation id is taken and never said, and a made-up id is refused
+   *  with CONFLICT (live endpoint 12-03); this one is said. */
+  sendText(content: string): void {
+    this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
+  }
+
   close(): void {
     if (!this.ws) return
     this.closedReason ??= "close_requested"

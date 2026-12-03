@@ -46,7 +46,7 @@ const HISTORY_RULE =
 
 /** An answer that only says work is starting ("On it, checking the KSI
  *  project now."): one short sentence, no result in it. */
-const CLAIM_ONLY = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:on it|checking|let me (?:check|look|see)|i'?m (?:checking|looking|on it)|i'?ll (?:check|look)|one (?:moment|sec(?:ond)?)|give me a (?:moment|sec(?:ond)?)|looking (?:into|at) (?:it|that))\b[^.!?]{0,80}[.!?…]?$/i
+const CLAIM_ONLY = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:on it|checking|let me (?:check|look|see)|i'?m (?:checking|looking|on it)|i'?ll (?:check|look)|one (?:moment|sec(?:ond)?)|give me a (?:moment|sec(?:ond)?)|looking (?:into|at) (?:it|that)|(?:still )?working on (?:it|that)|still checking)\b[^.!?]{0,80}[.!?…]?$/i
 
 /** True when the voice's answer is only a "checking" line. */
 export function claimOnly(answer: string): boolean {
