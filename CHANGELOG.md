@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.375.4](https://github.com/anis-marrouchi/agentx/compare/v0.375.3...v0.375.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live history leaves out words-only "checking" exchanges ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2993](https://github.com/anis-marrouchi/agentx/issues/2993)) ([430ea8b](https://github.com/anis-marrouchi/agentx/commit/430ea8b82ec0e027397898b6d9d28ab842778674))
+
 ## [0.375.3](https://github.com/anis-marrouchi/agentx/compare/v0.375.2...v0.375.3) (2026-12-03)
 
 
