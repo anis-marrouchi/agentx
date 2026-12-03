@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.375.5](https://github.com/anis-marrouchi/agentx/compare/v0.375.4...v0.375.5) (2026-12-03)
+
+
+### Bug Fixes
+
+* **voice:** Qwen Live history drops "checking" openers and unanswered turns ([#2796](https://github.com/anis-marrouchi/agentx/issues/2796)) ([#2995](https://github.com/anis-marrouchi/agentx/issues/2995)) ([b741b22](https://github.com/anis-marrouchi/agentx/commit/b741b22d4726bec1a0e25c88ef161c971427ddc8))
+
 ## [0.375.4](https://github.com/anis-marrouchi/agentx/compare/v0.375.3...v0.375.4) (2026-12-03)
 
 
