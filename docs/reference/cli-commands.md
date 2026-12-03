@@ -4121,6 +4121,15 @@ Run an arbitrary read-only SQL query (escape hatch).
 | `--cwd <cwd>` | current folder | Working directory. |
 | `--json` | — | Emit JSON. |
 
+### `agentx db vacuum`
+
+Shrink `.agentx/db.sqlite` and the decisions database. It first deletes decision rows whose `decision_calls` row is gone, then switches each file to `auto_vacuum = INCREMENTAL`, so the daemon's startup prune keeps the file small from then on. It prints each file's size before and after. When no daemon is running, it vacuums straight away. When a daemon holds the files, it saves a request instead, and the daemon vacuums at its next start, before it opens any database. The sizes then appear in the daemon log. A VACUUM run beside the daemon would hold the write lock long enough to fail the daemon's writes. A file is skipped when the disk has less free space than the file, because VACUUM writes a full copy.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--cwd <cwd>` | current folder | Working directory. |
+| `--decisions <path>` | `.agentx/decisions/decisions.sqlite` | Decisions database (`decisions.dbPath`). |
+
 ## quality (advanced)
 
 `agentx quality`: Engineering quality from merged PRs: fix share, regressions, lead time, CI and model cost, and the weekly report on the epic issue. **Advanced.** See [Measure code quality](../guides/quality-report.md) and [Post a weekly quality report](../jobs/quality-report.md).
