@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.386.0](https://github.com/anis-marrouchi/agentx/compare/v0.385.0...v0.386.0) (2026-12-03)
+
+
+### Features
+
+* **desktop:** open dashboard pages from agentx:// links ([#2564](https://github.com/anis-marrouchi/agentx/issues/2564) PR 1) ([#3044](https://github.com/anis-marrouchi/agentx/issues/3044)) ([483c3a3](https://github.com/anis-marrouchi/agentx/commit/483c3a3a536f584765575fe9ada45b6c3c166bc4))
+
 ## [0.385.0](https://github.com/anis-marrouchi/agentx/compare/v0.384.0...v0.385.0) (2026-12-03)
 
 
