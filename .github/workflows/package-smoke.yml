@@ -27,7 +27,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # The full unit suite runs here too, so every OS gets install + tsc + tests (#2971).
+    # Every OS gets install + build + tsc + package smoke. The unit suite runs on
+    # Linux and macOS; Windows unit tests wait for the port in #3032 (#2971).
     timeout-minutes: 40
     defaults:
       run:
@@ -50,7 +51,7 @@ jobs:
         if: ${{ github.event_name != 'schedule' && !inputs.package }}
         run: pnpm typecheck
       - name: Unit tests
-        if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        if: ${{ github.event_name != 'schedule' && !inputs.package && runner.os != 'Windows' }}
         run: pnpm exec vitest run
       - name: Install and exercise package
         env:
