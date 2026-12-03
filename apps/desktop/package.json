@@ -25,6 +25,14 @@
     "productName": "AgentX",
     "publish": null,
     "npmRebuild": false,
+    "protocols": [
+      {
+        "name": "AgentX",
+        "schemes": [
+          "agentx"
+        ]
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"

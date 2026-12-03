@@ -154,6 +154,12 @@ agentx desktop orb --undo
 
 It turns off **Open at login** for the AgentX app and hides its orb, quits it, turns the AgentX Voice login item back on and starts AgentX Voice. Only the app can remove its own login item, so the undo starts it once in the background for a few seconds and quits it again. AgentX.app stays installed, and a copy the switch renamed stays renamed. To check, look under System Settings → General → Login Items.
 
+### Open a page from a link
+
+A link of the form `agentx://open?path=/hub/...` opens that dashboard page in the app's window. For example, `agentx://open?path=/hub` opens the Hub. The app registers `agentx://` links with the system when it starts.
+
+The link only opens pages. A path must start with one `/` and stay on the dashboard; any other link, or any other command after `agentx://`, is ignored and written to the log file. A link that starts the app opens its page once the window is ready.
+
 ## Settings
 
 | Setting | Where | Default | What it does |
@@ -199,6 +205,7 @@ To read it on a Mac:
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
+- On macOS, run `open 'agentx://open?path=/hub'` in a terminal: the window comes to the front on the Hub, and the log file has `deep link opens http://127.0.0.1:4202/hub`.
 
 ## If something is wrong
 
@@ -222,4 +229,5 @@ To read it on a Mac:
 - **The menu says "Talk: press ⌥Space, press again to send (macOS permission not given)"**: open **System Settings › Privacy & Security › Accessibility**, turn on **AgentX**, then turn **Global talk key** off and on.
 - **⌥Space does two things on a Mac**: the AgentX Voice app also uses ⌥Space. Turn off **Global talk key** here, or quit AgentX Voice.
 - **The menu says "is taken by another app"**: another app holds Alt+Space. Free it there, then turn **Global talk key** off and on.
+- **An `agentx://` link does nothing**: read the log file. `deep link ignored (...)` says why the link was refused; only `agentx://open?path=/...` with a dashboard path opens. No line at all: the system does not send `agentx://` links to this app yet. Start the installed app once, then try the link again. A copy run from a checkout (`npm start`) registers itself instead of the installed app.
 - **No icon in the Ubuntu top bar**: some GNOME versions hide notification-area icons. Install the **AppIndicator and KStatusNotifierItem Support** extension.

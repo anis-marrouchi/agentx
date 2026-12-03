@@ -7,8 +7,9 @@
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, session, shell, systemPreferences, type Rectangle } from "electron"
 import { existsSync, readFileSync, writeFileSync } from "fs"
-import { join } from "path"
+import { join, resolve } from "path"
 import { allowsMedia, dashboardUrl, hubUrl, isDashboardOrigin, opensOutside } from "./hub.js"
+import { DEEP_LINK_SCHEME, DeepLinkQueue, deepLinkFromArgv, deepLinkTarget, linkForLog } from "./deep-link.js"
 import { offlinePage } from "./offline.js"
 import { cliArgs, daemonTarget, isLoopbackUrl, managedService, readStatus, restartTarget, runCli, startRefusal, stopDaemon, type DaemonStatus } from "./daemon.js"
 import { orbAgentItems, type TrayActions, type TrayState } from "./menu.js"
@@ -148,6 +149,31 @@ function showWindow(): void {
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
+}
+
+// --- agentx:// deep link (#2564): opens a dashboard page, nothing more ---
+
+function openDeepLink(link: string): void {
+  const target = deepLinkTarget(link, BASE)
+  if (!target.ok) {
+    log(`deep link ignored (${target.reason}): ${linkForLog(link)}`)
+    return
+  }
+  log(`deep link opens ${linkForLog(target.url)}`)
+  showWindow()
+  win?.loadURL(target.url).catch((err) => log(`deep link could not load ${linkForLog(target.url)}`, err))
+}
+
+// Links that arrive before the window can exist wait here (item 8 of note v2).
+const deepLinks = new DeepLinkQueue(openDeepLink)
+
+function registerDeepLink(): void {
+  // From a checkout (`electron .`), Windows and Linux need the app path to start it again.
+  const ok =
+    process.defaultApp && process.argv.length >= 2
+      ? app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, [resolve(process.argv[1])])
+      : app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME)
+  if (!ok) log(`could not register ${DEEP_LINK_SCHEME}:// links with the system`)
 }
 
 function toggleWindow(): void {
@@ -376,7 +402,21 @@ function appMenu(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on("second-instance", () => showWindow())
+  // Windows and Linux: a link opened while the app runs arrives in the second
+  // instance's argv. Read it before showing the window, so the link's page loads.
+  app.on("second-instance", (_event, argv) => {
+    const link = deepLinkFromArgv(argv)
+    if (link) deepLinks.push(link)
+    else showWindow()
+  })
+  // macOS: links arrive here, also before whenReady when a link starts the app.
+  app.on("open-url", (event, url) => {
+    event.preventDefault()
+    deepLinks.push(url)
+  })
+  // Windows and Linux: a link that starts the app is in its own argv.
+  const launchLink = deepLinkFromArgv(process.argv)
+  if (launchLink) deepLinks.push(launchLink)
   app.on("activate", showWindow) // macOS: Dock click
   app.on("before-quit", () => {
     quitting = true
@@ -452,6 +492,9 @@ if (!app.requestSingleInstanceLock()) {
       setInterval(() => void pollDaemon(), 5000)
       // Off: the app starts in the tray only; the window loads on first Show.
       if (settings.showOnLaunch) showWindow()
+      registerDeepLink()
+      // The window can exist now: run links that came before ready.
+      deepLinks.ready()
     })
     .catch((err) => {
       log("start failed", err)
