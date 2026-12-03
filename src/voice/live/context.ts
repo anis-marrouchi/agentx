@@ -44,6 +44,32 @@ const HISTORY_RULE =
   "That was the past, and it shows only words: every answer in it came from a task you handed over. Saying \"on it\" or \"checking\" does nothing by itself. " +
   "Hand every question over as a new task, also one that was asked and answered above: those answers are old, so ask again."
 
+/** An answer that only says work is starting ("On it, checking the KSI
+ *  project now."): one short sentence, no result in it. */
+const CLAIM_ONLY = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:on it|checking|let me (?:check|look|see)|i'?m (?:checking|looking|on it)|i'?ll (?:check|look)|one (?:moment|sec(?:ond)?)|give me a (?:moment|sec(?:ond)?)|looking (?:into|at) (?:it|that))\b[^.!?]{0,80}[.!?…]?$/i
+
+/** True when the voice's answer is only a "checking" line. */
+export function claimOnly(answer: string): boolean {
+  return CLAIM_ONLY.test(answer.replace(/\s+/g, " ").trim())
+}
+
+/** The history without exchanges whose answer is only a "checking" line.
+ *  The history shows words, not hand-overs, so with several of them Qwen
+ *  copies "On it, checking…" and hands nothing over (live endpoint 12-03,
+ *  pm-agent's real chat: 0 of 2; without those exchanges: 3 of 3). Their
+ *  question goes too: it was never answered. */
+export function withoutClaims(history: LiveTurn[]): LiveTurn[] {
+  const kept: LiveTurn[] = []
+  for (const t of history) {
+    if (t.role === "assistant" && claimOnly(t.content)) {
+      if (kept.at(-1)?.role === "user") kept.pop()
+      continue
+    }
+    kept.push(t)
+  }
+  return kept
+}
+
 /** The persona's first paragraph, the way voice talks cut it. */
 export function personaOf(name: string, systemPrompt: string | undefined): string {
   const first = (systemPrompt ?? "").split(/\n\s*\n/)[0].slice(0, PERSONA_MAX_CHARS).trim()
@@ -55,8 +81,7 @@ export function liveInstructions(who: LivePersona, history: LiveTurn[] = []): st
   const parts = [who.persona.trim() || `You are ${who.name}.`]
   if (who.style) parts.push(`Your speaking manner: ${who.style}.`)
   parts.push(VOICE_RULES)
-  const turns = history
-    .filter((t) => t.content.trim())
+  const turns = withoutClaims(history.filter((t) => t.content.trim()))
     .slice(-LIVE_HISTORY_TURNS)
     .map((t) => `${t.role === "user" ? "USER" : "YOU"}: ${clip(t.content)}`)
   if (turns.length) {

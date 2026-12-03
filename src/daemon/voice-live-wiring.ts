@@ -106,7 +106,9 @@ export function assistantChat(store: AssistantStore, agent: string): LiveChat {
   const history: LiveTurn[] = threadId
     ? store.messages(threadId)
       .filter((m) => m.status === "done" && m.content && !m.notice)
-      .slice(-LIVE_HISTORY_TURNS)
+      // Room for the "checking" exchanges liveInstructions drops before
+      // it keeps LIVE_HISTORY_TURNS.
+      .slice(-LIVE_HISTORY_TURNS * 3)
       .map((m) => ({ role: m.role, content: m.content }))
     : []
   return {
