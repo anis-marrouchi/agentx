@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import flow from "../dist/orb-flow.js"
 
-const { mdSpans, mdPlain, withSpans, livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
+const { mdSpans, mdPlain, withSpans, livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, askedOf, RECAP_MAX, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
 
 test("C11: one rolling pass at a time, not too often, none past the 30 s cap", () => {
   assert.equal(LIVE_WORDS_CAP_MS, 30_000)
@@ -276,4 +276,35 @@ test("#2722: a view goes to the page with its text and phrases as spans", () => 
   assert.deepEqual(v.spans, [{ text: "Hi", b: true }])
   assert.deepEqual(v.phrases, [{ text: "*a*", ms: 1, spans: [{ text: "a", i: true }] }])
   assert.deepEqual(withSpans({ state: "idle" }), { state: "idle" })
+})
+
+// --- What I asked (#2724 PR 2) ---
+
+test("#2724: What I asked reads the orb's own question and its kept recap", () => {
+  const old = [{ role: "user", content: "hi", recap: "hi" }, { role: "assistant", status: "done", content: "old answer" }]
+  const words = "Look at the invoices table.\nTell me if the CSV export quotes every field."
+  const now = [...old, { role: "user", content: words, recap: "Check the CSV export quotes every field" }, { role: "assistant", status: "done", content: "Yes." }]
+  assert.deepEqual(askedOf(now, 2, words), { recap: "Check the CSV export quotes every field", words })
+})
+
+test("#2724: before the recap is made, a short request is its own and a long one shows its first line, clipped", () => {
+  assert.deepEqual(askedOf([{ role: "user", content: "What is on today?" }], 0, ""), { recap: "What is on today?", words: "" })
+  const words = "First line of it.\nAnd more below."
+  assert.deepEqual(askedOf([{ role: "user", content: words }], 0, ""), { recap: "First line of it.", words })
+  const one = "x ".repeat(60).trim()
+  const a = askedOf([{ role: "user", content: one }], 0, "")
+  assert.equal(a.recap.length, RECAP_MAX)
+  assert.ok(a.recap.endsWith("…"))
+  assert.equal(a.words, one)
+})
+
+test("#2724: the words the orb sent stand in when the read lacks the question; nothing asked, nothing shown", () => {
+  assert.deepEqual(askedOf([], 0, "Hello there."), { recap: "Hello there.", words: "" })
+  assert.equal(askedOf([], 0, "  "), null)
+})
+
+test("#2724: the orb keeps the daemon's recap length", async () => {
+  const { readFile } = await import("node:fs/promises")
+  const daemon = await readFile(new URL("../../../src/daemon/assistant-recap.ts", import.meta.url), "utf8")
+  assert.equal(Number(/export const RECAP_MAX = (\d+)/.exec(daemon)[1]), RECAP_MAX)
 })

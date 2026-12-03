@@ -35,8 +35,16 @@
 // with it, kept on screen); leaving, Tab away or Escape puts the phrase back.
 // A request that fits in one phrase has no `full` and opens nothing.
 //
+// What I asked (#2724): an answer comes with `asked`, the question's
+// one-line recap (made once by the daemon) and its full words. The pill
+// shows an icon button by the agent's name; a press shows the recap and the
+// words in place of the answer, another press or Escape puts it back. While
+// it is open, the rest that follows the voice waits until it is closed, so
+// the voice ending does not take it away; any other view replaces it.
+//
 // For screenshots and checks the state can also come from the address:
-// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call; agent=1: the title is the answering agent, #2721)
+// orb.html?state=thinking&title=…&text=…&level=0.6 (call=1: on an agent call; agent=1: the title is the answering agent, #2721;
+// recap=…&asked=…: the answer's "What I asked", open=1 shows it open, #2724)
 //
 // Qwen Live (#2796): when Settings › Voice has the Qwen Live engine, a
 // press (a tap is enough) starts a live talk that goes on hands-free: the microphone goes to
@@ -74,6 +82,12 @@
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
   function render(s) {
+    // An open "What I asked" holds the pill: a bare rest waits for it (#2724).
+    if (askedOpen && bareRest(s)) {
+      heldRest = s
+      return
+    }
+    heldRest = null
     const before = shown
     shown = s
     const state = STATES.includes(s.state) ? s.state : "idle"
@@ -92,6 +106,7 @@
     const phrases = Array.isArray(s.phrases) ? s.phrases.filter((p) => p && p.text) : []
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
+    setAsked(s.asked)
     $("pill").hidden = !s.title && !s.text && !phrases.length && !live
     liveChrome()
     $("actions").hidden = state !== "callback"
@@ -175,6 +190,56 @@
       e.preventDefault()
       e.stopPropagation()
       closeWhole()
+    }
+  })
+
+  // --- What I asked (#2724) ---
+  let asked = null // { recap, words } of the answer on the pill, null when none
+  let askedOpen = false
+  let heldRest = null // the rest that came while it was open
+  /** A view that only puts the pill away: the end of the answer's voice. */
+  function bareRest(s) {
+    const phrases = Array.isArray(s.phrases) && s.phrases.length
+    return (s.state || "idle") === "idle" && !s.title && !s.text && !phrases && !s.tone && !s.call && !s.unread
+  }
+  function setAsked(a) {
+    const next = a && typeof a.recap === "string" && a.recap.trim()
+      ? { recap: a.recap.trim(), words: typeof a.words === "string" ? a.words.trim() : "" }
+      : null
+    // The same question again (the view sent anew) keeps it open.
+    if (askedOpen && !(next && asked && next.recap === asked.recap && next.words === asked.words)) closeAsked(false)
+    asked = next
+    $("asked").hidden = !asked
+  }
+  function openAsked() {
+    if (!asked || askedOpen) return
+    askedOpen = true
+    $("asked-recap").textContent = asked.recap
+    $("asked-words").textContent = asked.words
+    $("asked-words").hidden = !asked.words
+    $("asked-panel").hidden = false
+    $("text").hidden = true
+    $("asked").setAttribute("aria-expanded", "true")
+    fit()
+  }
+  /** Puts the answer back; a rest held meanwhile comes now. */
+  function closeAsked(refit = true) {
+    if (!askedOpen) return
+    askedOpen = false
+    $("asked-panel").hidden = true
+    $("text").hidden = false
+    $("asked").setAttribute("aria-expanded", "false")
+    const rest = heldRest
+    heldRest = null
+    if (rest && refit) return render(rest)
+    if (refit) fit()
+  }
+  $("asked").addEventListener("click", () => (askedOpen ? closeAsked() : openAsked()))
+  $("asked").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && askedOpen) {
+      e.preventDefault()
+      e.stopPropagation()
+      closeAsked()
     }
   })
 
@@ -923,7 +988,8 @@
   })
 
   const q = new URLSearchParams(location.search)
-  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1", agent: q.get("agent") === "1" })
+  render({ state: q.get("state") || "idle", title: q.get("title") || "", text: q.get("text") || "", unread: Number(q.get("unread")) || 0, level: Number(q.get("level")) || 0, tone: q.get("tone") || "", call: q.get("call") === "1", agent: q.get("agent") === "1", asked: q.get("recap") ? { recap: q.get("recap"), words: q.get("asked") || "" } : undefined })
+  if (q.get("open") === "1") openAsked()
   bridge?.onState(render)
   // The tray's "Orb sounds" (#2626): asked once, then told on every change.
   bridge?.onSounds?.((yes) => cues?.enable(yes))
