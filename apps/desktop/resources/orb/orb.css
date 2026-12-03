@@ -233,6 +233,35 @@ body {
 @media (hover: hover) {
   .pill-agent:hover { background: var(--ax-surface-3); }
 }
+/* #2724: "What I asked", a ghost icon button by the agent's name. */
+.pill-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: 2px;
+  vertical-align: top;
+  border: 0;
+  border-radius: calc(var(--ax-radius-md) - 2px);
+  background: transparent;
+  color: var(--ax-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.pill-icon[hidden], .pill-asked[hidden], .pill-asked-words[hidden] { display: none; }
+.pill-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pill-icon[aria-expanded="true"] { background: var(--ax-surface-3); color: var(--ax-text); }
+.pill-icon:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 1px; }
+@media (hover: hover) {
+  .pill-icon:hover { background: var(--ax-surface-3); color: var(--ax-text); }
+}
+/* The recap on top, the full words below, in place of the answer. */
+.pill-asked { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.pill .pill-asked-recap { font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.pill .pill-asked-words { max-height: 240px; overflow-y: auto; color: var(--ax-muted); font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pill-text[hidden] { display: none; }
 /* The text is never cut (#2597): long text comes as phrases of about
    100 characters (orb-flow.ts phrasesOf) and the pill reads them one at a
    time, fading between them (FADE_MS in orb.js). A long link still wraps. */

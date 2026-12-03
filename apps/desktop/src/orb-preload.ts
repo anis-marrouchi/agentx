@@ -28,6 +28,10 @@ export interface OrbView {
   /** The title is the agent that answers (#2721): the page shows it as the
    *  button that opens the agent list. */
   agent?: boolean
+  /** "What I asked" (#2724): on an answer, the question's one-line recap and
+   *  its full words ("" when the recap is all of it). The pill shows an icon
+   *  button that opens them. */
+  asked?: { recap: string; words: string }
 }
 
 /** A run of rich text on the pill (#2722): built by the page from text nodes, never HTML. */

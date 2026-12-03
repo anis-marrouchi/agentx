@@ -192,3 +192,25 @@ test("a call's turn cut off after it may have been taken is not sent twice", asy
   assert.equal(shown.at(-1).call, true, "the call is still on")
   calls.hangUp()
 })
+
+// --- What I asked (#2724 PR 2) ---
+
+test("#2724: the spoken answer carries What I asked: the recap the daemon kept, the full words", async () => {
+  const long = "Please look at the invoices table and tell me whether the CSV export quotes every field.\nAlso check the tests."
+  plan["POST /api/assistant/voice/transcribe"] = [reply(200, { text: long })]
+  plan["POST /api/assistant"] = [(body) => {
+    thread.push({ role: "user", content: body.message, recap: "Check the CSV export quotes every field" }, { role: "assistant", status: "done", content: "It does." })
+    return reply(200, { threadId: "thread-1" })
+  }]
+  say()
+  await settle(played)
+  const speaking = shown.find((v) => v.state === "speaking")
+  assert.deepEqual(speaking.asked, { recap: "Check the CSV export quotes every field", words: long })
+})
+
+test("#2724: a short request is its own recap, with no words below", async () => {
+  say()
+  await settle(played)
+  const speaking = shown.find((v) => v.state === "speaking")
+  assert.deepEqual(speaking.asked, { recap: "What is on today?", words: "" })
+})

@@ -30,8 +30,17 @@
       <span id="who-name"></span>
       <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
+    <!-- #2724: "What I asked" on an answer: one press shows the question's
+         one-line recap and the full words in the pill, another puts the answer back. -->
+    <button id="asked" class="pill-icon" data-slot="orb-what-i-asked" type="button" aria-label="What I asked" title="What I asked" aria-expanded="false" aria-controls="asked-panel" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/></svg>
+    </button>
     <p id="title" class="pill-title"></p>
     <p id="text" class="pill-text"></p>
+    <div id="asked-panel" class="pill-asked" data-slot="orb-asked" hidden>
+      <p id="asked-recap" class="pill-asked-recap"></p>
+      <p id="asked-words" class="pill-asked-words"></p>
+    </div>
     <div id="actions" class="pill-actions" hidden>
       <button type="button" class="btn btn-primary" data-action="answer">Answer</button>
       <button type="button" class="btn btn-ghost" data-action="later">Later</button>

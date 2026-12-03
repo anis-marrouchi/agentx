@@ -1125,3 +1125,88 @@ test("#2721: one click on the name, or a right-click on the orb, opens the agent
   assert.deepEqual(p.calls.filter((c) => c[0] === "pickAgent"), [["pickAgent"], ["pickAgent"]])
   assert.ok(prevented, "no page menu under the agent list")
 })
+
+// --- What I asked (#2724 PR 2) ---
+
+const askedOf2724 = { recap: "Check the CSV export quotes every field", words: "Please look at the invoices table and tell me whether the CSV export quotes every field." }
+const answer2724 = { state: "speaking", title: "Coder", text: "Yes, every field is quoted.", agent: true, asked: askedOf2724 }
+
+test("#2724: an answer shows the What I asked button; a press shows the recap and the full words", () => {
+  const p = page()
+  p.on.onState(answer2724)
+  assert.equal(p.els.asked.hidden, false)
+  assert.notEqual(p.els["asked-panel"]?.hidden, false, "closed until pressed")
+  p.els.asked.listeners.click({})
+  assert.equal(p.els["asked-panel"].hidden, false)
+  assert.equal(p.els["asked-recap"].textContent, askedOf2724.recap)
+  assert.equal(p.els["asked-words"].textContent, askedOf2724.words)
+  assert.equal(p.els["asked-words"].hidden, false)
+  assert.equal(p.els.text.hidden, true, "in place of the answer")
+  assert.equal(p.els.asked.attrs["aria-expanded"], "true")
+  assert.ok(p.calls.some((c) => c[0] === "resize"), "the window grows with it")
+  p.els.asked.listeners.click({})
+  assert.equal(p.els["asked-panel"].hidden, true)
+  assert.equal(p.els.text.hidden, false)
+  assert.equal(p.els.asked.attrs["aria-expanded"], "false")
+})
+
+test("#2724: Escape closes it, and does not also stop the turn", () => {
+  const p = page()
+  p.on.onState(answer2724)
+  p.els.asked.listeners.click({})
+  let stopped = false
+  p.els.asked.listeners.keydown({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true } })
+  assert.equal(p.els["asked-panel"].hidden, true)
+  assert.ok(stopped)
+})
+
+test("#2724: a request that is its own recap shows it once", () => {
+  const p = page()
+  p.on.onState({ ...answer2724, asked: { recap: "What is on today?", words: "" } })
+  p.els.asked.listeners.click({})
+  assert.equal(p.els["asked-recap"].textContent, "What is on today?")
+  assert.equal(p.els["asked-words"].hidden, true)
+})
+
+test("#2724: no button without a question: notes, live words, thinking", () => {
+  const p = page()
+  for (const v of [{ state: "thinking", title: "Coder", text: "Writing it down…" }, { state: "idle", title: "Not sent", text: "x", tone: "error" }]) {
+    p.on.onState(v)
+    assert.equal(p.els.asked.hidden, true)
+  }
+})
+
+test("#2724: while it is open, the rest after the voice waits until it is closed", () => {
+  const p = page()
+  p.on.onState(answer2724)
+  p.els.asked.listeners.click({})
+  p.on.onState({ state: "idle" }) // the voice ended
+  assert.equal(p.els.pill.hidden, false, "still there to read")
+  assert.equal(p.els["asked-recap"].textContent, askedOf2724.recap)
+  p.els.asked.listeners.click({})
+  assert.equal(p.els.pill.hidden, true, "the held rest comes on close")
+  assert.equal(p.els.asked.hidden, true)
+})
+
+test("#2724: any other view replaces it at once: a new turn, a call", () => {
+  const p = page()
+  p.on.onState(answer2724)
+  p.els.asked.listeners.click({})
+  p.on.onState({ state: "listening", text: "" })
+  assert.equal(p.els["asked-panel"].hidden, true)
+  assert.equal(p.els.text.hidden, false)
+  assert.equal(p.els.asked.hidden, true)
+  p.on.onState(answer2724)
+  p.els.asked.listeners.click({})
+  p.on.onState({ state: "callback", title: "Nadia is calling", text: "About the invoice." })
+  assert.equal(p.els["asked-panel"].hidden, true)
+  assert.equal(p.els.stage.dataset.state, "callback")
+})
+
+test("#2724: the same answer sent again keeps it open", () => {
+  const p = page()
+  p.on.onState(answer2724)
+  p.els.asked.listeners.click({})
+  p.on.onState({ ...answer2724, unread: 1 })
+  assert.equal(p.els["asked-panel"].hidden, false)
+})

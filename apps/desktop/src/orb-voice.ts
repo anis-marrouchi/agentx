@@ -12,7 +12,7 @@
 // audio, words or token are logged.
 
 import { ipcMain, type IpcMainEvent } from "electron"
-import { answerOf, failureNote, FINAL_STT_LIMIT_MS, MIN_TALK_MS, ROLLING_STT_LIMIT_MS, SLOW_STT_MS, writingNote, newestPhrase, oneAtATime, pageTokenOf, pickAgent, readingMs, readingOf, type AgentLike, type OrbNote, type ThreadMessage } from "./orb-flow.js"
+import { answerOf, askedOf, failureNote, FINAL_STT_LIMIT_MS, MIN_TALK_MS, ROLLING_STT_LIMIT_MS, SLOW_STT_MS, writingNote, newestPhrase, oneAtATime, pageTokenOf, pickAgent, readingMs, readingOf, type AgentLike, type OrbAsked, type OrbNote, type ThreadMessage } from "./orb-flow.js"
 import type { OrbView } from "./orb-preload.js"
 import { awayNote, errorCode, gaveUpNote, untilBack, type AwayWhile, type Failure } from "./orb-retry.js"
 
@@ -350,7 +350,7 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
       : undefined
     const sent = await kept(sendWords, live, { idempotent: false, taken, back: () => o.show({ state: "thinking", title: agent.name, text: newestPhrase(words), full: words , agent: true }) })
     if (!live() || (!sent && !taken)) return
-    await answer(agent.name, before, live)
+    await answer(agent.name, before, words, live)
   } catch (err) {
     if (!live()) return
     if (err instanceof NotTaken) return note(err.note.title, err.note.text, err.note.tone)
@@ -359,7 +359,7 @@ async function finalTake(bytes: ArrayBuffer, type: string, ms: number): Promise<
   }
 }
 
-async function answer(name: string, before: number, live: () => boolean): Promise<void> {
+async function answer(name: string, before: number, words: string, live: () => boolean): Promise<void> {
   const t0 = Date.now()
   // The waiting notice on the pill now: shown again only when it changes,
   // so a long one keeps reading across polls instead of restarting (#2597).
@@ -396,15 +396,16 @@ async function answer(name: string, before: number, live: () => boolean): Promis
       }
       continue
     }
-    return speak(name, a.text, live)
+    // "What I asked" (#2724): the recap the daemon kept with the question.
+    return speak(name, a.text, live, askedOf(read.value, before, words))
   }
   if (live()) note(`${name} is still working`, "The answer will be in the Hub.")
 }
 
-async function speak(name: string, text: string, live: () => boolean): Promise<void> {
+async function speak(name: string, text: string, live: () => boolean, asked: OrbAsked | null = null): Promise<void> {
   // All of the answer, phrase by phrase (#2597), in step with the voice
   // (#2708): the page holds the first phrase until the audio starts.
-  o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true , agent: true })
+  o.show({ state: "speaking", title: name, text, phrases: readingOf(text), voiced: true, agent: true, ...(asked ? { asked } : {}) })
   let r: Response | null = null
   try {
     r = await call("/api/assistant/voice/speak", {
