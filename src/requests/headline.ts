@@ -81,12 +81,19 @@ export interface HeadlineSettings {
   enabled: boolean
   timeoutSeconds: number
   /** Also write one for jobs from other doors (hand-offs, mentions,
-   *  schedules) opened in the last `jobsWithinHours` (#2555). 0: owner's
+   *  schedules) opened in the last `jobsWithinHours` (#2555; 7 days since
+   *  #3017, a few per pass, so an older open backlog is named too). 0: owner's
    *  requests only. */
   jobsWithinHours?: number
 }
 
-export const DEFAULT_HEADLINE_SETTINGS: HeadlineSettings = { enabled: true, timeoutSeconds: 30, jobsWithinHours: 24 }
+export const DEFAULT_HEADLINE_SETTINGS: HeadlineSettings = { enabled: true, timeoutSeconds: 30, jobsWithinHours: 168 }
+
+/** A call that failed or wrote nothing usable is tried again (#3017): a
+ *  single CLI timeout used to leave a job untitled for good. At most this
+ *  many calls per request, this far apart. */
+export const HEADLINE_TRIES = 3
+export const HEADLINE_RETRY_MS = 3_600_000
 
 export interface HeadlineWriterDeps {
   store: Pick<RequestStore, "get" | "setHeadline" | "withoutHeadline" | "markHeadlineTried">
@@ -97,9 +104,10 @@ export interface HeadlineWriterDeps {
   now?: () => number
 }
 
-/** Writes the missing headlines, each request at most once: the attempt
- *  is kept on the request, so a model that cannot write one is not asked
- *  again every minute, nor after a restart. */
+/** Writes the missing headlines, each request at most HEADLINE_TRIES
+ *  times, HEADLINE_RETRY_MS apart: the attempts are kept on the request,
+ *  so a model that cannot write one is not asked again every minute, nor
+ *  after a restart. */
 export class HeadlineWriter {
   private filling = false
 
@@ -108,10 +116,12 @@ export class HeadlineWriter {
   /** The request with a headline when one could be written; as it was otherwise. */
   async ensure(r: RequestRecord): Promise<RequestRecord> {
     const settings = this.deps.settings()
-    if (r.headline || !settings.enabled || r.headlineTriedAt) return r
+    const now = (this.deps.now ?? Date.now)()
+    if (r.headline || !settings.enabled) return r
+    if (r.headlineTriedAt != null && (r.headlineTries >= HEADLINE_TRIES || now - r.headlineTriedAt < HEADLINE_RETRY_MS)) return r
     // Claimed first: a call that hangs or crashes the process is not
-    // repeated, and a copy of the request read earlier cannot call twice.
-    if (!this.deps.store.markHeadlineTried(r.id, (this.deps.now ?? Date.now)())) return this.deps.store.get(r.id) ?? r
+    // repeated at once, and a copy of the request read earlier cannot call twice.
+    if (!this.deps.store.markHeadlineTried(r.id, now, r.headlineTriedAt)) return this.deps.store.get(r.id) ?? r
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), settings.timeoutSeconds * 1000)
     timer.unref?.()
@@ -122,7 +132,8 @@ export class HeadlineWriter {
         return r
       }
       this.deps.store.setHeadline(r.id, { headline }, "model")
-      return this.deps.store.get(r.id) ?? r
+      // get() does not read jobs: a job's headline is counted all the same.
+      return this.deps.store.get(r.id) ?? { ...r, headline, headlineBy: "model" }
     } catch (e: any) {
       this.deps.log(`[requests] ${r.id}: headline not written: ${e?.message ?? e}`)
       return r
@@ -138,9 +149,11 @@ export class HeadlineWriter {
     this.filling = true
     let written = 0
     try {
+      const now = (this.deps.now ?? Date.now)()
       const hours = this.deps.settings().jobsWithinHours ?? 0
-      const since = hours > 0 ? (this.deps.now ?? Date.now)() - hours * 3_600_000 : undefined
-      for (const r of this.deps.store.withoutHeadline(limit, since)) {
+      const since = hours > 0 ? now - hours * 3_600_000 : undefined
+      const retry = { before: now - HEADLINE_RETRY_MS, maxTries: HEADLINE_TRIES }
+      for (const r of this.deps.store.withoutHeadline(limit, since, retry)) {
         if ((await this.ensure(r)).headline) written++
       }
     } finally {

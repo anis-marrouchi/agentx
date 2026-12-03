@@ -214,7 +214,8 @@ export function jlTone(j: { state: string; status: string }): string {
  *  (#2852, W2): the headline of the job it was handed from or to (`kin`),
  *  then what its text names in whole words: the daemon's tag ("[Event]
  *  … task:completed coder-agent@…" is "Event: task:completed from
- *  Coder"), or the whole text when it is short enough to be a title.
+ *  Coder"), the whole text when it is short enough to be a title, or its
+ *  first line when that line is whole, 3+ words and short enough (#3017).
  *  Never the start of a longer text cut short (#2555): otherwise
  *  "Untitled job from <who>", so the gap shows and is counted. */
 export function jlTitle(j: { headline: string | null; kin?: string | null; text?: string; requester?: string | null; assignee?: string }, names?: Record<string, string>): string {
@@ -228,6 +229,10 @@ export function jlTitle(j: { headline: string | null; kin?: string | null; text?
   const tag = /^\[(?!agentx:)([^\]]{3,60})\]/.exec(text)
   if (tag) return tag[1]
   if (text && text.length <= max) return text
+  // A first line that is whole and short is the sender's own title
+  // (#3017): it ends at their line break, not at a cut.
+  const first = flat(String(j.text || "").trim().split("\n")[0]).replace(/[:,]$/, "")
+  if (first && first.length <= max && first.split(" ").length >= 3) return first
   const who = String(j.requester || "").replace(/^agent:/, "").replace(/^cron:/, "schedule ").trim()
   return who ? "Untitled job from " + who : "Untitled job for " + (j.assignee || "an agent")
 }

@@ -6,7 +6,7 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { RequestTracker, type RequestSettings } from "../src/requests/tracker"
 import { handleRequestsApi } from "../src/requests/daemon-api"
-import { HEADLINE_MAX, HeadlineWriter, headlinePrompt, parseDescription, readHeadline } from "../src/requests/headline"
+import { DEFAULT_HEADLINE_SETTINGS, HEADLINE_MAX, HEADLINE_RETRY_MS, HEADLINE_TRIES, HeadlineWriter, headlinePrompt, parseDescription, readHeadline } from "../src/requests/headline"
 import { cardWords, NOTHING_NEEDED, requestCard } from "../src/requests/card-view"
 import { attentionTitle, runRequestsSweep } from "../src/requests/sweep"
 import { buildDesk } from "../src/desk/board"
@@ -217,7 +217,7 @@ describe("the daemon's headline writer", () => {
     expect(generate).toHaveBeenCalledTimes(1)
   })
 
-  it("leaves the request as it was when the model fails, and does not retry it every minute", async () => {
+  it("leaves the request as it was when the model fails, and does not retry it within the hour", async () => {
     turn("t1")
     store.progress("req-t1", 6_000)
     const generate = vi.fn(async () => { throw new Error("rate limited") })
@@ -225,6 +225,51 @@ describe("the daemon's headline writer", () => {
     expect((await w.ensure(store.get("req-t1")!)).headline).toBeNull()
     expect(await w.fill()).toBe(0)
     expect(generate).toHaveBeenCalledTimes(1)
+  })
+
+  it("tries a failed one again an hour later, at most three times (#3017)", async () => {
+    turn("t1")
+    store.progress("req-t1", 6_000)
+    let now = 10_000
+    let answer: () => Promise<string> = async () => { throw new Error("Claude CLI aborted by caller (timeout or cancel)") }
+    const generate = vi.fn(() => answer())
+    const w = new HeadlineWriter({ store, generate, settings: () => ({ enabled: true, timeoutSeconds: 5 }), log: () => {}, now: () => now })
+    await w.fill()
+    now += HEADLINE_RETRY_MS - 1
+    await w.fill()
+    expect(generate).toHaveBeenCalledTimes(1)
+    now += 1
+    await w.fill()
+    expect(generate).toHaveBeenCalledTimes(2)
+    now += HEADLINE_RETRY_MS
+    answer = async () => "no json"
+    await w.fill()
+    expect(store.get("req-t1")).toMatchObject({ headline: null, headlineTries: HEADLINE_TRIES })
+    now += 10 * HEADLINE_RETRY_MS
+    expect(await w.fill()).toBe(0)
+    expect((await w.ensure(store.get("req-t1")!)).headline).toBeNull()
+    expect(generate).toHaveBeenCalledTimes(HEADLINE_TRIES)
+  })
+
+  it("names a request tried once by older code on the next try (#3017)", async () => {
+    turn("t1")
+    store.progress("req-t1", 6_000)
+    db.prepare("UPDATE requests SET headline_tried_at = 1000, headline_tries = NULL WHERE id = 'req-t1'").run()
+    expect(store.get("req-t1")?.headlineTries).toBe(1)
+    const w = new HeadlineWriter({ store, generate: async () => '{"headline":"Check the invoices batch"}', settings: () => ({ enabled: true, timeoutSeconds: 5 }), log: () => {}, now: () => 1000 + HEADLINE_RETRY_MS })
+    expect(await w.fill()).toBe(1)
+    expect(store.get("req-t1")).toMatchObject({ headline: "Check the invoices batch", headlineTries: 2 })
+  })
+
+  it("names open hand-off jobs up to a week old by default, not older (#3017)", async () => {
+    const jobs = new JobStore(db)
+    const day = 24 * 3_600_000, now = 30 * day
+    jobs.open({ id: "job-3d", door: "a2a", requester: "pm", assignee: "coder", channel: "a2a", chatId: "c", text: "three days old", now: now - 3 * day })
+    jobs.open({ id: "job-9d", door: "a2a", requester: "pm", assignee: "coder", channel: "a2a", chatId: "c", text: "nine days old", now: now - 9 * day })
+    const w = new HeadlineWriter({ store, generate: async () => '{"headline":"Some work"}', settings: () => DEFAULT_HEADLINE_SETTINGS, log: () => {}, now: () => now })
+    expect(await w.fill()).toBe(1)
+    expect(jobs.get("job-3d")?.headline).toBe("Some work")
+    expect(jobs.get("job-9d")?.headline).toBeNull()
   })
 
   it("calls nothing when switched off", async () => {
