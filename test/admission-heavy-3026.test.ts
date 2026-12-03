@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { createServer, type Server } from "node:http"
-import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, type AdmissionSettings, type AdmissionTicket } from "../src/admission/queue"
@@ -94,6 +95,17 @@ describe("heavy work takes turns (#3026)", () => {
     expect(q.startHold).toBeNull()
   })
 
+  it("takes no class slot, so a class with max 1 is not held by heavy work", async () => {
+    const { q } = setup({ classes: { coders: { max: 1, agents: ["coder"] } } })
+    const heavy = ask(q, "coder", { channel: "heavy", reserve: { memMB: 100, diskMB: 0 } })
+    await tick()
+    const chat = ask(q, "coder")
+    await tick()
+    expect(heavy.ticket).toBeTruthy()
+    expect(chat.ticket).toBeTruthy()
+    expect(q.snapshot().caps.classes.coders.running).toBe(1)
+  })
+
   it("the room message names the floor it keeps", () => {
     const lim = { minAvailableMemoryMB: 819, maxSwapUsedMB: 6144, minDiskFreeMB: 2048, maxLoad1: 16 }
     expect(roomReasons(sample, lim, { memMB: 0, diskMB: 0, runs: 0 }, { memMB: 2500, diskMB: 0 }))
@@ -107,11 +119,11 @@ describe("heavy work takes turns (#3026)", () => {
   })
 })
 
-async function daemon(q: AdmissionQueue): Promise<{ url: string; server: Server }> {
+async function daemon(q: AdmissionQueue, local = true): Promise<{ url: string; server: Server }> {
   const server = createServer(async (req, res) => {
     let raw = ""
     for await (const c of req) raw += c
-    await handleHeavy(q, JSON.parse(raw || "{}"), res, () => {})
+    await handleHeavy(q, JSON.parse(raw || "{}"), res, () => {}, { local, graceMs: 500 })
   })
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
   const port = (server.address() as any).port
@@ -158,6 +170,61 @@ describe("agentx heavy end to end (#3026)", () => {
     await new Promise((r) => setTimeout(r, 100))
     expect(q.snapshot().reserved?.runs).toBe(0)
     server.close()
+  })
+
+  // A runner killed with SIGKILL cannot clean up: the daemon does it from the
+  // claim when the booking's connection closes.
+  async function bookAndClaim(url: string) {
+    const ctl = new AbortController()
+    const res = await fetch(`${url}/api/queue/heavy`, { method: "POST", body: JSON.stringify({ agentId: "a", memMB: 100 }), signal: ctl.signal })
+    const reader = res.body!.getReader()
+    const started = JSON.parse(new TextDecoder().decode((await reader.read()).value).trim().split("\n").at(-1)!)
+    const child = spawn("sleep", ["30"], { detached: true, stdio: "ignore" })
+    const tmp = mkdtempSync(join(tmpdir(), "agentx-heavy-"))
+    const claimed = await fetch(`${url}/api/queue/heavy`, { method: "POST", body: JSON.stringify({ claim: started.id, pgid: child.pid, tmp }) })
+    return { ctl, child, tmp, claimed }
+  }
+
+  it("frees the process group and temp folder of a runner that was killed", async () => {
+    const { q } = setup()
+    const { url, server } = await daemon(q)
+    const { ctl, child, tmp, claimed } = await bookAndClaim(url)
+    expect(claimed.status).toBe(200)
+    ctl.abort()
+    await new Promise((r) => setTimeout(r, 400))
+    expect(() => process.kill(child.pid!, 0)).toThrow()
+    expect(existsSync(tmp)).toBe(false)
+    expect(q.snapshot().reserved?.runs).toBe(0)
+    server.close()
+  })
+
+  it("takes no claim from another machine, and deletes only its own temp folders", async () => {
+    const { q } = setup()
+    const remote = await daemon(q, false)
+    const off = await bookAndClaim(remote.url)
+    expect(off.claimed.status).toBe(403)
+    off.ctl.abort()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(() => process.kill(off.child.pid!, 0)).not.toThrow()
+    expect(existsSync(off.tmp)).toBe(true)
+    process.kill(-off.child.pid!, "SIGKILL")
+    rmSync(off.tmp, { recursive: true, force: true })
+    remote.server.close()
+
+    const local = await daemon(q)
+    const res = await fetch(`${local.url}/api/queue/heavy`, { method: "POST", body: JSON.stringify({ claim: "adm-none", pgid: 1 }) })
+    expect(res.status).toBe(400)
+    const keep = mkdtempSync(join(tmpdir(), "not-heavy-"))
+    const ctl = new AbortController()
+    const b = await fetch(`${local.url}/api/queue/heavy`, { method: "POST", body: JSON.stringify({ agentId: "a", memMB: 1 }), signal: ctl.signal })
+    const started = JSON.parse(new TextDecoder().decode((await b.body!.getReader().read()).value).trim())
+    const ok = await fetch(`${local.url}/api/queue/heavy`, { method: "POST", body: JSON.stringify({ claim: started.id, pgid: 999_999, tmp: keep }) })
+    expect(ok.status).toBe(200)
+    ctl.abort()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(existsSync(keep)).toBe(true)
+    rmSync(keep, { recursive: true, force: true })
+    local.server.close()
   })
 
   it("a refused run exits with the refused code and never runs", async () => {
