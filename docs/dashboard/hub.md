@@ -1720,6 +1720,7 @@ With a dashboard token set, a portfolio key opens `/portfolio` and nothing else:
 - **WhatsApp chats say "WhatsApp channel not enabled":** the daemon has no WhatsApp channel running. Turn on `channels.whatsapp.enabled` in **Advanced** and restart the daemon.
 - **Files says "Files not available":** the run's machine did not answer, or it runs an AgentX older than this dashboard and keeps a run's record only when the run ends. Select **Reload** later.
 - **Files says "Still running: the files so far":** the run is still going. The list is what it touched up to now; select **Reload** for more.
+- **Files says "Still running: recent output only":** the run is long, and its machine keeps only the last 64 KB of a live run's output. Files it read or touched early may be missing from the list. Nothing is wrong with the run.
 - **Workspace says "not available" or a file says "Not shown":** the reason follows. "this file is not shown" is a secret-like name or `.git`; "the file is too big" is over 256 KB; "not a text file" is a picture or another binary file; "the path leads out of the workspace" is a link to a folder outside it. "unauthorized" means the browser is not signed in as the owner, or the machine refused this dashboard's token: add it under `dashboard.daemons` with a token it accepts.
 - **Workflows says "Could not read the workflows":** the dashboard could not ask the machine for them. The rest of the Hub still works; select **Try again**. See [Workflows](./workflows.md#if-something-is-wrong).
 

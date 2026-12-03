@@ -11,7 +11,7 @@ import type { RunningTask } from "@/agents/registry"
 /** The part of the registry this needs. */
 export interface LiveTaskSource {
   list(): Array<{ id: string; runningTasks: RunningTask[] }>
-  subscribeToTaskOutput(taskId: string, sub: (chunk: string) => void): { initial: string; done: boolean; unsubscribe: () => void } | null
+  subscribeToTaskOutput(taskId: string, sub: (chunk: string) => void): { initial: string; done: boolean; cut?: boolean; unsubscribe: () => void } | null
 }
 
 export interface LiveTaskRecord {
@@ -24,6 +24,10 @@ export interface LiveTaskRecord {
   startedAt: string
   transcript: string
   responseText: string
+  /** The node keeps only the last 64 KB of a live run's output: true when
+   *  the start of the output was dropped, so the files so far may miss the
+   *  run's first steps (#2101 R17c). */
+  cut?: true
 }
 
 /** The agent's running task as a record, or null when it is not running on this node. */
@@ -44,5 +48,6 @@ export function liveTaskRecord(src: LiveTaskSource, agentId: string, taskId: str
     startedAt: run.startedAt.toISOString(),
     transcript: sub.initial,
     responseText: "",
+    ...(sub.cut ? { cut: true as const } : {}),
   }
 }

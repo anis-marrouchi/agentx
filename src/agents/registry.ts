@@ -290,6 +290,8 @@ interface TaskOutput {
   endedAt?: Date
   /** Events reached the buffer while the run went (#2101 R16). */
   streamed?: boolean
+  /** The buffer passed TASK_OUTPUT_BUFFER_MAX and its start was dropped (#2101 R17c). */
+  cut?: boolean
 }
 
 /** Cap per-task buffer to keep memory bounded; recent tail wins. */
@@ -3345,6 +3347,7 @@ export class AgentRegistry {
         const cut = output.buffer.length - TASK_OUTPUT_BUFFER_MAX
         output.buffer = output.buffer.slice(cut)
         output.stamps = outStampTrim(output.stamps, cut)
+        output.cut = true
       }
       for (const sub of output.subscribers) {
         try { sub(chunk) } catch { /* subscriber crashed — ignore */ }
@@ -3353,6 +3356,7 @@ export class AgentRegistry {
     // The whole output in one go (a refusal, or a non-streaming run's answer).
     const setBuffer = (text: string) => {
       output.buffer = text
+      output.cut = false
       output.stamps = [[0, Date.now()]]
       for (const sub of output.subscribers) {
         try { sub(text) } catch { /* */ }
@@ -6482,15 +6486,17 @@ export class AgentRegistry {
    * returns null. If the task already finished, the subscriber is given the
    * tail buffer and immediately ended.
    */
-  subscribeToTaskOutput(taskId: string, sub: TaskOutputSubscriber): { initial: string; stamps: OutStamp[]; done: boolean; endedAt?: number; unsubscribe: () => void } | null {
+  subscribeToTaskOutput(taskId: string, sub: TaskOutputSubscriber): { initial: string; stamps: OutStamp[]; done: boolean; cut: boolean; endedAt?: number; unsubscribe: () => void } | null {
     const out = this.taskOutputs.get(taskId)
     if (!out) return null
-    if (out.done) return { initial: out.buffer, stamps: out.stamps.slice(), done: true, endedAt: out.endedAt?.getTime(), unsubscribe: () => {} }
+    const cut = out.cut === true
+    if (out.done) return { initial: out.buffer, stamps: out.stamps.slice(), done: true, cut, endedAt: out.endedAt?.getTime(), unsubscribe: () => {} }
     out.subscribers.add(sub)
     return {
       initial: out.buffer,
       stamps: out.stamps.slice(),
       done: false,
+      cut,
       unsubscribe: () => { out.subscribers.delete(sub) },
     }
   }

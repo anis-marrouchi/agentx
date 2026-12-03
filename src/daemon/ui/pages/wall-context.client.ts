@@ -253,6 +253,8 @@ export const WALL_CONTEXT_SCRIPT = String.raw`
       }
       // A run still going is read as far as it got (#2101 R17b): Reload reads more.
       s.live = got.some(function (rec) { return rec.live; });
+      // The node keeps only the end of a long live run's output (#2101 R17c).
+      s.cut = got.some(function (rec) { return rec.live && rec.cut; });
       S.cx.painted = '';
       cxPaint();
     });
@@ -306,7 +308,9 @@ export const WALL_CONTEXT_SCRIPT = String.raw`
       var now = rel ? '<p class="wcx__now"><button type="button" class="wcx__re" data-cx="wsfile" data-src="' + esc(s.key) + '" data-path="' + esc(rel) + '">Open it as it is now</button></p>' : '';
       return head + now + runFileHtml(s.data.files.filter(function (f) { return f.path === t.path; })[0]);
     }
-    var so = s.live ? '<p class="wcx__now">Still running: the files so far. Reload for more.</p>' : '';
+    var so = !s.live ? '' : s.cut
+      ? '<p class="wcx__now">Still running: recent output only, so the first files it touched may be missing. Reload for more.</p>'
+      : '<p class="wcx__now">Still running: the files so far. Reload for more.</p>';
     return head + so + filesTabHtml(s.data, { key: s.key, changes: s.changes }) + ws;
   }
   /** The Files buttons say whether their tab is open. */
