@@ -408,6 +408,8 @@ Set agent capability flags (intents, maxDelegationDepth, contextReferences, cont
 | `--context-references <bool>` | — | Render the deterministic [Verified References] block (true\|false). |
 | `--context-strategy <name>` | — | Per-agent override: layered \| planner. |
 | `--max-execution-minutes <n>` | — | Wall-clock cap on a single Claude Code call (1–240). |
+| `--hosts <csv>` | — | Hosts this agent can ssh to, checked before a hand-off ('*' any, '-' to stop checking). Sets `reach.hosts`. |
+| `--merge <csv>` | — | Repos (owner/repo) this agent may merge in, checked before a hand-off ('*' any, '-' to stop checking). Sets `reach.merge`. |
 | `--show` | — | Just print the current capability fields. |
 
 ### `agentx agent picture set <file>`

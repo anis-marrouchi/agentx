@@ -259,6 +259,7 @@ import { voiceArtifacts } from "@/daemon/voice-artifacts"
 import { prepareOutbox } from "@/utils/app-outbox"
 import { OBSERVATION_PACK_ROUTE, agentObservationDir, answerPackHook, canReadOriginals, observationDir, pruneObservations, type PostToolUsePayload } from "@/agents/observation-pack"
 import { readHandoff } from "@/a2a/handoff-read"
+import { capabilityRefusal } from "@/a2a/capability-check"
 import { checkoutsOf } from "@/agents/task-worktrees"
 import { execProcess } from "@/agents/spec-tests"
 import { issueState, moveRunOn, nodeNumbersOf, runOnChoices, type IssueState, type RunOnDeps } from "@/daemon/issue-run-on"
@@ -5683,6 +5684,15 @@ export class AgentXDaemon {
     if (!target.peer && this.registry.getAgent(target.callee)) {
       const why = cycleRefusal(target.callee, hint, caller, this.registry, this.syncWaits)
       if (why) return refused(why, "cycle")
+      // Capability check (#2467 item 4): a callee that declares its access
+      // and lacks what the message asks for would only send it back.
+      const mode = this.config.mesh.delegation.capabilityCheck
+      const cap = mode === "off" ? null : capabilityRefusal(target.callee, target.message, this.config.agents, caller ? [caller.agentId] : [])
+      if (cap && mode === "refuse") return refused(cap.why, "capability")
+      if (cap) {
+        this.log(`[delegation] ${caller?.agentId ?? "?"} -> ${target.callee}: capability check would refuse (warn mode): ${cap.why.split(". ")[0]}`)
+        emitSignal({ kind: "handoff_refused", agentId: caller?.agentId ?? null, ref: caller?.taskId ?? null, detail: `capability (warn) -> ${target.callee}: ${cap.why.split(". ")[0]}` })
+      }
     }
     // An agent caller is never held: a stream or async:false is ignored, and
     // its send may call it back even from a turn no person started.
