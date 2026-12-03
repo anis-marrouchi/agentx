@@ -49,6 +49,7 @@ import { registerAllBuiltins, listBuiltins, runBuiltin, getBuiltin } from "@/act
 import { registerBuiltinDecisionBackends } from "@/decisions"
 import { configureDecisions } from "@/decisions/seat"
 import { DecisionStore } from "@/decisions/store"
+import { countDecisionOrphans } from "@/storage/vacuum"
 import { MessageRouter } from "@/channels/router"
 import { setSendToChatRecorder, setSendToChatStore, situationTagOf } from "@/situations/send-to-chat"
 import { localNumber, numberLine, peerNumbers, yesterday, type NodeNumber } from "@/notify/unanswered"
@@ -2578,6 +2579,12 @@ export class AgentXDaemon {
       let store: DecisionStore | null = null
       try {
         store = new DecisionStore({ path: cfg.dbPath })
+        // Rows whose decision_calls row is gone (#3033). No code path here
+        // deletes calls, so a count above zero means a delete from outside.
+        const orphans = Object.entries(countDecisionOrphans(store.db)).filter(([, n]) => n > 0)
+        if (orphans.length > 0) {
+          this.log(`  Decisions: orphan rows ${orphans.map(([t, n]) => `${t}=${n}`).join(" ")}; \`agentx db vacuum\` deletes them`)
+        }
       } catch (e: any) {
         this.log(`  Decisions: store unavailable (${e.message}) — seats answer but do not record`)
       }
