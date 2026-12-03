@@ -4,7 +4,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
-import { resolveHubLayout, HUB_SHOW_IDS } from "../src/hub/layout"
+import { resolveHubLayout, showHubLayoutNow, HUB_SHOW_IDS } from "../src/hub/layout"
 import { IN_AGENT_LIST, PAGE_SHELL, SHELL_MAIN, SHELL_MORE, SHELL_PAGE, currentLayout, hubFeedHref, shellItemFor, shellLandingHash, shellNav, type ShellMenu } from "../src/hub/shell"
 import { wantsMenuFrame } from "../src/hub/shell/menu-frame"
 import { SideMenu, SideRail } from "../src/hub/shell/SideMenu"
@@ -105,6 +105,16 @@ describe("the layout now", () => {
   })
   it("ignores a value that is not a view", () => {
     expect(currentLayout({ layout: simple }, { AX_HUB_LAYOUT: "full" })).toBe(simple)
+  })
+  it("follows a save from the new Settings › Menu, with no reload (showHubLayoutNow)", () => {
+    const saved = resolveHubLayout({ layout: "simple", show: { workflows: true } })
+    const w: { AX_HUB_LAYOUT?: unknown } = {}
+    const attrs: Record<string, string> = {}
+    showHubLayoutNow(saved, w, { setAttribute: (k: string, v: string) => { attrs[k] = v } })
+    const nav = shellNav(currentLayout({ layout: simple }, w), { owner: true })
+    expect(nav.more.map((i) => i.id)).toContain("workflows")
+    expect(attrs["data-hub-hide"].split(" ")).not.toContain("workflows")
+    expect(attrs["data-hub-hide"].split(" ")).toContain("wiki")
   })
 })
 
