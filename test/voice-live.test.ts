@@ -9,7 +9,7 @@ import { LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type 
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
 import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
-import { claimOnly, liveInstructions, personaOf, withoutClaims, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
+import { claimOnly, liveInstructions, personaOf, withoutClaims, withoutFiller, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { AssistantStore } from "../src/daemon/assistant-store"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -662,13 +662,35 @@ describe("who the live voice is and what it already heard", () => {
       ]).flat(),
     ]
     const text = liveInstructions({ name: "Hakim", persona: "You are Hakim." }, history)
-    expect(text).toContain("YOU: On it, checking the count now.There are eighty-five open issues.")
+    expect(text).toContain("YOU: There are eighty-five open issues.")
+    expect(text).not.toContain("On it")
     expect(text).not.toContain("KSIANT")
     expect(text).not.toContain(ask)
     for (const s of ["On it.", "Checking the KSI project on GitLab now.", "Let me check that.", "Okay, one moment…", "I'm looking into it now"]) expect(claimOnly(s)).toBe(true)
     for (const s of ["There are 12 open issues.", "On it. There are 12 open issues.", "Checked: 12 are open."]) expect(claimOnly(s)).toBe(false)
     // The cap counts the turns kept, so the dropped ones do not crowd out real ones.
-    expect(withoutClaims(history)).toEqual(history.slice(0, 2))
+    expect(withoutClaims(history)).toEqual([history[0], { role: "assistant", content: "There are eighty-five open issues." }])
+  })
+
+  // pm-agent's retest on 0.375.4, 12-03 (1 of 3): run 1 kept "On it, checking
+  // the count now. Working on it.There are sixty-five…", and the next talks
+  // opened with "On it, checking the count now." and handed nothing over.
+  it("keeps a handed-over answer without the 'checking' lines it opened with", () => {
+    expect(withoutFiller("On it, checking the count now. Working on it.There are sixty-five open issues on the KSI project in GitLab right now."))
+      .toBe("There are sixty-five open issues on the KSI project in GitLab right now.")
+    expect(withoutFiller("Sure, one moment… Still checking. It has 3.5 days left.")).toBe("It has 3.5 days left.")
+    expect(withoutFiller("On it, checking the count now.")).toBe("")
+    expect(withoutFiller("There are 12 open issues. Checking the rest now.")).toBe("There are 12 open issues. Checking the rest now.")
+    const history = [
+      { role: "user" as const, content: "How many open issues are there on the KSI project in GitLab right now?" },
+      { role: "assistant" as const, content: "On it, checking the count now. Working on it.There are sixty-five open issues." },
+    ]
+    const text = liveInstructions({ name: "Hakim", persona: "You are Hakim." }, history)
+    expect(text).toContain("USER: How many open issues are there on the KSI project in GitLab right now?\nYOU: There are sixty-five open issues.")
+    expect(text).not.toMatch(/checking the count|working on it/i)
+    // Run 2 then kept its question with "(no answer)": that goes too.
+    expect(withoutClaims([...history, { role: "user", content: "How many now?" }, { role: "assistant", content: "(no answer)" }]))
+      .toEqual([history[0], { role: "assistant", content: "There are sixty-five open issues." }])
   })
 
   describe("the agent's Hub chat", () => {
