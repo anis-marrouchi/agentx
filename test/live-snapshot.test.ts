@@ -69,7 +69,7 @@ describe("dayWithLastGood (#2101-state)", () => {
   const U = "http://slow"
   const t0 = Date.parse("2026-11-27T08:00:00Z")
   const ok = (): any => ({ id: "mac", name: "MacBook-Local", url: U, reachable: true, agents: [{ id: "coder", runningTasks: [{ id: "c1" }] }], crons: [{ id: "daily" }] })
-  const late = (): any => ({ id: U, name: "MacBook-Local", url: U, reachable: false, error: "timed out", agents: [], crons: [] })
+  const late = (): any => ({ id: U, name: "MacBook-Local", url: U, reachable: false, error: "timed out", checking: true, agents: [], crons: [] })
   beforeEach(() => resetLiveCaches())
 
   it("keeps the agents and runs of the last good answer, marked checking", () => {
@@ -82,7 +82,17 @@ describe("dayWithLastGood (#2101-state)", () => {
 
   it("uses the live view's last good answer too, and only within 5 minutes", () => {
     withLastGood(U, ok(), t0)
-    expect(dayWithLastGood(U, late(), t0 + 1_000).checking).toBe(true)
-    expect(dayWithLastGood(U, late(), t0 + 6 * 60_000).checking).toBeUndefined()
+    expect(dayWithLastGood(U, late(), t0 + 1_000).stale).toBe(true)
+    expect(dayWithLastGood(U, late(), t0 + 6 * 60_000).stale).toBeUndefined()
+  })
+
+  it("does not count a refused machine: no last good runs when it is unreachable (#2469)", () => {
+    withLastGood(U, ok(), t0)
+    dayWithLastGood(U, ok(), t0)
+    const refused: any = { id: U, name: U, url: U, reachable: false, error: "unreachable", agents: [] }
+    const shown = dayWithLastGood(U, refused, t0 + 10_000)
+    expect(shown).toMatchObject({ reachable: false, error: "unreachable", agents: [] })
+    expect(shown.checking).toBeUndefined()
+    expect(shown.stale).toBeUndefined()
   })
 })
