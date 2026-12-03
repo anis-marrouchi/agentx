@@ -165,10 +165,12 @@ To read it on a Mac:
 - After you allow the microphone, the Hub's microphone button records.
 - The orb floats at the bottom right of the screen. Drag it, quit the app and start it again: it is where you left it.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
+- Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
 
 ## If something is wrong
 
+- **What I asked shows the first line of your words, not a summary**: the summary of a long request is made in the background and was not ready yet, or could not be made on that machine; the daemon log then says **recap not made**. Your full words still show under it. No button at all: the answer was a notice or an error, which has no request to show, or the app is older than this version.
 - **The window says "AgentX is not answering"**: the daemon is not running, or it uses another port. Run `agentx daemon start` in a terminal, then click **Try again**. If you use another port, set `AGENTX_DASHBOARD_URL` before you start the app.
 - **The Hub asks you to sign in**: the app is pointed at a dashboard on another computer. It signs in by itself only for the dashboard on its own computer.
 - **The microphone does nothing on macOS**: open **System Settings › Privacy & Security › Microphone** and turn on **AgentX**, then quit and reopen the app.
