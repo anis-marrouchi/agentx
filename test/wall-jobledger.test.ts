@@ -98,11 +98,12 @@ describe("the rows", () => {
   it("names a job with no headline from its kin or its text in whole words (#2852, W2)", () => {
     expect(jlTitle(job({ headline: null, kin: "Merge and release PR 2863" }))).toBe("Merge and release PR 2863")
     expect(jlTitle(job({ headline: "Own one", kin: "Kin" }))).toBe("Own one")
-    expect(jlTitle(job({ headline: null, text: "[Event] A subscription of yours matched:\n2026-12-02 04:31 task:completed coder-agent@MacBook-Local: failed after 819ms" }))).toBe("Event: task:completed from coder-agent")
+    expect(jlTitle(job({ headline: null, text: "[Event] A subscription of yours matched:\n2026-12-02 04:31 task:completed coder-agent@MacBook-Local: failed after 819ms" }), { "coder-agent": "Coder" })).toBe("Event: task:completed from Coder")
     expect(jlTitle(job({ headline: null, text: "[GitHub PR #2900 CI FAILED] anis/agentx: workflow \"CI\" failed" }))).toBe("GitHub PR #2900 CI FAILED")
     expect(jlTitle(job({ headline: null, text: "Yes, chase it." }))).toBe("Yes, chase it.")
-    expect(jlTitle(job({ headline: null, text: "Okay, so we are back. Tell me where we are, " + "and what is left ".repeat(8) }))).toBe("Okay, so we are back.")
-    expect(jlTitle(job({ headline: null, text: "Check the merge run status, advance it, and report what is merged and what is blocking right now." }))).toBe("Check the merge run status")
+    // A longer text is never cut to its first sentence or clause (#2555).
+    expect(jlTitle(job({ headline: null, text: "Okay, so we are back. Tell me where we are, " + "and what is left ".repeat(8), requester: "pm" }))).toBe("Untitled job from pm")
+    expect(jlTitle(job({ headline: null, text: "Check the merge run status, advance it, and report what is merged and what is blocking right now.", requester: "pm" }))).toBe("Untitled job from pm")
     const missed = Date.parse("2026-12-02T01:30:00.000Z"), d = new Date(missed)
     expect(jlTitle(job({ headline: null, text: "[MISSED RUN — was scheduled for 2026-12-02T01:30:00.000Z] run it" }))).not.toMatch(/\d{4}-\d\d-\d\dT/)
     expect(jlTitle(job({ headline: null, text: "[MISSED RUN — was scheduled for 2026-12-02T01:30:00.000Z] run it" }))).toContain(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))
@@ -291,8 +292,9 @@ describe("the Hub's Jobs page", () => {
     expect(html).toContain('<span class="wjl__st is-continue" title="sleeping until 18:00 for the build">sleeping until 18:00 for the build</span>')
     expect(html).toContain('<a href="https://git.example.com/shop/-/issues/12"')
     expect(html).toContain("Your request")
-    // Most recently active first; the folded hand-off has no row of its own.
-    expect([...html.matchAll(/class="wjl__row" data-jlopen="([\w-]+)"/g)].map((m) => m[1])).toEqual(["job-1", "req-1"])
+    // The folded hand-off has no row of its own; it is stalled, so job-1
+    // takes its group, Nobody on it, after Moving (#2852).
+    expect([...html.matchAll(/class="wjl__row" data-jlopen="([\w-]+)"/g)].map((m) => m[1])).toEqual(["req-1", "job-1"])
     // The nav count: jobs stalled or blocked.
     expect(w.el("nav-n-jobledger").textContent).toBe("1")
   })
@@ -426,6 +428,21 @@ describe("the open list reads by what it needs (#2556)", () => {
     // The hand-off opened keeps a row of its own; the same id on another machine is not folded.
     expect(page(list, { open: "c" })).toContain('class="wjl__row" data-jlopen="c"')
     expect(page([list[0], { ...list[1], node: "clawd" }])).toContain('class="wjl__row" data-jlopen="c" data-jlnode="clawd"')
+  })
+
+  it("keeps a row under Needs you when a folded hand-off waits on you (#2852)", () => {
+    const list = [
+      j({ id: "p", headline: "Ship it", state: "working", status: "working, on the build" }),
+      j({ id: "c", headline: "Merge PR 2863", parentId: "p", assignee: "pm-agent", state: "blocked", status: "blocked: needs your yes" }),
+    ]
+    const html = page(list)
+    const you = html.slice(html.indexOf('data-fold="jobs.you"'), html.indexOf('data-fold="jobs.moving"'))
+    expect(you).toContain('<span class="axp-fold__t">Needs you</span><span class="ax-af-count" data-n="1">1</span>')
+    expect(you).toContain('class="wjl__row" data-jlopen="p"')
+    expect(html.slice(html.indexOf('data-fold="jobs.moving"'))).not.toContain('class="wjl__row" data-jlopen="p"')
+    // A stuck hand-off moves a working parent to Nobody on it.
+    const stuck = page([list[0], { ...list[1], state: "working", status: "nobody on it, run ended 3 h ago with no state" }])
+    expect(stuck.slice(stuck.indexOf('data-fold="jobs.stuck"'))).toContain('class="wjl__row" data-jlopen="p"')
   })
 
   it("groups blocked jobs under Needs you", () => {
