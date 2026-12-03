@@ -3987,11 +3987,13 @@ function wallStateSource(config: DaemonConfig): WallForgeStateSource | null {
  *  their diffs (the review gate's own forge calls), with this node's forge
  *  tokens (the ones the Wall's forge state reads with). Null: no requests. */
 function wallDiffDeps(config: DaemonConfig): WallDiffDeps | null {
-  const store = requestStoreFor({ root: process.cwd() })
+  const ictx = { root: process.cwd() }
+  const store = requestStoreFor(ictx)
   if (!store) return null
   const c = forgeConnectorsOf(config)
   return {
     store,
+    plans: planStoreFor(ictx),
     gitlabUrl: c.gitlab?.url ?? null,
     forge: createWallForge({ githubToken: c.github?.token, gitlabUrl: c.gitlab?.url ?? null, gitlabToken: c.gitlab?.token }),
   }

@@ -12,7 +12,8 @@ import { forgeHomeOf, type ForgeHome } from "./wall-forge-state"
 // home is a GitHub or GitLab issue, or already a PR or MR, finds those:
 //   - the PR/MR links in the request's own record: its home, evidence,
 //     words, owner's note, proof links, request links and the agent's last
-//     answer, to the home's own repository or project only (a PR of another
+//     answer, its plan steps' proofs and notes (#2101 v4 PR 4), to the
+//     home's own repository or project only (a PR of another
 //     repo named in passing is never the default diff nor the comment target);
 //   - on GitHub, the issue timeline's cross-references from a pull request
 //     of the same repository; on GitLab, the issue's related merge
@@ -21,9 +22,11 @@ import { forgeHomeOf, type ForgeHome } from "./wall-forge-state"
 //
 //   GET  /api/admin/wall/diff?id=<request id>[&pr=<ref>]
 //        {prs: [{ref, title, state, headSha}], ref, provider, title, state,
-//        headSha, files, truncated}: the PRs found, and the diff of `pr`
-//        (one of them) or else the first open one, parsed into files, hunks
-//        and numbered lines (diff-parse.ts), at most DIFF_LINES_MAX lines.
+//        headSha, files, truncated, adds, dels}: the PRs found, and the diff
+//        of `pr` (one of them) or else the first open one, parsed into files,
+//        hunks and numbered lines (diff-parse.ts), at most DIFF_LINES_MAX
+//        lines. adds/dels: the whole PR's added and removed lines, counted
+//        before that cap (the "+N −M" on a plan step card, #2101 v4 PR 4).
 //        No PR found: prs is empty and ref null.
 //   GET  /api/admin/wall/diff-file?id=<request id>&path=<file>[&pr=<ref>]
 //        {ref, headSha, path, lines, truncated, changed, status}: one file
@@ -100,6 +103,9 @@ export interface WallForge {
 
 export interface WallDiffDeps {
   store: Pick<RequestStore, "get" | "links"> & Partial<Pick<RequestStore, "lastAnswer">>
+  /** The request's plan steps: a step's proof or note naming a PR counts
+   *  as naming it (#2101 v4 PR 4). Absent: no plans on this node. */
+  plans?: { steps(requestId: string): Array<{ evidence: string | null; note: string | null }> } | null
   gitlabUrl: string | null | undefined
   forge: WallForge
   now?: () => number
@@ -148,7 +154,10 @@ export async function findPrs(r: RequestRecord, home: ForgeHome, deps: WallDiffD
   const keep = (h: ForgeHome, info: PrInfo) => { if (!found.has(h.key)) found.set(h.key, { ref: h.key, title: info.title, state: info.state, headSha: info.headSha, home: h }) }
   let answer: string | null = null
   try { answer = deps.store.lastAnswer?.(r.id)?.text ?? null } catch { /* no traces here */ }
-  const texts = [r.home?.link, r.evidence, r.text, r.ownerNote, answer, ...(r.deliverableProofs ?? []).map((p) => p.link), ...deps.store.links(r.id).map((l) => l.ref)]
+  let steps: Array<{ evidence: string | null; note: string | null }> = []
+  try { steps = deps.plans?.steps(r.id) ?? [] } catch { /* no plan tables here */ }
+  const texts = [r.home?.link, r.evidence, r.text, r.ownerNote, answer, ...(r.deliverableProofs ?? []).map((p) => p.link), ...deps.store.links(r.id).map((l) => l.ref),
+    ...steps.flatMap((s) => [s.evidence, s.note])]
   const named = [...(home.ref.mr ? [home] : []), ...prLinksIn(texts, home, deps.gitlabUrl)]
     .filter((h, i, all) => all.findIndex((o) => o.key === h.key) === i).slice(0, PRS_MAX)
   for (const h of named) keep(h, await deps.forge.pull(h).catch(() => ({ title: "", state: "unknown", headSha: null })))
@@ -180,7 +189,8 @@ export async function diffTarget(id: string, pr: string, deps: WallDiffDeps | nu
     return { status: 502, body: { error: `${forgeName(home)} did not list the pull or merge requests: ${e?.message ?? e}` } }
   }
   if (!pr) return { home, prs, pick: prs[0] ?? null }
-  const pick = prs.find((p) => p.ref === pr)
+  // A ref read from a link may differ from the home's path in case only.
+  const pick = prs.find((p) => p.ref === pr) ?? prs.find((p) => p.ref.toLowerCase() === pr.toLowerCase())
   if (!pick) return { status: 400, body: { error: `${pr} is not a pull or merge request of this post` } }
   return { home, prs, pick }
 }
@@ -193,7 +203,7 @@ export async function handleWallDiff(q: { id?: unknown; pr?: unknown }, deps: Wa
   const t = await diffTarget(id, str(q.pr), deps)
   if ("status" in t) return t
   const { home, prs, pick } = t
-  if (!pick) return { status: 200, body: { prs: [], ref: null, provider: home.provider, title: null, state: null, headSha: null, files: [], truncated: false } }
+  if (!pick) return { status: 200, body: { prs: [], ref: null, provider: home.provider, title: null, state: null, headSha: null, files: [], truncated: false, adds: 0, dels: 0 } }
   let text: string
   let head: PrInfo | null
   try {
@@ -202,8 +212,18 @@ export async function handleWallDiff(q: { id?: unknown; pr?: unknown }, deps: Wa
   } catch (e: any) {
     return { status: 502, body: { error: `${forgeName(home)} did not give the diff: ${e?.message ?? e}` } }
   }
-  const { files, truncated } = capDiff(parseUnifiedDiff(text), DIFF_LINES_MAX)
-  return { status: 200, body: { prs: prs.map(publicPr), ref: pick.ref, provider: pick.home.provider, title: pick.title, state: pick.state, headSha: head?.headSha ?? pick.headSha, files, truncated } }
+  const all = parseUnifiedDiff(text)
+  // The whole PR's counts, read before the cap, for the "+N −M" on a step card.
+  const { adds, dels } = lineCounts(all)
+  const { files, truncated } = capDiff(all, DIFF_LINES_MAX)
+  return { status: 200, body: { prs: prs.map(publicPr), ref: pick.ref, provider: pick.home.provider, title: pick.title, state: pick.state, headSha: head?.headSha ?? pick.headSha, files, truncated, adds, dels } }
+}
+
+/** The added and removed lines of a parsed diff, all files together. */
+export function lineCounts(files: ReturnType<typeof parseUnifiedDiff>): { adds: number; dels: number } {
+  let adds = 0, dels = 0
+  for (const f of files) for (const h of f.hunks) for (const l of h.lines) { if (l.kind === "add") adds++; else if (l.kind === "del") dels++ }
+  return { adds, dels }
 }
 
 /** One file the PR changes, whole, at its head (WALL_DIFF_FILE_PATH). */

@@ -39,6 +39,10 @@ export interface WallDiffReply {
   headSha: string | null
   files: DiffFile[]
   truncated: boolean
+  /** The whole PR's added and removed lines, before the cap. Absent from
+   *  a node older than #2101 v4 PR 4. */
+  adds?: number
+  dels?: number
 }
 
 /** GET /api/admin/wall/diff-file (wall-diff.ts). */
@@ -64,12 +68,33 @@ export const diffUrl = (id: string, pr = "") => "/api/admin/wall/diff?" + qs({ i
 export const diffFileUrl = (id: string, path: string, pr = "") => "/api/admin/wall/diff-file?" + qs({ id, path, pr })
 const peerOf = (p: ChangesPost) => p.node?.peer ?? null
 const read = <T,>(path: string, peer: string | null) => apiFetch<T>(path, { headers: peer ? { "X-Agentx-Peer": peer } : {} })
+
+/** The diff read of a request's PR (`pr` "" for its first open one), read
+ *  at the node that keeps it. One cache entry per PR, shared by Changes
+ *  and the Task page's plan step counts (#2101 v4 PR 4). */
+export const wallDiffQuery = (id: string, peer: string | null, pr = "") => ({
+  queryKey: ["wall-diff", id, peer, pr],
+  queryFn: () => read<WallDiffReply>(diffUrl(id, pr), peer),
+  staleTime: 60_000,
+})
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** A file's added and deleted line counts. */
 export function diffCounts(f: Pick<DiffFile, "hunks">): { adds: number; dels: number } {
   let adds = 0, dels = 0
   for (const h of f.hunks ?? []) for (const l of h.lines) { if (l.kind === "add") adds++; else if (l.kind === "del") dels++ }
+  return { adds, dels }
+}
+
+/** A PR's "+N −M" from its diff read: the node's whole-PR counts, else (an
+ *  older node) the files' own when the diff came whole. Null when the read
+ *  names no PR, or a cut diff from an older node would undercount. */
+export function prCounts(d: Pick<WallDiffReply, "ref" | "files" | "truncated" | "adds" | "dels"> | null | undefined): { adds: number; dels: number } | null {
+  if (!d || !d.ref) return null
+  if (typeof d.adds === "number" && typeof d.dels === "number") return { adds: d.adds, dels: d.dels }
+  if (d.truncated) return null
+  let adds = 0, dels = 0
+  for (const f of d.files ?? []) { const c = diffCounts(f); adds += c.adds; dels += c.dels }
   return { adds, dels }
 }
 
@@ -117,11 +142,7 @@ export function ChangesTab({ post, list, onPick, onOpenFile }: {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [note, setNote] = useState("")
   const [sending, setSending] = useState(false)
-  const diff = useQuery({
-    queryKey: ["wall-diff", post.id, peerOf(post), pr],
-    queryFn: () => read<WallDiffReply>(diffUrl(post.id, pr), peerOf(post)),
-    staleTime: 60_000,
-  })
+  const diff = useQuery(wallDiffQuery(post.id, peerOf(post), pr))
   const d = diff.data
   const where = d?.provider === "gitlab" ? "GitLab" : "GitHub"
 
