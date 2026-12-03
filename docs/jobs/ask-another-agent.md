@@ -36,7 +36,16 @@ You can write down what each agent can reach, under `reach` in its settings: `ho
 "devops-agent": { "reach": { "hosts": ["web-1", "db-1"], "merge": ["acme/app", "acme/site"] } }
 ```
 
-When your agent sends a helper on this machine a message that asks for ssh to a named host (`ssh web-1`, `ssh to web-1`) or a merge in a named repo (`merge acme/app#12`, or a pull request or merge request link in a sentence that says merge), and the helper's list does not hold it, the helper is not started. Your agent is told at once what is missing and which agent's `reach` does hold it, so it can send the work there instead of waiting for the helper to hand it back. Only what the message names this way is checked. A helper with no `reach`, or with no list for that kind, is never stopped by this check. `"*"` in a list means any.
+When your agent sends a helper on this machine a message that asks for ssh to a named host (`ssh web-1`, `ssh to web-1`) or a merge in a named repo (`merge acme/app#12`, or a pull request or merge request link in a sentence that asks for a merge), and the helper's list does not hold it, the helper is not started. Your agent is told at once what is missing and which agent's `reach` does hold it, so it can send the work there instead of waiting for the helper to hand it back. Only what the message names this way is checked. A helper with no `reach`, or with no list for that kind, is never stopped by this check. `"*"` in a list means any.
+
+What counts as an ask:
+
+- **A host** is a name after "ssh" that has a dot, a dash or a digit (`web-1`, `db.example.com`), is written `user@name`, or is listed in some agent's `reach.hosts`. A plain word is not a host: "ssh works on web-1" asks for nothing.
+- **A merge** is "merge" that is not ruled out or only placed in time. "Review acme/app#12, do not merge", "don't merge", "never merge", "without merging", "before you merge" and "after the merge" ask for no merge.
+
+### Turning the check on
+
+Start with `mesh.delegation.capabilityCheck` set to `warn` when you first write `reach` lists, and keep it there for a week. In that week a hand-off the check would refuse still goes ahead, and the daemon log and a `handoff_refused` signal record it. Then compare those signals with the hand-offs that really came back as "I can't reach that". Set it to `refuse` only when the warnings match real bounces and do not stop work the helper could do.
 
 ## When the helper is over its usage limit
 
@@ -73,7 +82,7 @@ These settings live under `mesh.delegation` in `agentx.json`. They apply to help
 | `mesh.delegation.resendAfterRestart` | `true` | If AgentX restarts while a helper on this machine is working on, or waiting to start, a message from your agent, the helper gets the message once more after the restart. Turn it off (`false`) to have such work reported as lost or failed, as in older versions. |
 | `mesh.delegation.holdOnUsageLimit` | `true` | If a helper on this machine stops because its plan is over its usage limit, the work waits for the limit to reset and is sent again, and your agent is told once. Held work is sent again after a restart only while `resendAfterRestart` is on. Turn it off (`false`) to have such work reported as failed, as in older versions. |
 | `mesh.delegation.limitHoldMaxHours` | `12` | The longest work waits for a helper's usage limit to reset. From 1 to 168. A later reset ends the work as failed. |
-| `mesh.delegation.capabilityCheck` | `refuse` | Checks a message against the helper's `reach` before the helper starts (see **When the helper cannot reach what the work needs** above). `warn` lets the work go ahead and only logs it; `off` skips the check. |
+| `mesh.delegation.capabilityCheck` | `refuse` | Checks a message against the helper's `reach` before the helper starts (see **When the helper cannot reach what the work needs** above). `warn` lets the work go ahead and only logs it; `off` skips the check. Use `warn` for the first week after you write `reach` lists (see **Turning the check on**). |
 | `mesh.delegation.callbackSends` | `true` | When one agent sends another a message and no person is waiting, the answer, a failure or a timeout still comes back to the sending agent, in the chat it sent from. Turn it off (`false`) to only queue such messages, as in older versions. |
 | `mesh.delegation.coalesceSeconds` | `120` | How long a helper's answer waits for the other helpers your agent asked from the same chat, so they all come back as one message. From 0 to 900. With `0`, only answers that are already in are joined. |
 | `mesh.delegation.topicSessions` | `false` | Turn it on (`true`) so a message that names one issue or merge request, but no `home`, continues the helper's last run on that issue while it is still fresh (see **One issue named in the message** below). Read at start: restart AgentX after changing it. |
