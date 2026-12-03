@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.380.0](https://github.com/anis-marrouchi/agentx/compare/v0.379.0...v0.380.0) (2026-12-03)
+
+
+### Features
+
+* **hub:** +N −M on a plan step whose proof is a PR ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) v4 PR 4) ([#3022](https://github.com/anis-marrouchi/agentx/issues/3022)) ([e971270](https://github.com/anis-marrouchi/agentx/commit/e97127047d1a5d3126c3d1c9cb79f1f22897226d))
+
 ## [0.379.0](https://github.com/anis-marrouchi/agentx/compare/v0.378.1...v0.379.0) (2026-12-03)
 
 
