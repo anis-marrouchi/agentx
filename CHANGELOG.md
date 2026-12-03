@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.385.0](https://github.com/anis-marrouchi/agentx/compare/v0.384.0...v0.385.0) (2026-12-03)
+
+
+### Features
+
+* **admission:** free room left by a killed heavy runner ([#3026](https://github.com/anis-marrouchi/agentx/issues/3026) part 2) ([#3035](https://github.com/anis-marrouchi/agentx/issues/3035)) ([2fb243d](https://github.com/anis-marrouchi/agentx/commit/2fb243de5e220207a08ff06d8ca0c35dbf9a56c1))
+
 ## [0.384.0](https://github.com/anis-marrouchi/agentx/compare/v0.383.0...v0.384.0) (2026-12-03)
 
 
