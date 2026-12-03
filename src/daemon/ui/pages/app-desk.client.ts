@@ -163,14 +163,21 @@ export const APP_DESK_SCRIPT = `
     // Never redraw under an open sheet or a finger pulling the next tab in.
     if (loading || ax.open() || panel.hidden || document.visibilityState !== 'visible') return;
     if (document.querySelector('main.sw-on')) { clearTimeout(again); again = setTimeout(refresh, 300); return; }
-    // One load at a time: a slow one shows the last desk after WAIT and is
-    // still the one whose answer is drawn when it lands.
+    // One load at a time. A load still out after WAIT is given up (#2651):
+    // the last desk shows, and the next 15 s tick tries again, even while
+    // the daemon is stalled and the browser would wait much longer.
     loading = true;
-    var slow = setTimeout(function () { showLast('Your computer is taking too long to answer.'); }, WAIT);
-    ax.api('GET', '/api/app/desk').then(function (d) { clearTimeout(slow); saveLast(d); return render(d); }).then(openWanted)
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null, late = false;
+    var slow = setTimeout(function () {
+      late = true;
+      if (ctl) ctl.abort();
+      else showLast('Your computer is taking too long to answer.');
+    }, WAIT);
+    ax.api('GET', '/api/app/desk', undefined, ctl ? ctl.signal : undefined).then(function (d) { clearTimeout(slow); saveLast(d); return render(d); }).then(openWanted)
       .catch(function () {
         clearTimeout(slow);
-        showLast(navigator.onLine === false ? 'This phone is offline.' : 'Could not reach your computer.');
+        showLast(late ? 'Your computer is taking too long to answer.'
+          : navigator.onLine === false ? 'This phone is offline.' : 'Could not reach your computer.');
       })
       // Even when drawing the saved desk fails, the next refresh may run.
       .then(function () { loading = false; }, function () { loading = false; });

@@ -36,12 +36,14 @@ export const APP_FLEET_SCRIPT = `
     if (sec < 86400) return 'up ' + Math.round(sec / 3600) + ' h';
     return 'up ' + Math.round(sec / 86400) + ' d';
   }
-  function api(method, path, body) {
+  // signal: optional, so a caller can give up on a load that hangs (#2651).
+  function api(method, path, body, signal) {
     return fetch(path, {
       method: method,
       credentials: 'same-origin',
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
+      signal: signal || undefined,
     }).then(function (r) {
       if (r.status === 401) { location.reload(); throw new Error('not paired'); }
       return r.json().catch(function () { return {}; }).then(function (b) {
