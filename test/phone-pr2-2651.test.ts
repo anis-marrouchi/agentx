@@ -82,6 +82,9 @@ describe("Desk last-known state (#2651)", () => {
     expect(APP_DESK_SCRIPT).toContain("Showing what was there at ")
     expect(APP_DESK_SCRIPT).not.toContain("Could not load the desk")
   })
+  it("a failed redraw never leaves the Desk stuck loading", () => {
+    expect(APP_DESK_SCRIPT).toContain(".then(function () { loading = false; }, function () { loading = false; })")
+  })
   it("the script stays valid JS", () => {
     expect(() => new Function(APP_DESK_SCRIPT)).not.toThrow()
     expect(() => new Function(APP_ALERTS_SCRIPT)).not.toThrow()

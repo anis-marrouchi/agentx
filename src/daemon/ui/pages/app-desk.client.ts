@@ -172,7 +172,8 @@ export const APP_DESK_SCRIPT = `
         clearTimeout(slow);
         showLast(navigator.onLine === false ? 'This phone is offline.' : 'Could not reach your computer.');
       })
-      .then(function () { loading = false; });
+      // Even when drawing the saved desk fails, the next refresh may run.
+      .then(function () { loading = false; }, function () { loading = false; });
   }
 
   // A notification opens /app#desk=<key>, with &voice=1 from "Reply by
