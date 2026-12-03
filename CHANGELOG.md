@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.378.1](https://github.com/anis-marrouchi/agentx/compare/v0.378.0...v0.378.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **hub:** a switch in Settings › Menu shows under More with no reload; turn-on recording in step 5 ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101)) ([#3013](https://github.com/anis-marrouchi/agentx/issues/3013)) ([1d04056](https://github.com/anis-marrouchi/agentx/commit/1d040565b67e69595d6d6c193e58439bf94448e6))
+
 ## [0.378.0](https://github.com/anis-marrouchi/agentx/compare/v0.377.0...v0.378.0) (2026-12-03)
 
 
