@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.377.0](https://github.com/anis-marrouchi/agentx/compare/v0.376.0...v0.377.0) (2026-12-03)
+
+
+### Features
+
+* **android:** AgentX as the phone's assistant, hold power and speak ([#1848](https://github.com/anis-marrouchi/agentx/issues/1848) PR 1) ([#3008](https://github.com/anis-marrouchi/agentx/issues/3008)) ([27951b3](https://github.com/anis-marrouchi/agentx/commit/27951b38238204e20d9b7c51cf38c51d8cfe3d69))
+
+
+### Bug Fixes
+
+* **hub:** Jobs page names every job, plain held lines, hand-offs folded ([#2852](https://github.com/anis-marrouchi/agentx/issues/2852)) ([#3006](https://github.com/anis-marrouchi/agentx/issues/3006)) ([2d96f00](https://github.com/anis-marrouchi/agentx/commit/2d96f00bc6945a045916664e5ad3bc9726aa171c))
+
 ## [0.376.0](https://github.com/anis-marrouchi/agentx/compare/v0.375.7...v0.376.0) (2026-12-03)
 
 
