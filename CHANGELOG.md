@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.381.0](https://github.com/anis-marrouchi/agentx/compare/v0.380.0...v0.381.0) (2026-12-03)
+
+
+### Features
+
+* **precedents:** counts for a closed week (--until) and a DB-open error line ([#2619](https://github.com/anis-marrouchi/agentx/issues/2619) PR 2) ([#3025](https://github.com/anis-marrouchi/agentx/issues/3025)) ([7d3560b](https://github.com/anis-marrouchi/agentx/commit/7d3560ba10999fde7c325793033aa9a9e1473fd0))
+
 ## [0.380.0](https://github.com/anis-marrouchi/agentx/compare/v0.379.0...v0.380.0) (2026-12-03)
 
 
