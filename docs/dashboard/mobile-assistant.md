@@ -50,7 +50,13 @@ With the switch off and AgentX still picked, the power button opens a sheet that
 - **Speech recognition for other apps.** Android asks every assistant to also offer speech recognition. AgentX writes down your words on your computer instead, so while AgentX is your assistant, apps that use Android's built-in speech recognition get an error from it. Keyboards with their own voice typing still work. To get it back, pick another assistant.
 - **Acting in other apps** (such as sending a WhatsApp message) and **sorting notifications** come in later versions, each with its own switch, off by default.
 
-## If something goes wrong
+## Check it worked
+
+1. **Phone:** long-press the **AgentX** icon and tap **Assistant**. It says "Android's assistant is AgentX."
+2. **Phone:** hold the power button and ask "What time is it on my computer?". The sheet shows your words, then the answer, and the phone says it.
+3. **Phone:** open the phone app's **Chat**. The question and the answer are there.
+
+## If something is wrong
 
 - **AgentX is not in the Digital assistant app list.** Update the app to this version or newer, then look again.
 - **The sheet says "This phone is not paired".** Tap **Open settings** and pair the phone again.
