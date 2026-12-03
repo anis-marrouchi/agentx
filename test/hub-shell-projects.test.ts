@@ -11,11 +11,11 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { SHELL_MAIN } from "../src/hub/shell"
 import { parseHash } from "../src/hub/router"
-import { shellPane } from "../src/hub/tasks"
+import { NO_PROJECT, shellPane } from "../src/hub/tasks"
 import { projectAddBody, projectState, projectTasksHref } from "../src/hub/projects"
 import { PROJECT_HELP, ProjectsBody, ProjectsPane } from "../src/hub/pages/ShellProjects"
 import { Button, TooltipProvider } from "../src/hub/ui"
-import { addWallProject, wallProjectAdd } from "../src/daemon/wall-project-settings"
+import { addWallProject, unknownAgentsProblem, wallProjectAdd } from "../src/daemon/wall-project-settings"
 import { WALL_PROJECT_PATH, isWallWrite } from "../src/daemon/wall-actions"
 
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(TooltipProvider, null, el)))
@@ -41,6 +41,10 @@ describe("project rows", () => {
   })
   it("links a project to its tasks", () => {
     expect(projectTasksHref("Shop")).toBe("#page=home&pane=tasks&project=Shop")
+  })
+  it("links Other to the tasks no project claims (#2461 C2)", () => {
+    expect(projectTasksHref(null)).toBe("#page=home&pane=tasks&project=none")
+    expect(shellPane(parseHash(projectTasksHref(null))).project).toBe(NO_PROJECT)
   })
 })
 
@@ -70,6 +74,8 @@ describe("the Projects pane", () => {
     expect(out).toContain('data-project="Shop"')
     expect(out).toContain('href="#page=home&amp;pane=tasks&amp;project=Shop"')
     expect(out).toContain("Other")
+    expect(out).toContain('href="#page=home&amp;pane=tasks&amp;project=none"')
+    expect(out).not.toContain('href="#page=home&amp;pane=tasks"')
     expect(out).toContain("Moving")
   })
   it("error: says so with Try again", () => {
@@ -106,6 +112,12 @@ describe("adding a project to agentx.json", () => {
     expect(wallProjectAdd({ name: "X", repos: ["nope"] })).toMatchObject({ problem: expect.stringContaining("group/project") })
     expect(wallProjectAdd({ name: "X" })).toMatchObject({ problem: expect.stringContaining("repo or an agent") })
     expect(wallProjectAdd({ name: "Api", repos: ["acme/api"], agents: ["coder", 3] })).toEqual({ entry: { name: "Api", repos: ["acme/api"], agents: ["coder"] } })
+  })
+  it("refuses agent ids this node does not have, in a sentence (#2461 C1)", () => {
+    expect(unknownAgentsProblem(["coder"], ["coder", "pm-agent"])).toBeNull()
+    expect(unknownAgentsProblem([], ["coder"])).toBeNull()
+    expect(unknownAgentsProblem(["codr"], ["coder"])).toBe('There is no agent "codr" on this computer. Use an agent id from the Agents list.')
+    expect(unknownAgentsProblem(["coder", "x", "y"], ["coder"])).toBe('There are no agents "x", "y" on this computer. Use agent ids from the Agents list.')
   })
   it("appends the entry and refuses a name taken", async () => {
     expect((await addWallProject({ name: "Api", repos: ["acme/api"], agents: [] }, { configPath: file, reload: false })).success).toBe(true)

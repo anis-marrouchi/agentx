@@ -70,7 +70,7 @@ import { LayoutStore, RunStore, WorkflowStore, type WorkflowRun } from "@/workfl
 import { progressGroups, slimRun } from "@/workflows/follow-up"
 import { readRequiredSettings, updateRequiredSettings, type RequiredSettingsPatch } from "@/daemon/workflow-required-settings"
 import { budgetPatchProblem, updateBudget, type BudgetPatch } from "@/daemon/budget-settings"
-import { addWallProject, wallProjectAdd } from "@/daemon/wall-project-settings"
+import { addWallProject, unknownAgentsProblem, wallProjectAdd } from "@/daemon/wall-project-settings"
 import { TokenStore, recordHasScope, extractToken, type TokenRecord } from "./token-store"
 import { handleAppRequest } from "./app-routes"
 import { attachAppVoiceLive } from "./app-voice-live"
@@ -1028,6 +1028,8 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   if (method === "POST" && path === WALL_PROJECT_PATH) {
     const read = wallProjectAdd(await readJson(req).catch(() => ({})) as Record<string, unknown>)
     if ("problem" in read) { sendJson(res, 400, { error: read.problem }); return }
+    const unknown = unknownAgentsProblem(read.entry.agents, Object.keys(currentAgents(ctx.config)))
+    if (unknown) { sendJson(res, 400, { error: unknown }); return }
     const r = await addWallProject(read.entry)
     if (!r.success) { sendJson(res, 400, { error: r.error }); return }
     sendJson(res, 200, { ok: true, reloaded: !!r.reloaded })
