@@ -34,7 +34,7 @@ The app does not run your agents. The AgentX **daemon** runs them: it is the bac
 The app is still in preview. Each change to it is built for all three systems by the **Desktop app** job on GitHub, and the builds are not signed yet.
 
 1. Sign in to GitHub. Without it, GitHub shows the files but does not let you download them.
-2. Open the repository's **Actions** tab on GitHub, choose **Desktop app** in the list on the left, and open the latest run with a green tick.
+2. Open the repository's **Actions** tab on GitHub, choose **Desktop app** in the list on the left, set the **Branch** filter to `main`, and open the latest run with a green tick. Without the filter, the newest run can be a build of someone's unfinished branch.
 3. At the bottom of the run, under **Artifacts**, download the file for your system: `agentx-desktop-macos`, `agentx-desktop-windows` or `agentx-desktop-linux`. Each one is a `.zip` file of about 120 to 250 MB. GitHub keeps them for 90 days after the run; for an older run, take a newer one.
 4. Open the `.zip`. Inside are:
    - **macOS**: two `.dmg` files. `AgentX-<version>-arm64.dmg` is for Apple silicon. `AgentX-<version>.dmg` is for Intel. To see which Mac you have, open the Apple menu › **About This Mac**: **Chip** means Apple silicon, **Processor** means Intel.
@@ -47,7 +47,9 @@ The app is still in preview. Each change to it is built for all three systems by
 
 ### First open on a Mac
 
-The build is not signed by Apple. When you open a downloaded copy the first time, macOS says **"AgentX" is damaged and can't be opened. You should move it to the Trash.** The app is not damaged: macOS says this about an app with no Apple signature that came from the internet. Right-click › **Open** does not help, and **Open Anyway** does not show in System Settings for it. (Checked on macOS 15.6.1 with the Desktop app build of 2026-12-03.)
+The build is not signed by Apple. When you open a downloaded copy the first time, macOS says **"AgentX" is damaged and can't be opened. You should move it to the Trash.** The app is not damaged: macOS says this about an app with no Apple signature that came from the internet. Right-click › **Open** does not help, and **Open Anyway** does not show in System Settings for it. (Checked on an Apple silicon Mac with macOS 15.6.1 and the Desktop app build of 2026-12-03.)
+
+On an Intel Mac the message may instead say that Apple could not check AgentX for malware (not checked yet: the Intel build is not signed at all). The steps below work for both messages.
 
 1. Click **Cancel**. Do not click **Move to Trash**.
 2. Open **Terminal** (in Applications › Utilities) and run:
@@ -213,9 +215,9 @@ To read it on a Mac:
 - **The window says "AgentX is not answering"**: the daemon is not running, or it uses another port. Run `agentx daemon start` in a terminal, then click **Try again**. If you use another port, set `AGENTX_DASHBOARD_URL` before you start the app.
 - **The Hub asks you to sign in**: the app is pointed at a dashboard on another computer. It signs in by itself only for the dashboard on its own computer.
 - **The microphone does nothing on macOS**: open **System Settings › Privacy & Security › Microphone** and turn on **AgentX**, then quit and reopen the app.
-- **macOS says the app is damaged or cannot be opened**: the build is not signed by Apple. Click **Cancel**, then do the [first open on a Mac](#first-open-on-a-mac).
+- **macOS says the app is damaged, cannot be opened, or could not be checked for malware**: the build is not signed by Apple. Click **Cancel**, then do the [first open on a Mac](#first-open-on-a-mac).
 - **`agentx desktop orb` says "apps/desktop is missing from this installation"**: your AgentX release is older than this fix. Run `agentx daemon upgrade`, then try again.
-- **`agentx desktop orb` says it needs Apple Silicon and macOS 14**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, install the `.dmg` instead (see [Install](#install)).
+- **`agentx desktop orb` says "AgentX Voice currently requires Apple Silicon and macOS 14 or newer."**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, install the `.dmg` instead (see [Install](#install)).
 - **Start is off and says "kept by launchd …" or "kept by systemd …"**: the service runs the daemon and starts it again by itself. Wait a minute, or check it with `agentx daemon status` in a terminal.
 - **Start is off and says "set AGENTX_CONFIG"**: set `AGENTX_CONFIG` to your `agentx.json` before you start the app, or start the daemon in a terminal.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
