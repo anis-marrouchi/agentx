@@ -106,6 +106,16 @@ describe("heavy work takes turns (#3026)", () => {
     expect(q.snapshot().caps.classes.coders.running).toBe(1)
   })
 
+  it("with no classes configured (the live Mac), heavy work counts in no class", async () => {
+    const { q } = setup({ classes: {} })
+    const heavy = ask(q, "coder", { channel: "heavy", class: "builds", reserve: { memMB: 100, diskMB: 0 } })
+    await tick()
+    expect(heavy.ticket).toBeTruthy()
+    const snap = q.snapshot()
+    expect(snap.caps.classes).toEqual({})
+    expect(snap.running.map((r) => r.class)).toEqual([null])
+  })
+
   it("the room message names the floor it keeps", () => {
     const lim = { minAvailableMemoryMB: 819, maxSwapUsedMB: 6144, minDiskFreeMB: 2048, maxLoad1: 16 }
     expect(roomReasons(sample, lim, { memMB: 0, diskMB: 0, runs: 0 }, { memMB: 2500, diskMB: 0 }))
