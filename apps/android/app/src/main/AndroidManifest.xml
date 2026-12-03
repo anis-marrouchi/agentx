@@ -119,17 +119,14 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- Talk to AgentX: its own icon, and the long-press shortcut. -->
+        <!-- Talk to AgentX: the app icon's long-press shortcut. One app, one
+             launcher icon (#2651): Talk has no icon of its own. -->
         <activity
             android:name=".TalkActivity"
             android:exported="true"
             android:label="@string/talk_title"
             android:launchMode="singleTask"
             android:taskAffinity="dev.agentx.phone.talk">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="dev.agentx.phone.action.TALK" />
                 <category android:name="android.intent.category.DEFAULT" />

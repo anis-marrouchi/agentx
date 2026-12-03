@@ -86,8 +86,8 @@ How to build, install, pair and use it, step by step:
   one is there, the screen opens at every app open, steps 1-3 shown on
   Xiaomi only, with a first step whose button opens the WebAPK's app info
   page to uninstall it.
-- `TalkActivity` is **Talk to AgentX** (#1664), with its own launcher icon
-  and a long-press shortcut: it rings a Bluetooth watch or headset with a
+- `TalkActivity` is **Talk to AgentX** (#1664), opened from the **AgentX**
+  icon's long-press shortcut (no launcher icon of its own, #2651): it rings a Bluetooth watch or headset with a
   self-managed call (`TalkConnectionService`). Only the incoming direction
   puts the watch's microphone on the call (#1636, step 1). `TalkService`
   holds the microphone in the foreground while the call lasts. Each turn
