@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { haListHtml, hubAgentRows } from "../src/daemon/ui/pages/hub-agents"
 import { hubWaitingCount } from "../src/daemon/hub-agents-api"
 import { liveWorkCount, ltAge, ltEsc, ltIsPath, ltPlain, ltTitle, type LtNode } from "../src/daemon/ui/pages/wall-tree"
@@ -88,5 +88,52 @@ describe("Desk last-known state (#2651)", () => {
   it("the script stays valid JS", () => {
     expect(() => new Function(APP_DESK_SCRIPT)).not.toThrow()
     expect(() => new Function(APP_ALERTS_SCRIPT)).not.toThrow()
+  })
+})
+
+describe("Desk gives up a load that hangs (#2651 follow-up)", () => {
+  // Runs the real script with a desk route that never answers until aborted,
+  // as during a daemon stall: after WAIT the load is aborted, the last desk
+  // message shows, and the next 15 s tick starts a new load.
+  it("aborts the hung load after 8 s, says so, and tries again on the next tick", async () => {
+    vi.useFakeTimers()
+    try {
+      const loads: Array<{ signal?: AbortSignal }> = []
+      const flashes: string[] = []
+      const noop = () => {}
+      const panel: any = {
+        hidden: false, innerHTML: "", _data: null,
+        querySelector: () => null, querySelectorAll: () => [],
+        insertAdjacentHTML: noop, addEventListener: noop,
+      }
+      const ax = {
+        esc: (s: string) => s, ago: () => "", open: () => false,
+        flash: (_p: unknown, text: string) => { flashes.push(text) },
+        api: (_m: string, _p: string, _b: unknown, signal?: AbortSignal) => {
+          loads.push({ signal })
+          return new Promise((_ok, fail) => signal?.addEventListener("abort", () => fail(new Error("aborted"))))
+        },
+      }
+      const doc = { getElementById: () => panel, querySelector: () => null, addEventListener: noop, visibilityState: "visible" }
+      const win = { AXAsk: ax, addEventListener: noop }
+      const store = { getItem: () => null, setItem: noop }
+      const run = new Function("document", "window", "navigator", "location", "history", "localStorage",
+        "setTimeout", "clearTimeout", "setInterval", "parseOpenHash", APP_DESK_SCRIPT)
+      run(doc, win, { onLine: true }, { hash: "" }, { replaceState: noop }, store,
+        globalThis.setTimeout, globalThis.clearTimeout, globalThis.setInterval, () => null)
+
+      expect(loads).toHaveLength(1)
+      expect(loads[0].signal).toBeInstanceOf(AbortSignal)
+      await vi.advanceTimersByTimeAsync(7_999)
+      expect(loads[0].signal!.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(loads[0].signal!.aborted).toBe(true)
+      expect(flashes).toEqual(["Your computer is taking too long to answer. Trying again."])
+      // The 15 s tick is no longer blocked by the hung load.
+      await vi.advanceTimersByTimeAsync(15_000 - 8_000)
+      expect(loads).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
