@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.375.6](https://github.com/anis-marrouchi/agentx/compare/v0.375.5...v0.375.6) (2026-12-03)
+
+
+### Bug Fixes
+
+* **hub:** Files tab says "recent output only" when a live run's output was cut ([#2101](https://github.com/anis-marrouchi/agentx/issues/2101) R17c) ([#2999](https://github.com/anis-marrouchi/agentx/issues/2999)) ([cd18bb6](https://github.com/anis-marrouchi/agentx/commit/cd18bb6d76710bd8298194e0bdaff17ba1afc151))
+
 ## [0.375.5](https://github.com/anis-marrouchi/agentx/compare/v0.375.4...v0.375.5) (2026-12-03)
 
 
