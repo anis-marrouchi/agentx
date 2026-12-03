@@ -7571,6 +7571,20 @@ export class AgentXDaemon {
         await this.handleChannelChats(res, decodeURIComponent(channelChatsMatch[1]), { localOnly })
         return
       }
+      // Invite an agent into an open live talk, or let it go (#2979):
+      // {"agent":"nadia"} or {"agent":"nadia","remove":true}; the talk is
+      // its id or "current" for the one open talk.
+      const talkGuests = req.method === "POST" && path.match(/^\/voice\/live\/([^/]+)\/guests$/)
+      if (talkGuests) {
+        const body = await readBody(req)
+        const agent = String(body.agent ?? "")
+        if (!agent) { this.json(res, 400, { error: "Send the agent to invite." }); return }
+        const r = this.voiceLive
+          ? await this.voiceLive.guest(decodeURIComponent(talkGuests[1]), body.remove ? "remove" : "invite", agent)
+          : { status: 404 as const, error: "No live talk is open." }
+        this.json(res, r.status, "error" in r ? { error: r.error } : { members: r.members })
+        return
+      }
       // The owner stops a run (#788): its timers go and the summary is sent.
       const cancelRun = req.method === "POST" && path.match(/^\/workflow-runs\/([^/]+)\/cancel$/)
       if (cancelRun) {

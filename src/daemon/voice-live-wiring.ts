@@ -20,6 +20,7 @@ import { providerKey } from "@/voice/providers/keys"
 import { startsToolCall } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
+import type { Addressable } from "@/voice/address"
 
 /** A talk on /voice/live, whichever engine runs it. */
 export type LiveTalk = LiveSession | ClaudeVoiceSession
@@ -286,6 +287,14 @@ export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice):
   return { id: tts.voice || own || fallback, ...(v.rate ? { rate: v.rate } : {}) }
 }
 
+/** A guest's voice in a talk (#2979): its own ElevenLabs voice first, so
+ *  each agent in the talk sounds like itself, then the job's voice. */
+export function guestVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice): { id: string; rate?: number } {
+  const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
+  const own = tts.provider === "elevenlabs" ? v.elevenlabsVoiceId : null
+  return own ? { id: own, ...(v.rate ? { rate: v.rate } : {}) } : claudeVoiceOf(cfg, agent, tts)
+}
+
 /** One way to write speech down, named for the log. */
 export interface Ears { label: string; run: Transcriber }
 
@@ -316,7 +325,7 @@ export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: s
 /** The ears and voice of a Claude voice talk (#2859): the speech-to-text
  *  and text-to-speech jobs' providers, ElevenLabs when none is picked.
  *  Hearing retries once, then falls back to the other provider (#2902). */
-export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, log: (line: string) => void = () => {}): Pick<ClaudeVoiceDeps, "transcribe" | "speak"> | { refuse: string } {
+export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, log: (line: string) => void = () => {}): Pick<ClaudeVoiceDeps, "transcribe" | "speak" | "speakAs"> | { refuse: string } {
   const stt = liveSttJob(cfg.voice)
   const tts = liveTtsJob(cfg.voice)
   const ears = voiceProvider(stt.provider)
@@ -334,7 +343,15 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
       log,
     ),
     speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
+    // Each guest speaks in its own voice (#2979).
+    speakAs: (guest) => cfg.agents[guest] ? mouth.pcmSpeaker!({ key: keyOf(mouth.id) }, tts.model, guestVoiceOf(cfg, guest, tts)) : null,
   }
+}
+
+/** The agents of this node that can be invited into a talk (#2979). Mesh
+ *  peers come in a later PR. */
+export function talkGuests(cfg: DaemonConfig): Addressable[] {
+  return Object.entries(cfg.agents).map(([id, a]) => ({ id, name: a.name, mentions: a.mentions }))
 }
 
 /** The Claude voice engine: the jobs' providers hear and speak, the agent answers. */
@@ -348,6 +365,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     agent, via, ...o.claude, ...io,
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
+    agents: () => talkGuests(cfg),
     ...(opener ? { opener } : {}),
   })
 }

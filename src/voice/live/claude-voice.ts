@@ -44,6 +44,8 @@ import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endp
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
 import { isLiveNoise } from "../noise"
+import type { Addressable } from "../address"
+import { addressedGuest, guestBrief, guestCommand, hostNote, TalkTranscript, GUEST_CONTEXT_LINES } from "./guests"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -173,10 +175,19 @@ export interface ClaudeVoiceDeps {
   /** An agent's call the owner answered (#2823 call path): the opener the
    *  agent answers first, so it speaks first in this same talk. */
   opener?: string
+  /** The agents that can be invited into the talk (#2979); absent: none. */
+  agents?: () => Addressable[]
+  /** Says one sentence in this agent's own voice (#2979); absent or null:
+   *  the talk's voice. */
+  speakAs?: (agent: string) => ClaudeVoiceDeps["speak"] | null
 }
 
 interface Turn {
   n: number
+  /** Who answers it: the host, or a guest addressed by name (#2979). */
+  agent: string
+  /** The person's own words in this turn, without the ones carried (#2979). */
+  heard?: string
   ac: AbortController
   words: string
   /** Audio of this turn reached the orb. */
@@ -210,6 +221,11 @@ export class ClaudeVoiceSession {
   private running = new Map<number, { brief: string; at: number; doing?: string }>()
   private startedAt: number
   private now: () => number
+  /** Agents invited into the talk, and what was said in it (#2979). */
+  private guests: Addressable[] = []
+  private transcript = new TalkTranscript()
+  /** Where the host's last turn ended in the transcript. */
+  private hostSeen = 0
 
   constructor(private orb: OrbSocket, private d: ClaudeVoiceDeps) {
     this.now = d.now ?? Date.now
@@ -232,7 +248,7 @@ export class ClaudeVoiceSession {
   /** The agent's call was answered: its opener is the first turn, said
    *  like any answer, so the owner can cut in on it. */
   private async speakFirst(opener: string): Promise<Turn> {
-    const t: Turn = { n: ++this.turns, ac: new AbortController(), words: opener, spoke: false, asking: false, opener: true }
+    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: opener, spoke: false, asking: false, opener: true }
     this.turn = t
     this.last = t
     const startAt = this.now()
@@ -335,14 +351,14 @@ export class ClaudeVoiceSession {
     t.ac.abort()
     if (t.asking) {
       this.cancelledAt = this.now()
-      this.d.cancel(this.d.agent)
+      this.d.cancel(t.agent)
     }
     if (this.turn === t) this.turn = null
   }
 
   private async run(audio: Buffer, level = 0): Promise<void> {
     const endAt = this.now()
-    const t: Turn = { n: ++this.turns, ac: new AbortController(), words: "", spoke: false, asking: false }
+    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
     const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
@@ -384,6 +400,16 @@ export class ClaudeVoiceSession {
       if (this.ended || t.ac.signal.aborted) return
       mark("waited for the answer before")
     }
+    // "Invite Nadia" / "remove Nadia" (#2979): done once the floor is free,
+    // as a turn of its own; words still unanswered wait for the next turn.
+    const cmd = !failed && this.d.agents ? guestCommand(heard, this.d.agents()) : null
+    if (cmd) {
+      while (this.turn && !this.ended && !t.ac.signal.aborted) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+      if (this.ended || t.ac.signal.aborted) return
+      this.transcript.add("owner", heard.trim())
+      await this.guestChange(t, cmd.kind, cmd.agent)
+      return
+    }
     // Words (or speech we could not write down) while nothing was said yet:
     // the answer under way is replaced by one to the whole question.
     const prev = this.turn
@@ -414,6 +440,10 @@ export class ClaudeVoiceSession {
     if (!live()) return
     mark("written down")
     t.words = [carried, heard.trim()].filter(Boolean).join(" ")
+    t.heard = heard.trim()
+    // A turn that starts with a guest's name is the guest's (#2979).
+    const guest = addressedGuest(heard, this.guests)
+    if (guest) t.agent = guest.id
     await this.reply(t, mark, times)
   }
 
@@ -429,8 +459,10 @@ export class ClaudeVoiceSession {
     let busy = 0
     let stepSeen = ""
     let stepAt = -Infinity
+    const host = t.agent === this.d.agent
     // Only a talk model hands work over: the agent's own model does it itself.
-    const tap = this.d.talkModel && this.d.work ? new HandoffTap() : null
+    // A guest answers on its own model, so it never hands work over.
+    const tap = host && this.d.talkModel && this.d.work ? new HandoffTap() : null
     const enqueue = (say: () => Promise<void>): void => {
       busy++
       chain = chain.then(() => (live() ? say() : undefined)).finally(() => { busy-- })
@@ -457,14 +489,12 @@ export class ClaudeVoiceSession {
       }, true))
     }
     t.asking = true
-    const told = this.results.splice(0)
-    const notes = [
-      ...told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.slice(0, RESULT_NOTE_MAX)}]`),
-      ...[...this.running.values()].map((w) => runningNote(w.brief, this.now() - w.at, w.doing)),
-    ]
-    const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
+    const message = host ? this.hostMessage(t) : this.guestMessage(t)
+    if (t.heard) this.transcript.add("owner", t.heard)
+    // The host has now been told the talk up to here.
+    if (host) this.hostSeen = this.transcript.end
     try {
-      const answer = await this.d.ask(this.d.agent, message, {
+      const answer = await this.d.ask(t.agent, message, {
         onStart: () => { if (live()) mark("agent started") },
         onRead: (tokens) => { times.push(`read ${tokens} tokens`) },
         onText: (delta) => {
@@ -483,7 +513,7 @@ export class ClaudeVoiceSession {
           this.text(doing ? { type: "working", tasks: 1, doing } : { type: "working", tasks: 1 })
           if (doing) sayFiller(doing)
         },
-      }, t.ac.signal, this.d.talkModel ? { model: this.d.talkModel } : undefined)
+      }, t.ac.signal, tap ? { model: this.d.talkModel! } : undefined)
       t.asking = false
       if (!live()) return
       // No text came as it was written (a tier without a stream): the whole answer.
@@ -518,6 +548,76 @@ export class ClaudeVoiceSession {
     }
   }
 
+  /** The host's message: work told back, work still running, and what
+   *  was said in the talk since its last turn (guests, #2979). */
+  private hostMessage(t: Turn): string {
+    const told = this.results.splice(0)
+    const talk = hostNote(this.transcript.since(this.hostSeen, this.d.agent), this.nameOf)
+    const notes = [
+      ...told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.slice(0, RESULT_NOTE_MAX)}]`),
+      ...[...this.running.values()].map((w) => runningNote(w.brief, this.now() - w.at, w.doing)),
+      ...(talk ? [talk] : []),
+    ]
+    return notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
+  }
+
+  /** A guest's message: the last lines of the talk and the person's words. */
+  private guestMessage(t: Turn): string {
+    return guestBrief({
+      guest: t.agent, host: this.d.agent, members: this.members, words: t.words,
+      lines: this.transcript.last(GUEST_CONTEXT_LINES), names: this.nameOf,
+    })
+  }
+
+  private nameOf = (id: string): string => {
+    const a = this.guests.find((g) => g.id === id) ?? this.d.agents?.().find((g) => g.id === id)
+    return a?.name || id
+  }
+
+  /** The host first, then the guests in the order they came in. */
+  get members(): string[] { return [this.d.agent, ...this.guests.map((g) => g.id)] }
+
+  /** Invites an agent into the talk, or lets it go (#2979): the orb's
+   *  button and the HTTP route. False when the agent is unknown, is the
+   *  host, or the talk is over. */
+  async guest(kind: "invite" | "remove", agentId: string): Promise<boolean> {
+    const agent = this.d.agents?.().find((a) => a.id === agentId)
+    if (this.ended || !agent || agent.id === this.d.agent) return false
+    while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
+    if (this.ended) return false
+    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+    await this.guestChange(t, kind, agent)
+    return true
+  }
+
+  /** Adds or lets go a guest, and says so: the guest greets or says bye in
+   *  its own voice; the host says when there is nothing to change. */
+  private async guestChange(t: Turn, kind: "invite" | "remove", agent: Addressable): Promise<void> {
+    this.turn = t
+    const name = agent.name || agent.id
+    const isIn = this.guests.some((g) => g.id === agent.id)
+    let line: string
+    if (agent.id === this.d.agent) line = `I'm already in this talk.`
+    else if (kind === "invite" && isIn) line = `${name} is already in the talk.`
+    else if (kind === "remove" && !isIn) line = `${name} is not in the talk.`
+    else if (kind === "invite") {
+      this.guests.push(agent)
+      t.agent = agent.id
+      line = `Hi, ${name} here. I'm listening.`
+    } else {
+      t.agent = agent.id
+      this.guests = this.guests.filter((g) => g.id !== agent.id)
+      line = `Okay, I'm leaving the talk. Bye.`
+    }
+    const changed = t.agent !== this.d.agent
+    if (changed) {
+      this.text({ type: "members", agents: this.members })
+      this.d.log(`[voice-live] ${this.id} ${agent.id} ${kind === "invite" ? "joined" : "left"} the talk; members: ${this.members.join(", ")}`)
+    }
+    await this.say(t, line)
+    if (this.turn === t) this.turn = null
+  }
+
   /** Handed-over work (#2902): the agent's own model does it in the
    *  background; its answer is said once the voice is free, and the next
    *  turn is told it. A cut-in stops the saying, not the work. */
@@ -541,7 +641,7 @@ export class ClaudeVoiceSession {
     // The voice is free first: no answer under way.
     while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
     if (this.ended) return
-    const t: Turn = { n, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+    const t: Turn = { n, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
     this.turn = t
     for (const s of new SentenceCutter().push(answer + "\n")) {
       const line = speakable(s)
@@ -573,8 +673,10 @@ export class ClaudeVoiceSession {
     // pill shows them as they are said (#2950). Filler lines are not shown:
     // the pill keeps the step (#2838).
     let shown = filler
+    const speak = (t.agent !== this.d.agent && this.d.speakAs?.(t.agent)) || this.d.speak
+    if (!filler) this.transcript.add(t.agent, line)
     try {
-      await this.d.speak(line, t.ac.signal, (pcm) => {
+      await speak(line, t.ac.signal, (pcm) => {
         if (t.ac.signal.aborted || this.ended) return
         // Whole samples only: a chunk may end mid-sample.
         let b = odd ? Buffer.concat([odd, pcm]) : pcm
@@ -584,7 +686,10 @@ export class ClaudeVoiceSession {
         first?.()
         if (!filler) t.spoke = true
         this.playUntil = Math.max(this.playUntil, this.now()) + b.length / OUT_BYTES_PER_MS
-        if (!shown) { shown = true; this.text({ type: "said", text: line }) }
+        if (!shown) {
+          shown = true
+          this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent })
+        }
         try { this.orb.send(b) } catch { /* the orb is gone */ }
       })
     } catch (e: any) {
