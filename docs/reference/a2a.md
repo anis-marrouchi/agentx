@@ -65,8 +65,19 @@ A script on the same machine can give work to one of its agents with `POST /task
 ```sh
 curl http://127.0.0.1:18800/task \
   -H 'Content-Type: application/json' \
-  -d '{"agent":"helper","message":"Reply with a short hello"}'
+  -d '{"agent":"helper","message":"Reply with a short hello","script":"nightly-check"}'
 ```
+
+### Name the sender
+
+Every `POST /task` and `POST /send/agent` from this machine names who sends it, so an answer, a failure or a loop can be traced back:
+
+- an agent: `"senderAgentId": "<agent id>"`
+- a script, cron or watcher: `"script": "<its name>"`. Letters, digits, `.`, `_` and `-`, up to 64 characters. It is recorded as `script:<name>`: the agent that does the work sees it as the sender, and the hand-off keeps it after a restart.
+
+On `/task`, a `context` with a `channel` or a `sender` (a person's chat, the Hub, a daemon feature) names it too. Requests from a mesh peer are named by the peer's sign-in.
+
+What happens to a request that names nobody is set by `mesh.delegation.requireSender`: `warn` (the default) lets it go, writes `unnamed sender -> <agent>` to the daemon log and records a `handoff_refused` signal with `unnamed sender (warn)`; `refuse` answers `400`; `off` skips the check. Name your scripts while it is on `warn`, then set it to `refuse`.
 
 The request stays open until the agent answers. If the agent is busy with other work, the request first waits for it to be free, for up to 25 minutes. This holds for a caller that names no agent. An agent gets a receipt instead ([below](#agents-get-a-receipt-never-a-wait)).
 
@@ -239,6 +250,8 @@ For source installations, use `node dist/cli.js` in place of `agentx` in these c
 - **An `async: true` answer never reached the chat:** read the hand-off by its `taskId`. If it ended, its `text` holds the answer or the failure, and the daemon log shows `delivery to <channel>:<chatId> failed: ...` with the reason (for example, no such channel on this machine). If it ended and the log shows no delivery line, AgentX stopped between ending the hand-off and sending: the chat is not told again, so read the answer from the hand-off. If it is still `running`, the peer is still working; it ends `timeout` after `mesh.delegation.timeoutMinutes`.
 - **An `async: true` hand-off ended `timeout` but the peer finished the work:** `mesh.delegation.timeoutMinutes` is set lower than the time the peer took. Its late answer was dropped. Raise the setting (up to 30 minutes keeps it within the peer call's own limit), or read the result on the peer.
 - **An `async: true` request got `"duplicate": true`:** the same request to the same peer and agent, for the same chat, is still running. Wait for it, or change the message.
+- **`400` with `Name the sender`:** `mesh.delegation.requireSender` is `refuse` and the request named nobody. Add `"senderAgentId"` (an agent) or `"script"` (a script's name); see [Name the sender](#name-the-sender). A `script` with spaces or other characters is not taken.
+- **The daemon log shows `unnamed sender -> <agent>`:** a script on this machine sent a request that named nobody. Add `"script": "<its name>"` to it before `requireSender` is set to `refuse`.
 - **A script expected an answer but got `202`:** it named an agent (`senderAgentId`, or the `X-AgentX-Task` header). An agent never waits. Read the answer by the `taskId`, or leave the agent out if a person runs the script.
 - **An agent's request still waited:** it did not name the agent, or it went to a guest host. Send `senderAgentId`, and from inside a run the `X-AgentX-Task: $AGENTX_TASK_ID` header. The daemon log line `an agent gets a receipt, never a wait` shows when a request asked to wait and got a receipt.
 - **An agent never heard about a `none` hand-off:** the notice reaches it at the start of its next run, or as a run of its own after an hour. Search the daemon log for `told with a notice`. A sender recorded as `?` named no agent of this machine, so nobody is told.

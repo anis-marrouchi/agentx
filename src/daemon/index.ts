@@ -382,6 +382,7 @@ import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
 import { rootInitiatorOf } from "@/a2a/initiator"
+import { senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
 import { homeOfBody } from "@/a2a/home"
 import { ChainBudget } from "@/a2a/chain-budget"
@@ -5574,12 +5575,18 @@ export class AgentXDaemon {
     const targetAgent = String(body.agentId)
     const text = String(body.text)
     const senderAgentId = body.senderAgentId ? String(body.senderAgentId) : undefined
+    // Named sender (#2467 item 5): the agent, or "script:<name>".
+    const senderName = senderNameOf(body)
+    if (!this.senderNamed(req, "/send/agent", targetAgent, senderName)) {
+      this.json(res, 400, { error: UNNAMED_SENDER_ERROR })
+      return
+    }
     // The task's type (#1049) travels in the callee's context on every path.
     const taskType = taskTypeOf(body)
     // priority: "critical" (#1807): an alert that must not wait behind a
     // swap or load hold on the target's node. Any other value is ignored.
     const priority = requestedPriorityOf(body.priority)
-    const dedupeKey = sendAgentKey(senderAgentId, targetAgent, text)
+    const dedupeKey = sendAgentKey(senderName, targetAgent, text)
     // A start is left to the hand-off's join key (#2007 S2).
     const seen = repeatOf(this.sendAgentDedupe.get(dedupeKey), this.delegations.journalMode() === "database")
     if (seen) {
@@ -5590,8 +5597,8 @@ export class AgentXDaemon {
     // A notice (agents/notices.ts): no run of its own; it rides on the
     // agent's next run, or goes after an hour. Local agents only.
     if (body.notice === true && this.registry.getAgent(targetAgent)) {
-      const waiting = this.registry.notices.add(targetAgent, senderAgentId || "a script", text)
-      this.log(`[send/agent] notice from ${senderAgentId || "?"} → ${targetAgent} kept for its next run (${waiting} waiting)`)
+      const waiting = this.registry.notices.add(targetAgent, senderName || "a script", text)
+      this.log(`[send/agent] notice from ${senderName || "?"} → ${targetAgent} kept for its next run (${waiting} waiting)`)
       this.json(res, 202, { accepted: true, status: "notice", waiting })
       return
     }
@@ -5614,7 +5621,7 @@ export class AgentXDaemon {
     // otherwise a none row: every send gets a receipt, a sender that names
     // no local agent too (it is recorded as "?").
     const calleeContext = {
-      ...(senderAgentId ? {} : { sender: "agent" }),
+      ...(senderAgentId ? {} : { sender: senderName ?? "agent" }),
       ...(taskType ? { taskType } : {}),
       ...(priority ? { admissionPriority: priority } : {}),
     }
@@ -5660,6 +5667,17 @@ export class AgentXDaemon {
    * those are flagged in the body. `unnamed`: a caller that names no agent
    * gets a none row too, as "?" (/send/agent always answered 202).
    */
+  /** #2467 item 5: does this request name its sender? False only when
+   *  mesh.delegation.requireSender is "refuse" and a request from this
+   *  machine names nobody; "warn" logs it and counts a signal. */
+  private senderNamed(req: IncomingMessage, path: string, callee: string, name: string | undefined): boolean {
+    const verdict = senderVerdict(this.config.mesh.delegation.requireSender, name, isLoopback(req.socket?.remoteAddress || ""))
+    if (verdict === "named") return true
+    this.log(`[${path.slice(1)}] unnamed sender -> ${callee}: no senderAgentId, no script (${verdict})`)
+    emitSignal({ kind: "handoff_refused", agentId: null, ref: null, detail: `unnamed sender (${verdict}) -> ${callee}: ${path}` })
+    return verdict === "warn"
+  }
+
   private delegationGate(
     req: IncomingMessage,
     body: Record<string, unknown>,
@@ -5701,7 +5719,7 @@ export class AgentXDaemon {
     const noneCaller = plan ? null : agent ?? (opts.unnamed ? UNNAMED_CALLER : null)
     // A "?" sender that still gave a name keeps it (review item 2): its own
     // session and the callee's sender line; the row's caller stays "?".
-    const label = noneCaller === UNNAMED_CALLER ? hint.senderAgentId : undefined
+    const label = noneCaller === UNNAMED_CALLER ? senderNameOf(body) : undefined
     // The same message again while the first is open (#2007 piece 3, C2):
     // it joins that hand-off before the budget counts a hop or the ledger
     // records a dispatch, so a duplicate spends neither.
@@ -5712,7 +5730,7 @@ export class AgentXDaemon {
         return { accepted: { ...joinedBody(joined, target.callee, plan.peer, plan.send, this.delegations.carriedByJob(joined)), ...ignored } }
       }
     } else if (noneCaller) {
-      const joined = this.delegations.joined(this.delegations.joinKeyOf({ caller: { agentId: noneCaller, context: label ? { sender: `agent:${label}` } : {} }, callee: target.callee, home: homeOfBody(body), message: target.message, wayHome: "none" }))
+      const joined = this.delegations.joined(this.delegations.joinKeyOf({ caller: { agentId: noneCaller, context: label ? { sender: senderTagOf(label) } : {} }, callee: target.callee, home: homeOfBody(body), message: target.message, wayHome: "none" }))
       if (joined) {
         this.log(`[delegation ${joined}] ${noneCaller} -> ${target.callee}: the same message again; joined, no hop counted`)
         return { accepted: { ...noneBody(joined, target.callee, target.peer, true, this.delegations.carriedByJob(joined)), ...ignored } }
@@ -5842,13 +5860,13 @@ export class AgentXDaemon {
     // The chain's root: the turn's, else one built from the agent id. A
     // labelled "?" sender's name rides in it (root.sender), so its session
     // key is rebuilt after a restart (delegation.ts senderLabelOf).
-    const context = turn?.context ?? (label ? { sender: `agent:${label}` } : {})
+    const context = turn?.context ?? (label ? { sender: senderTagOf(label) } : {})
     const named = callerName !== UNNAMED_CALLER ? callerName : undefined
     const extras: Record<string, unknown> = {}
     if (!peer) {
       const intentRef = this.recordInboundDispatch(
         target.callee,
-        { channel: "a2a", sender: named || label ? `agent:${named ?? label}` : "agent", ...(named ? { senderVerified: true } : label ? { senderVerified: false } : {}), chatId: `a2a:${callerName}:${target.callee}`, initiator: rootInitiatorOf(context, named) },
+        { channel: "a2a", sender: named || label ? senderTagOf((named ?? label)!) : "agent", ...(named ? { senderVerified: true } : label ? { senderVerified: false } : {}), chatId: `a2a:${callerName}:${target.callee}`, initiator: rootInitiatorOf(context, named) },
         target.message,
         named,
       )
@@ -10012,8 +10030,20 @@ export class AgentXDaemon {
           // context.channel, so the warning targets only mesh traffic.
           const senderAgentId = typeof body.senderAgentId === "string" ? body.senderAgentId : undefined
           const looksLikeA2A = !body.context
-          if (looksLikeA2A && !senderAgentId) {
+          if (looksLikeA2A && !senderAgentId && !isLoopback(req.socket?.remoteAddress || "")) {
             this.log(`[a2a] /task accepted without senderAgentId for agent="${agentId}" from ${(req.socket?.remoteAddress) || "unknown"} — caller should upgrade. Required in next release.`)
+          }
+          // Named sender (#2467 item 5): from this machine, a /task names
+          // its agent, its script, or a context channel or sender.
+          if (!this.senderNamed(req, "/task", agentId, taskSenderOf(body))) {
+            this.json(res, 400, { error: UNNAMED_SENDER_ERROR })
+            return
+          }
+          // A script's name is recorded as the run's sender.
+          const scriptSender = !senderAgentId ? senderNameOf(body) : undefined
+          if (scriptSender) {
+            const ctx = body.context && typeof body.context === "object" ? body.context as Record<string, unknown> : {}
+            if (!ctx.sender) body.context = { ...ctx, sender: scriptSender }
           }
           // A top-level `taskType` (a mesh peer's /send/agent, #1049) joins
           // the run's context.

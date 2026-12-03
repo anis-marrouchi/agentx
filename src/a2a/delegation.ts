@@ -34,6 +34,7 @@ import { homeRefsOf, normalizeHome } from "./home"
 import { CACHE_TTL_MS } from "@/agents/prompt-cache"
 import { describeJobState, endStateInAnswer, stalledLine, type EndState } from "@/agents/run-state"
 import type { HandoffStore } from "./handoff-store"
+import { senderTagOf } from "./sender-name"
 import { DEFAULT_STALE_SESSION_MINUTES } from "@/agents/sessions"
 
 /** "waiting": the callee answered, but said its run ends to wait for
@@ -930,7 +931,7 @@ export class DelegationManager {
     const calleeContext: Record<string, unknown> = {
       channel: "a2a",
       chatId: `a2a:${record.caller}:${record.callee}:${id}`,
-      sender: `agent:${label ?? record.caller}`,
+      sender: senderTagOf(label ?? record.caller),
       ...(opts.calleeContext ?? {}),
       // The root always travels, and always as computed here: a caller
       // cannot claim a different origin for work it hands on.
@@ -1840,7 +1841,8 @@ function legacySenderChat(caller: string, label?: string): { channel: string; ch
 export function senderLabelOf(caller: string, context: { sender?: unknown } | undefined | null): string | undefined {
   if (caller !== UNNAMED_CALLER) return undefined
   const s = typeof context?.sender === "string" ? context.sender : ""
-  const label = s.startsWith("agent:") ? s.slice(6).trim() : ""
+  // A named script (#2467 item 5) keeps its prefix: "script:<name>".
+  const label = s.startsWith("agent:") ? s.slice(6).trim() : s.startsWith("script:") && s.length > 7 ? s.trim() : ""
   return label && label !== UNNAMED_CALLER ? label : undefined
 }
 
