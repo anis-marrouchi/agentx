@@ -16,6 +16,11 @@ How to build, install, pair and use it, step by step:
   Activity, so the phone app runs unchanged: Chrome's cookies, camera,
   microphone and Web Push. The computer vouches for the app at
   `/.well-known/assetlinks.json` (`app.android` in `agentx.json`).
+  Chrome hides its address bar only when the installed APK is signed with
+  one of those keys. The APK on each release is (#2651). A phone that still
+  shows the bar, with a close ✕ and a share button, runs a build signed with
+  another key (a local build shows version `0.1.0` in Android's app info). Uninstall
+  it and install `AgentX-<version>.apk` from the latest release that has one.
 - `DelegationService` is what Chrome asks before it shows the phone app's
   notifications as this app's, and before it gives the page the location
   (**Use where I am now** on the Places card). Chrome reads the location
