@@ -24,7 +24,10 @@
 //     owner turns are not held by swap or load (#1807). macOS keeps swap in
 //     use long after memory pressure ends, so a swap hold can last an hour.
 //     Short memory, short disk and the session cap still hold them, and the
-//     pace still holds a critical run.
+//     pace still holds a critical run. A critical run is held by the disk
+//     only under LIVE_MIN_DISK_FREE_MB, the voice floor (#3009): a low-disk
+//     alert must not wait for the disk it reports. Owner runs keep the full
+//     minDiskFreeMB limit.
 // A live voice turn (a person talking, AdmissionRequest.live) is held only by
 // short memory or a disk under LIVE_MIN_DISK_FREE_MB: voice always has
 // access, in parallel to any other work (Anis, 12-02, see liveHolds).
@@ -321,8 +324,8 @@ export function gateReasons(r: ResourceSample, s: AdmissionSettings): string[] {
  *  high on macOS long after memory pressure ends, and load is not memory. */
 export const CRITICAL_SKIPS = ["swap:", "load:"]
 
-/** Below this much free disk even a live voice turn waits: the talk's own
- *  session files and logs need somewhere to go. */
+/** Below this much free disk even a live voice turn or a critical run
+ *  waits: the session's own files and logs need somewhere to go. */
 export const LIVE_MIN_DISK_FREE_MB = 500
 
 /** The gate reasons that hold a live voice turn: a person is talking and
@@ -338,14 +341,26 @@ export function liveHolds(reasons: string[], r: Pick<ResourceSample, "diskFreeMB
 /** Priorities that go past the soft reasons above. The owner's own turn is
  *  one: a person is waiting on it, and it ranks above critical, so it must
  *  not sit an hour behind a swap reading an alert walks past. Short memory
- *  and a full disk still hold both. */
+ *  and a full disk still hold both; for a critical run "full" means under
+ *  LIVE_MIN_DISK_FREE_MB (#3009), for an owner run minDiskFreeMB. */
 export function skipsSoftHolds(priority: AdmissionPriority): boolean {
   return priority === "owner" || priority === "critical"
 }
 
-/** A gate reason that holds a run of this priority. */
-export function holdsPriority(reason: string, priority: AdmissionPriority): boolean {
-  return !(skipsSoftHolds(priority) && CRITICAL_SKIPS.some((p) => reason.startsWith(p)))
+/** A gate reason that holds a run of this priority. A critical run is
+ *  held by the disk only under LIVE_MIN_DISK_FREE_MB (#3009): a low-disk
+ *  alert must not wait for the disk it reports. */
+export function holdsPriority(reason: string, priority: AdmissionPriority, r: Pick<ResourceSample, "diskFreeMB">): boolean {
+  if (!skipsSoftHolds(priority)) return true
+  if (CRITICAL_SKIPS.some((p) => reason.startsWith(p))) return false
+  if (priority === "critical" && reason.startsWith("disk:")) return r.diskFreeMB !== null && r.diskFreeMB < LIVE_MIN_DISK_FREE_MB
+  return true
+}
+
+/** A disk reason as it holds a run under the voice floor: names the
+ *  LIVE_MIN_DISK_FREE_MB it needs, not minDiskFreeMB. */
+export function atDiskFloor(reason: string): string {
+  return reason.startsWith("disk:") ? reason.replace(/needs \d+ MB$/, `needs ${LIVE_MIN_DISK_FREE_MB} MB (floor for live and critical runs)`) : reason
 }
 
 /** When a held run's caller is told (ms, 0 = never): the caller's own time
@@ -597,8 +612,9 @@ export class AdmissionQueue {
       this.lastReasons = reasons
     }
     // What an earlier held run holds back the runs behind it with, so order
-    // is kept: "all" (pace, memory, disk), or "soft" when only swap or load
-    // held it, which a critical run behind it is not held by (#1807).
+    // is kept: "all" (pace, memory, disk under the floor), or "soft" when
+    // only reasons a critical run is not held by held it: swap, load
+    // (#1807), disk above LIVE_MIN_DISK_FREE_MB (#3009).
     let holdAll = "none" as "none" | "soft" | "all"
     let heldByResources = false
     const hold = this.holding(now) ? this.hold : null
@@ -633,9 +649,9 @@ export class AdmissionQueue {
       const sessionCap = cap + Math.max(extra, e.delegated ? s.delegationHeadroom : 0)
       if (!e.req.live && this.running.size >= sessionCap) node.push(`session cap: ${this.running.size}/${sessionCap} running`)
       const holds: string[] = []
-      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority))
+      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority, sample))
       if (mine.length && !(s.allowOneWhenIdle && this.running.size === 0)) {
-        holds.push(...mine)
+        holds.push(...(e.req.live || e.priority === "critical" ? mine.map(atDiskFloor) : mine))
         if (!own.length) heldByResources = true
       }
       // Gate reasons this run went past, for the start line.
@@ -660,7 +676,7 @@ export class AdmissionQueue {
         if (node.length) e.nodeHeldSince ??= now
         else e.nodeHeldSince = null
         if (holds.length) {
-          const soft = holds.every((h) => CRITICAL_SKIPS.some((p) => h.startsWith(p)))
+          const soft = holds.every((h) => !holdsPriority(h, "critical", sample))
           holdAll = soft && holdAll !== "all" ? "soft" : "all"
         }
         this.noticeLongWait(e, waitedMs)

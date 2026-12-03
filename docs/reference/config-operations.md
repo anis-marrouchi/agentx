@@ -510,7 +510,7 @@ The session queue: every new agent session waits until the machine has room. Rea
 | `minAvailableMemoryMB` | `512` | Hold below this free memory… |
 | `minAvailableMemoryPercent` | `10` | …or below this share of the memory, whichever is larger. |
 | `maxSwapUsedMB` | `0` | Hold above this swap in use; 0 = half the swap, or three quarters of the memory where swap grows on demand. |
-| `minDiskFreeMB` | `2048` | Hold below this free disk; 0 = no check. |
+| `minDiskFreeMB` | `2048` | Hold below this free disk; 0 = no check. Critical work and live voice turns are held only under 500 MB. |
 | `maxLoadPerCpu` | `2` | Hold above this one-minute load per processor; 0 = no check. |
 | `minStartGapSeconds` | `10` | Least time between two starts. |
 | `boot.windowSeconds` | `300` | How long the slow start after boot lasts. |

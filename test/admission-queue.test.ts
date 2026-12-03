@@ -403,6 +403,41 @@ describe("critical fast lane (#1807)", () => {
     expect(cap.q.snapshot().waiting[0].blockedBy.join()).toMatch(/session cap/)
   })
 
+  // #3009: a low-disk alert must not wait for the disk it reports.
+  it("starts at 946 MB free disk, down to the 500 MB floor; normal and owner keep the 2048 MB limit", async () => {
+    const { q, logs } = await busy({}, { diskFreeMB: 946 })
+    const normal = ask(q, "normal")
+    const owner = ask(q, "owner", { owner: true })
+    const alert = ask(q, "alert", { channel: "a2a", atLeast: "critical" })
+    await tick(); await tick()
+    expect(alert.ticket).toBeTruthy()
+    expect(normal.ticket).toBeUndefined()
+    expect(owner.ticket).toBeUndefined()
+    const held = q.snapshot().waiting.map((w) => w.blockedBy.join())
+    expect(held).toHaveLength(2)
+    for (const h of held) expect(h).toMatch(/disk: 946 MB free, needs 2048 MB/)
+    expect(logs.some((l) => /started alert \(critical\) past the gate \(disk: 946 MB free/.test(l))).toBe(true)
+  })
+
+  it("is held under the 500 MB disk floor, and the reason names the floor", async () => {
+    const { q, res } = await busy({}, { diskFreeMB: 400 })
+    const alert = ask(q, "alert", { atLeast: "critical" })
+    await tick(); await tick()
+    expect(alert.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].blockedBy.join()).toMatch(/disk: 400 MB free, needs 500 MB \(floor for live and critical runs\)/)
+    res.current = { ...res.current, diskFreeMB: 946 }
+    await q.pump()
+    expect(alert.ticket).toBeTruthy()
+  })
+
+  it("short memory still holds it while the disk is above the floor", async () => {
+    const { q } = await busy({}, { diskFreeMB: 946, memAvailableMB: 300 })
+    const alert = ask(q, "alert", { atLeast: "critical" })
+    await tick(); await tick()
+    expect(alert.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].blockedBy.join()).toMatch(/memory: 300 MB available/)
+  })
+
   it("still keeps to the start pace", async () => {
     const { q } = await busy({ minStartGapSeconds: 10 })
     const alert = ask(q, "alert", { atLeast: "critical" })
