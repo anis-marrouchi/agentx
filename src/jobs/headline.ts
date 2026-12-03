@@ -31,7 +31,8 @@ export const MARKERS = {
 } as const
 
 /** The whole message of a run that only hands an agent its waiting
- *  notices (daemon notice sweep): no job of its own (#3007, W4). */
+ *  notices (daemon notice sweep). It still opens a job: agents act on
+ *  notices and declare real waits and blocks on that job (#3007, W4). */
 export const NOTICES_RUN_MESSAGE = "Notices that waited for your next run are above."
 const NOTICE_MARKER = MARKERS.notices
 const SAME_WORK_MARKER = MARKERS.sameWork
@@ -39,7 +40,7 @@ const SAME_HOME_MARKER = MARKERS.sameHome
 
 /** Messages that are the daemon's own, start to end: never a job. */
 const SYSTEM_ONLY = [
-  MARKERS.delegationResult, MARKERS.jobWake, MARKERS.jobStalled, JOB_STATE_ASK.slice(0, 40), NOTICES_RUN_MESSAGE,
+  MARKERS.delegationResult, MARKERS.jobWake, MARKERS.jobStalled, JOB_STATE_ASK.slice(0, 40),
 ]
 
 /** The ask without the daemon's lines around it. Empty when nothing is left. */

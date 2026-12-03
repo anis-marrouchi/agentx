@@ -71,10 +71,9 @@ describe("daemon-made jobs get a headline at creation (#3007)", () => {
     expect(daemonHeadlineOf("x", "cron:" + "a".repeat(200))!.length).toBeLessThanOrEqual(80)
   })
 
-  it("finds no ask in a notices-only run (W4)", () => {
+  it("keeps a notices run as a job: agents declare real waits and blocks on it (W4)", () => {
     const digest = "[agentx:notices count=1]\nFor your information.\n- a\n\n"
-    expect(isSystemMessage(NOTICES_RUN_MESSAGE)).toBe(true)
-    expect(isSystemMessage(digest + NOTICES_RUN_MESSAGE)).toBe(true)
-    expect(isSystemMessage(digest + JOB_STATE_RULE + NOTICES_RUN_MESSAGE)).toBe(true)
+    expect(isSystemMessage(digest + NOTICES_RUN_MESSAGE)).toBe(false)
+    expect(isSystemMessage(digest + JOB_STATE_RULE + NOTICES_RUN_MESSAGE)).toBe(false)
   })
 })
