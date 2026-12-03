@@ -22,6 +22,7 @@
 
 import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
+import { claimOnly } from "./context"
 import type { LiveUsageStore } from "./usage-store"
 
 export interface OrbSocket {
@@ -51,6 +52,9 @@ export interface LiveSessionDeps {
   record?: (said: string, answer: string) => void
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
+  /** Quiet after the voice's words before a claim with no hand-over is
+   *  handed over by us (CLAIM_GUARD_MS). */
+  claimGuardMs?: number
   now?: () => number
 }
 
@@ -79,6 +83,25 @@ const HOLD_POLL_MS = 50
 export const MORE_PREFIX = "More from the agent on that task: "
 /** The end of a sentence in streamed text: the first part goes at the first one. */
 const SENTENCE_END = /[.!?…](?=\s)|\n/g
+
+/** Quiet after the voice's last words (and the person's) before a "checking"
+ *  answer with no hand-over is handed over by us. Qwen's own hand-over came
+ *  1.9 s after the last words heard (live-8620e9b0, 12-03). */
+const CLAIM_GUARD_MS = 4_000
+/** Fewer words heard than this are not a question ("thanks", "ok"). */
+const GUARD_MIN_WORDS = 3
+/** Ids of the tasks we hand over ourselves: Qwen never made them, so their
+ *  result goes as a message (QwenLive.sendText), not under a delegation id. */
+const GUARD_TASK = "guard-"
+/** Opens a guard task's result, so Qwen tells it as the answer it promised. */
+export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now.) "
+
+/** True when every sentence said is a "checking" line ("On it, checking the
+ *  count now. Working on it."). */
+export function onlyClaims(said: string): boolean {
+  const sentences = said.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*/g) ?? []
+  return sentences.length > 0 && sentences.every((x) => !x.trim() || claimOnly(x.trim()))
+}
 
 /** Longest words kept in one log line. */
 const LOG_WORDS_MAX = 300
@@ -110,6 +133,19 @@ export class LiveSession {
   /** Tasks handed over in this exchange, for the turn log. */
   private handed = 0
   private turnNo = 0
+  /** For the claim guard (#2796): the person's words not yet handed over,
+   *  and the voice's answer to them. Qwen copied "On it, checking…" from
+   *  the history and handed nothing over (pm-agent's real-time test on
+   *  0.375.4, 12-03: 0 of 2), so we hand the words over ourselves. */
+  private ask = ""
+  private reply = ""
+  private replyOpen = false
+  /** Qwen handed a task over and the voice has not told a real answer
+   *  since: a claim now is about that task. Its hand-over can come before
+   *  the transcript of the question (probe live-dfdb0978, 12-03). */
+  private delegated = false
+  private guardTimer: ReturnType<typeof setTimeout> | null = null
+  private guardNo = 0
   /** When the person's last words were heard. */
   private lastHeardAt = 0
   /** Tasks run one after another: they share the agent's voice chat. */
@@ -147,10 +183,23 @@ export class LiveSession {
         // The person speaks again after an answer: that exchange is over.
         if (this.said.trim()) this.keepExchange()
         this.heard += words
+        // The voice already answered something real: these words are new.
+        if (this.reply && !onlyClaims(this.reply)) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        this.ask += words
+        // The words can come after the voice's answer: wait for the rest.
+        if (this.reply) this.armGuard()
       },
-      voiceSpeech: (words) => { this.said += words },
+      voiceSpeech: (words) => {
+        this.said += words
+        if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
+        this.reply += words
+        this.armGuard()
+      },
       delegation: (t) => {
         this.handed++
+        // Qwen handed it over itself: nothing for the guard to do.
+        this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
+        this.clearGuard()
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
         this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n"))
       },
@@ -201,6 +250,44 @@ export class LiveSession {
     this.d.log(`[voice-live] ${this.id} a call of ${this.d.agent} is said in this talk`)
     this.toQwen("call", message, false, done)
     return true
+  }
+
+  private armGuard(): void {
+    this.clearGuard()
+    this.guardTimer = setTimeout(() => this.guard(), this.d.claimGuardMs ?? CLAIM_GUARD_MS)
+  }
+
+  private clearGuard(): void {
+    if (this.guardTimer) clearTimeout(this.guardTimer)
+    this.guardTimer = null
+  }
+
+  /** The voice went quiet after its answer. When that answer only said it
+   *  is checking and Qwen handed nothing over, the person's words go to the
+   *  agent from here, so the question is never lost (#2796). */
+  private guard(): void {
+    this.guardTimer = null
+    if (this.ended) return
+    this.replyOpen = false
+    if (!this.reply.trim()) return
+    if (!onlyClaims(this.reply)) {
+      // The voice answered by itself (a greeting, a result told).
+      this.ask = ""; this.reply = ""; this.delegated = false
+      return
+    }
+    // The claim is about the task Qwen handed over.
+    if (this.delegated) { this.ask = ""; this.reply = ""; return }
+    const words = this.ask.replace(/\s+/g, " ").trim()
+    // No words heard yet: they may still come, and re-arm the guard.
+    if (!words) return
+    this.ask = ""
+    if (words.split(" ").length < GUARD_MIN_WORDS) { this.reply = ""; return }
+    const said = this.reply.replace(/\s+/g, " ").trim()
+    this.reply = ""
+    const id = `${GUARD_TASK}${++this.guardNo}`
+    this.handed++
+    this.d.log(`[voice-live] ${this.id} voice said "${clipLog(said)}" and handed nothing over: task ${id} handed over by the session: ${clipLog(words)}`)
+    this.queueTask(id, words)
   }
 
   /** A task Qwen handed over: counted at once, run after the ones before it. */
@@ -309,7 +396,8 @@ export class LiveSession {
           sent.push(next.done)
           content += " " + (more.startsWith(MORE_PREFIX) ? more.slice(MORE_PREFIX.length) : more)
         }
-        if (p.asResult) this.q.sendResult(p.task, content)
+        if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
+        else if (p.asResult) this.q.sendResult(p.task, content)
         else this.q.sendCommentary(content)
         for (const done of sent) done?.(true)
         this.partSentAt = this.now()
@@ -375,6 +463,7 @@ export class LiveSession {
   private end(reason: string, fromUpstream: boolean): void {
     if (this.ended) return
     this.ended = true
+    this.clearGuard()
     this.keepExchange()
     for (const ac of this.tasks.values()) ac.abort()
     // Parts never sent: a call waiting to be said rings instead (#2854).
