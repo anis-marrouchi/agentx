@@ -21,6 +21,8 @@ export interface LivePersona {
 
 /** Turns of the chat the voice is given; older ones stay in the Hub. */
 export const LIVE_HISTORY_TURNS = 10
+/** What the Hub chat keeps for a spoken exchange the voice said nothing to. */
+export const NO_ANSWER = "(no answer)"
 /** Longest single turn kept in the instructions. */
 const TURN_MAX_CHARS = 600
 /** Longest persona kept: as voice talks (agent-voice.ts talkSpeaker). */
@@ -46,14 +48,33 @@ const HISTORY_RULE =
 
 /** An answer that only says work is starting ("On it, checking the KSI
  *  project now."): one short sentence, no result in it. */
-const CLAIM_ONLY = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:on it|checking|let me (?:check|look|see)|i'?m (?:checking|looking|on it)|i'?ll (?:check|look)|one (?:moment|sec(?:ond)?)|give me a (?:moment|sec(?:ond)?)|looking (?:into|at) (?:it|that))\b[^.!?]{0,80}[.!?…]?$/i
+const CLAIM_ONLY = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:on it|checking|let me (?:check|look|see)|i'?m (?:checking|looking|on it)|i'?ll (?:check|look)|one (?:moment|sec(?:ond)?)|give me a (?:moment|sec(?:ond)?)|looking (?:into|at) (?:it|that)|(?:still )?working on (?:it|that)|still checking)\b[^.!?]{0,80}[.!?…]?$/i
 
 /** True when the voice's answer is only a "checking" line. */
 export function claimOnly(answer: string): boolean {
   return CLAIM_ONLY.test(answer.replace(/\s+/g, " ").trim())
 }
 
-/** The history without exchanges whose answer is only a "checking" line.
+/** One sentence, with its end mark and the spaces after it. */
+const FIRST_SENTENCE = /^[^.!?…]*[.!?…]+\s*/
+
+/** The answer without the "checking" lines it opens with: "On it, checking
+ *  the count now. Working on it. There are 65." keeps "There are 65.". A kept
+ *  answer that opened with them taught Qwen to open with them again, with no
+ *  hand-over (pm-agent's retest on 0.375.4, 12-03: 1 of 3). "" when nothing
+ *  else is in it. */
+export function withoutFiller(answer: string): string {
+  let rest = answer.replace(/\s+/g, " ").trim()
+  while (rest) {
+    const first = rest.match(FIRST_SENTENCE)?.[0] ?? rest
+    if (!claimOnly(first)) break
+    rest = rest.slice(first.length).trim()
+  }
+  return rest
+}
+
+/** The history without "checking" lines: they leave each answer, and an
+ *  exchange whose answer was only that goes.
  *  The history shows words, not hand-overs, so with several of them Qwen
  *  copies "On it, checking…" and hands nothing over (live endpoint 12-03,
  *  pm-agent's real chat: 0 of 2; without those exchanges: 3 of 3). Their
@@ -61,11 +82,14 @@ export function claimOnly(answer: string): boolean {
 export function withoutClaims(history: LiveTurn[]): LiveTurn[] {
   const kept: LiveTurn[] = []
   for (const t of history) {
-    if (t.role === "assistant" && claimOnly(t.content)) {
+    if (t.role !== "assistant") { kept.push(t); continue }
+    // A question left with no answer would show Qwen it may stay silent.
+    const answer = t.content.trim() === NO_ANSWER ? "" : withoutFiller(t.content)
+    if (!answer) {
       if (kept.at(-1)?.role === "user") kept.pop()
       continue
     }
-    kept.push(t)
+    kept.push({ ...t, content: answer })
   }
   return kept
 }

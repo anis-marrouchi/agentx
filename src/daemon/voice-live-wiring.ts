@@ -9,7 +9,7 @@ import type { DaemonConfig } from "./config"
 import { LiveSession, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
-import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, type LiveTurn } from "@/voice/live/context"
+import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
 import { AGENT_MODEL } from "@/voice/providers/claude"
@@ -117,7 +117,7 @@ export function assistantChat(store: AssistantStore, agent: string): LiveChat {
       const question = said || "(spoken)"
       if (!threadId) threadId = store.createThread(agent, null, question).id
       const seq = store.appendTurn(threadId, question)
-      store.resolve(threadId, seq, answer || "(no answer)", "done")
+      store.resolve(threadId, seq, answer || NO_ANSWER, "done")
     },
   }
 }
