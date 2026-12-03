@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { askOf, handedJobOf, headlineOf, isSystemMessage, MARKERS } from "../src/jobs/headline"
+import { askOf, daemonHeadlineOf, handedJobOf, headlineOf, isSystemMessage, MARKERS, NOTICES_RUN_MESSAGE } from "../src/jobs/headline"
+import { wakeMessage } from "../src/events/wake"
 import { JOB_STATE_ASK, JOB_STATE_RULE } from "../src/agents/run-state"
 import { NOTICE_MARKER } from "../src/agents/notices"
 import { SAME_WORK_MARKER } from "../src/agents/work-lane"
@@ -41,5 +42,39 @@ describe("what a job is called, and what is not a job (#2555)", () => {
     expect(headlineOf(null, "Hakim here. Please fix the login page and deploy it.")).toBeNull()
     expect(headlineOf(null, "About " + "a very long subject ".repeat(8) + ": text")).toBeNull()
     expect(headlineOf("x".repeat(200), "")!.length).toBeLessThanOrEqual(80)
+  })
+})
+
+describe("daemon-made jobs get a headline at creation (#3007)", () => {
+  const ev = (over: Record<string, unknown> = {}) => ({
+    id: "ev-1", rootId: "ev-1", node: "MacBook-Local", agentId: "coder-agent", kind: "task", type: "task:completed",
+    at: "2026-12-03T09:00:00.000Z", summary: "done", ...over,
+  }) as any
+
+  it("names a schedule's run by its id, and says when it was missed", () => {
+    expect(daemonHeadlineOf("Job brief: hourly MR check", "cron:mr-check")).toBe("Run schedule mr-check")
+    expect(daemonHeadlineOf("[MISSED RUN — was scheduled for 2026-12-03T08:00:00.000Z]\n\nJob brief", "cron:mr-check")).toBe("Run missed schedule mr-check")
+    expect(MARKERS.missedRun).toBe("[MISSED RUN")
+  })
+
+  it("names an event wake by its type, its agent and its ref", () => {
+    expect(wakeMessage(ev()).startsWith(MARKERS.eventWake)).toBe(true)
+    expect(daemonHeadlineOf(wakeMessage(ev()), null)).toBe("Handle task:completed from coder-agent")
+    expect(daemonHeadlineOf(wakeMessage(ev({ ref: "anis-marrouchi/agentx#3006" }), "Review it", Date.parse("2026-12-03T10:00:00Z")), null))
+      .toBe("Handle task:completed from coder-agent (anis-marrouchi/agentx#3006)")
+    expect(daemonHeadlineOf(wakeMessage(ev({ agentId: undefined })), null)).toBe("Handle task:completed from MacBook-Local")
+  })
+
+  it("gives none to a message the daemon did not make", () => {
+    expect(daemonHeadlineOf("Please deploy the login fix.", "pm-agent")).toBeNull()
+    expect(daemonHeadlineOf("x", null)).toBeNull()
+    expect(daemonHeadlineOf("x", "cron:" + "a".repeat(200))!.length).toBeLessThanOrEqual(80)
+  })
+
+  it("finds no ask in a notices-only run (W4)", () => {
+    const digest = "[agentx:notices count=1]\nFor your information.\n- a\n\n"
+    expect(isSystemMessage(NOTICES_RUN_MESSAGE)).toBe(true)
+    expect(isSystemMessage(digest + NOTICES_RUN_MESSAGE)).toBe(true)
+    expect(isSystemMessage(digest + JOB_STATE_RULE + NOTICES_RUN_MESSAGE)).toBe(true)
   })
 })

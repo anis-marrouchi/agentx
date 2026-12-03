@@ -4,7 +4,7 @@ import { PICKUP_CHANNEL, type DelegationSignal } from "@/requests/tracker"
 import { delegationIdOfChat } from "@/a2a/delegation"
 import { normalizeHome } from "@/a2a/home"
 import type { JobDoor, JobRecord, JobStore } from "./store"
-import { askOf, handedJobOf, headlineOf } from "./headline"
+import { askOf, daemonHeadlineOf, handedJobOf, headlineOf } from "./headline"
 
 // --- A job opened at every door (#1861, phase 1) ---
 //
@@ -234,7 +234,7 @@ export class JobDoors {
       const parentId = wfRun ? this.deps.requests.byLink("workflow", wfRun)?.id ?? null : null
       jobs.open({
         id, door: from.door, requester: from.requester, assignee: p.agentId, channel: p.channel, chatId: p.chatId,
-        text: ask, headline: headlineOf(null, ask), home, parentId, runId, now,
+        text: ask, headline: headlineOf(null, ask) ?? daemonHeadlineOf(ask, from.requester), home, parentId, runId, now,
       })
       on(id)
     })

@@ -435,6 +435,18 @@ describe("headlines and the daemon's own messages (#2555)", () => {
     expect(jobs.byRun("s4")).toMatchObject({ headline: null })
   })
 
+  it("gives each job the daemon makes a headline at creation, and opens none for a notices run (#3007)", () => {
+    start("d1", { channel: "cron", chatId: "cron:mr-check", sender: undefined, fullMessage: "Job brief: hourly MR check" })
+    expect(jobs.byRun("d1")).toMatchObject({ headline: "Run schedule mr-check" })
+    start("d2", { channel: "cron", chatId: "cron:digest", sender: undefined, fullMessage: "[MISSED RUN — was scheduled for 2026-12-03T08:00:00.000Z]\n\nSend the digest" })
+    expect(jobs.byRun("d2")).toMatchObject({ headline: "Run missed schedule digest" })
+    const wake = "[Event] A subscription of yours matched:\n2026-12-03 09:00 task:completed pm-agent@MacBook-Local: done\nEvent: task:completed (kind task), emitted by pm-agent on MacBook-Local, ref anis-marrouchi/agentx#3006.\nEvent id e1, root e1. Call agentx_events for the surrounding events.\nAct on it if it needs you; otherwise reply briefly that no action is needed."
+    start("d3", { channel: "events", chatId: "coder", sender: undefined, fullMessage: wake })
+    expect(jobs.byRun("d3")).toMatchObject({ headline: "Handle task:completed from pm-agent (anis-marrouchi/agentx#3006)" })
+    start("d4", { chatId: "notices", sender: { name: "agent" }, fullMessage: "[agentx:notices count=1]\nFor your information.\n- a\n\nNotices that waited for your next run are above." })
+    expect(jobs.byRun("d4")).toBeNull()
+  })
+
   it("a hand-off's answer coming back goes on with the job that handed it out", () => {
     start("p1", { chatId: "pm-chat", fullMessage: "Build the page" })
     const parent = jobs.byRun("p1")!
