@@ -246,8 +246,8 @@ What you put off with **Later** is not listed; the line under the list counts it
 **Projects** lists your projects, each with its open, in progress, blocked and stalled tasks across every machine, and its worst state: **Stalled**, **Blocked**, **Moving** or **No open work**. Tasks no project claims are under **Other**, last. Its address is `/hub#page=home&pane=projects`. It reads the same [project list](#see-every-project-at-once) as the old Hub's Projects page.
 
 1. **Browser:** in the simple shell, select **Projects** in the side menu.
-2. **Select a project** to open **Tasks** with that project picked.
-3. **Add a project** (owner only): select **Add project**. Give its **Name**, then its **Repos** (`group/project` on GitLab or GitHub, comma separated), its **Agents**, or both. Select **Add project**. It is added to `dashboard.wall.projects` in `agentx.json` and the daemon reloads its settings.
+2. **Select a project** to open **Tasks** with that project picked. **Other** opens **Tasks** with **No project** picked.
+3. **Add a project** (owner only): select **Add project**. Give its **Name**, then its **Repos** (`group/project` on GitLab or GitHub, comma separated), its **Agents** (ids of agents on this computer), or both. Select **Add project**. It is added to `dashboard.wall.projects` in `agentx.json` and the daemon reloads its settings.
 4. **Phone:** the list fills the screen and shows each project's open count next to its name.
 
 With no project yet, the page says how a project is made and shows **Add project**.
@@ -263,6 +263,7 @@ With no project yet, the page says how a project is made and shows **Add project
 - **No Add project button:** you are not signed in as the owner.
 - **"A project named … already exists":** pick another name, or change that project in `agentx.json`.
 - **"… is not a repo":** write the repo as `group/project`, as in its address on GitLab or GitHub.
+- **"There is no agent … on this computer":** the id is mistyped or the agent is on another machine. Copy the id from the **Agents** list.
 - **The new project shows 0 open:** no open task names its repo or agents yet. A task belongs to the first project that names its home repo, else its agent.
 
 ### Ideas in the shell
