@@ -135,7 +135,7 @@ export async function runHeavy(o: HeavyRunOptions): Promise<number> {
   for (const s of signals) process.on(s, onSignal)
   const code = await new Promise<number>((resolve) => {
     child.once("error", (e) => { o.say(`agentx heavy: could not start ${cmd}: ${e.message}`); resolve(127) })
-    child.once("exit", (c, sig) => resolve(c ?? (sig ? 128 + (({ SIGINT: 2, SIGTERM: 15, SIGHUP: 1, SIGKILL: 9 } as Record<string, number>)[sig] ?? 1) : 1)))
+    child.once("exit", (c: number | null, sig: NodeJS.Signals | null) => resolve(c ?? (sig ? 128 + (({ SIGINT: 2, SIGTERM: 15, SIGHUP: 1, SIGKILL: 9 } as Record<string, number>)[sig] ?? 1) : 1)))
   })
   for (const s of signals) process.off(s, onSignal)
 
