@@ -161,7 +161,7 @@ function openDeepLink(link: string): void {
   }
   log(`deep link opens ${linkForLog(target.url)}`)
   showWindow()
-  void win?.loadURL(target.url)
+  win?.loadURL(target.url).catch((err) => log(`deep link could not load ${linkForLog(target.url)}`, err))
 }
 
 // Links that arrive before the window can exist wait here (item 8 of note v2).
