@@ -22,7 +22,7 @@ Two things can start while these checks say no, on purpose:
 
 - If nothing of AgentX's is running, one session still starts even when memory is short (`admission.allowOneWhenIdle`). The pressure then comes from other programs, and a machine that never answers is worse than one slow answer. Set it to `false` to hold everything.
 - Owner work skips the start pace (below) and may go one session over the limit.
-- Owner work, and critical work such as an alert, is not held by the swap or load checks. See [Alerts that must not wait](#alerts-that-must-not-wait).
+- Owner work, and critical work such as an alert, is not held by the swap or load checks. Critical work is held by the disk check only when less than 500 MB is free. See [Alerts that must not wait](#alerts-that-must-not-wait).
 
 When a running agent hands part of its work to a helper agent, the helper may go two sessions over the limit (`admission.delegationHeadroom`). The first agent keeps its place while it waits for the helper, so without this room a full machine would wait on itself.
 
@@ -31,7 +31,7 @@ When a running agent hands part of its work to a helper agent, the helper may go
 The queue is ordered by priority, then by age:
 
 1. **owner**: you, on voice or the phone app, or anyone with the owner role in `people`. Owner work may go one session over the limit (`admission.ownerExtraSessions`) and is not held by the swap or load checks, but never goes past the memory or disk checks. A turn of a live talk (the orb's Claude voice or Qwen Live) always gets through, alongside any other work, because you hear silence while it waits. The session limit, the start pace, the swap and load checks and work queued before it don't hold it. The disk check holds it only when less than 500 MB is free, and the memory check still holds it.
-2. **critical**: agents listed in `admission.priority.criticalAgents`, and messages sent with `"priority": "critical"` (see below).
+2. **critical**: agents listed in `admission.priority.criticalAgents`, and messages sent with `"priority": "critical"` (see below). The disk check holds it only when less than 500 MB is free.
 3. **normal**: everything else, such as chat messages and messages from other agents.
 4. **background**: scheduled jobs and heartbeats (`admission.priority.backgroundChannels`).
 
@@ -39,10 +39,10 @@ The queue is ordered by priority, then by age:
 
 On macOS, swap stays in use long after the machine has free memory again. Work held only by the swap check can then wait up to an hour, and an alert (a battery warning, a full disk) arrives too late.
 
-Critical work is therefore not held by the swap check or the load check. It still waits when:
+Critical work is therefore not held by the swap check or the load check. A low-disk alert must not wait for the disk it reports, so critical work goes past the disk limit down to 500 MB free, the same floor as a live talk. It still waits when:
 
 - free memory is below its limit,
-- free disk is below its limit,
+- less than 500 MB of disk is free (`agentx queue` then shows `needs 500 MB (floor for live and critical runs)`),
 - the machine already runs as many sessions as it may, or
 - the start pace (below) says wait.
 
@@ -139,7 +139,7 @@ In an emergency, start the daemon with the environment variable `AGENTX_ADMISSIO
 
 - **Work waits a long time.** Run `agentx queue` and read the "held by" line under each waiting item. If swap stays high long after the machine is quiet, raise `admission.maxSwapUsedMB`.
 - **The desktop assistant shows Waiting for room for a long time.** The machine is short of free memory or disk, which hold owner work too. Run `agentx queue` to see which, then close programs you are not using.
-- **An alert still waits.** Check that the sender adds `"priority": "critical"`. If `agentx queue` shows it held by `memory:`, `disk:` or `session cap`, that is on purpose: the machine is really short.
+- **An alert still waits.** Check that the sender adds `"priority": "critical"`. If `agentx queue` shows it held by `memory:`, `disk:` (under 500 MB free) or `session cap`, that is on purpose: the machine is really short.
 - **The log says `no idle session to close` and work keeps waiting.** Every open session is in use, or the memory is held by other programs. Stop those programs or wait for the running work to finish.
 - **Chats often start slower while the machine is busy.** Idle sessions are being closed to make room. Raise `admission.closeIdle.minQuietSeconds` to keep them open longer.
 - **The machine still runs out of memory.** Lower `admission.maxSessions`, or raise `admission.minAvailableMemoryPercent`.
