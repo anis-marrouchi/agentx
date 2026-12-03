@@ -45,7 +45,7 @@ The page reads every machine the Hub reads. With more than one machine, each row
 
 Each row has:
 
-- **The job's name:** its headline, written by whoever asked. An agent writes it with the `headline` field of `agentx_send_agent`. A message that opens with "About the subject:" uses that subject. Otherwise the daemon writes a short one with a small model call within a few minutes (`requests.headlines.jobsWithinHours`, default 24, covers jobs opened in the last 24 hours; `0` turns it off for jobs). A job with no headline yet reads **Untitled job from** and the name of whoever asked, in grey. The page never cuts the start of the message into a title.
+- **The job's name:** its headline, written by whoever asked. An agent writes it with the `headline` field of `agentx_send_agent`. A message that opens with "About the subject:" uses that subject. Otherwise the daemon writes a short one with a small model call within a few minutes (`requests.headlines.jobsWithinHours`, default 24, covers jobs opened in the last 24 hours; `0` turns it off for jobs). A job with no headline yet takes the headline of the job it was handed from, or of a hand-off it made. With neither, it takes the daemon's tag (for example **Event: task:completed from Coder** or **GitHub PR #2900 CI FAILED**) or the whole message when it is 80 characters or less. Any other job reads **Untitled job from** and the name of whoever asked, in grey, so the gap shows and is counted. The page never cuts the start of the message into a title.
 - **The status line:** the main thing on the row. See [What the status line means](#what-the-status-line-means).
 - **Who asked and who owes it:** for example `PM → Coder`. Each agent goes by the name the side menu shows; its id is in the tooltip. "you" is you, and an agent on another machine reads, for example, "DevOps on clawd".
 - **What would move it:** on a blocked, waiting-on-you or stalled job, one more line, for example "Moves when you answer Coder.".
@@ -53,10 +53,11 @@ Each row has:
 - **The home:** a link to the issue or merge request, when the job has one.
 - **Updated:** how long ago the job last moved. The full local time is in the tooltip.
 - **Your request:** a tag on a job that you asked for yourself. **See it in Requests** opens **Waiting on you** on its **Requests** chip, where you can answer or close it.
+- **Handed to:** when the job handed work to another agent and that job is on the list too, the hand-off is not a row of its own. It is one line under the row, **Handed to** and the agent's name, with its status line. Select the name to open it. A hand-off of a hand-off sits under the same row. The one you opened keeps a row of its own while it is open.
 
 ## What the status line means
 
-The daemon writes the status line from facts it has: the run that is live now and its last tool call, the wake that is set, the name and due time of whoever the job waits on, or the absence of all three. It is never what the agent says about itself. The row shows it in plain words: agents by name, and no `dlg-`, `req-`, `prm-`, `job-` or `run-` ids. The line as the daemon wrote it is in the tooltip, and the job's own id is under **Ids** in its details.
+The daemon writes the status line from facts it has: the run that is live now and its last tool call, the wake that is set, the name and due time of whoever the job waits on, or the absence of all three. It is never what the agent says about itself. The row shows it in plain words: agents by name, and no `dlg-`, `req-`, `prm-`, `job-` or `run-` ids. Every UTC time in it is your local time: `16:30` today, else for example `Dec 4 16:30`. A run held by the Claude plan reads, for example, `Held: Claude week at 76%, goes on Dec 4 17:00`, and a provider quota used up reads `Held: third-party model quota used up (it said: resets in 4 d)`. The line as the daemon wrote it is in the tooltip, and the job's own id is under **Ids** in its details.
 
 | State | Chip | A status line looks like | It means |
 |---|---|---|---|
@@ -183,8 +184,9 @@ When the daemon has no job with that id, `GET /jobs/<id>` answers `404` with `le
 3. Select the row. Its details list a run, and its status is **running**.
 4. When the work ends, select **Done**. The job is there, and its status line starts with `done`.
 5. **Terminal:** run `curl -s "http://127.0.0.1:18800/jobs?state=all"`. The same job is in `jobs`, with the same `status`.
-6. **Browser:** a row has a headline, or reads **Untitled job from …** in grey. No row starts with `[Job state]` or `[agentx:`.
-7. **Browser:** with `requests.dueTimes.mode` set to `"shadow"`, select **Refresh** on the Jobs page. The **Queue** block lists each agent that has open work.
+6. **Browser:** a row has a name; **Untitled job from …** in grey only for a job with no message. No row starts with `[Job state]` or `[agentx:`, and no status line shows a time like `2026-12-04T15:59:59Z` or `… UTC`.
+7. **Browser:** a hand-off whose parent is on the list shows as a **Handed to** line under that row, not as a row of its own.
+8. **Browser:** with `requests.dueTimes.mode` set to `"shadow"`, select **Refresh** on the Jobs page. The **Queue** block lists each agent that has open work.
 
 ## If something is wrong
 
@@ -196,5 +198,5 @@ When the daemon has no job with that id, `GET /jobs/<id>` answers `404` with `le
 - **A job handed to another machine stays `waiting` for days:** that machine may keep no jobs, or run an older AgentX. Open the job: it shows **Not read from** and that machine's name. The daemon does not mark such a job stalled, because it cannot tell whether the work happened. Update AgentX on that machine, or set `requests.jobs.enabled` to `true` there.
 - **The page says "Could not read the jobs":** the machine answered with an error or refused the dashboard's key. Select **Refresh** on the Hub. If it stays, see [It's not answering](../help/its-not-answering.md).
 - **No Queue block above the list:** `requests.dueTimes.mode` is `"off"` on that machine, or no agent there has open work.
-- **Many rows read Untitled job:** headlines from the model need `requests.headlines.enabled` (on by default) and a working provider; the daemon log says `headline not written` with the reason. Jobs older than `requests.headlines.jobsWithinHours` are not given one.
+- **Many rows are named from the first words of their message, not a headline:** headlines from the model need `requests.headlines.enabled` (on by default) and a working provider; the daemon log says `headline not written` with the reason. Jobs older than `requests.headlines.jobsWithinHours` are not given one.
 - **You were looking for your recurring jobs:** they are under **Schedules** in the nav, under **Automation**.

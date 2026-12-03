@@ -211,6 +211,7 @@ export const WALL_JOBLEDGER_CSS = `
 .wjl__text { white-space: pre-wrap; background: var(--ax-surface); border-radius: var(--ax-radius-sm); padding: 8px 10px; max-height: 320px; overflow-y: auto; }
 .wjl__kids { list-style: none; margin: 0 0 8px; padding: 0 0 0 12px; border-left: 2px solid var(--ax-border-2); }
 .wjl__kids li { padding: 2px 0; }
+.wjl__folded { margin: -4px 16px 10px 13px; font-size: var(--ax-fs-sm); }
 .wjl__far { margin: 0 0 8px; padding: 6px 0 0 12px; border-left: 2px solid var(--ax-border-2); }
 .wjl__link { font: inherit; font-weight: 600; color: var(--ax-accent); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .wjl__link:hover { text-decoration: underline; }
