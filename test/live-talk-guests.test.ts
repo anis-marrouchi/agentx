@@ -140,8 +140,8 @@ describe("ClaudeVoiceSession with guests (#2979)", () => {
     await say("Invite Nadia.", 1)
     expect(said).toEqual([{ voice: "nadia", text: "Hi, Nadia here. I'm listening." }])
     expect(asked).toEqual([]) // a command runs no agent
-    expect(orb.events.find((e) => e.type === "members")).toEqual({ type: "members", agents: ["pm-agent", "nadia"] })
-    expect(orb.events.find((e) => e.type === "said")).toEqual({ type: "said", text: "Hi, Nadia here. I'm listening.", agent: "nadia" })
+    expect(orb.events.find((e) => e.type === "members")).toEqual({ type: "members", agents: ["pm-agent", "nadia"], names: ["Hakim", "Nadia"] })
+    expect(orb.events.find((e) => e.type === "said")).toEqual({ type: "said", text: "Hi, Nadia here. I'm listening.", agent: "nadia", name: "Nadia" })
     expect(s.members).toEqual(["pm-agent", "nadia"])
   })
 
@@ -174,7 +174,7 @@ describe("ClaudeVoiceSession with guests (#2979)", () => {
     await say("invite Nadia", 1)
     await say("Nadia, you can go.", 2)
     expect(said[1]).toEqual({ voice: "nadia", text: "Okay, I'm leaving the talk. Bye." })
-    expect(orb.events.filter((e) => e.type === "members").at(-1)).toEqual({ type: "members", agents: ["pm-agent"] })
+    expect(orb.events.filter((e) => e.type === "members").at(-1)).toEqual({ type: "members", agents: ["pm-agent"], names: ["Hakim"] })
     await say("Nadia, the copy?", 3)
     expect(asked.at(-1)?.agent).toBe("pm-agent")
   })

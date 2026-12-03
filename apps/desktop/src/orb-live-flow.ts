@@ -4,10 +4,12 @@
 //   app → daemon   binary: 16 kHz mono PCM16LE from the microphone
 //                  text:   {"type":"stop"}
 //   daemon → app   binary: 24 kHz mono PCM16LE to play
-//                  text:   ready | flush | working{tasks,doing?} | said{text} | note{text} | end{reason,fallback}
+//                  text:   ready | flush | working{tasks,doing?} | said{text,name?} | members{agents,names}
+//                          | note{text} | end{reason,fallback}
 //
 // `said` (#2950) is the line whose audio comes next: the page shows it on
-// the pill when that audio starts to play.
+// the pill when that audio starts to play. A guest's line carries its name
+// (#2979), and `members` names everyone in the talk when a guest comes or goes.
 //
 // (src/voice/live/session.ts holds the daemon's side.) The socket opens
 // with the owner's token as an Authorization header, never in the address.
@@ -83,8 +85,11 @@ export interface LiveHooks {
   flush(): void
   /** Agent runs under way; `doing` the step line when the daemon sends one. */
   working(tasks: number, doing?: string): void
-  /** The words of the line whose audio comes next (#2950). */
-  said(text: string): void
+  /** The words of the line whose audio comes next (#2950), with the
+   *  speaker's name when a guest says it (#2979). */
+  said(text: string, name?: string): void
+  /** The agents in the talk, by name, host first (#2979). */
+  members?(names: string[]): void
   /** The talk ended after it started. `note`: why, to show; `fallback`: it failed, the orb goes on turn by turn. */
   ended(reason: string, fallback: boolean, note: string): void
   log(message: string): void
@@ -167,7 +172,12 @@ export class LiveLink {
         if (this.state !== "open") return
         if (ev.type === "flush") this.h.flush()
         else if (ev.type === "working") this.h.working(Math.max(0, Number(ev.tasks) || 0), typeof ev.doing === "string" ? ev.doing.slice(0, 80) : undefined)
-        else if (ev.type === "said" && typeof ev.text === "string" && ev.text.trim()) this.h.said(ev.text.trim().slice(0, LIVE_SAID_MAX))
+        else if (ev.type === "said" && typeof ev.text === "string" && ev.text.trim()) {
+          const name = typeof ev.name === "string" && ev.name.trim() ? ev.name.trim().slice(0, 40) : undefined
+          this.h.said(ev.text.trim().slice(0, LIVE_SAID_MAX), name)
+        } else if (ev.type === "members" && Array.isArray(ev.names)) {
+          this.h.members?.(ev.names.filter((n: unknown): n is string => typeof n === "string").map((n: string) => n.slice(0, 40)).slice(0, 8))
+        }
       }
       ws.onerror = () => {
         if (!settled) fail("socket error", "Live voice could not reach AgentX. I'll carry on turn by turn.")

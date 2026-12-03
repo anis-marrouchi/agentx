@@ -22,13 +22,14 @@ class FakeWs {
 }
 
 function link(limitMs = 1_000) {
-  const seen = { audio: [], flush: 0, working: [], said: [], ended: [], logs: [] }
+  const seen = { audio: [], flush: 0, working: [], said: [], members: [], ended: [], logs: [] }
   let ws
   const l = new LiveLink({
     audio: (b) => seen.audio.push(b),
     flush: () => seen.flush++,
     working: (n, doing) => seen.working.push(doing ? `${n} ${doing}` : n),
-    said: (text) => seen.said.push(text),
+    said: (text, name) => seen.said.push(name ? `${name}: ${text}` : text),
+    members: (names) => seen.members.push(names),
     ended: (reason, fallback, note) => seen.ended.push({ reason, fallback, note }),
     log: (m) => seen.logs.push(m),
   }, (url, headers) => (ws = new FakeWs(url, headers)), limitMs)
@@ -90,6 +91,11 @@ test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   ws().text({ type: "said", text: " " })
   ws().text({ type: "said" })
   assert.deepEqual(seen.said, ["Hi Anis."])
+  // #2979: a guest's line carries its name; members name everyone in the talk.
+  ws().text({ type: "said", text: "Hi, Nadia here.", agent: "nadia", name: "Nadia" })
+  ws().text({ type: "members", agents: ["pm-agent", "nadia"], names: ["Hakim", "Nadia", 7] })
+  assert.deepEqual(seen.said.at(-1), "Nadia: Hi, Nadia here.")
+  assert.deepEqual(seen.members, [["Hakim", "Nadia"]])
 })
 
 test("refused before ready: turn by turn, with the daemon's reason", async () => {

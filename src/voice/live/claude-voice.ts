@@ -611,7 +611,7 @@ export class ClaudeVoiceSession {
     }
     const changed = t.agent !== this.d.agent
     if (changed) {
-      this.text({ type: "members", agents: this.members })
+      this.text({ type: "members", agents: this.members, names: this.members.map(this.nameOf) })
       this.d.log(`[voice-live] ${this.id} ${agent.id} ${kind === "invite" ? "joined" : "left"} the talk; members: ${this.members.join(", ")}`)
     }
     await this.say(t, line)
@@ -688,7 +688,7 @@ export class ClaudeVoiceSession {
         this.playUntil = Math.max(this.playUntil, this.now()) + b.length / OUT_BYTES_PER_MS
         if (!shown) {
           shown = true
-          this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent })
+          this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent, name: this.nameOf(t.agent) })
         }
         try { this.orb.send(b) } catch { /* the orb is gone */ }
       })
