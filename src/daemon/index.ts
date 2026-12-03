@@ -8784,7 +8784,8 @@ export class AgentXDaemon {
       if (req.method === "POST" && path === "/api/queue/heavy") {
         const body = await readJsonBody(req).catch(() => ({}))
         const { handleHeavy } = await import("@/admission/heavy-route")
-        await handleHeavy(this.registry.admission, body as Record<string, unknown>, res, (m) => this.log(m))
+        await handleHeavy(this.registry.admission, body as Record<string, unknown>, res, (m) => this.log(m),
+          { local: isLoopback(req.socket?.remoteAddress || "") })
         return
       }
 
