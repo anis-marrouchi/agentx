@@ -21,15 +21,41 @@ const NOT_HOSTS = new Set([
   "server", "box", "host", "machine", "command", "user", "there", "that", "this",
 ])
 
-/** `ssh deploy@web-1`, `ssh -p 2222 web-1`, `ssh to web-1`, `ssh into web-1`. */
-const SSH = /\bssh\s+(?:(?:to|into|on)\s+(?:the\s+)?)?(?:-[a-zA-Z]+(?:\s+(?!-)\S+)?\s+)*(?:[\w.-]+@)?([A-Za-z0-9][\w.-]*[A-Za-z0-9]|[A-Za-z0-9])/gi
-/** owner/repo#12, group/sub/repo!7, and PR / MR links. */
-const REPO_REF = /(?:https?:\/\/[^\s/]+\/)?([A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.-]*)+?)(?:#\d+|!\d+|\/pull\/\d+|\/-\/merge_requests\/\d+)/g
+/** `ssh deploy@web-1`, `ssh -p 2222 web-1`, `ssh to web-1`, `ssh into web-1`.
+ *  Group 1 is the `user@` part when there is one, group 2 the host. */
+const SSH = /\bssh\s+(?:(?:to|into|on)\s+(?:the\s+)?)?(?:-[a-zA-Z]+(?:\s+(?!-)\S+)?\s+)*([\w.-]+@)?([A-Za-z0-9][\w.-]*[A-Za-z0-9]|[A-Za-z0-9])/gi
+/** owner/repo#12, group/sub/repo!7, and PR / MR links, with or without
+ *  the `https://`: a first segment with a dot (`github.com/`) is the
+ *  forge's host, not part of the repo. */
+const REPO_REF = /(?:https?:\/\/[^\s/]+\/|(?<![\w./-])[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\/)?([A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.-]*)+?)(?:#\d+|!\d+|\/pull\/\d+|\/-\/merge_requests\/\d+)/g
+/** "merge" asked for, not one ruled out or only placed in time: "do not
+ *  merge", "don't merge", "never merge", "no merge", "without merging",
+ *  "before you merge", "after the merge" are not asks. */
+const MERGE = /\bmerg(?:e|ing)\b/gi
+const NOT_AN_ASK = /\b(?:do\s+not|does\s+not|don['\u2019]?t|doesn['\u2019]?t|not|never|no|without|before|after|until)\s+(?:[\w'\u2019]+\s+){0,2}$/i
+
+/** A host-like token: has a dot, dash or digit (`web-1`, `db.example.com`,
+ *  `host2`), so a plain word after "ssh" ("ssh works on web-1") is not
+ *  read as a host. Plain names count when written `user@name` or when an
+ *  agent declares them in `reach.hosts`. */
+function hostLike(host: string, hadUser: boolean, known: ReadonlySet<string>): boolean {
+  return hadUser || /[.\-\d]/.test(host) || known.has(host)
+}
+
+function asksToMerge(sentence: string): boolean {
+  for (const m of sentence.matchAll(MERGE)) {
+    if (!NOT_AN_ASK.test(sentence.slice(0, m.index))) return true
+  }
+  return false
+}
 
 /** What the hand-off text asks the callee to reach. Only explicit asks
- *  count: a host after "ssh", a repo reference in a sentence that says
- *  "merge". Nothing else is guessed. */
-export function needsOf(message: string): AccessNeed[] {
+ *  count: a host-like name after "ssh", a repo reference in a sentence
+ *  that asks for a merge (not "do not merge"). Nothing else is guessed.
+ *  `knownHosts` are names some agent declares, read as hosts even when
+ *  they are plain words. */
+export function needsOf(message: string, knownHosts: Iterable<string> = []): AccessNeed[] {
+  const known = new Set([...knownHosts].map((h) => h.toLowerCase()))
   const out: AccessNeed[] = []
   const seen = new Set<string>()
   const add = (n: AccessNeed) => {
@@ -37,11 +63,12 @@ export function needsOf(message: string): AccessNeed[] {
     if (!seen.has(key)) { seen.add(key); out.push(n) }
   }
   for (const m of message.matchAll(SSH)) {
-    const host = m[1].toLowerCase().replace(/\.$/, "")
-    if (!NOT_HOSTS.has(host) && !/^\d+$/.test(host)) add({ kind: "ssh", host })
+    const host = m[2].toLowerCase().replace(/\.$/, "")
+    if (NOT_HOSTS.has(host) || /^\d+$/.test(host)) continue
+    if (hostLike(host, !!m[1], known)) add({ kind: "ssh", host })
   }
   for (const sentence of message.split(/(?<=[.!?])\s+|\n+/)) {
-    if (!/\bmerge\b/i.test(sentence)) continue
+    if (!asksToMerge(sentence)) continue
     for (const m of sentence.matchAll(REPO_REF)) add({ kind: "merge", repo: m[1].toLowerCase() })
   }
   return out
@@ -93,7 +120,8 @@ export function capabilityRefusal(
 ): { why: string; missing: AccessNeed[]; instead: string[] } | null {
   const def = agents[callee]
   if (!def?.reach) return null
-  const needs = needsOf(message)
+  const declared = Object.values(agents).flatMap((a) => a.reach?.hosts ?? []).filter((h) => h !== "*")
+  const needs = needsOf(message, declared)
   if (needs.length === 0) return null
   const missing = missingAccess(def, needs)
   if (missing.length === 0) return null
