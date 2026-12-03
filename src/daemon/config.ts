@@ -330,6 +330,19 @@ const agentConfigSchema = z.object({
    *  chain. The check prevents cascade loops where A → B → A → B → ...
    *  blows past sane chain depth. */
   maxDelegationDepth: z.number().int().min(0).max(50).default(5),
+  /** What this agent can reach (#2467 item 4). A hand-off that asks for
+   *  ssh to a host, or a merge on a repo (owner/repo), that a declared
+   *  list does not hold is refused before it starts, and the caller is
+   *  told which agent declares it. A list left out is not checked; "*"
+   *  holds everything of its kind.
+   *  Example: { hosts: ["web-1", "db.example.com"], merge: ["acme/app"] } */
+  reach: z
+    .object({
+      hosts: z.array(z.string().min(1)).optional(),
+      merge: z.array(z.string().min(1)).optional(),
+    })
+    .strict()
+    .optional(),
   /** MCP servers this agent's Claude Code session should load. Synced
    *  to <workspace>/.mcp.json at daemon boot via agent-mcp.ts. Operator
    *  edits to .mcp.json are respected (see SyncResult.skipped-operator-owned). */
@@ -1309,6 +1322,11 @@ const meshConfigSchema = z.object({
     /** The longest such a hand-off is held. A reset further away (a weekly
      *  limit) ends it as an error, as before. From 1 to 168. */
     limitHoldMaxHours: z.number().min(1).max(168).default(12),
+    /** A hand-off to an agent on this machine that asks for access the
+     *  callee's `reach` does not declare (#2467 item 4): "refuse" answers
+     *  409 with the agent to send it to instead; "warn" only logs it and
+     *  counts a signal; "off" skips the check. */
+    capabilityCheck: z.enum(["refuse", "warn", "off"]).default("refuse"),
     /** An agent's send_agent from a turn no person waits on (#1100): the
      *  answer, failure or timeout comes back as a turn in the asking
      *  agent's own chat, and a message the callee writes back to it lands

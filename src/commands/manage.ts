@@ -196,6 +196,8 @@ agent
   .option("--context-references <bool>", "render the deterministic [Verified References] block (true|false)")
   .option("--context-strategy <name>", "per-agent override: layered | planner")
   .option("--max-execution-minutes <n>", "wall-clock cap on a single Claude Code call (1–240)")
+  .option("--hosts <csv>", "hosts this agent can ssh to, checked before a hand-off ('*' any, '-' to stop checking)")
+  .option("--merge <csv>", "repos (owner/repo) this agent may merge in, checked before a hand-off ('*' any, '-' to stop checking)")
   .option("--show", "just print the current capability fields")
   .action(async (id: string, opts) => {
     const config = loadConfig()
@@ -209,6 +211,8 @@ agent
       console.log(`    contextReferences   ${a.contextReferences ? "on" : chalk.dim("off")}`)
       console.log(`    contextStrategy     ${a.contextStrategy || chalk.dim("(global default)")}`)
       console.log(`    maxExecutionMinutes ${a.maxExecutionMinutes ?? 20}`)
+      console.log(`    reach.hosts         ${a.reach?.hosts ? a.reach.hosts.join(", ") || chalk.dim("(none)") : chalk.dim("(not checked)")}`)
+      console.log(`    reach.merge         ${a.reach?.merge ? a.reach.merge.join(", ") || chalk.dim("(none)") : chalk.dim("(not checked)")}`)
       console.log()
       return
     }
@@ -251,6 +255,18 @@ agent
       if (!Number.isFinite(n) || n < 1 || n > 240) { console.log(chalk.red("  --max-execution-minutes must be 1..240")); process.exit(1) }
       a.maxExecutionMinutes = n
       changes.push(`maxExecutionMinutes=${n}`)
+    }
+    // What the agent can reach (#2467 item 4): '-' drops the list, so that
+    // kind is no longer checked; an empty reach is removed.
+    for (const [flag, key] of [["hosts", "hosts"], ["merge", "merge"]] as const) {
+      const v = opts[flag]
+      if (v === undefined) continue
+      const reach: { hosts?: string[]; merge?: string[] } = { ...(a.reach ?? {}) }
+      if (v === "-") delete reach[key]
+      else reach[key] = String(v).split(",").map((s) => s.trim()).filter(Boolean)
+      if (reach.hosts || reach.merge) a.reach = reach
+      else delete (a as any).reach
+      changes.push(v === "-" ? `reach.${key} cleared (not checked)` : `reach.${key}=[${reach[key]!.join(", ")}]`)
     }
     if (changes.length === 0) { console.log(chalk.yellow("  no changes — pass at least one flag, or use --show")); process.exit(1) }
     await saveConfig(config)
