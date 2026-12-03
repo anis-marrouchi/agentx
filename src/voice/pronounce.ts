@@ -15,6 +15,10 @@ export interface Pronunciation {
   spoken: string
   /** Only lines in these languages; empty or unset: every line. */
   languages?: string[]
+  /** What speech to text hears instead of the written form ("KSI and"):
+   *  swapped back to `written` in a live talk's hand-over briefs and kept
+   *  transcript (#2996). Matched whole, without case. */
+  heard?: string[]
 }
 
 interface Rule { spoken: string; languages: Language[] | null; caseSensitive: boolean }
@@ -77,6 +81,31 @@ export function pronounce(text: string, rules: Map<string, Rule>): string {
     const any = rules.get(flat.toLowerCase())
     return any && !any.caseSensitive ? any.spoken : m
   })
+}
+
+// --- The other way: what speech to text heard, back to the written form (#2996) ---
+
+/** Each heard form (lower case, single spaces) and its written form.
+ *  A heard form listed twice keeps its first pair. */
+export function hearingRules(pairs: Pronunciation[] = []): Map<string, string> {
+  const rules = new Map<string, string>()
+  for (const p of pairs) {
+    const w = norm(p.written)
+    if (!w) continue
+    for (const h of p.heard ?? []) {
+      const key = norm(h).toLowerCase()
+      if (key && !rules.has(key)) rules.set(key, w)
+    }
+  }
+  return rules
+}
+
+/** `text` with every heard form, as a whole word, in its written form. */
+export function unhear(text: string, rules: Map<string, string>): string {
+  if (!rules.size || !text) return text
+  const alt = [...rules.keys()].sort((a, b) => b.length - a.length).map((h) => escape(h).replace(/ /g, "\\s+")).join("|")
+  const re = new RegExp(`(?<![${WORD}])(?:${alt})(?![${WORD}])`, "giu")
+  return text.replace(re, (m) => rules.get(m.replace(/\s+/g, " ").toLowerCase()) ?? m)
 }
 
 /** A pronouncer for a config, rebuilt only when its pairs or people change. */

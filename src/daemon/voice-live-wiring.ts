@@ -28,6 +28,7 @@ import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
 import { redactSecrets } from "@/agents/memory-trust"
 import { withoutPaths } from "@/voice/sentences"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
+import { hearingRules, unhear } from "@/voice/pronounce"
 
 /** A talk on /voice/live, whichever engine runs it. */
 export type LiveTalk = LiveSession | ClaudeVoiceSession
@@ -289,6 +290,7 @@ export function liveSessionFactory(o: {
       ...(gemini && o.tellRun ? { tellRun: o.tellRun } : {}),
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(chat ? { record: chat.record } : {}),
+      hear: hearOf(cfg),
       ...(o.deliver ? { deliver: o.deliver } : {}),
       ...(o.instant ? (() => {
         // One at a time, in the order said (#3612).
@@ -320,6 +322,13 @@ export function queuedInstant(queue: InstantQueue, instant: (agent: string, word
 /** A screen command held the queue past its limit: said in the log, the next one runs. */
 const limitLog = (log: (line: string) => void, agent: string) => (what: string, ms: number) =>
   log(`[voice-live] ${agent} screen command "${what}" still running after ${ms} ms: the next command goes ahead`)
+
+/** Misheard words back to their written form (voice.pronunciations
+ *  `heard`, #2996); undefined when no pair lists any. */
+export function hearOf(cfg: DaemonConfig): ((text: string) => string) | undefined {
+  const rules = hearingRules(cfg.voice.pronunciations)
+  return rules.size ? (text) => unhear(text, rules) : undefined
+}
 
 /** The chat a Claude voice talk runs in: the agent's voice conversation. */
 export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
@@ -531,8 +540,11 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
   const io = claudeVoiceIo(cfg, agent, keyOf, o.log)
   if ("refuse" in io) return io
+  // What the person said reaches the agent with names as written (#2996).
+  const hear = hearOf(cfg)
+  const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude, ...io,
+    agent, via, ...o.claude, ...io, transcribe,
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
     // "Invite Nadia" said in the talk (#2979): agents of this node only.
