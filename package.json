@@ -33,7 +33,14 @@
     "apps/mac-voice/build.sh",
     "apps/mac-helper/Sources",
     "apps/mac-helper/Resources",
-    "apps/mac-helper/build.sh"
+    "apps/mac-helper/build.sh",
+    "apps/desktop/src",
+    "apps/desktop/resources",
+    "apps/desktop/build",
+    "apps/desktop/package.json",
+    "apps/desktop/package-lock.json",
+    "apps/desktop/tsconfig.json",
+    "apps/desktop/LICENSE.orca"
   ],
   "keywords": [
     "ai",
