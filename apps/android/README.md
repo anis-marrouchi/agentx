@@ -103,6 +103,20 @@ How to build, install, pair and use it, step by step:
   watch ends it; a running answer still lands in Chat. `adb logcat -s
   AgentXTalk` names the microphone used per turn. Guide:
   [docs/dashboard/mobile-talk.md](../../docs/dashboard/mobile-talk.md).
+- **Assistant** (#1848, PR 1): `AssistService` (a `VoiceInteractionService`,
+  `@xml/assist_service`) lists the app under Android's Digital assistant
+  app. Holding the power button opens `AssistSession`, a bottom sheet that
+  runs one `TalkSession` turn with no call (`call = null`): the phone's own
+  microphone (`VOICE_RECOGNITION`) and speaker (`USAGE_ASSISTANT`), the
+  words and the answer on the sheet (`TalkSheet`), **Speak again** for the
+  next turn in the same Chat conversation. `AssistRecognitionService` is
+  the recogniser Android requires; it answers every request with an error.
+  `AssistantActivity` holds the switch (`assistantOn`, off by default), the
+  role state (`AssistRole`), the agent (the Talk pick) and the Xiaomi steps
+  (`RingSetupActivity`); it opens from the icon's long-press menu, from
+  Android's assistant page and from `agentx://assistant`. No launcher icon.
+  `adb logcat -s AgentXAssist AgentXTalk` shows each step. Guide:
+  [docs/dashboard/mobile-assistant.md](../../docs/dashboard/mobile-assistant.md).
 - **Start from your watch** (#1664), Android 10+, off until set up on the
   Talk screen: the owner makes the app the call redirect app and saves an
   `AgentX` contact (`AgentNumber.DEFAULT`, `+21400000000`, a spare country

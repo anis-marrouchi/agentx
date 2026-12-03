@@ -596,13 +596,27 @@ class TalkConnection(
     }
 }
 
-/** The turns of one call, on their own thread. */
+/** What the assistant's sheet shows while its turn runs (#1848). Called
+ *  from the session's thread. */
+interface TalkSheet {
+    fun status(line: String)
+    fun heard(words: String)
+    fun answered(text: String)
+    fun ended(conversationId: String?)
+}
+
+/** The turns of one call, on their own thread. With no [call] it is the
+ *  assistant (#1848): one turn on the phone's own microphone and speaker,
+ *  shown on [sheet]. */
 class TalkSession(
     private val ctx: Context,
     private var target: TalkTarget,
-    private val call: TalkConnection,
+    private val call: TalkConnection?,
     /** An agent's call to answer first (#2713); its opener is the first turn. */
     private val agentCallId: String? = null,
+    private val sheet: TalkSheet? = null,
+    /** The assistant's next turn goes on in the same Chat conversation. */
+    conversation: String? = null,
 ) {
     private class Stopped : Exception()
 
@@ -621,14 +635,15 @@ class TalkSession(
     @Volatile private var live: LiveTalk? = null
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val prefs = Prefs(ctx)
-    @Volatile private var conversationId: String? = null
+    @Volatile private var conversationId: String? = conversation
     /** The Chat conversation of this call, once the first answer named it. */
     val conversation: String? get() = conversationId
     private var tones: ToneGenerator? = null
     private val audioLog = TalkAudioLog(ctx)
 
+    /** A call plays as a call; the assistant plays as the assistant, on the speaker. */
     private val voiceAttrs: AudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setUsage(if (call == null) AudioAttributes.USAGE_ASSISTANT else AudioAttributes.USAGE_VOICE_COMMUNICATION)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
@@ -640,10 +655,11 @@ class TalkSession(
             } catch (e: Exception) {
                 Log.w("AgentXTalk", "talk failed", e)
                 // IllegalStateException carries words meant to be said.
-                if (!stopped) sayQuietly((e as? IllegalStateException)?.message ?: ctx.getString(R.string.talk_say_failed))
+                if (!stopped) sayQuietly((e as? IllegalStateException)?.message ?: ctx.getString(if (call == null) R.string.assist_say_failed else R.string.talk_say_failed))
             } finally {
                 cleanUp()
-                call.end(DisconnectCause.LOCAL, endedBy = "the conversation ending")
+                call?.end(DisconnectCause.LOCAL, endedBy = "the conversation ending")
+                sheet?.ended(conversationId)
             }
         }
     }
@@ -660,7 +676,20 @@ class TalkSession(
 
     private fun check() { if (stopped) throw Stopped() }
 
+    /** A status line: the assistant's sheet, else the Talk screen and the call's notification. */
+    private fun status(line: String) {
+        if (sheet != null) sheet.status(line) else TalkState.set(line, ctx)
+    }
+
+    /** Says [text], and shows it on the assistant's sheet: for lines that
+     *  are not the answer (errors, nothing heard). */
+    private fun tell(text: String) {
+        sheet?.status(text)
+        say(text)
+    }
+
     private fun run() {
+        if (call == null) { assistTurn(); return }
         audioLog.start()
         Thread.sleep(600)
         check()
@@ -723,6 +752,28 @@ class TalkSession(
         }
     }
 
+    /** The assistant (#1848): one turn on the phone's own microphone and
+     *  speaker, no call. The sheet's mic button starts the next one. */
+    private fun assistTurn() {
+        tones = try { ToneGenerator(AudioManager.STREAM_MUSIC, 80) } catch (_: Exception) { null }
+        openTts()
+        check()
+        beep(ToneGenerator.TONE_PROP_BEEP)
+        status(ctx.getString(R.string.talk_listening))
+        val take = listen()
+        check()
+        if (take == null) { tell(ctx.getString(R.string.assist_say_nothing)); return }
+        try {
+            turn(take)
+        } catch (e: Api.HttpError) {
+            check()
+            tell(if (e.status == 401) ctx.getString(R.string.talk_say_unpaired) else e.message ?: ctx.getString(R.string.assist_say_failed))
+        } catch (e: IOException) {
+            check()
+            tell(ctx.getString(R.string.talk_say_offline))
+        }
+    }
+
     /** The live talk opened (the computer said ready) at least once. */
     @Volatile private var liveOpened = false
 
@@ -733,9 +784,9 @@ class TalkSession(
         if (!LiveTalkLogic.shouldTry(target)) return null
         val base = prefs.baseUrl ?: return null
         val token = prefs.token ?: return null
-        call.waitForWatch()
+        call?.waitForWatch()
         // As in listen(): on Telecom's watch route, ask for the watch's microphone.
-        val watchMic = if (call.telecomOnWatch) audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } else null
+        val watchMic = if (call?.telecomOnWatch == true) audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } else null
         val talk = LiveTalk(base, token, target, voiceAttrs, watchMic, callId) { tasks ->
             if (!stopped) TalkState.set(ctx.getString(if (tasks > 0) R.string.talk_live_working else R.string.talk_live, target.name), ctx)
         }
@@ -814,11 +865,12 @@ class TalkSession(
     private fun turn(take: ShortArray) {
         val base = prefs.baseUrl ?: throw Api.HttpError(401, "not paired")
         val token = prefs.token ?: throw Api.HttpError(401, "not paired")
-        TalkState.set(ctx.getString(R.string.talk_writing), ctx)
+        status(ctx.getString(R.string.talk_writing))
         val words = Api.transcribe(base, token, Wav.encode(take, RATE), take.size * 1000L / RATE)
         check()
-        if (words.isEmpty()) { say(ctx.getString(R.string.talk_say_again)); return }
-        TalkState.set(ctx.getString(R.string.talk_thinking, words), ctx)
+        if (words.isEmpty()) { tell(ctx.getString(R.string.talk_say_again)); return }
+        sheet?.heard(words)
+        status(ctx.getString(R.string.talk_thinking, words))
         ask(base, token, words)
     }
 
@@ -849,18 +901,19 @@ class TalkSession(
         if (reply.conversationId != null) {
             conversationId = reply.conversationId
             // An agent's call: Chat opens on its thread (#2713).
-            if (agentCallId != null) AgentCallLogic.chatLink(base, reply.conversationId, agentCallId)?.let { call.chatReady(it) }
+            if (agentCallId != null) AgentCallLogic.chatLink(base, reply.conversationId, agentCallId)?.let { call?.chatReady(it) }
         }
         when {
             reply.status == "done" && reply.content.isNotBlank() -> answer(base, token, reply.content)
-            reply.error != null -> say(ctx.getString(R.string.talk_say_error, reply.error))
-            else -> say(ctx.getString(R.string.talk_say_empty))
+            reply.error != null -> tell(ctx.getString(R.string.talk_say_error, reply.error))
+            else -> tell(ctx.getString(R.string.talk_say_empty))
         }
     }
 
     /** The answer in the agent's voice when the computer has one, else the phone's. */
     private fun answer(base: String, token: String, content: String) {
-        TalkState.set(ctx.getString(R.string.talk_speaking, target.name), ctx)
+        sheet?.answered(content)
+        status(ctx.getString(R.string.talk_speaking, target.name))
         val id = conversationId
         val voiced = if (id == null) null else try { Api.speak(base, token, id, content.take(8000)) } catch (_: IOException) { null }
         check()
@@ -873,16 +926,18 @@ class TalkSession(
     /** Records until the owner stops speaking. Null when nothing was said. */
     @Suppress("MissingPermission")
     private fun listen(): ShortArray? {
-        call.waitForWatch()
+        call?.waitForWatch()
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
+        // No call: the phone's microphone as a voice assistant hears it.
+        val source = if (call == null) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        val rec = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release()
             throw IllegalStateException(ctx.getString(R.string.talk_say_no_mic))
         }
         // On Telecom's watch route, this recording alone asks for the watch's
         // microphone; the call's communication device stays Telecom's.
-        if (call.telecomOnWatch) {
+        if (call?.telecomOnWatch == true) {
             val watchMic = audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
             val asked = watchMic != null && rec.setPreferredDevice(watchMic)
             Log.i("AgentXTalk", "microphone: watch's asked for: $asked (${watchMic?.productName ?: "no Bluetooth microphone"})")
@@ -913,7 +968,7 @@ class TalkSession(
             }
             val from = rec.routedDevice
             Log.i("AgentXTalk", "microphone: ${from?.productName} (type ${from?.type}), ${ep.state}, peak $loudest")
-            if (call.everOnWatch && from != null && from.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+            if (call?.everOnWatch == true && from != null && from.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
                 Log.w("AgentXTalk", "the call is on the watch but this turn recorded on the phone's microphone")
             }
             // Exact zeros are not a quiet room: Android hands an app in the
@@ -1009,7 +1064,8 @@ class TalkSession(
         try { tts?.shutdown() } catch (_: Exception) {}
         tts = null
         try { tones?.release() } catch (_: Exception) {}
-        try {
+        // The assistant never took the call audio: nothing to give back.
+        if (call != null) try {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else audio.stopBluetoothSco()
             audio.mode = AudioManager.MODE_NORMAL
         } catch (_: Exception) {}

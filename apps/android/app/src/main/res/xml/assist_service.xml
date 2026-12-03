@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AgentX as the phone's assistant (#1848). Lists the app under Android's
+     Digital assistant app; the power button's hold opens the session. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.agentx.phone.AssistSessionService"
+    android:recognitionService="dev.agentx.phone.AssistRecognitionService"
+    android:settingsActivity="dev.agentx.phone.AssistantActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />
