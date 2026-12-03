@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.382.0](https://github.com/anis-marrouchi/agentx/compare/v0.381.0...v0.382.0) (2026-12-03)
+
+
+### Features
+
+* **a2a:** check a hand-off against the callee's declared reach ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 4) ([#3029](https://github.com/anis-marrouchi/agentx/issues/3029)) ([8c22e17](https://github.com/anis-marrouchi/agentx/commit/8c22e1719dbec004316c68684183421c585a926d))
+* **admission:** heavy work books room, takes turns and cleans up ([#3026](https://github.com/anis-marrouchi/agentx/issues/3026) part 1) ([#3030](https://github.com/anis-marrouchi/agentx/issues/3030)) ([7a8fdb3](https://github.com/anis-marrouchi/agentx/commit/7a8fdb3262b44afb951ed2c636bb1161a4279083))
+
 ## [0.381.0](https://github.com/anis-marrouchi/agentx/compare/v0.380.0...v0.381.0) (2026-12-03)
 
 
