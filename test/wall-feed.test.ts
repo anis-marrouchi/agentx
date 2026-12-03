@@ -3489,6 +3489,18 @@ describe("The right panel: Changes, Plan, File (#2101 R15)", () => {
     expect(body).toContain("edited</span><b>price.ts</b><small>src</small>")
   })
 
+  it("a long run still going whose output was cut says recent output only (#2101 R17c)", async () => {
+    const LIVE = { live: true, cut: true, message: "Fix it", transcript: '→ Edit({"file_path":"src/price.ts","old_string":"1","new_string":"2"})', responseText: "" }
+    const w = openWall({ data, chatAgent: "cx", chatFiles: () => ({ ...chatSrc, runs: [{ node: "http://node-a", agent: "cx", task: "k9" }] }), history: () => ({ status: 200, body: LIVE }) })
+    await w.settle()
+    w.click({ "data-cx": "files", "data-src": "chat" })
+    await w.settle()
+    const body = w.el("wcx-body").innerHTML
+    expect(body).toContain("Still running: recent output only, so the first files it touched may be missing. Reload for more.")
+    expect(body).not.toContain("the files so far")
+    expect(body).toContain("edited</span><b>price.ts</b><small>src</small>")
+  })
+
   it("shows the agent's workspace under the run's files: folders open in place, a file in its own tab (R17)", async () => {
     const wsSrc = { ...chatSrc, ws: { node: "http://node-a", agent: "cx" } }
     const RUN3 = { ok: true, message: "Fix it", transcript: '→ Edit({"file_path":"/home/w/cx/src/price.ts","old_string":"1","new_string":"2"})', responseText: "Done." }
