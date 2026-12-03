@@ -4458,7 +4458,7 @@ async function proxyAdminToPeer(
     const upstream = await fetch(target, {
       method,
       headers,
-      body: body && body.length > 0 ? body : undefined,
+      body: body && body.length > 0 ? body as Uint8Array<ArrayBuffer> : undefined,
     })
     const respBody = Buffer.from(await upstream.arrayBuffer())
     res.writeHead(upstream.status, {
