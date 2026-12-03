@@ -85,6 +85,10 @@ export interface HaRow {
    *  and its details (#2374, #2615); left out when the snapshot has none. */
   tier?: string
   model?: string
+  /** When the run it is on started, ms since 1970, for the engine card's
+   *  run time (#2641); `at` is when it last moved. Left out when the row is
+   *  not working or the run has no start. */
+  startedAt?: number
   /** What its runs going now set going (#2145): hand-offs, workflows and
    *  runs that name one of them as their parent, the run it is on first.
    *  Added on the server (hub-agents-api.ts hubAddWorkers); left out when
@@ -299,6 +303,7 @@ export function hubAgentRows(nodes: LtNode[], needs: HaNeed[], now: number, dayS
         // going now that started today are added: a first run shows 1 today.
         today: haRunsToday(a.hourlyTasks, now, dayStart) + runs.filter((r) => haRunStart(r) >= dayStart).length,
         ...(a.tier ? { tier: a.tier } : {}), ...(a.model ? { model: a.model } : {}),
+        ...(t && haRunStart(t) ? { startedAt: haRunStart(t) } : {}),
         ...(t && t.chatId ? { chatId: t.chatId } : {}), ...(t && t.channel ? { channel: haChannelLabel(t.channel) } : {}),
         ...(sorted.length > 1 ? { more: sorted.slice(1).map((r) => ({ taskId: r.id, channel: haChannelLabel(r.channel), line: title(r).slice(0, 140) })) } : {}),
         ...(q ? { asks: q.list.map((x) => ({ key: x.key, title: x.title.slice(0, 140), at: x.at })), askMs: q.at ? Math.max(0, now - q.at) : -1 } : {}),

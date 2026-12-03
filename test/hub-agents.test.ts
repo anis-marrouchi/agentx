@@ -48,6 +48,11 @@ describe("hubAgentRows", () => {
     expect([withEngine.rows[0].tier, withEngine.rows[0].model]).toEqual(["antigravity-cli", "claude-opus-5-5"])
     expect("tier" in by("pm") || "model" in by("pm")).toBe(false)
   })
+  it("carries when a working row's run started, for its card's run time (#2641), and none when unknown", () => {
+    expect(by("coder").startedAt).toBe(NOW - 240_000)
+    expect("startedAt" in by("main")).toBe(false)
+    expect("startedAt" in by("pm")).toBe(false)
+  })
   it("names the machines that do not answer, once", () => {
     expect(m.down).toEqual(["down"])
     expect(hubAgentRows(nodes.slice(0, 2), [], NOW, DAY, title, ltPlain, liveWorkCount(nodes)).down).toBeUndefined()
