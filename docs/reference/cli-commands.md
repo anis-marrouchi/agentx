@@ -4599,6 +4599,36 @@ Delete files older than --days from each retention target.
 | `--dry-run` | — | List candidates, don't delete. |
 | `--target <name>` | — | Limit to one target dir (e.g. .agentx/sessions). |
 
+## archive (advanced)
+
+`agentx archive`: Old agent conversations, archived to the place set in [`selfCare.archive`](./config-operations.md#selfcarearchive). **Advanced.**
+
+### `agentx archive list`
+
+The archives in the index, oldest first.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--json` | — | JSON output. |
+
+### `agentx archive run`
+
+Archive conversations older than `selfCare.archive.olderThanDays` now.
+
+No flags.
+
+### `agentx archive restore <date>`
+
+Bring back the archives of a date (YYYY-MM-DD); files that exist are kept.
+
+No flags.
+
+### `agentx archive test`
+
+Write, check and remove a small file at the destination.
+
+No flags.
+
 ## notifications (advanced)
 
 `agentx notifications`: Manage notifications routing — destination, event toggles, long-task threshold. **Advanced.**

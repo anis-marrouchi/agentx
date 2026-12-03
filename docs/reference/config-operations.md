@@ -554,6 +554,27 @@ It never touches key or token files, the database, your own files or other apps'
 
 **Check it worked:** run `agentx daemon logs` and look for lines starting with `[self-care]`.
 
+### selfCare.archive
+
+Old agent conversations (the `claude` session files in `~/.claude/projects` and the `codex` ones in `~/.codex/sessions`) moved to a place you own. The `memory/` folders and every other file are never taken.
+
+| Key | Default | What it does |
+|---|---|---|
+| `mode` | `"card"` | `"card"`: when disk stays under `lowDiskMB` after the fixes above, a `[self-care] suggest: archive …` line says what an archive would free (at most once an hour); nothing moves until you ask. `"auto"`: the archive runs on its own then, and logs `[self-care] sessions archived: …, freed <N> MB`. `"off"`: never. |
+| `olderThanDays` | `30` | Files last written before this many days ago are archived. |
+| `destination` | none | `{ "kind": "ssh", "host": "oldmac", "path": "~/backups/agentx/sessions" }` (another machine you own, over SSH or Tailscale, with key login) or `{ "kind": "folder", "path": "/Volumes/Backup/agentx" }` (an external drive or a synced folder). No destination: nothing is archived, and the suggestion line says so. |
+
+Each run packs the files into one `agentx-sessions-<date>.tar.gz`, sends it, and reads its sha256 back from the destination. Only when that checksum matches are the local files removed; a failure leaves everything in place. Each archive is listed in `.agentx/archive/index.json`.
+
+```bash
+agentx archive test                # write, check and remove a small file at the destination
+agentx archive run                 # archive now (any mode but "off")
+agentx archive list                # what has been archived, by date
+agentx archive restore 2026-12-03  # bring a date back; files that exist are kept
+```
+
+Restored files get today's date, so they are not archived again for `olderThanDays`.
+
 ## environment
 
 What the node reports about itself: read it with `agentx node`. How it works: [Ask the node about its machine and account](/jobs/node-facts).

@@ -48,6 +48,7 @@ import { precedents } from "@/commands/precedents"
 import { improve } from "@/commands/improve"
 import { connect } from "@/commands/connect"
 import { usage } from "@/commands/usage"
+import { archiveCmd } from "@/commands/archive"
 import { board } from "@/commands/board"
 import { wiki } from "@/commands/wiki"
 import { graph } from "@/commands/graph"
@@ -186,7 +187,7 @@ const ADVANCED = [
   // Scheduling internals (`schedule` is the friendly front door)
   cron,
   // Housekeeping
-  migrate, retention, notifications, mail,
+  migrate, retention, notifications, mail, archiveCmd,
   // Channel-specific + demo
   whatsapp, demo,
   // Posts drafted in your voice (the content team)

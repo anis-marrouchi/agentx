@@ -56,6 +56,7 @@ These are callable but hidden from `agentx --help` (its footer names them all). 
 | `business`, `backlog`, `plan` | The business layer: org chart and projects, a local backlog, day/week/month plans |
 | `whatsapp` | WhatsApp chats and contacts, ingesting them into the wiki, and triage of watched chats |
 | `retention` | Prune old workspace state |
+| `archive` | Old agent conversations: archive to your own machine or drive, list, restore |
 | `migrate` | Import configuration from another tool |
 | `exec` | Run one task through an agent and exit, for scripts |
 | `chat` | Deprecated; use `attach` |

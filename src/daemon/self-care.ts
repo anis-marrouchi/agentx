@@ -13,7 +13,10 @@
 //   (no task can read them) and idle for 30 min are stopped;
 // - when free disk is under `lowDiskMB` (5 GB): the npm and pnpm caches are
 //   cleared and release folders beyond the last 2 are deleted, so the
-//   admission gate (2 GB) is never reached.
+//   admission gate (2 GB) is never reached. Still low after that: with
+//   `archive.mode` "auto" old conversations go to the archive destination
+//   (self-care-archive.ts); with "card" a suggestion line names what an
+//   archive would free (the card in PR 3 offers it).
 //
 // Never touched: key or token files, the live database, the user's files,
 // other apps' processes. A folder or file a running process names is kept.
@@ -28,12 +31,14 @@ import { homedir, platform, tmpdir } from "os"
 import { basename, dirname, join } from "path"
 import type { ResourceSample } from "@/native/resources"
 import { choosePrune, inUseText, listReleaseFolders, textNamesDir } from "@/daemon/upgrade-prune"
+import { collectOld, runArchive, type ArchiveSettings } from "@/daemon/self-care-archive"
 
 export interface SelfCareSettings {
   enabled: boolean
   intervalMinutes: number
   /** Under this much free disk the caches and old releases go. */
   lowDiskMB: number
+  archive?: ArchiveSettings
 }
 
 export const LOG_MAX_MB = 100
@@ -233,6 +238,7 @@ export class SelfCare {
   private cpuSeen = new Map<number, { cpuSec: number; since: number }>()
   private lastFoldersAt = 0
   private lastFolders: { path: string; mb: number }[] = []
+  private lastSuggestAt = 0
   private running = false
   latest: SelfCareReading | null = null
 
@@ -261,6 +267,7 @@ export class SelfCare {
         if (after.diskFreeMB !== null && after.diskFreeMB < this.settings().lowDiskMB) {
           reading.res = after
           reading.topFolders = await this.topFolders()
+          freed.push(...await this.step("archive", () => this.archive()))
         }
       }
       this.latest = reading
@@ -420,6 +427,22 @@ export class SelfCare {
       gone.push(basename(dir))
     }
     return gone.length ? [{ action: "releases deleted", what: `${gone.length} beside ${live} (kept ${KEEP_RELEASES})`, freedMB: mb }] : []
+  }
+
+  /** Disk still low after the fixes: archive on its own ("auto"), or say
+   *  what an archive would free, at most once an hour ("card"). */
+  private async archive(): Promise<Freed[]> {
+    const a = this.settings().archive
+    if (!a || a.mode === "off") return []
+    const dirs = { home: this.paths.home, dataDir: this.paths.dataDir }
+    if (a.mode === "auto" && a.destination) return runArchive(a, dirs, this.d.now())
+    if (this.d.now() - this.lastSuggestAt < 3600_000) return []
+    this.lastSuggestAt = this.d.now()
+    const { files, bytes } = await collectOld(this.paths.home, a.olderThanDays, this.d.now())
+    if (files.length) {
+      this.d.log(`[self-care] suggest: archive ${files.length} conversation files older than ${a.olderThanDays} days (${Math.round(bytes / MB)} MB)${a.destination ? "" : "; no destination set (selfCare.archive.destination)"}`)
+    }
+    return []
   }
 
   /** The 5 biggest folders in the home folder, at most once an hour. */
