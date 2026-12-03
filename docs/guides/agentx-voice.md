@@ -391,7 +391,8 @@ You can also write the list in `agentx.json` by hand:
   "voice": {
     "pronunciations": [
       { "written": "Okafor", "spoken": "Oh-kah-for", "languages": ["en"] },
-      { "written": "SQL", "spoken": "sequel" }
+      { "written": "SQL", "spoken": "sequel" },
+      { "written": "KSI-INT", "spoken": "K S I int", "heard": ["KSI and", "KSIANT"] }
     ]
   },
   "people": [
@@ -401,6 +402,15 @@ You can also write the list in `agentx.json` by hand:
 ```
 
 If a word has a pair of its own and also belongs to a person's name, the pair wins.
+
+### Names speech to text gets wrong
+
+In a live talk, speech to text may hear a project name as other words ("KSI and" for "KSI-INT"), and the work handed to the agent then names the wrong thing. A pair can list what is heard instead:
+
+1. **Terminal:** run `agentx voice pronounce "KSI-INT" "K S I int" --heard "KSI and,KSIANT,kasi"`.
+2. **Mac:** start a new live talk and ask for something on that project. The agent gets "KSI-INT".
+
+Each heard form, matched as whole words without capitals, is put back in its written form in what a live talk hands to the agent and in the words kept in the chat. The log of the talk keeps what was really heard. A pair needs a spoken form too; give the written form again if the voice already says it well. A change is used from the next live talk.
 
 ## Config reference
 
@@ -415,7 +425,7 @@ The settings window writes most of these for you. You can also edit `agentx.json
 | `voice.system` | not set: each agent gets its own voice | A Mac voice for every agent without its own. `"system"` means the Mac's default voice |
 | `voice.locale` | `"en"` | The language of automatically assigned voices, for example `"fr-FR"` |
 | `voice.listener` | not set: "the user" | What agents call you, for example your first name |
-| `voice.pronunciations` | `[]` | How a word is said aloud without changing how it is written. See [Say a word the way it is said](#say-a-word-the-way-it-is-said) |
+| `voice.pronunciations` | `[]` | How a word is said aloud without changing how it is written, and (`heard`) what speech to text hears instead. See [Say a word the way it is said](#say-a-word-the-way-it-is-said) |
 | `voice.pointer` | `true` | `false` never draws an agent's pointer and name tag on screen; a lesson is then spoken only |
 | `voice.stt` | `"auto"` | Speech to text: `"auto"`, `"elevenlabs"` or `"local"` |
 | `voice.localStt` | `"mlx-whisper"` | The engine on this Mac: `"mlx-whisper"` or `"parakeet"` |
@@ -508,7 +518,7 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 | `agentx voice palette [agent] [palette]` | Lists the orb palettes and who uses which, or picks one for an agent. `default` goes back to the one nearest its colour. `-c <path>` |
 | `agentx voice look [orb\|character]` | Shows or changes what shows the assistant's state: the orb in the pill, or the character. `-c <path>` |
 | `agentx voice start [full\|reduced]` | Shows or changes how the pill is when the app starts: full, or [reduced to its orb](../dashboard/voice.md#reduce-the-pill-to-its-orb). `-c <path>` |
-| `agentx voice pronounce [written] [spoken]` | Lists the [pronunciations](#say-a-word-the-way-it-is-said), or sets one. `--lang en,fr,ar` limits it to lines in those languages, `--remove` takes it away, `-c <path>` |
+| `agentx voice pronounce [written] [spoken]` | Lists the [pronunciations](#say-a-word-the-way-it-is-said), or sets one. `--lang en,fr,ar` limits it to lines in those languages, `--heard "a,b"` lists what speech to text hears instead ([names speech to text gets wrong](#names-speech-to-text-gets-wrong)), `--remove` takes it away, `-c <path>` |
 | `agentx people say <id> [spoken]` | Sets how a person's name is said aloud; `none` clears it |
 | `agentx voice card` | Shows or changes the answer in the pill. `--timeout <seconds>` (0 to 600, 0 keeps it open), `--max-height <points>` (120 to 800), `-c <path>` |
 | `agentx voice floor` | Shows who holds [the floor](../dashboard/voice.md#one-speaker-at-a-time-the-floor). `--json` prints the daemon's reply |

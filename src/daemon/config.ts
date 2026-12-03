@@ -3086,6 +3086,9 @@ export const daemonConfigSchema = z.object({
       written: z.string().trim().min(1).max(80),
       spoken: z.string().trim().min(1).max(120),
       languages: z.array(z.enum(["en", "fr", "ar"])).optional(),
+      /** What speech to text hears instead (#2996): put back as
+       *  `written` in live talks' hand-over briefs and kept words. */
+      heard: z.array(z.string().trim().min(1).max(80)).max(10).optional(),
     }).strict()).max(200).default([]),
     /** The agent's drawn pointer and name tag during a lesson. false: it
      *  is never drawn, and a lesson is spoken only. */

@@ -2,11 +2,11 @@ import { describe, it, expect } from "vitest"
 import { EventEmitter } from "events"
 import { createServer } from "http"
 import type { ChildProcess } from "child_process"
-import { pronounce, pronouncer, pronunciationRules } from "../src/voice/pronounce"
+import { hearingRules, pronounce, pronouncer, pronunciationRules, unhear } from "../src/voice/pronounce"
 import type { Play, Synth, Utterance } from "../src/voice/speaker"
 import { SpeechOut } from "../src/voice/speaking-queue"
 import { daemonConfigSchema } from "../src/daemon/config"
-import { applyVoiceSettings, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
+import { applyVoiceSettings, checkPronunciations, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
 import { handleVoiceIo, type VoiceIoDeps } from "../src/daemon/voice-io-api"
 import { setPronunciation } from "../src/commands/voice"
 
@@ -158,5 +158,36 @@ describe("the phone's answer", () => {
     } finally {
       server.close()
     }
+  })
+})
+
+// #2996: what speech to text hears, put back in its written form.
+describe("unhear", () => {
+  const pairs = [
+    { written: "KSI-INT", spoken: "K S I int", heard: ["KSI and", "KSIANT"] },
+    { written: "Okafor", spoken: "Oh-kah-for" },
+  ]
+  const hear = (t: string) => unhear(t, hearingRules(pairs))
+  it("swaps a heard form for the written one, whole words, without case or spacing", () => {
+    expect(hear("Open the ksi  AND project and the KSIANT board")).toBe("Open the KSI-INT project and the KSI-INT board")
+  })
+  it("leaves part of a word, a pair without heard forms and the spoken side alone", () => {
+    expect(hear("KSIANTS and Okafor and K S I int")).toBe("KSIANTS and Okafor and K S I int")
+  })
+  it("no heard forms: the text unchanged", () => {
+    expect(unhear("KSI and", hearingRules([]))).toBe("KSI and")
+  })
+})
+
+describe("heard forms in settings and the CLI", () => {
+  it("the config, the settings check and the save keep them; a bad one is refused", () => {
+    const pair = { written: "KSI-INT", spoken: "K S I int", heard: [" KSI and "] }
+    expect(daemonConfigSchema.parse({ ...rawConfig(), voice: { pronunciations: [pair] } }).voice.pronunciations[0].heard).toEqual(["KSI and"])
+    expect(checkPronunciations([pair])).toEqual([])
+    expect(checkPronunciations([{ ...pair, heard: [""] }])[0].path).toBe("general.pronunciations.0.heard")
+    const raw: any = rawConfig()
+    applyVoiceSettings(raw, { general: { pronunciations: [pair] } })
+    expect(raw.voice.pronunciations).toEqual([{ written: "KSI-INT", spoken: "K S I int", heard: ["KSI and"] }])
+    expect(setPronunciation([], "KSI-INT", "K S I int", undefined, ["KSI and"])).toEqual([{ written: "KSI-INT", spoken: "K S I int", heard: ["KSI and"] }])
   })
 })

@@ -50,6 +50,9 @@ export interface LiveSessionDeps {
   /** Keeps one exchange (the person's words, the voice's answer) in the
    *  agent's chat, so the Hub and the next talk know what was said. */
   record?: (said: string, answer: string) => void
+  /** Puts misheard words back in their written form (voice.pronunciations
+   *  `heard`, #2996): in a hand-over brief and the exchange kept in the chat. */
+  hear?: (text: string) => string
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
   /** Quiet after the voice's words before a claim with no hand-over is
@@ -201,7 +204,10 @@ export class LiveSession {
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
-        this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n"))
+        const brief = [t.summary, t.context].filter(Boolean).join("\n\n")
+        const written = this.d.hear ? this.d.hear(brief) : brief
+        if (written !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
+        this.queueTask(t.id, written)
       },
       usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} Qwen Live error: ${msg}`),
@@ -454,7 +460,8 @@ export class LiveSession {
     this.d.log(`[voice-live] ${this.id} turn ${++this.turnNo}: heard "${clipLog(said)}", said "${clipLog(answer)}", ${handed} handed over`)
     if (!this.d.record) return
     try {
-      this.d.record(said, answer)
+      const hear = this.d.hear ?? ((s: string) => s)
+      this.d.record(hear(said), hear(answer))
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} exchange not kept in the chat: ${e?.message ?? e}`)
     }

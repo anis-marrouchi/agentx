@@ -20,6 +20,7 @@ import { providerKey } from "@/voice/providers/keys"
 import { startsToolCall } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
+import { hearingRules, unhear } from "@/voice/pronounce"
 
 /** A talk on /voice/live, whichever engine runs it. */
 export type LiveTalk = LiveSession | ClaudeVoiceSession
@@ -182,8 +183,16 @@ export function liveSessionFactory(o: {
       // possible delay"). /ask stays for a daemon without those runs.
       ...(o.claude ? { askStream: o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
+      hear: hearOf(cfg),
     })
   }
+}
+
+/** Misheard words back to their written form (voice.pronunciations
+ *  `heard`, #2996); undefined when no pair lists any. */
+export function hearOf(cfg: DaemonConfig): ((text: string) => string) | undefined {
+  const rules = hearingRules(cfg.voice.pronunciations)
+  return rules.size ? (text) => unhear(text, rules) : undefined
 }
 
 /** The chat a Claude voice talk runs in: the agent's voice conversation. */
@@ -344,8 +353,11 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
   const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log)
   if ("refuse" in io) return io
+  // What the person said reaches the agent with names as written (#2996).
+  const hear = hearOf(cfg)
+  const transcribe: ClaudeVoiceDeps["transcribe"] = hear ? async (wav, signal) => hear(await io.transcribe(wav, signal)) : io.transcribe
   return new ClaudeVoiceSession(socket, {
-    agent, via, ...o.claude, ...io,
+    agent, via, ...o.claude, ...io, transcribe,
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),
