@@ -298,3 +298,86 @@ describe("#2085 S11: the owner-due notice of a request", () => {
     expect(gate.decide(push("Request due", "again"), { kind: "notice", key: "request:req-1:due:36000000:43200001", requestId: "req-1" }).verdict).toBe("send")
   })
 })
+
+describe("#2467 item 6: the owner's attention budget", () => {
+  const send = (i: number) => gate.decide(push(`Report ${i}`, `${LONG} (${i})`), { key: `item:${i}` })
+
+  it("lets the cap through in 24 hours, then keeps the rest for the digest", () => {
+    settings = { ...settings, dailyCap: 3 }
+    expect([1, 2, 3].map((i) => send(i).verdict)).toEqual(["send", "send", "send"])
+    const over = send(4)
+    expect(over).toMatchObject({ verdict: "digest", capped: true })
+    expect(ledger.get(over.rowId)!.outcome).toBe("digest")
+    // A rolling day: the first three age out and the budget is back.
+    clock += 24 * HOUR + 1
+    expect(send(5).verdict).toBe("send")
+  })
+
+  it("never caps an urgent message or an answer to the owner, and does not count them", () => {
+    settings = { ...settings, dailyCap: 1 }
+    expect(gate.decide(push("Call now", LONG), { key: "call:1", urgent: true }).verdict).toBe("send")
+    expect(gate.decide(push("Here is the file", LONG), { reply: true }).verdict).toBe("send")
+    expect(send(1).verdict).toBe("send")
+    expect(send(2).verdict).toBe("digest")
+    expect(gate.decide(push("Call again", LONG), { key: "call:2", urgent: true }).verdict).toBe("send")
+    expect(gate.decide(push("Your answer", LONG), { reply: true }).verdict).toBe("send")
+  })
+
+  it("does not count the digest itself, and keeps nothing back where no digest can go", () => {
+    settings = { ...settings, dailyCap: 1 }
+    gate.decide(push("Digest", LONG), { key: "digest:1", urgent: true })
+    expect(ledger.budgetUsed(0)).toBe(0)
+    expect(send(1).verdict).toBe("send")
+    settings = { ...settings, digestAvailable: false }
+    expect(send(2).verdict).toBe("send")
+  })
+
+  it("is off at 0", () => {
+    settings = { ...settings, dailyCap: 0 }
+    expect(Array.from({ length: 20 }, (_, i) => send(i).verdict).every((v) => v === "send")).toBe(true)
+  })
+
+  it("names an item kept back twice once in the digest line, and clears every row", () => {
+    settings = { ...settings, dailyCap: 1, repeatWindowHours: 1 }
+    send(0)
+    gate.decide(push("Not finished: Book the venue"), { kind: "nag", key: "request:r1:attention" })
+    clock += 2 * HOUR
+    gate.decide(push("Not finished: Book the venue"), { kind: "nag", key: "request:r1:attention" })
+    gate.decide(push("Not finished: Check the invoices"), { kind: "nag", key: "request:r2:attention" })
+    expect(ledger.waitingForDigest()).toHaveLength(3)
+    const d = gate.digestLine()!
+    expect(d.line).toBe("2 notices held for this digest: Not finished ×2 (Book the venue, Check the invoices).")
+    expect(d.ids).toHaveLength(3)
+    gate.markDigested(d.ids)
+    expect(gate.digestLine()).toBeNull()
+  })
+})
+
+describe("#2467 item 6: one or two digests a day", () => {
+  const at = (hh: number, mm = 0) => Date.UTC(2026, 11, 3, hh, mm)
+  const ONE = { time: "09:00", timezone: "UTC" }
+  const TWO = { ...ONE, secondTime: "17:00" }
+
+  it("with one time, goes once a day after it, as before", async () => {
+    const { digestDue } = await import("../src/approvals/sweep")
+    expect(digestDue(ONE, undefined, at(8, 59)).due).toBe(false)
+    expect(digestDue(ONE, undefined, at(9))).toEqual({ due: true, date: "2026-12-03" })
+    expect(digestDue(ONE, "2026-12-03", at(18)).due).toBe(false)
+  })
+
+  it("with a second time, goes again after it, once", async () => {
+    const { digestDue } = await import("../src/approvals/sweep")
+    expect(digestDue(TWO, "2026-12-02#2", at(9, 30))).toEqual({ due: true, date: "2026-12-03" })
+    expect(digestDue(TWO, "2026-12-03", at(12)).due).toBe(false)
+    expect(digestDue(TWO, "2026-12-03", at(17))).toEqual({ due: true, date: "2026-12-03#2" })
+    expect(digestDue(TWO, "2026-12-03#2", at(23)).due).toBe(false)
+    // The next morning, before its time: nothing.
+    expect(digestDue(TWO, "2026-12-03#2", Date.UTC(2026, 11, 4, 8)).due).toBe(false)
+  })
+
+  it("sends only the later one when the daemon was down past both, and ignores a second time before the first", async () => {
+    const { digestDue } = await import("../src/approvals/sweep")
+    expect(digestDue(TWO, "2026-12-02#2", at(18))).toEqual({ due: true, date: "2026-12-03#2" })
+    expect(digestDue({ ...ONE, secondTime: "08:00" }, "2026-12-03", at(20)).due).toBe(false)
+  })
+})

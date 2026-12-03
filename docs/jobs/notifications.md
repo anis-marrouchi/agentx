@@ -277,6 +277,8 @@ Every message that goes to your own addresses passes one check first, whether an
 
 - **Told once.** A notice from AgentX itself or from `agentx notify` that you already got is not sent again, on any of these channels. With a `--key`, "already" means within `notifications.told.repeatWindowHours` (24 by default). Without one, the same words count as the same notice for up to 20 hours, so a daily report still arrives every day. An agent's answer to you is never held back as a repeat, and an urgent message always goes.
 - **System reminders wait for the digest.** "Not finished" for a request that stopped, a missing voice, or a channel that stopped working is not sent as a notification of its own. The request is on your Desk at once. The reminder is added as one line to the daily digest (`approvals.digest`, 09:00 by default), for example: `6 notices held for this digest: Not finished ×5 (Check the invoices batch, …); WhatsApp stopped reconnecting.` This needs the digest on and a place to send it: `approvals.digest.destination` or `notifications.destination`. Without one, reminders are sent at once as before, so none is lost.
+- **A daily cap.** At most 15 messages reach you in any 24 hours (`notifications.told.dailyCap`). Past that, a message is not sent on its own: it waits for the next digest, where it is one line with the reminders. The same item kept back twice is named once. Urgent messages and replies to your own messages always go and do not count. With no digest destination nothing is kept back. Set `0` for no cap.
+- **One or two lists a day.** The digest goes at `approvals.digest.time`. Set `approvals.digest.secondTime` (for example `"17:00"`) for a second list the same day, so what the cap kept back since the morning waits half a day, not a whole one.
 - **Nothing speaks over something else.** Before AgentX speaks a reply, it waits while another program on this computer is speaking or playing a sound, such as a script reading a presentation aloud with `say`. The notification sound waits up to `notifications.local.quietWaitSeconds` (15 by default); after that the banner shows without the sound. To keep AgentX quiet for longer, for a talk or a recording, take the floor: `agentx voice floor run --as "Presentation" --sound -- <your command>`.
 
 To see what you were told:
@@ -289,7 +291,7 @@ Scripts can read the same record with `curl -s http://127.0.0.1:18800/owner/told
 
 The digest counts what waits for you the way the Desk does: the same items, and what you put off with **Later** apart. Whether a new item on the Desk is sent to your phone or shown on this computer at once is up to you. See [Choose where new items go](../dashboard/mobile-desk.md#choose-where-new-items-go).
 
-To turn the check off, set `notifications.told.enabled` to `false`. To get system reminders at once again, set `notifications.told.digestNags` to `false`. See [Configuration: automation](../reference/config-automation.md).
+To turn the check off, set `notifications.told.enabled` to `false`. To get system reminders at once again, set `notifications.told.digestNags` to `false`. To remove the daily cap, set `notifications.told.dailyCap` to `0`. See [Configuration: automation](../reference/config-automation.md).
 
 ## 7. Did it land: seen, answered, and urgent messages
 

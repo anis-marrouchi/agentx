@@ -4281,7 +4281,7 @@ export class AgentXDaemon {
     if (gate?.isOwnerAddress(channel, chatId)) {
       const d = gate.decide({ channel, chatId, title: input.title, text: input.message }, meta)
       if (d.verdict !== "send") {
-        this.log(`[told] ${d.verdict === "repeat" ? "already told" : "kept for the digest"}: ${input.title.slice(0, 80)}`)
+        this.log(`[told] ${d.verdict === "repeat" ? "already told" : d.capped ? "over the daily cap, kept for the digest" : "kept for the digest"}: ${input.title.slice(0, 80)}`)
         return d.verdict
       }
       row = d.rowId
@@ -5549,7 +5549,7 @@ export class AgentXDaemon {
       const { title, body: rest } = splitTitle(String(body.text))
       const d = gate.decide({ channel: String(body.channel), chatId: String(body.chatId), title, text: rest }, told)
       if (d.verdict !== "send") {
-        this.log(`[told] /send kept back (${d.verdict}): ${title.slice(0, 80)}`)
+        this.log(`[told] /send kept back (${d.capped ? "daily cap" : d.verdict}): ${title.slice(0, 80)}`)
         return { kept: { told: d.verdict, key: d.key } }
       }
       told.passed = true
