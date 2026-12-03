@@ -30,7 +30,14 @@ interface LiveSession {
   readonly agent?: string
   readonly open?: boolean
   relay?(message: string, done?: (said: boolean) => void): boolean
+  /** Its id, and inviting or letting go a guest (Claude voice, #2979). */
+  readonly id?: string
+  readonly members?: string[]
+  guest?(kind: "invite" | "remove", agentId: string): Promise<boolean>
 }
+
+/** What POST /voice/live/:talk/guests answers (#2979). */
+export type GuestReply = { status: 200; members: string[] } | { status: 400 | 404 | 409; error: string }
 
 /** An open talk, as the call service sees it (#2854). */
 export interface OpenTalk {
@@ -76,6 +83,9 @@ export interface VoiceLiveRoute {
   readonly open: number
   /** The talks open now, with their agent: a call checks them before it rings (#2854). */
   talks(): OpenTalk[]
+  /** Invites an agent into a talk, or lets it go (#2979). `talk` is the
+   *  talk's id, or "current" for the one open talk. */
+  guest(talk: string, kind: "invite" | "remove", agentId: string): Promise<GuestReply>
 }
 
 export function attachVoiceLive(server: Server, deps: {
@@ -118,6 +128,14 @@ export function attachVoiceLive(server: Server, deps: {
       return n
     },
     get open() { return sessions.size },
+    async guest(talk, kind, agentId) {
+      const open = [...sessions].filter((s) => s.open !== false)
+      const s = talk === "current" ? (open.length === 1 ? open[0] : undefined) : open.find((x) => x.id === talk)
+      if (!s) return { status: 404, error: talk === "current" && open.length > 1 ? "More than one talk is open: name it by its id." : "No such live talk is open." }
+      if (!s.guest) return { status: 409, error: "Only a Claude voice talk takes guests." }
+      if (!(await s.guest(kind, agentId))) return { status: 400, error: `${agentId} cannot be ${kind === "invite" ? "invited into" : "let go from"} this talk.` }
+      return { status: 200, members: s.members ?? [] }
+    },
     talks() {
       const out: OpenTalk[] = []
       for (const s of sessions) {

@@ -73,8 +73,14 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     audio: (pcm) => o.send("orb:live-audio", pcm),
     flush: () => o.send("orb:live-flush"),
     working: (tasks, doing) => showView({ state: "listening", title, text: liveText(tasks, doing) }),
-    // The page shows it when its audio starts to play (#2950).
-    said: (text) => o.send("orb:live-said", text),
+    // The page shows it when its audio starts to play (#2950); a guest's
+    // line opens with its name (#2979).
+    said: (text, name) => o.send("orb:live-said", name ? `${name}: ${text}` : text),
+    // A guest came or went (#2979): the pill's title names everyone.
+    members: (names) => {
+      title = `${names.join(" · ")} · ${engineTitle}`
+      showView({ state: "listening", title, text: liveText(0) })
+    },
     ended: (reason, fallback, text) => {
       o.send("orb:live-end")
       stopVoice()

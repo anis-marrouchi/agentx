@@ -168,6 +168,8 @@ export function isControlPost(path: string): boolean {
     path === "/voice/settings" || path === "/voice/preview" ||
     // Settings › Voice's Test opens a paid Qwen Live session (#2796).
     path === "/voice/live/test" ||
+    // Inviting an agent into an open live talk, or letting it go (#2979).
+    /^\/voice\/live\/[^/]+\/guests$/.test(path) ||
     /^\/api\/tasks\/[^/]+\/(cancel|followup)$/.test(path) ||
     // Pausing, widening, narrowing or ending a guest mesh's grant.
     /^\/mesh\/guests\/[^/]+\/(pause|resume|end|update)$/.test(path) ||

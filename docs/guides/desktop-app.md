@@ -86,6 +86,7 @@ A small round orb floats above your other windows, on every desktop, also over f
 - While the agent works and has said nothing yet, the pill shows what it is doing, in plain words: **Searching the web**, **Reading a file**, **Messaging another agent** ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)). The line names the step, never a file path, a command or a key. It changes when the agent moves to another step, and the answer replaces it as soon as it starts. With **Claude voice** on, a live talk shows the same line while an agent is on it, and while it is quiet the voice says a short human line such as **One moment, I'm checking that**, never the step itself and never over you.
 
   ![The orb's pill says Coder, Searching the web, while the agent works](/screenshots/desktop-app/orb-doing.png)
+- **Bring another agent into a live talk** ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979)). With **Claude voice** on, say **invite Nadia** (or **bring Nadia in**, **Nadia, join us**) during the talk. Nadia says hello in her own voice and the pill's title names everyone in the talk. Start a sentence with her name to ask her (**Nadia, is the copy ready?**); every other sentence goes to the agent you opened the talk with, which is told what Nadia said. Say **remove Nadia** (or **Nadia, you can go**) to let her go. Only agents on this computer can join for now.
 - Notices and errors show the same way, in full, and stay until all of it was shown. Live words while you speak show your newest phrase.
 - Live words come from the node's own speech to text, one pass at a time, on the first 30 seconds of a recording only. Past 30 seconds the orb shows your voice level, and the whole recording is written down when you let go. A recording stops by itself after two minutes. The last writing-down waits for a live pass that is still running, so the two never run at once. A pass that takes more than 60 seconds is stopped.
 - The first time, the system asks for the microphone for AgentX. If you let go before the microphone opens (for example while that question is on screen), the orb goes back to rest and sends nothing. If the recording cannot be read when you let go, the orb says so.
@@ -167,6 +168,7 @@ To read it on a Mac:
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
+- In a Claude voice talk, say **invite** and another agent's name: it greets you in its own voice, the pill's title shows both names, and the daemon log has `[voice-live] … joined the talk; members: …`.
 
 ## If something is wrong
 
@@ -180,6 +182,7 @@ To read it on a Mac:
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **"Invite Nadia" is answered by the agent instead of bringing her in**: the talk runs on Qwen Live, which takes no guests; pick **Claude voice** in Settings › Voice. Or the name was not heard as an agent's: use the name, id or a mention the agent has in its settings. A sentence that goes on after the name (**get Nadia here please**) is not taken as an invite; say just **invite Nadia**.
 - **A click on the agent's name opens nothing**: the app has not read the agent list from the dashboard yet. It asks again at once; try again in a few seconds. The log file then has `orb: the agent list is empty`.
 - **The orb failed and you do not know why**: read the end of the log file ([Log file](#log-file)). A line such as `failed after 3 ms (ECONNREFUSED)` means AgentX was not running then; `answered HTTP 503` means it was restarting.
 - **The orb says "AgentX is restarting" for minutes**: AgentX is still starting again. Check it with `agentx daemon status` in a terminal. The orb gives up after 5 minutes and says your question was not sent.
