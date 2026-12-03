@@ -10,8 +10,9 @@ import { JOB_STATE_ASK, JOB_STATE_RULE } from "@/agents/run-state"
 //
 // The headline is written by whoever asks: the sender's own `headline`,
 // else the subject their opener names ("About the Mac disk alert: …").
-// Never the first characters of the text cut short: with no headline the
-// Jobs page says "Untitled job from <agent>", so the gap shows.
+// Never the first characters of the text cut short. With no headline the
+// Jobs page names the job from its kin or its text in whole words, and
+// says "Untitled job from <agent>" only when it has no text (#2852).
 
 export const HEADLINE_MAX = 80
 

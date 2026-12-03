@@ -103,6 +103,9 @@ describe("the rows", () => {
     expect(jlTitle(job({ headline: null, text: "Yes, chase it." }))).toBe("Yes, chase it.")
     expect(jlTitle(job({ headline: null, text: "Okay, so we are back. Tell me where we are, " + "and what is left ".repeat(8) }))).toBe("Okay, so we are back.")
     expect(jlTitle(job({ headline: null, text: "Check the merge run status, advance it, and report what is merged and what is blocking right now." }))).toBe("Check the merge run status")
+    const missed = Date.parse("2026-12-02T01:30:00.000Z"), d = new Date(missed)
+    expect(jlTitle(job({ headline: null, text: "[MISSED RUN — was scheduled for 2026-12-02T01:30:00.000Z] run it" }))).not.toMatch(/\d{4}-\d\d-\d\dT/)
+    expect(jlTitle(job({ headline: null, text: "[MISSED RUN — was scheduled for 2026-12-02T01:30:00.000Z] run it" }))).toContain(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))
     // A daemon tag of its own is no title.
     expect(jlTitle(job({ headline: null, text: "[agentx:notices count=1] " + "x".repeat(100), requester: "pm" }))).toBe("Untitled job from pm")
     expect(jlTitleHtml(job({ headline: null, text: "Yes, chase it." }))).toBe("Yes, chase it.")
@@ -120,6 +123,8 @@ describe("the rows", () => {
     expect(jlPlain("sleeping until 16:30 for It is due now (2026-12-03T15:30:00.000Z), owed to owner: Tell Anis when it is ready.", undefined, due)).toBe("sleeping until 16:30 for Tell Anis when it is ready.")
     expect(jlPlain("blocked: Past its due time (2026-12-03 15:30 UTC), still open 30 min later", undefined, due)).toBe("blocked: Past its due time (" + local(due) + "), still open 30 min later")
     expect(jlPlain("stalled, waited on CI (check 2026-12-03 15:30Z)", undefined, due)).toBe("stalled, waited on CI (check " + local(due) + ")")
+    expect(jlPlain("blocked: DevOps failed: Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 103h38m31s.")).toBe("Held: third-party model quota used up (it said: resets in 4 d)")
+    expect(jlPlain("pm-agent failed: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h5m12s.")).toBe("Held: model quota used up (it said: resets in 3 h)")
     // A card id that starts with a date is not a stamp.
     expect(jlPlain("waiting on Anis, decision card 2026-11-24-ring-drop")).toBe("waiting on Anis, decision card 2026-11-24-ring-drop")
   })

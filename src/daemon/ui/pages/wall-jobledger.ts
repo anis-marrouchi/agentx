@@ -126,6 +126,13 @@ export function jlWhen(ms: number, now?: number): string {
   return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getDate() + " " + hm
 }
 
+/** Every UTC stamp in a text ("2026-12-03T15:30:00.000Z", "2026-12-03
+ *  15:30 UTC", "… 15:30Z") as the reader's local time (#2852, W8). */
+export function jlLocalStamps(t: string, now?: number): string {
+  return String(t || "").replace(/\b(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(?:Z| ?UTC\b)/g,
+    (_m: string, y: string, mo: string, d: string, h: string, mi: string) => jlWhen(Date.UTC(+y, +mo - 1, +d, +h, +mi), now))
+}
+
 /** A status line in plain words (W6): agent ids as their names, no
  *  dlg-/req-/prm-/job- ids, and no UTC stamps: each is the reader's local
  *  time (#2852, W8). The line as sent stays in the tooltip. */
@@ -134,10 +141,13 @@ export function jlPlain(status: string, names?: Record<string, string>, now?: nu
   // A run held by the Claude plan, in one line: what holds it, and when it goes on.
   const plan = /Claude plan at (\d+)% of the (seven day|[\w -]+?) window\b[\s\S]*?\((\d{4}-\d\d-\d\dT[\d:.]+Z)\)/.exec(t)
   if (plan) t = "Held: Claude " + (plan[2] === "seven day" ? "week" : plan[2] + " window") + " at " + plan[1] + "%, goes on " + jlWhen(Date.parse(plan[3]), now)
+  // A provider quota used up. "Resets in 103h38m31s" counts from when the
+  // line was written, not from now, so it stays a span, as the line says it.
+  const quota = /\b(Individual|Third-party) quota reached\b[\s\S]*?Resets in (?:(\d+)h)?(?:(\d+)m)?/.exec(t)
+  if (!plan && quota) t = "Held: " + (quota[1] === "Individual" ? "model" : "third-party model") + " quota used up (it said: resets in " + jlSpan((+(quota[2] || 0) * 60 + +(quota[3] || 0)) * 60000) + ")"
   // "It is due now (<stamp>), owed to <who>: " repeats the time the line already gives.
   t = t.replace(/It is due now \([^)]*\), owed to [^:]+: /g, "")
-  t = t.replace(/\b(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(?:Z| ?UTC\b)/g,
-    (_m: string, y: string, mo: string, d: string, h: string, mi: string) => jlWhen(Date.UTC(+y, +mo - 1, +d, +h, +mi), now))
+  t = jlLocalStamps(t, now)
   t = t.replace(/\s*\(?\b(?:dlg|req|prm|job|run)-[A-Za-z0-9_-]+\)?/g, "")
   // The daemon's "waiting on owner" is the reader (W5).
   t = t.replace(/\bwaiting on owner\b/g, "waiting on you")
@@ -208,7 +218,7 @@ export function jlTone(j: { state: string; status: string }): string {
  *  or clause. Never characters cut mid-word (#2555). With no text at all,
  *  "Untitled job from <who>", so the gap shows and is counted. */
 export function jlTitle(j: { headline: string | null; kin?: string | null; text?: string; requester?: string | null; assignee?: string }): string {
-  const flat = (s: unknown) => String(s || "").replace(/\s+/g, " ").trim()
+  const flat = (s: unknown) => jlLocalStamps(String(s || "").replace(/\s+/g, " ").trim())
   const max = 80
   const t = flat(j.headline) || flat(j.kin)
   if (t) return t
