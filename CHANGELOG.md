@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.375.2](https://github.com/anis-marrouchi/agentx/compare/v0.375.1...v0.375.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** one launcher icon, Talk from the long-press shortcut ([#2651](https://github.com/anis-marrouchi/agentx/issues/2651)) ([#2987](https://github.com/anis-marrouchi/agentx/issues/2987)) ([5b741c0](https://github.com/anis-marrouchi/agentx/commit/5b741c043743f3d31e1a5a764bbb9005f1ac4cb1))
+
 ## [0.375.1](https://github.com/anis-marrouchi/agentx/compare/v0.375.0...v0.375.1) (2026-12-02)
 
 
