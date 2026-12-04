@@ -66,19 +66,20 @@ function readWidth(): number {
   try { return askWidth(localStorage.getItem(ASK_WIDTH_KEY)) } catch { return ASK_WIDTH.initial }
 }
 
-/** The chat about one item, with its title pinned and a close button. */
-function AskChat({ item, onClose }: { item: WaitingItem; onClose: () => void }) {
+/** The chat about one item, with its title pinned; a close button unless
+ *  the Sheet draws its own. */
+function AskChat({ item, onClose }: { item: WaitingItem; onClose?: () => void }) {
   const nameOf = useAgentNameOf()
   const id = item.agent!
   const name = nameOf(id)
-  const close = (
+  const close = onClose ? (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose} data-ask-act="close"><Icon name="x" /></Button>
       </TooltipTrigger>
       <TooltipContent>Close (Esc)</TooltipContent>
     </Tooltip>
-  )
+  ) : null
   const pinned = (
     <div data-ask="pinned" className="shrink-0 border-b border-border px-4 py-2.5">
       <p className="truncate text-[13px] font-medium">{item.title}</p>
@@ -114,7 +115,7 @@ export function AskPanel({ item, onClose }: { item: WaitingItem; onClose: () => 
       <Sheet open onOpenChange={(o) => { if (!o) onClose() }}>
         <SheetContent side="right" className="w-full p-0 sm:w-[420px]" aria-describedby={undefined}>
           <SheetTitle className="sr-only">Ask about {item.title}</SheetTitle>
-          <AskChat item={item} onClose={onClose} />
+          <AskChat item={item} />
         </SheetContent>
       </Sheet>
     )
