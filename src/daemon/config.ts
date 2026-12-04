@@ -1873,6 +1873,15 @@ export const mergePolicyConfigSchema = z.object({
    *  unapproved core commit; YES approves that commit. */
   ownerCard: z.boolean().default(true),
 }).default({})
+/** Merge-ready cue (#2467 item 9, src/quality/merge-ready.ts): one
+ *  `pr.merge_ready` event when a GitHub PR is Ready and its review passed
+ *  on its head commit. The merging agent subscribes to it with "wake". */
+export const mergeReadyConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  /** Agent ids whose PASS comment counts as a review pass. Empty: only an
+   *  "Approve" review on GitHub from a person counts. */
+  reviewers: z.array(z.string().min(1)).default([]),
+}).default({})
 /** Precedent cards (#2619, src/precedents). Inert until `repos` names a
  *  repository: request cards are written either way while enabled. */
 export const precedentsConfigSchema = z.object({
@@ -2737,6 +2746,9 @@ export const daemonConfigSchema = z.object({
     /** Merge policy (#1047): core paths need a person's approval; the
      *  commit status `agentx/merge-policy` says which a PR is. */
     mergePolicy: mergePolicyConfigSchema,
+    /** Merge-ready cue (#2467 item 9): `pr.merge_ready` when a PR is
+     *  Ready and its review passed on its head. */
+    mergeReady: mergeReadyConfigSchema,
   }).default({}),
   /** How a daemon stop treats runs still in flight. */
   shutdown: z.object({

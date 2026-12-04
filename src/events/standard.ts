@@ -14,6 +14,7 @@ export interface StandardEvent {
 
 export const STANDARD_EVENTS: readonly StandardEvent[] = [
   { name: "pr.ready", when: "a pull or merge request is ready for review (ref: its link)" },
+  { name: "pr.merge_ready", when: "a pull request is Ready and its review passed on its head (sent by the daemon; ref: its link)" },
   { name: "pr.merged", when: "a pull or merge request was merged (ref: its link)" },
   { name: "deploy.done", when: "a deploy or release finished (ref: the version or run)" },
   { name: "job.done", when: "a job others wait for is done (ref: its issue or request)" },
