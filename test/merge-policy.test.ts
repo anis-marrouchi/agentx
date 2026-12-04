@@ -274,7 +274,8 @@ describe("cardVerdict", () => {
 describe("owner card", () => {
   it("is one short yes/no question the approvals store accepts", () => {
     const input = approvalCardInput({ repo: REPO, number: 7, sha: SHA1, core: ["src/core/a.ts", "src/core/b.ts", "src/core/c.ts", "src/core/d.ts"], url: "https://x/pr/7" }, "coder")
-    const built = buildCard(input)
+    // Raised by the daemon with its origin (daemon/index.ts), as in production.
+    const built = buildCard(input, { origin: { kind: "merge-policy", repo: REPO, pr: 7, sha: SHA1 } })
     expect(built.ok).toBe(true)
     if (!built.ok) return
     expect(cardRuleBreak(built.card)).toBeNull()
