@@ -26,7 +26,14 @@ export const MARKERS = {
   delegationResult: "[agentx:delegation-result",
   jobWake: "[agentx:job-wake",
   jobStalled: "[Job stalled]",
+  missedRun: "[MISSED RUN",
+  eventWake: "[Event] A subscription of yours matched:",
 } as const
+
+/** The whole message of a run that only hands an agent its waiting
+ *  notices (daemon notice sweep). It still opens a job: agents act on
+ *  notices and declare real waits and blocks on that job (#3007, W4). */
+export const NOTICES_RUN_MESSAGE = "Notices that waited for your next run are above."
 const NOTICE_MARKER = MARKERS.notices
 const SAME_WORK_MARKER = MARKERS.sameWork
 const SAME_HOME_MARKER = MARKERS.sameHome
@@ -95,4 +102,22 @@ export function headlineOf(given: unknown, ask: string): string | null {
   const subject = m[1].trim().replace(/[,.;]+$/, "")
   if (subject.length > HEADLINE_MAX) return null
   return subject[0].toUpperCase() + subject.slice(1)
+}
+
+const fit = (h: string) => (h.length <= HEADLINE_MAX ? h : `${h.slice(0, HEADLINE_MAX - 1).trimEnd()}…`)
+
+/** The headline of a job the daemon made itself (#3007, W2), from facts it
+ *  has: a schedule's id (schedules have no other name), an event's type,
+ *  its agent and its ref. Agent ids stay ids: the Jobs page shows each as
+ *  its name. Null when the run is not one the daemon made. */
+export function daemonHeadlineOf(ask: string, requester: string | null): string | null {
+  const text = String(ask ?? "").trimStart()
+  const schedule = requester?.startsWith("cron:") ? requester.slice("cron:".length).trim() : ""
+  if (schedule) return fit(`${text.startsWith(MARKERS.missedRun) ? "Run missed schedule" : "Run schedule"} ${schedule}`)
+  if (text.startsWith(MARKERS.eventWake)) {
+    const m = /^Event: (\S+) \(kind [^)]*\), emitted by (\S+)(?: on \S+?)?(?:, ref (.+?))?\.$/m.exec(text)
+    if (!m) return null
+    return fit(`Handle ${m[1]} from ${m[2]}${m[3] ? ` (${m[3].trim()})` : ""}`)
+  }
+  return null
 }

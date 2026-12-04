@@ -23,7 +23,7 @@ The **door** is how the work came in:
 | Workflow | A workflow reached a step that an agent runs. |
 | API | A script or another program started the work through the daemon. |
 
-The daemon's own messages are not jobs: an answer coming back from a hand-off, a digest of notices, a wake-up, or the question asking a run for its job state. The daemon adds no row for them. The rule and notice lines it puts in front of a message are not kept in the job's text either. On its first start after the update, the daemon drops the open jobs that were only such a message, with the note "a message from the daemon, not work".
+The daemon's own messages are not jobs: an answer coming back from a hand-off, a digest of notices, a run that only hands an agent the notices waiting for it, a wake-up, or the question asking a run for its job state. The daemon adds no row for them. The rule and notice lines it puts in front of a message are not kept in the job's text either. On its first start after the update, the daemon drops the open jobs that were only such a message, with the note "a message from the daemon, not work".
 
 ## Open the page
 
@@ -45,7 +45,7 @@ The page reads every machine the Hub reads. With more than one machine, each row
 
 Each row has:
 
-- **The job's name:** its headline, written by whoever asked. An agent writes it with the `headline` field of `agentx_send_agent`. A message that opens with "About the subject:" uses that subject. Otherwise the daemon writes a short one with a small model call within a few minutes (`requests.headlines.jobsWithinHours`, default 24, covers jobs opened in the last 24 hours; `0` turns it off for jobs). A job with no headline yet takes the headline of the job it was handed from, or of a hand-off it made. With neither, it takes the daemon's tag (for example **Event: task:completed from Coder** or **GitHub PR #2900 CI FAILED**) or the whole message when it is 80 characters or less. Any other job reads **Untitled job from** and the name of whoever asked, in grey, so the gap shows and is counted. The page never cuts the start of the message into a title.
+- **The job's name:** its headline, written by whoever asked. An agent writes it with the `headline` field of `agentx_send_agent`. A message that opens with "About the subject:" uses that subject. Otherwise the daemon writes a short one with a small model call within a few minutes (`requests.headlines.jobsWithinHours`, default 24, covers jobs opened in the last 24 hours; `0` turns it off for jobs). A job the daemon starts itself is named when it opens: a schedule run reads **Run schedule** and the schedule's id (**Run missed schedule** for a missed run), and an event reads **Handle**, the event type, **from** the agent's name and the event's ref (for example **Handle task:completed from Coder (#3007)**). A job with no headline yet takes the headline of the job it was handed from, or of a hand-off it made. With neither, it takes the daemon's tag (for example **Event: task:completed from Coder** or **GitHub PR #2900 CI FAILED**) or the whole message when it is 80 characters or less. Any other job reads **Untitled job from** and the name of whoever asked, in grey, so the gap shows and is counted. The page never cuts the start of the message into a title.
 - **The status line:** the main thing on the row. See [What the status line means](#what-the-status-line-means).
 - **Who asked and who owes it:** for example `PM → Coder`. Each agent goes by the name the side menu shows; its id is in the tooltip. "you" is you, and an agent on another machine reads, for example, "DevOps on clawd".
 - **What would move it:** on a blocked, waiting-on-you or stalled job, one more line, for example "Moves when you answer Coder.".
@@ -184,7 +184,7 @@ When the daemon has no job with that id, `GET /jobs/<id>` answers `404` with `le
 3. Select the row. Its details list a run, and its status is **running**.
 4. When the work ends, select **Done**. The job is there, and its status line starts with `done`.
 5. **Terminal:** run `curl -s "http://127.0.0.1:18800/jobs?state=all"`. The same job is in `jobs`, with the same `status`.
-6. **Browser:** a row has a name; **Untitled job from …** in grey only for a job with no message. No row starts with `[Job state]` or `[agentx:`, and no status line shows a time like `2026-12-04T15:59:59Z` or `… UTC`.
+6. **Browser:** a row has a name; **Untitled job from …** in grey only for a job with no message. A schedule's row reads **Run schedule** and its id, and an event's row names the agent, not its id. No row starts with `[Job state]` or `[agentx:`, and no status line shows a time like `2026-12-04T15:59:59Z` or `… UTC`.
 7. **Browser:** a hand-off whose parent is on the list shows as a **Handed to** line under that row, not as a row of its own.
 8. **Browser:** with `requests.dueTimes.mode` set to `"shadow"`, select **Refresh** on the Jobs page. The **Queue** block lists each agent that has open work.
 

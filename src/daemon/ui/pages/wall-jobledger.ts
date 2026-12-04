@@ -151,12 +151,19 @@ export function jlPlain(status: string, names?: Record<string, string>, now?: nu
   t = t.replace(/\s*\(?\b(?:dlg|req|prm|job|run)-[A-Za-z0-9_-]+\)?/g, "")
   // The daemon's "waiting on owner" is the reader (W5).
   t = t.replace(/\bwaiting on owner\b/g, "waiting on you")
-  // Whole ids only: "pm-agent" is not changed inside "xpm-agent".
+  t = jlNamesIn(t, names)
+  return t.replace(/\s+([,.:;])/g, "$1").replace(/\s{2,}/g, " ").trim()
+}
+
+/** Agent ids in a line as their names. Whole ids only: "pm-agent" is not
+ *  changed inside "xpm-agent". */
+export function jlNamesIn(text: string, names?: Record<string, string>): string {
+  let t = text
   if (names) for (const id of Object.keys(names)) {
     if (!id || !names[id] || names[id] === id) continue
     t = t.replace(new RegExp("(^|[^\\w-])" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w-])", "g"), (_m: string, pre: string) => pre + names[id])
   }
-  return t.replace(/\s+([,.:;])/g, "$1").replace(/\s{2,}/g, " ").trim()
+  return t
 }
 
 /** Where a job goes on the open list (W1): it needs the reader, it is
@@ -220,7 +227,8 @@ export function jlTone(j: { state: string; status: string }): string {
 export function jlTitle(j: { headline: string | null; kin?: string | null; text?: string; requester?: string | null; assignee?: string }, names?: Record<string, string>): string {
   const flat = (s: unknown) => jlLocalStamps(String(s || "").replace(/\s+/g, " ").trim())
   const max = 80
-  const t = flat(j.headline) || flat(j.kin)
+  // A daemon-made headline names agents by id (#3007): show their names.
+  const t = jlNamesIn(flat(j.headline), names) || flat(j.kin)
   if (t) return t
   const text = flat(j.text)
   const ev = /^\[Event\] A subscription of yours matched: \S+ \S+ (\S+) ([\w-]+)/.exec(text)
