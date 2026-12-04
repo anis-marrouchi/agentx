@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.388.0](https://github.com/anis-marrouchi/agentx/compare/v0.387.0...v0.388.0) (2026-12-04)
+
+
+### Features
+
+* **quality:** merge-ready cue - pr.merge_ready when a Ready PR passes review ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 9) ([#3059](https://github.com/anis-marrouchi/agentx/issues/3059)) ([4f61a3c](https://github.com/anis-marrouchi/agentx/commit/4f61a3c0d1ad6f02cfba9cb06df81acffd959832))
+
+
+### Bug Fixes
+
+* **voice:** ElevenLabs says versions and ids as words ([#3061](https://github.com/anis-marrouchi/agentx/issues/3061)) ([#3062](https://github.com/anis-marrouchi/agentx/issues/3062)) ([effb4e1](https://github.com/anis-marrouchi/agentx/commit/effb4e18818747cd159500128caca77002c5b6b5))
+
 ## [0.387.0](https://github.com/anis-marrouchi/agentx/compare/v0.386.0...v0.387.0) (2026-12-04)
 
 
