@@ -14,6 +14,7 @@ import { join } from "path"
 import { warnOnce } from "./system-voices"
 import { ensureSiriSay, isSiriVoice, siriSupported, type SiriHost } from "./siri"
 import { detectLanguage } from "./language"
+import { sayNumbers } from "./spoken-numbers"
 import type { SpeechKind } from "./speaking-queue"
 
 /** Which engine speaks a line, and in which voice. */
@@ -97,7 +98,8 @@ export function elevenLabsSynth(key: string | null = elevenLabsKey()): Synth {
         method: "POST",
         headers: { "xi-api-key": key, "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: u.text, model_id: "eleven_flash_v2_5",
+          // ElevenLabs mumbles digits and ids: words only (#3061).
+          text: sayNumbers(u.text), model_id: "eleven_flash_v2_5",
           ...(elevenLabsSpeed(u.voice.rate) ? { voice_settings: { speed: elevenLabsSpeed(u.voice.rate) } } : {}),
         }),
         signal,
