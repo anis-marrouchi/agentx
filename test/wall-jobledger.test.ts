@@ -104,6 +104,11 @@ describe("the rows", () => {
     // A longer text is never cut to its first sentence or clause (#2555).
     expect(jlTitle(job({ headline: null, text: "Okay, so we are back. Tell me where we are, " + "and what is left ".repeat(8), requester: "pm" }))).toBe("Untitled job from pm")
     expect(jlTitle(job({ headline: null, text: "Check the merge run status, advance it, and report what is merged and what is blocking right now.", requester: "pm" }))).toBe("Untitled job from pm")
+    // A whole first line, short and of 3+ words, is the sender's title (#3017).
+    expect(jlTitle(job({ headline: null, text: "Mac disk alert: 4 GB free\n\n" + "details ".repeat(30), requester: "watchdog" }))).toBe("Mac disk alert: 4 GB free")
+    expect(jlTitle(job({ headline: null, text: "Review the voice fix:\n" + "steps ".repeat(30) }))).toBe("Review the voice fix")
+    expect(jlTitle(job({ headline: null, text: "Hi Coder,\n" + "steps ".repeat(30), requester: "pm" }))).toBe("Untitled job from pm")
+    expect(jlTitle(job({ headline: null, text: "word ".repeat(30) + "\nmore", requester: "pm" }))).toBe("Untitled job from pm")
     const missed = Date.parse("2026-12-02T01:30:00.000Z"), d = new Date(missed)
     expect(jlTitle(job({ headline: null, text: "[MISSED RUN — was scheduled for 2026-12-02T01:30:00.000Z] run it" }))).not.toMatch(/\d{4}-\d\d-\d\dT/)
     expect(jlTitle(job({ headline: null, text: "[MISSED RUN — was scheduled for 2026-12-02T01:30:00.000Z] run it" }))).toContain(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))
