@@ -342,6 +342,7 @@ import { callAppPath, type CallRing, type OutgoingMessage } from "@/channels/typ
 import { phonePublicUrl } from "@/notify/phone-link"
 import { CallStore } from "@/calls/store"
 import { attachCallbacks, callbackBrief } from "@/calls/callback"
+import { channelNotes, NOTES_LIMITS, type ChatRef } from "@/requests/channel-notes"
 import { handleVoiceHistory, isVoiceHistoryPath } from "@/daemon/voice-history-api"
 import { recordVoiceSwitch } from "@/storage/voice-switches"
 import { handleVoiceThread, isVoiceThreadPath } from "@/daemon/hub-voice-thread-api"
@@ -544,6 +545,17 @@ export class AgentXDaemon {
   /** Watched WhatsApp chats (src/whatsapp-triage). Null without SQLite. */
   private waTriage: TriageService | null = null
   private assistantStore(): AssistantStore | undefined { return this._assistant }
+  /** The latest notes on request `id` from every chat it was discussed in
+   *  (#2467 item 10), without `skip`, the chat the answer is given in. */
+  private requestNotes(id: string, since: number, skip?: ChatRef): string {
+    const store = this.requests?.store
+    if (!store) return ""
+    const sessions = this.registry.getSessionStore()
+    return channelNotes({
+      chats: store.chatsOf(id), since, now: Date.now(), skip,
+      read: (c, sinceISO) => sessions.recentByChatId({ channel: c.channel, chatId: c.chatId, sinceISO, limit: NOTES_LIMITS.linesPerChat }),
+    })
+  }
   /** The chat bubble on wiki pages (#818). */
   private wikiCurate = new WikiCurateApi({
     hub: () => this.registry.getWikiHub(),
@@ -971,6 +983,10 @@ export class AgentXDaemon {
               agentId: job.assignee, message: text, context: job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job),
             }).then((res) => ({ error: res.error })),
             hasAgent: (id) => !!this.registry.getAgent(id),
+            // Its other chats' latest notes (#2467 item 10); the chat the
+            // wake runs in is left out, its run has that history.
+            notes: (job) => this.requestNotes(job.id, job.createdAt,
+              job.ownerRequest ? { channel: PICKUP_CHANNEL, chatId: job.id } : { channel: job.channel, chatId: job.chatId }),
             // A hand-off still out answers for its job.
             // So does a run this process saw start and not end, whatever its trace says.
             held: (job) => requests.doors.hasLiveRun(job.id)
@@ -6180,7 +6196,8 @@ export class AgentXDaemon {
       // once answered, the owner was told.
       callbackBrief: (ref) => {
         const r = this.requests?.store.get(ref.id)
-        return r ? callbackBrief(r, ref.state) : null
+        // A call is a fresh voice session: every chat's notes (#2467 item 10).
+        return r ? callbackBrief(r, ref.state, this.requestNotes(r.id, r.createdAt)) : null
       },
       callbackAnswered: (call) => {
         const store = this.requests?.store

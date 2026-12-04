@@ -82,6 +82,17 @@ You can also ask any agent "what is still open?". It reads the same list.
 
 A request with several steps can be run as a workflow that AgentX follows to the end; the request then closes by itself when the workflow is done. See [Let a workflow follow a request](./follow-up-workflows.md).
 
+## One memory across channels
+
+A request is often talked about in more than one place: you ask in the phone app, the agent answers there, then it calls you back on voice or is woken later to go on. Each of those runs in its own session. So before it answers, the run reads the request's latest notes from every chat it was discussed in: the request's own chat and the chats of the runs linked to it. It gets the last 3 lines of each chat, from up to 4 chats, going back at most 7 days. The chat the answer is given in is left out, because the run already has that history. It is told that where these notes disagree with the proof or with what it is about to say, it must say so and check, and not repeat the proof.
+
+This applies to:
+
+- **A call-back** ([When an agent calls you back](../dashboard/calls.md#when-an-agent-calls-you-back)): the notes come under the request's line in what the call is about.
+- **A job wake**: the notes come after "Why you are woken now".
+
+Nothing is sent when no other chat has a line since the request began.
+
 ## When a request needs attention
 
 You are told once. On a Mac with the [card popup](../dashboard/approvals.md) on, the request then shows as a card that stays on screen like a decision card, when no decision card is waiting: **Hand it back**, **Drop** or **Not now**. It shows once, and only for a request that came to need attention in the last day. After that it waits in the [Approvals inbox](../dashboard/approvals.md#requests-that-are-not-finished) as a **Request**, and counts in the daily digest:

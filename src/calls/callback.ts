@@ -64,7 +64,14 @@ export function headlineOf(r: Pick<RequestRecord, "headline" | "text">): string 
 }
 
 /** One line on a request, for the opener the agent reads when he answers. */
-export function callbackBrief(r: RequestRecord, state: CallbackState): string {
+export function callbackBrief(r: RequestRecord, state: CallbackState, notes = ""): string {
+  const line = briefLine(r, state)
+  // The latest notes from every channel (#2467 item 10), under the line,
+  // so the call does not say what another channel already took back.
+  return notes ? `${line}\n${notes.split("\n").map((l) => `  ${l}`).join("\n")}` : line
+}
+
+function briefLine(r: RequestRecord, state: CallbackState): string {
   const title = `"${headlineOf(r)}" (${r.id})`
   if (state === "done") return `${title} is done. Proof: ${r.evidence ?? "none given"}`
   if (state === "waiting_owner") return `${title} waits on them: ${r.question ?? r.need ?? "an answer"}`
