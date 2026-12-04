@@ -470,7 +470,7 @@ export interface SimpleShellProps extends SideMenuProps {
   /** The coding sessions open on this Mac (#2109), for the chat's switch list. */
   localRows?: LocalRow[]
   /** The agents of this Hub, for the chat (/api/agents). Without `model`,
-   *  the menu lists them as not working today. */
+   *  the menu lists them as off today. */
   agents?: ShellAgent[]
   /** The task opened in the Tasks pane, or the item in Waiting on you (`open=` in the hash). */
   openTask?: string | null
