@@ -27,7 +27,8 @@ export function toSpeakable(text: string, max = SPOKEN_MAX_CHARS): string {
 
   // Remove code blocks entirely (don't read code aloud)
   s = s.replace(/```[\s\S]*?```/g, ". ")
-  s = s.replace(/`[^`]*`/g, "") // inline code
+  // Inline code is dropped, except a version or number: "on `0.387.0`" (#3061)
+  s = s.replace(/`([^`]*)`/g, (_all, code: string) => (/^v?\d[\d.]*$/i.test(code.trim()) ? code.trim() : ""))
 
   // Remove markdown syntax characters
   s = s.replace(/\*\*(.*?)\*\*/g, "$1")   // bold

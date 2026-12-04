@@ -7,6 +7,7 @@
 // Flash v2.5 is ElevenLabs' lowest-latency model, as in speaker.ts.
 
 import { elevenLabsSpeed } from "../speaker"
+import { sayNumbers } from "../spoken-numbers"
 
 const API = "https://api.elevenlabs.io/v1"
 export const CLAUDE_VOICE_TTS_MODEL = "eleven_flash_v2_5"
@@ -42,7 +43,8 @@ export function elevenLabsPcmSpeaker(key: string, voice: { id: string; rate?: nu
     const r = await fetcher(`${API}/text-to-speech/${encodeURIComponent(voice.id)}/stream?output_format=pcm_24000`, {
       method: "POST",
       headers: { "xi-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ text, model_id: model, ...(speed ? { voice_settings: { speed } } : {}) }),
+      // ElevenLabs mumbles digits and ids: words only (#3061).
+      body: JSON.stringify({ text: sayNumbers(text), model_id: model, ...(speed ? { voice_settings: { speed } } : {}) }),
       signal,
     })
     if (!r.ok || !r.body) throw new Error(`ElevenLabs text to speech ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)

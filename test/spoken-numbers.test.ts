@@ -33,8 +33,8 @@ describe("sayNumbers", () => {
   })
 
   it("says versions once, with the word version", () => {
-    expect(sayNumbers("It is on 0.360.1 now.")).toBe("It is on version zero point three hundred sixty point one now.")
-    expect(sayNumbers("Install v0.358.1 first.")).toBe("Install version zero point three hundred fifty-eight point one first.")
+    expect(sayNumbers("It is on 0.360.1 now.")).toBe("It is on version zero point three six zero point one now.")
+    expect(sayNumbers("Install v0.358.1 first.")).toBe("Install version zero point three five eight point one first.")
     expect(sayNumbers("The release 1.2.3-beta.1 is out.")).toBe("The release one point two point three is out.")
   })
 
@@ -90,7 +90,7 @@ describe("sayNumbers", () => {
 describe("spoken paths use it", () => {
   it("the orb's sentence path says numbers as words", () => {
     expect(speakable("**PR #2851** is on 0.360.1 since 06:47Z, 17/17 green."))
-      .toBe("PR twenty-eight fifty-one is on version zero point three hundred sixty point one since six forty-seven UTC, seventeen of seventeen green.")
+      .toBe("PR twenty-eight fifty-one is on version zero point three six zero point one since six forty-seven UTC, seventeen of seventeen green.")
   })
 
   it("the widget reply path says numbers as words", () => {
@@ -103,5 +103,42 @@ describe("spoken paths use it", () => {
     speakable(shown)
     toSpeakable(shown)
     expect(shown).toBe("PR #2851 @382b8afd1 is on 0.360.1.")
+  })
+})
+
+// #3061: Anis heard ElevenLabs mumble the node version number.
+describe("ElevenLabs gets words, not digits or ids (#3061)", () => {
+  it("says a version once, parts of three digits digit by digit", () => {
+    expect(sayNumbers("The node runs 0.387.0 now.")).toBe("The node runs version zero point three eight seven point zero now.")
+    expect(sayNumbers("Version 0.387.0 is live.")).toBe("Version zero point three eight seven point zero is live.")
+    expect(sayNumbers("The node version is v0.387.0.")).toBe("The node version is zero point three eight seven point zero.")
+    expect(sayNumbers("Release: 0.387.0-rc.1")).toBe("Release: zero point three eight seven point zero")
+    expect(sayNumbers("Node v22.11.0 is installed.")).toBe("Node version twenty-two point eleven point zero is installed.")
+  })
+
+  it("says percents and times as words", () => {
+    expect(sayNumbers("Disk at 87%, CPU 12.5%.")).toBe("Disk at eighty-seven percent, CPU twelve point five percent.")
+    expect(sayNumbers("Live at 06:41Z, checked 14:05 UTC.")).toBe("Live at six forty-one UTC, checked fourteen oh five UTC.")
+  })
+
+  it("says an AgentX id's kind instead of spelling it", () => {
+    expect(sayNumbers("Request req-01M8DW6K08PBBZZDBJ6BM0X01C is done.")).toBe("Request is done.")
+    expect(sayNumbers("I closed prm-mwx2qbu9-9c7876 today.")).toBe("I closed promise today.")
+    expect(sayNumbers("Sent on dlg-mx8m5l1p-bc39a8b6.")).toBe("Sent on chat.")
+    expect(sayNumbers("The req-docs page is fine.")).toBe("The req-docs page is fine.")
+  })
+
+  it("drops a sha with its brackets", () => {
+    expect(sayNumbers("Live on 0.387.0 (5a3b9c1d2).")).toBe("Live on version zero point three eight seven point zero.")
+  })
+
+  it("keeps a version written as inline code", () => {
+    expect(toSpeakable("The Mac is on `0.387.0`, see `npm run x`."))
+      .toBe("The Mac is on version zero point three eight seven point zero, see.")
+  })
+
+  it("is safe to run twice, as the ElevenLabs calls do", () => {
+    const once = speakable("PR #2851 is on 0.387.0 at 06:41Z, 87% done.")
+    expect(sayNumbers(once)).toBe(once)
   })
 })

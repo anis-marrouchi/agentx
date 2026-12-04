@@ -72,6 +72,8 @@ function timeWords(h: number, m: number, zone?: string): string {
   return zone ? said + " UTC" : said
 }
 
+const versionPart = (d: string): string => (d.length >= 3 ? digitWords(d) : integerWords(d))
+
 const decimalWords = (whole: string, frac: string): string => integerWords(whole) + " point " + digitWords(frac)
 
 const validTime = (h: string, m: string): boolean => Number(h) < 24 && Number(m) < 60
@@ -81,6 +83,17 @@ const dateWords = (mo: string, d: string): string => MONTHS[Number(mo) - 1] + " 
 /** A commit sha: 7 to 40 lowercase hex characters with a digit and a letter. */
 const SHA = /(?:\s+at|\s*@)?\s*\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g
 
+/** AgentX ids (req-01M8…, prm-mwx2qbu9, dlg-mx8m5l1p-bc39a8b6): nobody can
+ *  use one heard aloud, so the kind is said instead (#3061). */
+const AGENTX_ID = /\b(req|prm|dlg)-(?=[\w-]*\d)[A-Za-z0-9]{6,}(?:-[A-Za-z0-9]+)*\b/gi
+const ID_KIND: Record<string, string> = { req: "request", prm: "promise", dlg: "chat" }
+
+/** The id's kind, or nothing when the word before already says it. */
+function sayId(_id: string, kind: string, at: number, all: string): string {
+  const word = ID_KIND[kind.toLowerCase()]
+  return new RegExp(`\\b${word}s?\\s*$`, "i").test(all.slice(0, at)) ? "" : word
+}
+
 /**
  * Make the numbers in a spoken line sayable. English lines get words for
  * issue refs, versions, times, dates, percents, counts, decimals and plain
@@ -88,7 +101,7 @@ const SHA = /(?:\s+at|\s*@)?\s*\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}
  * those in its own language) and only loses its shas.
  */
 export function sayNumbers(text: string): string {
-  let s = text.replace(SHA, "")
+  let s = text.replace(AGENTX_ID, sayId).replace(SHA, "").replace(/\s*\(\s*\)/g, "").replace(/[ \t]{2,}/g, " ")
   const lang = detectLanguage(s)
   if (lang === "fr" || lang === "ar") return s
   if (/\d/.test(s)) s = numbersAsWords(s)
@@ -119,10 +132,12 @@ function numbersAsWords(text: string): string {
   // Month-day as the team writes it: 12-01. Not a range of minutes or hours.
   s = s.replace(/\b(\d{2})-(\d{2})\b(?!\s*(?:%|min|minutes|hours|seconds|days|ms|s\b|h\b))/g,
     (all, mo, d) => (validDate(mo, d) ? dateWords(mo, d) : all))
-  // Versions: v0.360.1, 0.360.1-beta.2. "version" is said once.
-  s = s.replace(/(\bversions?\s+|\breleases?\s+)?\b([vV])?(\d+)\.(\d+)\.(\d+)(?:-[\w.]+)?\b/g,
+  // Versions: v0.360.1, 0.360.1-beta.2. "version" is said once, and a
+  // part of three digits or more digit by digit: "zero point three eight
+  // seven" is clearer aloud than "three hundred eighty-seven" (#3061).
+  s = s.replace(/(\b(?:versions?|releases?)(?::|\s+is)?\s+)?\b([vV])?(\d+)\.(\d+)\.(\d+)(?:-[\w.]+)?\b/gi,
     (_all, before: string | undefined, _v, a, b, c) =>
-      (before ?? "version ") + [a, b, c].map(integerWords).join(" point "))
+      (before ?? "version ") + [a, b, c].map(versionPart).join(" point "))
   // Issue and merge request refs: #2852, owner/repo#12, !236.
   s = s.replace(/(\b(?:PRs?|MRs?|issues?|tickets?|requests?)\s+)?(?:[\w.-]+\/[\w.-]+)?#(\d+)\b/gi,
     (_all, kind: string | undefined, d) => (kind ?? "number ") + idWords(d))
