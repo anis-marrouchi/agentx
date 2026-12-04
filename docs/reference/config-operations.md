@@ -372,6 +372,8 @@ Gates that check agent pull requests before they merge. Each one is off by defau
 | `quality.mergePolicy.label` | string | `"core-change"` | Label put on a pull request that changes a core path. |
 | `quality.mergePolicy.approvers` | string[] | `[]` | GitHub logins whose reviews count. Empty: owners, members and collaborators, except the author and AgentX's own accounts. |
 | `quality.mergePolicy.ownerCard` | boolean | `true` | In required mode, ask the owner on an approvals card; YES approves that commit. |
+| `quality.mergeReady.enabled` | boolean | `true` | Sends one `pr.merge_ready` event when a GitHub pull request is Ready and its review passed on its head commit. See [Merge-ready cue](/jobs/merge-policy#merge-ready-cue). |
+| `quality.mergeReady.reviewers` | string[] | `[]` | Agent ids whose PASS comment counts as a review pass. Empty: only a person's "Approve" review on GitHub counts. |
 
 ## decisions
 

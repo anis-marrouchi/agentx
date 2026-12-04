@@ -408,6 +408,7 @@ import { runTestStep } from "@/quality/test-step"
 import { TrackerDispatcher, reviewGateTrackers, type TrackerName } from "@/trackers"
 import { TRACKER_WEBHOOK_PATHS, handleTrackerWebhook, trackerClients } from "@/trackers/http"
 import { approvalCardInput, cardVerdict, MergePolicy } from "@/quality/merge-policy"
+import { FileMergeReadyJournal, MergeReadyCue, mergeReadyJournalPath } from "@/quality/merge-ready"
 import { FileReviewLedger, reviewLedgerPath } from "@/quality/review-ledger"
 import { isReviewGatePath, parseReplayBody, replay as replayReviews, reviewsReply } from "@/quality/review-gate-api"
 import { channelPushKind, channelRing, isPushHeldBySetting } from "@/channels/push"
@@ -490,6 +491,7 @@ export class AgentXDaemon {
   /** Core vs edge paths (#1047); does nothing while
    *  quality.mergePolicy.enabled is false. */
   private mergePolicy?: MergePolicy
+  private mergeReady?: MergeReadyCue
   private reviewLedger = new FileReviewLedger(reviewLedgerPath(), (m) => this.log(`[review-gate] ${m}`))
   private webrtc?: WebRtcSignalBroker
   private botManager?: BotManager
@@ -2065,6 +2067,22 @@ export class AgentXDaemon {
         if (!res.ok) throw new Error(res.error)
       },
       log: (m) => this.log(`[merge-policy] ${m}`),
+    })
+  }
+
+  /** The merge-ready cue (#2467 item 9): a node event, not an agent's,
+   *  so every subscriber hears it, the reviewer included. */
+  private buildMergeReady(github: GitHubAdapter): MergeReadyCue {
+    return new MergeReadyCue({
+      config: () => this.config.quality.mergeReady,
+      github: createMergePolicyGitHub((repo) => github.getTokenForRepo(repo)),
+      isAgentLogin: (login) => github.isAgentLogin(login),
+      publish: (cue) => {
+        const r = publishNamedEvent(getAgentEventBus(), { name: cue.name, summary: cue.summary, ...(cue.ref ? { ref: cue.ref } : {}) }, new Set())
+        if (!r.ok) this.log(`[merge-ready] event not published: ${r.error}`)
+      },
+      journal: new FileMergeReadyJournal(mergeReadyJournalPath(process.cwd()), (m) => this.log(`[merge-ready] ${m}`)),
+      log: (m) => this.log(`[merge-ready] ${m}`),
     })
   }
 
@@ -4761,13 +4779,17 @@ export class AgentXDaemon {
       this.github.setAgentMentions((id) => this.config.agents[id]?.mentions ?? [])
       this.reviewGate = this.buildReviewGate(this.github)
       this.mergePolicy = this.buildMergePolicy(this.github)
+      this.mergeReady = this.buildMergeReady(this.github)
+      const cueFailed = (e: any) => this.log(`[merge-ready] check failed: ${e?.message ?? e}`)
       this.github.onPullRequestEvent((event) => {
         void this.reviewGate?.onPullRequest(event)
         void this.mergePolicy?.onPullRequest(event)
+        void this.mergeReady?.onPullRequest(event).catch(cueFailed)
         void this.precedents?.service.onPullRequest(event)
       })
       this.github.onPullRequestReviewEvent((event) => {
         void this.mergePolicy?.onReview(event)
+        void this.mergeReady?.onReview(event).catch(cueFailed)
         if (event.action === "submitted") {
           this.precedents?.service.onReviewText({ key: `review:${event.id}`, repo: event.repo, number: event.number, text: event.body, state: event.state })
         }
@@ -4775,6 +4797,7 @@ export class AgentXDaemon {
       this.github.onIssueEvent((event) => this.precedents?.service.onIssue(event))
       this.github.onIssueCommentEvent((event) => {
         if (event.action === "created") this.precedents?.service.onReviewText({ key: `comment:${event.id}`, repo: event.repo, number: event.number, text: event.body })
+        void this.mergeReady?.onComment(event).catch(cueFailed)
       })
       // YES answers from the last day: one given while the daemon was down,
       // or that GitHub failed to hear, still reaches the PR's status.
