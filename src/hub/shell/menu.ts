@@ -59,7 +59,7 @@ const matches = (r: HaRow, needle: string) =>
   !needle || r.name.toLowerCase().includes(needle) || r.id.toLowerCase().includes(needle)
 
 /** The groups to draw, in the order of hub-agents.ts haGroups (Needs you,
- *  Working, Done today, Not working today), empty ones left out. Needs you
+ *  Working, Done today, Off today), empty ones left out. Needs you
  *  and Working start open, the others folded. While searching, every group
  *  with a match is open and shows every match, and the counts are the
  *  matches (orca-design principle 8: counts follow the filter). `needs`
@@ -104,7 +104,7 @@ export function menuRows(m: HaModel): HaRow[] {
 }
 
 /** The rows of the agents this Hub knows when the grouped rows cannot be
- *  read: each listed once, as not working today. */
+ *  read: each listed once, as off today. */
 export function idleModel(agents: { id: string; name: string }[]): HaModel {
   const rows: HaRow[] = agents.map((a) => ({
     id: a.id, name: a.name, node: "", nodeUrl: "", color: null, face: haFace(a.name || a.id), state: "idle",

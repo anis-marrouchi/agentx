@@ -94,7 +94,7 @@ describe("the search box", () => {
 })
 
 describe("the Agents folds", () => {
-  it("Needs you and Working open, Done today and Not working today folded, each with its count", () => {
+  it("Needs you and Working open, Done today and Off today folded, each with its count", () => {
     const g = menuGroups(team, {})
     expect(g.map((x) => [x.id, x.total, x.open])).toEqual([["needs", 2, true], ["working", 4, true], ["done", 1, false], ["idle", 1, false]])
   })
