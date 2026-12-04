@@ -2,7 +2,7 @@
 
 Use **Ask an agent** to ask about what you are looking at without leaving the dashboard. It needs a running dashboard and daemon, plus an agent with a working model connection. See [core setup](../requirements.md#core-setup).
 
-On the Hub it is the **Chat** box at the top of the side column (see [Chat on the Hub](#chat-on-the-hub)). On the classic dashboard pages, such as Monitor (`/monitor`), there are two ways in: the input bar at the bottom (**Ask an agent about this page…**), and the **Ask an agent** tab on the right edge, which opens the conversation panel directly.
+On the Hub, the chat is the centre column: pick an agent in the side menu and write to it (see [Chat on the Hub](#chat-on-the-hub)). On the classic dashboard pages, such as Monitor (`/monitor`), there are two ways in: the input bar at the bottom (**Ask an agent about this page…**), and the **Ask an agent** tab on the right edge, which opens the conversation panel directly.
 
 ![The Ask an agent input bar at the bottom of a dashboard page, and the tab on the right edge](/screenshots/monitor-only-you.png)
 
@@ -23,6 +23,32 @@ Only the dashboard's owner can use it. On the machine that runs the dashboard it
 The question carries the page you're on and its tab. Some pages also send their current filters, counts or the rows in view. All of this goes to the agent's model provider with your question (see [Your data](../your-data.md)). The agent doesn't see a picture of the page and can't browse on its own. It works with its usual tools, so if you ask it to *do* something, it really does it.
 
 ## Chat on the Hub
+
+The Hub opens on three columns: the side menu with your agents on the left, the chat in the centre, and the chat's files on the right. The box at the bottom, the model menu, the mic and **What I asked** are described in [Try the simple shell](./hub.md#try-the-simple-shell-new-version-of-the-hub).
+
+![The Hub: the side menu with the agents, the chat with the agent in view, and the Files tab on the right](/screenshots/hub-shell/simple.png)
+
+*Demo data; your agents will differ.*
+
+<!-- mirage#47 step 3: the narrated "Reading a chat" video goes here, with its poster and captions. -->
+
+### Read a chat
+
+1. **Browser:** open `/hub`. On the left, each agent is listed once, in the group of what it is doing: **Needs you**, **Working**, **Done today** and, folded at the end, **Not working today**. See [See every agent at a glance](./hub.md#see-every-agent-at-a-glance).
+2. Select an agent. Its newest conversation opens in the centre. A **Working** agent opens its live run instead.
+3. Type in the box at the bottom and press **Enter**. Your message and the agent's answer make one **turn**.
+4. While the agent works, it moves to **Working**, and its answer shows word by word under **Working…**. When the run ends, the saved answer takes its place, and the agent moves to **Done today**.
+5. When the agent needs your answer, it moves to **Needs you**. Select its row: its question shows above the chat, with **Yes**, **No** and **Later**. The chat itself folds behind **Whole chat**. See [Answer an agent's questions](./hub.md#answer-an-agents-questions).
+
+What the agent did on its way (the files it read and changed) is in the **Files** tab on the right, and its full log is on the run's [Task page](./hub.md#open-a-requests-task-page).
+
+**Check it worked:** select an agent under **Done today** or **Not working today** and send "What are you working on?". The agent moves to **Working**, words appear under **Working…**, and when the answer ends the agent shows under **Done today**.
+
+**If something is wrong:** if the box says **Not sent:** and a reason, the machine did not take the message; fix what it names and send again. If the whole answer lands at once at the end, the browser could not open the run's live output; the answer still shows when the run ends.
+
+### Chat on the old Hub
+
+With `dashboard.hub.react` set to `false` (see [Configuration › Operations](../reference/config-operations.md)), the Hub keeps its older layout, with a **Chat** box in a side column:
 
 1. **Browser:** open the Hub. On a computer, the **Chat** box is the first box of the side column. Under 1180 px wide, and on a phone, select the chat button in the Hub's header instead.
 2. Type your question in the Chat box and select **Ask**, or press `/` to put the cursor there. The side column becomes the chat; the feed and the open post stay where they are. On a phone the chat opens full screen, with **←** back to the page.
