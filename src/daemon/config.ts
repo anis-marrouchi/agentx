@@ -1333,6 +1333,13 @@ const meshConfigSchema = z.object({
      *  go, logs it and counts a `handoff_unnamed` signal; "off" skips the
      *  check. Requests from a mesh peer are not checked. */
     requireSender: z.enum(["refuse", "warn", "off"]).default("warn"),
+    /** One owner per home (#2467 item 7): when more than this many agents
+     *  acted on one issue or merge request in the last day (asked or were
+     *  asked, the new hand-off included), the callee of a hand-off there
+     *  is told the count and the home's one owner (the agent that took the
+     *  most hand-offs on it), and the warning is logged once a day per
+     *  home. 0: off. */
+    homeAgentLimit: z.number().int().min(0).max(50).default(5),
     /** An agent's send_agent from a turn no person waits on (#1100): the
      *  answer, failure or timeout comes back as a turn in the asking
      *  agent's own chat, and a message the callee writes back to it lands

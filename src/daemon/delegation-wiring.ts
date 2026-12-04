@@ -658,6 +658,7 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
     resendAfterRestart: cfg.resendAfterRestart,
     holdOnUsageLimit: cfg.holdOnUsageLimit,
     limitHoldMaxMs: cfg.limitHoldMaxHours * 60 * 60_000,
+    homeAgentLimit: cfg.homeAgentLimit,
     // A hand-off held for its callee's usage limit (#2467 item 2): one
     // notice to the asking agent on its next run.
     holdNotice: (rec, text) => {
