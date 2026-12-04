@@ -81,23 +81,6 @@ Under `quality.mergePolicy`:
 | `approvers` | list of GitHub logins | `[]` | Only these logins' reviews count. Empty: owners, members and collaborators of the repository, except the author and AgentX's own accounts. |
 | `ownerCard` | boolean | `true` | In required mode, raise an approvals card for each unapproved core commit. |
 
-## Check it worked
-
-1. **Browser:** have an agent open a pull request that changes only an edge file. Its checks list shows `agentx/merge-policy` green with "edge only".
-2. **Browser:** have an agent open a pull request that changes a core file. It gets the `core-change` label, and `agentx/merge-policy` reads "core paths changed" with the file names.
-3. **Required mode:** the status is pending, and a card "Core change waiting: …" is in your approvals. Answer **YES**. Within about a minute the status turns green with "approved by".
-4. **Browser:** push a new commit to that pull request. The status is pending again and a new card asks about the new commit.
-
-## If something is wrong
-
-- **No `agentx/merge-policy` status.** Check that `quality.mergePolicy.enabled` is `true` and that the webhook sends **Pull requests** events. Drafts are skipped until they are marked ready. **Terminal:** look for `[merge-policy]` lines in the daemon log.
-- **The log says "check failed: GitHub POST …/statuses/…: 403".** The App or token cannot write commit statuses. Give it **Commit statuses: Read and write**.
-- **The log says "label failed".** The App or token cannot write labels. Give it **Issues: Read and write**. The status is still posted.
-- **A GitHub approval does not turn the status green.** The approval must be on the latest commit, from someone who is not the author and not an AgentX account, and the webhook must send **Pull request reviews** events. If `approvers` is set, the login must be in it.
-- **No card in required mode.** `ownerCard` may be `false`, or the agent routed to the repository already has the most cards waiting allowed. The log says "owner card not raised" and why. Approve on GitHub, or answer older cards first.
-- **Every pull request is "edge only".** `corePaths` is empty, or its patterns do not match. Paths are relative to the repository root, without a leading `/`.
-- **A core change was merged anyway.** The status is only advisory until `agentx/merge-policy` is a required check on the branch and admins cannot bypass it.
-
 ## Merge-ready cue
 
 The merging agent should not wait for someone to tell it "this one passed review". When a GitHub pull request is **Ready** (open, not a draft) and its review has **passed on its head commit**, AgentX sends one `pr.merge_ready` event for that commit. It needs no merge-policy setting and sends nothing to GitHub.
@@ -130,3 +113,20 @@ When the pull request is merged, the daemon writes how many minutes passed betwe
 **Check it worked.** **Browser:** on a Ready pull request, have a reviewer agent write a PASS that names the head commit. The Hub's **Events** page shows `pr.merge_ready` with that pull request's link, and under it the merging agent's wake. **Terminal:** the daemon log has the line `[merge-ready] owner/repo#N@abc1234: pr.merge_ready sent`.
 
 **If no event comes:** the log says "PASS does not name head" when the comment names an older commit or none at all. The agent must also be listed in `reviewers`, and the webhook must send **Issue comments** events (for PASS comments) or **Pull request reviews** events (for approvals).
+
+## Check it worked
+
+1. **Browser:** have an agent open a pull request that changes only an edge file. Its checks list shows `agentx/merge-policy` green with "edge only".
+2. **Browser:** have an agent open a pull request that changes a core file. It gets the `core-change` label, and `agentx/merge-policy` reads "core paths changed" with the file names.
+3. **Required mode:** the status is pending, and a card "Core change waiting: …" is in your approvals. Answer **YES**. Within about a minute the status turns green with "approved by".
+4. **Browser:** push a new commit to that pull request. The status is pending again and a new card asks about the new commit.
+
+## If something is wrong
+
+- **No `agentx/merge-policy` status.** Check that `quality.mergePolicy.enabled` is `true` and that the webhook sends **Pull requests** events. Drafts are skipped until they are marked ready. **Terminal:** look for `[merge-policy]` lines in the daemon log.
+- **The log says "check failed: GitHub POST …/statuses/…: 403".** The App or token cannot write commit statuses. Give it **Commit statuses: Read and write**.
+- **The log says "label failed".** The App or token cannot write labels. Give it **Issues: Read and write**. The status is still posted.
+- **A GitHub approval does not turn the status green.** The approval must be on the latest commit, from someone who is not the author and not an AgentX account, and the webhook must send **Pull request reviews** events. If `approvers` is set, the login must be in it.
+- **No card in required mode.** `ownerCard` may be `false`, or the agent routed to the repository already has the most cards waiting allowed. The log says "owner card not raised" and why. Approve on GitHub, or answer older cards first.
+- **Every pull request is "edge only".** `corePaths` is empty, or its patterns do not match. Paths are relative to the repository root, without a leading `/`.
+- **A core change was merged anyway.** The status is only advisory until `agentx/merge-policy` is a required check on the branch and admins cannot bypass it.
