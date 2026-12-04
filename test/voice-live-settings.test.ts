@@ -198,6 +198,16 @@ describe("Settings › Voice pane", () => {
     expect(ready).not.toContain("next release")
   })
 
+  it("carries the docs marks Mirage reads: one shot, the engine first and in focus, only on the live job (noqta/mirage#30)", () => {
+    const html = render(claude, { keys: { elevenlabs: true } })
+    const marks = [...html.matchAll(/<div (data-mirage-[^>]*)>/g)].map((m) => m[1])
+    expect(marks).toEqual([
+      'data-mirage-shot="voice-talk"',
+      'data-mirage-step="1" data-mirage-focus="" data-mirage-label="Talk engine"',
+      'data-mirage-step="3" data-mirage-label="Speaking voice"',
+    ])
+  })
+
   it("the workspace hint names both id forms, llm- and ws-", () => {
     expect(render(base)).toContain('placeholder="llm-… or ws-…"')
   })

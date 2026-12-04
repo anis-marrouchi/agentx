@@ -59,13 +59,17 @@ export default function VoicePane() {
         {q.isPending ? <SkeletonRows /> : q.isError ? (
           <ErrorLine text={`Could not read the voice settings: ${(q.error as Error).message}`} onRetry={() => q.refetch()} />
         ) : g && <>
+          {/* data-mirage-*: docs marks, read by Mirage's marks runner to make this group's docs still and loop (noqta/mirage#30). */}
+          <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
             {job("live")}
             {g.engine === "claude" && <>{job("stt")}{job("tts")}</>}
-            <SettingsRow
-              pane={PANE} row="vo-provider"
-              control={<Choice label={rowDef(PANE, "vo-provider").label} value={g.provider} options={PROVIDERS} disabled={off} className="h-8 w-[220px]" onChange={(provider) => save({ provider })} />}
-            />
+            <div data-mirage-step="3" data-mirage-label={rowDef(PANE, "vo-provider").label}>
+              <SettingsRow
+                pane={PANE} row="vo-provider"
+                control={<Choice label={rowDef(PANE, "vo-provider").label} value={g.provider} options={PROVIDERS} disabled={off} className="h-8 w-[220px]" onChange={(provider) => save({ provider })} />}
+              />
+            </div>
             {qwenMissing && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
                 Qwen Live needs its key and workspace below. Until then the orb talks turn by turn.
@@ -78,6 +82,7 @@ export default function VoicePane() {
             )}
             <WriteNote note={w.note} />
           </SettingsGroup>
+          </div>
 
           <SettingsGroup pane={PANE} row="keys">
             {keyed.map((p) => (
