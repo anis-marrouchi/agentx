@@ -137,6 +137,12 @@ describe("ElevenLabs gets words, not digits or ids (#3061)", () => {
       .toBe("The Mac is on version zero point three eight seven point zero, see.")
   })
 
+  it("keeps a time, percent, prerelease or AgentX id in inline code, not other code", () => {
+    expect(toSpeakable("At `06:41`, disk `87%`, on `0.388.0-rc.1`, see `prm-mwx2qbu9`."))
+      .toBe("At six forty-one, disk eighty-seven percent, on version zero point three eight eight point zero, see promise.")
+    expect(toSpeakable("Run `npm test` (`26a3c83d1`) and `req-docs` first.")).toBe("Run and first.")
+  })
+
   it("is safe to run twice, as the ElevenLabs calls do", () => {
     const once = speakable("PR #2851 is on 0.387.0 at 06:41Z, 87% done.")
     expect(sayNumbers(once)).toBe(once)
