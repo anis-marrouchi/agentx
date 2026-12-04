@@ -31,6 +31,7 @@ import { isQueued } from "@/agents/queued"
 import { LIMIT_NOTE, MAX_LIMIT_HOLDS, limitRetryAt, usageLimitHold } from "./usage-hold"
 import { taskTypeOf } from "@/agents/task-context"
 import { homeRefsOf, normalizeHome } from "./home"
+import { HOME_WINDOW_MS, crowdedHome } from "./home-owner"
 import { CACHE_TTL_MS } from "@/agents/prompt-cache"
 import { describeJobState, endStateInAnswer, stalledLine, type EndState } from "@/agents/run-state"
 import type { HandoffStore } from "./handoff-store"
@@ -319,6 +320,10 @@ export interface DelegationDeps {
   /** A hand-off was held for its callee's usage limit (#2467 item 2):
    *  tell the caller once, with a notice on its next run. */
   holdNotice?(rec: DelegationRecord, text: string): void
+  /** One owner per home (#2467 item 7): the most agents that may act on
+   *  one home in a day before a hand-off there names its one owner to the
+   *  callee. 0 or absent: off. Needs the table. */
+  homeAgentLimit?: number
   /** Upper bound for one delegation, start to answer. */
   timeoutMs: number
   /** Default true: a person-started delegation goes async on its own. */
@@ -647,6 +652,11 @@ export class DelegationManager {
   /** Hand-offs sent again after a restart (#2467), since this process
    *  began. No store. */
   private resentCount = 0
+  /** Crowded homes (#2467 item 7): when each was last logged, so the
+   *  warning is logged once a day per home, and how many hand-offs were
+   *  told of an owner since this process began. No store. */
+  private crowdedLogged = new Map<string, number>()
+  private crowdedCount = 0
   /** Hand-offs held for a usage limit (#2467 item 2): holds so far, and
    *  the timer that sends each again. In memory: a restart sends an open
    *  one again at boot (resendAfterBoot). */
@@ -805,7 +815,7 @@ export class DelegationManager {
       this.journal("record the hand-off", (s) => s.insert(record, record.startedAt), undefined)
     }
     try {
-      return this.launchStarted(record, opts)
+      return this.launchStarted(record, this.withOwnerNote(record, opts))
     } catch (e: any) {
       // Anything that throws after the insert ends the row (C3), or its key
       // stays taken and every repeat would join a run that never started.
@@ -918,7 +928,7 @@ export class DelegationManager {
     this.pendingById.set(id, record)
     // The asking run (#2145): the Hub lists this hand-off under it.
     const callerRun = opts.caller.taskId
-    this.remember({ id, caller: record.caller, callee: record.callee, peer: record.peer, status: "running", startedAt: record.startedAt, origin, ...(depth ? { depth } : {}), ...(callerRun ? { callerRun, request: clip(opts.message, 160) } : {}) })
+    this.remember({ id, caller: record.caller, callee: record.callee, peer: record.peer, status: "running", startedAt: record.startedAt, origin, ...(depth ? { depth } : {}), ...(callerRun ? { callerRun, request: clip(record.request, 160) } : {}) })
     // A deliver row is not an open request's hand-off nor a job: nobody
     // waits on it in a turn, so the request and job listeners stay out.
     // A none row has no caller turn either (#2007 piece 2).
@@ -1329,6 +1339,31 @@ export class DelegationManager {
    *  process began. */
   resentAfterRestart(): number {
     return this.resentCount
+  }
+
+  /** Hand-offs told of their home's owner (#2467 item 7) since start. */
+  crowdedHomeNotes(): number {
+    return this.crowdedCount
+  }
+
+  /** A hand-off on a home more than `homeAgentLimit` agents acted on in
+   *  the last day (#2467 item 7), its own row included: the callee's
+   *  message starts with the count and the home's one owner. The warning
+   *  is logged once a day per home. Anything else: `opts` as they are. */
+  private withOwnerNote<T extends { message: string }>(record: DelegationRecord, opts: T): T {
+    const limit = this.deps.homeAgentLimit ?? 0
+    if (!record.home || limit <= 0) return opts
+    const now = this.now()
+    const home = record.home
+    const crowd = this.journal("read the agents on a home", (s) => crowdedHome(s.homeActors(home, now - HOME_WINDOW_MS), home, limit, record.callee), null)
+    if (!crowd) return opts
+    this.crowdedCount++
+    const last = this.crowdedLogged.get(home)
+    if (last === undefined || now - last >= HOME_WINDOW_MS) {
+      this.crowdedLogged.set(home, now)
+      this.deps.log(`[delegation ${record.id}] ${crowd.agents.length} agents acted on ${home} in the last day (most ${limit}); owner ${crowd.owner}`)
+    }
+    return { ...opts, message: `${crowd.note}\n${opts.message}` }
   }
 
   /** Hand-offs held for their callee's usage limit (#2467 item 2), since

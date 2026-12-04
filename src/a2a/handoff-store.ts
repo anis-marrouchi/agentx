@@ -435,6 +435,17 @@ export class HandoffStore {
     return rows.map(summaryOf)
   }
 
+  /** Who asked and who was asked on `home` since `since` (#2467 item 7):
+   *  one range read on idx_handoffs_started. Rows joined to an open one
+   *  were never written, so a repeat is not counted twice. */
+  homeActors(home: string, since: number): Array<{ caller: string; callee: string; startedAt: number }> {
+    const rows = this.sql(`
+      SELECT caller, callee, started_at FROM handoffs
+      WHERE started_at >= ? AND home = ? AND caller IS NOT NULL AND callee IS NOT NULL
+    `).all(since, home) as Array<{ caller: string; callee: string; started_at: number }>
+    return rows.map((r) => ({ caller: r.caller, callee: r.callee, startedAt: r.started_at }))
+  }
+
   /** A row with its record: inserted, or filled in when it is a done-only
    *  row imported from a compacted file. */
   private withRecord(rec: DelegationRecord, at: number, source: "db" | "file"): void {
