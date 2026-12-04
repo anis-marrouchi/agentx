@@ -409,7 +409,7 @@ export function RightTabs({ threadId = null, inSheet = false }: { threadId?: str
 
 export interface SimpleShellProps extends SideMenuProps {
   /** The agents of this Hub, for the chat (/api/agents). Without `model`,
-   *  the menu lists them as not working today. */
+   *  the menu lists them as off today. */
   agents?: ShellAgent[]
   /** The task opened in the Tasks pane, or the item in Waiting on you (`open=` in the hash). */
   openTask?: string | null

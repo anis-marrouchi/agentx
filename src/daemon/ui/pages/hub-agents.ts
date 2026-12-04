@@ -2,7 +2,7 @@
 //
 // One agent list (R26), grouped by state in the one order of orca-design
 // recipes §9 (the approved side-menu mock, #2101): Needs you (waiting on
-// you, then failed today), Working, Done today, Not working today. No
+// you, then failed today), Working, Done today, Off today. No
 // filter chips and no machine tag (the mock dropped both). Each row is two
 // lines: a neutral face (initials) and the name with its age, then the
 // state icon and what it is doing. One click opens its chat
@@ -452,7 +452,7 @@ export interface HaOpen {
   needs?: boolean
   /** Working shows every row, not the first 3. */
   working?: boolean
-  /** Not working today shows its rows. */
+  /** Off today shows its rows. */
   idle?: boolean
   /** Working shows its rows (open unless false: it is the live group). */
   work?: boolean
@@ -471,7 +471,7 @@ export function haGroups(): Array<{ id: string; fold: string; more: string; cap:
     { id: "needs", fold: "needs", more: "needsAll", cap: 5, label: "Needs you", states: ["needs", "failed"] },
     { id: "working", fold: "work", more: "working", cap: 3, label: "Working", states: ["working"] },
     { id: "done", fold: "done", more: "", cap: 0, label: "Done today", states: ["done"] },
-    { id: "idle", fold: "idle", more: "", cap: 0, label: "Not working today", states: ["idle"] },
+    { id: "idle", fold: "idle", more: "", cap: 0, label: "Off today", states: ["idle"] },
   ]
 }
 

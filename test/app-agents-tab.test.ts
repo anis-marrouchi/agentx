@@ -76,7 +76,7 @@ describe("the rows the phone draws", () => {
     expect(out).not.toContain("data-ha-run")
   })
 
-  it("keep Needs you and Not working today closed until opened", () => {
+  it("keep Needs you and Off today closed until opened", () => {
     const closed = haListHtml(model, "", { needs: false, working: false, idle: false }, esc, age)
     expect(closed).toContain('<details class="ha__fold" data-key="g:needs" data-ha-open="needs">')
     expect(closed).toContain('data-ha-open="idle">')

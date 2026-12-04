@@ -6,7 +6,7 @@
 //   AgentX Hub · Collapse          the header; on a phone, the Sheet's X
 //   Search agents and pages ⌘K     narrows the menu; Enter opens the first
 //   AGENTS                         one list, grouped by state: Needs you,
-//                                  Working, Done today, Not working today;
+//                                  Working, Done today, Off today;
 //                                  each group folds from its header with its
 //                                  count, live ones show 3 then Show all (N)
 //   WORKSPACE                      the shell's items (shell.ts), Waiting on
