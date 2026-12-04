@@ -132,7 +132,7 @@ export class MergeReadyCue {
   }
 
   /** A comment on an issue or PR. Only a reviewer's PASS counts. */
-  async onComment(e: { action: string; repo: string; number: number; body: string; isPullRequest?: boolean }): Promise<boolean> {
+  async onComment(e: { action: string; repo: string; number: number; body: string; login: string; isPullRequest?: boolean }): Promise<boolean> {
     const cfg = this.deps.config()
     if (!cfg.enabled || e.isPullRequest === false) return false
     if (e.action !== "created" && e.action !== "edited") return false
@@ -140,6 +140,12 @@ export class MergeReadyCue {
     if (!by || !cfg.reviewers.includes(by)) return false
     const { pass, shas } = readVerdict(e.body)
     if (!pass) return false
+    // The mark is plain text: on a public repo anyone can type it. Only a
+    // comment posted by an AgentX account counts.
+    if (!e.login || !this.deps.isAgentLogin(e.login)) {
+      this.log(`${e.repo}#${e.number}: PASS mark from non-agent login ${e.login || "(none)"}; no cue`)
+      return false
+    }
     const pr = await this.deps.github.getPullRequest(e.repo, e.number)
     const head = (pr.headSha ?? "").toLowerCase()
     if (!shas.some((s) => head.startsWith(s))) {
@@ -195,7 +201,7 @@ export class MergeReadyCue {
     this.sent.set(key, pass)
     this.deps.publish({
       name: MERGE_READY_EVENT,
-      summary: `${key} is ready to merge: Ready, review passed by ${by} on head ${pr.headSha.slice(0, 8)}. Merge that head on green CI.`,
+      summary: `${key} is ready to merge: Ready, review passed by ${by} on head ${pr.headSha.slice(0, 8)}. Merge that head when CI and agentx/merge-policy are green; a core change also needs a person's approval.`,
       ...(pr.url ? { ref: pr.url } : {}),
     })
     this.deps.journal.append({

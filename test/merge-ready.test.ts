@@ -39,7 +39,7 @@ function setup(opts: { draft?: boolean; head?: string; reviews?: PolicyReview[];
   return { cue, pr, sent, journal, tick: (ms: number) => { now += ms } }
 }
 
-const comment = (body: string, extra: Record<string, unknown> = {}) => ({ action: "created", repo: REPO, number: 7, body, isPullRequest: true, ...extra })
+const comment = (body: string, extra: Record<string, unknown> = {}) => ({ action: "created", repo: REPO, number: 7, body, isPullRequest: true, login: "acme-agentx", ...extra })
 
 describe("readVerdict", () => {
   it("reads the PASS formats reviewers write", () => {
@@ -87,6 +87,14 @@ describe("MergeReadyCue", () => {
     await cue.onComment(comment(`PASS on \`9fdd8901\`\n${MARK}`, { isPullRequest: false }))
     await cue.onComment(comment(`PASS on \`9fdd8901\`\n${MARK}`, { action: "deleted" }))
     expect(sent).toHaveLength(0)
+  })
+
+  it("ignores a marked PASS on the head from a login that is not an AgentX account (spoofed mark)", async () => {
+    const { cue, sent, journal } = setup()
+    expect(await cue.onComment(comment(`**Review: PASS** on head \`9fdd8901\`\n${MARK}`, { login: "stranger" }))).toBe(false)
+    expect(await cue.onComment(comment(`PASS on \`9fdd8901\`\n${MARK}`, { login: "" }))).toBe(false)
+    expect(sent).toEqual([])
+    expect(journal.rows).toEqual([])
   })
 
   it("needs the PASS to name the current head: an older head or none sends nothing", async () => {
