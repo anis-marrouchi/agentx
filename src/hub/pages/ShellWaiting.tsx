@@ -6,7 +6,7 @@
 // and answers it there (NeedsWizard.tsx AnswerBar). "Go through them" opens
 // the wizard: one at a time, most urgent first (#2499 part 2).
 import { skipToken, useQuery } from "@tanstack/react-query"
-import { useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { apiGet } from "../api"
 import { AgentName } from "../feed/parts"
 import { stamp } from "../feed/model"
@@ -19,6 +19,7 @@ import {
 } from "../waiting"
 import { navigate } from "../router"
 import { AnswerBar, NeedsWizard } from "./NeedsWizard"
+import { AskPanel } from "./AskPanel"
 import { Badge, Button, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, buttonVariants, cn } from "../ui"
 
 /** An agent's display name by its id, from the live snapshot the shell
@@ -87,7 +88,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  *  recommendation, what is known and what each answer does, then the
  *  answers (AnswerBar, back to the list once sent). Times are relative,
  *  the full stamp in the tooltip (#2557 W6, W8). */
-export function WaitingDetail({ item, now = Date.now(), actions }: { item: WaitingItem; now?: number; actions?: ReactNode }) {
+export function WaitingDetail({ item, now = Date.now(), actions, onAsk }: {
+  item: WaitingItem; now?: number; actions?: ReactNode
+  /** Ask the agent that raised it (#2499 part 1). */
+  onAsk?: (item: WaitingItem) => void
+}) {
   const soon = waitingSoon(item, now)
   const nameOf = useAgentNameOf()
   const asked = item.askedAt ? Date.parse(item.askedAt) : NaN
@@ -124,7 +129,7 @@ export function WaitingDetail({ item, now = Date.now(), actions }: { item: Waiti
         ) : null}
         {!item.said && !item.facts && !item.recommend && !item.yes && !item.no && !item.expires ? <Field label="Details">Nothing more on record.</Field> : null}
       </dl>
-      {actions ?? <AnswerBar item={item} onSent={() => navigate({ page: "home", pane: "waiting" })} />}
+      {actions ?? <AnswerBar item={item} onAsk={onAsk} onSent={() => navigate({ page: "home", pane: "waiting" })} />}
     </article>
   )
 }
@@ -173,9 +178,15 @@ export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?
   // The wizard keeps the list it opened with; `live` is what still waits.
   const [walk, setWalk] = useState<WaitingItem[] | null>(null)
   const live = useMemo(() => (list ? new Set(list.items.map((i) => i.key)) : null), [list])
-  const close = () => { setWalk(null); void q.refetch() }
+  const close = () => { setWalk(null); setAsking(null); void q.refetch() }
+  // Ask the agent (#2499 part 1): one panel beside the item, for the item
+  // it was opened on; it closes when the item in view changes.
+  const [asking, setAsking] = useState<WaitingItem | null>(null)
+  const stopAsking = useCallback(() => setAsking(null), [])
+  useEffect(() => { setAsking(null) }, [open])
   return (
-    <section aria-label="Waiting on you" data-shell="waiting" className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0">
+    <section aria-label="Waiting on you" data-shell="waiting" className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
         {open || walk ? (
@@ -195,16 +206,18 @@ export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?
         ) : null}
       </header>
       <div className={cn("mx-auto min-h-0 w-full max-w-[784px] flex-1 overflow-y-auto px-4 py-4")}>
-        {walk ? <NeedsWizard items={walk} live={live} onClose={close} />
+        {walk ? <NeedsWizard items={walk} live={live} onClose={close} onAsk={setAsking} asking={!!asking} />
           : open ? (
           q.isError ? <WaitingBody error={errText(q.error)} onRetry={() => void q.refetch()} />
             : !list ? <Skeleton className="h-16 w-full" />
             : !item ? <EmptyState title="No longer waiting" action={<a className="text-sm text-link hover:underline" href={waitingHref()}>Waiting on you</a>}>It was answered, put off for later, or it expired.</EmptyState>
-            : <WaitingDetail item={item} />
+            : <WaitingDetail item={item} onAsk={setAsking} />
         ) : (
           <WaitingBody list={list} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
         )}
       </div>
     </section>
+    {asking ? <AskPanel key={asking.key} item={asking} onClose={stopAsking} /> : null}
+    </div>
   )
 }
