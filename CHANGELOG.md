@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.387.0](https://github.com/anis-marrouchi/agentx/compare/v0.386.0...v0.387.0) (2026-12-04)
+
+
+### Features
+
+* **a2a:** one owner per home - warn over 5 agents a day, name the owner ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 7) ([#3058](https://github.com/anis-marrouchi/agentx/issues/3058)) ([72a8f9a](https://github.com/anis-marrouchi/agentx/commit/72a8f9a30d39d37580d9d3e9dfed983ebf0d4602))
+* **hub:** docs marks on Settings › Voice for Mirage (noqta/mirage[#30](https://github.com/anis-marrouchi/agentx/issues/30)) ([#3057](https://github.com/anis-marrouchi/agentx/issues/3057)) ([523af83](https://github.com/anis-marrouchi/agentx/commit/523af83c6e90219ada95cec196b21a0b6374026a))
+* **notify:** owner attention budget - daily cap, second digest, one name per item ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 6) ([#3052](https://github.com/anis-marrouchi/agentx/issues/3052)) ([84e78d5](https://github.com/anis-marrouchi/agentx/commit/84e78d5d3c1b28616a17cebf9c9474738acae92e))
+
 ## [0.386.0](https://github.com/anis-marrouchi/agentx/compare/v0.385.0...v0.386.0) (2026-12-03)
 
 
