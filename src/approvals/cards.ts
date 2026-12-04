@@ -3,7 +3,9 @@ import { resolve } from "path"
 import { recordAnswered } from "./answered"
 import { answerLines, buildChoices, draftFor, isNoChoice, resolveAnswer, type CardChoices } from "./choices"
 import { cronGoalLines, isRetroOrigin, numberLines, sourceConsentLines, originLines, RETRO_NONE, retroApproved, retroCheckLines, retroLines, type CardOrigin } from "./origin"
-import { cardRuleBreak, FOLLOWUP_KINDS, followupBudgetRefusal, type FollowupKind } from "./screen-gate"
+import { cardRuleBreak, FOLLOWUP_KINDS, followupBudgetRefusal, plainCardBreak, type FollowupKind } from "./screen-gate"
+import { countPlainRefusal } from "./plain-count"
+import { logger } from "@/utils/logger"
 
 // --- Decision cards: what an agent asks the operator ---
 //
@@ -339,7 +341,14 @@ export function createCard(
   if (!built.ok) return built
   // The screen gate (#394): refused here, the reason goes back to the author.
   const broken = cardRuleBreak(built.card)
-  if (broken) return { ok: false, error: broken }
+  if (broken) {
+    // Refused for not being plain (#2499 part 3): counted per agent and day.
+    if (broken === plainCardBreak(built.card)) {
+      const failed = countPlainRefusal(root, built.card.raised_by, opts.now ?? Date.now())
+      if (failed) logger.warn(`[approvals] ${failed}`)
+    }
+    return { ok: false, error: broken }
+  }
   if (built.card.followup) {
     const full = followupBudgetRefusal(listCards(root), built.card.followup, opts.now ?? Date.now())
     if (full) return { ok: false, error: full }

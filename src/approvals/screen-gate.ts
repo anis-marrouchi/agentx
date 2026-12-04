@@ -51,6 +51,49 @@ export function referenceOnlyTitle(title: string): string | null {
   return `title is only a reference ("${title.trim()}"); say what it is in plain words, and put the link in the body or source`
 }
 
+// --- Plain cards (#2499 part 3) ---
+//
+// A card makes sense on its own. "Do you want items 3, 6, 7 and 8 started
+// after 1 and 2, in the order the issue gives?" passed the title check and
+// still could not be answered without opening something else. So the
+// question and each choice are held to it too: no bare references (links
+// belong in `source`), no words that point at something to look up, and
+// no choice that is only a letter or a number. Script only, nothing is
+// rewritten: the agent gets the reason and the words it used.
+const POINTERS: RegExp[] = [
+  // A capital letter only: "option B" points, "one step a day" does not.
+  /\b(?:[Ii]tems?|[Ss]teps?|[Pp]oints?|[Oo]ptions?)\s+(?:\d+|[A-Z])\b(?:\s*(?:,|and|or|&)\s*(?:\d+|[A-Z])\b)*/g,
+  /\bthe\s+(?:issue|PR|MR|ticket|thread)\b/gi,
+  /\b(?:the|see|listed|mentioned|as|list|table|message|comment|one)\s+above\b/gi,
+  /\bas\s+discussed\b/gi,
+]
+const BARE_CHOICE = /^\s*(?:[A-Za-z]|\d+)\s*[).:]?\s*$/
+
+/** What in `text` points at something the owner must look up. */
+export function pointerWords(text: string): string[] {
+  const found: string[] = []
+  for (const re of [...REFERENCES, ...POINTERS]) for (const m of text.matchAll(re)) found.push(m[0].trim())
+  return [...new Set(found)]
+}
+
+/** Why the question or a choice does not stand on its own, or null.
+ *  Daemon-raised cards (with an origin) are written by code and kept plain
+ *  by their own tests; a request's card is its agent's words, so it is held
+ *  to this like any other card. */
+export function plainCardBreak(card: { ask?: string; choices?: string[]; origin?: { kind: string } }): string | null {
+  if (card.origin && card.origin.kind !== "request") return null
+  const ask = typeof card.ask === "string" ? card.ask : ""
+  const inAsk = pointerWords(ask)
+  if (inAsk.length) return `the question points at something the owner must look up (${inAsk.map((w) => `"${w}"`).join(", ")}); say it in plain words, and put any link in source`
+  for (const c of card.choices ?? []) {
+    if (typeof c !== "string") continue
+    if (BARE_CHOICE.test(c)) return `choice "${c.trim()}" is only a letter or a number; write each choice out in words`
+    const words = pointerWords(c)
+    if (words.length) return `choice "${c.trim()}" points at something the owner must look up (${words.map((w) => `"${w}"`).join(", ")}); write it out in words`
+  }
+  return null
+}
+
 /** Why this card may not go on the owner's screen, or null. */
 export function cardRuleBreak(card: { title?: string; ask?: string; choices?: string[]; origin?: { kind: string } }): string | null {
   // A card file written by hand or by an older build may miss either:
@@ -67,7 +110,7 @@ export function cardRuleBreak(card: { title?: string; ask?: string; choices?: st
   if (ask.length > SCREEN_LIMITS.ask) return `ask is longer than ${SCREEN_LIMITS.ask} characters`
   if ((ask.match(/\?/g) ?? []).length > 1) return "ask holds more than one question: one card asks one thing"
   if ((card.choices?.length ?? 0) > SCREEN_LIMITS.answers) return `more than ${SCREEN_LIMITS.answers} choices`
-  return null
+  return plainCardBreak(card)
 }
 
 /** Why an agent's `agentx notify` may not go on the owner's screen, or
