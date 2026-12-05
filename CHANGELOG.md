@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.392.0](https://github.com/anis-marrouchi/agentx/compare/v0.391.0...v0.392.0) (2026-12-05)
+
+
+### Features
+
+* **cli-switch:** rerun a turn off Antigravity when its limit hits mid-turn ([#3077](https://github.com/anis-marrouchi/agentx/issues/3077)) ([#3080](https://github.com/anis-marrouchi/agentx/issues/3080)) ([ef3b2ec](https://github.com/anis-marrouchi/agentx/commit/ef3b2ecf40bf5bf0136efe440463bbacfaa7283c))
+* **hub:** draw OpenUI answer blocks with Hub parts ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) PR 1) ([#3090](https://github.com/anis-marrouchi/agentx/issues/3090)) ([c86f445](https://github.com/anis-marrouchi/agentx/commit/c86f445eb33c6e0cf671baadf943c9d15e944290))
+
 ## [0.391.0](https://github.com/anis-marrouchi/agentx/compare/v0.390.0...v0.391.0) (2026-12-05)
 
 
