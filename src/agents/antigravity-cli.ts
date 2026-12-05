@@ -92,7 +92,8 @@ export function agyRetryAt(text: string, now: number): number | undefined {
  *  text argument (a path, a command), already redacted (#3077). */
 function stepLine(name: string, input: Record<string, unknown>): string {
   const arg = Object.values(input).find((v): v is string => typeof v === "string" && v.trim() !== "")
-  return arg ? `${name} ${arg.replace(/\s+/g, " ").slice(0, 120)}` : name
+  // Redacted whole, before the cut, so a token is never split past the matcher.
+  return arg ? `${name} ${redactSecrets(arg.replace(/\s+/g, " ")).slice(0, 120)}` : name
 }
 
 export interface AgyUsage {

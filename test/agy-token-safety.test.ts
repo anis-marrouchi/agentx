@@ -201,3 +201,18 @@ describe("agy tokens: repo", () => {
     expect(hits).toBe("")
   })
 })
+
+describe("agy tokens: the move memo (#3077 B1)", () => {
+  it("redacts a token in a tool step before it is pinned to the new session", async () => {
+    const { agyMoveMemo } = await import("../src/agents/agy-move-memo")
+    const s = new AgyStream()
+    for (const l of [
+      step({ step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: `curl -H "Authorization: Bearer ${ACCESS}" https://x.test` } } }),
+      step({ step_index: 1, state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: `curl -H "Authorization: Bearer ${ACCESS}" https://x.test` }, output: "ok" } }),
+    ]) s.push(l)
+    expect(s.toolSteps[0]).toContain("[redacted]")
+    const memo = agyMoveMemo({ request: "call the API", steps: s.toolSteps, partial: s.text || undefined }, "claude", "quota")
+    expect(memo).toContain("run_command curl")
+    expect(leaks(memo)).toBe(false)
+  })
+})

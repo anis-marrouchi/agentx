@@ -1850,7 +1850,8 @@ export async function executeAntigravityCli(
       else if (stream.error) errMsg = stream.error
       else if (r.code === "ENOENT" || /ENOENT|spawn agy/i.test((r.shortMessage || "") + " " + stderrText)) errMsg = agyMissingMessage()
       else errMsg = stderrText.trim() || `Antigravity CLI exited with code ${r.exitCode ?? "unknown"}`
-      const work = { steps: stream.toolSteps, partial: stream.text.trim() || undefined }
+      // The memo is pinned and sent to another CLI: redact it here too (#3077 B1).
+      const work = { steps: stream.toolSteps, partial: redactSecrets(stream.text.trim()) || undefined }
       // agy's quota error is plain text the Anthropic map does not know: it
       // is a rate_limit, so the CLI switch can move the chat (#3077).
       if (!r.timedOut && agyQuotaError(errMsg)) {
