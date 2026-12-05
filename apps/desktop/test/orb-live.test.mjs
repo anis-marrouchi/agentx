@@ -133,6 +133,16 @@ test("dropped after it started: ended with fallback and a note; the person's sto
   assert.equal(b.seen.ended[0].reason, "connection_lost")
   assert.equal(b.seen.ended[0].fallback, true)
 
+  // #3106: a socket error with no close after it still ends the talk.
+  const e = link()
+  const s4 = e.l.start("ws://x/voice/live", TOKEN)
+  e.ws().text({ type: "ready" })
+  await s4
+  e.ws().onerror({})
+  assert.equal(e.l.busy, false)
+  assert.deepEqual(e.seen.ended.map((x) => [x.reason, x.fallback]), [["socket error", true]])
+  assert.ok(e.seen.logs.includes("orb live: ended (socket error)"))
+
   const c = link()
   const s3 = c.l.start("ws://x/voice/live", TOKEN)
   c.ws().text({ type: "ready" })

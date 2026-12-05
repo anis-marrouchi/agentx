@@ -170,7 +170,9 @@ export class LiveLink {
         else if (ev.type === "said" && typeof ev.text === "string" && ev.text.trim()) this.h.said(ev.text.trim().slice(0, LIVE_SAID_MAX))
       }
       ws.onerror = () => {
-        if (!settled) fail("socket error", "Live voice could not reach AgentX. I'll carry on turn by turn.")
+        if (!settled) return fail("socket error", "Live voice could not reach AgentX. I'll carry on turn by turn.")
+        // An error may come with no close after it (#3106): end the talk here.
+        this.finish("socket error", true, this.lastNote || LOST_NOTE)
       }
       ws.onclose = (e) => {
         const code = (e as { code?: unknown } | null)?.code
