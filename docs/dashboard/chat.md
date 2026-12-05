@@ -77,6 +77,12 @@ The browser remembers which conversation was open; the conversations themselves 
 
 The workflow editor has its own assistant, **Ask AI to build…**, which proposes workflows. See [Describe what you want](../automations/describe-it.md).
 
+## Answer a form in a reply
+
+When an agent's reply in Hub chat shows a form (for example trip dates and a city), fill in the fields and select its button. Your answers go to the agent as your next message in that chat, one line per field, and the form shows **Sent to the chat.** The button sends once: a second tap, or a tap while it is sending, sends nothing. If it shows **Not sent. Try again.**, select the button again.
+
+A form is filled in only in Hub chat (in the browser or in the desktop app). While the reply is still being written, and anywhere else a form is shown, its fields are locked and it says **Answer in the chat for now.**
+
 ## Check it worked
 
 1. **Browser:** open the panel. The **Agent** list shows your agents (not **Loading agents…**).

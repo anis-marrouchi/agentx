@@ -3,12 +3,13 @@
 // for state); OpenUI only reads the arguments and places the parts. A part's
 // arguments are positional, in the order of its props below, so the order
 // is part of the language the agent writes: add new props at the end.
-import { createElement } from "react"
-import { createLibrary, defineComponent, z } from "./openui"
+import { createElement, useContext, useRef, useState } from "react"
+import { createLibrary, defineComponent, steps, useIsStreaming, z } from "./openui"
+import { AnswerSendContext, askedBy, formMessage, sendGate } from "./answer-send"
 import { cn } from "../ui/cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
 import { DataView, UsageMeter, type UsageWindowPart } from "../ui/views"
-import type { FC, ReactNode } from "react"
+import type { FC, FormEvent, ReactNode } from "react"
 import type { Schema } from "./openui"
 
 type Draw<P> = FC<{ props: P; renderNode: (value: unknown) => ReactNode }>
@@ -17,7 +18,12 @@ type Draw<P> = FC<{ props: P; renderNode: (value: unknown) => ReactNode }>
  *  streams, a part can arrive half written (a chart series with no values
  *  yet), and it waits instead of breaking the answer. */
 function part<P>(config: { name: string; description: string; props: Schema; component: Draw<P> }) {
-  const fits = (v: unknown) => (config.props as unknown as { safeParse(v: unknown): { success: boolean } }).safeParse(v).success
+  // An action arrives already turned into a plan of steps, which is not
+  // the shape its schema describes, so it is left out of the check.
+  const fits = (v: unknown) => {
+    const { action: _plan, ...rest } = (v ?? {}) as Record<string, unknown>
+    return (config.props as unknown as { safeParse(v: unknown): { success: boolean } }).safeParse(rest).success
+  }
   const Whole = config.component
   const component: Draw<P> = (a) => (fits(a.props) ? <Whole {...a} /> : null)
   return defineComponent<P>({ ...config, component })
@@ -187,11 +193,56 @@ const Cards = part<{ items: { title: string; body?: string; meta?: string }[] }>
 
 const FIELD = "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
 
-/** Drawn only: a form's answers cannot be sent yet (#3081 PR 3), so its
- *  fields and button are disabled and the help line says how to answer. */
-const Form = part<{ title: string; fields: { label: string; kind: "text" | "number" | "date" | "select"; options?: string[]; placeholder?: string }[]; submit?: string }>({
+type FormProps = { title: string; fields: { label: string; kind: "text" | "number" | "date" | "select"; options?: string[]; placeholder?: string }[]; submit?: string; action?: unknown }
+
+const FORM_NOTE = { idle: "", sending: "Sending…", sent: "Sent to the chat.", failed: "Not sent. Try again.", off: "Answer in the chat for now." }
+
+/** Sending (#3081 PR 3): the button sends the answers as the next message
+ *  of the chat, once. The lead line is the @ToAssistant message, or the
+ *  form's title. Where the page gives no send, or while the answer is
+ *  still written, the form is drawn only. */
+function AnswerForm({ props }: { props: FormProps }) {
+  const send = useContext(AnswerSendContext)
+  const streaming = useIsStreaming()
+  const gate = useRef(sendGate()).current
+  const [note, setNote] = useState<keyof typeof FORM_NOTE>("idle")
+  const live = !!send && !streaming
+  const locked = !live || note === "sending" || note === "sent"
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    // A second tap before the button locks sends nothing (sendGate).
+    if (!send || gate.state !== "idle") return
+    const data = new FormData(e.currentTarget)
+    const asked = askedBy(props.action)
+    const message = formMessage(asked?.message ?? props.title, props.fields.map((f, i) => [f.label, String(data.get("f" + i) ?? "")]), asked?.context)
+    setNote("sending")
+    void gate.run(() => send(message)).then((ok) => setNote(ok ? "sent" : "failed"))
+  }
+  const shown = live ? FORM_NOTE[note] : FORM_NOTE.off
+  return (
+    <form data-slot="answer-form" aria-label={props.title} onSubmit={onSubmit} className="flex flex-col gap-3 rounded-xl border border-border p-4 shadow-xs">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-[13px] font-medium">{props.title}</h3>
+        <p role="status" className="text-xs text-muted-foreground empty:hidden">{shown}</p>
+      </div>
+      {props.fields.map((f, i) => (
+        <label key={i} className="flex flex-col gap-1.5 text-xs">
+          <span>{f.label}</span>
+          {f.kind === "select"
+            ? <select name={"f" + i} disabled={locked} className={FIELD}>{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
+            : <input name={"f" + i} disabled={locked} type={f.kind} placeholder={f.placeholder} className={FIELD} />}
+        </label>
+      ))}
+      <button type="submit" disabled={locked} className="inline-flex h-9 items-center justify-center self-start rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50">
+        {props.submit ?? "Send"}
+      </button>
+    </form>
+  )
+}
+
+const Form = part<FormProps>({
   name: "Form",
-  description: "Fields the user should fill in",
+  description: "Fields the user should fill in; the button sends the answers as the user's next message",
   props: z.object({
     title: z.string(),
     fields: z.array(z.object({
@@ -201,26 +252,9 @@ const Form = part<{ title: string; fields: { label: string; kind: "text" | "numb
       placeholder: z.string().optional(),
     })).min(1),
     submit: z.string().optional().describe("The button's words, default Send"),
+    action: z.union([steps.ToAssistant.ref]).optional().describe("The first line of the message sent, default the title"),
   }),
-  component: ({ props }) => (
-    <form data-slot="answer-form" aria-label={props.title} onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-3 rounded-xl border border-border p-4 shadow-xs">
-      <div className="flex flex-col gap-0.5">
-        <h3 className="text-[13px] font-medium">{props.title}</h3>
-        <p className="text-xs text-muted-foreground">Answer in the chat for now.</p>
-      </div>
-      {props.fields.map((f, i) => (
-        <label key={i} className="flex flex-col gap-1.5 text-xs">
-          <span>{f.label}</span>
-          {f.kind === "select"
-            ? <select disabled className={FIELD}>{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
-            : <input disabled type={f.kind} placeholder={f.placeholder} className={FIELD} />}
-        </label>
-      ))}
-      <button type="submit" disabled className="inline-flex h-9 items-center justify-center self-start rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50">
-        {props.submit ?? "Send"}
-      </button>
-    </form>
-  ),
+  component: ({ props }) => <AnswerForm props={props} />,
 })
 
 const PARTS = [Text, Usage, MetricsRow, Chart, Cards, Form]

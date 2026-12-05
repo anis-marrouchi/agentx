@@ -26,6 +26,7 @@ import { SideMenu, SideRail, type SideMenuProps } from "../shell/SideMenu"
 import { Composer, sayAnswer, type ComposerSend } from "../shell/Composer"
 import { FilesPanel } from "../shell/FilesPanel"
 import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQuestions"
+import { AnswerSendContext } from "../shell/answer-send"
 import { liveAnswer, storedAnswer, useTaskStream } from "../shell/chat-stream"
 import { hubAgentsUrl, idleModel, readMenuRail, saveMenuRail, shellShortcut, type HaAsk, type HaModel, type HaRow } from "../shell/menu"
 import { LatestConversation } from "../shell/LatestConversation"
@@ -300,6 +301,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
     setError("")
     return send.mutateAsync(s).then(() => true, () => false)
   }
+  const answerSend = agent ? (message: string) => onSend({ message }) : null
   // Stop ends the running reply (POST /api/task/action kind=cancel, as the
   // old Hub chat and the feed do); the thread read then shows how it ended.
   const stop = useMutation({
@@ -352,27 +354,30 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto">
           <div className="mx-auto flex max-w-[760px] flex-col gap-4 px-4 py-6" aria-live="polite" data-shell="messages">
-            {agent && asking ? <AgentQuestions agentId={agent.id} list={questions} whole={whole} onWhole={setWhole} onAnswered={onAnswered} /> : null}
-            {!agent ? (
-              <EmptyState title="Pick an agent to chat with">Your agents are in the side menu.</EmptyState>
-            ) : !showThread ? null : thread.isLoading ? (
-              <AfSkeletonRows />
-            ) : messages.length === 0 ? (
-              <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
-                <h2 className="text-base font-semibold">Ask {agent.name} anything</h2>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {SUGGESTIONS.map((q) => (
-                    <Button key={q} variant="outline" size="sm" className="rounded-full" data-shell="suggestion" disabled={send.isPending} onClick={() => { void onSend({ message: q }) }}>{q}</Button>
-                  ))}
+            {/* A form in an answer sends the next message here (#3081 PR 3). */}
+            <AnswerSendContext.Provider value={answerSend}>
+              {agent && asking ? <AgentQuestions agentId={agent.id} list={questions} whole={whole} onWhole={setWhole} onAnswered={onAnswered} /> : null}
+              {!agent ? (
+                <EmptyState title="Pick an agent to chat with">Your agents are in the side menu.</EmptyState>
+              ) : !showThread ? null : thread.isLoading ? (
+                <AfSkeletonRows />
+              ) : messages.length === 0 ? (
+                <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
+                  <h2 className="text-base font-semibold">Ask {agent.name} anything</h2>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {SUGGESTIONS.map((q) => (
+                      <Button key={q} variant="outline" size="sm" className="rounded-full" data-shell="suggestion" disabled={send.isPending} onClick={() => { void onSend({ message: q }) }}>{q}</Button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : messages.map((m, i) => (
-              <ChatTurn
-                key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
-                onRetry={m.status === "error" ? retry(i) : undefined} who={who}
-                asked={m.role === "assistant" ? askedBefore(messages, i) : null}
-              />
-            ))}
+              ) : messages.map((m, i) => (
+                <ChatTurn
+                  key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
+                  onRetry={m.status === "error" ? retry(i) : undefined} who={who}
+                  asked={m.role === "assistant" ? askedBefore(messages, i) : null}
+                />
+              ))}
+            </AnswerSendContext.Provider>
           </div>
         </div>
         {away ? (
