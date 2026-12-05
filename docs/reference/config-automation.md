@@ -427,7 +427,7 @@ Agents ringing you for a live voice call on AgentX Voice and your phone. See [Ca
 | `calls.callback.enabled` | boolean | `true` | The agent calls you back when a request you asked for yourself is done, waits on you or needs your attention, and took longer than `calls.callback.afterMinutes`. Not limited by `calls.allow`. See [When an agent calls you back](/dashboard/calls#when-an-agent-calls-you-back). |
 | `calls.callback.afterMinutes` | number (0–1440) | `3` | Requests shorter than this don't call back, unless the request says "call me when it's done". |
 | `calls.callback.quietWhenFocus` | boolean | `true` | In Focus a call-back doesn't ring: it is kept as a missed call, and its notice waits until Focus ends. |
-| `calls.callback.pauseAfterHangupSeconds` | number (0–3600) | `120` | After you hang up a call, a call-back waits this long before it rings, and call-backs in that time join it. `0` rings at once. |
+| `calls.callback.pauseAfterHangupSeconds` | number (0–3600) | `600` | After you hang up a call or end a live talk, a call-back waits this long before it rings, and call-backs in that time join it. A critical request rings at once. `0` rings at once. |
 | `calls.phone.appUrl` | string (an origin) | unset | The address your phone opens the app at, such as `https://my-mac.example.ts.net`. With ntfy, a tap on the call opens it in the phone app. Also used for what a tap on an ntfy notification opens when `notifications.publicUrl` is unset. Not needed for Web Push. |
 
 ## `approvals`

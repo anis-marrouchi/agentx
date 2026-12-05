@@ -342,7 +342,7 @@ import { CallService, SUMMARY_PROMPT } from "@/calls/service"
 import { callAppPath, type CallRing, type OutgoingMessage } from "@/channels/types"
 import { phonePublicUrl } from "@/notify/phone-link"
 import { CallStore } from "@/calls/store"
-import { attachCallbacks, callbackBrief } from "@/calls/callback"
+import { attachCallbacks, callbackBrief, stillNeedsOwner } from "@/calls/callback"
 import { channelNotes, NOTES_LIMITS, type ChatRef } from "@/requests/channel-notes"
 import { handleVoiceHistory, isVoiceHistoryPath } from "@/daemon/voice-history-api"
 import { recordVoiceSwitch } from "@/storage/voice-switches"
@@ -6205,6 +6205,11 @@ export class AgentXDaemon {
         if (!store) return
         for (const ref of call.about ?? []) store.markNotified(ref.id, Date.now())
       },
+      // #3079: ring only while the request still needs the owner; a
+      // critical one skips the pause; ending a live talk starts the pause.
+      callbackLive: (ref) => stillNeedsOwner(this.requests?.store.get(ref.id) ?? null, ref.state),
+      callbackCritical: (ref) => this.requests?.slots?.get(ref.id)?.priority === "critical",
+      talkEndedAt: () => this.voiceLive?.endedAt() ?? null,
       // Open live talks (#2854): a call checks them before it rings.
       talks: () => this.voiceLive?.talks() ?? [],
       // Presence (#2854): the phone app's last use, and the Mac's own idle
