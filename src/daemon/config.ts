@@ -11,6 +11,7 @@ import { monthlyBudgetSchema } from "@/agents/budget-schema"
 import { CACHE_TTL_MINUTES } from "@/agents/prompt-cache"
 import { autonomyLevelSchema } from "@/guard/autonomy"
 import { sshServerSchema } from "@/agents/ssh-run"
+import { agyModelProblem } from "@/agents/antigravity-guard"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
@@ -3892,6 +3893,11 @@ export function validateWorkspaces(config: DaemonConfig): string[] {
             `Claude Code native features (hooks, MCP, skills) won't be available.`
         )
       }
+    }
+
+    if (agent.tier === "antigravity-cli") {
+      const problem = agyModelProblem(agent.model)
+      if (problem) warnings.push(`Agent "${id}": ${problem}. Its runs are refused until it has one (#3071).`)
     }
 
     // Check provider availability

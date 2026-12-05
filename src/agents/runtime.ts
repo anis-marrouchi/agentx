@@ -4,6 +4,7 @@ import { openCodeMajor, openCodeProcessPool, OpenCodeServerUnavailable } from ".
 import { execa } from "execa"
 import { codexProcessPool, CodexUnavailable } from "./codex-process"
 import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, buildAgyArgs } from "./antigravity-cli"
+import { agyModelProblem } from "./antigravity-guard"
 import { redactSecrets } from "./memory-trust"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
@@ -1778,6 +1779,9 @@ export async function executeAntigravityCli(
   try {
     const timeoutMs = Math.max(60_000, (agent.maxExecutionMinutes ?? 20) * 60_000)
     const model = task.model || agent.model
+    // Only a named Gemini model: its limits are the ones the guard watches (#3071).
+    const modelProblem = agyModelProblem(model)
+    if (modelProblem) return { content: "", error: modelProblem, errorKind: "invalid_request", duration: Date.now() - start }
     const proc = execa(AGY_COMMAND, buildAgyArgs({
       // Print mode has no system prompt flag: it goes first in the prompt, as on codex-cli.
       prompt: buildCodexPrompt(buildPrompt(agent, task, historyContext), task.systemPromptAppend),
