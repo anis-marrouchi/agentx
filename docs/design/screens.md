@@ -21,7 +21,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
 | Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
 | Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2581 (91647666) | current: not moved to React yet |
-| Events (broadcasts, who they woke, replies) | `src/daemon/ui/pages/wall-events.client.ts` (old page, still current), data `src/daemon/wall-events.ts` | #3095 PR (rows, folds and state pills of Jobs #2574) | current: not moved to React yet |
+| Events (event types, listeners, history: who each event woke, replies) | `src/daemon/ui/pages/wall-events.client.ts` (old page, still current), data `src/daemon/wall-events.ts`, catalog and listeners `src/events/catalog.ts` | #3095 PR (rows, folds and state pills of Jobs #2574); #3096 PR (Event types and Listeners folds, closed at first) | current: not moved to React yet |
 | Settings (including the R6 Add agent template picker) | `src/hub/settings/` (ST1 to ST5), picker in `AddAgentDialog.tsx` | #2580 (9da50467), one menu #2481 (b38b435b) | `wall-settings*.client.ts`: frozen |
 | Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |
 | Activity | `src/hub/pages/ShellActivity.tsx` | #2491 (d63a0e79) | `wall-activity.client.ts`: frozen |

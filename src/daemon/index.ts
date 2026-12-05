@@ -7518,9 +7518,10 @@ export class AgentXDaemon {
 
       // The Hub's events feed (#1648): this node's named events and
       // announcements, and what each wake they caused did. Mesh-gated like
-      // /events/recent. Summaries and capped errors only.
+      // /events/recent. Summaries and capped errors only. Since #3096 also
+      // its agents' subscriptions (no wake prompt) and the kinds seen.
       if (req.method === "GET" && path === "/events/hub") {
-        this.json(res, 200, nodeEventsFeed(getAgentEventBus(), this.wakeJournal))
+        this.json(res, 200, nodeEventsFeed(getAgentEventBus(), this.wakeJournal, this.config.agents))
         return
       }
 

@@ -13,6 +13,11 @@
 // same state pill as Jobs (ran / waited N min / held / timed out / skipped).
 // The replies sit under it, each with its own wakes.
 //
+// Above the history (#3096), two folds closed at first: Event types (every
+// kind on its level, the types seen since start, how many listen) and
+// Listeners (every agent's subscriptions, with their scope: whole mesh,
+// this machine, or the machines named). A wake prompt is never shown.
+//
 // renderEvents(view) is the one call the Wall's render() makes. It loads
 // the feed the first time the view opens; refreshEvents() runs with the
 // Wall's own refresh.
@@ -72,6 +77,59 @@ export const WALL_EVENTS_SCRIPT = String.raw`
         return '<li class="wev__reply">' + evHead(r.event, multi) + evWakes(r.event.id, r.wakes || [], multi, true) + '</li>';
       }).join('') + '</ol>' : '') + '</article>';
   }
+  var EV_LEVEL = { mesh: 'AgentX and the mesh', agent: 'Agents' };
+  var EV_SCOPE = { mesh: 'Whole mesh' };
+  /** Does subscription l hear kind k (by kind, a type seen of it, a standard name, or *)? */
+  function evHears(l, k) {
+    var types = (k.seen || []).map(function (t) { return t.type; }).concat((k.names || []).map(function (n) { return n.name; }));
+    return l.kinds.some(function (x) { return x === '*' || x === k.kind || types.indexOf(x) >= 0; });
+  }
+  function evCatalog(v) {
+    var cat = v.catalog || [], ls = v.listeners || [];
+    if (!cat.length) return '';
+    var body = ['mesh', 'agent'].map(function (lvl) {
+      var rows = cat.filter(function (k) { return k.level === lvl; });
+      if (!rows.length) return '';
+      return '<h4 class="wev__lvl">' + esc(EV_LEVEL[lvl]) + '</h4><ul class="wev__cat">' + rows.map(function (k) {
+        var n = ls.filter(function (l) { return evHears(l, k); }).length;
+        var seen = (k.seen || []).map(function (t) {
+          return '<span class="wev__seen" title="last ' + esc(jlStamp(Date.parse(t.lastAt))) + '">' + esc(t.type) + ' ×' + t.count + '</span>';
+        }).join('');
+        var names = (k.names || []).map(function (x) { return '<li><code>' + esc(x.name) + '</code> ' + esc(x.when) + '</li>'; }).join('');
+        return '<li class="wev__kind"><span class="wev__type">' + esc(k.kind) + '</span>' +
+          '<span class="wev__ln">' + (n ? n + (n === 1 ? ' listener' : ' listeners') : 'no listener') + '</span>' +
+          (k.about ? '<p class="wev__sum">' + esc(k.about) + '</p>' : '') +
+          (seen ? '<p class="wev__facts">Seen since start: ' + seen + '</p>' : '<p class="wev__facts">Not seen since start</p>') +
+          (names ? '<ul class="wev__names">' + names + '</ul>' : '') + '</li>';
+      }).join('') + '</ul>';
+    }).join('');
+    return hubFoldHtml('events.catalog', 'Event types', cat.length, body, { start: 'closed', cls: 'wev__sec', esc: esc });
+  }
+  function evScope(l) {
+    var s = l.scope || { kind: 'mesh' };
+    if (s.kind === 'machine') return 'Only ' + l.node;
+    return s.kind === 'nodes' ? 'From ' + (s.nodes || []).join(', ') : EV_SCOPE[s.kind];
+  }
+  function evListeners(v, multi) {
+    var ls = v.listeners || [];
+    var agents = {};
+    ls.forEach(function (l) { agents[l.node + '#' + l.agentId] = 1; });
+    var n = Object.keys(agents).length;
+    var body = !ls.length ? '<p class="wev__none">No agent listens to any event yet.</p>' :
+      '<ul class="wev__subs">' + ls.map(function (l) {
+        var who = esc(nameOf(l.agentId)) + (multi ? ' <span class="k">on ' + esc(l.node) + '</span>' : '');
+        var only = [l.agents && l.agents.length ? 'from ' + l.agents.join(', ') : '', l.match ? 'text has “' + l.match + '”' : '']
+          .filter(Boolean).join(' · ');
+        var limits = [l.maxPerHour ? 'at most ' + l.maxPerHour + '/h' : '', l.maxDelayMin ? 'drop after ' + l.maxDelayMin + ' min' : '', l.prompt ? 'with a prompt' : '']
+          .filter(Boolean).join(' · ');
+        return '<li class="wev__sub"><span class="wev__who">' + who + '</span>' +
+          '<span class="wjl__st is-' + (l.delivery === 'wake' ? 'working' : 'done') + '">' + esc(l.delivery) + '</span>' +
+          '<code class="wev__kinds">' + esc(l.kinds.join(', ')) + '</code>' +
+          '<p class="wev__facts"><span>' + esc(evScope(l)) + '</span>' + (only ? '<span>' + esc(only) + '</span>' : '') +
+          (limits ? '<span>' + esc(limits) + '</span>' : '') + '</p></li>';
+      }).join('') + '</ul>';
+    return hubFoldHtml('events.listeners', 'Listeners: ' + n + (n === 1 ? ' agent' : ' agents'), ls.length, body, { start: 'closed', cls: 'wev__sec', esc: esc });
+  }
   function evList() {
     var v = EV.data;
     if (!v) return '<p class="ax-wall__empty">Loading…</p>';
@@ -85,9 +143,10 @@ export const WALL_EVENTS_SCRIPT = String.raw`
       (v.total > (v.threads || []).length ? ' · newest ' + v.threads.length + ' of ' + v.total + ' shown' : '') + '</p>' +
       (down.length ? '<p class="wev__warn" role="status">' + down.map(function (n) { return esc(n.name) + ': ' + esc(n.error || 'did not answer'); }).join(' · ') +
         '. Its events and wakes are missing; the rest still shows.</p>' : '');
+    head += evCatalog(v) + evListeners(v, multi);
     var list = v.threads || [];
-    if (!list.length) return head + '<p class="ax-wall__empty">No named event or announcement since the daemons last started. Send one with <code>agentx events emit &lt;name&gt;</code>.</p>';
-    return head + '<div class="wev__list">' + list.map(function (t) { return evCard(t, multi); }).join('') + '</div>';
+    if (!list.length) return head + '<p class="ax-wall__empty">No named event, announcement or delivery since the daemons last started. Send one with <code>agentx events emit &lt;name&gt;</code>.</p>';
+    return head + '<h3 class="wev__h">History</h3><div class="wev__list">' + list.map(function (t) { return evCard(t, multi); }).join('') + '</div>';
   }
   async function loadEvents() {
     EV.loading = true;
@@ -144,4 +203,16 @@ export const WALL_EVENTS_CSS = `
 .wev__why { flex-basis: 100%; margin: 0; font-size: var(--ax-fs-xs); color: var(--ax-muted); overflow-wrap: anywhere; }
 .wev__replies { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--ax-border-2); display: grid; gap: 10px; }
 #wall-events > .ax-wall__empty { padding: 32px 16px; text-align: center; }
+/* Event types and listeners (#3096): section folds above the history, closed at first. */
+#wall-events > .wev__sec { margin: 0 16px; border-top: 1px solid var(--ax-border); }
+.wev__h, .wev__lvl { margin: 12px 16px 6px; font-size: var(--ax-fs-xs); font-weight: 600; color: var(--ax-muted); }
+.wev__lvl { margin: 10px 0 4px; }
+.wev__cat, .wev__subs { list-style: none; margin: 0 0 8px; padding: 0; }
+.wev__kind, .wev__sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--ax-border); font-size: var(--ax-fs-sm); }
+.wev__kind > p, .wev__sub > p, .wev__names { flex-basis: 100%; }
+.wev__ln { font-size: var(--ax-fs-xs); color: var(--ax-muted); }
+.wev__seen { font-family: var(--ax-mono); margin-right: 8px; }
+.wev__names { list-style: none; margin: 2px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--ax-border-2); font-size: var(--ax-fs-xs); color: var(--ax-muted); }
+.wev__kinds { font-size: var(--ax-fs-xs); overflow-wrap: anywhere; }
+.wev__sub .wjl__st { font-size: var(--ax-fs-xs); padding: 1px 8px; }
 `

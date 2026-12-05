@@ -10,6 +10,7 @@ import { groupEventsFeed, nodeEventsFeed, type NodeEventsShare } from "../src/ev
 import { EventWaker } from "../src/events/wake"
 import { WakeJournal, type WakeRecord } from "../src/events/wake-journal"
 import { buildWallEvents } from "../src/daemon/wall-events"
+import { listenerScope } from "../src/events/catalog"
 import { renderWallPage } from "../src/daemon/ui/pages/wall"
 import { WALL_EVENTS_CSS, WALL_EVENTS_SCRIPT } from "../src/daemon/ui/pages/wall-events.client"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
@@ -170,6 +171,42 @@ describe("grouping the feed", () => {
     expect(share.events.map((e) => e.type)).toEqual(["announce", "build:done"])
     expect(share.node).toBe("alpha")
   })
+
+  it("also lists any event that woke or was noticed by an agent, with its subscriptions and seen kinds (#3096)", () => {
+    const bus = new TypedEventBus().configure({ node: "alpha" })
+    bus.publish({ kind: "agent", type: "task:started", summary: "started" })
+    const failed = bus.publish({ kind: "run", type: "failed", summary: "run wf-1 failed" })!
+    bus.publish({ kind: "run", type: "failed", summary: "run wf-2 failed" })
+    const j = new WakeJournal()
+    j.decided("devops", failed)
+    const share = nodeEventsFeed(bus, j, {
+      devops: { subscriptions: [{ kinds: ["run"], match: "failed", delivery: "wake", maxPerHour: 3, prompt: "secret plan" }] },
+      pm: { subscriptions: [{ kinds: ["announce"], delivery: "digest" }] },
+      idle: {},
+    })
+    expect(share.events.map((e) => e.summary)).toEqual(["run wf-1 failed"])
+    expect(share.listeners).toEqual([
+      { agentId: "devops", node: "alpha", kinds: ["run"], match: "failed", delivery: "wake", maxPerHour: 3, prompt: true },
+      { agentId: "pm", node: "alpha", kinds: ["announce"], delivery: "digest" },
+    ])
+    expect(JSON.stringify(share)).not.toContain("secret plan")
+    expect(share.seen).toEqual([
+      { kind: "agent", type: "task:started", count: 1, lastAt: expect.any(String) },
+      { kind: "run", type: "failed", count: 2, lastAt: expect.any(String) },
+    ])
+  })
+})
+
+describe("listener scope (#3096)", () => {
+  const known = ["MacBook-Local", "Clawd Server"]
+  it("is the whole mesh with no nodes or every known node, else its machine or the nodes named", () => {
+    expect(listenerScope({ node: "MacBook-Local" }, known)).toEqual({ kind: "mesh" })
+    expect(listenerScope({ node: "MacBook-Local", nodes: ["Clawd Server", "MacBook-Local"] }, known)).toEqual({ kind: "mesh" })
+    expect(listenerScope({ node: "MacBook-Local", nodes: ["MacBook-Local"] }, known)).toEqual({ kind: "machine" })
+    expect(listenerScope({ node: "MacBook-Local", nodes: ["Clawd Server"] }, known)).toEqual({ kind: "nodes", nodes: ["Clawd Server"] })
+    // One machine answered: naming it is that machine, not the whole mesh.
+    expect(listenerScope({ node: "MacBook-Local", nodes: ["MacBook-Local"] }, ["MacBook-Local"])).toEqual({ kind: "machine" })
+  })
 })
 
 describe("the Hub's events read", () => {
@@ -182,6 +219,35 @@ describe("the Hub's events read", () => {
     expect(reply.node).toBe("alpha")
     expect(reply.nodes).toEqual([{ name: "alpha", ok: true }, { name: "gamma", ok: false, error: "key refused (answered 401)" }])
     expect(reply.threads).toHaveLength(1)
+  })
+
+  it("lists every event kind with what was seen, and every machine's listeners with their scope (#3096)", async () => {
+    const reply = await buildWallEvents(new URLSearchParams(), {
+      local: async () => ({
+        node: "alpha", events: [], wakes: [],
+        seen: [{ kind: "run", type: "failed", count: 2, lastAt: iso(1) }],
+        listeners: [{ agentId: "devops", node: "alpha", kinds: ["run"], delivery: "notice", nodes: ["alpha", "beta"] }],
+      }),
+      peers: [{
+        name: "beta",
+        read: async () => ({
+          node: "beta", events: [], wakes: [],
+          seen: [{ kind: "run", type: "failed", count: 1, lastAt: iso(5) }, { kind: "brand-new", type: "x", count: 1, lastAt: iso(2) }],
+          // An older or odd peer: a prompt and a secret in its match never pass.
+          listeners: [{ agentId: "atlas", node: "beta", kinds: ["*"], delivery: "wake", match: "token=supersecretvalue123", prompt: "do x" } as any],
+        }),
+      }],
+      now: T0,
+    })
+    const run = reply.catalog.find((k) => k.kind === "run")!
+    expect(run.level).toBe("mesh")
+    expect(run.seen).toEqual([{ kind: "run", type: "failed", count: 3, lastAt: iso(5) }])
+    expect(reply.catalog.find((k) => k.kind === "custom")!.names!.map((n) => n.name)).toContain("pr.merged")
+    expect(reply.catalog.at(-1)).toMatchObject({ kind: "brand-new", seen: [{ type: "x" }] })
+    expect(reply.listeners).toEqual([
+      { agentId: "devops", node: "alpha", kinds: ["run"], delivery: "notice", nodes: ["alpha", "beta"], scope: { kind: "mesh" } },
+      { agentId: "atlas", node: "beta", kinds: ["*"], delivery: "wake", match: expect.not.stringContaining("supersecretvalue123"), prompt: true, scope: { kind: "mesh" } },
+    ])
   })
 
   it("is served by the dashboard from its daemon's /events/hub, redacted", async () => {
@@ -236,5 +302,12 @@ describe("the Hub's events read", () => {
     // No old chips, no glyph toggles, no card boxes.
     expect(WALL_EVENTS_SCRIPT).not.toMatch(/chip--|data-evopen/)
     expect(WALL_EVENTS_CSS).not.toMatch(/[▸▾]|border-radius: var\(--ax-radius\); padding/)
+  })
+
+  it("shows event types and listeners in folds closed at first, above the history (#3096)", () => {
+    expect(WALL_EVENTS_SCRIPT).toMatch(/hubFoldHtml\('events\.catalog', 'Event types'[^)]*start: 'closed'/)
+    expect(WALL_EVENTS_SCRIPT).toMatch(/hubFoldHtml\('events\.listeners', 'Listeners: '[^\n]*start: 'closed'/)
+    expect(WALL_EVENTS_SCRIPT).toContain("'Whole mesh'")
+    expect(WALL_EVENTS_SCRIPT).not.toContain("l.prompt +")
   })
 })

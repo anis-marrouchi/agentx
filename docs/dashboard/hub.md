@@ -1503,12 +1503,14 @@ A skipped classification stays pending: a skip is not recorded. The wiki searche
 
 An **event** is one short record of something that happened, such as `daemon:restart-soon` sent before a restart. A **broadcast** is an event sent to every agent that follows it. An agent can follow an event so that it is **woken**: the event starts a task for it (see [Let agents follow events](../automations/event-subscriptions.md)). The **Events** view shows the events agents and scripts sent, which agents each one woke and how that went, and the events the agents sent back in reply. You no longer need the daemon log for this.
 
-It lists named events (sent with `agentx events emit` or the `agentx_emit` tool) and mesh announcements, from every connected machine. It reads what each machine keeps in memory, so it starts empty after a daemon restarts. Nothing is sent from this view.
+The history lists named events (sent with `agentx events emit` or the `agentx_emit` tool), mesh announcements, and any other event that woke an agent or was kept as a notice for one (for example a failed workflow run), from every connected machine. It reads what each machine keeps in memory, so it starts empty after a daemon restarts. Nothing is sent from this view.
 
 1. **Browser:** select **Events** in the nav, under **Automation**. The number next to it counts the events listed.
 2. The line at the top counts the events and the wakes, and how the wakes went: **ran**, **waiting**, **timed out or gave up**, **failed** and **skipped**, and, when there are any, how many were **kept as notices**.
-3. Each row is one event, newest activity first. It gives the event's name, then its summary when there is one, then who sent it, how long ago (point at it for the full date) and its **ref** (where the details are, as the sender gave it). Point at the name to see the event's id. A red edge on the left marks an event with a wake that failed, timed out or gave up.
-4. Under it, **Wakes** sums up the agents it woke, with their number. It starts folded; select it to see one line per agent, with the machine it is on when you have more than one, and the same state labels as the **Jobs** page. The Hub remembers which ones you opened:
+3. **Event types** (folded at first) lists every kind of event AgentX sends, in two groups: **AgentX and the mesh** (announcements, peers lost or back, workflow runs and tasks, signals, channel messages, daemon status) and **Agents** (an agent's turns, situations, and named events, with the standard names such as `pr.merged` and `deploy.done`). Each kind says how many subscriptions listen to it and which of its types were seen since the daemons started, with a count (point at one for when it was last seen).
+4. **Listeners** (folded at first) lists every subscription of every agent on the machines that answered: the agent, how it is delivered (**pull**, **digest**, **notice** or **wake**), the kinds it listens to and its scope: **Whole mesh** when it names no machine or every machine, **Only** its own machine, or **From** the machines it names. Filters (only from some agents, only when the text has some words) and limits (at most N per hour, drop after N minutes) follow. A wake prompt is never shown; **with a prompt** says there is one. To add or change one, see [Let agents follow events](../automations/event-subscriptions.md#set-up-a-subscription).
+5. Under **History**, each row is one event, newest activity first. It gives the event's name, then its summary when there is one, then who sent it, how long ago (point at it for the full date) and its **ref** (where the details are, as the sender gave it). Point at the name to see the event's id. A red edge on the left marks an event with a wake that failed, timed out or gave up.
+6. Under it, **Wakes** sums up the agents it woke, with their number. It starts folded; select it to see one line per agent, with the machine it is on when you have more than one, and the same state labels as the **Jobs** page. The Hub remembers which ones you opened:
    - **ran**: the task ran. **waited 4 min** is added when it had to wait for a free slot (the agent was busy) before it started.
    - **waiting** or **running**: the task has not started yet, or is still going. **waiting** gives how long so far.
    - **held**: a dispatch limit is holding it. The daemon tries again on its own; **try 2** counts the tries.
@@ -1517,11 +1519,13 @@ It lists named events (sent with `agentx events emit` or the `agentx_emit` tool)
    - **skipped**: the agent was not woken. The reason follows: `rate-limit`, `own-root` (the event came from its own work), `node-root` (an event from another machine that came out of work on this one), `duplicate-root` (it was already woken for it) or `notices-full` (the agent already has 20 notices waiting).
    - **notice**: a `notice` subscription kept the event for the agent's next task; no task started for it.
    - **Open run** opens the woken task on the Hub's **Task** page.
-5. Events sent in reply are listed under the event that caused them, set in under a line on the left. Each has its own wakes.
+7. Events sent in reply are listed under the event that caused them, set in under a line on the left. Each has its own wakes.
 
 ![The Events view: a deploy event, the two agents it woke (one ran, one timed out) and the reply under it, then a render event with its wakes open, in a demo](/screenshots/wall/events.png)
 
 ![The same Events view on a phone, in dark mode](/screenshots/wall/events-phone.png)
+
+![The Events view with Event types and Listeners open: each kind with its listener count and the types seen, each agent's subscriptions with delivery and scope, then the history, where a failed run woke one agent, in a demo](/screenshots/wall/events-listeners.png)
 
 *Scripted demo data; your team's names and machines will differ.*
 
@@ -1784,7 +1788,8 @@ With a dashboard token set, a portfolio key opens `/portfolio` and nothing else:
 - **The portfolio says "That key does not open the portfolio":** the key was revoked, expired, mistyped, or made without `--scope wall:portfolio`. Check it with `agentx token list`; make a new one if needed.
 - **The portfolio says "The portfolio is not switched on yet":** this dashboard has no token. Set `dashboard.token` in `agentx.json` and restart the dashboard.
 - **The portfolio shows "Untitled request" a lot:** those tasks have no headline yet and no issue or merge request as their home. The text of the task is never used as a title there.
-- **Events says "No named event or announcement since the daemons last started":** events are kept in memory only. Send one with `agentx events emit <name>` and select **Refresh**.
+- **Events says "No named event, announcement or delivery since the daemons last started":** events are kept in memory only.
+- **Listeners says "No agent listens to any event yet":** no agent on the machines that answered has a `subscriptions` list. Add one in `agentx.json`; see [Let agents follow events](../automations/event-subscriptions.md#set-up-a-subscription). Send one with `agentx events emit <name>` and select **Refresh**.
 - **An event shows "No subscriber was woken":** no agent has a `wake` subscription that matches it, or the subscription names other machines in `nodes`. Pull and digest subscriptions do not show here. See [Let agents follow events](../automations/event-subscriptions.md#set-up-a-subscription).
 - **Events says a machine "key refused" or "no events feed (older AgentX)":** that machine's events and wakes are missing; the rest still shows. Add its `dashboardToken` under `dashboard.daemons`, or update AgentX on it.
 - **A reply is listed as its own card:** it was sent from outside the woken task (a script, or a task on another request), so nothing links it to the event. Send it from the woken task with `agentx events emit` or the `agentx_emit` tool.

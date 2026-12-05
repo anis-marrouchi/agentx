@@ -1,5 +1,6 @@
 import { redactSecrets } from "@/agents/memory-trust"
 import { groupEventsFeed, type GroupedFeed, type NodeEventsShare } from "@/events/hub-feed"
+import { EVENT_CATALOG, listenerScope, type CatalogKind, type ListenerScope, type NodeListener, type SeenType } from "@/events/catalog"
 import { WALL_PREFIX } from "./wall-api"
 
 // --- The Hub's Events view (#1648) ---
@@ -34,7 +35,21 @@ export interface WallEventsDeps {
   now?: number
 }
 
-export type WallEventsReply = GroupedFeed & { node: string; syncedAt: number; nodes: WallEventsNode[] }
+/** One subscription with its scope among the machines that answered. */
+export type WallListener = NodeListener & { scope: ListenerScope }
+
+/** A catalog kind with what the machines saw of it. */
+export type WallCatalogKind = CatalogKind & { seen: SeenType[] }
+
+export type WallEventsReply = GroupedFeed & {
+  node: string
+  syncedAt: number
+  nodes: WallEventsNode[]
+  /** Every event kind, each with the types seen on any machine (#3096). */
+  catalog: WallCatalogKind[]
+  /** Every agent's subscriptions on the machines that answered. */
+  listeners: WallListener[]
+}
 
 const fail = (e: any): string => (e?.name === "TimeoutError" ? "timed out" : String(e?.message || e).slice(0, 120))
 
@@ -45,7 +60,30 @@ function clean(share: NodeEventsShare): NodeEventsShare {
     node: String(share.node || ""),
     events: (Array.isArray(share.events) ? share.events : []).map((e) => ({ ...e, summary: redactSecrets(String(e.summary ?? "")) })),
     wakes: (Array.isArray(share.wakes) ? share.wakes : []).map((w) => (w.error ? { ...w, error: redactSecrets(w.error) } : w)),
+    // A peer's share is read again here: no wake prompt passes, whatever it sent.
+    listeners: (Array.isArray(share.listeners) ? share.listeners : []).map((l) => {
+      const { prompt, match, ...rest } = l
+      return { ...rest, ...(match ? { match: redactSecrets(String(match)) } : {}), ...(prompt ? { prompt: true as const } : {}) }
+    }),
+    seen: Array.isArray(share.seen) ? share.seen : [],
   }
+}
+
+/** The catalog, with each machine's seen types added to their kind; a kind
+ *  not in the catalog (a newer AgentX) is listed at the end. */
+function catalogWithSeen(shares: NodeEventsShare[]): WallCatalogKind[] {
+  const seen = new Map<string, SeenType>()
+  for (const s of shares) for (const t of s.seen ?? []) {
+    const key = `${t.kind}\u0000${t.type}`
+    const had = seen.get(key)
+    if (!had) seen.set(key, { ...t })
+    else { had.count += t.count; if (t.lastAt > had.lastAt) had.lastAt = t.lastAt }
+  }
+  const all = [...seen.values()]
+  const out: WallCatalogKind[] = EVENT_CATALOG.map((k) => ({ ...k, seen: all.filter((t) => t.kind === k.kind) }))
+  const extra = [...new Set(all.map((t) => t.kind))].filter((k) => !EVENT_CATALOG.some((c) => c.kind === k))
+  for (const kind of extra) out.push({ kind, level: "agent", about: "", seen: all.filter((t) => t.kind === kind) })
+  return out
 }
 
 export async function buildWallEvents(q: URLSearchParams, deps: WallEventsDeps): Promise<WallEventsReply> {
@@ -71,7 +109,12 @@ export async function buildWallEvents(q: URLSearchParams, deps: WallEventsDeps):
     }
   }))
   const limit = Number(q.get("limit")) || undefined
-  return { node, syncedAt: now, nodes, ...groupEventsFeed(shares, { limit, now }) }
+  const known = shares.map((s) => s.node).filter(Boolean)
+  const listeners = shares.flatMap((s) => s.listeners ?? []).map((l) => ({ ...l, scope: listenerScope(l, known) }))
+  return {
+    node, syncedAt: now, nodes, ...groupEventsFeed(shares, { limit, now }),
+    catalog: catalogWithSeen(shares), listeners,
+  }
 }
 
 /** Read one share over HTTP; a non-200 answer is an error with its reason. */
