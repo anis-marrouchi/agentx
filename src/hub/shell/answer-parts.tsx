@@ -8,15 +8,29 @@ import { createLibrary, defineComponent, z } from "./openui"
 import { cn } from "../ui/cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
 import { DataView, UsageMeter, type UsageWindowPart } from "../ui/views"
+import type { FC, ReactNode } from "react"
+import type { Schema } from "./openui"
 
-const Text = defineComponent<{ text: string }>({
+type Draw<P> = FC<{ props: P; renderNode: (value: unknown) => ReactNode }>
+
+/** A part draws only once its arguments fit its props: while a reply
+ *  streams, a part can arrive half written (a chart series with no values
+ *  yet), and it waits instead of breaking the answer. */
+function part<P>(config: { name: string; description: string; props: Schema; component: Draw<P> }) {
+  const fits = (v: unknown) => (config.props as unknown as { safeParse(v: unknown): { success: boolean } }).safeParse(v).success
+  const Whole = config.component
+  const component: Draw<P> = (a) => (fits(a.props) ? <Whole {...a} /> : null)
+  return defineComponent<P>({ ...config, component })
+}
+
+const Text = part<{ text: string }>({
   name: "Text",
   description: "A line of plain text",
   props: z.object({ text: z.string() }),
   component: ({ props }) => <p className="text-sm">{props.text}</p>,
 })
 
-const Usage = defineComponent<{ windows: UsageWindowPart[]; title?: string }>({
+const Usage = part<{ windows: UsageWindowPart[]; title?: string }>({
   name: "UsageMeter",
   description: "Share of each usage window used, with a forecast to its reset",
   props: z.object({
@@ -33,7 +47,7 @@ const Usage = defineComponent<{ windows: UsageWindowPart[]; title?: string }>({
   component: ({ props }) => <UsageMeter windows={props.windows} now={Date.now()} title={props.title} />,
 })
 
-const MetricsRow = defineComponent<{ items: { label: string; value: string; change?: string }[] }>({
+const MetricsRow = part<{ items: { label: string; value: string; change?: string }[] }>({
   name: "MetricsRow",
   description: "Two to four key numbers side by side",
   props: z.object({
@@ -112,7 +126,7 @@ function Lines({ labels, series, summary }: { labels: string[]; series: Series[]
   )
 }
 
-const Chart = defineComponent<{ title: string; kind: "bar" | "line"; labels: string[]; series: Series[]; summary?: string }>({
+const Chart = part<{ title: string; kind: "bar" | "line"; labels: string[]; series: Series[]; summary?: string }>({
   name: "Chart",
   description: "Numbers over a few labels, as bars (compare) or a line (trend); a table is one click away",
   props: z.object({
@@ -146,7 +160,7 @@ const Chart = defineComponent<{ title: string; kind: "bar" | "line"; labels: str
   },
 })
 
-const Cards = defineComponent<{ items: { title: string; body?: string; meta?: string }[] }>({
+const Cards = part<{ items: { title: string; body?: string; meta?: string }[] }>({
   name: "Cards",
   description: "A few options or items to compare, one short card each",
   props: z.object({
@@ -173,7 +187,7 @@ const FIELD = "h-9 w-full min-w-0 rounded-md border border-input bg-transparent 
 
 /** Drawn only: a form's answers cannot be sent yet (#3081 PR 3), so its
  *  fields and button are disabled and the help line says how to answer. */
-const Form = defineComponent<{ title: string; fields: { label: string; kind: "text" | "number" | "date" | "select"; options?: string[]; placeholder?: string }[]; submit?: string }>({
+const Form = part<{ title: string; fields: { label: string; kind: "text" | "number" | "date" | "select"; options?: string[]; placeholder?: string }[]; submit?: string }>({
   name: "Form",
   description: "Fields the user should fill in",
   props: z.object({

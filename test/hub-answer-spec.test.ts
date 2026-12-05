@@ -99,7 +99,45 @@ describe("AnswerSpec", () => {
   })
 })
 
+// The finance dashboard of openui.com's demos, as one block (#3081 review).
+const finance = [
+  'root = Stack([m, c, k])',
+  'm = MetricsRow([{label: "Revenue", value: "€48,000", change: "+8% on last month"}, {label: "Costs", value: "€31,500"}, {label: "Cash", value: "€22,100"}])',
+  'c = Chart("Revenue and costs by month", "line", ["Jan", "Feb", "Mar"], [{name: "Revenue", values: [41000, 44500, 48000]}, {name: "Costs", values: [30000, 30800, 31500]}])',
+  'k = Cards([{title: "Largest cost", body: "Payroll", meta: "€19,000"}, {title: "Unpaid invoices", meta: "€6,400"}])',
+].join("\n")
+
 describe("ChatMarkdown", () => {
+  async function reply(md: string, streaming: boolean): Promise<string> {
+    const { default: ChatMarkdown } = await import("../src/hub/shell/ChatMarkdown")
+    return renderToStaticMarkup(createElement(TooltipProvider, null, createElement(ChatMarkdown, { md, streaming })))
+  }
+
+  it("draws a finance dashboard as one block: metrics, chart and cards together", async () => {
+    const md = "Here is March:\n\n" + fence(finance) + "\n\nCosts grew slower than revenue."
+    expect(splitAnswer(md).filter((p) => p.kind === "ui")).toHaveLength(1)
+    const html = await reply(md, false)
+    expect(html.match(/data-shell="answer-spec"/g)).toHaveLength(1)
+    const block = html.slice(html.indexOf('data-shell="answer-spec"'))
+    expect(block).toContain('data-slot="metrics-row"')
+    expect(block).toContain('data-view-name="answer-chart"')
+    expect(block).toContain('data-slot="answer-card"')
+    expect(html.indexOf("€48,000")).toBeLessThan(html.indexOf("Payroll"))
+  })
+
+  it("never shows the block as code while it streams in, then draws it", async () => {
+    const md = "Here is March:\n\n" + fence(finance) + "\n\nCosts grew slower than revenue."
+    const start = md.indexOf("```")
+    for (let n = start; n <= md.length; n++) {
+      const html = await reply(md.slice(0, n), n < md.length)
+      expect(html, `at ${n} chars`).not.toContain("```")
+      expect(html, `at ${n} chars`).not.toContain("openui")
+      expect(html, `at ${n} chars`).not.toContain("root =")
+      expect(html, `at ${n} chars`).not.toContain("<pre")
+    }
+    expect(await reply(md, false)).toContain('data-slot="metrics-row"')
+  })
+
   it("draws the block of an answer with Hub parts, between its text", async () => {
     const { default: ChatMarkdown } = await import("../src/hub/shell/ChatMarkdown")
     const md = "Here is your usage:\n\n" + fence(usage) + "\n\nAsk me to switch account."

@@ -44,6 +44,11 @@ export function splitAnswer(md: string, streaming = false): AnswerPart[] {
       parts.push({ kind: "md", text: tail.slice(0, open.index) })
       parts.push({ kind: "ui", source: body, streaming: true })
       tail = ""
+    } else {
+      // Hold back a last line that may still become the block's opening
+      // fence ("```", "```op", "```openui"), so it never shows as code first.
+      const line = tail.slice(tail.lastIndexOf("\n") + 1)
+      if (line && ("```" + SPEC_FENCE).startsWith(line.trimEnd())) tail = tail.slice(0, tail.length - line.length)
     }
   }
   parts.push({ kind: "md", text: tail })

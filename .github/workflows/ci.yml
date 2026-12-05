@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
-# OpenUI (#3081) pings at install time unless this is set.
+# OpenUI (#3081): pnpm never runs @openuidev/lang-core's install script
+# (package.json pnpm.ignoredBuiltDependencies); these keep it quiet anyway.
 env:
   OPENUI_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
 
 concurrency:
   group: ci-${{ github.ref }}
