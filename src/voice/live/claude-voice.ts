@@ -37,9 +37,13 @@
 // it says a short line and ends its answer with a HANDOFF: line, never
 // spoken. The brief goes to the agent's own model as a background run; its
 // result is said when the voice is free, and the next turn is told it.
+//
+// Handed-over work running and the owner quiet for IDLE_END_MS: the agent
+// ends the talk (reason "agent_ended") and the work goes on; its answer
+// goes to `deliver` (the Hub chat and a push) (#3076, Anis 12-05).
 
 import { randomUUID } from "crypto"
-import type { OrbSocket } from "./session"
+import { AGENT_END_NOTE, IDLE_END_MS, type OrbSocket } from "./session"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
@@ -177,6 +181,11 @@ export interface ClaudeVoiceDeps {
   /** The host agent's name and mentions, so guests can name it (#3075). */
   name?: string
   mentions?: string[]
+  /** Handed-over work's answer after the agent ended the talk (#3076).
+   *  Without it the talk is never ended for idling. */
+  deliver?: (agent: string, answer: string) => void
+  /** Owner silence, with work running, after which the agent ends the talk. */
+  idleEndMs?: number
 }
 
 interface Turn {
@@ -226,6 +235,11 @@ export class ClaudeVoiceSession {
   private ownerAt = 0
   /** Agent-to-agent turns since the owner last spoke. */
   private passes = 0
+  /** The agent ended the talk: handed-over work delivers its answer (#3076). */
+  private detached = false
+  private idleTimer: ReturnType<typeof setInterval> | null = null
+  /** When the talk was last busy: a turn, speech, or the voice playing. */
+  private quietSince = 0
   private startedAt: number
   private now: () => number
 
@@ -243,6 +257,7 @@ export class ClaudeVoiceSession {
   async start(): Promise<boolean> {
     this.text({ type: "ready" })
     this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, Claude voice${this.d.opener ? ", answering a call" : ""})`)
+    this.watchIdle()
     if (this.d.opener) void this.speakFirst(this.d.opener)
     return true
   }
@@ -259,9 +274,35 @@ export class ClaudeVoiceSession {
     return t
   }
 
+  /** Checks now and then whether the owner left the talk open with work running. */
+  private watchIdle(): void {
+    if (!this.d.deliver) return
+    const idleMs = this.d.idleEndMs ?? IDLE_END_MS
+    this.quietSince = this.now()
+    this.idleTimer = setInterval(() => this.idleCheck(idleMs), Math.min(1_000, Math.max(10, idleMs / 4)))
+    this.idleTimer.unref?.()
+  }
+
+  /** Handed-over work runs and the owner has been quiet for `idleMs`: the
+   *  agent ends the talk, the work goes on and delivers (#3076). */
+  private idleCheck(idleMs: number): void {
+    if (this.ended) return
+    if (this.turn || this.hearing.size || this.ep.speaking || this.playing || !this.running.size) {
+      this.quietSince = this.now()
+      return
+    }
+    const quietFor = this.now() - this.quietSince
+    if (quietFor < idleMs) return
+    this.d.log(`[voice-live] ${this.id} owner quiet ${quietFor} ms with ${this.running.size} handed-over work running: the agent ends the talk, the work goes on`)
+    this.detached = true
+    this.text({ type: "note", text: AGENT_END_NOTE })
+    this.stop("agent_ended")
+  }
+
   stop(reason: string): void {
     if (this.ended) return
     this.ended = true
+    if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.turn) this.abort(this.turn)
     for (const h of this.hearing) h.ac.abort()
     this.ep.reset()
@@ -647,6 +688,12 @@ export class ClaudeVoiceSession {
       this.running.delete(n)
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
+    if (this.detached) {
+      try { this.d.deliver?.(agent, answer || "The agent finished the work from your voice talk but gave no answer.") } catch (e: any) {
+        this.d.log(`[voice-live] ${this.id} turn ${n} answer not delivered: ${e?.message ?? e}`)
+      }
+      return
+    }
     if (this.ended || !answer) return
     this.results.push({ agent, text: answer })
     // The voice is free first: no answer under way.
