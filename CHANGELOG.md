@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.391.0](https://github.com/anis-marrouchi/agentx/compare/v0.390.0...v0.391.0) (2026-12-05)
+
+
+### Features
+
+* **voice:** agent ends an idle live talk, its work keeps running ([#3076](https://github.com/anis-marrouchi/agentx/issues/3076)) ([#3078](https://github.com/anis-marrouchi/agentx/issues/3078)) ([107e804](https://github.com/anis-marrouchi/agentx/commit/107e804d142d734d2c7c518468e938a56fdc537f))
+
 ## [0.390.0](https://github.com/anis-marrouchi/agentx/compare/v0.389.2...v0.390.0) (2026-12-05)
 
 
