@@ -16,6 +16,9 @@
 //   move`: decideMove (limit-switch.ts).
 //   Not moved, a resumed turn: the S2 drop is kept while the model's own
 //   window is held (review B2).
+//   An agent on antigravity-cli: decideMove on every turn, cold or resumed,
+//   that its Gemini guard holds (antigravity-guard.ts); a moved chat comes
+//   back only past the guard's back margin.
 // No rotation memo on either change (design blocker 5).
 
 import { MIN_STAY_MS } from "./account-auto-switch"
@@ -43,8 +46,9 @@ export interface TurnEngineDeps {
   endMove: () => void
   /** The native session id a run on `tier` would resume, if any. */
   resumeId: (tier: string) => string | undefined
-  /** The plan gate for a cold run on the agent's own CLI, after the account switch. Null: not held. */
-  ownHold: () => { window?: string } | null
+  /** The plan gate for a run on the agent's own CLI, after the account switch. Null: not held.
+   *  `back`: the stricter check before a moved chat returns (Antigravity, antigravity-guard.ts). */
+  ownHold: (back?: boolean) => { window?: string; why?: string } | null | Promise<{ window?: string; why?: string } | null>
   /** The window of the agent's own active plan hold, read only (no account switch). */
   holdWindow: () => string | undefined
   sensor: () => Promise<RunSensor | null>
@@ -78,7 +82,7 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
       d.endMove(); d.rotated("engine-return")
       d.log(`${tag}: switch CLI is off, back from ${cli ?? move.tier}`)
       return {}
-    } else if (!d.resumeId(move.tier) && d.now - move.at >= MIN_STAY_MS && !d.ownHold()) {
+    } else if (!d.resumeId(move.tier) && d.now - move.at >= MIN_STAY_MS && !(await d.ownHold(true))) {
       d.endMove(); d.rotated("engine-return")
       d.log(`${tag}: ${a.tier} has room again, back from ${cli ?? move.tier}`)
       return {}
@@ -88,8 +92,11 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
   }
 
   const ls = d.settings()
-  if (a.tier !== "claude-code" || !ls?.cli || !ls.agents[a.agentId]) return {}
-  if (d.resumeId(a.tier)) {
+  // Antigravity has no plan gate: its guard runs on resumed turns too, so a
+  // long chat moves before a Gemini limit runs out (antigravity-guard.ts).
+  const agy = a.tier === "antigravity-cli"
+  if ((a.tier !== "claude-code" && !agy) || !ls?.cli || !ls.agents[a.agentId]) return {}
+  if (!agy && d.resumeId(a.tier)) {
     // S2 lasts while the model's own window is full (review B2): every
     // resumed turn keeps the smaller model, so no seat or owner turn rotates
     // the chat back up into the hold. Read only: no account switch here.
@@ -99,8 +106,9 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
   // A pending `agentx_node move` is used by the next new run, held or not,
   // and an expired one is cleared on every new run (S3, C6, review B1).
   const hasPending = Boolean(ls.pending?.[a.agentId])
-  const hold = d.ownHold()
+  const hold = await d.ownHold()
   if (!hold && !hasPending) return {}
+  if (hold?.why) d.log(`${tag}: ${a.tier} held: ${hold.why}`)
 
   const sensor = await d.sensor().catch(() => null)
   const uses = new Map<string, EngineUse>((sensor?.others ?? []).map((u) => [u.engine, u]))
@@ -115,7 +123,7 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
   if (decision.kind === "move") {
     d.setMove(decision.move); d.rotated("engine-move")
     d.record((x) => {
-      x.lastMove = { ...x.lastMove, [a.agentId]: { from: "claude", to: decision.cli, model: decision.move.model, why: decision.move.why, at: d.now } }
+      x.lastMove = { ...x.lastMove, [a.agentId]: { from: providerOfTier(a.tier) ?? "claude", to: decision.cli, model: decision.move.model, why: decision.move.why, at: d.now } }
       if (x.pending) delete x.pending[a.agentId]
     })
     d.log(`${tag}: moved to ${decision.cli} on ${decision.move.model}${decision.exact ? "" : " (closest model)"}: ${decision.move.why}`)

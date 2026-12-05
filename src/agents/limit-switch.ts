@@ -11,8 +11,7 @@
 //   2. A pending `agentx_node move` comes first; past PENDING_MOVE_TTL_MS it
 //      is dropped, and the log says why (C6).
 //   3. The CLIs the owner allowed for this agent, in the owner's order,
-//      without the agent's own CLI, Antigravity (no MCP and no usage reader
-//      yet, S3) and the CLI this agent left less than MIN_STAY_MS ago (C5).
+//      without the agent's own CLI, Antigravity (no MCP yet, S3) and the CLI this agent left less than MIN_STAY_MS ago (C5).
 //   4. The first CLI that is installed, signed in, not marked full by a
 //      rate_limit (C4), read, with room, with the same or closest model,
 //      and whose fit-check losses the owner ticked (C3).
@@ -129,7 +128,7 @@ export function checkMoveRequest(input: MoveInput, cli: CliProvider, deps: MoveD
 
 function refusal(cli: CliProvider, own: CliProvider | undefined, justLeft: CliProvider | undefined, accepted: string[], input: MoveInput, deps: MoveDeps): string | null {
   if (cli === own) return "it is the agent's own CLI"
-  if (cli === "antigravity") return "Antigravity has no MCP and no usage reader yet (#2348)"
+  if (cli === "antigravity") return "Antigravity has no MCP yet (#2348)"
   if (cli === justLeft) return `left less than ${MIN_STAY_MS / 60_000} min ago`
   const r = deps.room(cli)
   if (r.installed === false) return "not installed"

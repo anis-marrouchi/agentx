@@ -22,9 +22,10 @@ export const MODEL_CLASSES: Partial<Record<ConventionTier, Record<ModelClass, re
   // Gemini 4 ranks set by Anis (voice, 5 Dec 2026, #3071): Neon top, Carbon
   // everyday, Hydrogen fast. Argon is not ranked, so it is never guessed.
   "antigravity-cli": {
-    top: ["claude-opus-5-5-high", "gemini-4-neon-high", "gemini-4-neon-medium"],
-    everyday: ["claude-sonnet-5-5-medium", "gemini-4-carbon-high", "gemini-4-carbon-medium"],
-    fast: ["gemini-3.8-flash-medium", "gemini-4-hydrogen-medium"],
+    // Every effort `agy models` (1.5.25) lists for each ranked family.
+    top: ["claude-opus-5-5-high", "gemini-4-neon-high", "gemini-4-neon-medium", "gemini-4-neon-xhigh", "gemini-4-neon-low"],
+    everyday: ["claude-sonnet-5-5-medium", "gemini-4-carbon-high", "gemini-4-carbon-medium", "gemini-4-carbon-low"],
+    fast: ["gemini-3.8-flash-medium", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-low"],
   },
 }
 

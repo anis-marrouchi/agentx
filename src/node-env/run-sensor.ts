@@ -127,7 +127,7 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
       if (!r) return { ...base, signedIn: null, reading: "none", windows: [], readAt: null, why: "agy gave no /usage reading (not signed in, or it did not answer)" }
       return { ...base, signedIn: true, reading: "ok", windows: sensorWindows(r.windows, now), readAt: iso(r.readAt) }
     }
-    const why = e.usage.unread ??(e.usage.limit === "api" ? "billed per token, no plan limit" : "AgentX has no usage reader for this CLI")
+    const why = e.usage.unread ?? (e.usage.limit === "api" ? "billed per token, no plan limit" : "AgentX has no usage reader for this CLI")
     return { ...base, signedIn: null, reading: "unread", windows: [], readAt: null, why }
   }
 

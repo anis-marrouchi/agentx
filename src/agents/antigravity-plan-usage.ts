@@ -23,6 +23,7 @@ import type { PlanWindowReading } from "./claude-plan-usage"
 import { AGY_COMMAND, AGY_HOME_VAR, agyAccountEnv } from "./antigravity-cli"
 import { findBinary } from "@/voice/transcribe"
 import { withToolPath } from "@/utils/workspace-env"
+import type { AgyGroup } from "./antigravity-guard"
 
 export interface AgyPlanUsage {
   windows: PlanWindowReading[]
@@ -30,13 +31,8 @@ export interface AgyPlanUsage {
   source: "asked"
 }
 
-/** The model group a window belongs to: "gemini" or "other" (Claude and GPT). */
-export type AgyGroup = "gemini" | "other"
-
-/** The group an Antigravity model id draws on. */
-export function agyGroupOf(model: string | undefined | null): AgyGroup {
-  return /^gemini-/.test(String(model ?? "").trim()) ? "gemini" : "other"
-}
+// The group rule lives with the guard, which config.ts reads without agy.
+export { agyGroupOf, type AgyGroup } from "./antigravity-guard"
 
 function groupOfBucket(id: string, groupName: string): AgyGroup {
   return id.startsWith("gemini-") || /gemini/i.test(groupName) ? "gemini" : "other"
