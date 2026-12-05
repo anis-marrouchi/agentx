@@ -119,8 +119,10 @@ function Lines({ labels, series, summary }: { labels: string[]; series: Series[]
   return (
     <svg data-slot="chart-lines" role="img" aria-label={summary} viewBox="0 0 100 40" preserveAspectRatio="none" className="h-40 w-full overflow-visible">
       {series.map((s, k) => (
-        <polyline key={k} fill="none" strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" className={STROKES[k]}
-          points={s.values.map((v, i) => x(i) + "," + y(v)).join(" ")} />
+        s.values.length === 1
+          ? <line key={k} data-slot="chart-dot" x1={x(0)} y1={y(s.values[0])} x2={x(0)} y2={y(s.values[0])} strokeWidth={6} strokeLinecap="round" vectorEffect="non-scaling-stroke" className={STROKES[k]} />
+          : <polyline key={k} fill="none" strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" className={STROKES[k]}
+              points={s.values.map((v, i) => x(i) + "," + y(v)).join(" ")} />
       ))}
     </svg>
   )
@@ -143,7 +145,7 @@ const Chart = part<{ title: string; kind: "bar" | "line"; labels: string[]; seri
       rows: props.labels.map((l, i) => ({ key: String(i), cells: [l, ...props.series.map((s) => (s.values[i] == null ? "-" : num(s.values[i])))] })),
     }
     return (
-      <DataView name="answer-chart" title={props.title} summary={summary} table={table}>
+      <DataView name="answer-chart" title={props.title} summary={summary} table={table} chartIcon={props.kind === "bar" ? "chart-column" : "chart-line"}>
         <div className="flex flex-col gap-2">
           {props.kind === "bar" ? <Bars labels={props.labels} series={props.series} /> : <Lines labels={props.labels} series={props.series} summary={summary} />}
           <div className="flex gap-1.5 sm:gap-3">
@@ -230,6 +232,22 @@ const Stack = defineComponent<{ children: unknown[] }>({
   component: ({ props, renderNode }) => createElement("div", { className: "flex flex-col gap-3" }, renderNode(props.children)),
 })
 
-/** The only parts an answer may use. Its prompt (library.prompt()) is
- *  given to Hub turns in #3081 PR 2. */
+/** The only parts an answer may use. */
 export const answerLibrary = createLibrary({ components: [Stack, ...PARTS], root: "Stack" })
+
+/** Builds the system-prompt rule block from answerLibrary.prompt() (local,
+ *  no cloud: true). Checked in via `pnpm gen:openui-prompt` so the daemon
+ *  never imports @openuidev/react-lang at runtime (#3081 PR 2). */
+export function buildHubUiPrompt(): string {
+  return answerLibrary.prompt({
+    preamble: [
+      "[Hub UI replies]",
+      "Markdown is the default on the Hub. Include a fenced ```openui block only when the answer is data-shaped (key numbers, comparisons, charts, dashboards, or a form to fill in); otherwise reply in plain markdown. You may write normal markdown before and after the block. Put a dashboard in one ```openui block (for example MetricsRow, Chart and Cards under one Stack), not separate blocks.",
+    ].join("\n"),
+    additionalRules: [
+      "Wrap every OpenUI program in a ```openui ... ``` fenced block (never ```openui-lang or bare code).",
+      "Use UI only for data-shaped answers (numbers, comparisons, charts, dashboards, forms); use plain markdown for prose, explanations, code, and short replies.",
+      "Never invent data: only draw numbers, labels or options from the conversation, tools or user request.",
+    ],
+  })
+}
