@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.395.0](https://github.com/anis-marrouchi/agentx/compare/v0.394.0...v0.395.0) (2026-12-05)
+
+
+### Features
+
+* **agents:** inject OpenUI prompt rule for Hub/desktop chat turns ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) PR 2) ([#3104](https://github.com/anis-marrouchi/agentx/issues/3104)) ([9c2363e](https://github.com/anis-marrouchi/agentx/commit/9c2363ed3df89bc554dd02f8153e30e35891751f))
+
+
+### Performance Improvements
+
+* **requests:** index the reply check's reads so the sweep stops blocking the daemon ([#3113](https://github.com/anis-marrouchi/agentx/issues/3113)) ([#3115](https://github.com/anis-marrouchi/agentx/issues/3115)) ([9d26f5c](https://github.com/anis-marrouchi/agentx/commit/9d26f5c0314a961a7264dc69a9c030fc3fdc81e9))
+
 ## [0.394.0](https://github.com/anis-marrouchi/agentx/compare/v0.393.0...v0.394.0) (2026-12-05)
 
 
