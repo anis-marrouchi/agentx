@@ -12,6 +12,7 @@ import type { LiveUsageStore } from "@/voice/live/usage-store"
 import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import type { VoiceGuest } from "@/voice/live/guests"
 import { AGENT_MODEL } from "@/voice/providers/claude"
 import { VOICE_PROVIDERS, voiceProvider } from "@/voice/providers"
 import type { Transcriber } from "@/voice/providers/types"
@@ -346,10 +347,23 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   if ("refuse" in io) return io
   return new ClaudeVoiceSession(socket, {
     agent, via, ...o.claude, ...io,
+    // So a guest can name the host and hand it the word (#3075).
+    name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),
   })
+}
+
+/** An agent of this node as a guest of a Claude voice talk (#3075): the
+ *  names it answers to, and its own voice through the talk's speaker. */
+export function voiceGuestOf(cfg: DaemonConfig, agent: string, keyOf: KeyOf = (id) => providerKey(cfg.voice, id)): VoiceGuest | { refuse: string } {
+  const a = cfg.agents[agent]
+  if (!a) return { refuse: `No agent ${agent} on this computer.` }
+  if (liveJob(cfg.voice).provider !== "claude") return { refuse: "Guests join Claude voice talks only: Settings › Voice has another live engine." }
+  const io = claudeVoiceIo(cfg, agent, keyOf)
+  if ("refuse" in io) return io
+  return { id: agent, name: a.name || agent, mentions: a.mentions ?? [], speak: io.speak }
 }
 
 /** Settings › Voice › Test: opens a session and closes it at once. */

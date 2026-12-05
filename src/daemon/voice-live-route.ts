@@ -22,6 +22,7 @@ import { timingSafeEqual } from "crypto"
 import type { IncomingMessage, Server } from "http"
 import type { Duplex } from "stream"
 import { WebSocketServer } from "ws"
+import type { VoiceGuest } from "@/voice/live/guests"
 /** One open talk, whichever engine runs it (Qwen Live or Claude voice). */
 interface LiveSession {
   start(): Promise<boolean>
@@ -30,6 +31,18 @@ interface LiveSession {
   readonly agent?: string
   readonly open?: boolean
   relay?(message: string, done?: (said: boolean) => void): boolean
+  /** Claude voice only (#3075): another agent joins or leaves the talk. */
+  addGuest?(guest: VoiceGuest): boolean
+  removeGuest?(agent: string): boolean
+  readonly guestIds?: string[]
+}
+
+/** An open talk that takes guests (#3075). */
+export interface GuestTalk {
+  agentId: string
+  guests: string[]
+  add: (guest: VoiceGuest) => boolean
+  remove: (agent: string) => boolean
 }
 
 /** An open talk, as the call service sees it (#2854). */
@@ -79,6 +92,8 @@ export interface VoiceLiveRoute {
   /** When the last talk that started ended, or null: a call-back waits a
    *  pause after it (#3079). */
   endedAt(): number | null
+  /** The open talks a guest can join (#3075). */
+  guestTalks(): GuestTalk[]
 }
 
 export function attachVoiceLive(server: Server, deps: {
@@ -132,6 +147,14 @@ export function attachVoiceLive(server: Server, deps: {
       for (const s of sessions) {
         if (s.open === false || !s.agent || !s.relay) continue
         out.push({ agentId: s.agent, relay: (m, done) => s.relay!(m, done) })
+      }
+      return out
+    },
+    guestTalks() {
+      const out: GuestTalk[] = []
+      for (const s of sessions) {
+        if (s.open === false || !s.agent || !s.addGuest || !s.removeGuest) continue
+        out.push({ agentId: s.agent, guests: s.guestIds ?? [], add: (g) => s.addGuest!(g), remove: (a) => s.removeGuest!(a) })
       }
       return out
     },
