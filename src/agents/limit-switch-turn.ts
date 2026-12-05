@@ -18,8 +18,10 @@
 //   window is held (review B2).
 //   An agent on antigravity-cli: decideMove on every turn, cold or resumed,
 //   that its Gemini guard holds (antigravity-guard.ts); a moved chat comes
-//   back only past the guard's back margin.
-// No rotation memo on either change (design blocker 5).
+//   back only past the guard's back margin. A limit hit mid-turn marks it
+//   full (registry.ts), which holds it here too, and the turn is rerun once.
+// No model-made rotation memo on either change (design blocker 5); a move
+// off Antigravity pins the node's own memo of its work (agy-move-memo.ts, #3077).
 
 import { MIN_STAY_MS } from "./account-auto-switch"
 import { PROVIDER_TIER, providerOfTier } from "./engine-move"
