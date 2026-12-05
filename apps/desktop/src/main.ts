@@ -181,12 +181,21 @@ function toggleWindow(): void {
   else showWindow()
 }
 
+// Restart AgentX (#3108): this app only, started again by Electron once this
+// process is gone. The daemon and the dashboard are separate processes and keep running.
+function restartApp(): void {
+  log("restart asked from the menu: starting the app again")
+  app.relaunch()
+  app.exit(0)
+}
+
 // --- Tray: window, daemon and settings ---
 
 const trayActions: TrayActions = {
   onToggleWindow: toggleWindow,
   onToggleOrb: () => changeSetting({ orbVisible: !orbVisible() }),
   onQuit: () => app.quit(),
+  onRestartApp: restartApp,
   onDaemon: (action) => void daemonAction(action),
   onSetting: changeSetting,
 }
@@ -378,9 +387,27 @@ function guardDevices(): void {
 // --- Menus ---
 
 function appMenu(): void {
+  const restart = { label: "Restart AgentX", click: restartApp }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+      // macOS: the standard app menu, with Restart AgentX above Quit (#3108).
+      process.platform === "darwin"
+        ? {
+            label: app.name,
+            submenu: [
+              { role: "about" },
+              { type: "separator" },
+              { role: "services" },
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              restart,
+              { role: "quit" },
+            ],
+          }
+        : { label: "File", submenu: [restart, { role: "quit" }] },
       { role: "editMenu" },
       {
         label: "View",
