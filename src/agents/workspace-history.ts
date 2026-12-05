@@ -121,7 +121,9 @@ export async function commitWorkspace(ws: string, run: RunEnd): Promise<HistoryR
   if (repo === "missing") return { kind: "skipped", reason: "workspace missing" }
   if (repo === "nested") return { kind: "skipped", reason: "workspace is inside another repo" }
 
-  const tracked = await git(ws, ["add", "--update", "--", "."])
+  // No pathspec: newer git (2.56) rejects "." while nothing is tracked yet.
+  // The workspace is the repo's top, so the whole tree is the workspace.
+  const tracked = await git(ws, ["add", "--update"])
   if (tracked.exitCode !== 0) return { kind: "skipped", reason: `git add failed: ${tracked.stderr.trim()}` }
   const { add, skipped } = await untrackedToAdd(ws)
   for (let i = 0; i < add.length; i += 200) {
