@@ -74,11 +74,14 @@ async function repoState(ws: string): Promise<"own" | "nested" | "none"> {
 
 /** Make the workspace a repo when it is in none. A workspace inside another
  *  project's repo is that project's, and is left alone. */
-export async function ensureWorkspaceRepo(ws: string): Promise<"own" | "nested" | "created" | "missing"> {
+export async function ensureWorkspaceRepo(ws: string): Promise<"own" | "nested" | "remote" | "created" | "missing"> {
   if (!existsSync(ws)) return "missing"
   const state = await repoState(ws)
   if (state === "nested") return state
   if (state === "own") {
+    // A repo with a remote is a real project (e.g. a live site on main):
+    // its history is its team's, so AgentX neither commits nor touches it.
+    if ((await git(ws, ["remote"])).stdout.trim()) return "remote"
     await ensureLocalExclude(ws)
     return state
   }
@@ -120,6 +123,7 @@ export async function commitWorkspace(ws: string, run: RunEnd): Promise<HistoryR
   const repo = await ensureWorkspaceRepo(ws)
   if (repo === "missing") return { kind: "skipped", reason: "workspace missing" }
   if (repo === "nested") return { kind: "skipped", reason: "workspace is inside another repo" }
+  if (repo === "remote") return { kind: "skipped", reason: "workspace repo has a remote" }
 
   // No pathspec: newer git (2.56) rejects "." while nothing is tracked yet.
   // The workspace is the repo's top, so the whole tree is the workspace.

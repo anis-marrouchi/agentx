@@ -739,7 +739,7 @@ export class AgentXDaemon {
         const a = this.config.agents[id]
         return a?.workspace && (a.tier === "claude-code" || a.tier === "codex-cli") ? resolve(a.workspace) : undefined
       },
-      requestOf: (runId) => this.requests?.store.byLink("run", runId) ?? null,
+      requestOf: (runId) => this.requests?.store.byLink("run", runId) ?? this.requests?.store.byLink("step_run", runId) ?? null,
       log: this.log,
     })
     if (pack.enabled) {

@@ -765,7 +765,7 @@ Pausing a running task with a resume plan, and resuming it later. You may always
 
 ## `workspaceHistory`
 
-Keeps a history of each agent's workspace folder. When a Claude Code or Codex agent finishes a run, AgentX saves what the run changed in that folder as one git commit (git is the tool that records versions of files). The commit names the agent, the run id and the request id, and starts with the first line of what was asked. A folder that is not yet a git repo becomes one, with a `.gitignore` that leaves out secrets (`.env`, keys), logs, databases, videos and installed packages; an existing `.gitignore` is kept. Files over 10 MB that are not yet saved are left out. A run that changed nothing makes no commit. Nothing is ever pushed, and old commits are never changed. A workspace inside another project's repo is left alone.
+Keeps a history of each agent's workspace folder. When a Claude Code or Codex agent finishes a run, AgentX saves what the run changed in that folder as one git commit (git is the tool that records versions of files). The commit names the agent, the run id and the request id, and starts with the first line of what was asked. A folder that is not yet a git repo becomes one, with a `.gitignore` that leaves out secrets (`.env`, keys), logs, databases, videos and installed packages; an existing `.gitignore` is kept. Files over 10 MB that are not yet saved are left out. A run that changed nothing makes no commit. Nothing is ever pushed, and old commits are never changed. A workspace inside another project's repo is left alone, and so is a workspace that is already a repo with a remote (a real project, such as a live site): no commit, no changes to its git settings.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|

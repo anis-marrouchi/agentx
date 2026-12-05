@@ -47,6 +47,17 @@ describe("workspace history (#3072)", () => {
     expect(exclude.split("# Written by AgentX").length).toBe(2)
   })
 
+  it("leaves an existing repo with a remote alone", async () => {
+    git(root, "init", "-q")
+    git(root, "remote", "add", "origin", "https://example.com/site.git")
+    writeFileSync(join(root, "notes.md"), "hello")
+    const r = await commitWorkspace(root, { agentId: "marketing", runId: "r1" })
+    expect(r).toEqual({ kind: "skipped", reason: "workspace repo has a remote" })
+    expect(() => git(root, "rev-parse", "HEAD")).toThrow()
+    const exclude = join(root, ".git", "info", "exclude")
+    expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain("Written by AgentX")
+  })
+
   it("makes no commit when nothing changed", async () => {
     writeFileSync(join(root, "a.txt"), "1")
     await commitWorkspace(root, { agentId: "coder", runId: "r1" })
