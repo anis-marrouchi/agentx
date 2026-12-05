@@ -17,7 +17,7 @@ describe("workspace history (#3072)", () => {
     writeFileSync(join(root, "notes.md"), "hello")
     writeFileSync(join(root, ".env"), "SECRET=1")
     const r = await commitWorkspace(root, { agentId: "coder", runId: "01RUN", requestId: "req-01RUN", headline: "Build the page\nmore" })
-    expect(r.kind).toBe("committed")
+    expect(r.kind, JSON.stringify(r)).toBe("committed")
     expect(existsSync(join(root, ".gitignore"))).toBe(true)
     const msg = git(root, "log", "-1", "--format=%B")
     expect(msg).toContain("agentx: coder — Build the page")
