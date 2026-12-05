@@ -4,8 +4,8 @@
 // with `git log`. Local only: never pushes, never rewrites history.
 
 import { execa } from "execa"
-import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
 
 /** Untracked files above this size are left out of the commit. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -77,12 +77,29 @@ async function repoState(ws: string): Promise<"own" | "nested" | "none"> {
 export async function ensureWorkspaceRepo(ws: string): Promise<"own" | "nested" | "created" | "missing"> {
   if (!existsSync(ws)) return "missing"
   const state = await repoState(ws)
-  if (state !== "none") return state
+  if (state === "nested") return state
+  if (state === "own") {
+    await ensureLocalExclude(ws)
+    return state
+  }
   const init = await git(ws, ["init", "-q"])
   if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.trim()}`)
   const ignore = resolve(ws, ".gitignore")
   if (!existsSync(ignore)) writeFileSync(ignore, WORKSPACE_GITIGNORE)
   return "created"
+}
+
+/** A workspace that was a repo already keeps its own .gitignore, which may not
+ *  cover secrets or databases. The same patterns go in the repo's local
+ *  info/exclude (never committed, never shared), once. */
+async function ensureLocalExclude(ws: string): Promise<void> {
+  const p = await git(ws, ["rev-parse", "--git-path", "info/exclude"])
+  if (p.exitCode !== 0) return
+  const file = resolve(ws, p.stdout.trim())
+  const now = existsSync(file) ? readFileSync(file, "utf8") : ""
+  if (now.includes(WORKSPACE_GITIGNORE.split("\n")[0])) return
+  mkdirSync(dirname(file), { recursive: true })
+  appendFileSync(file, `${now && !now.endsWith("\n") ? "\n" : ""}${WORKSPACE_GITIGNORE}`)
 }
 
 /** Untracked files git would add, minus the ones too big to keep. */

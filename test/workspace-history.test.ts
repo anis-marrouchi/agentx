@@ -29,6 +29,24 @@ describe("workspace history (#3072)", () => {
     expect(files).not.toContain(".env")
   })
 
+  it("keeps secrets out of a workspace that was a repo already", async () => {
+    git(root, "init", "-q")
+    writeFileSync(join(root, ".gitignore"), "node_modules/\n")
+    writeFileSync(join(root, ".env"), "SECRET=1")
+    writeFileSync(join(root, "db.sqlite"), "x")
+    writeFileSync(join(root, "notes.md"), "hello")
+    const r = await commitWorkspace(root, { agentId: "coder", runId: "r1" })
+    expect(r.kind).toBe("committed")
+    const files = git(root, "ls-files")
+    expect(files).toContain("notes.md")
+    expect(files).not.toContain(".env")
+    expect(files).not.toContain("db.sqlite")
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe("node_modules/\n")
+    await commitWorkspace(root, { agentId: "coder", runId: "r2" })
+    const exclude = readFileSync(join(root, ".git", "info", "exclude"), "utf8")
+    expect(exclude.split("# Written by AgentX").length).toBe(2)
+  })
+
   it("makes no commit when nothing changed", async () => {
     writeFileSync(join(root, "a.txt"), "1")
     await commitWorkspace(root, { agentId: "coder", runId: "r1" })
