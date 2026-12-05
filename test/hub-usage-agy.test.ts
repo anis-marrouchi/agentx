@@ -50,7 +50,7 @@ describe("Antigravity item on the bar (#2348)", () => {
     expect(html).toContain("Google account")
     expect(html).toContain("Used today <b>1K tokens</b>")
     expect(html).toContain("1 run · 850 in · 150 out")
-    expect(html).toContain("no reading of its plan limit")
+    expect(html).toContain("gave no limits on agy /usage")
     expect(html).toContain("1 agent runs on another machine")
     expect(html).not.toContain("data-hsu-add")
     expect(html).not.toMatch(/\d+%/)
