@@ -38,8 +38,9 @@
 // spoken. The brief goes to the agent's own model as a background run; its
 // result is said when the voice is free, and the next turn is told it.
 //
-// Handed-over work running and the owner quiet for IDLE_END_MS: the agent
-// ends the talk (reason "agent_ended") and the work goes on; its answer
+// Work running (handed over, or the agent's own turn still working) and the
+// owner quiet for IDLE_END_MS: the agent ends the talk (reason "agent_ended")
+// and the work goes on, never stopped; its answer
 // goes to `deliver` (the Hub chat and a push) (#3076, Anis 12-05).
 
 import { randomUUID } from "crypto"
@@ -237,6 +238,9 @@ export class ClaudeVoiceSession {
   private passes = 0
   /** The agent ended the talk: handed-over work delivers its answer (#3076). */
   private detached = false
+  /** The agent's own turn still working when it ended the talk: kept
+   *  running, its answer delivered (#3076). */
+  private kept: Turn | null = null
   private idleTimer: ReturnType<typeof setInterval> | null = null
   /** When the talk was last busy: a turn, speech, or the voice playing. */
   private quietSince = 0
@@ -283,18 +287,26 @@ export class ClaudeVoiceSession {
     this.idleTimer.unref?.()
   }
 
-  /** Handed-over work runs and the owner has been quiet for `idleMs`: the
-   *  agent ends the talk, the work goes on and delivers (#3076). */
+  /** Work runs (handed over, or the agent's own turn still asking) and the
+   *  owner has been quiet for `idleMs`: the agent ends the talk, the work
+   *  goes on and delivers (#3076). The answer being said, or the owner
+   *  speaking, keeps the talk open; a filler line does not. */
   private idleCheck(idleMs: number): void {
     if (this.ended) return
-    if (this.turn || this.hearing.size || this.ep.speaking || this.playing || !this.running.size) {
+    const t = this.turn
+    const asking = !!t?.asking
+    if (this.hearing.size || this.ep.speaking || (t && !asking) || (this.playing && t?.spoke) || (!asking && !this.running.size)) {
       this.quietSince = this.now()
       return
     }
+    // A filler line playing: the talk ends after it, not over it.
+    if (this.playing) return
     const quietFor = this.now() - this.quietSince
     if (quietFor < idleMs) return
-    this.d.log(`[voice-live] ${this.id} owner quiet ${quietFor} ms with ${this.running.size} handed-over work running: the agent ends the talk, the work goes on`)
+    const what = [asking ? `turn ${t!.n} still working` : "", this.running.size ? `${this.running.size} handed-over work running` : ""].filter(Boolean).join(", ")
+    this.d.log(`[voice-live] ${this.id} owner quiet ${quietFor} ms with ${what}: the agent ends the talk, the work goes on`)
     this.detached = true
+    if (asking) this.kept = t
     this.text({ type: "note", text: AGENT_END_NOTE })
     this.stop("agent_ended")
   }
@@ -303,7 +315,7 @@ export class ClaudeVoiceSession {
     if (this.ended) return
     this.ended = true
     if (this.idleTimer) clearInterval(this.idleTimer)
-    if (this.turn) this.abort(this.turn)
+    if (this.turn && this.turn !== this.kept) this.abort(this.turn)
     for (const h of this.hearing) h.ac.abort()
     this.ep.reset()
     this.text({ type: "end", reason, fallback: false })
@@ -590,6 +602,7 @@ export class ClaudeVoiceSession {
         },
       }, t.ac.signal, this.d.talkModel ? { model: this.d.talkModel } : undefined)
       t.asking = false
+      if (this.kept === t) { this.deliverKept(t, answer, !!tap); return }
       if (!live()) return
       // No text came as it was written (a tier without a stream): the whole answer.
       if (streamed) {
@@ -607,6 +620,11 @@ export class ClaudeVoiceSession {
       if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
     } catch (e: any) {
       t.asking = false
+      if (this.kept === t) {
+        this.d.log(`[voice-live] ${this.id} turn ${t.n} agent run failed after the talk ended: ${String(e?.message ?? e).slice(0, 160)}`)
+        this.deliverKept(t, "Sorry, the agent's run from your voice talk failed, so there is no answer. Ask again.", false)
+        return
+      }
       if (!live()) return
       // A run started right after a cancel may find the old one still in the chat.
       const after = this.cancelledAt ? `, ${this.now() - this.cancelledAt} ms after the last cancel` : ""
@@ -668,6 +686,20 @@ export class ClaudeVoiceSession {
       const times: string[] = []
       await this.reply(p, (what) => { times.push(`${what} ${this.now() - startAt} ms`) }, times)
     })()
+  }
+
+  /** The turn kept running when the agent ended the talk finished: its
+   *  answer goes to `deliver`; work it hands over goes on and delivers
+   *  its own answer (#3076). */
+  private deliverKept(t: Turn, answer: string, tapped: boolean): void {
+    this.kept = null
+    const tap = tapped ? new HandoffTap() : null
+    const text = (tap ? tap.push(answer) + tap.flush() : answer).trim()
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} finished after the talk ended`)
+    if (tap?.work) { void this.handOver(t.agent, t.n, tap.work); return }
+    try { this.d.deliver?.(t.agent, text || "The agent finished the work from your voice talk but gave no answer.") } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} answer not delivered: ${e?.message ?? e}`)
+    }
   }
 
   /** Handed-over work (#2902): the agent's own model does it in the

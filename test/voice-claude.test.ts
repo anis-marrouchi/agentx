@@ -1158,6 +1158,29 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
     })
 
+    it("no talk model, the agent's own turn still working: the talk ends as agent_ended, the turn is not stopped and its answer is delivered", async () => {
+      const delivered: string[] = []
+      const cancels: string[] = []
+      let finish: (a: string) => void = () => {}
+      let signal: AbortSignal | undefined
+      const t = session({
+        ask: (_a, _m, on, s) => { signal = s; on.onTool("Reading the PRs"); return new Promise((r) => { finish = r }) },
+        cancel: (a) => cancels.push(a),
+        deliver: (agent, a) => delivered.push(`${agent}: ${a}`),
+        idleEndMs: 60,
+      })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => !t.s.open, 2_000)
+      expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "agent_ended", fallback: false })
+      expect(signal?.aborted).toBe(false)
+      expect(cancels).toEqual([])
+      finish("Three PRs are open.")
+      await until(() => delivered.length === 1)
+      expect(delivered).toEqual(["pm-agent: Three PRs are open."])
+      expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
+    })
+
     it("no work running: an idle talk stays open", async () => {
       const t = session({ deliver: () => {}, idleEndMs: 20 })
       await t.s.start()
