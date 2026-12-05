@@ -1,94 +1,112 @@
-// Hub parts inside an agent's answer (#2755): a ```json-render block is
-// drawn with Hub parts through json-render. Invented data.
+// Hub parts inside an agent's answer (#2755, #3081): an ```openui block is
+// OpenUI Lang, drawn with Hub parts. Invented data.
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
-import { AnswerSpec, answerCatalog, parseSpec, splitAnswer } from "../src/hub/shell/AnswerSpec"
+import { AnswerSpec, parsesCleanly, splitAnswer } from "../src/hub/shell/AnswerSpec"
 import { TooltipProvider } from "../src/hub/ui"
 
 const H = 3600_000
 const now = Date.now()
-const usage = {
-  root: "s",
-  elements: {
-    s: { type: "Stack", props: {}, children: ["t", "u"] },
-    t: { type: "Text", props: { text: "Claude is at 40% of this week." } },
-    u: {
-      type: "UsageMeter",
-      props: {
-        title: "Usage now",
-        windows: [{ id: "w", label: "Claude, this week", used: 0.4, startAt: now - 48 * H, resetsAt: now + 72 * H, active: true }],
-      },
-    },
-  },
-}
-const fence = (body: string) => "```json-render\n" + body + "\n```"
+const usage = [
+  'root = Stack([t, u])',
+  't = Text("Claude is at 40% of this week.")',
+  `u = UsageMeter([{id: "w", label: "Claude, this week", used: 0.4, startAt: ${now - 48 * H}, resetsAt: ${now + 72 * H}, active: true}], "Usage now")`,
+].join("\n")
+const dashboard = [
+  'root = Stack([m, c, k, f])',
+  'm = MetricsRow([{label: "Spend", value: "€4,200", change: "+12% on last week"}, {label: "Clicks", value: "18,400"}])',
+  'c = Chart("Spend by week", "bar", ["W1", "W2", "W3"], [{name: "Search", values: [1200, 1500, 1500]}, {name: "Social", values: [300, 900, 400]}])',
+  'k = Cards([{title: "Hotel Lune", body: "Near the river", meta: "€180 a night"}, {title: "Hotel Soleil"}])',
+  'f = Form("Plan the trip", [{label: "City", kind: "text", placeholder: "Paris"}, {label: "Nights", kind: "number"}, {label: "Room", kind: "select", options: ["Single", "Double"]}])',
+].join("\n")
+const fence = (body: string) => "```openui\n" + body + "\n```"
 
-function draw(spec: object): string {
-  return renderToStaticMarkup(createElement(TooltipProvider, null, createElement(AnswerSpec, { spec: spec as never })))
+function draw(source: string, streaming = false): string {
+  return renderToStaticMarkup(createElement(TooltipProvider, null, createElement(AnswerSpec, { source, streaming })))
 }
 
 describe("splitAnswer", () => {
   it("keeps an answer with no block as one markdown part", () => {
     expect(splitAnswer("Hello **there**")).toEqual([{ kind: "md", text: "Hello **there**" }])
   })
-  it("cuts a closed block out as a spec, with the text around it", () => {
-    const parts = splitAnswer("Here it is:\n" + fence(JSON.stringify(usage)) + "\nDone.")
-    expect(parts.map((p) => p.kind)).toEqual(["md", "spec", "md"])
-    expect(parts[1]).toMatchObject({ kind: "spec", spec: { root: "s" } })
+  it("cuts a closed block out as UI, with the text around it", () => {
+    const parts = splitAnswer("Here it is:\n" + fence(usage) + "\nDone.")
+    expect(parts.map((p) => p.kind)).toEqual(["md", "ui", "md"])
+    expect(parts[1]).toEqual({ kind: "ui", source: usage, streaming: false })
   })
-  it("leaves a block still being written, bad JSON or a non-spec as markdown", () => {
-    expect(splitAnswer("```json-render\n{\"root\":")).toEqual([{ kind: "md", text: "```json-render\n{\"root\":" }])
-    expect(splitAnswer(fence("{not json")).map((p) => p.kind)).toEqual(["md"])
-    expect(splitAnswer(fence('{"root":"x","elements":{}}')).map((p) => p.kind)).toEqual(["md"])
+  it("draws a block still being written only while the reply streams", () => {
+    const md = "Your usage:\n```openui\nroot = Stack([t])\n"
+    expect(splitAnswer(md, true)).toEqual([{ kind: "md", text: "Your usage:\n" }, { kind: "ui", source: "root = Stack([t])\n", streaming: true }])
+    expect(splitAnswer(md, false)).toEqual([{ kind: "md", text: md }])
+  })
+  it("leaves a closed block that does not parse as code", () => {
+    expect(splitAnswer(fence("{not openui")).map((p) => p.kind)).toEqual(["md"])
+    expect(splitAnswer(fence('root = Stack([r])\nr = Rocket("x")')).map((p) => p.kind)).toEqual(["md"])
+    expect(splitAnswer(fence("root = Stack([t])"), true).map((p) => p.kind)).toEqual(["md"])
   })
   it("does not touch other code blocks", () => {
-    expect(splitAnswer("```json\n{\"root\":\"s\"}\n```").map((p) => p.kind)).toEqual(["md"])
+    expect(splitAnswer("```json\n{\"root\":\"s\"}\n```", true).map((p) => p.kind)).toEqual(["md"])
   })
 })
 
-describe("parseSpec", () => {
-  it("needs a root that is one of the elements", () => {
-    expect(parseSpec(JSON.stringify(usage))?.root).toBe("s")
-    expect(parseSpec('{"root":"a","elements":{"b":{}}}')).toBeNull()
-    expect(parseSpec("null")).toBeNull()
+describe("parsesCleanly", () => {
+  it("takes the five parts with the right arguments", () => {
+    expect(parsesCleanly(usage)).toBe(true)
+    expect(parsesCleanly(dashboard)).toBe(true)
   })
-  it("gives a leaf its empty children list", () => {
-    expect(parseSpec(JSON.stringify(usage))?.elements.t.children).toEqual([])
-  })
-  it("refuses a part not in the catalog or with wrong props", () => {
-    expect(parseSpec('{"root":"x","elements":{"x":{"type":"Rocket","props":{}}}}')).toBeNull()
-    expect(parseSpec('{"root":"x","elements":{"x":{"type":"Text","props":{"text":3}}}}')).toBeNull()
+  it("refuses a part not in the library, wrong arguments or a missing name", () => {
+    expect(parsesCleanly('root = Stack([r])\nr = Rocket("x")')).toBe(false)
+    expect(parsesCleanly("root = Stack([t])\nt = Text(3)")).toBe(false)
+    expect(parsesCleanly('root = Stack([c])\nc = Chart("T", "pie", ["a"], [{name: "s", values: [1]}])')).toBe(false)
+    expect(parsesCleanly("root = Stack([t])")).toBe(false)
+    expect(parsesCleanly("")).toBe(false)
   })
 })
 
 describe("AnswerSpec", () => {
-  it("draws the Hub usage meter and the text from a spec", () => {
+  it("draws the Hub usage meter and the text", () => {
     const html = draw(usage)
     expect(html).toContain('data-shell="answer-spec"')
     expect(html).toContain("Claude is at 40% of this week.")
     expect(html).toContain("Usage now")
     expect(html).toContain("Claude, this week")
   })
-  it("shows a part the catalog does not know as text", () => {
-    const html = draw({ root: "x", elements: { x: { type: "Rocket", props: {} } } })
-    expect(html).toContain("Rocket is not a Hub part")
+  it("draws metrics, a chart with its table switch, cards and a form shown only", () => {
+    const html = draw(dashboard)
+    expect(html).toContain('data-slot="metrics-row"')
+    expect(html).toContain("€4,200")
+    expect(html).toContain('data-view-name="answer-chart"')
+    expect(html).toContain("Highest: W2 (Search), 1,500")
+    expect(html).toContain('aria-label="W2, Social: 900"')
+    expect(html).toContain("Show as table")
+    expect(html).toContain('data-slot="answer-card"')
+    expect(html).toContain("€180 a night")
+    expect(html).toContain('data-slot="answer-form"')
+    expect(html).toMatch(/<select disabled=""/)
+    expect(html).toMatch(/<button type="submit" disabled=""/)
   })
-  it("checks props with the repo's zod 3, part by part", () => {
-    expect(answerCatalog.validate(parseSpec(JSON.stringify(usage))).success).toBe(true)
-    const bad = { ...usage, elements: { ...usage.elements, u: { type: "UsageMeter", props: { title: null, windows: [{ id: "w" }] } } } }
-    expect(parseSpec(JSON.stringify(bad))).toBeNull()
+  it("draws a line chart as one line per series", () => {
+    const html = draw('root = Stack([c])\nc = Chart("Visits", "line", ["Mon", "Tue", "Wed"], [{name: "Site", values: [3, 5, 4]}], "Visits peak on Tuesday")')
+    expect(html).toContain('data-slot="chart-lines"')
+    expect(html).toContain("Visits peak on Tuesday")
+    expect(html.match(/<polyline/g)).toHaveLength(1)
+  })
+  it("draws what has arrived of a block still streaming", () => {
+    const html = draw('root = Stack([t, u])\nt = Text("First line")\n', true)
+    expect(html).toContain("First line")
+    expect(html).toContain('aria-busy="true"')
   })
 })
 
 describe("ChatMarkdown", () => {
-  it("draws the spec block of an answer with Hub parts, between its text", async () => {
+  it("draws the block of an answer with Hub parts, between its text", async () => {
     const { default: ChatMarkdown } = await import("../src/hub/shell/ChatMarkdown")
-    const md = "Here is your usage:\n\n" + fence(JSON.stringify(usage)) + "\n\nAsk me to switch account."
+    const md = "Here is your usage:\n\n" + fence(usage) + "\n\nAsk me to switch account."
     const html = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(ChatMarkdown, { md, streaming: false })))
     expect(html).toContain('data-shell="answer-spec"')
     expect(html).toContain("Here is your usage")
     expect(html).toContain("Ask me to switch account.")
-    expect(html).not.toContain("json-render")
+    expect(html).not.toContain("openui")
   })
 })
