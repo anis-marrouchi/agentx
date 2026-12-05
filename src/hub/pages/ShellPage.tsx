@@ -296,12 +296,15 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
     },
     onError: (e: unknown) => setError("Not sent: " + (e instanceof Error ? e.message : "the computer did not answer")),
   })
-  const onSend = (s: ComposerSend) => {
-    if (!agent || send.isPending) return Promise.resolve(false)
+  // Kept stable so the answer cards under AnswerSendContext do not re-render
+  // on every keystroke.
+  const { isPending: sending, mutateAsync: sendAsync } = send
+  const onSend = useCallback((s: ComposerSend) => {
+    if (!agent || sending) return Promise.resolve(false)
     setError("")
-    return send.mutateAsync(s).then(() => true, () => false)
-  }
-  const answerSend = agent ? (message: string) => onSend({ message }) : null
+    return sendAsync(s).then(() => true, () => false)
+  }, [agent, sending, sendAsync])
+  const answerSend = useMemo(() => agent ? (message: string) => onSend({ message }) : null, [agent, onSend])
   // Stop ends the running reply (POST /api/task/action kind=cancel, as the
   // old Hub chat and the feed do); the thread read then shows how it ended.
   const stop = useMutation({
