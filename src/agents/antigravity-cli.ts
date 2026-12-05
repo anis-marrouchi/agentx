@@ -70,6 +70,31 @@ export function buildAgyArgs(o: {
   return args
 }
 
+/** agy's own test for a quota failure, from its binary (agy 1.5.x, read
+ *  5 Dec 2026, #3077): a run that ends this way hit its plan limit. */
+const AGY_QUOTA = /RESOURCE_EXHAUSTED|quota|\b429\b|exhausted your capacity|rate.?limit/i
+
+/** Whether an agy error says the plan limit was hit (#3077). */
+export function agyQuotaError(text: string | undefined | null): boolean {
+  return AGY_QUOTA.test(String(text ?? ""))
+}
+
+const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000 }
+
+/** When the limit frees up, when the error says ("retry in 41s",
+ *  "resets after 2h"); undefined otherwise. */
+export function agyRetryAt(text: string, now: number): number | undefined {
+  const m = text.match(/\b(?:retry|reset)s?\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*([smh])/i)
+  return m ? now + Math.round(Number(m[1]) * UNIT_MS[m[2].toLowerCase()]) : undefined
+}
+
+/** One tool step as a short line for the move memo: its name and the first
+ *  text argument (a path, a command), already redacted (#3077). */
+function stepLine(name: string, input: Record<string, unknown>): string {
+  const arg = Object.values(input).find((v): v is string => typeof v === "string" && v.trim() !== "")
+  return arg ? `${name} ${arg.replace(/\s+/g, " ").slice(0, 120)}` : name
+}
+
 export interface AgyUsage {
   inputTokens: number
   outputTokens: number
@@ -101,6 +126,8 @@ export class AgyStream {
   private total?: AgyUsage
   /** Tool steps whose start was told and whose end was not yet. */
   private openTools = new Set<string>()
+  /** The tool steps this run finished, one short line each (#3077). */
+  readonly toolSteps: string[] = []
 
   /** This run's tokens. The steps are summed because they belong to this
    *  run alone; the `result` total is the fallback when no step carried one. */
@@ -209,6 +236,7 @@ export class AgyStream {
       this.openTools.add(id)
       return [use]
     }
+    this.toolSteps.push(stepLine(name, input) + (failed ? " (failed)" : ""))
     const out: any[] = this.openTools.delete(id) ? [] : [use]
     const raw = info.output ?? info.error
     const content = typeof raw === "string" ? raw : raw == null ? "" : JSON.stringify(raw)
