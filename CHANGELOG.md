@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.394.0](https://github.com/anis-marrouchi/agentx/compare/v0.393.0...v0.394.0) (2026-12-05)
+
+
+### Features
+
+* **hub:** Events page lists event types, listeners and deliveries ([#3096](https://github.com/anis-marrouchi/agentx/issues/3096)) ([#3105](https://github.com/anis-marrouchi/agentx/issues/3105)) ([c089798](https://github.com/anis-marrouchi/agentx/commit/c089798f202f1c14f48e9883b8d275913938daab))
+
+
+### Bug Fixes
+
+* **orb:** a press never gets stuck behind a live talk that died silently ([#3106](https://github.com/anis-marrouchi/agentx/issues/3106)) ([#3107](https://github.com/anis-marrouchi/agentx/issues/3107)) ([68113e3](https://github.com/anis-marrouchi/agentx/commit/68113e3701734618612b5d620545904bc17d642c))
+
 ## [0.393.0](https://github.com/anis-marrouchi/agentx/compare/v0.392.1...v0.393.0) (2026-12-05)
 
 
