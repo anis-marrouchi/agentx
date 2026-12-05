@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.389.1](https://github.com/anis-marrouchi/agentx/compare/v0.389.0...v0.389.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **calls:** no call-back for done work, re-check before ringing, quiet time after a talk ([#3082](https://github.com/anis-marrouchi/agentx/issues/3082)) ([77926cd](https://github.com/anis-marrouchi/agentx/commit/77926cd322809deaa7042553cf810c8ea70707e5)), closes [#3079](https://github.com/anis-marrouchi/agentx/issues/3079)
+
 ## [0.389.0](https://github.com/anis-marrouchi/agentx/compare/v0.388.0...v0.389.0) (2026-12-05)
 
 
