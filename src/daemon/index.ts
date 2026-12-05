@@ -361,7 +361,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged, testLive, voiceGuestOf } from "@/daemon/voice-live-wiring"
+import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged, testLive, voiceGuestOf, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
 import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
@@ -5465,6 +5465,15 @@ export class AgentXDaemon {
         }),
         // An agent's call answered on the orb or the phone opens live on its opener.
         callOpener: (id) => this.calls?.liveOpener(id) ?? null,
+        // The agent ended an idle talk and its work went on (#3076): the
+        // answer goes to the agent's Hub chat and as a push to the owner.
+        deliver: (agent, answer) => {
+          const store = this.assistantStore()
+          if (store) assistantChat(store, agent).record(VOICE_WORK_QUESTION, answer)
+          const name = this.config.agents[agent]?.name || agent
+          this.notifyOwner(`${name}: work from your voice talk`, answer.slice(0, 1_000), "voice-live", 4)
+            .catch((e) => this.log(`[voice-live] answer of ${agent} not pushed: ${e?.message ?? e}`))
+        },
       }),
       log: (line) => this.log(line),
     })

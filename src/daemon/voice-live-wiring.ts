@@ -89,6 +89,10 @@ export function askVia(askUrl: string) {
   }
 }
 
+/** The question a delivered answer is kept under in the Hub chat, after
+ *  the agent ended an idle talk (#3076). */
+export const VOICE_WORK_QUESTION = "(Work from the voice talk, finished after the talk ended)"
+
 /** One agent's chat as a live talk sees it: what was said, and where a
  *  talk's own exchanges are kept. */
 export interface LiveChat {
@@ -153,6 +157,8 @@ export function liveSessionFactory(o: {
   keyOf?: KeyOf
   /** An agent's call the talk answers (?call=): its agent and opener. */
   callOpener?: LiveCallOpener
+  /** Work's answer after the agent ended an idle talk (#3076). */
+  deliver?: (agent: string, answer: string) => void
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
@@ -183,6 +189,7 @@ export function liveSessionFactory(o: {
       // possible delay"). /ask stays for a daemon without those runs.
       ...(o.claude ? { askStream: o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
+      ...(o.deliver ? { deliver: o.deliver } : {}),
     })
   }
 }
@@ -341,6 +348,7 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
 /** The Claude voice engine: the jobs' providers hear and speak, the agent answers. */
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
+  deliver?: (agent: string, answer: string) => void
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
   const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log)
@@ -352,6 +360,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),
+    ...(o.deliver ? { deliver: o.deliver } : {}),
   })
 }
 

@@ -13,6 +13,11 @@
 //                          {"type":"note","text":…}    something went wrong, to say aloud
 //                          {"type":"end","reason":…,"fallback":bool}
 //
+// A talk left open with work running and the owner silent for IDLE_END_MS
+// is ended by the agent (#3076, Anis 12-05): reason "agent_ended". Its
+// tasks are not stopped: they finish and their answers go to `deliver`
+// (the Hub chat and a push). The owner's own end still stops them.
+//
 // A task Qwen hands over (client mode) runs as an agent run through `ask`,
 // the same path as the orb's calls (/ask), and its answer goes back for the
 // voice to tell. Every failure is said: a run that fails or times out is
@@ -52,6 +57,11 @@ export interface LiveSessionDeps {
   record?: (said: string, answer: string) => void
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
+  /** A task's answer after the agent ended the talk (#3076): it reaches
+   *  the owner another way. Without it the talk is never ended for idling. */
+  deliver?: (agent: string, answer: string) => void
+  /** Owner silence, with work running, after which the agent ends the talk. */
+  idleEndMs?: number
   /** Quiet after the voice's words before a claim with no hand-over is
    *  handed over by us (CLAIM_GUARD_MS). */
   claimGuardMs?: number
@@ -61,6 +71,11 @@ export interface LiveSessionDeps {
 /** Longest task answer handed to the voice; the rest is on the Hub. */
 export const RESULT_MAX_CHARS = 2000
 const TASK_LIMIT_MS = 10 * 60_000
+/** Owner silence, with work still running, before the agent ends the talk
+ *  and keeps working (#3076). */
+export const IDLE_END_MS = 2 * 60_000
+/** What the orb says as the agent ends an idle talk. */
+export const AGENT_END_NOTE = "I'm closing the talk and carrying on with the work. You'll get the answer in the chat."
 /** Audio sent this recently means the voice is still talking. */
 const TALKING_MS = 700
 /** The person's words heard this recently mean they are still talking:
@@ -127,6 +142,9 @@ export class LiveSession {
   private flushed = false
   private tasks = new Map<string, AbortController>()
   private ended = false
+  /** The agent ended the talk: its tasks run on and deliver (#3076). */
+  private detached = false
+  private idleTimer: ReturnType<typeof setInterval> | null = null
   /** The exchange being heard and said, until the person speaks again. */
   private heard = ""
   private said = ""
@@ -219,6 +237,7 @@ export class LiveSession {
       await this.q.open()
       this.text({ type: "ready" })
       this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, ${this.d.qwen.region})`)
+      this.watchIdle()
       return true
     } catch (e) {
       const msg = e instanceof QwenLiveError ? e.message : "Qwen Live could not start."
@@ -234,6 +253,27 @@ export class LiveSession {
     if (this.ended) return
     this.q.close()
     this.end(reason, false)
+  }
+
+  /** Checks now and then whether the owner left the talk open with work running. */
+  private watchIdle(): void {
+    if (!this.d.deliver) return
+    const idleMs = this.d.idleEndMs ?? IDLE_END_MS
+    this.idleTimer = setInterval(() => this.idleCheck(idleMs), Math.min(1_000, Math.max(10, idleMs / 4)))
+    this.idleTimer.unref?.()
+  }
+
+  /** Work is running, nothing waits to be said, nobody talks, and the owner
+   *  has been quiet for `idleMs`: the agent ends the talk, the work goes on. */
+  private idleCheck(idleMs: number): void {
+    if (this.ended || !this.tasks.size || this.parts.length || this.talking()) return
+    const quietFor = this.now() - Math.max(this.startedAt, this.lastHeardAt, this.playsUntil, this.partSentAt)
+    if (quietFor < idleMs) return
+    this.d.log(`[voice-live] ${this.id} owner quiet ${quietFor}ms with ${this.tasks.size} task(s) running: the agent ends the talk, the work goes on`)
+    this.detached = true
+    this.text({ type: "note", text: AGENT_END_NOTE })
+    this.q.close()
+    this.end("agent_ended", false)
   }
 
   get open(): boolean { return !this.ended }
@@ -327,13 +367,19 @@ export class LiveSession {
     }
     let outcome: string
     if (ac.signal.aborted) { this.tasks.delete(id); return }
+    // The talk is over: the answer reaches the owner another way (#3076).
+    const handOn = (text: string): void => {
+      try { this.d.deliver?.(this.d.agent, text) } catch (e: any) {
+        this.d.log(`[voice-live] ${this.id} task ${id} answer not delivered: ${e?.message ?? e}`)
+      }
+    }
     const limit = setTimeout(() => ac.abort(), this.d.taskLimitMs ?? TASK_LIMIT_MS)
     try {
       let streamed = false
       const answer = this.d.askStream
         ? await this.d.askStream(this.d.agent, message, {
           onText: (delta) => {
-            if (!delta) return
+            if (!delta || this.detached) return
             streamed = true
             if (!firstTextAt) firstTextAt = clock()
             pending += delta
@@ -342,21 +388,29 @@ export class LiveSession {
             if (first) send(false)
           },
           // A tool call is a pause in the text: what came before it goes now.
-          onTool: () => send(true),
+          onTool: () => { if (!this.detached) send(true) },
         }, ac.signal)
         : await this.d.ask(this.d.agent, message, ac.signal)
-      if (!streamed) pending = answer
-      if (!firstTextAt && pending.trim()) firstTextAt = clock()
-      send(true)
-      if (first) this.toQwen(id, "The agent finished but gave no answer.", true)
-      outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
+      if (this.detached) {
+        handOn(answer.trim() || "The agent finished the work from your voice talk but gave no answer.")
+        outcome = `answered in ${clock() - startedAt}ms after the talk ended, delivered`
+      } else {
+        if (!streamed) pending = answer
+        if (!firstTextAt && pending.trim()) firstTextAt = clock()
+        send(true)
+        if (first) this.toQwen(id, "The agent finished but gave no answer.", true)
+        outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
+      }
     } catch (e: any) {
       const why = ac.signal.aborted
         ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
         : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
-      if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
+      if (this.detached) handOn(ac.signal.aborted
+        ? "The work from your voice talk did not finish in time, so it was stopped. Ask again if you still need it."
+        : `The work from your voice talk failed (${String(e?.message ?? e).slice(0, 200)}).`)
+      else if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
       // Aborted with the talk over: stopped by the end, not by the limit.
-      outcome = `${ac.signal.aborted ? (this.ended ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
+      outcome = `${ac.signal.aborted ? (this.ended && !this.detached ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
     } finally {
       clearTimeout(limit)
     }
@@ -464,8 +518,11 @@ export class LiveSession {
     if (this.ended) return
     this.ended = true
     this.clearGuard()
+    if (this.idleTimer) clearInterval(this.idleTimer)
     this.keepExchange()
-    for (const ac of this.tasks.values()) ac.abort()
+    // The owner's end, or a lost connection, stops the work; the agent's
+    // own end leaves it running (#3076).
+    if (!this.detached) for (const ac of this.tasks.values()) ac.abort()
     // Parts never sent: a call waiting to be said rings instead (#2854).
     for (const p of this.parts.splice(0)) p.done?.(false)
     const note = fromUpstream ? CLOSED_NOTES[reason] : undefined
