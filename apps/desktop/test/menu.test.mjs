@@ -127,7 +127,8 @@ test("#3108: Restart AgentX restarts the app only, whatever the daemon is doing"
 })
 
 test("#3108: the restart logs a line, then relaunches and exits; the app menu has it too", () => {
-  const src = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8")
+  const src = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n") // Windows checks out CRLF
+
   const body = src.slice(src.indexOf("function restartApp()"), src.indexOf("\n}\n", src.indexOf("function restartApp()")))
   const order = ["log(", "app.relaunch()", "app.exit(0)"].map((x) => body.indexOf(x))
   assert.ok(order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])), "log, then relaunch, then exit")
