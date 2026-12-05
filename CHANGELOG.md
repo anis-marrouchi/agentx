@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.396.0](https://github.com/anis-marrouchi/agentx/compare/v0.395.0...v0.396.0) (2026-12-05)
+
+
+### Features
+
+* **hub:** a form in an answer sends the next chat message ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) PR 3) ([#3110](https://github.com/anis-marrouchi/agentx/issues/3110)) ([243d97b](https://github.com/anis-marrouchi/agentx/commit/243d97b8fc399bd4c3f4fdc6e08421342ed3627d))
+
 ## [0.395.0](https://github.com/anis-marrouchi/agentx/compare/v0.394.0...v0.395.0) (2026-12-05)
 
 
