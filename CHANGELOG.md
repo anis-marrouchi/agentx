@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.390.0](https://github.com/anis-marrouchi/agentx/compare/v0.389.2...v0.390.0) (2026-12-05)
+
+
+### Features
+
+* **agents:** commit each agent workspace at run end ([#3072](https://github.com/anis-marrouchi/agentx/issues/3072)) ([#3073](https://github.com/anis-marrouchi/agentx/issues/3073)) ([8167ee9](https://github.com/anis-marrouchi/agentx/commit/8167ee9d8f0431e37e2a0da2a7d02d25149d082d))
+
 ## [0.389.2](https://github.com/anis-marrouchi/agentx/compare/v0.389.1...v0.389.2) (2026-12-05)
 
 
