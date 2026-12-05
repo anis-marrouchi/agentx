@@ -611,7 +611,10 @@ export class ClaudeVoiceSession {
       while (!this.ended && (this.turn || this.hearing.size || this.ep.speaking || this.playing) && this.ownerAt <= at) {
         await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
       }
-      if (this.ended) return
+      if (this.ended) {
+        this.d.log(`[voice-live] ${this.id} ${t.agent} handed the word to ${to.id}: dropped, the talk ended`)
+        return
+      }
       if (this.ownerAt > at) {
         this.d.log(`[voice-live] ${this.id} ${t.agent} handed the word to ${to.id}: dropped, the owner spoke`)
         return

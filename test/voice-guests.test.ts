@@ -8,6 +8,8 @@ import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { handleGuests } from "../src/daemon/voice-live-guests-api"
 import type { GuestTalk } from "../src/daemon/voice-live-route"
+import { decideMeshAuth, isMeshGatedPath } from "../src/daemon/mesh-auth"
+import { classifyBrowserRequest } from "../src/daemon/browser-origin"
 
 // #3075: a second agent (Nadia) in the owner's live talk with Hakim. One
 // set of ears, one audio stream, one voice at a time; the owner cuts in on
@@ -297,5 +299,20 @@ describe("/voice/live/guests", () => {
     expect(handleGuests("POST", "ghost", [talkOf("pm-agent")], guestOf, () => {})).toEqual({ status: 422, body: { error: "No agent ghost on this computer." } })
     expect(handleGuests("POST", "pm-agent", [talkOf("pm-agent")], guestOf, () => {}).status).toBe(409)
     expect(handleGuests("POST", "", [talkOf("pm-agent")], guestOf, () => {}).status).toBe(400)
+  })
+
+  it("is mesh-gated for every method: another host needs a token (401), a page on another site is refused (403)", () => {
+    expect(isMeshGatedPath("/voice/live/guests")).toBe(true)
+    const tokens = new Set(["t0k"])
+    // Another host on the LAN or mesh with no token: checkMeshAuth answers 401.
+    expect(decideMeshAuth({ remoteAddress: "192.168.1.20", authorizationHeader: "", acceptedTokens: tokens }))
+      .toEqual({ allowed: false, reason: "missing-or-invalid-token" })
+    // A page on another site in the owner's browser, even over loopback: 403.
+    const foreign = classifyBrowserRequest({ origin: "https://evil.example", host: "127.0.0.1:18800" }, new Set()) === "foreign"
+    expect(decideMeshAuth({ remoteAddress: "127.0.0.1", authorizationHeader: "", acceptedTokens: tokens, foreignBrowser: foreign }))
+      .toEqual({ allowed: false, reason: "foreign-browser-origin" })
+    // The same-host Hub and the nadia-talk skill still pass over loopback; a peer with its token passes.
+    expect(decideMeshAuth({ remoteAddress: "127.0.0.1", authorizationHeader: "", acceptedTokens: tokens }).allowed).toBe(true)
+    expect(decideMeshAuth({ remoteAddress: "192.168.1.20", authorizationHeader: "Bearer t0k", acceptedTokens: tokens }).allowed).toBe(true)
   })
 })
