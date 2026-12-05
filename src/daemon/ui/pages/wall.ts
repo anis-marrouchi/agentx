@@ -371,7 +371,7 @@ ${dashboard}
     <section id="wall-failures" class="ax-wall__failures" aria-label="Failures" hidden></section>
     <section id="wall-jobs" class="ax-wall__failures" aria-label="Recurring jobs" hidden></section>
     <section id="wall-reviews" class="ax-wall__reviews" aria-label="Review queue" hidden></section>
-    <section id="wall-events" class="ax-wall__reviews" aria-label="Events: broadcasts, wakes and replies" hidden></section>
+    <section id="wall-events" class="ax-wall__events"aria-label="Events: broadcasts, wakes and replies" hidden></section>
     <section id="wall-decide" class="ax-wall__decide" aria-label="Waiting for your answer" hidden></section>
     <section id="wall-cost" class="ax-wall__cost" aria-label="Cost: global and per agent" hidden></section>
     <section id="wall-post" class="ax-wall__post" aria-label="Post and its thread" hidden></section>
