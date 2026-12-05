@@ -1541,6 +1541,15 @@ export class DelegationManager {
     return this.homes.get(key) ?? null
   }
 
+  /** The headline the sender gave the delegation a local run (by its run
+   *  id) works on, while it is pending (#3098). */
+  headlineOfRun(runId: string): string | null {
+    for (const [id, run] of this.localRuns) {
+      if (run === runId) return this.pendingById.get(id)?.headline ?? null
+    }
+    return null
+  }
+
   /** A callee's run (by its run id) says it ends to wait for something
    *  before the work is done (#1100): its end is reported as "waiting",
    *  not done. The delegation it runs for, or null when it runs for none
