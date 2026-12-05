@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.393.0](https://github.com/anis-marrouchi/agentx/compare/v0.392.1...v0.393.0) (2026-12-05)
+
+
+### Features
+
+* **hub:** Events view in the Hub's current look ([#3095](https://github.com/anis-marrouchi/agentx/issues/3095)) ([#3101](https://github.com/anis-marrouchi/agentx/issues/3101)) ([915fac7](https://github.com/anis-marrouchi/agentx/commit/915fac733600c55964645c1228695914a6ae2292))
+
 ## [0.392.1](https://github.com/anis-marrouchi/agentx/compare/v0.392.0...v0.392.1) (2026-12-05)
 
 
