@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.389.2](https://github.com/anis-marrouchi/agentx/compare/v0.389.1...v0.389.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **voice:** one voice at a time in a three-way live talk, Nadia as a guest ([#3075](https://github.com/anis-marrouchi/agentx/issues/3075)) ([#3084](https://github.com/anis-marrouchi/agentx/issues/3084)) ([7d74055](https://github.com/anis-marrouchi/agentx/commit/7d74055ea7c1209de96400ef87e923a52d1f76fe))
+
 ## [0.389.1](https://github.com/anis-marrouchi/agentx/compare/v0.389.0...v0.389.1) (2026-12-05)
 
 
