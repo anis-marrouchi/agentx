@@ -11,7 +11,7 @@ import { EventWaker } from "../src/events/wake"
 import { WakeJournal, type WakeRecord } from "../src/events/wake-journal"
 import { buildWallEvents } from "../src/daemon/wall-events"
 import { renderWallPage } from "../src/daemon/ui/pages/wall"
-import { WALL_EVENTS_SCRIPT } from "../src/daemon/ui/pages/wall-events.client"
+import { WALL_EVENTS_CSS, WALL_EVENTS_SCRIPT } from "../src/daemon/ui/pages/wall-events.client"
 import { WALL_PAGE_SCRIPT } from "../src/daemon/ui/pages/wall.client"
 
 // The Hub's events feed (#1648): broadcasts, the wakes each one caused
@@ -224,5 +224,17 @@ describe("the Hub's events read", () => {
     expect(WALL_EVENTS_SCRIPT).toContain("/api/admin/wall/events")
     expect(WALL_EVENTS_SCRIPT).not.toMatch(/method: '(POST|PUT|PATCH|DELETE)'/)
     expect(() => new Function(WALL_PAGE_SCRIPT)).not.toThrow()
+  })
+
+  it("draws in the Hub's current look, not the old cards (#3095)", () => {
+    const html = renderWallPage({} as any)
+    // Its own section, not the old review queue's class.
+    expect(html).toMatch(/<section id="wall-events" class="ax-wall__events" aria-label=/)
+    // Wakes fold with the shared fold (chevron, title, count), state pills are the Jobs page's.
+    expect(WALL_EVENTS_SCRIPT).toContain("hubFoldHtml('events.w.'")
+    expect(WALL_EVENTS_SCRIPT).toContain("wjl__st is-")
+    // No old chips, no glyph toggles, no card boxes.
+    expect(WALL_EVENTS_SCRIPT).not.toMatch(/chip--|data-evopen/)
+    expect(WALL_EVENTS_CSS).not.toMatch(/[▸▾]|border-radius: var\(--ax-radius\); padding/)
   })
 })

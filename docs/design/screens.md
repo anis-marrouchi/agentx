@@ -21,6 +21,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
 | Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
 | Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2581 (91647666) | current: not moved to React yet |
+| Events (broadcasts, who they woke, replies) | `src/daemon/ui/pages/wall-events.client.ts` (old page, still current), data `src/daemon/wall-events.ts` | #3095 PR (rows, folds and state pills of Jobs #2574) | current: not moved to React yet |
 | Settings (including the R6 Add agent template picker) | `src/hub/settings/` (ST1 to ST5), picker in `AddAgentDialog.tsx` | #2580 (9da50467), one menu #2481 (b38b435b) | `wall-settings*.client.ts`: frozen |
 | Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |
 | Activity | `src/hub/pages/ShellActivity.tsx` | #2491 (d63a0e79) | `wall-activity.client.ts`: frozen |
@@ -33,7 +34,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4), Copy-to-check and phone scroll #2947 (Hub review batch 14) | `hub-nav.ts` (`hubMobilePageHtml`, served at `/hub#page=mobile`): live, not frozen |
 | Phone app | `src/daemon/ui/pages/app*.ts` | Chat #2576 (a097f37e), Desk #2600 (a1cea5aa) | none |
 
-Jobs and Agents are the two screens still built on old pages. Until #2457 moves them, their old files are current: change them there, not in a new React copy.
+Jobs, Agents and Events are the three screens still built on old pages. Until #2457 moves them, their old files are current: change them there, not in a new React copy.
 
 ## Frozen old files
 
