@@ -447,6 +447,11 @@ function runMigrations(db: Database.Database): void {
   // agent and time window. Same name and column order as the index built
   // by hand on the Mac, so this is a no-op there.
   db.exec("CREATE INDEX IF NOT EXISTS idx_traces_agent_started_span ON task_traces(agent_id, started_at, task_id, channel, chat_id, status, finished_at, duration_ms)")
+  // The reply check's two reads (requests/checkers/reply.ts), run by the
+  // request sweep every minute (#3113). Without these they walked every run
+  // since the check's `after` and blocked the main thread for seconds.
+  db.exec("CREATE INDEX IF NOT EXISTS idx_traces_chat_started ON task_traces(chat_id, started_at)")
+  db.exec("CREATE INDEX IF NOT EXISTS idx_traces_a2a_agent_started ON task_traces(lower(agent_id), started_at) WHERE channel = 'a2a'")
   // Messages waiting behind a busy agent, with who sent them (#443). By
   // name, not by version number, for the same reason as the columns above.
   ensureQueuedMessagesTable(db)
