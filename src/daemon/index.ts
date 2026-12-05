@@ -360,7 +360,8 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged, testLive } from "@/daemon/voice-live-wiring"
+import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged, testLive, voiceGuestOf } from "@/daemon/voice-live-wiring"
+import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
 import { listSystemVoices } from "@/voice/system-voices"
@@ -10457,6 +10458,17 @@ export class AgentXDaemon {
 
         case "POST /voice/live/test": {
           this.json(res, 200, await testLive(this.config))
+          break
+        }
+
+        // Another agent joins or leaves the open live talk (#3075).
+        case "GET /voice/live/guests":
+        case "POST /voice/live/guests":
+        case "DELETE /voice/live/guests": {
+          const body = req.method === "POST" ? await readBody(req) : {}
+          const agent = String(body?.agent ?? url.searchParams.get("agent") ?? "")
+          const r = handleGuests(req.method || "GET", agent, this.voiceLive?.guestTalks() ?? [], (a) => voiceGuestOf(this.config, a), (l) => this.log(l))
+          this.json(res, r.status, r.body)
           break
         }
 
