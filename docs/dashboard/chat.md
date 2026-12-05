@@ -51,7 +51,7 @@ When you write to an agent in Hub chat (in the browser or in the desktop app, wh
 - **Bar and line charts** for comparisons and trends, with a chart-or-table switch in the top right corner so the raw numbers are one click away.
 - **Comparison cards** for a short list of options, each with a title, note and fact line.
 - **Usage meters** showing how much of a quota window is used and when it resets.
-- **Forms** showing fields to fill in (sending answers straight from a form comes in a later update; for now, reply in the chat).
+- **Forms** with fields to fill in; the form's button sends your answers to the agent (see [Answer a form in a reply](#answer-a-form-in-a-reply)).
 
 Plain text stays the default. Normal questions, explanations, code and short replies come back as ordinary formatted text. The agent draws a visual block only when numbers, comparisons, charts or a form make the answer clearer, and it puts a dashboard together in one block rather than splitting it up. Blocks appear as the answer streams in; if a finished block cannot be read, the Hub falls back to showing its code instead of dropping the answer.
 
@@ -76,6 +76,12 @@ To turn UI answers off for one agent, set `richMessages` to `false` in [Settings
 The browser remembers which conversation was open; the conversations themselves are stored by the dashboard. Drag the panel's left edge to resize it (or focus it and use the arrow keys). The small handle above the bottom bar hides and shows the bar.
 
 The workflow editor has its own assistant, **Ask AI to build…**, which proposes workflows. See [Describe what you want](../automations/describe-it.md).
+
+## Answer a form in a reply
+
+When an agent's reply in Hub chat shows a form (for example trip dates and a city), fill in the fields and select its button. Your answers go to the agent as your next message in that chat, one line per field, and the form shows **Sent to the chat.** The button sends once: a second tap, or a tap while it is sending, sends nothing. If it shows **Not sent. Try again.**, select the button again.
+
+A form is filled in only in Hub chat (in the browser or in the desktop app). While the reply is still being written, and anywhere else a form is shown, its fields are locked and it says **Answer in the chat for now.**
 
 ## Check it worked
 

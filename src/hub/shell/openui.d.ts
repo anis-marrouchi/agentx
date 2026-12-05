@@ -39,4 +39,11 @@ export interface ParseResult {
 
 export function createParser(schema: object, root: string): { parse(source: string): ParseResult }
 
+/** Built-in action steps; `steps.ToAssistant.ref` is a slot that takes
+ *  only @ToAssistant(message, context?). */
+export const steps: { ToAssistant: { ref: Schema }; OpenUrl: { ref: Schema } }
+
+/** True while the answer is still being written. */
+export function useIsStreaming(): boolean
+
 export const Renderer: FC<{ response: string | null; library: Library; isStreaming?: boolean }>

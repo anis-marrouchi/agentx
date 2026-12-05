@@ -83,7 +83,7 @@ describe("AnswerSpec", () => {
     expect(html).toContain('data-slot="answer-card"')
     expect(html).toContain("€180 a night")
     expect(html).toContain('data-slot="answer-form"')
-    expect(html).toMatch(/<select disabled=""/)
+    expect(html).toMatch(/<select name="f2" disabled=""/)
     expect(html).toMatch(/<button type="submit" disabled=""/)
   })
   it("draws a line chart as one line per series and matches the view switch icon to the chart kind", () => {
