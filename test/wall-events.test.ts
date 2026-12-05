@@ -229,7 +229,7 @@ describe("the Hub's events read", () => {
   it("draws in the Hub's current look, not the old cards (#3095)", () => {
     const html = renderWallPage({} as any)
     // Its own section, not the old review queue's class.
-    expect(html).toMatch(/<section id="wall-events" class="ax-wall__events"/)
+    expect(html).toMatch(/<section id="wall-events" class="ax-wall__events" aria-label=/)
     // Wakes fold with the shared fold (chevron, title, count), state pills are the Jobs page's.
     expect(WALL_EVENTS_SCRIPT).toContain("hubFoldHtml('events.w.'")
     expect(WALL_EVENTS_SCRIPT).toContain("wjl__st is-")
