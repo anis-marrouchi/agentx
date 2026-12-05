@@ -155,6 +155,26 @@ test("dropped after it started: ended with fallback and a note; the person's sto
   assert.equal(c.ws().sent.length, 1, "no audio after the stop")
 })
 
+test("#3112: stop while opening settles that start now; its timer never cuts off the next talk", async () => {
+  const { l, seen, ws } = link(50)
+  const s1 = l.start("ws://x/voice/live", TOKEN)
+  const first = ws()
+  l.stop()
+  assert.equal(first.closed, true)
+  const r1 = await Promise.race([s1, new Promise((r) => setTimeout(() => r("pending"), 10))])
+  assert.deepEqual(r1, { ok: false, note: "" }, "the first start settles at stop(), not at the open limit")
+
+  const s2 = l.start("ws://x/voice/live", TOKEN)
+  const second = ws()
+  assert.notEqual(second, first)
+  second.text({ type: "ready" })
+  assert.deepEqual(await s2, { ok: true })
+  await new Promise((r) => setTimeout(r, 120)) // well past the first start's open limit
+  assert.equal(l.open, true, "the second talk is still open")
+  assert.equal(second.closed, false, "its socket was not closed")
+  assert.deepEqual(seen.ended, [])
+})
+
 test("no owner token (no dashboard.token on the daemon): the talk opens with no Authorization header", async () => {
   const { l, ws } = link()
   const started = l.start(liveUrlOf("http://127.0.0.1:4200", ""), "")
