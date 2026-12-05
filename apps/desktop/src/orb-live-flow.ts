@@ -102,6 +102,8 @@ export class LiveLink {
   private ws: LiveWs | null = null
   private state: "idle" | "opening" | "open" = "idle"
   private lastNote = ""
+  /** Settles the start still opening (#3112): its timer must not outlive a stop. */
+  private cancelStart: (() => void) | null = null
 
   constructor(private h: LiveHooks, private make: LiveWsFactory = defaultLiveWs, private limitMs = LIVE_OPEN_LIMIT_MS) {}
 
@@ -139,6 +141,13 @@ export class LiveLink {
         resolve({ ok: false, note })
       }
       const limit = setTimeout(() => fail("no answer in time", "The live voice did not answer in time. I'll carry on turn by turn."), this.limitMs)
+      // Stopped while opening: settle now, no note, so the old timer never touches a newer talk.
+      this.cancelStart = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(limit)
+        resolve({ ok: false, note: "" })
+      }
       ws.onmessage = (e) => {
         const bin = binaryOf(e.data)
         if (bin) {
@@ -150,6 +159,7 @@ export class LiveLink {
         if (ev.type === "ready" && !settled) {
           settled = true
           clearTimeout(limit)
+          this.cancelStart = null
           this.state = "open"
           this.h.log("orb live: the talk is open")
           resolve({ ok: true })
@@ -209,6 +219,9 @@ export class LiveLink {
 
   private drop(): void {
     this.state = "idle"
+    const cancel = this.cancelStart
+    this.cancelStart = null
+    cancel?.()
     const ws = this.ws
     this.ws = null
     if (!ws) return
