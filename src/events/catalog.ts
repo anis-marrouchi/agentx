@@ -34,7 +34,7 @@ export const EVENT_CATALOG: readonly CatalogKind[] = [
   { kind: "status", level: "mesh", about: "daemon status" },
   { kind: "agent", level: "agent", about: "an agent's turn: queued, started, completed, session rotated" },
   { kind: "situation", level: "agent", about: "a situation an agent opened or moved" },
-  { kind: "custom", level: "agent", about: "a named event an agent sent (agentx_emit)", names: STANDARD_EVENTS.map((e) => ({ ...e })) },
+  { kind: "custom", level: "agent", about: "a named event an agent or a script sent (agentx events emit)", names: STANDARD_EVENTS.map((e) => ({ ...e })) },
 ]
 
 export interface SeenType {
