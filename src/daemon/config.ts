@@ -2928,6 +2928,11 @@ export const daemonConfigSchema = z.object({
     ])).default(["claude", "codex", "git", "gh", "glab", "node", "pnpm", "npm", "python3", "docker"]),
     toolsRefreshHours: z.number().min(0.25).max(168).default(6),
   }).default({}),
+  /** Workspace history (agents/workspace-history, #3072): each agent
+   *  workspace is its own git repo, committed when one of its runs ends. */
+  workspaceHistory: z.object({
+    enabled: z.boolean().default(true),
+  }).default({}),
   /** Stop and resume signals (agents/signals, #857): stop a running task
    *  cleanly, keep the agent's resume plan, resume it later. The owner may
    *  always signal; an agent may signal tasks it dispatched, or any task

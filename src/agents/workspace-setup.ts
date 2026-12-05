@@ -142,6 +142,13 @@ export function generateClaudeMd(agentId: string, def: AgentDef, daemonPort: str
   }
   lines.push("")
 
+  // Workspace history (#3072): dated folders + one commit per run.
+  lines.push("## Workspace history")
+  lines.push("")
+  lines.push("- Put new work in a dated folder: `YYYY-MM-DD-<short-name>/` (the day the work started).")
+  lines.push("- This workspace is a git repo. AgentX commits it after each run (agent, run and request id in the message). Read the past with `git log`; do not push or rewrite it.")
+  lines.push("")
+
   // Cross-channel messaging capability
   lines.push("## Cross-Channel Messaging")
   lines.push("")

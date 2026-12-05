@@ -317,6 +317,7 @@ import { bootstrapCodegraphIndexes, effectiveMcpConfig } from "@/agents/codegrap
 import { REMEMBER_SKILL_FILENAME, rememberSkillBody, upgradeRememberSkill } from "@/agents/skills/remember-skill"
 import { HeartbeatManager } from "@/agents/heartbeat"
 import { setupAllWorkspaces } from "@/agents/workspace-setup"
+import { attachWorkspaceHistory } from "@/agents/workspace-history"
 import { resolveWorkspaceFile, WORKSPACE_FILE_ROUTE_MAX } from "@/daemon/workspace-path-guard"
 import { checkPayloadWithConfirmation, checkAutonomyPayload, checkPersonLimitPayload, setAutonomyHookPort, type PreToolUsePayload } from "@/guard"
 import { extractUiDirective, type UiDirective } from "@/channels/ui-directive"
@@ -730,6 +731,17 @@ export class AgentXDaemon {
       enabled: pack.enabled,
       tools: pack.tools,
       dir: observationDir(),
+    })
+    // Each run's workspace changes become one local commit (#3072).
+    attachWorkspaceHistory({
+      on: (event, fn) => getAgentEventBus().on(event, fn),
+      enabled: () => this.config.workspaceHistory?.enabled !== false,
+      workspaceOf: (id) => {
+        const a = this.config.agents[id]
+        return a?.workspace && (a.tier === "claude-code" || a.tier === "codex-cli") ? resolve(a.workspace) : undefined
+      },
+      requestOf: (runId) => this.requests?.store.byLink("run", runId) ?? this.requests?.store.byLink("step_run", runId) ?? null,
+      log: this.log,
     })
     if (pack.enabled) {
       const pruned = pruneObservations(observationDir(), pack.retentionDays)

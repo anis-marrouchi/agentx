@@ -763,6 +763,16 @@ Pausing a running task with a resume plan, and resuming it later. You may always
 | `signals.maxPerRoot` | number (1–100) | `6` | Loop brake: most signals from agents and other machines one request (one root id) may carry in a day. The owner's are never counted. |
 | `signals.saveBuilderWork` | boolean | `true` | When a stop stops a task with background builders, save the changes they left uncommitted as one commit on a local `agentx/wip/<taskId>` branch in each git folder, without touching the checkout or pushing. `false`: nothing is written in those folders, each one with changes is listed as not saved, and the stop does not add the 60 seconds for saving. |
 
+## `workspaceHistory`
+
+Keeps a history of each agent's workspace folder. When a Claude Code or Codex agent finishes a run, AgentX saves what the run changed in that folder as one git commit (git is the tool that records versions of files). The commit names the agent, the run id and the request id, and starts with the first line of what was asked. A folder that is not yet a git repo becomes one, with a `.gitignore` that leaves out secrets (`.env`, keys), logs, databases, videos and installed packages; an existing `.gitignore` is kept. Files over 10 MB that are not yet saved are left out. A run that changed nothing makes no commit. Nothing is ever pushed, and old commits are never changed. A workspace inside another project's repo is left alone, and so is a workspace that is already a repo with a remote (a real project, such as a live site): no commit, no changes to its git settings.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `workspaceHistory.enabled` | boolean | `true` | Turns the commit after each run on. Off: no commit is made and no folder is turned into a repo. |
+
+Read a workspace's history in the terminal: `git log` inside the workspace folder.
+
 ## `reminders`
 
 Hands due Apple Reminders back to the agent that created them. macOS only, off by default. See [Hand due reminders back to agents](/automations/reminders).
