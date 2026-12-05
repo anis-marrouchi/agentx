@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.392.1](https://github.com/anis-marrouchi/agentx/compare/v0.392.0...v0.392.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **computer:** look reads the window under the orb, not the orb ([#3093](https://github.com/anis-marrouchi/agentx/issues/3093)) ([#3100](https://github.com/anis-marrouchi/agentx/issues/3100)) ([a900070](https://github.com/anis-marrouchi/agentx/commit/a900070532d06be969eb38bd32cfca37d95480c8))
+
 ## [0.392.0](https://github.com/anis-marrouchi/agentx/compare/v0.391.0...v0.392.0) (2026-12-05)
 
 
