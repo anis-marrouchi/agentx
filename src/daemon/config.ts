@@ -1620,7 +1620,8 @@ export const callsSchema = z.object({
     phoneMinutes: z.number().int().min(1).max(1440).default(15),
   }).default({}),
   /** Call-back (#2265): the agent calls the owner when a request he asked
-   *  for himself is done, waits on him, or needs his attention, and it ran
+   *  for himself waits on him or needs his attention (done only when he
+   *  said "call me when it's done", #3079), and it ran
    *  longer than `afterMinutes` (or he said "call me when it's done"). Not
    *  bound by `allow`: he asked for the work. */
   callback: z.object({
@@ -1630,9 +1631,12 @@ export const callsSchema = z.object({
     /** In Focus a call-back does not ring: it is kept as a missed call,
      *  and its notice waits until Focus ends. */
     quietWhenFocus: z.boolean().default(true),
-    /** After the owner hangs up a call, a call-back waits this long
-     *  before it rings; later ones join it. 0 rings at once. */
-    pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(120),
+    /** After the owner hangs up a call or ends a live talk, a call-back
+     *  waits this long before it rings; later ones join it, and one whose
+     *  request moved on meanwhile does not ring. A critical request skips
+     *  it. 0 rings at once. 600 (#3079): 120 let one ring 135 s after a
+     *  talk ended (2026-12-05). */
+    pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
 }).default({})
 

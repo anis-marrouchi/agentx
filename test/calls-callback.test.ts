@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import Database from "better-sqlite3"
 import { CallStore } from "../src/calls/store"
-import { CallService, WIDGET_FRESH_MS, openerPrompt, type CallDeps, type PhoneRing } from "../src/calls/service"
-import { askedByOwner, attachCallbacks, callbackBrief, wantsCallback, OWNER_CHANNELS } from "../src/calls/callback"
+import { CallService, NOTHING_WAITS_NOTE, WIDGET_FRESH_MS, openerPrompt, type CallDeps, type PhoneRing } from "../src/calls/service"
+import { askedByOwner, attachCallbacks, callbackBrief, stillNeedsOwner, wantsCallback, OWNER_CHANNELS } from "../src/calls/callback"
 import { callsSchema, type CallsConfig } from "../src/daemon/config"
 import { OWNER_BY, RequestStore, type RequestRecord } from "../src/requests/store"
 import { handleCalls } from "../src/daemon/calls-api"
@@ -63,14 +63,20 @@ function ask(opts: { channel?: string; text?: string; ago?: number; agentId?: st
   return id
 }
 
+const askAny = (opts: Parameters<typeof ask>[0] = {}) => ask(opts)
+/** Puts a request on the owner: since #3079 that rings, a done does not. */
+const waitOn = (id: string, at = now) => requests.waitOnOwner(id, "Which branch should I deploy?", at)
+/** Words that ask for the done call (#3079: the only done that rings). */
+const CALL_ME = "Fix the login page and call me when it's done"
+
 /** Hooks fire the call without waiting: let it settle. */
 const settle = () => new Promise((r) => setTimeout(r, 0))
 const callbacks = () => callStore.list({ limit: 200 }).filter((c) => c.origin === "callback")
 const rings = () => notices.filter((n) => n.ring?.state === "ringing")
 
 describe("call-back settings", () => {
-  it("defaults: on, 3 minutes, quiet in Focus, a 2-minute pause after a hang-up", () => {
-    expect(callsSchema.parse({}).callback).toEqual({ enabled: true, afterMinutes: 3, quietWhenFocus: true, pauseAfterHangupSeconds: 120 })
+  it("defaults: on, 3 minutes, quiet in Focus, a 10-minute pause after a hang-up (#3079)", () => {
+    expect(callsSchema.parse({}).callback).toEqual({ enabled: true, afterMinutes: 3, quietWhenFocus: true, pauseAfterHangupSeconds: 600 })
   })
 })
 
@@ -106,14 +112,24 @@ describe("when it calls back", () => {
     expect(callbacks()).toEqual([])
   })
 
-  it("a long request the owner asked for calls once, as a voice call that rings the phone", async () => {
+  it("a long request done: no call, its result stays in the chat (#3079)", async () => {
     await calls.ringing()
     const id = ask({ ago: 10 })
     requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
     await settle()
+    expect(callbacks()).toEqual([])
+    expect(rings()).toEqual([])
+    expect(wantsCallback(requests.get(id)!, "done", cfg.callback, now)).toBe(false)
+  })
+
+  it("a long request waiting on the owner calls once, as a voice call that rings the phone", async () => {
+    await calls.ringing()
+    const id = ask({ ago: 10 })
+    waitOn(id)
+    await settle()
     const [c] = callbacks()
-    expect(c).toMatchObject({ agentId: "coder", kind: "voice", status: "ringing", origin: "callback", about: [{ id, state: "done" }] })
-    expect(c.reason).toBe("Done: Fix the login page")
+    expect(c).toMatchObject({ agentId: "coder", kind: "voice", status: "ringing", origin: "callback", about: [{ id, state: "waiting_owner" }] })
+    expect(c.reason).toBe("Waits on you: Fix the login page")
     expect(c.placedBy ?? null).toBe(null)
     expect(rings().map((n) => n.from)).toEqual(["coder"])
     // The widget's poll lists it like any voice call (C1).
@@ -152,7 +168,7 @@ describe("when it calls back", () => {
   it("is not bound by calls.allow: the owner asked for the work", async () => {
     expect(cfg.allow).toEqual([])
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     expect(callbacks()).toHaveLength(1)
   })
@@ -160,20 +176,20 @@ describe("when it calls back", () => {
   it("the agent the owner handed it to is the one who calls", async () => {
     const id = ask()
     const r = requests.get(id)!
-    expect(wantsCallback({ ...r, askedAgent: "ops" }, "done", cfg.callback, now)).toBe(true)
+    expect(wantsCallback({ ...r, askedAgent: "ops" }, "waiting_owner", cfg.callback, now)).toBe(true)
   })
 })
 
 describe("every path that changes the state (C4)", () => {
-  it("closeVerified (a check met) calls", async () => {
-    const id = ask()
+  it("closeVerified (a check met) calls, when he asked for the call", async () => {
+    const id = ask({ text: CALL_ME })
     requests.closeVerified(id, "the PR is merged", now)
     await settle()
     expect(callbacks().map((c) => c.about)).toEqual([[{ id, state: "done" }]])
   })
 
-  it("settle (a hand-back closed it) calls", async () => {
-    const id = ask()
+  it("settle (a hand-back closed it) calls, when he asked for the call", async () => {
+    const id = ask({ text: CALL_ME })
     expect(requests.settle(id, "https://example.com/pr/2", "handed back", now)).toBe(true)
     await settle()
     expect(callbacks().map((c) => c.about)).toEqual([[{ id, state: "done" }]])
@@ -241,8 +257,8 @@ describe("every path that changes the state (C4)", () => {
     expect(settled).toEqual([id])
   })
 
-  it("a request that later finishes calls again, for done", async () => {
-    const id = ask()
+  it("a request that later finishes calls again, for done, when he asked for the call", async () => {
+    const id = ask({ text: CALL_ME })
     requests.waitOnOwner(id, "Which branch?", now)
     await settle()
     // He answers on the first call; it ends.
@@ -258,6 +274,8 @@ describe("every path that changes the state (C4)", () => {
 
 // #2281: a "Done" call-back, then the owner-words check reopens it.
 describe("correction after a reopen (#2281)", () => {
+  // Since #3079 only a done he asked to be called about rings.
+  const ask = (opts: Parameters<typeof askAny>[0] = {}) => askAny({ text: CALL_ME, ...opts })
   const closeDone = (id: string, at = now) => requests.close(id, "done", "https://example.com/pr/1", at, null, "coder")
   const reopen = (id: string, at = now) => requests.reopenForOwnerCheck(id, "the close does not match your words", at)
 
@@ -276,7 +294,7 @@ describe("correction after a reopen (#2281)", () => {
     await calls.sweep()
     const correction = callbacks().find((c) => c.id !== done.id)!
     expect(correction).toMatchObject({ status: "ringing", about: [{ id, state: "reopened", round: 1 }] })
-    expect(correction.reason).toBe("Not done after all: Fix the login page")
+    expect(correction.reason).toBe(`Not done after all: ${CALL_ME}`)
     expect(rings()).toHaveLength(2)
     // Answered: the agent says what is still missing.
     const { opener } = calls.answer(correction.id)
@@ -285,7 +303,7 @@ describe("correction after a reopen (#2281)", () => {
   })
 
   it("no correction when there was no done call-back", async () => {
-    const id = ask({ ago: 1 }) // short: the done did not ring
+    const id = ask({ text: "Fix the login page" }) // not asked to call: the done did not ring
     closeDone(id)
     await settle()
     expect(callbacks()).toEqual([])
@@ -374,7 +392,7 @@ describe("Focus (C2)", () => {
     inFocus = true
     await calls.ringing()
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     const [c] = callbacks()
     expect(c.status).toBe("missed")
@@ -387,7 +405,7 @@ describe("Focus (C2)", () => {
     cfg = callsSchema.parse({ callback: { quietWhenFocus: false } })
     await calls.ringing()
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     expect(callbacks()[0].status).toBe("ringing")
     expect(rings()).toHaveLength(1)
@@ -406,11 +424,11 @@ describe("Focus (C2)", () => {
 })
 
 describe("never lost (C5)", () => {
-  it("five done in an hour from one agent: five reach the owner", async () => {
+  it("five waiting on him in an hour from one agent: five reach the owner", async () => {
     await calls.ringing()
     const ids = [ask(), ask(), ask(), ask(), ask()]
-    for (const [i, id] of ids.entries()) {
-      requests.close(id, "done", `https://example.com/pr/${i}`, now, null, "coder")
+    for (const id of ids) {
+      waitOn(id)
       await settle()
       // The owner lets each ring out before the next.
       now += cfg.ringSeconds * 1000
@@ -422,7 +440,7 @@ describe("never lost (C5)", () => {
     // Past calls.maxPerHour (3) they are kept as missed, each with its notice.
     const held = callbacks().filter((c) => c.note === "over calls.maxPerHour")
     expect(held).toHaveLength(2)
-    for (const c of held) expect(notices.some((n) => n.title === "Coder: your request is done" && n.message === c.reason)).toBe(true)
+    for (const c of held) expect(notices.some((n) => n.title === "Coder: your request waits on you" && n.message === c.reason)).toBe(true)
   })
 
   // #2883: held call-backs never reached the owner, so they do not fill
@@ -433,7 +451,7 @@ describe("never lost (C5)", () => {
   })
   async function doneRingsOut(): Promise<void> {
     const id = ask()
-    requests.close(id, "done", `https://example.com/pr/${id}`, now, null, "coder")
+    waitOn(id)
     await settle()
     now += cfg.ringSeconds * 1000
     await calls.sweep()
@@ -477,9 +495,9 @@ describe("never lost (C5)", () => {
     await calls.ringing()
     const a = ask()
     const b = ask({ text: "Update the docs" })
-    requests.close(a, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(a)
     await settle()
-    requests.close(b, "done", "https://example.com/pr/2", now, null, "coder")
+    waitOn(b)
     await settle()
     const list = callbacks()
     expect(list).toHaveLength(1)
@@ -490,20 +508,20 @@ describe("never lost (C5)", () => {
   it("while the agent is on another call, it is kept as missed with its notice", async () => {
     await calls.ringing()
     const a = ask()
-    requests.close(a, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(a)
     await settle()
     calls.answer(callbacks()[0].id)
     const b = ask({ text: "Update the docs" })
-    requests.close(b, "done", "https://example.com/pr/2", now, null, "coder")
+    waitOn(b)
     await settle()
     const missed = callbacks().find((c) => c.about![0].id === b)!
     expect(missed).toMatchObject({ status: "missed", note: "the agent is on another call" })
-    expect(notices.at(-1)).toMatchObject({ title: "Coder: your request is done", message: "Done: Update the docs" })
+    expect(notices.at(-1)).toMatchObject({ title: "Coder: your request waits on you", message: "Waits on you: Update the docs" })
   })
 
   it("an agent not on this computer: no call, nothing thrown", async () => {
     const id = ask({ agentId: "ghost" })
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "ghost")
+    waitOn(id)
     await settle()
     expect(callbacks()).toEqual([])
   })
@@ -516,7 +534,7 @@ describe("after the owner hangs up", () => {
   async function hungUp(): Promise<void> {
     await calls.ringing()
     const first = ask({ text: "Install the latest APK" })
-    requests.close(first, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(first)
     await settle()
     calls.answer(callbacks()[0].id)
     now += 1 * MIN
@@ -528,7 +546,7 @@ describe("after the owner hangs up", () => {
     const ringsBefore = rings().length
     now += 4_000
     const next = ask({ text: "Stop unneeded processes" })
-    requests.close(next, "done", "https://example.com/pr/2", now, null, "coder")
+    waitOn(next)
     await settle()
     const waiting = callbacks().find((c) => c.about![0].id === next)!
     expect(waiting).toMatchObject({ status: "later", note: "waits: the owner just hung up", ringingSince: null })
@@ -545,10 +563,10 @@ describe("after the owner hangs up", () => {
     await hungUp()
     const a = ask({ text: "Stop unneeded processes" })
     const b = ask({ text: "Update the docs" })
-    requests.close(a, "done", "https://example.com/pr/2", now, null, "coder")
+    waitOn(a)
     await settle()
     now += 30_000
-    requests.close(b, "done", "https://example.com/pr/3", now, null, "coder")
+    waitOn(b)
     await settle()
     const after = callbacks().filter((c) => c.status === "later")
     expect(after).toHaveLength(1)
@@ -559,30 +577,121 @@ describe("after the owner hangs up", () => {
     await hungUp()
     now += cfg.callback.pauseAfterHangupSeconds * 1000
     const a = ask()
-    requests.close(a, "done", "https://example.com/pr/2", now, null, "coder")
+    waitOn(a)
     await settle()
     expect(callbacks().find((c) => c.about![0].id === a)!.status).toBe("ringing")
     cfg = callsSchema.parse({ callback: { pauseAfterHangupSeconds: 0 } })
     calls.answer(callbacks().find((c) => c.about![0].id === a)!.id)
     calls.hangup(callbacks().find((c) => c.about![0].id === a)!.id)
     const b = ask()
-    requests.close(b, "done", "https://example.com/pr/3", now, null, "coder")
+    waitOn(b)
     await settle()
     expect(callbacks().find((c) => c.about![0].id === b)!.status).toBe("ringing")
   })
 })
 
-describe("answering a call-back", () => {
-  it("the opener gives the result, and the request counts as told", async () => {
+// #3079: live-845fdb4d ended at 08:30:28Z on 12-05 and a call-back for a
+// done request rang at 08:32:43Z.
+describe("only while it needs him, and not right after a talk (#3079)", () => {
+  let talkEnded: number | null
+  let critical: Set<string>
+  beforeEach(() => {
+    talkEnded = null
+    critical = new Set()
+    calls = new CallService({
+      store: callStore, config: () => cfg,
+      agentName: (id) => ({ coder: "Coder" } as Record<string, string>)[id] ?? null,
+      isRunningTurn: () => false, alert: async (n) => { notices.push(n) },
+      focus: () => ({ active: false, mode: null, reason: "off" }),
+      callbackLive: (ref) => stillNeedsOwner(requests.get(ref.id), ref.state),
+      callbackCritical: (ref) => critical.has(ref.id),
+      talkEndedAt: () => talkEnded,
+      now: () => now, log: (m) => logs.push(m),
+    })
+    // The outer hook reads `calls` when it fires: it reaches this service.
+  })
+
+  it("nothing rings within the pause after the owner ends a live talk; after it, a wait still on him rings", async () => {
+    await calls.ringing()
+    talkEnded = now - 135_000
+    const id = ask()
+    waitOn(id)
+    await settle()
+    const c = callbacks()[0]
+    expect(c).toMatchObject({ status: "later", note: "waits: the owner just hung up", ringAgainAt: talkEnded + cfg.callback.pauseAfterHangupSeconds * 1000 })
+    expect(rings()).toEqual([])
+    now = c.ringAgainAt!
+    await calls.sweep()
+    expect(callStore.get(c.id)!.status).toBe("ringing")
+    expect(rings()).toHaveLength(1)
+  })
+
+  it("a wait that ended during the pause does not ring: the call ends unrung", async () => {
+    await calls.ringing()
+    talkEnded = now - 1_000
+    const id = ask()
+    waitOn(id)
+    await settle()
+    const c = callbacks()[0]
+    expect(c.status).toBe("later")
+    requests.progress(id, now + 1) // he answered in the chat
+    now += cfg.callback.pauseAfterHangupSeconds * 1000
+    await calls.sweep()
+    expect(callStore.get(c.id)).toMatchObject({ status: "ended", note: NOTHING_WAITS_NOTE })
+    expect(rings()).toEqual([])
+    expect(logs.some((l) => l.includes(`${id} no longer needs the owner`))).toBe(true)
+  })
+
+  it("a call-back whose request moved on before it was placed is skipped", async () => {
+    const id = ask()
+    requests.progress(id, now)
+    const r = await calls.callback({ agentId: "coder", ref: { id, state: "waiting_owner" }, headline: "x" })
+    expect(r).toEqual({ placed: "skipped", why: "the request no longer needs the owner" })
+    expect(callbacks()).toEqual([])
+  })
+
+  it("a critical request rings right after a talk", async () => {
+    await calls.ringing()
+    talkEnded = now - 1_000
+    const id = ask()
+    critical.add(id)
+    waitOn(id)
+    await settle()
+    expect(callbacks()[0].status).toBe("ringing")
+    expect(rings()).toHaveLength(1)
+  })
+
+  it("a done request still never rings, pause or not", async () => {
     await calls.ringing()
     const id = ask()
     requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
     await settle()
+    expect(callbacks()).toEqual([])
+    expect(rings()).toEqual([])
+  })
+
+  it("stillNeedsOwner: the state it called about, or still open after a reopen", () => {
+    const r = (state: string) => ({ state }) as RequestRecord
+    expect(stillNeedsOwner(r("waiting_owner"), "waiting_owner")).toBe(true)
+    expect(stillNeedsOwner(r("in_progress"), "waiting_owner")).toBe(false)
+    expect(stillNeedsOwner(r("done"), "needs_attention")).toBe(false)
+    expect(stillNeedsOwner(r("in_progress"), "reopened")).toBe(true)
+    expect(stillNeedsOwner(r("done"), "reopened")).toBe(false)
+    expect(stillNeedsOwner(null, "waiting_owner")).toBe(false)
+  })
+})
+
+describe("answering a call-back", () => {
+  it("the opener asks the question, and the request counts as told", async () => {
+    await calls.ringing()
+    const id = ask()
+    waitOn(id)
+    await settle()
     const r = calls.answer(callbacks()[0].id)
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    expect(r.opener).toContain(`"Fix the login page" (${id}) is done. Proof: https://example.com/pr/1`)
-    expect(r.opener).toContain("give the result in two or three sentences")
+    expect(r.opener).toContain(`"Fix the login page" (${id}) waits on them: Which branch should I deploy?`)
+    expect(r.opener).toContain("ask the one question")
     expect(requests.get(id)!.notifiedAt).toBe(now)
   })
 
@@ -597,7 +706,7 @@ describe("a locked Mac counts as away", () => {
     await calls.asking() // the phone app polled just now
     await handleCalls(calls, () => cfg, "GET", "/calls/ringing", new URLSearchParams("locked=1"), {}, {}, false)
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     expect(rings()).toHaveLength(1)
     expect(rings()[0].ring?.widget).toBe(true)
@@ -607,7 +716,7 @@ describe("a locked Mac counts as away", () => {
     cfg = callsSchema.parse({ phone: { ring: "away" } })
     await calls.ringing({ locked: true })
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     expect(rings()).toEqual([])
     expect(callbacks()[0]).toMatchObject({ status: "ringing", ringingSince: null, ringOn: "notice" })
@@ -619,7 +728,7 @@ describe("a locked Mac counts as away", () => {
     cfg = callsSchema.parse({ phone: { ring: "away" } })
     await calls.ringing({ locked: false })
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     expect(rings()).toEqual([])
     expect(callbacks()[0].status).toBe("ringing")
@@ -629,7 +738,7 @@ describe("a locked Mac counts as away", () => {
     await calls.ringing()
     now += WIDGET_FRESH_MS
     const id = ask()
-    requests.close(id, "done", "https://example.com/pr/1", now, null, "coder")
+    waitOn(id)
     await settle()
     expect(rings().map((n) => n.ring?.widget)).toEqual([undefined])
   })

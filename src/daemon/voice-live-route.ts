@@ -76,6 +76,9 @@ export interface VoiceLiveRoute {
   readonly open: number
   /** The talks open now, with their agent: a call checks them before it rings (#2854). */
   talks(): OpenTalk[]
+  /** When the last talk that started ended, or null: a call-back waits a
+   *  pause after it (#3079). */
+  endedAt(): number | null
 }
 
 export function attachVoiceLive(server: Server, deps: {
@@ -88,6 +91,7 @@ export function attachVoiceLive(server: Server, deps: {
 }): VoiceLiveRoute {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 })
   const sessions = new Set<LiveSession>()
+  let endedAt: number | null = null
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if ((req.url ?? "").split("?")[0] !== VOICE_LIVE_PATH) return
     const refusal = liveUpgradeRefusal(req as any, deps.ownerToken(), deps.allowedOrigins?.())
@@ -106,8 +110,12 @@ export function attachVoiceLive(server: Server, deps: {
         return
       }
       sessions.add(s)
-      ws.on("close", () => sessions.delete(s))
-      void s.start().then((ok) => { if (!ok) sessions.delete(s) })
+      let started = false
+      ws.on("close", () => {
+        sessions.delete(s)
+        if (started) endedAt = Date.now()
+      })
+      void s.start().then((ok) => { if (ok) started = true; else sessions.delete(s) })
     })
   })
   return {
@@ -118,6 +126,7 @@ export function attachVoiceLive(server: Server, deps: {
       return n
     },
     get open() { return sessions.size },
+    endedAt() { return endedAt },
     talks() {
       const out: OpenTalk[] = []
       for (const s of sessions) {

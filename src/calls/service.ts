@@ -158,6 +158,16 @@ export interface CallDeps {
   /** A call-back was answered: the owner heard about these requests, so
    *  the requests check does not tell him again. */
   callbackAnswered?: (call: Call) => void
+  /** A call-back's request is still in the state it called about (#3079):
+   *  waiting on the owner or stuck. False once it moved on, so the call
+   *  does not ring about it. Unset: always true. */
+  callbackLive?: (ref: CallbackRef) => boolean
+  /** The request is critical (#3079): its call-back skips the pause after
+   *  a hang-up. */
+  callbackCritical?: (ref: CallbackRef) => boolean
+  /** When the owner's last live talk (/voice/live) ended, or null (#3079):
+   *  it starts the same pause as a hung-up call. */
+  talkEndedAt?: () => number | null
   /** The owner's open live talks (/voice/live), with their agent (#2854):
    *  a call checks them before it rings. */
   talks?: () => Array<{ agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }>
@@ -206,6 +216,8 @@ export const IN_TALK_NOTE = "said in the open live talk"
 export const IN_TALK_WAIT_NOTE = "waits to be said in the open live talk"
 /** The note on a call-back waiting for the pause after a hang-up. */
 export const HANGUP_PAUSE_NOTE = "waits: the owner just hung up"
+/** The note on a call-back ended unrung: nothing it was about waits on the owner (#3079). */
+export const NOTHING_WAITS_NOTE = "not rung: nothing waits on the owner any more"
 /** The note on an answered call the sweep ended. */
 const NO_HANGUP_NOTE = "no hang-up"
 /** If the talk never reports back, the call rings after this. */
@@ -336,6 +348,7 @@ export class CallService {
     if (this.deps.store.hasCallback(ref)) return { placed: "skipped", why: "already called back" }
     // A correction only follows the call it corrects (#2281).
     if (input.after && !this.deps.store.hasCallback(input.after)) return { placed: "skipped", why: `no ${input.after.state} call-back to follow` }
+    if (!this.isLive(ref)) return { placed: "skipped", why: "the request no longer needs the owner" }
     await this.sweep()
     const reason = callbackReason(ref.state, input.headline)
     const live = this.deps.store.list({ status: LIVE, limit: 200 }).filter((c) => c.agentId === agentId)
@@ -359,21 +372,7 @@ export class CallService {
       answeredAt: null, endedAt: null, ringAgainAt: null, note: held, summary: null, channel: null, chatId: null,
       origin: "callback", about: [ref], ...(held ? { ringOn: "notice" as const, ringWhy: `held: ${held}` } : {}),
     }
-    // The owner just hung up a call: this one waits for a pause, and
-    // call-backs that come meanwhile join it (call-21e7e2e5 rang 4 s after
-    // a hang-up).
-    const pauseUntil = held ? null : this.hungUpPauseUntil(now)
-    if (pauseUntil !== null) {
-      call.status = "later"
-      call.ringingSince = null
-      call.ringAgainAt = pauseUntil
-      call.note = HANGUP_PAUSE_NOTE
-    }
     this.deps.store.insert(call)
-    if (pauseUntil !== null) {
-      this.deps.log?.(`[calls] call-back from ${agentId} for ${ref.id} (${ref.state}) waits until ${new Date(pauseUntil).toISOString()}: the owner just hung up`)
-      return { placed: "held", call: this.deps.store.get(call.id)! }
-    }
     if (held) {
       this.deps.log?.(`[calls] call-back from ${agentId} for ${ref.id} (${ref.state}) kept as missed: ${held}`)
       await this.notice(call, `${this.name(agentId)}: ${callbackTitle(ref.state)}`)
@@ -390,10 +389,43 @@ export class CallService {
   private hungUpPauseUntil(now: number): number | null {
     const pause = this.deps.config().callback.pauseAfterHangupSeconds * 1000
     if (!pause) return null
-    const last = this.deps.store.list({ status: ["ended"], kind: "voice", limit: 20 })
+    const lastCall = this.deps.store.list({ status: ["ended"], kind: "voice", limit: 20 })
       .filter((c) => c.answeredAt !== null && c.endedAt !== null && c.note !== IN_TALK_NOTE && c.note !== NO_HANGUP_NOTE)
       .reduce((m, c) => Math.max(m, c.endedAt!), 0)
+    // Ending a live talk is a hang-up too (#3079).
+    let lastTalk = 0
+    try { lastTalk = this.deps.talkEndedAt?.() ?? 0 } catch { /* no reading: no talk pause */ }
+    const last = Math.max(lastCall, lastTalk)
     return now - last < pause ? last + pause : null
+  }
+
+  /** A call-back's request still needs the owner (#3079). */
+  private isLive(ref: CallbackRef): boolean {
+    try { return this.deps.callbackLive?.(ref) ?? true } catch { return true }
+  }
+
+  /** Before a call-back rings (#3079): it ends when none of its requests
+   *  needs the owner any more, and waits out the pause after a hang-up
+   *  (call or live talk) unless one is critical; call-backs placed
+   *  meanwhile join it (call-21e7e2e5 rang 4 s after a hang-up). Returns
+   *  false when it does not ring now, null when it may ring. */
+  private async callbackGate(call: Call): Promise<false | null> {
+    const about = call.about ?? []
+    if (about.length && !about.some((r) => this.isLive(r))) {
+      if (this.deps.store.transition(call.id, "ringing", { status: "ended", ringingSince: null, note: NOTHING_WAITS_NOTE })) {
+        this.deps.log?.(`[calls] ${call.id} from ${call.agentId} not rung: ${about.map((r) => r.id).join(", ")} no longer needs the owner`)
+      }
+      return false
+    }
+    const critical = about.some((r) => { try { return this.deps.callbackCritical?.(r) ?? false } catch { return false } })
+    // A live talk with this agent open: said there (sayInTalk), no pause.
+    const inTalk = this.openTalks().some((t) => t.agentId === call.agentId)
+    const pauseUntil = critical || inTalk ? null : this.hungUpPauseUntil(this.now())
+    if (pauseUntil === null) return null
+    if (this.deps.store.transition(call.id, "ringing", { status: "later", ringingSince: null, ringAgainAt: pauseUntil, note: HANGUP_PAUSE_NOTE })) {
+      this.deps.log?.(`[calls] call-back ${call.id} from ${call.agentId} waits until ${new Date(pauseUntil).toISOString()}: the owner just hung up`)
+    }
+    return false
   }
 
   /** The caller withdraws its own voice call while it waits or rings, for
@@ -417,6 +449,10 @@ export class CallService {
   /** Ring now, wait for a busy widget, or hold as missed in Focus.
    *  Returns how it rang. */
   private async ring(call: Call): Promise<Rang> {
+    if (call.origin === "callback") {
+      const gate = await this.callbackGate(call)
+      if (gate === false) return false
+    }
     const focus = (this.deps.focus ?? ownerFocus)()
     // A call-back has its own rule (#2265 C2): quiet in Focus unless
     // calls.callback.quietWhenFocus is off.
@@ -872,6 +908,7 @@ export class CallService {
     if (call.origin !== "callback") return []
     const briefs: string[] = []
     for (const ref of call.about ?? []) {
+      if (!this.isLive(ref)) continue
       try {
         const b = this.deps.callbackBrief?.(ref)
         if (b) briefs.push(b)
