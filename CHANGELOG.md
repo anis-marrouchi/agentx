@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.389.0](https://github.com/anis-marrouchi/agentx/compare/v0.388.0...v0.389.0) (2026-12-05)
+
+
+### Features
+
+* **cli-switch:** Antigravity usage reader and limit guard ([#3071](https://github.com/anis-marrouchi/agentx/issues/3071)) ([572476a](https://github.com/anis-marrouchi/agentx/commit/572476a06d919abc696876265d2110b57edd42c6))
+* **requests:** one memory across channels - latest notes from every chat ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 10) ([#3065](https://github.com/anis-marrouchi/agentx/issues/3065)) ([e61f485](https://github.com/anis-marrouchi/agentx/commit/e61f4853c3ad7a62f3273a6829a9adf64c8abd5c))
+
+
+### Bug Fixes
+
+* **voice:** keep times, percents, prereleases and AgentX ids in inline code ([#3061](https://github.com/anis-marrouchi/agentx/issues/3061)) ([#3063](https://github.com/anis-marrouchi/agentx/issues/3063)) ([c92cdc9](https://github.com/anis-marrouchi/agentx/commit/c92cdc986bad76f5cee94453652afeb97cb98302))
+
 ## [0.388.0](https://github.com/anis-marrouchi/agentx/compare/v0.387.0...v0.388.0) (2026-12-04)
 
 
