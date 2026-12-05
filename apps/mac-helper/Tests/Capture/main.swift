@@ -115,5 +115,32 @@ do {
           "an unnamed layer still checks the window")
 }
 
+// #3093: with the orb in front, read the window under it.
+do {
+    let orbFrame = CGRect(x: 1700, y: 900, width: 120, height: 120)
+    let orb = Target.Win(pid: 10, owner: "AgentX", title: "AgentX orb", layer: 3, bounds: orbFrame)
+    let menuBar = Target.Win(pid: 1, owner: "Window Server", title: "Menubar", layer: 24,
+                             bounds: CGRect(x: 0, y: 0, width: 1920, height: 25))
+    let chrome = Target.Win(pid: 20, owner: "Google Chrome", title: "Inbox", layer: 0,
+                            bounds: CGRect(x: 0, y: 25, width: 1400, height: 900))
+    let agentx = Target.Win(pid: 10, owner: "AgentX", title: "AgentX", layer: 0,
+                            bounds: CGRect(x: 100, y: 100, width: 1200, height: 800))
+    let tooltip = Target.Win(pid: 20, owner: "Google Chrome", title: nil, layer: 0,
+                             bounds: CGRect(x: 300, y: 300, width: 40, height: 20))
+
+    check(Target.underOrb([menuBar, orb, chrome, agentx], orbFrame: orbFrame) == chrome,
+          "skips the orb and the menu bar, takes the top normal window")
+    check(Target.underOrb([orb, agentx, chrome], orbFrame: orbFrame) == agentx,
+          "AgentX's own main window counts when it is on top")
+    check(Target.underOrb([tooltip, chrome], orbFrame: orbFrame) == chrome,
+          "skips windows too small to act on")
+    // Without Screen Recording the window server hides other titles.
+    let untitledOrb = Target.Win(pid: 10, owner: "AgentX", title: nil, layer: 0, bounds: orbFrame)
+    check(Target.underOrb([untitledOrb, chrome], orbFrame: orbFrame) == chrome,
+          "skips an untitled orb by its frame")
+    check(Target.underOrb([orb, menuBar], orbFrame: orbFrame) == nil,
+          "nothing under the orb gives nil, not the orb")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

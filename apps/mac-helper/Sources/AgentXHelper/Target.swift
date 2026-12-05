@@ -1,0 +1,126 @@
+import AppKit
+import ApplicationServices
+
+/// Which window "the focused window" means for read and OCR.
+///
+/// Normally the front app's focused window. The exception is AgentX's own
+/// orb: when the owner holds or clicks it during a voice call, AgentX
+/// becomes the front app and its focused window is the orb, so a read saw
+/// only the orb and never the window the owner was talking about (#3093).
+/// In that case the target is the window just under it, the top normal
+/// window on screen.
+enum Target {
+
+    /// The orb's title, set in apps/desktop/src/orb-window.ts.
+    static let orbTitle = "AgentX orb"
+
+    /// One on-screen window, front to back, as the window server lists it.
+    struct Win: Equatable {
+        let pid: Int32
+        let owner: String
+        let title: String?
+        let layer: Int
+        let bounds: CGRect
+    }
+
+    /// The window to read when the front window is the orb: the first
+    /// normal-level (layer 0) window that is not the orb and is big enough
+    /// to act on. Pure, so it is tested without a desktop.
+    static func underOrb(_ windows: [Win], orbFrame: CGRect?) -> Win? {
+        windows.first { w in
+            w.layer == 0
+                && w.title != orbTitle
+                && w.bounds.width >= 50 && w.bounds.height >= 50
+                && !(orbFrame.map { near($0, w.bounds) } ?? false)
+        }
+    }
+
+    struct Resolved {
+        let app: NSRunningApplication
+        let axApp: AXUIElement
+        /// nil when the app has no window to read; the caller falls back
+        /// to the app element, as before.
+        let window: AXUIElement?
+        let underOrb: Bool
+    }
+
+    static func resolve() -> Resolved? {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+        let axFront = AXUIElementCreateApplication(front.processIdentifier)
+        let focused = focusedWindow(axFront)
+        guard let orb = focused, string(orb, kAXTitleAttribute) == orbTitle else {
+            return Resolved(app: front, axApp: axFront, window: focused, underOrb: false)
+        }
+        guard let below = underOrb(onScreen(), orbFrame: frame(orb)),
+              let app = NSRunningApplication(processIdentifier: below.pid)
+        else { return Resolved(app: front, axApp: axFront, window: focused, underOrb: false) }
+        let axApp = AXUIElementCreateApplication(below.pid)
+        return Resolved(app: app, axApp: axApp, window: matching(axApp, below.bounds), underOrb: true)
+    }
+
+    static func frame(_ window: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?, sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success
+        else { return nil }
+        var p = CGPoint.zero, s = CGSize.zero
+        AXValueGetValue(posRef as! AXValue, .cgPoint, &p)
+        AXValueGetValue(sizeRef as! AXValue, .cgSize, &s)
+        guard s.width > 0, s.height > 0 else { return nil }
+        return CGRect(origin: p, size: s)
+    }
+
+    private static func focusedWindow(_ axApp: AXUIElement) -> AXUIElement? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &ref) == .success,
+              CFGetTypeID(ref) == AXUIElementGetTypeID()
+        else { return nil }
+        return unsafeBitCast(ref, to: AXUIElement.self)
+    }
+
+    /// On-screen windows, front to back. Both CG and AX use top-left
+    /// global coordinates, so bounds compare directly.
+    private static func onScreen() -> [Win] {
+        let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { d in
+            guard let pid = d[kCGWindowOwnerPID as String] as? Int32,
+                  let b = d[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: b)
+            else { return nil }
+            if let alpha = d[kCGWindowAlpha as String] as? Double, alpha == 0 { return nil }
+            return Win(pid: pid,
+                       owner: d[kCGWindowOwnerName as String] as? String ?? "",
+                       title: d[kCGWindowName as String] as? String,
+                       layer: d[kCGWindowLayer as String] as? Int ?? 0,
+                       bounds: rect)
+        }
+    }
+
+    /// The app's AX window with the same frame as the chosen CG window;
+    /// its main window if none matches.
+    private static func matching(_ axApp: AXUIElement, _ bounds: CGRect) -> AXUIElement? {
+        var ref: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &ref) == .success,
+           let windows = ref as? [AXUIElement],
+           let hit = windows.first(where: { frame($0).map { near($0, bounds) } ?? false }) {
+            return hit
+        }
+        var main: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &main) == .success,
+              CFGetTypeID(main) == AXUIElementGetTypeID()
+        else { return nil }
+        return unsafeBitCast(main, to: AXUIElement.self)
+    }
+
+    static func near(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2
+            && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
+    }
+
+    private static func string(_ el: AXUIElement, _ attr: String) -> String? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, attr as CFString, &ref) == .success else { return nil }
+        return ref as? String
+    }
+}

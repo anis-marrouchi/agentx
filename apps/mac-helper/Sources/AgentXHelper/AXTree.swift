@@ -46,11 +46,17 @@ enum AXTree {
     static func trusted() -> Bool { AXIsProcessTrusted() }
 
     static func snapshot(maxElements: Int = 400) -> Snapshot {
-        guard let app = NSWorkspace.shared.frontmostApplication else {
+        // The front app's focused window, or the window under AgentX's orb
+        // when the orb is in front (#3093).
+        guard let target = Target.resolve() else {
             return Snapshot(app: "unknown", pid: 0, window: nil, elements: [],
                             truncated: false, note: "no frontmost application")
         }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        let app = target.app, axApp = target.axApp
+        // The focused window, not the whole app: an app's tree includes
+        // every window it owns, and pointing at a control in a background
+        // window is worse than useless.
+        let root = target.window ?? axApp
         // Electron (tldraw offline, VS Code, Slack) builds its web content's
         // tree only once an assistive client asks for it; until then the
         // window is empty. Other apps reject the attribute, harmlessly.
@@ -59,13 +65,11 @@ enum AXTree {
         var truncated = false
         // The first time, Chromium fills the tree in over a moment.
         for attempt in 0..<6 {
-            (elements, truncated) = walk(axApp, maxElements: maxElements)
+            (elements, truncated) = walk(root, maxElements: maxElements)
             if !asked || elements.count >= 3 || attempt == 5 { break }
             Thread.sleep(forTimeInterval: 0.25)
         }
-        var windowRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &windowRef)
-        let windowTitle = string((windowRef as! AXUIElement?) ?? axApp, kAXTitleAttribute)
+        let windowTitle = string(root, kAXTitleAttribute)
 
         return Snapshot(
             app: app.localizedName ?? "unknown",
@@ -78,16 +82,9 @@ enum AXTree {
                 : nil)
     }
 
-    private static func walk(_ axApp: AXUIElement, maxElements: Int) -> ([Element], Bool) {
+    private static func walk(_ root: AXUIElement, maxElements: Int) -> ([Element], Bool) {
         var elements: [Element] = []
         var truncated = false
-
-        // The focused window, not the whole app: an app's tree includes
-        // every window it owns, and pointing at a control in a background
-        // window is worse than useless.
-        var windowRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &windowRef)
-        let root = (windowRef as! AXUIElement?) ?? axApp
 
         // Traverse everything, but only SPEND the budget on elements worth
         // choosing between.
