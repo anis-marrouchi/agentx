@@ -86,11 +86,21 @@ describe("AnswerSpec", () => {
     expect(html).toMatch(/<select disabled=""/)
     expect(html).toMatch(/<button type="submit" disabled=""/)
   })
-  it("draws a line chart as one line per series", () => {
+  it("draws a line chart as one line per series and matches the view switch icon to the chart kind", () => {
+    const barHtml = draw(dashboard)
+    expect(barHtml).toContain("lucide-chart-column")
     const html = draw('root = Stack([c])\nc = Chart("Visits", "line", ["Mon", "Tue", "Wed"], [{name: "Site", values: [3, 5, 4]}], "Visits peak on Tuesday")')
     expect(html).toContain('data-slot="chart-lines"')
+    expect(html).toContain("lucide-chart-line")
     expect(html).toContain("Visits peak on Tuesday")
     expect(html.match(/<polyline/g)).toHaveLength(1)
+  })
+  it("draws a visible dot for a single-value line chart", () => {
+    const html = draw('root = Stack([c])\nc = Chart("Today", "line", ["Mon"], [{name: "Visits", values: [7]}])')
+    expect(html).toContain('data-slot="chart-lines"')
+    expect(html).toContain('data-slot="chart-dot"')
+    expect(html).toContain('stroke-linecap="round"')
+    expect(html).not.toContain("<polyline")
   })
   it("draws what has arrived of a block still streaming", () => {
     const html = draw('root = Stack([t, u])\nt = Text("First line")\n', true)

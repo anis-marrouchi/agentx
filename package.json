@@ -69,6 +69,7 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "gen:state-words": "tsx scripts/gen-state-words.ts",
+    "gen:openui-prompt": "tsx scripts/gen-openui-prompt.ts",
     "bench:context": "tsx bench/context-size.ts",
     "bench:profiles": "tsx bench/context-profiles.ts",
     "bench:compare": "tsx bench/compare-claude-code.ts",

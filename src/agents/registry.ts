@@ -58,6 +58,7 @@ import { getDefaultLedger } from "@/intent/instance"
 import { loadRecipes, resolveRecipes, type RecipeIndex } from "./references/recipes"
 import type { ReferenceIndex } from "./references/types"
 import { getEventBus, type AgentXEvents } from "@/events/bus"
+import { HUB_UI_PROMPT } from "./openui-prompt.generated"
 
 /** How long the pipeline waits for the intent classification before
  *  workflow matching (cache hits only) and before the wiki entry stamp. */
@@ -4745,6 +4746,8 @@ export class AgentRegistry {
     // helps") so agents don't spray buttons on every reply.
     // A spoken question in a phone conversation is still a voice turn (#1455).
     const richReplyInstruction = richReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel)
+    // OpenUI answer-block rule — written Hub/desktop chat turns only (#3081 PR 2).
+    const hubUiReplyInstruction = hubUiReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel, chatId)
 
     // Context Surgery — Fix 3: per-workspace CLAUDE.md auto-injection. Read
     // once at task-setup, cap at 4KB to bound prompt size, silent fallback so
@@ -4833,6 +4836,7 @@ export class AgentRegistry {
           state.def.systemPrompt || "",
           codeFirstInstruction,
           richReplyInstruction,
+          hubUiReplyInstruction,
           // Every agent, in a worktree or not: the CI fix loop finds a
           // change's agent by this marker (#2102 review).
           requestMarkerInstruction(task.agentId),
@@ -6593,4 +6597,18 @@ export function richReplyPrompt(richMessages: boolean | undefined, channel: stri
       ? ['In this phone app you may also offer up to 4 short answers the user can tap instead of typing: "quickReplies": ["Yes", "Not now"] (at most 40 characters each), or a button with a reply instead of a url: {"label": "Run the tests", "reply": "Please run the tests"}. A tap sends that text as the user\'s next message, nothing more. Offer them only when the user is likely to answer with one of them.']
       : []),
   ].join("\n")
+}
+
+/** The OpenUI answer-block rule for an agent's system prompt (#3081 PR 2):
+ *  only for written Hub/desktop chat turns (`dashboard` + `assistant`), and
+ *  only when the agent hasn't opted out with `richMessages: false`. Spoken
+ *  turns (Hub mic, desktop orb, /ask) pass `channel: "voice"` and get nothing. */
+export function hubUiReplyPrompt(
+  richMessages: boolean | undefined,
+  channel: string | undefined,
+  chatId?: string,
+): string {
+  if (richMessages === false) return ""
+  if (channel !== "dashboard" || chatId !== "assistant") return ""
+  return HUB_UI_PROMPT
 }

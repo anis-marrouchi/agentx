@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip"
 
 export interface ViewTable { columns: string[]; rows: { key: string; cells: React.ReactNode[] }[] }
 
-function ViewSwitch({ table, onChange }: { table: boolean; onChange: (table: boolean) => void }) {
+function ViewSwitch({ table, onChange, chartIcon = "chart-line" }: { table: boolean; onChange: (table: boolean) => void; chartIcon?: string }) {
   const item = (on: boolean, icon: string, label: string, value: boolean) => (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -22,13 +22,13 @@ function ViewSwitch({ table, onChange }: { table: boolean; onChange: (table: boo
   )
   return (
     <div data-slot="data-view-switch" className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
-      {item(!table, "chart-line", "Show as chart", false)}
+      {item(!table, chartIcon, "Show as chart", false)}
       {item(table, "table", "Show as table", true)}
     </div>
   )
 }
 
-export function DataView({ name, title, summary, tone, table, children, className }: {
+export function DataView({ name, title, summary, tone, table, chartIcon, children, className }: {
   /** data-slot of the view inside the frame. */
   name: string
   title: string
@@ -36,6 +36,8 @@ export function DataView({ name, title, summary, tone, table, children, classNam
   /** The summary needs the reader (V4). */
   tone?: "warn" | "err"
   table: ViewTable
+  /** Icon name for the chart toggle button (default "chart-line"). */
+  chartIcon?: string
   children: React.ReactNode
   className?: string
 }) {
@@ -47,7 +49,7 @@ export function DataView({ name, title, summary, tone, table, children, classNam
           <h3 className="text-[13px] font-medium">{title}</h3>
           <p role="status" className={cn("text-xs text-muted-foreground [overflow-wrap:anywhere]", tone === "warn" && "text-warn-ink", tone === "err" && "text-err-ink")}>{summary}</p>
         </div>
-        <ViewSwitch table={asTable} onChange={setAsTable} />
+        <ViewSwitch table={asTable} onChange={setAsTable} chartIcon={chartIcon} />
       </header>
       {asTable ? (
         <div className="overflow-x-auto">
