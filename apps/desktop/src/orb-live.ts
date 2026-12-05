@@ -92,7 +92,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
         o.log(`orb live: call ${call.id} goes turn by turn (a live talk is already on)`)
         return false
       }
-      if (!(await wanted())) return false
+      if (!(await wanted()).on) return false
       return new Promise<boolean>((resolve) => {
         let done = false
         const mine: CallTalk = {
@@ -132,23 +132,41 @@ export function setupOrbLive(o: OrbLiveOptions): void {
     },
   }
 
-  /** The daemon's voice settings say live, read fresh on each press: a change needs no restart. */
-  async function wanted(): Promise<boolean> {
+  /** The engine the daemon's voice settings last named (null: classic);
+   *  undefined until one answer came. A press uses it when the daemon is
+   *  too busy to answer in time (its main thread stalls for seconds, #3106). */
+  let known: "qwen" | "claude" | null | undefined
+  async function readEngine(): Promise<"qwen" | "claude" | null> {
+    const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
+    if (!r.ok) throw new Error(`voice settings answered ${r.status}`)
+    known = liveEngineOf(await r.json())
+    return known
+  }
+  // Read once at start, so the first press already has an answer to fall back on.
+  readEngine().catch(() => {})
+
+  /** The daemon's voice settings say live, read fresh on each press: a change
+   *  needs no restart. `note`: why not, for the pill; empty when Settings ›
+   *  Voice chose classic (turn by turn is what the owner asked for). */
+  async function wanted(): Promise<{ on: boolean; note: string }> {
     if (o.remote) {
       o.log("orb live: not used (the daemon is on another machine); talking turn by turn")
-      return false
+      return { on: false, note: "" }
     }
+    let engine: "qwen" | "claude" | null
     try {
-      const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
-      const engine = r.ok ? liveEngineOf(await r.json()) : null
-      if (engine) engineTitle = liveTitle(engine)
-      const on = engine !== null
-      if (!on) o.log(`orb live: not used (${r.ok ? "Settings › Voice engine is classic" : `voice settings answered ${r.status}`})`)
-      return on
+      engine = await readEngine()
     } catch (err) {
-      o.log("orb live: the daemon's voice settings did not answer; talking turn by turn", err)
-      return false
+      if (known === undefined) {
+        o.log("orb live: the daemon's voice settings did not answer; talking turn by turn", err)
+        return { on: false, note: "AgentX is busy and did not answer in time. Press again in a moment." }
+      }
+      o.log(`orb live: the daemon's voice settings did not answer; using the last answer (${known ?? "classic"})`, err)
+      engine = known
     }
+    if (engine) engineTitle = liveTitle(engine)
+    else o.log("orb live: not used (Settings › Voice engine is classic)")
+    return { on: engine !== null, note: "" }
   }
 
   // A press on the orb page: { ok: true } once the voice listens; else the
@@ -183,7 +201,8 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       if (callTalk?.started) callOver(false)
     }
     try {
-      if (!(await wanted())) return OFF
+      const w = await wanted()
+      if (!w.on) return { ok: false, note: w.note }
       newTurn()
       title = engineTitle
       showView({ state: "listening", title, text: "Connecting…" })
@@ -203,7 +222,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       return r
     } catch (err) {
       o.log("orb live: did not start (an error); talking turn by turn", err)
-      return OFF
+      return { ok: false, note: "Live voice could not start. Press again in a moment." }
     }
   }
   ipcMain.on("orb:live-audio", (e, pcm: unknown) => {
