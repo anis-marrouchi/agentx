@@ -175,8 +175,12 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       return OFF
     }
     if (link.busy) {
-      o.log("orb live: not used (a live talk is already opening or open)")
-      return OFF
+      // The page presses only when it has no talk opening or open, so the
+      // link missed its talk's end (a socket gone with no close, #3106):
+      // end that one and open the new one.
+      o.log("orb live: an old talk was still held (the page had none); ending it")
+      link.stop()
+      if (callTalk?.started) callOver(false)
     }
     try {
       if (!(await wanted())) return OFF
