@@ -163,7 +163,7 @@ describe("agy tokens: a real process run", () => {
   const run = async () => {
     const events: unknown[] = []
     const res = await executeAntigravityCli(
-      { name: "gem", tier: "antigravity-cli", workspace: dir, maxExecutionMinutes: 1 } as any,
+      { name: "gem", tier: "antigravity-cli", model: "gemini-3.8-flash-low", workspace: dir, maxExecutionMinutes: 1 } as any,
       { agentId: "gem", prompt: "hi", message: "hi" } as any,
       undefined, undefined, undefined, (e) => events.push(e),
     )

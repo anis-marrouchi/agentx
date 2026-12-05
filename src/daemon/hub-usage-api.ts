@@ -135,6 +135,13 @@ export function hubUsageFromPlan(plan: any, now: number = Date.now()): HubUsage 
   if (cr.length || Array.isArray(codexAccounts)) {
     engines.push(withAccounts({ engine: "codex-cli", rows: cr, readAt: cr.length ? codexAt! : null, source: codex?.source === "asked" ? "plan" : "session", ...(cr.length > 0 && typeof codex.plan === "string" && { plan: codex.plan }) }, codexAccounts, Infinity, now))
   }
+  // Antigravity (#3071): the Gemini group's limits, the ones its agents run on
+  // (antigravity-guard.ts), as the item's 5 hours and week bars.
+  const agyAt = num(plan?.agy?.readAt)
+  const ar = agyAt ? readingRows((Array.isArray(plan.agy.windows) ? plan.agy.windows : [])
+    .filter((w: any) => typeof w?.window === "string" && w.window.startsWith("gemini_"))
+    .map((w: any) => ({ ...w, window: w.window.slice("gemini_".length) })), agyAt) : []
+  if (ar.length) engines.push({ engine: "antigravity-cli", rows: ar, readAt: agyAt!, source: "plan", plan: "Gemini" })
   const windows = rows.filter((r) => r.utilization !== undefined).map((r) => ({ window: r.window, utilization: r.utilization!, ...(r.resetsAt && { resetsAt: r.resetsAt }) }))
   return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null, registry: usageEngines() }
 }

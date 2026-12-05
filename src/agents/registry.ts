@@ -131,7 +131,9 @@ import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchC
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
 import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
-import { changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { activeCliDir, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
+import { agyHold } from "./antigravity-guard"
 import { turnEngine, type TurnEngine } from "./limit-switch-turn"
 import { fitLosses } from "./limit-switch-fit"
 import { markCliFull } from "./limit-switch"
@@ -1589,7 +1591,11 @@ export class AgentRegistry {
       resumeId: (tier) => this.sessions.isSessionStale(agentId, channel, chatId)
         ? undefined
         : this.resumeIdFor(agentId, tier as AgentDef["tier"], channel, chatId),
-      ownHold: () => {
+      ownHold: async (back) => {
+        if (def.tier === "antigravity-cli") {
+          const usage = await readAgyPlanUsageCached(activeCliDir("antigravity"), now).catch(() => null)
+          return agyHold(usage, runModel, now, back)
+        }
         if (def.tier !== "claude-code") return null
         const priority = priorityOfTask(task)
         const gate = preflightQuotaGate(false, now, runModel, priority, claudeAccount?.account)

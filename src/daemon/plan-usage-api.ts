@@ -2,6 +2,7 @@ import { accountHolds, activeProviderHolds, getClaudeCodeUsage, liftProviderHold
 import { planUsageReader } from "@/agents/claude-plan-usage"
 import { RUN_PRIORITIES, getPlanPriority, planPriorityHold } from "@/agents/plan-priority"
 import type { CodexPlanUsage } from "@/agents/codex-plan-usage"
+import type { AgyPlanUsage } from "@/agents/antigravity-plan-usage"
 import type { AccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import type { Reply } from "./restart-api"
 
@@ -25,7 +26,7 @@ import type { Reply } from "./restart-api"
 
 export const PLAN_USAGE_API_PATHS = new Set(["/usage/plan", "/usage/plan/lift"])
 
-export function handlePlanUsageApi(method: string, path: string, now: number = Date.now(), extra: { codex?: CodexPlanUsage | null; accounts?: AccountsPlanUsage; account?: string } = {}): Reply {
+export function handlePlanUsageApi(method: string, path: string, now: number = Date.now(), extra: { codex?: CodexPlanUsage | null; agy?: AgyPlanUsage | null; accounts?: AccountsPlanUsage; account?: string } = {}): Reply {
   const m = method.toUpperCase()
   if (path === "/usage/plan" && m === "GET") {
     const windows = planWindowUse(now)
@@ -39,6 +40,7 @@ export function handlePlanUsageApi(method: string, path: string, now: number = D
         accountHolds: accountHolds(now).map((a) => ({ account: a.account, active: a.active, holds: a.holds })),
         reader: planUsageReader.getState(),
         ...(extra.codex !== undefined && { codex: extra.codex }),
+        ...(extra.agy !== undefined && { agy: extra.agy }),
         ...(extra.accounts !== undefined && { accounts: extra.accounts }),
         priority: {
           config,

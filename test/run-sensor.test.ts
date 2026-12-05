@@ -27,6 +27,7 @@ const deps = (over: Record<string, unknown> = {}) => ({
   claude: () => claudeState(),
   codex: async () => ({ windows: [{ window: "five_hour", utilization: 0.3, resetsAt: T0 - H }, { window: "seven_day", utilization: 0.2, resetsAt: T0 + 90 * H }], readAt: T0 - 3 * H }),
   codexLogin: async () => "signed-in" as const,
+  agy: async () => ({ windows: [{ window: "gemini_seven_day", utilization: 0.75, resetsAt: T0 + 70 * H }, { window: "gemini_five_hour", utilization: 0, resetsAt: T0 + 5 * H }, { window: "other_seven_day", utilization: 1, resetsAt: T0 + 11 * H }], readAt: T0 - 60_000, source: "asked" as const }),
   installed: (c: string) => (c === "claude" || c === "codex" ? true : null),
   ...over,
 })
@@ -49,8 +50,14 @@ describe("model match table", () => {
     expect(modelClass("claude-code", "sonnet")).toBe("everyday")
   })
 
+  it("ranks Gemini 4 as Anis set it: Neon top, Carbon everyday, Hydrogen fast", () => {
+    expect(matchModel("gemini-4-neon-high", "antigravity-cli", "claude-code")).toEqual({ model: "claude-opus-5-5", exact: false })
+    expect(matchModel("gemini-4-carbon-medium", "antigravity-cli", "codex-cli")).toEqual({ model: "gpt-6.2-sol", exact: false })
+    expect(modelClass("antigravity-cli", "gemini-4-hydrogen-medium")).toBe("fast")
+  })
+
   it("does not guess an unranked model", () => {
-    expect(matchModel("gemini-4-neon-high", "antigravity-cli", "claude-code")).toBeNull()
+    expect(matchModel("gemini-4-argon-medium", "antigravity-cli", "claude-code")).toBeNull()
     expect(matchModel(undefined, "claude-code", "codex-cli")).toBeNull()
     expect(matchModel("claude-opus-5-5", "claude-code", "opencode")).toBeNull()
   })
@@ -77,8 +84,8 @@ describe("usage sensor: This run", () => {
     const codex = r.others.find((e) => e.engine === "codex-cli")!
     expect(codex).toMatchObject({ signedIn: true, reading: "ok", model: "gpt-6.2-astra", exactModel: false, readAt: new Date(T0 - 3 * H).toISOString() })
     const agy = r.others.find((e) => e.engine === "antigravity-cli")!
-    expect(agy).toMatchObject({ reading: "unread", model: "claude-opus-5-5-high", exactModel: true })
-    expect(agy.why).toMatch(/no reading of its plan limit/)
+    expect(agy).toMatchObject({ reading: "ok", signedIn: true, model: "claude-opus-5-5-high", exactModel: true })
+    expect(agy.windows.map((w) => [w.window, w.usedPercent])).toEqual([["gemini_seven_day", 75], ["gemini_five_hour", 0], ["other_seven_day", 100]])
     expect(r.others.find((e) => e.engine === "opencode")).toMatchObject({ reading: "unread", why: "billed per token, no plan limit", model: null })
   })
 

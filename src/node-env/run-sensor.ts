@@ -15,6 +15,7 @@ import { planUsageReader, type PlanUsageState, type PlanWindowReading } from "@/
 import { activeCliAccountName, activeCliDir, AUTO_SWITCH_PROVIDERS, readCliAccounts, type CliAccounts, type CliProvider } from "@/agents/cli-accounts"
 import { readCodexLoginState, type CodexLoginState } from "@/agents/codex-login"
 import { readCodexPlanUsageCached, type CodexPlanUsage } from "@/agents/codex-plan-usage"
+import { readAgyPlanUsageCached, type AgyPlanUsage } from "@/agents/antigravity-plan-usage"
 import { cliEngines } from "@/agents/conventions"
 import { matchModel, normalModel } from "@/agents/conventions/model-match"
 import type { DaemonConfig } from "@/daemon/config"
@@ -64,6 +65,7 @@ export interface RunSensorDeps {
   claude?: () => PlanUsageState
   codex?: (dir: string) => Promise<CodexPlanUsage | null>
   codexLogin?: (dir: string) => Promise<CodexLoginState>
+  agy?: (dir: string) => Promise<AgyPlanUsage | null>
   /** Whether a binary is installed, from the node's program check; null when not checked. */
   installed?: (command: string) => boolean | null
 }
@@ -119,6 +121,11 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
       const signedIn = login === "signed-in" ? true : login === "signed-out" ? false : null
       if (!r) return { ...base, signedIn, reading: "none", windows: [], readAt: null, why: "Codex has written no limits on this machine yet: it does on each run" }
       return { ...base, signedIn, reading: "ok", windows: sensorWindows(r.windows, now), readAt: iso(r.readAt) }
+    }
+    if (e.tier === "antigravity-cli") {
+      const r = await (deps.agy ?? ((d: string) => readAgyPlanUsageCached(d, now)))(activeCliDir("antigravity", state)).catch(() => null)
+      if (!r) return { ...base, signedIn: null, reading: "none", windows: [], readAt: null, why: "agy gave no /usage reading (not signed in, or it did not answer)" }
+      return { ...base, signedIn: true, reading: "ok", windows: sensorWindows(r.windows, now), readAt: iso(r.readAt) }
     }
     const why = e.usage.unread ?? (e.usage.limit === "api" ? "billed per token, no plan limit" : "AgentX has no usage reader for this CLI")
     return { ...base, signedIn: null, reading: "unread", windows: [], readAt: null, why }

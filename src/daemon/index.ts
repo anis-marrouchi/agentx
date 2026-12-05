@@ -281,6 +281,7 @@ import { drainAsk, holdMsLeft, keepAskForUpgrade, postKeptAsk, replayKept, write
 import { UPGRADE_KEEP_MS } from "@/daemon/voice-requests-api"
 import { handlePlanUsageApi, PLAN_USAGE_API_PATHS } from "@/daemon/plan-usage-api"
 import { readCodexPlanUsageCached } from "@/agents/codex-plan-usage"
+import { readAgyPlanUsageCached } from "@/agents/antigravity-plan-usage"
 import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
 import { NodeEnvironment } from "@/node-env"
@@ -8967,6 +8968,10 @@ export class AgentXDaemon {
         // the GET (codex-plan-usage.ts CODEX_USAGE_CACHE_MS, CODEX_ASK_CACHE_MS).
         const isGet = path === "/usage/plan" && (req.method || "GET").toUpperCase() === "GET"
         const codex = isGet ? await readCodexPlanUsageCached(activeCliDir("codex")) : undefined
+        // Antigravity's limits (#3071), only while an agent runs on it: agy is
+        // asked at most every AGY_ASK_CACHE_MS, at 0 tokens.
+        const onAgy = Object.values(this.config.agents ?? {}).some((a) => a.tier === "antigravity-cli")
+        const agy = isGet && onAgy ? await readAgyPlanUsageCached(activeCliDir("antigravity")).catch(() => null) : undefined
         // Each added CLI account's own reading (#2101 R28d, plan-usage-accounts.ts).
         // They follow session.planUsage.enabled, read from the live config
         // like the main reader (reloaded without a restart).
@@ -8975,7 +8980,7 @@ export class AgentXDaemon {
             .catch((e: any) => { this.log(`[plan-usage] account readings failed: ${e?.message ?? e}`); return undefined })
           : undefined
         const account = new URL(req.url || "/", "http://local").searchParams.get("account") || undefined
-        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, accounts, account })
+        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, accounts, account })
         const lifted = (reply.body as { lifted?: Array<{ window: string }> }).lifted
         if (lifted) this.log(`  Claude plan holds lifted by operator: ${lifted.map((s) => s.window).join(", ") || "none active"}`)
         this.json(res, reply.status, reply.body)
