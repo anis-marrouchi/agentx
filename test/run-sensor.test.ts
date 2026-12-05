@@ -50,8 +50,14 @@ describe("model match table", () => {
     expect(modelClass("claude-code", "sonnet")).toBe("everyday")
   })
 
+  it("ranks Gemini 4 as Anis set it: Neon top, Carbon everyday, Hydrogen fast", () => {
+    expect(matchModel("gemini-4-neon-high", "antigravity-cli", "claude-code")).toEqual({ model: "claude-opus-5-5", exact: false })
+    expect(matchModel("gemini-4-carbon-medium", "antigravity-cli", "codex-cli")).toEqual({ model: "gpt-6.2-sol", exact: false })
+    expect(modelClass("antigravity-cli", "gemini-4-hydrogen-medium")).toBe("fast")
+  })
+
   it("does not guess an unranked model", () => {
-    expect(matchModel("gemini-4-neon-high", "antigravity-cli", "claude-code")).toBeNull()
+    expect(matchModel("gemini-4-argon-medium", "antigravity-cli", "claude-code")).toBeNull()
     expect(matchModel(undefined, "claude-code", "codex-cli")).toBeNull()
     expect(matchModel("claude-opus-5-5", "claude-code", "opencode")).toBeNull()
   })
