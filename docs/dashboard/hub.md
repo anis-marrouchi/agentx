@@ -1507,8 +1507,8 @@ It lists named events (sent with `agentx events emit` or the `agentx_emit` tool)
 
 1. **Browser:** select **Events** in the nav, under **Automation**. The number next to it counts the events listed.
 2. The line at the top counts the events and the wakes, and how the wakes went: **ran**, **waiting**, **timed out or gave up**, **failed** and **skipped**, and, when there are any, how many were **kept as notices**.
-3. Each card is one event, newest activity first. Its first line gives the event's name, who sent it, when, its **ref** (where the details are, as the sender gave it) and the first characters of its id. The summary follows when there is one.
-4. Under it, **N wakes** sums up the agents it woke. Select it to see one line per agent, with the machine it is on when you have more than one:
+3. Each row is one event, newest activity first. It gives the event's name, then its summary when there is one, then who sent it, how long ago (point at it for the full date) and its **ref** (where the details are, as the sender gave it). Point at the name to see the event's id. A red edge on the left marks an event with a wake that failed, timed out or gave up.
+4. Under it, **Wakes** sums up the agents it woke, with their number. It starts folded; select it to see one line per agent, with the machine it is on when you have more than one, and the same state labels as the **Jobs** page. The Hub remembers which ones you opened:
    - **ran**: the task ran. **waited 4 min** is added when it had to wait for a free slot (the agent was busy) before it started.
    - **waiting** or **running**: the task has not started yet, or is still going. **waiting** gives how long so far.
    - **held**: a dispatch limit is holding it. The daemon tries again on its own; **try 2** counts the tries.
@@ -1516,10 +1516,10 @@ It lists named events (sent with `agentx events emit` or the `agentx_emit` tool)
    - **failed**: the task ended with an error, shown under the line.
    - **skipped**: the agent was not woken. The reason follows: `rate-limit`, `own-root` (the event came from its own work), `node-root` (an event from another machine that came out of work on this one), `duplicate-root` (it was already woken for it) or `notices-full` (the agent already has 20 notices waiting).
    - **notice**: a `notice` subscription kept the event for the agent's next task; no task started for it.
-   - **run** opens the woken task on the Hub's **Task** page.
-5. Events sent in reply are listed under the event that caused them, marked **in reply to** with that event's name and id. Each has its own wakes.
+   - **Open run** opens the woken task on the Hub's **Task** page.
+5. Events sent in reply are listed under the event that caused them, set in under a line on the left. Each has its own wakes.
 
-![The Events view: a restart notice, the three agents it woke, one after a wait, and their replies under it, in a scripted demo](/screenshots/wall/events.png)
+![The Events view: a deploy event, the two agents it woke (one ran, one timed out) and the reply under it, then a render event with its wakes open, in a demo](/screenshots/wall/events.png)
 
 ![The same Events view on a phone, in dark mode](/screenshots/wall/events-phone.png)
 
