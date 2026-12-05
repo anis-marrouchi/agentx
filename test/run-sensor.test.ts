@@ -27,6 +27,7 @@ const deps = (over: Record<string, unknown> = {}) => ({
   claude: () => claudeState(),
   codex: async () => ({ windows: [{ window: "five_hour", utilization: 0.3, resetsAt: T0 - H }, { window: "seven_day", utilization: 0.2, resetsAt: T0 + 90 * H }], readAt: T0 - 3 * H }),
   codexLogin: async () => "signed-in" as const,
+  agy: async () => ({ windows: [{ window: "gemini_seven_day", utilization: 0.75, resetsAt: T0 + 70 * H }, { window: "gemini_five_hour", utilization: 0, resetsAt: T0 + 5 * H }, { window: "other_seven_day", utilization: 1, resetsAt: T0 + 11 * H }], readAt: T0 - 60_000, source: "asked" as const }),
   installed: (c: string) => (c === "claude" || c === "codex" ? true : null),
   ...over,
 })
@@ -77,8 +78,8 @@ describe("usage sensor: This run", () => {
     const codex = r.others.find((e) => e.engine === "codex-cli")!
     expect(codex).toMatchObject({ signedIn: true, reading: "ok", model: "gpt-6.2-astra", exactModel: false, readAt: new Date(T0 - 3 * H).toISOString() })
     const agy = r.others.find((e) => e.engine === "antigravity-cli")!
-    expect(agy).toMatchObject({ reading: "unread", model: "claude-opus-5-5-high", exactModel: true })
-    expect(agy.why).toMatch(/no reading of its plan limit/)
+    expect(agy).toMatchObject({ reading: "ok", signedIn: true, model: "claude-opus-5-5-high", exactModel: true })
+    expect(agy.windows.map((w) => [w.window, w.usedPercent])).toEqual([["gemini_seven_day", 75], ["gemini_five_hour", 0], ["other_seven_day", 100]])
     expect(r.others.find((e) => e.engine === "opencode")).toMatchObject({ reading: "unread", why: "billed per token, no plan limit", model: null })
   })
 
