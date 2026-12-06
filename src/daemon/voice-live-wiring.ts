@@ -351,12 +351,16 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   deliver?: (agent: string, answer: string) => void
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
-  const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log)
+  const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
+  const io = claudeVoiceIo(cfg, agent, keyOf, o.log)
   if ("refuse" in io) return io
   return new ClaudeVoiceSession(socket, {
     agent, via, ...o.claude, ...io,
     // So a guest can name the host and hand it the word (#3075).
     name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
+    // "Invite Nadia" said in the talk (#2979): agents of this node only.
+    invitable: () => Object.entries(cfg.agents).map(([id, a]) => ({ id, name: a.name, mentions: a.mentions })),
+    guestOf: (a) => voiceGuestOf(cfg, a, keyOf),
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),

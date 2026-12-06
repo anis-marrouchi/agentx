@@ -64,6 +64,50 @@ export function namedIn<A extends Addressable>(text: string, people: A[], fromEn
   return null
 }
 
+/** "Invite Nadia" or "remove Nadia" said in the talk (#2979). */
+export type GuestCommand = { kind: "invite" | "remove"; agent: Addressable }
+
+// The name sits in the first group. Words around it are dropped first.
+const INVITE = [
+  /^(?:can you |could you |please |let'?s )*(?:invite|add|bring|get|call|pull)\s+(.+?)(?:\s+(?:in|into|on|onto|to)\s+(?:the |this |our )?(?:talk|call|meet|meeting|conversation))?(?:\s+in)?$/,
+  /^(.+?),?\s+(?:join us|come in|join the (?:talk|call|meet|meeting))$/,
+]
+const REMOVE = [
+  /^(?:please )?(?:remove|drop|dismiss)\s+(.+?)(?:\s+from\s+(?:the |this |our )?(?:talk|call|meet|meeting))?$/,
+  /^(?:please )?let\s+(.+?)\s+go$/,
+  /^(.+?),?\s+(?:can go|you can go|you can leave|can leave|leave the (?:talk|call|meet|meeting))$/,
+]
+
+const commandText = (s: string): string =>
+  s.toLowerCase().replace(/[.!?…]+\s*$/u, "").replace(/^\s*(?:ok(?:ay)?|so|and|alright|now)[,\s]+/u, "").replace(/\s+/g, " ").trim()
+
+/** "invite Nadia" / "remove Nadia" said as a whole turn, with the agent it
+ *  names, or null (#2979). A name that matches no agent, or several, is no
+ *  command: the turn goes on as words. */
+export function guestCommand(text: string, agents: Addressable[]): GuestCommand | null {
+  const said = commandText(text)
+  for (const [kind, forms] of [["invite", INVITE], ["remove", REMOVE]] as const) {
+    for (const re of forms) {
+      const m = re.exec(said)
+      if (!m) continue
+      const name = m[1].replace(/^(?:the agent |agent )/, "").trim()
+      // The name alone, set off as address.ts expects a misheard name. It
+      // must be the whole of what was captured: "get Nadia here please" is
+      // a sentence about Nadia, not a command.
+      const agent = findAddressed(`${name},`, agents)
+      if (agent && wholeName(name, agent)) return { kind, agent }
+    }
+  }
+  return null
+}
+
+/** True when `name` is one of the agent's names, or one word (a misheard
+ *  name findAddressed matched one letter off). */
+function wholeName(name: string, agent: Addressable): boolean {
+  const n = norm(name)
+  return !n.includes(" ") || [agent.id, agent.name ?? "", ...(agent.mentions ?? [])].map(norm).includes(n)
+}
+
 interface RoomLine { who: string; text: string; to?: string }
 
 /** What was said in the talk, so each agent hears what it missed. */
