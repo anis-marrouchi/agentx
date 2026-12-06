@@ -88,6 +88,7 @@ You do this once per downloaded copy. A copy built on your own Mac by `agentx de
 | **Open at login** | Starts the app when you log in. macOS and Windows only. On Ubuntu it is greyed out and says **Not available on Linux**. The first time the app starts, the tick copies the system: ticked if AgentX is already in **System Settings › General › Login Items** (Mac) or the startup apps (Windows), unticked if not. After that, the app keeps the system in line with the tick. If the system refuses a change, the tick goes back and the [log file](#log-file) says so. |
 | **Show the window at launch** | Off: the app starts in the top bar only. |
 | **Closing the window** | **Hide to the tray** (the default) or **Quit the app**. |
+| **Restart AgentX** | Closes this app and opens it again, for when the window or the orb stops answering. The daemon and the dashboard keep running, and running work goes on. Also in the app menu (macOS: **AgentX › Restart AgentX**; Windows and Ubuntu: **File › Restart AgentX**). The [log file](#log-file) has `restart asked from the menu`, then a new `started:` line. |
 | **AgentX 0.322.0 · 1a2b3c4d · built …** | Which build this app is: the AgentX release, its commit and when it was built. **build not stamped** means it was built before stamps, so it is older than the release. `agentx daemon upgrade` rebuilds the app when a release changes it ([move to a new release](../jobs/restart-safely.md#move-to-a-new-release-mac)). |
 | **Quit AgentX** | Closes the app. The daemon keeps running. |
 
@@ -223,6 +224,7 @@ To read it on a Mac:
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **The orb or the window ignores clicks**: choose **Restart AgentX** in the icon's menu. Only the app starts again; the daemon and running work are not touched.
 - **A click on the agent's name opens nothing**: the app has not read the agent list from the dashboard yet. It asks again at once; try again in a few seconds. The log file then has `orb: the agent list is empty`.
 - **The orb failed and you do not know why**: read the end of the log file ([Log file](#log-file)). A line such as `failed after 3 ms (ECONNREFUSED)` means AgentX was not running then; `answered HTTP 503` means it was restarting.
 - **A live talk stopped by itself**: the app may have missed the end of the old talk. The next press ends that old talk (and hangs up its call, if any) and opens a new live talk; the log file then has `orb live: an old talk was still held (the page had none); ending it`. A live talk whose connection fails ends at once and the orb goes on turn by turn, with `orb live: ended (socket error)` in the log ([#3106](https://github.com/anis-marrouchi/agentx/issues/3106)).
