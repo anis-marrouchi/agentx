@@ -49,7 +49,8 @@ import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endp
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
 import { isLiveNoise } from "../noise"
-import { MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type VoiceGuest } from "./guests"
+import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
+import type { Addressable } from "../address"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -182,6 +183,10 @@ export interface ClaudeVoiceDeps {
   /** The host agent's name and mentions, so guests can name it (#3075). */
   name?: string
   mentions?: string[]
+  /** The agents the owner may bring in by voice ("invite Nadia", #2979),
+   *  and one of them as a guest. Absent: no spoken invites. */
+  invitable?: () => Addressable[]
+  guestOf?: (agent: string) => VoiceGuest | { refuse: string }
   /** Handed-over work's answer after the agent ended the talk (#3076).
    *  Without it the talk is never ended for idling. */
   deliver?: (agent: string, answer: string) => void
@@ -347,6 +352,7 @@ export class ClaudeVoiceSession {
     if (this.ended || guest.id === this.d.agent) return false
     this.guests.set(guest.id, guest)
     this.d.log(`[voice-live] ${this.id} ${guest.id} joined the talk as a guest`)
+    this.members()
     return true
   }
 
@@ -355,7 +361,47 @@ export class ClaudeVoiceSession {
     if (!this.guests.delete(agent)) return false
     if (this.turn?.agent === agent) this.abort(this.turn)
     this.d.log(`[voice-live] ${this.id} ${agent} left the talk`)
+    this.members()
     return true
+  }
+
+  /** Tells the orb who is in the talk, host first (#2979). */
+  private members(): void {
+    const ids = [this.d.agent, ...this.guests.keys()]
+    this.text({ type: "members", agents: ids, names: ids.map((a) => this.nameOf(a)) })
+  }
+
+  /** "Invite Nadia" / "remove Nadia" said in the talk (#2979): the change,
+   *  then one line about it as this turn. The guest greets or says bye in
+   *  its own voice; the host says why when nothing changed. */
+  private async guestChange(t: Turn, cmd: GuestCommand): Promise<void> {
+    const id = cmd.agent.id
+    const name = cmd.agent.name || id
+    let line: string
+    if (id === this.d.agent) line = "I'm already in this talk."
+    else if (cmd.kind === "remove") {
+      if (!this.guests.has(id)) line = `${name} is not in the talk.`
+      else {
+        t.agent = id
+        await this.say(t, "Okay, I'm leaving the talk. Bye.")
+        if (this.turn === t) this.turn = null
+        this.removeGuest(id)
+        return
+      }
+    } else if (this.guests.has(id)) line = `${name} is already in the talk.`
+    else {
+      const guest = this.d.guestOf?.(id) ?? { refuse: "no guests on this talk" }
+      if ("refuse" in guest) {
+        this.d.log(`[voice-live] ${this.id} ${id} could not join: ${guest.refuse}`)
+        line = `${name} can't join this talk.`
+      } else {
+        this.addGuest(guest)
+        t.agent = id
+        line = `Hi, ${name} here. I'm listening.`
+      }
+    }
+    await this.say(t, line)
+    if (this.turn === t) this.turn = null
   }
 
   /** The guests in the talk now. */
@@ -523,6 +569,16 @@ export class ClaudeVoiceSession {
     }
     if (!live()) return
     mark("written down")
+    // "Invite Nadia" / "remove Nadia" (#2979): this turn is the change;
+    // words said before it and not answered yet wait for the next turn.
+    const cmd = this.d.invitable ? guestCommand(heard, this.d.invitable()) : null
+    if (cmd) {
+      this.d.log(`[voice-live] ${this.id} turn ${t.n}: ${cmd.kind} ${cmd.agent.id}`)
+      await this.guestChange(t, cmd)
+      t.words = carried
+      t.spoke = false
+      return
+    }
     t.words = [carried, heard.trim()].filter(Boolean).join(" ")
     // With guests in, the words go to the one they name; else the host (#3075).
     if (this.guests.size) {
@@ -777,7 +833,7 @@ export class ClaudeVoiceSession {
         if (!shown) {
           shown = true
           // Who says it, when it is a guest (#3075), so the orb can show them.
-          this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent })
+          this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent, name: this.nameOf(t.agent) })
           t.said = t.said ? `${t.said} ${line}` : line
           if (this.guests.size) this.room.add(t.agent, line)
         }

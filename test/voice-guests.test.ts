@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
-import { MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, type VoiceGuest } from "../src/voice/live/guests"
+import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, type VoiceGuest } from "../src/voice/live/guests"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { handleGuests } from "../src/daemon/voice-live-guests-api"
@@ -138,7 +138,7 @@ describe("a guest in the Claude voice talk (#3075)", () => {
     expect(spoken.map((x) => `${x.who}: ${x.text}`)).toEqual(["marketing-agent: Yes, I hear you.", "pm-agent: It is out today."])
     // The orb is told who says a guest's line.
     expect(orb.events.filter((e) => e.type === "said")).toEqual([
-      { type: "said", text: "Yes, I hear you.", agent: "marketing-agent" },
+      { type: "said", text: "Yes, I hear you.", agent: "marketing-agent", name: "Nadia" },
       { type: "said", text: "It is out today." },
     ])
   })
@@ -314,5 +314,105 @@ describe("/voice/live/guests", () => {
     // The same-host Hub and the nadia-talk skill still pass over loopback; a peer with its token passes.
     expect(decideMeshAuth({ remoteAddress: "127.0.0.1", authorizationHeader: "", acceptedTokens: tokens }).allowed).toBe(true)
     expect(decideMeshAuth({ remoteAddress: "192.168.1.20", authorizationHeader: "Bearer t0k", acceptedTokens: tokens }).allowed).toBe(true)
+  })
+})
+
+// #2979 PR 1: the owner brings an agent in, or lets it go, by voice.
+describe("guestCommand: invite or remove by voice (#2979)", () => {
+  const AGENTS = [
+    { id: "pm-agent", name: "Hakim", mentions: ["pm"] },
+    { id: "nadia", name: "Nadia" },
+    { id: "devops-agent", name: "Yasmin", mentions: ["devops"] },
+  ]
+  it.each([
+    ["invite Nadia", "invite", "nadia"],
+    ["Invite Nadia.", "invite", "nadia"],
+    ["Okay, bring Nadia in", "invite", "nadia"],
+    ["can you add Yasmin to the call", "invite", "devops-agent"],
+    ["get Nadia on the meet", "invite", "nadia"],
+    ["Nadia, join us", "invite", "nadia"],
+    ["remove Nadia", "remove", "nadia"],
+    ["Nadia, you can go.", "remove", "nadia"],
+    ["let Yasmin go", "remove", "devops-agent"],
+    ["drop Nadia from the call", "remove", "nadia"],
+    ["invite Radia", "invite", "nadia"], // misheard by one letter (#509)
+  ])("%s → %s %s", (text, kind, id) => {
+    const c = guestCommand(text, AGENTS)
+    expect(c?.kind).toBe(kind)
+    expect(c?.agent.id).toBe(id)
+  })
+
+  it.each([
+    "invite the whole team to the release party",
+    "what did Nadia say yesterday",
+    "add a line about Nadia to the notes",
+    "invite Bob",
+    "Nadia, what is on my list",
+    "get Nadia here please",
+    "add Nadia's notes to the doc",
+  ])("%s is no command", (text) => {
+    expect(guestCommand(text, AGENTS)).toBeNull()
+  })
+})
+
+describe("inviting a guest by voice in the Claude voice talk (#2979)", () => {
+  const roster = [{ id: "pm-agent", name: "Hakim" }, { id: "marketing-agent", name: "Nadia" }, { id: "ghost", name: "Ghost" }]
+
+  it("\"invite Nadia\" brings her in: she greets in her own voice, the orb gets the members, and no agent run is asked", async () => {
+    const spokenRef: { nadia?: VoiceGuest } = {}
+    const { s, orb, spoken, asked } = threeWay({
+      heard: ["Invite Nadia.", "Nadia, are you there?"],
+      answers: { "marketing-agent": ["Yes, here."] },
+      over: { invitable: () => roster, guestOf: (a) => (a === "marketing-agent" ? spokenRef.nadia! : { refuse: "no" }) },
+    })
+    spokenRef.nadia = { id: "marketing-agent", name: "Nadia", mentions: [], speak: voice("marketing-agent", spoken) }
+    await s.start()
+    talk(orb)
+    await until(() => spoken.length === 1)
+    expect(spoken[0]).toMatchObject({ who: "marketing-agent", text: "Hi, Nadia here. I'm listening." })
+    expect(asked).toEqual([])
+    expect(s.guestIds).toEqual(["marketing-agent"])
+    expect(orb.events.find((e) => e.type === "members")).toEqual({ type: "members", agents: ["pm-agent", "marketing-agent"], names: ["Hakim", "Nadia"] })
+    // The invite phrase is not carried into the next turn's words.
+    talk(orb)
+    await until(() => spoken.length === 2)
+    expect(asked).toHaveLength(1)
+    expect(asked[0].agent).toBe("marketing-agent")
+    expect(asked[0].message).not.toContain("Invite Nadia")
+  })
+
+  it("\"remove Nadia\" says bye in her voice, then she is out and the orb is told", async () => {
+    const { s, orb, spoken, nadia } = threeWay({ heard: ["Nadia, you can go."], answers: {}, over: { invitable: () => roster } })
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => s.guestIds.length === 0)
+    expect(spoken.map((x) => `${x.who}: ${x.text}`)).toEqual(["marketing-agent: Okay, I'm leaving the talk. Bye."])
+    expect(orb.events.filter((e) => e.type === "members").at(-1)).toEqual({ type: "members", agents: ["pm-agent"], names: ["Hakim"] })
+  })
+
+  it("an agent that cannot join, or is not in the talk, gets one line from the host", async () => {
+    const { s, orb, spoken, asked } = threeWay({
+      heard: ["invite Ghost", "remove Nadia", "invite Hakim"],
+      answers: {},
+      over: { invitable: () => roster, guestOf: () => ({ refuse: "No agent ghost on this computer." }) },
+    })
+    await s.start()
+    for (let i = 1; i <= 3; i++) { talk(orb); await until(() => spoken.length === i) }
+    expect(spoken.map((x) => `${x.who}: ${x.text}`)).toEqual([
+      "pm-agent: Ghost can't join this talk.",
+      "pm-agent: Nadia is not in the talk.",
+      "pm-agent: I'm already in this talk.",
+    ])
+    expect(asked).toEqual([])
+    expect(s.guestIds).toEqual([])
+  })
+
+  it("without a roster the phrase is words for the host", async () => {
+    const { s, orb, spoken, asked } = threeWay({ heard: ["invite Nadia"], answers: { "pm-agent": ["Who is Nadia?"] } })
+    await s.start()
+    talk(orb)
+    await until(() => spoken.length === 1)
+    expect(asked[0].agent).toBe("pm-agent")
   })
 })
