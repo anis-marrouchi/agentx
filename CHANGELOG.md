@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.398.0](https://github.com/anis-marrouchi/agentx/compare/v0.397.0...v0.398.0) (2026-12-06)
+
+
+### Features
+
+* **voice:** invite or remove an agent by voice in a live talk; orb names everyone ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979) PR 1) ([#3039](https://github.com/anis-marrouchi/agentx/issues/3039)) ([812c934](https://github.com/anis-marrouchi/agentx/commit/812c934409315eaef2d84766191478593d899f43))
+
 ## [0.397.0](https://github.com/anis-marrouchi/agentx/compare/v0.396.0...v0.397.0) (2026-12-06)
 
 
