@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.397.0](https://github.com/anis-marrouchi/agentx/compare/v0.396.0...v0.397.0) (2026-12-06)
+
+
+### Features
+
+* **desktop:** Restart AgentX menu item ([#3108](https://github.com/anis-marrouchi/agentx/issues/3108)) ([#3109](https://github.com/anis-marrouchi/agentx/issues/3109)) ([3bcdac1](https://github.com/anis-marrouchi/agentx/commit/3bcdac183f4ecdffecfb31452b9e1cf09592f289))
+
 ## [0.396.0](https://github.com/anis-marrouchi/agentx/compare/v0.395.0...v0.396.0) (2026-12-05)
 
 
