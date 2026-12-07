@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.399.1](https://github.com/anis-marrouchi/agentx/compare/v0.399.0...v0.399.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **antigravity:** use Gemini down to 3%, spread moves over Claude and Codex, show the engine a run really used ([#3128](https://github.com/anis-marrouchi/agentx/issues/3128)) ([cf6afbb](https://github.com/anis-marrouchi/agentx/commit/cf6afbb9df4bed087298844826f4369cca4b89ef))
+
 ## [0.399.0](https://github.com/anis-marrouchi/agentx/compare/v0.398.0...v0.399.0) (2026-12-07)
 
 
