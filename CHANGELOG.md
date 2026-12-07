@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.399.0](https://github.com/anis-marrouchi/agentx/compare/v0.398.0...v0.399.0) (2026-12-07)
+
+
+### Features
+
+* **a2a,gitlab:** queue busy hand-offs, wake waiting ones, Ready-to-live MR flow, mention check ([#3122](https://github.com/anis-marrouchi/agentx/issues/3122)) ([#3123](https://github.com/anis-marrouchi/agentx/issues/3123)) ([d948c26](https://github.com/anis-marrouchi/agentx/commit/d948c26657fc3897c010d8f8345ee8b60645545c))
+
 ## [0.398.0](https://github.com/anis-marrouchi/agentx/compare/v0.397.0...v0.398.0) (2026-12-06)
 
 
