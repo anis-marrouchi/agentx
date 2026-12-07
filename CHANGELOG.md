@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.399.2](https://github.com/anis-marrouchi/agentx/compare/v0.399.1...v0.399.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **a2a:** no flood of waiting wakes after an upgrade or restart ([#3125](https://github.com/anis-marrouchi/agentx/issues/3125)) ([#3126](https://github.com/anis-marrouchi/agentx/issues/3126)) ([a0c0859](https://github.com/anis-marrouchi/agentx/commit/a0c08593bb8e48aa520c27cc2226608a17b6b10f))
+
 ## [0.399.1](https://github.com/anis-marrouchi/agentx/compare/v0.399.0...v0.399.1) (2026-12-07)
 
 
