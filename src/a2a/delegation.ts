@@ -141,6 +141,12 @@ export const DEFAULT_BUSY_HOLD_MAX_MS = 24 * 60 * 60_000
 /** How often a queued hand-off looks whether its callee has a free slot. */
 export const BUSY_RECHECK_MS = 60_000
 
+/** How far back the waiting check reads hand-offs that ended waiting
+ *  (#3122 AC2): older ones are left to the people who own them. */
+export const WAITING_WAKE_WINDOW_MS = 7 * 24 * 60 * 60_000
+/** How often the waiting check runs. */
+export const WAITING_SWEEP_MS = 60_000
+
 /** How a hand-off's answer goes home, besides a callback (#2007). */
 export type WayHome = "deliver" | "none"
 
@@ -348,6 +354,14 @@ export interface DelegationDeps {
   /** True when the callee has a free slot now. Absent: sent again at each
    *  recheck, and the registry waits for the slot as usual. */
   calleeFree?(callee: string): boolean
+  /** On (#3122 AC2), in ms: a local hand-off that ended waiting and is
+   *  past its due time, or this long after it ended when it named none,
+   *  wakes its callee (the owner of the wait); still waiting this long
+   *  after that, it wakes its caller. 0 or absent: off. Needs the table. */
+  waitingWakeMs?: number
+  /** Wake an agent of this machine with a notice (its next run, or a run
+   *  of its own). False when there is no such agent. */
+  wakeAgent?(agentId: string, from: string, text: string): boolean
   /** One owner per home (#2467 item 7): the most agents that may act on
    *  one home in a day before a hand-off there names its one owner to the
    *  callee. 0 or absent: off. Needs the table. */
@@ -705,6 +719,52 @@ export class DelegationManager {
     this.store = deps.store ?? null
     // Without the table, nothing is read back: memory only (#1861).
     if (this.store) this.load(this.store)
+    if (this.store && (deps.waitingWakeMs ?? 0) > 0 && deps.wakeAgent) {
+      this.sweepTimer = setInterval(() => { this.sweepWaiting() }, WAITING_SWEEP_MS)
+      ;(this.sweepTimer as any).unref?.()
+    }
+  }
+
+  private sweepTimer: ReturnType<typeof setInterval> | null = null
+
+  /**
+   * Wake the owner of every hand-off that ended waiting and is past its
+   * due time, or `waitingWakeMs` after it ended when it named none (#3122
+   * AC2): its callee, who waits. Still waiting `waitingWakeMs` after that,
+   * the second miss goes to its caller, who sent it. Each once; a row the
+   * work moved on from (a later hand-off on its home) is left alone. A
+   * "continue" row is the job wake's (jobs/wake.ts), not this check's.
+   * Returns how many were woken.
+   */
+  sweepWaiting(): number {
+    const every = this.deps.waitingWakeMs ?? 0
+    if (every <= 0 || !this.store || !this.deps.wakeAgent) return 0
+    const now = this.now()
+    const rows = this.journal("read the waiting hand-offs", (s) => s.waitingRows(now - WAITING_WAKE_WINDOW_MS), [])
+    let woken = 0
+    for (const r of rows) {
+      if (r.kind === "continue") continue
+      const due = r.dueAt ?? r.endedAt + every
+      const owner = r.wakes === 0
+      if (owner ? now < due : now < (r.wokenAt ?? due) + every) continue
+      if (!this.journal("note the wake", (s) => s.markWoken(r.id, r.wakes + 1, now), false)) continue
+      const on = r.on ? `"${clip(r.on, 200)}"` : "something"
+      const where = r.home ? ` on ${r.home}` : ""
+      const to = owner ? r.callee : r.caller
+      const text = owner
+        ? `Your hand-off ${r.id} from ${r.caller}${where} ended waiting on ${on}, due ${whenText(due)}. It is past due and nothing has moved on it. Do the next step now, or say the new state (agentx_waiting with a due time). If it is not yours, hand it to its owner.`
+        : `Your hand-off ${r.id} to ${r.callee}${where} is still waiting on ${on}, due ${whenText(due)}. ${r.callee} was woken at ${whenText(r.wokenAt ?? due)} and nothing has moved since. Decide the next step: chase it, give it to another agent, or tell the owner.`
+      let sent = false
+      try { sent = this.deps.wakeAgent(to, owner ? r.caller : r.callee, text) } catch (e: any) {
+        this.deps.log(`[delegation ${r.id}] could not wake ${to}: ${e?.message ?? e}`)
+      }
+      this.deps.log(`[delegation ${r.id}] waiting past due${where}; ${owner ? "owner" : "sender"} ${to} ${sent ? "woken" : "not on this machine, not woken"}`)
+      if (sent) {
+        woken++
+        emitSignal({ kind: "handoff_waiting_past_due", agentId: to, ref: r.id, detail: `waiting past due (${owner ? "first miss, owner" : "second miss, sender"})` })
+      }
+    }
+    return woken
   }
 
   /**
@@ -1509,7 +1569,7 @@ export class DelegationManager {
     if (!prior) {
       this.busyHolds.set(id, hold)
       this.busyHeldCount++
-      emitSignal({ kind: "home_busy", agentId: who, ref: id, detail: `hand-off from ${record.caller} queued: every slot busy` })
+      emitSignal({ kind: "handoff_queued_busy", agentId: who, ref: id, detail: `hand-off from ${record.caller} queued: every slot busy` })
     }
     this.deps.log(`[delegation ${id}] ${record.caller} -> ${who}: ${who} is busy (${clip(r.error ?? "", 120)}); queued, sent once it is free`)
     const due = record.startedAt + (this.deps.busyDueMs ?? DEFAULT_BUSY_DUE_MS)
@@ -1696,6 +1756,8 @@ export class DelegationManager {
     this.timers.clear()
     for (const t of this.holdTimers.values()) clearTimeout(t)
     this.holdTimers.clear()
+    if (this.sweepTimer) clearInterval(this.sweepTimer)
+    this.sweepTimer = null
   }
 
   /** One turn for the caller, passing on every answer in `items` (all for
