@@ -351,6 +351,23 @@ describe("one run per agent and home, in the registry", () => {
     await holder.run
   }, 15_000)
 
+  it("#3122: a hand-off the delegation queue holds is refused as busy but not kept as a notice", async () => {
+    const { r } = registry(1)
+    const busy = start(r, a2a("a2a:pm:coder:1"))
+    const busyId = await busy.started
+    expect(r.hasFreeSlot("coder")).toBe(false)
+    const queued = start(r, { ...a2a("a2a:pm:coder:2", H), handoffQueue: true }, { slotWaitMs: 600, message: "queued hand-off" })
+    const res = await queued.run
+    expect(res.errorKind).toBe("agent_busy")
+    expect(res.error).toMatch(/slot wait timed out/)
+    expect(res.error).not.toMatch(/kept as a notice/)
+    expect((r as any).notices.count("coder")).toBe(0)
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    expect(r.hasFreeSlot("coder")).toBe(true)
+    expect(r.hasFreeSlot("nobody")).toBe(false)
+  }, 15_000)
+
   it("a caller that leaves while waiting is dropped and never runs", async () => {
     const { r } = registry()
     const holder = start(r, a2a("a2a:pm:coder:1", H))

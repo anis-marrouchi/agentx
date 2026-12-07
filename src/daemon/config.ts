@@ -791,6 +791,20 @@ const channelsConfigSchema = z.object({
      *  ["team-"], an agent with no agentMappings row answers to @<id> and
      *  @team-<id>. Default: only @<id>. */
     agentUsernamePrefixes: z.array(z.string().min(1)).default([]),
+    /** @mentions in agent-written notes (#3122 AC4): alias -> agent id or
+     *  GitLab username. { "devops": "devops-agent" } turns "@devops" into
+     *  the devops agent's real bot username. Agent ids become their bot
+     *  username without an entry. */
+    mentionAliases: z.record(z.string()).default({}),
+    /** From Ready to live (#3122 AC3): an MR that leaves draft is handed
+     *  to `reviewer`; the reviewer's PASS note hands it to `deployer`;
+     *  it stays open on the reviewer's list until a note says it is live
+     *  with the commit sha. No reviewer: off. `projects`: only these. */
+    readyFlow: z.object({
+      reviewer: z.string().optional(),
+      deployer: z.string().optional(),
+      projects: z.array(z.string()).default([]),
+    }).default({}),
     /** An issue or MR carrying this label starts no run on any event or
      *  note, with or without a project rule (noqta/noqta#800). "" turns
      *  it off. */
@@ -1323,6 +1337,22 @@ const meshConfigSchema = z.object({
     /** The longest such a hand-off is held. A reset further away (a weekly
      *  limit) ends it as an error, as before. From 1 to 168. */
     limitHoldMaxHours: z.number().min(1).max(168).default(12),
+    /** A hand-off to an agent on this machine whose every slot is busy
+     *  (#3122) waits in the hand-off queue and is sent once the agent has
+     *  a free slot, instead of ending as an error. Off: it ends as an
+     *  error and is kept as a notice for the agent's next run, as before. */
+    holdWhenBusy: z.boolean().default(true),
+    /** A queued hand-off not started this many minutes after it was sent
+     *  wakes the agent that sent it, once. From 5 to 1440. */
+    busyDueMinutes: z.number().int().min(5).max(1440).default(60),
+    /** The longest a hand-off waits in the queue; past it, it ends as an
+     *  error. From 1 to 168. */
+    busyHoldMaxHours: z.number().min(1).max(168).default(24),
+    /** A hand-off that ended waiting (#3122 AC2) and is past its due time,
+     *  or this many minutes after it ended when it named none, wakes the
+     *  agent that waits on it; still waiting the same time after that, it
+     *  wakes the agent that sent it. 0: off. From 0 to 1440. */
+    waitingWakeMinutes: z.number().int().min(0).max(1440).default(60),
     /** A hand-off to an agent on this machine that asks for access the
      *  callee's `reach` does not declare (#2467 item 4): "refuse" answers
      *  409 with the agent to send it to instead; "warn" only logs it and

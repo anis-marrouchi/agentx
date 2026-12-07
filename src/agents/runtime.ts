@@ -295,6 +295,9 @@ export interface AgentTask {
   context?: {
     channel?: string
     sender?: string
+    /** A hand-off the delegation queue sends again once this agent is free
+     *  (#3122): a busy refusal is not also kept as a notice. */
+    handoffQueue?: boolean
     /** false: `sender` is a name a caller gave, not an agent of this
      *  machine (#2052). The prompt says so. */
     senderVerified?: boolean

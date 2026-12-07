@@ -185,7 +185,10 @@ import {
   type DispatchRef, type ItemEnd,
 } from "@/requests/sprints"
 import { handleSprintsApi } from "@/requests/sprint-api"
-import { attachPromiseFacts, promiseSettingsOf } from "@/requests/promise"
+import { attachPromiseFacts, openPromise, promiseSettingsOf } from "@/requests/promise"
+import { MR_FLOW_SIGNAL, MR_FLOW_WORKFLOW, MrReadyBridge } from "@/channels/mr-ready-flow"
+import { setMrFlowActionDeps } from "@/actions/builtin/mr-flow"
+import { ensureMrReadyFlowWorkflow } from "@/channels/mr-ready-flow-workflow"
 import { FactLedger } from "@/wiki/facts/ledger"
 import { DEFAULT_CONTINUE_SETTINGS, DEFAULT_PLAN_SETTINGS, MESSAGE_KIND } from "@/requests/plans"
 import { isQueued } from "@/agents/queued"
@@ -387,7 +390,7 @@ import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
 import { rootInitiatorOf } from "@/a2a/initiator"
-import { senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
+import { SCRIPT_PREFIX, senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
 import { homeOfBody } from "@/a2a/home"
 import { ChainBudget } from "@/a2a/chain-budget"
@@ -2113,6 +2116,50 @@ export class AgentXDaemon {
       },
       journal: new FileMergeReadyJournal(mergeReadyJournalPath(process.cwd()), (m) => this.log(`[merge-ready] ${m}`)),
       log: (m) => this.log(`[merge-ready] ${m}`),
+    })
+  }
+
+  /** The GitLab MR flow from Ready to live (#3122 AC3): the steps are the
+   *  `mr-ready-flow` workflow, one run per MR; the bridge starts a run on
+   *  Ready and signals it on notes. Hand-offs go out as sends nobody is
+   *  called back for (way home "none"); the reviewer's open item is a
+   *  promise owed to the owner, homed on the MR. */
+  private buildMrReadyFlow(): MrReadyBridge {
+    const hasRun = (mr: string): boolean =>
+      (this.workflowRuns?.list({ workflowId: MR_FLOW_WORKFLOW, active: true }) ?? []).some((r) => r.entityRef.id === mr)
+    setMrFlowActionDeps({
+      config: () => this.config.channels.gitlab?.readyFlow,
+      log: (m) => this.log(m),
+      handOff: (agentId, message, home) => {
+        const r = this.startNone({ home }, { callee: agentId, message }, UNNAMED_CALLER, null, `${SCRIPT_PREFIX}gitlab-mr-flow`)
+        if (!r) throw new Error(`agent "${agentId}" is on no node this one knows`)
+      },
+      openItem: (agentId, text, home) => {
+        const store = this.requests?.store
+        if (!store) return undefined
+        return openPromise(store, {
+          agentId, owedTo: "owner", text, channel: "gitlab", chatId: home, now: Date.now(),
+          home: { kind: "issue", link: home }, headline: text.slice(0, 80), wake: false,
+        }).id
+      },
+      closeItem: (id, evidence) => { this.requests?.store.closeVerified(id, evidence, Date.now()) },
+    })
+    return new MrReadyBridge({
+      config: () => this.config.channels.gitlab?.readyFlow,
+      log: (m) => this.log(m),
+      hasRun,
+      start: async (inputs) => {
+        const d = this.workflowDispatcher
+        if (!d) throw new Error("the workflow engine is not running on this node")
+        const r = await d.startRun({
+          workflowId: MR_FLOW_WORKFLOW, inputs, entityRef: { backend: "gitlab", id: inputs.mr },
+          meta: { title: `MR ${inputs.mr}${inputs.title ? ` ${inputs.title}` : ""}`.slice(0, 120), tags: [`project:${inputs.repo}`], followUp: false },
+        })
+        if (!r.run) throw new Error(r.error ?? "no run")
+      },
+      signal: (payload) => {
+        this.workflowDispatcher?.emitSignal({ name: MR_FLOW_SIGNAL, workflowId: MR_FLOW_WORKFLOW, payload: { ...payload } })
+      },
     })
   }
 
@@ -4652,6 +4699,8 @@ export class AgentXDaemon {
           knownAgentIds: Object.keys(this.config.agents),
           ciKnownAgent: (id: string) => !!this.config.agents[id] || !!this.mesh?.findAgentPeer(id),
           agentUsernamePrefixes: this.config.channels.gitlab.agentUsernamePrefixes,
+          // Read live, so a config reload applies (#3122 AC4).
+          mentionAliases: () => this.config.channels.gitlab?.mentionAliases,
           noWakeLabel: this.config.channels.gitlab.noWakeLabel,
           // The CI fix loop's cap (#2102).
           ci: this.config.channels.gitlab.ci,
@@ -4741,6 +4790,10 @@ export class AgentXDaemon {
       gitlab.setProjectRules(this.projectRules)
       this.gitlabReviewGate = this.buildReviewGate(gitlab)
       gitlab.onMergeRequestEvent((event) => { void this.gitlabReviewGate?.onPullRequest(event) })
+      // From Ready to live (#3122 AC3): off while readyFlow.reviewer is unset.
+      const readyFlow = this.buildMrReadyFlow()
+      gitlab.onMergeRequestEvent((event) => readyFlow.onMergeRequest(event))
+      gitlab.onMergeRequestNote((note) => readyFlow.onNote(note))
       gitlab.onWorkActivity((a) => { void this.wakeWorkflows(a) })
       this.router.addChannel(gitlab)
       this.log(`  GitLab: enabled (${this.config.channels.gitlab.routes.length} project routes, webhook :${this.config.channels.gitlab.webhookPort})`)
@@ -5360,6 +5413,15 @@ export class AgentXDaemon {
         for (const b of state.broken) this.log(`  Situations: workflow ${b.id} not used: ${b.why}`)
       } catch (e: any) {
         this.log(`  Situations: the learning workflow was not installed (${e?.message ?? e})`)
+      }
+    }
+    // From Ready to live (#3122 AC3): the mr-ready-flow workflow, while
+    // channels.gitlab.readyFlow.reviewer is set.
+    if (this.config.channels.gitlab?.enabled && this.config.channels.gitlab.readyFlow?.reviewer) {
+      try {
+        if (ensureMrReadyFlowWorkflow(store.baseDir)) this.log("  GitLab: installed workflow mr-ready-flow")
+      } catch (e: any) {
+        this.log(`  GitLab: the mr-ready-flow workflow was not installed (${e?.message ?? e})`)
       }
     }
     const { cronTimers, hookSubscribers } = startWorkflowTriggers({

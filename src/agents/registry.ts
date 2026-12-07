@@ -2533,12 +2533,25 @@ export class AgentRegistry {
     }
   }
 
+  /** True when the agent has a free slot now (#3122): the hand-off queue
+   *  sends a queued hand-off only then. An unknown agent is not free. */
+  hasFreeSlot(agentId: string): boolean {
+    const state = this.agents.get(agentId)
+    return !!state && !this.slotFull(state)
+  }
+
   /** A message refused on a busy home is not lost (#2337): it waits as a
    *  notice for the agent's next run of agent work (notices.ts), or runs on
    *  its own within the notice hold. An event wake is left out: its waker
    *  holds the wake and sends it again. True: kept. */
   private keepRefused(task: AgentTask, home: string, channel: string, chatId: string, why = "while another run of yours held it (home_busy)"): boolean {
     if (channel === "events") return false
+    // A hand-off the delegation queue sends again once this agent is free
+    // (#3122): a notice too would run it twice.
+    if (task.context?.handoffQueue === true) {
+      this.log(`[${task.agentId}] ${home}: refused hand-off from ${channel}:${chatId} goes back to the hand-off queue`)
+      return false
+    }
     const sender = typeof task.context?.sender === "string" ? task.context.sender : `${channel}:${chatId}`
     this.notices.add(task.agentId, sender, `Refused on ${home} ${why}; kept so it is not lost. Message:\n${task.message}`)
     this.log(`[${task.agentId}] ${home}: refused message from ${channel}:${chatId} kept as a notice for the next run`)

@@ -658,6 +658,19 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
     resendAfterRestart: cfg.resendAfterRestart,
     holdOnUsageLimit: cfg.holdOnUsageLimit,
     limitHoldMaxMs: cfg.limitHoldMaxHours * 60 * 60_000,
+    // A hand-off to a busy agent waits in the queue (#3122 AC1).
+    holdWhenBusy: cfg.holdWhenBusy,
+    busyDueMs: cfg.busyDueMinutes * 60_000,
+    busyHoldMaxMs: cfg.busyHoldMaxHours * 60 * 60_000,
+    calleeFree: (callee) => w.registry.hasFreeSlot(callee),
+    // A hand-off waiting past its due time wakes its owner, then its
+    // sender (#3122 AC2), with a notice: its next run, or a run of its own.
+    waitingWakeMs: cfg.waitingWakeMinutes * 60_000,
+    wakeAgent: (agentId, from, text) => {
+      if (!w.registry.getAgent(agentId)) return false
+      w.registry.notices.add(agentId, from, text)
+      return true
+    },
     homeAgentLimit: cfg.homeAgentLimit,
     // A hand-off held for its callee's usage limit (#2467 item 2): one
     // notice to the asking agent on its next run.

@@ -15,6 +15,7 @@ import { extractStructured } from "./extract"
 import { fileReadLines, fileWriteJsonl } from "./file"
 import { httpFetch, httpPost } from "./http"
 import { meshDelegate } from "./mesh"
+import { mrFlowClose, mrFlowHandoff } from "./mr-flow"
 import { ragLexical } from "./rag"
 import { signalResume } from "./signal"
 import { situationExpire, situationNote, situationPromises, situationTranscript } from "@/situations/closing-actions"
@@ -38,6 +39,8 @@ export function registerAllBuiltins(): void {
   registerBuiltin(httpFetch)
   registerBuiltin(httpPost)
   registerBuiltin(meshDelegate)
+  registerBuiltin(mrFlowClose)
+  registerBuiltin(mrFlowHandoff)
   registerBuiltin(ragLexical)
   registerBuiltin(signalResume)
   registerBuiltin(situationExpire)

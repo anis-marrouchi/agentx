@@ -129,6 +129,24 @@ export function handoffCutByRestart(error: string | undefined): boolean {
   return !!error && /not started: the daemon is restarting|killed by daemon restart|\bregistry-stop\b/.test(error)
 }
 
+/** The first line of a hand-off sent again once its busy callee was free
+ *  (#3122): it waited in the hand-off queue, not in a notice. */
+export const BUSY_NOTE = "[Sent once you were free: this hand-off came while every slot of yours was busy and waited in the hand-off queue.]\n\n"
+/** A queued hand-off not started this long after it was sent wakes its
+ *  sender (#3122 AC1), unless the config sets another time. */
+export const DEFAULT_BUSY_DUE_MS = 60 * 60_000
+/** The longest a hand-off waits in the queue for a busy callee before it
+ *  ends as an error, as before (#3122). */
+export const DEFAULT_BUSY_HOLD_MAX_MS = 24 * 60 * 60_000
+/** How often a queued hand-off looks whether its callee has a free slot. */
+export const BUSY_RECHECK_MS = 60_000
+
+/** How far back the waiting check reads hand-offs that ended waiting
+ *  (#3122 AC2): older ones are left to the people who own them. */
+export const WAITING_WAKE_WINDOW_MS = 7 * 24 * 60 * 60_000
+/** How often the waiting check runs. */
+export const WAITING_SWEEP_MS = 60_000
+
 /** How a hand-off's answer goes home, besides a callback (#2007). */
 export type WayHome = "deliver" | "none"
 
@@ -320,6 +338,30 @@ export interface DelegationDeps {
   /** A hand-off was held for its callee's usage limit (#2467 item 2):
    *  tell the caller once, with a notice on its next run. */
   holdNotice?(rec: DelegationRecord, text: string): void
+  /** On (#3122 AC1): a local hand-off its callee could not start because
+   *  every slot was busy waits in the hand-off queue and is sent again
+   *  once the callee has a free slot, instead of ending as an error. The
+   *  registry then keeps no notice of it. Needs the table. Absent: off. */
+  holdWhenBusy?: boolean
+  /** A queued hand-off not started this long after it was sent wakes its
+   *  sender once (holdNotice). Default DEFAULT_BUSY_DUE_MS. */
+  busyDueMs?: number
+  /** The longest a hand-off waits in the queue; past it, it ends as an
+   *  error. Default DEFAULT_BUSY_HOLD_MAX_MS. */
+  busyHoldMaxMs?: number
+  /** How often a queued hand-off checks its callee. Default BUSY_RECHECK_MS. */
+  busyRecheckMs?: number
+  /** True when the callee has a free slot now. Absent: sent again at each
+   *  recheck, and the registry waits for the slot as usual. */
+  calleeFree?(callee: string): boolean
+  /** On (#3122 AC2), in ms: a local hand-off that ended waiting and is
+   *  past its due time, or this long after it ended when it named none,
+   *  wakes its callee (the owner of the wait); still waiting this long
+   *  after that, it wakes its caller. 0 or absent: off. Needs the table. */
+  waitingWakeMs?: number
+  /** Wake an agent of this machine with a notice (its next run, or a run
+   *  of its own). False when there is no such agent. */
+  wakeAgent?(agentId: string, from: string, text: string): boolean
   /** One owner per home (#2467 item 7): the most agents that may act on
    *  one home in a day before a hand-off there names its one owner to the
    *  callee. 0 or absent: off. Needs the table. */
@@ -663,6 +705,12 @@ export class DelegationManager {
   private limitHolds = new Map<string, number>()
   private holdTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private heldCount = 0
+  /** Hand-offs queued for a busy callee (#3122 AC1): when each was first
+   *  queued and whether its sender was told it is past due. The timer is
+   *  in holdTimers. In memory: a restart sends an open one again at boot
+   *  (resendAfterBoot). */
+  private busyHolds = new Map<string, { since: number; told: boolean }>()
+  private busyHeldCount = 0
   private readonly now: () => number
   private readonly store: HandoffStore | null
 
@@ -671,6 +719,52 @@ export class DelegationManager {
     this.store = deps.store ?? null
     // Without the table, nothing is read back: memory only (#1861).
     if (this.store) this.load(this.store)
+    if (this.store && (deps.waitingWakeMs ?? 0) > 0 && deps.wakeAgent) {
+      this.sweepTimer = setInterval(() => { this.sweepWaiting() }, WAITING_SWEEP_MS)
+      ;(this.sweepTimer as any).unref?.()
+    }
+  }
+
+  private sweepTimer: ReturnType<typeof setInterval> | null = null
+
+  /**
+   * Wake the owner of every hand-off that ended waiting and is past its
+   * due time, or `waitingWakeMs` after it ended when it named none (#3122
+   * AC2): its callee, who waits. Still waiting `waitingWakeMs` after that,
+   * the second miss goes to its caller, who sent it. Each once; a row the
+   * work moved on from (a later hand-off on its home) is left alone. A
+   * "continue" row is the job wake's (jobs/wake.ts), not this check's.
+   * Returns how many were woken.
+   */
+  sweepWaiting(): number {
+    const every = this.deps.waitingWakeMs ?? 0
+    if (every <= 0 || !this.store || !this.deps.wakeAgent) return 0
+    const now = this.now()
+    const rows = this.journal("read the waiting hand-offs", (s) => s.waitingRows(now - WAITING_WAKE_WINDOW_MS), [])
+    let woken = 0
+    for (const r of rows) {
+      if (r.kind === "continue") continue
+      const due = r.dueAt ?? r.endedAt + every
+      const owner = r.wakes === 0
+      if (owner ? now < due : now < (r.wokenAt ?? due) + every) continue
+      if (!this.journal("note the wake", (s) => s.markWoken(r.id, r.wakes + 1, now), false)) continue
+      const on = r.on ? `"${clip(r.on, 200)}"` : "something"
+      const where = r.home ? ` on ${r.home}` : ""
+      const to = owner ? r.callee : r.caller
+      const text = owner
+        ? `Your hand-off ${r.id} from ${r.caller}${where} ended waiting on ${on}, due ${whenText(due)}. It is past due and nothing has moved on it. Do the next step now, or say the new state (agentx_waiting with a due time). If it is not yours, hand it to its owner.`
+        : `Your hand-off ${r.id} to ${r.callee}${where} is still waiting on ${on}, due ${whenText(due)}. ${r.callee} was woken at ${whenText(r.wokenAt ?? due)} and nothing has moved since. Decide the next step: chase it, give it to another agent, or tell the owner.`
+      let sent = false
+      try { sent = this.deps.wakeAgent(to, owner ? r.caller : r.callee, text) } catch (e: any) {
+        this.deps.log(`[delegation ${r.id}] could not wake ${to}: ${e?.message ?? e}`)
+      }
+      this.deps.log(`[delegation ${r.id}] waiting past due${where}; ${owner ? "owner" : "sender"} ${to} ${sent ? "woken" : "not on this machine, not woken"}`)
+      if (sent) {
+        woken++
+        emitSignal({ kind: "handoff_waiting_past_due", agentId: to, ref: r.id, detail: `waiting past due (${owner ? "first miss, owner" : "second miss, sender"})` })
+      }
+    }
+    return woken
   }
 
   /**
@@ -793,7 +887,7 @@ export class DelegationManager {
       ...(opts.wayHome ? { wayHome: opts.wayHome } : {}),
       // A local run this node starts itself can be sent again after a
       // restart (#2467): never a peer's, nor a call made by `run`.
-      ...((this.deps.resendAfterRestart || this.deps.holdOnUsageLimit) && this.store && !opts.peer && !opts.run
+      ...((this.deps.resendAfterRestart || this.deps.holdOnUsageLimit || this.deps.holdWhenBusy) && this.store && !opts.peer && !opts.run
         ? { resend: {
             message: opts.message,
             ...(opts.calleeContext ? { calleeContext: opts.calleeContext } : {}),
@@ -954,6 +1048,9 @@ export class DelegationManager {
       // The callee's own sends count on from here (MAX_SEND_DEPTH).
       ...(record.kind === "send" ? { sendDepth: depth + 1 } : {}),
       ...(home ? { home } : {}),
+      // A busy callee's refusal comes back to the hand-off queue (#3122):
+      // the registry keeps no notice of it as well.
+      ...(this.queuesBusy(record) ? { handoffQueue: true } : {}),
       // The run that asked (#2145), so the callee's run, here or on a
       // peer, shows under it on the Hub. Display only.
       ...(callerRun && record.caller !== UNNAMED_CALLER ? { parentRun: { taskId: callerRun, agentId: record.caller, ...(this.deps.nodeId ? { node: this.deps.nodeId } : {}) } } : {}),
@@ -1129,6 +1226,9 @@ export class DelegationManager {
         // The callee's plan is over its limit (#2467 item 2): the row
         // stays open and the run goes again after the reset.
         if (this.holdForLimit(record, opts, r)) return
+        // Every slot of the callee was busy (#3122 AC1): it waits in the
+        // queue and goes once the callee is free.
+        if (this.holdForBusy(record, opts, r)) return
         const said = this.waiting.get(id)
         this.waiting.delete(id)
         const wrote = !!this.answered.get(id)?.length
@@ -1170,6 +1270,7 @@ export class DelegationManager {
     if (held) clearTimeout(held)
     this.holdTimers.delete(id)
     this.limitHolds.delete(id)
+    this.busyHolds.delete(id)
     this.localRuns.delete(id)
     this.waiting.delete(id)
     this.answered.delete(id)
@@ -1429,6 +1530,86 @@ export class DelegationManager {
     return true
   }
 
+  /** Hand-offs queued for a busy callee since this process began (#3122). */
+  heldForBusy(): number {
+    return this.busyHeldCount
+  }
+
+  /** Does a refusal of this hand-off for a busy callee come back to the
+   *  queue (#3122)? Only a local one this node can send again. */
+  private queuesBusy(record: DelegationRecord): boolean {
+    return !!this.deps.holdWhenBusy && !!this.store && !!record.resend && !record.peer
+  }
+
+  /**
+   * Queue a hand-off whose callee could not start it because every slot
+   * was busy (#3122 AC1), and send it again once the callee has a free
+   * slot. It is never ended as an error only for that. Past its due time
+   * (busyDueMs from its start) the sender is woken once; past
+   * busyHoldMaxMs it ends as an error, as before. True when it is queued.
+   */
+  private holdForBusy(record: DelegationRecord, opts: Parameters<DelegationManager["start"]>[0], r: CalleeRun): boolean {
+    if (!this.queuesBusy(record) || r.errorKind !== "agent_busy") return false
+    const id = record.id
+    if (!this.pendingById.has(id)) return false
+    const now = this.now()
+    const who = record.callee
+    const max = this.deps.busyHoldMaxMs ?? DEFAULT_BUSY_HOLD_MAX_MS
+    const prior = this.busyHolds.get(id)
+    const hold = prior ?? { since: now, told: false }
+    if (now - hold.since >= max) {
+      this.deps.log(`[delegation ${id}] ${who} stayed busy ${Math.round(max / 60_000)} min; ends as an error`)
+      return false
+    }
+    // The time limit counts from each send: the wait is not the callee's.
+    const timer = this.timers.get(id)
+    if (timer) clearTimeout(timer)
+    this.timers.delete(id)
+    this.localRuns.delete(id)
+    if (!prior) {
+      this.busyHolds.set(id, hold)
+      this.busyHeldCount++
+      emitSignal({ kind: "handoff_queued_busy", agentId: who, ref: id, detail: `hand-off from ${record.caller} queued: every slot busy` })
+    }
+    this.deps.log(`[delegation ${id}] ${record.caller} -> ${who}: ${who} is busy (${clip(r.error ?? "", 120)}); queued, sent once it is free`)
+    const due = record.startedAt + (this.deps.busyDueMs ?? DEFAULT_BUSY_DUE_MS)
+    const recheck = Math.max(1, this.deps.busyRecheckMs ?? BUSY_RECHECK_MS)
+    const arm = () => {
+      const t = setTimeout(tick, recheck)
+      ;(t as any).unref?.()
+      this.holdTimers.set(id, t)
+    }
+    const tick = () => {
+      this.holdTimers.delete(id)
+      if (!this.pendingById.has(id)) return
+      const at = this.now()
+      if (!hold.told && at >= due && record.caller !== UNNAMED_CALLER) {
+        hold.told = true
+        try {
+          this.deps.holdNotice?.(record, `Your hand-off ${id} to ${who} has not started by its due time (${whenText(due)}): ${who} is still busy. It stays in the queue and runs once ${who} is free, until ${whenText(hold.since + max)}. If it is urgent, ask another agent or tell the owner.`)
+          this.deps.log(`[delegation ${id}] queued past its due time; ${record.caller} woken`)
+        } catch (e: any) {
+          this.deps.log(`[delegation ${id}] could not tell ${record.caller} it is past due: ${e?.message ?? e}`)
+        }
+      }
+      if (at - hold.since >= max) {
+        void this.complete(id, { status: "error", text: `${who} stayed busy for ${Math.round(max / 60_000)} min; the hand-off waited in the queue and was not run` })
+        return
+      }
+      let free = true
+      try { free = this.deps.calleeFree ? this.deps.calleeFree(who) : true } catch { free = true }
+      if (!free) return arm()
+      this.deps.log(`[delegation ${id}] ${record.caller} -> ${who}: ${who} is free; sent from the queue`)
+      try {
+        this.launchStarted(record, { ...opts, message: BUSY_NOTE + record.resend!.message }, true)
+      } catch (e: any) {
+        void this.complete(id, { status: "error", text: `could not send it from the queue: ${e?.message ?? e}` })
+      }
+    }
+    arm()
+    return true
+  }
+
   /**
    * Send a hand-off still open at start to its callee once more (#2467).
    * True when it was sent, or another process on this database took it;
@@ -1575,6 +1756,8 @@ export class DelegationManager {
     this.timers.clear()
     for (const t of this.holdTimers.values()) clearTimeout(t)
     this.holdTimers.clear()
+    if (this.sweepTimer) clearInterval(this.sweepTimer)
+    this.sweepTimer = null
   }
 
   /** One turn for the caller, passing on every answer in `items` (all for
