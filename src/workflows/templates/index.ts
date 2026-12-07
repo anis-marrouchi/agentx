@@ -30,6 +30,9 @@ export type TemplateName =
   | "situation-expiry"
   // Phase 8: installed at daemon start while situations.learned.enabled.
   | "situation-learn"
+  // Installed at daemon start while channels.gitlab.readyFlow.reviewer is
+  // set (#3122 AC3); not offered by `agentx workflow new`.
+  | "mr-ready-flow"
 
 export interface TemplateMeta {
   name: TemplateName

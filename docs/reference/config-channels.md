@@ -208,13 +208,13 @@ Each change is written to the daemon log, on a line that starts with `[gitlab/me
 
 ### From Ready to live
 
-With `readyFlow.reviewer` set, a merge request has an owner at each step:
+With `readyFlow.reviewer` set, a merge request has an owner at each step. The steps are the `mr-ready-flow` workflow, which AgentX writes into the workflow folder at start. Each merge request gets one run of it, which you can follow on the Workflows page:
 
 1. A merge request leaves draft, or is opened ready. AgentX hands it to the reviewer agent and puts it on that agent's open list.
-2. The reviewer posts a note on it with the word `PASS` in capitals. AgentX hands it to the `deployer` agent to merge and deploy.
-3. A note on it says it is live, with the commit (for example `Live at 1a2b3c4`). The item on the reviewer's list closes, with that note as its proof.
+2. The reviewer posts a note on it with the word `PASS` in capitals. AgentX hands it to the `deployer` agent to merge and deploy. A note that also says `FAIL`, `BLOCK` or `CHANGES NEEDED` is not a PASS.
+3. A note on it says it is live, with the commit (for example `Live at 1a2b3c4`). The item on the reviewer's list closes, with that note as its proof. A note that says "not live", "isn't live" or "not deployed" does not count.
 
-A merge request closed without a merge leaves the list. Each step happens once per merge request, also after a restart.
+A merge request closed without a merge ends its run and leaves the list. A run is kept across restarts, so no step happens twice. AgentX writes `mr-ready-flow.yaml` again when it differs from the shipped one. To stop the flow, unset `readyFlow.reviewer`.
 
 ```json
 "gitlab": {

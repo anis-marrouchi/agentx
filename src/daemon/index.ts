@@ -186,7 +186,9 @@ import {
 } from "@/requests/sprints"
 import { handleSprintsApi } from "@/requests/sprint-api"
 import { attachPromiseFacts, openPromise, promiseSettingsOf } from "@/requests/promise"
-import { MrReadyFlow } from "@/channels/mr-ready-flow"
+import { MR_FLOW_SIGNAL, MR_FLOW_WORKFLOW, MrReadyBridge } from "@/channels/mr-ready-flow"
+import { setMrFlowActionDeps } from "@/channels/mr-ready-flow-actions"
+import { ensureMrReadyFlowWorkflow } from "@/channels/mr-ready-flow-workflow"
 import { FactLedger } from "@/wiki/facts/ledger"
 import { DEFAULT_CONTINUE_SETTINGS, DEFAULT_PLAN_SETTINGS, MESSAGE_KIND } from "@/requests/plans"
 import { isQueued } from "@/agents/queued"
@@ -2117,13 +2119,16 @@ export class AgentXDaemon {
     })
   }
 
-  /** The GitLab MR flow from Ready to live (#3122 AC3). Hand-offs go out
-   *  as sends nobody is called back for (way home "none"); the reviewer's
-   *  open item is a promise owed to the owner, homed on the MR. */
-  private buildMrReadyFlow(): MrReadyFlow {
-    return new MrReadyFlow({
+  /** The GitLab MR flow from Ready to live (#3122 AC3): the steps are the
+   *  `mr-ready-flow` workflow, one run per MR; the bridge starts a run on
+   *  Ready and signals it on notes. Hand-offs go out as sends nobody is
+   *  called back for (way home "none"); the reviewer's open item is a
+   *  promise owed to the owner, homed on the MR. */
+  private buildMrReadyFlow(): MrReadyBridge {
+    const hasRun = (mr: string): boolean =>
+      (this.workflowRuns?.list({ workflowId: MR_FLOW_WORKFLOW, active: true }) ?? []).some((r) => r.entityRef.id === mr)
+    setMrFlowActionDeps({
       config: () => this.config.channels.gitlab?.readyFlow,
-      file: resolve(process.cwd(), ".agentx/state/mr-ready-flow.json"),
       log: (m) => this.log(m),
       handOff: (agentId, message, home) => {
         const r = this.startNone({ home }, { callee: agentId, message }, UNNAMED_CALLER, null, `${SCRIPT_PREFIX}gitlab-mr-flow`)
@@ -2138,6 +2143,23 @@ export class AgentXDaemon {
         }).id
       },
       closeItem: (id, evidence) => { this.requests?.store.closeVerified(id, evidence, Date.now()) },
+    })
+    return new MrReadyBridge({
+      config: () => this.config.channels.gitlab?.readyFlow,
+      log: (m) => this.log(m),
+      hasRun,
+      start: async (inputs) => {
+        const d = this.workflowDispatcher
+        if (!d) throw new Error("the workflow engine is not running on this node")
+        const r = await d.startRun({
+          workflowId: MR_FLOW_WORKFLOW, inputs, entityRef: { backend: "gitlab", id: inputs.mr },
+          meta: { title: `MR ${inputs.mr}${inputs.title ? ` ${inputs.title}` : ""}`.slice(0, 120), tags: [`project:${inputs.repo}`], followUp: false },
+        })
+        if (!r.run) throw new Error(r.error ?? "no run")
+      },
+      signal: (payload) => {
+        this.workflowDispatcher?.emitSignal({ name: MR_FLOW_SIGNAL, workflowId: MR_FLOW_WORKFLOW, payload: { ...payload } })
+      },
     })
   }
 
@@ -5391,6 +5413,15 @@ export class AgentXDaemon {
         for (const b of state.broken) this.log(`  Situations: workflow ${b.id} not used: ${b.why}`)
       } catch (e: any) {
         this.log(`  Situations: the learning workflow was not installed (${e?.message ?? e})`)
+      }
+    }
+    // From Ready to live (#3122 AC3): the mr-ready-flow workflow, while
+    // channels.gitlab.readyFlow.reviewer is set.
+    if (this.config.channels.gitlab?.enabled && this.config.channels.gitlab.readyFlow?.reviewer) {
+      try {
+        if (ensureMrReadyFlowWorkflow(store.baseDir)) this.log("  GitLab: installed workflow mr-ready-flow")
+      } catch (e: any) {
+        this.log(`  GitLab: the mr-ready-flow workflow was not installed (${e?.message ?? e})`)
       }
     }
     const { cronTimers, hookSubscribers } = startWorkflowTriggers({
