@@ -1,3 +1,4 @@
+import { MR_FLOW_WORKFLOW } from "@/actions/builtin/mr-flow"
 import type { MergeRequestEventInfo, MergeRequestNote } from "./gitlab"
 
 // --- From Ready to live: one owner at each step (#3122 AC3) ---
@@ -19,7 +20,7 @@ import type { MergeRequestEventInfo, MergeRequestNote } from "./gitlab"
 // Ready starts a run (one per MR; the run store keeps it across restarts),
 // and a note or a close is one `mr-flow` signal to the run of that MR.
 
-export const MR_FLOW_WORKFLOW = "mr-ready-flow"
+export { MR_FLOW_WORKFLOW }
 export const MR_FLOW_SIGNAL = "mr-flow"
 
 export interface MrReadyFlowConfig {

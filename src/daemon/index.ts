@@ -187,7 +187,7 @@ import {
 import { handleSprintsApi } from "@/requests/sprint-api"
 import { attachPromiseFacts, openPromise, promiseSettingsOf } from "@/requests/promise"
 import { MR_FLOW_SIGNAL, MR_FLOW_WORKFLOW, MrReadyBridge } from "@/channels/mr-ready-flow"
-import { setMrFlowActionDeps } from "@/channels/mr-ready-flow-actions"
+import { setMrFlowActionDeps } from "@/actions/builtin/mr-flow"
 import { ensureMrReadyFlowWorkflow } from "@/channels/mr-ready-flow-workflow"
 import { FactLedger } from "@/wiki/facts/ledger"
 import { DEFAULT_CONTINUE_SETTINGS, DEFAULT_PLAN_SETTINGS, MESSAGE_KIND } from "@/requests/plans"

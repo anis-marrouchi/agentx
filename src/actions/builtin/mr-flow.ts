@@ -1,6 +1,15 @@
 import { z } from "zod"
-import type { BuiltinAction } from "@/actions/builtin/types"
-import { MR_FLOW_WORKFLOW, type MrReadyFlowConfig } from "./mr-ready-flow"
+import type { BuiltinAction } from "./types"
+
+/** The bundled workflow these steps belong to (src/channels/mr-ready-flow.ts starts its runs). */
+export const MR_FLOW_WORKFLOW = "mr-ready-flow"
+
+/** The part of channels.gitlab.readyFlow these steps read. Kept here so a
+ *  procedure never imports the channel layer (docs/architecture/three-tier.md). */
+export interface MrFlowPeople {
+  reviewer?: string
+  deployer?: string
+}
 
 // --- The steps of the `mr-ready-flow` workflow (#3122 AC3) ---
 //
@@ -13,7 +22,7 @@ import { MR_FLOW_WORKFLOW, type MrReadyFlowConfig } from "./mr-ready-flow"
 // never from the workflow file. Only steps of mr-ready-flow may call them.
 
 export interface MrFlowActionDeps {
-  config: () => MrReadyFlowConfig | undefined
+  config: () => MrFlowPeople | undefined
   /** Start a hand-off to `agentId` about `home` (the MR's URL or ref). */
   handOff(agentId: string, message: string, home: string): void
   /** Make the reviewer's open item; returns its id. */
