@@ -30,6 +30,8 @@ export interface LimitSwitch {
   mayDropModel: boolean
   /** The CLIs tried, in order. */
   order: CliProvider[]
+  /** Spread the moves: of the CLIs with room, the least used wins, not the first in `order` (Anis 2026-12-07). Off by default. */
+  spread?: boolean
   agents: Record<string, LimitSwitchAgent>
   lastMove?: Record<string, EngineMoveRecord>
   pending?: Record<string, PendingMove>
@@ -73,6 +75,7 @@ export function readLimitSwitch(raw: unknown, isCli: (p: unknown) => p is CliPro
     cli: r.cli === true,
     mayDropModel: r.mayDropModel === true,
     order: clis(r.order),
+    ...(r.spread === true && { spread: true }),
     agents,
     ...(Object.keys(lastMove).length && { lastMove }),
     ...(Object.keys(pending).length && { pending }),

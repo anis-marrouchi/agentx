@@ -33,6 +33,8 @@ export interface LimitSwitchAgentView {
 export interface LimitSwitchView {
   cli: boolean
   mayDropModel: boolean
+  /** Of the CLIs with room, the least used wins (limit-switch.ts). */
+  spread: boolean
   order: CliProvider[]
   clis: LimitSwitchCli[]
   agents: LimitSwitchAgentView[]
@@ -68,7 +70,7 @@ export function limitSwitchView(agents: Agents, file = CLI_ACCOUNTS_FILE, losses
     })
   }
   out.sort((x, y) => (y.clis.length ? 1 : 0) - (x.clis.length ? 1 : 0) || x.id.localeCompare(y.id))
-  return { cli: ls.cli, mayDropModel: ls.mayDropModel, order: ls.order, clis, agents: out }
+  return { cli: ls.cli, mayDropModel: ls.mayDropModel, spread: ls.spread === true, order: ls.order, clis, agents: out }
 }
 
 /** The newest CLI move of any agent, for the bottom bar and the Accounts picker. */
@@ -90,7 +92,7 @@ export class LimitSwitchChangeError extends Error {
 
 /**
  * One owner edit, checked, then written with changeLimitSwitch (the one
- * writer of the key). Body: {cli?, mayDropModel?, order?, agent?: {id, clis?, accepted?}}.
+ * writer of the key). Body: {cli?, mayDropModel?, spread?, order?, agent?: {id, clis?, accepted?}}.
  * `accepted` may only hold losses the agent has now (the view's list).
  */
 export function changeLimitSwitchFromOwner(body: unknown, agents: Agents, file = CLI_ACCOUNTS_FILE, losses = fitLosses): LimitSwitch {
@@ -102,13 +104,14 @@ export function changeLimitSwitchFromOwner(body: unknown, agents: Agents, file =
     }
     return [...new Set(v as CliProvider[])]
   }
-  const flag = (k: "cli" | "mayDropModel"): boolean | undefined => {
+  const flag = (k: "cli" | "mayDropModel" | "spread"): boolean | undefined => {
     if (b[k] === undefined) return undefined
     if (typeof b[k] !== "boolean") throw new LimitSwitchChangeError(`${k} must be true or false`)
     return b[k] as boolean
   }
   const cli = flag("cli")
   const mayDropModel = flag("mayDropModel")
+  const spread = flag("spread")
   const order = b.order === undefined ? undefined : cliList(b.order, "order")
 
   let agent: { id: string; clis?: CliProvider[]; accepted?: string[] } | undefined
@@ -129,11 +132,12 @@ export function changeLimitSwitchFromOwner(body: unknown, agents: Agents, file =
     }
     agent = { id, ...(clis && { clis }), ...(accepted && { accepted }) }
   }
-  if (cli === undefined && mayDropModel === undefined && !order && !agent) throw new LimitSwitchChangeError("nothing to change")
+  if (cli === undefined && mayDropModel === undefined && spread === undefined && !order && !agent) throw new LimitSwitchChangeError("nothing to change")
 
   return changeLimitSwitch((ls) => {
     if (cli !== undefined) ls.cli = cli
     if (mayDropModel !== undefined) ls.mayDropModel = mayDropModel
+    if (spread !== undefined) { if (spread) ls.spread = true; else delete ls.spread }
     if (order) ls.order = order
     if (agent) {
       const cur = ls.agents[agent.id] ?? { clis: [], accepted: [] }

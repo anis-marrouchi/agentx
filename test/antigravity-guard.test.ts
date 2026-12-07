@@ -25,9 +25,10 @@ describe("agyHold", () => {
     expect(agyHold(usage(0.2, 0.9), GEM, NOW)).toMatchObject({ window: "gemini_five_hour", why: expect.stringContaining("20% left") })
   })
 
-  it("holds at 10% or less left on the weekly limit", () => {
-    expect(agyHold(usage(1, 0.11), GEM, NOW)).toBeNull()
-    expect(agyHold(usage(1, 0.1), GEM, NOW)).toMatchObject({ window: "gemini_seven_day" })
+  it("uses the weekly limit down to 3% left, then holds (Anis 2026-12-07: deplete Gemini first)", () => {
+    expect(agyHold(usage(1, 0.1), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(1, 0.04), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(1, 0.025), GEM, NOW)).toMatchObject({ window: "gemini_seven_day", why: expect.stringContaining("moves at 3% or less") })
   })
 
   it("the weekly limit used up holds, with agy's five-hour bucket disabled (left out)", () => {
@@ -47,10 +48,11 @@ describe("agyHold", () => {
     expect(agyHold(u, GEM, NOW)).toBeNull()
   })
 
-  it("coming back needs 10 points more than moving away", () => {
-    expect(agyHold(usage(0.25, 0.9), GEM, NOW)).toBeNull()
-    expect(agyHold(usage(0.25, 0.9), GEM, NOW, true)).toMatchObject({ window: "gemini_five_hour" })
-    expect(agyHold(usage(0.31, 0.21), GEM, NOW, true)).toBeNull()
+  it("coming back needs 2 points more than moving away", () => {
+    expect(agyHold(usage(0.21, 0.9), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(0.21, 0.9), GEM, NOW, true)).toMatchObject({ window: "gemini_five_hour" })
+    expect(agyHold(usage(1, 0.045), GEM, NOW, true)).toMatchObject({ window: "gemini_seven_day" })
+    expect(agyHold(usage(0.23, 0.06), GEM, NOW, true)).toBeNull()
   })
 })
 
