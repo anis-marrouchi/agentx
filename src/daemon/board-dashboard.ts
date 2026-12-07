@@ -1281,7 +1281,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   // settings in cli-accounts.json, each Claude Code agent's fit-check losses
   // and last move. Owner only; names only.
   //   GET  /api/admin/hub/limit-switch
-  //   POST /api/admin/hub/limit-switch {cli?, mayDropModel?, order?, agent?: {id, clis?, accepted?}}
+  //   POST /api/admin/hub/limit-switch {cli?, mayDropModel?, spread?, order?, agent?: {id, clis?, accepted?}}
   if (path === "/api/admin/hub/limit-switch" && (method === "GET" || method === "POST")) {
     if (!wallOwnerOk(req, ctx)) { sendJson(res, 403, { error: "This setting is for the owner." }); return }
     const agents = currentAgents(ctx.config)

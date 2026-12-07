@@ -25,7 +25,7 @@ interface AgentView {
   losses: Record<Cli, string[]>; unticked: string[]; lastMove?: MoveRecord; pending?: { cli: Cli; reason: string; at: number }
 }
 export interface LimitSwitchState {
-  cli: boolean; mayDropModel: boolean; order: Cli[]
+  cli: boolean; mayDropModel: boolean; spread?: boolean; order: Cli[]
   clis: { provider: Cli; label: string; usable: boolean; why?: string }[]
   agents: AgentView[]
 }
@@ -100,6 +100,10 @@ export default function LimitSwitchGroup() {
         <SettingsRow
           pane={PANE} row="ls-drop"
           control={<Switch checked={!!s?.mayDropModel} disabled={off} onCheckedChange={(v) => m.mutate({ mayDropModel: v })} aria-label="Smaller model when no CLI has room" />}
+        />
+        <SettingsRow
+          pane={PANE} row="ls-spread"
+          control={<Switch checked={!!s?.spread} disabled={off} onCheckedChange={(v) => m.mutate({ spread: v })} aria-label="Spread over the CLIs with room" />}
         />
         <SettingsRow
           pane={PANE} row="ls-agents" layout="stack"

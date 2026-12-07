@@ -132,7 +132,7 @@ import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchC
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
 import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
-import { activeCliDir, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
 import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
 import { agyHold } from "./antigravity-guard"
 import { turnEngine, type TurnEngine } from "./limit-switch-turn"
@@ -140,7 +140,7 @@ import { fitLosses } from "./limit-switch-fit"
 import { cliMarkedFull, markCliFull } from "./limit-switch"
 import { moveMemo, type AgyWork } from "./agy-move-memo"
 import { usageLimitHold } from "@/a2a/usage-hold"
-import { autoSwitchCodexAccount, codexAccountFull, codexSessionInDir, markCodexAccountFull } from "./codex-account-switch"
+import { autoSwitchCodexAccount, codexAccountFull, codexAccountsWithRoom, codexSessionInDir, markCodexAccountFull } from "./codex-account-switch"
 import { runSensor } from "@/node-env/run-sensor"
 
 /** Own limit for each preparation step, in ms. The run's pre-spawn
@@ -268,7 +268,14 @@ export interface RunningTask {
   /** The workers this run started (#2145). Filled in by GET /agents,
    *  never stored. */
   workers?: import("./run-workers").RunWorker[]
+  /** The engine and model this run really runs on, once chosen: a moved
+   *  chat runs on another CLI than the agent's own (#2351). The Hub shows
+   *  it in place of the configured one (Anis 2026-12-07). */
+  engine?: RunEngine
 }
+
+/** The engine a run runs on; `moved`: why it is not the agent's own CLI. */
+export interface RunEngine { tier: string; model?: string; moved?: string; at?: string }
 
 type TaskOutputSubscriber = (chunk: string) => void
 
@@ -961,6 +968,16 @@ interface AgentState {
   runningTasks: RunningTask[]
 }
 
+/** The engine an agent is on now, when it is not its configured one: its
+ *  newest run going, else its latest run. Nothing when they match. */
+export function engineNowOf(def: Pick<AgentDef, "tier" | "model">, running: ReadonlyArray<Pick<RunningTask, "engine" | "startedAt">>, last?: RunEngine): { engineNow?: RunEngine } {
+  const going = running.filter((r) => r.engine).sort((a, b) => +b.startedAt - +a.startedAt)[0]?.engine
+  const e = going ?? last
+  if (!e) return {}
+  const same = e.tier === (def.tier ?? "claude-code") && (!e.model || !def.model || e.model === def.model)
+  return same ? {} : { engineNow: e }
+}
+
 /** The answer to an awaited caller refused on a home (#2084): another run
  *  of the agent held it past the caller's wait budget. Not run now; when
  *  `kept`, the message waits as a notice for the agent's next run (#2337). */
@@ -1547,6 +1564,8 @@ export class AgentRegistry {
   /** A tier (and its model) saved while the agent was busy, applied when its
    *  last run ends. */
   private pendingTiers = new Map<string, { tier: AgentDef["tier"]; model: string | undefined }>()
+  /** The engine of each agent's latest run (RunEngine), kept in memory for GET /agents. */
+  private lastEngines = new Map<string, RunEngine>()
   private switchEngine(state: AgentState, tier: AgentDef["tier"], model: string | undefined): void {
     const { model: _old, ...rest } = state.def
     state.def = model ? { ...rest, tier, model } : { ...rest, tier }
@@ -1628,6 +1647,11 @@ export class AgentRegistry {
       record: (fn) => { changeLimitSwitch(fn) },
       rotated: (reason) => getEventBus().emit("session:rotated", { agentId, channel, chatId, reason, at: new Date().toISOString() }),
       log: (m) => this.log(m),
+      codexAccounts: () => codexAccountsWithRoom({ now }),
+      useCodexAccount: (name, why) => {
+        const from = readCliAccounts().codex?.active ?? DEFAULT_PROFILE
+        if (from !== name && autoUseCliAccount("codex", from, name, why, now)) this.log(`[${agentId}] codex account switch: ${from} → ${name} (${why})`)
+      },
     })
   }
 
@@ -5131,6 +5155,12 @@ export class AgentRegistry {
     // full and no CLI had room; after the job table, so no upgrade undoes it.
     const turnModel = task.model ?? dropModel
       ?? (resumeSessionId ? resumeModel(storedModel, jobModel, runDef.model) : modelRotatedTo ?? jobModel ?? runDef.model)
+    // What this run really runs on, for the Hub (Anis 2026-12-07): the
+    // configured engine is only the default.
+    const runEngine: RunEngine = { tier: runDef.tier ?? "claude-code", ...(turnModel ? { model: turnModel } : {}), ...(engineMove && !outsideMovedSession ? { moved: engineMove.why } : {}), at: new Date().toISOString() }
+    const liveRun = state.runningTasks.find((r) => r.id === task.runningTaskId)
+    if (liveRun) liveRun.engine = runEngine
+    this.lastEngines.set(task.agentId, runEngine)
     const downgradeDropped = Boolean(routedModel) && jobModel !== routedModel
     if (edgeRoute && (edgeRoute.upgraded || edgeRoute.subagents || downgradeDropped || (edgeRoute.impliedP ?? 0) >= IMPLIED_AT)) {
       this.log(`[${task.agentId}] ${edgeRouteLog(edgeRoute, routedModel)}`)
@@ -5835,6 +5865,9 @@ export class AgentRegistry {
     runningTasks: RunningTask[]
     lastSummary?: { text: string; at: string; ok: boolean }
     hourlyTasks?: number[]
+    /** The engine its newest run going (else its latest run) really used,
+     *  when it differs from `tier`/`model` (Anis 2026-12-07). */
+    engineNow?: RunEngine
   }> {
     return Array.from(this.agents.values()).map((s) => {
       const summary = this.lastSummaries.get(s.id)
@@ -5852,6 +5885,7 @@ export class AgentRegistry {
         runningTasks: this.withLastActivity(this.withWorkflowSteps(s.runningTasks)),
         lastSummary: summary ? { text: summary.text, at: summary.at.toISOString(), ok: summary.ok } : undefined,
         hourlyTasks: this.getHourlySparkline(s.id, 24),
+        ...engineNowOf(s.def, s.runningTasks, this.lastEngines.get(s.id)),
       }
     })
   }

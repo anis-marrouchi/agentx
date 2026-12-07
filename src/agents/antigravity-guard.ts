@@ -26,9 +26,16 @@ export function agyGroupOf(model: string | undefined | null): AgyGroup {
   return /^gemini-/.test(String(model ?? "").trim()) ? "gemini" : "other"
 }
 
+// Anis 2026-12-07: "it shall be using anti-gravity till we deplete... finish
+// the limits there, and then we just get back to Claude Code". So the weekly
+// limit is used down to AGY_WEEKLY_LEFT: about three of the largest Coder
+// runs on 12-06/07 (each moved the five-hour window 3-5 points; a weekly
+// point is a larger share), so a run that starts just above it ends before
+// the week is out. A run that still hits the limit mid-turn is rerun once on
+// the next CLI (#3077), so no work is lost. The five-hour guard stays at 20%.
 export const AGY_FIVE_HOUR_LEFT = 0.2
-export const AGY_WEEKLY_LEFT = 0.1
-export const AGY_BACK_MARGIN = 0.1
+export const AGY_WEEKLY_LEFT = 0.03
+export const AGY_BACK_MARGIN = 0.02
 export const AGY_READING_MAX_AGE_MS = 10 * 60_000
 
 export interface AgyHold {

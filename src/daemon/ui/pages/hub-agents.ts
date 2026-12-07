@@ -85,6 +85,12 @@ export interface HaRow {
    *  and its details (#2374, #2615); left out when the snapshot has none. */
   tier?: string
   model?: string
+  /** Set when `tier`/`model` are not the configured ones: the run is on
+   *  another engine (Anis 2026-12-07). `moved` says why; `setTier` and
+   *  `setModel` are the configured engine and model. */
+  moved?: string
+  setTier?: string
+  setModel?: string
   /** When the run it is on started, ms since 1970, for the engine card's
    *  run time (#2641); `at` is when it last moved. Left out when the row is
    *  not working or the run has no start. */
@@ -302,7 +308,16 @@ export function hubAgentRows(nodes: LtNode[], needs: HaNeed[], now: number, dayS
         taskId: t ? t.id : "", runs: runs.length, // hourlyTasks holds only finished runs (persistTaskRecord), so the runs
         // going now that started today are added: a first run shows 1 today.
         today: haRunsToday(a.hourlyTasks, now, dayStart) + runs.filter((r) => haRunStart(r) >= dayStart).length,
-        ...(a.tier ? { tier: a.tier } : {}), ...(a.model ? { model: a.model } : {}),
+        // The engine the run going (else the latest run) really used, when it
+        // is not the configured one (Anis 2026-12-07); inline: injected code.
+        ...(((t && t.engine) || a.engineNow)
+          ? (() => {
+              const e = (t && t.engine) || a.engineNow!
+              const model = e.model || a.model
+              const differs = e.tier !== (a.tier || "claude-code") || (!!model && !!a.model && model !== a.model)
+              return { tier: e.tier, ...(model ? { model } : {}), ...(differs ? { setTier: a.tier || "claude-code", ...(a.model ? { setModel: a.model } : {}), ...(e.moved ? { moved: e.moved } : {}) } : {}) }
+            })()
+          : { ...(a.tier ? { tier: a.tier } : {}), ...(a.model ? { model: a.model } : {}) }),
         ...(t && haRunStart(t) ? { startedAt: haRunStart(t) } : {}),
         ...(t && t.chatId ? { chatId: t.chatId } : {}), ...(t && t.channel ? { channel: haChannelLabel(t.channel) } : {}),
         ...(sorted.length > 1 ? { more: sorted.slice(1).map((r) => ({ taskId: r.id, channel: haChannelLabel(r.channel), line: title(r).slice(0, 140) })) } : {}),

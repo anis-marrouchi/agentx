@@ -40,13 +40,21 @@ export interface LtTask {
    *  wall-tree-workers.ts). */
   parent?: { taskId: string; agentId: string; node?: string }
   workers?: import("./wall-tree-workers").LtWorkerIn[]
+  /** The engine and model this run really runs on (registry RunEngine):
+   *  a moved chat runs on another CLI than the agent's own. */
+  engine?: LtEngine
 }
+/** An engine a run really runs on; `moved` says why it is not the agent's own. */
+export interface LtEngine { tier: string; model?: string; moved?: string }
 export interface LtAgent {
   id: string
   name?: string
   model?: string
   /** Its engine (claude-code, codex-cli, antigravity-cli…), for the row icon (#2614). */
   tier?: string
+  /** The engine its run going (else its latest) really used, when it is not
+   *  `tier`/`model` (Anis 2026-12-07): shown in their place. */
+  engineNow?: LtEngine
   color?: string
   lastActive?: string
   lastSummary?: { text: string; at: string; ok: boolean }
@@ -145,6 +153,13 @@ export function ltModel(model: unknown): string {
   const c = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(m)
   if (c) return c[1] + "-" + c[2] + (c[3] ? "." + c[3] : "")
   return m
+}
+
+/** The engine an agent is on now (Anis 2026-12-07): a run's own, else the
+ *  agent's latest run's, else the configured one. */
+export function ltEngineOf(a: Pick<LtAgent, "tier" | "model" | "engineNow">, t?: Pick<LtTask, "engine"> | null): { tier?: string; model?: string; moved?: string } {
+  const e = (t && t.engine) || a.engineNow
+  return e ? { tier: e.tier, model: e.model || a.model, ...(e.moved ? { moved: e.moved } : {}) } : { tier: a.tier, model: a.model }
 }
 
 /** Which icon a row shows: the engine when the agent runs on another CLI
@@ -318,7 +333,7 @@ export function liveTreeModel(nodes: LtNode[], posts: LtPost[], now: number): Lt
       shown[a.id] = true
       const base = {
         agentId: a.id, agentName: String(a.name || a.id), color: a.color || null,
-        model: ltModel(a.model), provider: ltProvider(a.model, a.tier),
+        model: ltModel(ltEngineOf(a).model), provider: ltProvider(ltEngineOf(a).model, ltEngineOf(a).tier),
       }
       const running = a.runningTasks || []
       for (const t of running) {
@@ -330,7 +345,9 @@ export function liveTreeModel(nodes: LtNode[], posts: LtPost[], now: number): Lt
         let item = proj.items.find((i) => i.key === place.itemKey)
         if (!item) { item = { key: place.itemKey, label: place.item, rows: [] }; proj.items.push(item) }
         const moved = Date.parse(t.lastActivity || t.startedAt || "")
-        item.rows.push({ ...base, title: ltTitle(t, post), ageMs: Number.isFinite(moved) ? Math.max(0, now - moved) : 0, state: "working", task: t })
+        // Each run shows the engine it really runs on (a moved chat is on another CLI).
+        const te = ltEngineOf(a, t)
+        item.rows.push({ ...base, model: ltModel(te.model), provider: ltProvider(te.model, te.tier), title: ltTitle(t, post), ageMs: Number.isFinite(moved) ? Math.max(0, now - moved) : 0, state: "working", task: t })
       }
       const last = Date.parse(a.lastActive || "")
       if (!running.length && Number.isFinite(last) && now - last <= DONE_WINDOW) {
