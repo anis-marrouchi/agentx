@@ -185,7 +185,8 @@ import {
   type DispatchRef, type ItemEnd,
 } from "@/requests/sprints"
 import { handleSprintsApi } from "@/requests/sprint-api"
-import { attachPromiseFacts, promiseSettingsOf } from "@/requests/promise"
+import { attachPromiseFacts, openPromise, promiseSettingsOf } from "@/requests/promise"
+import { MrReadyFlow } from "@/channels/mr-ready-flow"
 import { FactLedger } from "@/wiki/facts/ledger"
 import { DEFAULT_CONTINUE_SETTINGS, DEFAULT_PLAN_SETTINGS, MESSAGE_KIND } from "@/requests/plans"
 import { isQueued } from "@/agents/queued"
@@ -387,7 +388,7 @@ import { publishAnnouncement } from "@/events/announce"
 import { publishNamedEvent } from "@/events/emit"
 import { rootFromTaskBody } from "@/a2a/mesh"
 import { rootInitiatorOf } from "@/a2a/initiator"
-import { senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
+import { SCRIPT_PREFIX, senderNameOf, senderTagOf, senderVerdict, taskSenderOf, UNNAMED_SENDER_ERROR } from "@/a2a/sender-name"
 import { contextWithSendDepth, isDelegationRelay, UNNAMED_CALLER, type DelegationManager } from "@/a2a/delegation"
 import { homeOfBody } from "@/a2a/home"
 import { ChainBudget } from "@/a2a/chain-budget"
@@ -2113,6 +2114,30 @@ export class AgentXDaemon {
       },
       journal: new FileMergeReadyJournal(mergeReadyJournalPath(process.cwd()), (m) => this.log(`[merge-ready] ${m}`)),
       log: (m) => this.log(`[merge-ready] ${m}`),
+    })
+  }
+
+  /** The GitLab MR flow from Ready to live (#3122 AC3). Hand-offs go out
+   *  as sends nobody is called back for (way home "none"); the reviewer's
+   *  open item is a promise owed to the owner, homed on the MR. */
+  private buildMrReadyFlow(): MrReadyFlow {
+    return new MrReadyFlow({
+      config: () => this.config.channels.gitlab?.readyFlow,
+      file: resolve(process.cwd(), ".agentx/state/mr-ready-flow.json"),
+      log: (m) => this.log(m),
+      handOff: (agentId, message, home) => {
+        const r = this.startNone({ home }, { callee: agentId, message }, UNNAMED_CALLER, null, `${SCRIPT_PREFIX}gitlab-mr-flow`)
+        if (!r) throw new Error(`agent "${agentId}" is on no node this one knows`)
+      },
+      openItem: (agentId, text, home) => {
+        const store = this.requests?.store
+        if (!store) return undefined
+        return openPromise(store, {
+          agentId, owedTo: "owner", text, channel: "gitlab", chatId: home, now: Date.now(),
+          home: { kind: "issue", link: home }, headline: text.slice(0, 80), wake: false,
+        }).id
+      },
+      closeItem: (id, evidence) => { this.requests?.store.closeVerified(id, evidence, Date.now()) },
     })
   }
 
@@ -4652,6 +4677,8 @@ export class AgentXDaemon {
           knownAgentIds: Object.keys(this.config.agents),
           ciKnownAgent: (id: string) => !!this.config.agents[id] || !!this.mesh?.findAgentPeer(id),
           agentUsernamePrefixes: this.config.channels.gitlab.agentUsernamePrefixes,
+          // Read live, so a config reload applies (#3122 AC4).
+          mentionAliases: () => this.config.channels.gitlab?.mentionAliases,
           noWakeLabel: this.config.channels.gitlab.noWakeLabel,
           // The CI fix loop's cap (#2102).
           ci: this.config.channels.gitlab.ci,
@@ -4741,6 +4768,10 @@ export class AgentXDaemon {
       gitlab.setProjectRules(this.projectRules)
       this.gitlabReviewGate = this.buildReviewGate(gitlab)
       gitlab.onMergeRequestEvent((event) => { void this.gitlabReviewGate?.onPullRequest(event) })
+      // From Ready to live (#3122 AC3): off while readyFlow.reviewer is unset.
+      const readyFlow = this.buildMrReadyFlow()
+      gitlab.onMergeRequestEvent((event) => readyFlow.onMergeRequest(event))
+      gitlab.onMergeRequestNote((note) => readyFlow.onNote(note))
       gitlab.onWorkActivity((a) => { void this.wakeWorkflows(a) })
       this.router.addChannel(gitlab)
       this.log(`  GitLab: enabled (${this.config.channels.gitlab.routes.length} project routes, webhook :${this.config.channels.gitlab.webhookPort})`)
