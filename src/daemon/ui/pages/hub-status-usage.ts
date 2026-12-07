@@ -52,7 +52,28 @@ export interface HubSpendUse { since: number; byAgent: Record<string, number>; u
 export interface HubSpendView { usd?: number; unpriced: number; byAgent: Record<string, number>; elsewhere: number; runs?: number; input?: number; output?: number }
 
 /** An agent that runs on an engine. */
-export interface HubUseAgent { id: string; name: string; node?: string }
+export interface HubUseAgent {
+  id: string; name: string; node?: string
+  /** Its runs go to another engine now (agy-moves-now.ts): that engine's short name, and why. */
+  moved?: { to: string; why: string }
+}
+
+/**
+ * The agents under `engine`, each one whose runs left it now marked with
+ * where they go and why, so the panel shows the real engine
+ * (req-01M994FXNAGWKSZZSWQ5N4YSXM). Only Antigravity has such moves.
+ */
+export function hubWithMoves(engine: string, agents: HubUseAgent[], moves: Array<{ agent: string; why: string; to?: string }> | null | undefined, reg?: HubEngineInfo[] | null): HubUseAgent[] {
+  if (engine !== "antigravity-cli" || !moves || !moves.length) return agents
+  const by: Record<string, { agent: string; why: string; to?: string }> = {}
+  for (const m of moves) by[m.agent] = m
+  return agents.map((a) => {
+    const m = by[a.id]
+    if (!m) return a
+    const to = m.to === "codex" ? hubEngineShort("codex-cli", reg) : m.to === "claude" ? hubEngineShort("claude-code", reg) : "another engine"
+    return { ...a, moved: { to, why: m.why } }
+  })
+}
 
 /** A row ready to draw: its label, the % used or a status, and its colour. */
 export interface HubUseView { key: string; label: string; short: string; pct?: number; status?: string; resetsAt?: number; at: number; tone: string }
@@ -346,7 +367,10 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
     ? '<p class="hsu__h">Used by ' + agents.length + (agents.length === 1 ? " agent" : " agents") + '</p><ul class="hsu__who">' +
       agents.slice(0, cap).map((a) => {
         const usd = spend && spend.byAgent[a.id] ? " · " + hubUsd(spend.byAgent[a.id]) : ""
-        return '<li><a href="#page=chat&amp;agent=' + esc(encodeURIComponent(a.id)) + '" data-tip="Open ' + esc(a.name) + '\'s chat">' + esc(a.name) + usd + "</a></li>"
+        // req-01M994FXNAGWKSZZSWQ5N4YSXM: an agent whose runs left this engine says where they go now.
+        const tip = a.moved ? "Runs on " + a.moved.to + " now: " + a.moved.why : "Open " + a.name + "'s chat"
+        const where = a.moved ? ' <span class="hsu__in">On ' + esc(a.moved.to) + " now</span>" : ""
+        return '<li><a href="#page=chat&amp;agent=' + esc(encodeURIComponent(a.id)) + '" data-tip="' + esc(tip) + '">' + esc(a.name) + usd + "</a>" + where + "</li>"
       }).join("") +
       (rest > 0 ? '<li><button type="button" class="hsu__more" data-hsu-more="' + esc(engine) + '" aria-label="Show ' + rest + " more " + (rest === 1 ? "agent" : "agents") + '">More (' + rest + ")</button></li>" : "") +
       "</ul>"

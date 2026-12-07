@@ -55,7 +55,9 @@ export const HUB_USAGE_SCRIPT = String.raw`
     return hubEnginesInUse(hsuNodes(), hsuRead(now), hsuReg()).map(function (e) {
       // #2113 D7: account sections say the login email (hsAcct, the owner's accounts list).
       var u = hubUseWithEmails(e.engine, hsuUse(e.engine), function (p, n) { return hubAccountLabel(typeof hsAcct !== 'undefined' ? hsAcct : null, p, n); });
-      return { engine: e.engine, use: u, rows: hubUsageRows(u && u.rows, now), agents: e.agents, spend: hsuSpend(e) };
+      // req-01M994FXNAGWKSZZSWQ5N4YSXM: an agent moved off Antigravity says the engine its runs use now.
+      var agents = hubWithMoves(e.engine, e.agents, HSU.use && HSU.use.agyMoves, hsuReg());
+      return { engine: e.engine, use: u, rows: hubUsageRows(u && u.rows, now), agents: agents, spend: hsuSpend(e) };
     });
   }
   function hsuPaint() {

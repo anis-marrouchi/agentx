@@ -168,6 +168,11 @@ describe("roomOf", () => {
     expect(roomOf({ ...codexUse, reading: "none" } as any).room).toBe(false)
     expect(roomOf(undefined).reading).toBe("unread")
   })
+
+  it("left is the share on the fullest window, only with a reading (req-01M994FXNAGWKSZZSWQ5N4YSXM)", () => {
+    expect(roomOf({ ...codexUse, windows: [{ window: "a", usedPercent: 20, resetsAt: null }, { window: "b", usedPercent: 60, resetsAt: null }] } as any).left).toBeCloseTo(0.4)
+    expect(roomOf({ ...codexUse, reading: "none" } as any).left).toBeUndefined()
+  })
 })
 
 describe("an agent on Antigravity (#3071 guard)", () => {

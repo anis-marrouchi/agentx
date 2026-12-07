@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { agyHold, agyModelProblem, AGY_READING_MAX_AGE_MS } from "../src/agents/antigravity-guard"
+import { agyHold, agyModelProblem, agyMovesNow, AGY_READING_MAX_AGE_MS } from "../src/agents/antigravity-guard"
 import type { AgyPlanUsage } from "../src/agents/antigravity-plan-usage"
 
 // #3071: move off Antigravity before either Gemini limit runs out.
@@ -20,14 +20,15 @@ describe("agyHold", () => {
     expect(agyHold(usage(1, 0.25), GEM, NOW)).toBeNull()
   })
 
-  it("holds at 20% or less left on the five-hour limit", () => {
-    expect(agyHold(usage(0.21, 0.9), GEM, NOW)).toBeNull()
-    expect(agyHold(usage(0.2, 0.9), GEM, NOW)).toMatchObject({ window: "gemini_five_hour", why: expect.stringContaining("20% left") })
+  it("holds at 5% or less left on the five-hour limit", () => {
+    expect(agyHold(usage(0.06, 0.9), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(0.05, 0.9), GEM, NOW)).toMatchObject({ window: "gemini_five_hour", why: expect.stringContaining("5% left") })
   })
 
-  it("holds at 10% or less left on the weekly limit", () => {
-    expect(agyHold(usage(1, 0.11), GEM, NOW)).toBeNull()
-    expect(agyHold(usage(1, 0.1), GEM, NOW)).toMatchObject({ window: "gemini_seven_day" })
+  it("holds at 2% or less left on the weekly limit, so 10% left still runs on Gemini (req-01M994FXNAGWKSZZSWQ5N4YSXM)", () => {
+    expect(agyHold(usage(1, 0.1), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(1, 0.03), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(1, 0.02), GEM, NOW)).toMatchObject({ window: "gemini_seven_day" })
   })
 
   it("the weekly limit used up holds, with agy's five-hour bucket disabled (left out)", () => {
@@ -42,15 +43,15 @@ describe("agyHold", () => {
   })
 
   it("a window whose reset time has passed since the reading counts as full again", () => {
-    const u = usage(0.05, 0.5)
+    const u = usage(0.01, 0.5)
     u.windows.find((w) => w.window === "gemini_five_hour")!.resetsAt = NOW - 1
     expect(agyHold(u, GEM, NOW)).toBeNull()
   })
 
-  it("coming back needs 10 points more than moving away", () => {
-    expect(agyHold(usage(0.25, 0.9), GEM, NOW)).toBeNull()
-    expect(agyHold(usage(0.25, 0.9), GEM, NOW, true)).toMatchObject({ window: "gemini_five_hour" })
-    expect(agyHold(usage(0.31, 0.21), GEM, NOW, true)).toBeNull()
+  it("coming back needs 5 points more than moving away", () => {
+    expect(agyHold(usage(0.08, 0.9), GEM, NOW)).toBeNull()
+    expect(agyHold(usage(0.08, 0.9), GEM, NOW, true)).toMatchObject({ window: "gemini_five_hour" })
+    expect(agyHold(usage(0.11, 0.08), GEM, NOW, true)).toBeNull()
   })
 })
 
@@ -60,5 +61,25 @@ describe("agyModelProblem", () => {
     expect(agyModelProblem("claude-opus-5-5-high")).toMatch(/not a gemini-\* model/)
     expect(agyModelProblem(undefined)).toMatch(/needs a gemini-\* model/)
     expect(agyModelProblem("  ")).toMatch(/needs a gemini-\* model/)
+  })
+})
+
+describe("agyMovesNow", () => {
+  const agents = [
+    { id: "coder-agent", tier: "antigravity-cli", model: GEM },
+    { id: "pm-agent", tier: "antigravity-cli", model: GEM },
+    { id: "ops", tier: "claude-code", model: "claude-opus-5-5" },
+  ]
+  const o = { allowed: (id: string) => id !== "pm-agent", full: false, lastTo: (id: string) => (id === "coder-agent" ? "claude" : undefined) }
+
+  it("lists an allowed Antigravity agent the guard holds, with the CLI its runs went to", () => {
+    expect(agyMovesNow(agents, usage(1, 0.01), NOW, o)).toEqual([
+      { agent: "coder-agent", window: "gemini_seven_day", why: expect.stringContaining("1% left"), to: "claude" },
+    ])
+  })
+
+  it("lists none while Gemini has room, and every allowed one when agy hit its limit mid-turn", () => {
+    expect(agyMovesNow(agents, usage(1, 0.1), NOW, o)).toEqual([])
+    expect(agyMovesNow(agents, usage(1, 0.1), NOW, { ...o, full: true })).toEqual([{ agent: "coder-agent", why: "Antigravity hit its limit mid-turn", to: "claude" }])
   })
 })

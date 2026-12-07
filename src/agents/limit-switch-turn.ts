@@ -66,7 +66,9 @@ export interface TurnEngine { move?: EngineMove; dropModel?: string }
 /** Room for one engine from its sensor reading: read, and every window under 100%. */
 export function roomOf(use: EngineUse | undefined): CliRoom {
   if (!use) return { installed: null, signedIn: null, reading: "unread", room: false }
-  return { installed: use.installed, signedIn: use.signedIn, reading: use.reading, room: use.reading === "ok" && use.windows.every((w) => w.usedPercent < 100) }
+  const ok = use.reading === "ok"
+  const most = Math.max(0, ...use.windows.map((w) => w.usedPercent))
+  return { installed: use.installed, signedIn: use.signedIn, reading: use.reading, room: ok && use.windows.every((w) => w.usedPercent < 100), ...(ok && { left: Math.max(0, 1 - most / 100) }) }
 }
 
 export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<TurnEngine> {

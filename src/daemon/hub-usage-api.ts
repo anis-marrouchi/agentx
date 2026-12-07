@@ -86,6 +86,8 @@ export interface HubUsage {
   spend?: HubSpend | null
   /** Every registered engine, so a new one gets its popover row unasked (#2594). */
   registry: (EngineUsageFacts & { engine: string })[]
+  /** Agents set on Antigravity whose runs go to another CLI now, and why (req-01M994FXNAGWKSZZSWQ5N4YSXM). */
+  agyMoves?: Array<{ agent: string; why: string; to?: string }>
 }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
@@ -142,8 +144,12 @@ export function hubUsageFromPlan(plan: any, now: number = Date.now()): HubUsage 
     .filter((w: any) => typeof w?.window === "string" && w.window.startsWith("gemini_"))
     .map((w: any) => ({ ...w, window: w.window.slice("gemini_".length) })), agyAt) : []
   if (ar.length) engines.push({ engine: "antigravity-cli", rows: ar, readAt: agyAt!, source: "plan", plan: "Gemini" })
+  // The agents whose runs left Antigravity now (agy-moves-now.ts): names, the CLI and why only.
+  const agyMoves = (Array.isArray(plan?.agyMoves) ? plan.agyMoves : [])
+    .filter((m: any) => typeof m?.agent === "string" && typeof m?.why === "string")
+    .map((m: any) => ({ agent: m.agent, why: String(m.why).slice(0, 200), ...(typeof m.to === "string" && { to: m.to }) }))
   const windows = rows.filter((r) => r.utilization !== undefined).map((r) => ({ window: r.window, utilization: r.utilization!, ...(r.resetsAt && { resetsAt: r.resetsAt }) }))
-  return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null, registry: usageEngines() }
+  return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null, registry: usageEngines(), ...(agyMoves.length && { agyMoves }) }
 }
 
 /** The reader's last error kind (claude-plan-usage.ts), as the bar says it; nothing for an error the owner cannot act on. */

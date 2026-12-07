@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  hubAgentsPopHtml, hubAgo, hubClock, hubEngineChipHtml, hubEnginePopHtml, hubEngineShort, hubEnginesInUse, hubIn,
+  hubAgentsPopHtml, hubAgo, hubClock, hubEngineChipHtml, hubEnginePopHtml, hubEngineShort, hubEnginesInUse, hubIn, hubWithMoves,
   hubSpan, hubStatusWord, hubUsageRows, HUB_USAGE_CSS, HUB_USAGE_POP_HTML,
 } from "../src/daemon/ui/pages/hub-status-usage"
 import { fetchHubUsage, hubUsageFromPlan, resetHubUsageCache } from "../src/daemon/hub-usage-api"
@@ -348,5 +348,27 @@ describe("activeCliDir (R28g cause 2: read the account runs use)", () => {
     expect(activeCliDir("claude", state, { CLAUDE_CONFIG_DIR: " /env/claude " }, "/home/you")).toBe("/env/claude")
     expect(activeCliDir("claude", {}, {}, "/home/you")).toBe("/home/you/.claude")
     expect(activeCliDir("codex", {}, {}, "/home/you")).toBe("/home/you/.codex")
+  })
+})
+
+describe("the real engine of an agent moved off Antigravity (req-01M994FXNAGWKSZZSWQ5N4YSXM)", () => {
+  const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
+  const coder = { id: "coder-agent", name: "Coder" }
+  const moves = [{ agent: "coder-agent", why: "gemini_seven_day has 1% left (moves at 2% or less)", to: "codex" }]
+
+  it("the daemon's agyMoves pass through the Hub usage read, names only", () => {
+    const u = hubUsageFromPlan({ agyMoves: [...moves, { agent: 3 }, { agent: "x" }] }, 0)
+    expect(u.agyMoves).toEqual(moves)
+    expect(hubUsageFromPlan({}, 0).agyMoves).toBeUndefined()
+    expect(handlePlanUsageApi("GET", "/usage/plan", 0, { agyMoves: moves }).body).toMatchObject({ agyMoves: moves })
+  })
+
+  it("marks the moved agent under Antigravity with the engine its runs use now, and why", () => {
+    const [a] = hubWithMoves("antigravity-cli", [coder], moves)
+    expect(a.moved).toEqual({ to: "Codex", why: moves[0].why })
+    expect(hubWithMoves("claude-code", [coder], moves)[0].moved).toBeUndefined()
+    const html = hubEnginePopHtml("antigravity-cli", null, [], [a], 0, esc, () => "", false)
+    expect(html).toContain("On Codex now")
+    expect(html).toContain("Runs on Codex now: gemini_seven_day has 1% left")
   })
 })

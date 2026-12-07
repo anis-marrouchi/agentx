@@ -285,6 +285,7 @@ import { UPGRADE_KEEP_MS } from "@/daemon/voice-requests-api"
 import { handlePlanUsageApi, PLAN_USAGE_API_PATHS } from "@/daemon/plan-usage-api"
 import { readCodexPlanUsageCached } from "@/agents/codex-plan-usage"
 import { readAgyPlanUsageCached } from "@/agents/antigravity-plan-usage"
+import { agyMovesForNode } from "@/agents/agy-moves-now"
 import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
 import { NodeEnvironment } from "@/node-env"
@@ -9072,7 +9073,9 @@ export class AgentXDaemon {
             .catch((e: any) => { this.log(`[plan-usage] account readings failed: ${e?.message ?? e}`); return undefined })
           : undefined
         const account = new URL(req.url || "/", "http://local").searchParams.get("account") || undefined
-        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, accounts, account })
+        // The agents on Antigravity whose runs go elsewhere now, so the panel shows the real engine.
+        const agyMoves = isGet && onAgy ? agyMovesForNode(this.config.agents ?? {}, agy ?? null) : undefined
+        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, agyMoves, accounts, account })
         const lifted = (reply.body as { lifted?: Array<{ window: string }> }).lifted
         if (lifted) this.log(`  Claude plan holds lifted by operator: ${lifted.map((s) => s.window).join(", ") || "none active"}`)
         this.json(res, reply.status, reply.body)

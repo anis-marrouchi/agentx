@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { cliMarkedFull, decideMove, markCliFull, resetFullMarks, smallerModel, type CliRoom, type MoveDeps, type PendingOutcome } from "../src/agents/limit-switch"
+import { cliMarkedFull, decideMove, markCliFull, mostRoomFirst, resetFullMarks, smallerModel, type CliRoom, type MoveDeps, type PendingOutcome } from "../src/agents/limit-switch"
 import { fitLosses } from "../src/agents/limit-switch-fit"
 import { MIN_STAY_MS } from "../src/agents/account-auto-switch"
 import { PENDING_MOVE_TTL_MS, type LimitSwitch } from "../src/agents/limit-switch-store"
@@ -20,6 +20,21 @@ const input = (over: Record<string, unknown> = {}) => ({
 
 describe("decideMove", () => {
   beforeEach(() => resetFullMarks())
+
+  it("a held move off Antigravity goes to the CLI with the most left, Codex or Claude (req-01M994FXNAGWKSZZSWQ5N4YSXM)", () => {
+    const s = settings({ order: ["claude", "codex"], agents: { ops: { clis: ["claude", "codex"], accepted: [] } } })
+    const agy = { tier: "antigravity-cli", model: "gemini-4-neon-high", settings: s }
+    const left = (l: Record<string, number>) => deps({ room: (c) => ({ ...ok, left: l[c] }) })
+    expect(decideMove(input(agy), left({ claude: 0.3, codex: 0.8 }))).toMatchObject({ kind: "move", cli: "codex" })
+    expect(decideMove(input(agy), left({ claude: 0.8, codex: 0.3 }))).toMatchObject({ kind: "move", cli: "claude" })
+    // Equal room, or no share read: the owner's order.
+    expect(decideMove(input(agy), left({ claude: 0.5, codex: 0.5 }))).toMatchObject({ kind: "move", cli: "claude" })
+    expect(decideMove(input(agy), deps())).toMatchObject({ kind: "move", cli: "claude" })
+  })
+
+  it("mostRoomFirst puts a CLI with no share read last", () => {
+    expect(mostRoomFirst(["claude", "codex"], { room: (c) => ({ ...ok, ...(c === "codex" && { left: 0.1 }) }) })).toEqual(["codex", "claude"])
+  })
 
   it("moves to the first allowed CLI with room, on the closest model", () => {
     const d = decideMove(input({ holdWindow: "five_hour" }), deps())

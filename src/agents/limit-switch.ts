@@ -12,7 +12,8 @@
 //      is dropped, and the log says why (C6).
 //   3. The CLIs the owner allowed for this agent, in the owner's order,
 //      without the agent's own CLI, Antigravity (no MCP yet, S3) and the CLI this agent left less than MIN_STAY_MS ago (C5).
-//   4. The first CLI that is installed, signed in, not marked full by a
+//   4. Held: the CLI with the most left first (mostRoomFirst), the owner's
+//      order on a tie. The first CLI that is installed, signed in, not marked full by a
 //      rate_limit (C4), read, with room, with the same or closest model,
 //      and whose fit-check losses the owner ticked (C3).
 //   5. None: with "may drop model" on and the hold coming from a model's
@@ -36,6 +37,8 @@ export interface CliRoom {
   reading: "ok" | "none" | "unread"
   /** Whether every window has room. */
   room: boolean
+  /** The share left on its fullest window (0 to 1), when read: a held move tries the CLI with most left first. */
+  left?: number
 }
 
 export interface MoveInput {
@@ -87,7 +90,7 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
   for (const c of agent.clis) if (!allowed.includes(c)) allowed.push(c)
   const held = input.held !== false
   if (!held && !pending) return hold("not held and no pending move")
-  const order = !held ? [pending!.cli] : pending ? [pending.cli, ...allowed.filter((c) => c !== pending!.cli)] : allowed
+  const order = !held ? [pending!.cli] : pending ? [pending.cli, ...allowed.filter((c) => c !== pending!.cli)] : mostRoomFirst(allowed, deps)
 
   const tried: { cli: CliProvider; why: string }[] = []
   for (const cli of order) {
@@ -111,6 +114,19 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
 }
 
 function hold(why: string): MoveDecision { return { kind: "hold", why, tried: [] } }
+
+/**
+ * The allowed CLIs, the one with the most left on its fullest window first,
+ * so held runs spread over Codex and Claude instead of always filling the
+ * first (Anis, 2026-12-07, req-01M994FXNAGWKSZZSWQ5N4YSXM). The owner's
+ * order breaks ties. A CLI with no share read goes last: the rule refuses it.
+ */
+export function mostRoomFirst(allowed: CliProvider[], deps: Pick<MoveDeps, "room">): CliProvider[] {
+  return allowed
+    .map((c, i) => ({ c, i, l: deps.room(c).left ?? -1 }))
+    .sort((a, b) => b.l - a.l || a.i - b.i)
+    .map((x) => x.c)
+}
 
 /**
  * `agentx_node move` (S3): why a move to `cli` is refused now, or null when
