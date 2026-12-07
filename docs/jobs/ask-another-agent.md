@@ -54,6 +54,8 @@ If the helper has not started on it within `busyDueMinutes` (60 minutes unless y
 
 A helper can end its run waiting on something, for example a review or a pipeline, with a time it expects it by. When that time passes, or 60 minutes after it ended when it gave no time, and nothing has moved on the work, AgentX wakes the helper with a notice: do the next step, or say the new state. If it is still waiting 60 minutes after that, your agent gets the notice instead, so it can chase it, give it to another agent or tell you. Each is told once. A later message to the helper on the same issue or merge request counts as the work moving on, and nobody is woken. Set the time with `waitingWakeMinutes` below; `0` turns it off.
 
+After an upgrade or a restart, a hand-off that was already past due by more than `waitingWakeMinutes` when AgentX started wakes nobody: it is marked seen, so old work does not come back all at once. One check wakes one agent for at most 5 hand-offs, each with its own notice; any more come in one notice that lists them.
+
 ## Which chats this applies to
 
 It applies when a person started the conversation on one of these: Telegram, WhatsApp, a GitLab or GitHub comment, the phone app, voice, or the dashboard chat.

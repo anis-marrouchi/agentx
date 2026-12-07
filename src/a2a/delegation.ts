@@ -146,6 +146,9 @@ export const BUSY_RECHECK_MS = 60_000
 export const WAITING_WAKE_WINDOW_MS = 7 * 24 * 60 * 60_000
 /** How often the waiting check runs. */
 export const WAITING_SWEEP_MS = 60_000
+/** How many waiting hand-offs one check wakes one agent for, each with its
+ *  own notice (#3125). The rest go to that agent in one summary notice. */
+export const WAITING_WAKE_PER_AGENT = 5
 
 /** How a hand-off's answer goes home, besides a callback (#2007). */
 export type WayHome = "deliver" | "none"
@@ -714,8 +717,12 @@ export class DelegationManager {
   private readonly now: () => number
   private readonly store: HandoffStore | null
 
+  /** When this process began: the waiting check's cut-off (#3125). */
+  private readonly bootAt: number
+
   constructor(private deps: DelegationDeps) {
     this.now = deps.now ?? Date.now
+    this.bootAt = this.now()
     this.store = deps.store ?? null
     // Without the table, nothing is read back: memory only (#1861).
     if (this.store) this.load(this.store)
@@ -734,7 +741,14 @@ export class DelegationManager {
    * the second miss goes to its caller, who sent it. Each once; a row the
    * work moved on from (a later hand-off on its home) is left alone. A
    * "continue" row is the job wake's (jobs/wake.ts), not this check's.
-   * Returns how many were woken.
+   *
+   * No flood after an upgrade or a restart (#3125): a row never woken whose
+   * owner wake was due more than `waitingWakeMs` before this process began
+   * is marked seen and wakes nobody; it ended before this check ran, or
+   * while the daemon was down long enough that the work has its own life.
+   * One check wakes one agent for at most WAITING_WAKE_PER_AGENT rows, each
+   * with its own notice; the rest are noted woken and listed in one summary
+   * notice to that agent. Returns how many rows were woken.
    */
   sweepWaiting(): number {
     const every = this.deps.waitingWakeMs ?? 0
@@ -742,15 +756,27 @@ export class DelegationManager {
     const now = this.now()
     const rows = this.journal("read the waiting hand-offs", (s) => s.waitingRows(now - WAITING_WAKE_WINDOW_MS), [])
     let woken = 0
+    const perAgent = new Map<string, number>()
+    const over = new Map<string, string[]>()
     for (const r of rows) {
       if (r.kind === "continue") continue
       const due = r.dueAt ?? r.endedAt + every
       const owner = r.wakes === 0
+      if (owner && due < this.bootAt - every) {
+        this.journal("mark an old waiting hand-off seen", (s) => s.markSeen(r.id, now), false)
+        continue
+      }
       if (owner ? now < due : now < (r.wokenAt ?? due) + every) continue
       if (!this.journal("note the wake", (s) => s.markWoken(r.id, r.wakes + 1, now), false)) continue
+      const to = owner ? r.callee : r.caller
+      const n = (perAgent.get(to) ?? 0) + 1
+      perAgent.set(to, n)
+      if (n > WAITING_WAKE_PER_AGENT) {
+        over.set(to, [...(over.get(to) ?? []), r.id])
+        continue
+      }
       const on = r.on ? `"${clip(r.on, 200)}"` : "something"
       const where = r.home ? ` on ${r.home}` : ""
-      const to = owner ? r.callee : r.caller
       const text = owner
         ? `Your hand-off ${r.id} from ${r.caller}${where} ended waiting on ${on}, due ${whenText(due)}. It is past due and nothing has moved on it. Do the next step now, or say the new state (agentx_waiting with a due time). If it is not yours, hand it to its owner.`
         : `Your hand-off ${r.id} to ${r.callee}${where} is still waiting on ${on}, due ${whenText(due)}. ${r.callee} was woken at ${whenText(r.wokenAt ?? due)} and nothing has moved since. Decide the next step: chase it, give it to another agent, or tell the owner.`
@@ -762,6 +788,19 @@ export class DelegationManager {
       if (sent) {
         woken++
         emitSignal({ kind: "handoff_waiting_past_due", agentId: to, ref: r.id, detail: `waiting past due (${owner ? "first miss, owner" : "second miss, sender"})` })
+      }
+    }
+    for (const [to, ids] of over) {
+      const shown = ids.slice(0, 20).join(", ")
+      const text = `${ids.length} more of your hand-offs are waiting past due and nothing has moved on them: ${shown}${ids.length > 20 ? `, and ${ids.length - 20} more` : ""}. GET /a2a/delegations lists them. For each, do the next step, say the new state (agentx_waiting with a due time), or hand it to its owner.`
+      let sent = false
+      try { sent = this.deps.wakeAgent(to, "agentx", text) } catch (e: any) {
+        this.deps.log(`[delegation] could not wake ${to}: ${e?.message ?? e}`)
+      }
+      this.deps.log(`[delegation] ${ids.length} more waiting past due for ${to}, one summary; ${sent ? "woken" : "not on this machine, not woken"}`)
+      if (sent) {
+        woken += ids.length
+        emitSignal({ kind: "handoff_waiting_past_due", agentId: to, ref: ids[0], detail: `waiting past due (summary of ${ids.length})` })
       }
     }
     return woken

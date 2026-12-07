@@ -108,6 +108,50 @@ describe("a hand-off waiting past its due time (#3122 AC2)", () => {
     expect(s.mgr.sweepWaiting()).toBe(0)
   })
 
+  it("no flood at start (#3125): 500 old rows wake nobody; a new past-due row still wakes its owner", () => {
+    const s = setup()
+    // Rows that ended up to 6 days before this process began.
+    s.clock.now = T0 - 6 * 24 * 60 * MIN
+    for (let i = 0; i < 500; i++) s.waiting({ endedAt: T0 - 6 * 24 * 60 * MIN + i * 10 * MIN, home: `noqta/old!${i}` })
+    // The process began at T0 (setup).
+    s.clock.now = T0
+    expect(s.mgr.sweepWaiting()).toBe(0)
+    // Still nobody an hour later, owner or sender.
+    s.clock.now = T0 + 120 * MIN
+    expect(s.mgr.sweepWaiting()).toBe(0)
+    expect(s.wakes).toHaveLength(0)
+    // A row that ended after the start wakes its owner as before.
+    s.waiting({ endedAt: T0 + 120 * MIN, home: "noqta/new!1" })
+    s.clock.now = T0 + 180 * MIN
+    expect(s.mgr.sweepWaiting()).toBe(1)
+    expect(s.wakes).toHaveLength(1)
+    expect(s.wakes[0].text).toContain("noqta/new!1")
+  })
+
+  it("a row due within one wake period before the start still wakes (a short restart)", () => {
+    const s = setup()
+    s.clock.now = T0 - 100 * MIN
+    s.waiting({ endedAt: T0 - 100 * MIN })
+    // Due at T0 - 40 min; the process began at T0 (setup).
+    s.clock.now = T0
+    expect(s.mgr.sweepWaiting()).toBe(1)
+  })
+
+  it("one check wakes one agent for at most 5 rows, the rest in one summary notice", () => {
+    const s = setup()
+    const ids = Array.from({ length: 12 }, (_, i) => s.waiting({ home: `noqta/m!${i}` }))
+    s.waiting({ callee: "coo", home: "noqta/c!1" })
+    s.clock.now = T0 + 60 * MIN
+    expect(s.mgr.sweepWaiting()).toBe(13)
+    const devops = s.wakes.filter((w) => w.agentId === "devops")
+    expect(devops).toHaveLength(6)
+    expect(devops[5].text).toContain(`7 more of your hand-offs are waiting past due`)
+    for (const id of ids.slice(5)) expect(devops[5].text).toContain(id)
+    expect(s.wakes.filter((w) => w.agentId === "coo")).toHaveLength(1)
+    // All 13 count as woken: the next check wakes nobody again.
+    expect(s.mgr.sweepWaiting()).toBe(0)
+  })
+
   it("off at 0", () => {
     const s = setup({ waitingWakeMs: 0 })
     s.waiting()
