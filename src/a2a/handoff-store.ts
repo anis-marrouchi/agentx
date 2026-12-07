@@ -398,6 +398,16 @@ export class HandoffStore {
     `).run(JSON.stringify({ count, at }), at, id, prev, count - 1).changes > 0
   }
 
+  /** Note that a waiting hand-off never woken is too old to wake (#3125):
+   *  it counts as both misses, so nobody is woken for it. False when it was
+   *  woken already or is no longer waiting. */
+  markSeen(id: string, at: number): boolean {
+    return this.sql(`
+      UPDATE handoffs SET wake_json = ?, updated_at = ?
+      WHERE id = ? AND status = 'waiting' AND wake_json IS NULL
+    `).run(JSON.stringify({ count: 2, at, seen: true }), at, id).changes > 0
+  }
+
   /** The open hand-off with this join key, or null. */
   openByJoin(key: string): string | null {
     const row = this.sql("SELECT id FROM handoffs WHERE join_key = ? AND status IS NULL").get(key) as { id: string } | undefined
