@@ -641,6 +641,10 @@ function buildCodexAgentxMcpArgs(): string[] {
   return [
     "-c", `mcp_servers.agentx.command=${tomlString(process.execPath)}`,
     "-c", `mcp_servers.agentx.args=[${[cli, "serve", "--stdio", "--cwd", process.cwd()].map(tomlString).join(",")}]`,
+    // Under the guard the thread is "untrusted", so Codex asks before every
+    // MCP tool call; AgentX's own tools ran unasked before #2119. Other
+    // servers still ask and stay declined (#3135).
+    "-c", `mcp_servers.agentx.default_tools_approval_mode="approve"`,
   ]
 }
 
