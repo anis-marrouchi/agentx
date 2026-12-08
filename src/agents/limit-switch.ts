@@ -66,7 +66,7 @@ export interface MoveDeps {
 }
 
 export type MoveDecision =
-  | { kind: "move"; cli: CliProvider; move: EngineMove; exact: boolean; pending?: "used" }
+  | { kind: "move"; cli: CliProvider; move: EngineMove; exact: boolean; pending?: "used"; tried: { cli: CliProvider; why: string }[] }
   | { kind: "drop"; model: string; why: string }
   | { kind: "hold"; why: string; tried: { cli: CliProvider; why: string }[] }
 
@@ -116,7 +116,7 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
     const usedPending = pending && cli === pending.cli
     if (usedPending) onPending({ agentId: input.agentId, outcome: "used", why: `pending move to ${cli} used` })
     const spreadWhy = passed.length > 1 ? `; spread: least used of ${passed.join(", ")}` : ""
-    return { kind: "move", cli, exact: m.exact, move: { tier: PROVIDER_TIER[cli], model: m.model, why: why2 + spreadWhy, at: input.now }, ...(usedPending && { pending: "used" as const }) }
+    return { kind: "move", cli, exact: m.exact, move: { tier: PROVIDER_TIER[cli], model: m.model, why: why2 + spreadWhy, at: input.now }, tried, ...(usedPending && { pending: "used" as const }) }
   }
 
   if (!held) return { kind: "hold", why: "pending move refused", tried }

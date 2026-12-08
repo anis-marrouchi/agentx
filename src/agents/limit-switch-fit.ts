@@ -6,7 +6,9 @@
 //   skill:<name>   a skill in .claude/skills the target's skill folders lack
 //   hook:<Event>   a hook in .claude/settings.json, other than the ones
 //                  AgentX writes itself (workspace-setup.ts: the guard on
-//                  /guard/check, which Codex runs too, and its log lines)
+//                  /guard/check, which Codex runs too, its log lines, and
+//                  the mid-turn /runs/inbox call: without it a message
+//                  waits for the turn's end, it is not lost, #3131)
 //   plugin:<name>  an enabled Claude Code plugin
 // The owner ticks these per agent ("may move, losing: …"). The list is read
 // live, so a new skill or hook refuses the move again until ticked again.
@@ -15,8 +17,8 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { installedSkills } from "./conventions"
 
-/** Hook commands AgentX writes into every agent's settings (workspace-setup.ts generateSettings). */
-const AGENTX_HOOK_RE = /\/guard\/check|agentx guard|\/tmp\/agentx-|^echo "Reminder: You are /
+/** Hook commands AgentX writes into every agent's settings (workspace-setup.ts generateSettings, midTurnHookCommand). */
+const AGENTX_HOOK_RE = /\/guard\/check|agentx guard|\/tmp\/agentx-|^echo "Reminder: You are |\/runs\/inbox/
 
 function readJson(path: string): any {
   try { return existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : null } catch { return null }

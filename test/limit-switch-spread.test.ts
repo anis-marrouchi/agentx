@@ -80,6 +80,12 @@ describe("turnEngine with spread (an Antigravity agent held on Gemini)", () => {
     expect(s.used).toEqual(["codex-3"])
   })
 
+  it("a move names every CLI it skipped and why (#3131)", async () => {
+    const { d, s } = make({ losses: (t) => (t === "codex-cli" ? ["skill:wiki"] : []) })
+    expect((await turnEngine(args, d)).move).toMatchObject({ tier: "claude-code" })
+    expect(s.log.at(-1)).toContain("skipped codex: would lose skill:wiki (not ticked)")
+  })
+
   it("without spread, only the active Codex account's reading counts (as before)", async () => {
     const { d, s } = make({}, undefined, base)
     expect((await turnEngine(args, d)).move).toMatchObject({ tier: "claude-code" })

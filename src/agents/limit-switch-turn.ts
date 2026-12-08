@@ -152,7 +152,9 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
       x.lastMove = { ...x.lastMove, [a.agentId]: { from: providerOfTier(a.tier) ?? "claude", to: decision.cli, model: decision.move.model, why: decision.move.why, at: d.now } }
       if (x.pending) delete x.pending[a.agentId]
     })
-    d.log(`${tag}: moved to ${decision.cli} on ${decision.move.model}${decision.exact ? "" : " (closest model)"}: ${decision.move.why}`)
+    // Every CLI the rule skipped is named with its reason (#3131).
+    const skipped = decision.tried.length ? `; skipped ${decision.tried.map((t) => `${t.cli}: ${t.why}`).join("; ")}` : ""
+    d.log(`${tag}: moved to ${decision.cli} on ${decision.move.model}${decision.exact ? "" : " (closest model)"}: ${decision.move.why}${skipped}`)
     return { move: decision.move }
   }
   if (pending.length) d.record((x) => { if (x.pending) delete x.pending[a.agentId] })
