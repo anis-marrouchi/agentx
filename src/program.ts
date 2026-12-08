@@ -73,6 +73,7 @@ import { demo } from "@/commands/demo"
 import { exec as execCmd } from "@/commands/exec"
 import { whatsapp } from "@/commands/whatsapp"
 import { content } from "@/commands/content"
+import { mirage } from "@/commands/mirage"
 import { plugin as pluginCmd } from "@/commands/plugin"
 import { completion } from "@/commands/completion"
 import { contribute } from "@/commands/contribute"
@@ -193,6 +194,8 @@ const ADVANCED = [
   whatsapp, demo,
   // Posts drafted in your voice (the content team)
   content,
+  // A Mirage Studio's typed-change tracker: the log, and typing off per address or browser
+  mirage,
   // One-shot task for scripts and benchmarks
   execCmd,
   // Deprecated — superseded by `agentx attach`
