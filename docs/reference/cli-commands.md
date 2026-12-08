@@ -4850,6 +4850,53 @@ An agent's content calendar (`calendar.md` in its workspace).
 | `--agent <id>` | required | The content agent, such as `content`. |
 | `--days <n>` | `14` | How many days ahead. |
 
+## mirage (advanced)
+
+`agentx mirage typing`: See who types changes in a Mirage Studio (a public page where visitors type a change to a video), and turn typing off for one visitor. **Advanced.** It reads the Studio's admin API. Set two things first:
+
+- `MIRAGE_URL`: the Studio's address, such as `https://studio.example.com`.
+- `MIRAGE_ADMIN_TOKEN`: the same admin token the Studio server has. Without it the Studio refuses every call.
+
+A fingerprint is a short code the Studio page makes from the visitor's browser. It is easy to fake, so treat it as one more way to stop a visitor, not as proof of who they are. The Studio clears addresses, fingerprints and typed text after 30 days.
+
+### `agentx mirage typing log`
+
+The typed asks, newest first: time, how it ended (`done`, `empty`, `failed`, `limited`, `blocked`, `pending`), address, fingerprint, scene and the text.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--since <ISO>` | — | Only asks after this time, such as `2026-01-01T10:00:00Z`. |
+| `--limit <n>` | `50` | How many asks. |
+| `-f, --follow` | — | Keep printing new asks as they come, every 5 seconds. |
+| `--json` | — | Print the raw JSON. |
+
+### `agentx mirage typing blocks`
+
+Who may not type changes.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--json` | — | Print the raw JSON. |
+
+### `agentx mirage typing block`
+
+Turn typing off for one address, user or fingerprint. Give exactly one of the first three flags.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--ip <address>` | — | The visitor's address, such as `203.0.113.7`. |
+| `--user <id>` | — | A signed-in user. |
+| `--fp <fingerprint>` | — | The browser fingerprint, from `typing log`. |
+| `--reason <text>` | — | Why, kept with the block. |
+
+### `agentx mirage typing unblock`
+
+Turn typing back on. Takes the same `--ip`, `--user` or `--fp` as `block`.
+
+**Check it worked:** `agentx mirage typing blocks` lists the block; the visitor's Studio page shows typing as off after a reload.
+
+**If something is wrong:** "refused the admin token" means `MIRAGE_ADMIN_TOKEN` differs from the Studio server's. "Set MIRAGE_URL" means the address is missing.
+
 ## demo (advanced)
 
 `agentx demo`: Zero-key demo: three daemons, a real A2A mesh, a scripted scenario. **Advanced.**
