@@ -173,9 +173,9 @@ describe("the shell draws three columns", () => {
     expect(html).toContain('href="#page=home&amp;pane=workflows"')
     expect(html).not.toContain('data-shell-item="mobile"')
   })
-  it("without the grouped rows, lists the agents as not working today, folded", () => {
+  it("without the grouped rows, lists the agents as off today, folded", () => {
     const html = draw()
-    expect(html).toMatch(/data-shell-group="idle"[\s\S]*?aria-expanded="false"[\s\S]*?Not working today[\s\S]*?>1</)
+    expect(html).toMatch(/data-shell-group="idle"[\s\S]*?aria-expanded="false"[\s\S]*?Off today[\s\S]*?>1</)
     expect(html).not.toContain('data-shell-agent="ada"')
   })
   it("lists the agents and chats with the one in view", () => {
