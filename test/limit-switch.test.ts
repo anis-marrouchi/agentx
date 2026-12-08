@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { cliMarkedFull, decideMove, markCliFull, resetFullMarks, smallerModel, type CliRoom, type MoveDeps, type PendingOutcome } from "../src/agents/limit-switch"
 import { fitLosses } from "../src/agents/limit-switch-fit"
+import { midTurnHookCommand } from "../src/agents/workspace-setup"
 import { MIN_STAY_MS } from "../src/agents/account-auto-switch"
 import { PENDING_MOVE_TTL_MS, type LimitSwitch } from "../src/agents/limit-switch-store"
 
@@ -128,6 +129,7 @@ describe("fitLosses (C3)", () => {
         PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "jq -r . >> /tmp/agentx-ops-commands.log" }] }],
         SessionStart: [{ matcher: "", hooks: [{ type: "command", command: "echo \"Reminder: You are Ops (ops).\"" }] }],
         Stop: [{ matcher: "", hooks: [{ type: "command", command: "./my-own-hook.sh" }] }],
+        Notification: [{ matcher: "", hooks: [{ type: "command", command: midTurnHookCommand("18800") }] }],
       },
       enabledPlugins: { "review@market": true, "off@market": false },
     }))
