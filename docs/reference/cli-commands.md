@@ -969,7 +969,7 @@ Wire the attach hooks into ~/.claude/settings.json (one time, all sessions).
 
 ### `agentx attach uninstall`
 
-Remove the attach hooks from ~/.claude/settings.json.
+Remove the attach hooks from ~/.claude/settings.json, and the Codex and Gemini CLI status hooks if present.
 
 | Flag | Default | What it does |
 |---|---|---|
