@@ -176,7 +176,7 @@ for (const [channel, chatId] of [["gitlab", "demo/shop:issue:47"], ["telegram", 
 // Decision cards go through the daemon's real agent-facing endpoint.
 for (const card of [
   { title: "Send the demo shop newsletter", ask: "Send the October newsletter to the demo shop list on Monday?", recommend: "Yes: the draft is reviewed and the links are checked", if_silent: "discard", expires: "20h", source: "https://example.com/drafts/newsletter-october" },
-  { title: "Merge the demo office FAQ update", ask: "Merge MR !12 with the new support hours?", recommend: "Yes: the hours match what the office confirmed", if_silent: "keep", expires: "3d" },
+  { title: "Merge the demo office FAQ update", ask: "Merge the FAQ update with the new support hours?", recommend: "Yes: the hours match what the office confirmed", if_silent: "keep", expires: "3d", source: "demo/office MR !12" },
   // A retro card (#743): fixes to choose from, and a spec the operator may edit.
   {
     title: "Demo service left stopped after a deploy", ask: "What should change so this can't happen again?",
