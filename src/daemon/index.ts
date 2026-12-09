@@ -4555,7 +4555,10 @@ export class AgentXDaemon {
       log: this.log,
     })
     this.incidents = ledger
-    this.stopIncidentFeed = bus.subscribe((e) => ledger.onEvent(e))
+    const stopFeed = bus.subscribe((e) => ledger.onEvent(e))
+    // Keep the owner's run on the incident: the journal forgets it on restart (#3177).
+    const stopRuns = this.wakeJournal.onChange((r) => ledger.noteRun(r))
+    this.stopIncidentFeed = () => { stopFeed(); stopRuns() }
     this.sensorLoop = new SensorLoop({
       lines: () => ({ ...DEFAULT_LINES, ...(this.config.incidentSensors ?? { everySeconds: 60 }), enabled: (this.config.incidentSensors?.enabled ?? true) && process.env.AGENTX_SENSORS !== "off" }),
       read: async () => {

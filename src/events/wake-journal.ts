@@ -63,8 +63,23 @@ const cap = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "
 
 export class WakeJournal {
   private items = new Map<string, WakeRecord>()
+  /** Told every time a record changes (the incident ledger keeps the
+   *  owner's run across a restart, #3177). */
+  private listeners: Array<(r: WakeRecord) => void> = []
 
   constructor(private capacity = WAKE_JOURNAL_SIZE, private now: () => number = Date.now) {}
+
+  /** Call `fn` with a copy of each record when it changes. */
+  onChange(fn: (r: WakeRecord) => void): () => void {
+    this.listeners.push(fn)
+    return () => { this.listeners = this.listeners.filter((l) => l !== fn) }
+  }
+
+  private changed(r: WakeRecord): void {
+    for (const fn of this.listeners) {
+      try { fn({ ...r }) } catch { /* a listener never breaks the journal */ }
+    }
+  }
 
   private key(agentId: string, eventId: string): string {
     return `${agentId}#${eventId}`
@@ -75,6 +90,7 @@ export class WakeJournal {
     this.items.delete(k)
     this.items.set(k, r)
     while (this.items.size > this.capacity) this.items.delete(this.items.keys().next().value as string)
+    this.changed(r)
     return r
   }
 
@@ -106,6 +122,7 @@ export class WakeJournal {
     if (!r) return
     r.status = retrying ? "held" : "dropped"
     r.reason = cap(reason, ERROR_MAX)
+    this.changed(r)
   }
 
   /** A retry of a held wake is being dispatched. */
@@ -114,6 +131,7 @@ export class WakeJournal {
     if (!r) return
     r.status = "waiting"
     r.attempts++
+    this.changed(r)
   }
 
   /** The woken turn began. Matched by agent and root: the turn runs under
@@ -125,6 +143,7 @@ export class WakeJournal {
       r.status = "running"
       r.startedAt = this.now()
       if (taskId) r.taskId = taskId
+      this.changed(r)
       return
     }
   }
@@ -142,6 +161,7 @@ export class WakeJournal {
       r.status = "ran"
       delete r.error
     }
+    this.changed(r)
     // A turn that returned without ever starting (a slot wait that timed
     // out) has no start time: it waited the whole time.
   }
