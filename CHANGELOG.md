@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.410.0](https://github.com/anis-marrouchi/agentx/compare/v0.409.0...v0.410.0) (2026-12-09)
+
+
+### Features
+
+* **channels:** Slack channel over Socket Mode ([#2118](https://github.com/anis-marrouchi/agentx/issues/2118) PR 1) ([#3214](https://github.com/anis-marrouchi/agentx/issues/3214)) ([57e003b](https://github.com/anis-marrouchi/agentx/commit/57e003b050174ebae938b673093f3c7721fe6736))
+
+
+### Bug Fixes
+
+* **hub:** stop counting a slow node's old runs after 30 s ([#3201](https://github.com/anis-marrouchi/agentx/issues/3201)) ([#3213](https://github.com/anis-marrouchi/agentx/issues/3213)) ([58dfdec](https://github.com/anis-marrouchi/agentx/commit/58dfdec01dec2920a4b8caea37f67f6eac678727))
+
 ## [0.409.0](https://github.com/anis-marrouchi/agentx/compare/v0.408.2...v0.409.0) (2026-12-09)
 
 
