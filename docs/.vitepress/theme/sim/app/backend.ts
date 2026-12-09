@@ -138,6 +138,9 @@ export class SimBackend {
       if (p === "/api/admin/pictures") return ok({ agent: {}, person: {}, editable: { agent: this.agents.map((a) => a.id), person: [] } })
       // The composer's /usage card (#2755): one Claude account, two windows.
       if (p === "/api/admin/hub/usage") return ok(this.hubUsage())
+      // The Queue page (#3177): nothing held, nothing waiting, no incidents.
+      if (p === "/api/queue") return ok({ enabled: true, mode: "enforce", checkedAt: null, resources: null, limits: null, gate: { open: true, reasons: [] }, caps: { maxSessions: null, ownerExtraSessions: 0, delegationHeadroom: 0, classes: {} }, warmUp: { active: false, until: "", startsPerInterval: 0, intervalSeconds: 0 }, running: [], waiting: [], next: null, hold: null })
+      if (p === "/api/incidents") return ok({ open: [], closed: [], unhandled: 0 })
       if (p === "/api/admin/approvals") return ok({ desk: { count: this.waiting.length, later: 0, items: this.waiting.map((w, i) => this.deskItem(w, i)) }, ...approvalsExtras() })
       if (p === "/api/assistant/threads") return ok({ threads: this.threadsOf(q.get("agent") || "").map((t) => ({ id: t.id })) })
       if (p === "/api/assistant/thread") {

@@ -153,8 +153,8 @@ export function saveTasksView(view: TasksView, store: Store | null = browserStor
 
 // --- The shell's centre ---
 
-export type ShellPane = "chat" | "tasks" | "automations" | "waiting" | "projects" | "activity" | "mobile" | "workflows" | "org" | "mac" | "wiki" | "sessions" | "usage" | "ideas"
-const PANES: readonly ShellPane[] = ["tasks", "automations", "waiting", "projects", "activity", "mobile", "workflows", "org", "mac", "wiki", "sessions", "usage", "ideas"]
+export type ShellPane = "chat" | "tasks" | "automations" | "waiting" | "projects" | "activity" | "mobile" | "workflows" | "org" | "mac" | "wiki" | "sessions" | "usage" | "ideas" | "queue"
+const PANES: readonly ShellPane[] = ["tasks", "automations", "waiting", "projects", "activity", "mobile", "workflows", "org", "mac", "wiki", "sessions", "usage", "ideas", "queue"]
 
 /** What the centre shows for this hash: `#page=home&pane=tasks&open=<id>`,
  *  `&pane=tasks&project=<name>`, `&pane=automations`, `&pane=waiting&open=<key>`,

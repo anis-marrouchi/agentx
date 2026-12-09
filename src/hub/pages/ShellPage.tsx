@@ -54,7 +54,9 @@ import { WikiPane } from "./ShellWiki"
 import { SessionsPane } from "./ShellSessions"
 import { UsagePane } from "./ShellUsage"
 import { IdeasPane } from "./ShellIdeas"
+import { QueuePane } from "./ShellQueue"
 import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas"
+import { useOpenIncidents } from "../IncidentToasts"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
@@ -475,6 +477,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "sessions": return <SessionsPane phoneBar={bar} />
     case "usage": return <UsagePane agents={props.agents} phoneBar={bar} />
     case "ideas": return <IdeasPane open={props.openTask ?? null} phoneBar={bar} />
+    case "queue": return <QueuePane phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane
@@ -723,6 +726,8 @@ export default function ShellPage({ params }: HubPageProps) {
   // pane (ShellIdeas.tsx). The owner's inbox, so only the owner reads it.
   const ideaList = useQuery({ queryKey: IDEAS_QUERY_KEY, queryFn: () => apiGet<IdeasReply>(IDEAS_URL), enabled: boot.owner, refetchInterval: 60_000 })
   const ideas = openIdeas(ideaList.data)
+  // The open incidents, the Queue item's count (#3177). The owner's, as the page.
+  const incidents = useOpenIncidents(boot.owner)
   // The Hub's menu (#2149): the owner's, so only the owner reads it (the
   // route is the owner's too). Until it is saved, or while the request
   // fails, the side menu is the default list. A saved menu.json that can't
@@ -734,7 +739,7 @@ export default function ShellPage({ params }: HubPageProps) {
   const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} incidents={incidents} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
       pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
     />
   )

@@ -22,7 +22,8 @@ const full = resolveHubLayout({ layout: "full" })
 describe("shell side menu per layout", () => {
   it("lists the issue's default items in its order, whatever the layout", () => {
     // #2593: the Hub page (Feed | List) has its own item, after Search.
-    const want = ["search", "hub", "tasks", "automations", "agents", "projects", "needs"]
+    // #3177: Queue, the owner's, after Waiting on you.
+    const want = ["search", "hub", "tasks", "automations", "agents", "projects", "needs", "queue"]
     expect(ids(shellNav(simple, { owner: true }).main)).toEqual(want)
     expect(ids(shellNav(full, { owner: true }).main)).toEqual(want)
   })
@@ -41,6 +42,11 @@ describe("shell side menu per layout", () => {
       expect(ids(nav.hidden)).toEqual(["activity", "sessions", "ideas"])
       expect(ids(shellNav(v, { owner: false }).hidden)).toEqual(["activity", "sessions"])
     }
+  })
+  it("Queue is in the owner's menu, right after Waiting on you (#3177)", () => {
+    const main = ids(shellNav(simple, { owner: true }).main)
+    expect(main.slice(main.indexOf("needs"), main.indexOf("needs") + 2)).toEqual(["needs", "queue"])
+    expect(ids(shellNav(simple, { owner: false }).main)).not.toContain("queue")
   })
   it("one switch on in simple shows that item only", () => {
     const v = resolveHubLayout({ layout: "simple", show: { workflows: true } })
@@ -237,7 +243,7 @@ describe("the saved Hub menu (#2149 M2)", () => {
   it("saved: Search and Agents, then the owner's items in order, empty groups dropped", () => {
     const nav = shellNav(simple, { owner: true, menu: mine })
     // #2593: the Hub feed is the Hub item now; Tasks, which it used to be, follows it.
-    expect(ids(nav.main)).toEqual(["search", "agents", "g1", "needs", "hub", "tasks", "m3", "g3", "people", "pin_1"])
+    expect(ids(nav.main)).toEqual(["search", "agents", "g1", "needs", "queue", "hub", "tasks", "m3", "g3", "people", "pin_1"])
     expect(nav.main.find((i) => i.id === "hub")!.label).toBe("My work")
     expect(nav.main.find((i) => i.id === "tasks")!.href).toBe("#page=home&pane=tasks")
     expect(nav.main.find((i) => i.id === "m3")!.href).toBe("#view=feed&status=blocked&project=acme")

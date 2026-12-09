@@ -29,6 +29,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Wiki (in the shell, the Hub's look on `/admin/wiki/`) | `src/hub/pages/ShellWiki.tsx`, data `src/hub/wiki.ts`; the wiki itself `src/wiki/serve.ts` | #2457 Wiki PR | none: `/admin/wiki/` stays the wiki's own page |
 | Sessions (running now, paused, machines, coming up) | `src/hub/pages/ShellSessions.tsx`, data `src/hub/sessions.ts` | #2457 Sessions PR | `wall-live.client.ts`: frozen; Spaces still play there |
 | Usage (cost and monthly caps) | `src/hub/pages/ShellUsage.tsx`, data `src/hub/usage.ts` | #2457 Usage PR | `wall-cost.client.ts`: frozen |
+| Queue (what holds new work, sensor incidents with their owner, waiting and running runs) | `src/hub/pages/ShellQueue.tsx`, data `src/hub/queue.ts`; toasts `src/hub/IncidentToasts.tsx` (#3178) | #3177 PR B (this PR) | none |
 | Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
 | Ideas (the owner's inbox, Start dialog) | `src/hub/pages/ShellIdeas.tsx`, data `src/hub/ideas.ts`; phone `src/daemon/ui/pages/app-ideas.client.ts` | #2156 PR 2 | none |
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4), Copy-to-check and phone scroll #2947 (Hub review batch 14) | `hub-nav.ts` (`hubMobilePageHtml`, served at `/hub#page=mobile`): live, not frozen |
