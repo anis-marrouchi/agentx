@@ -2482,6 +2482,20 @@ export const approvalsConfigSchema = z.object({
     /** How long an agent may take to write one card, counted from the start
      *  of its turn. The turn is stopped at the limit. */
     composeTimeoutSeconds: z.number().int().min(30).max(3600).default(300),
+    /** The decision helper (src/approvals/helper.ts, #2499), one step of
+     *  each pass. Shadow only: it records what it would decide, park or
+     *  discard, and changes nothing. */
+    helper: z.object({
+      enabled: z.boolean().default(false),
+      /** A card waiting longer than this, or expiring within it, is looked at. */
+      staleHours: z.number().positive().max(24 * 30).default(24),
+      /** Earlier owner answers of the same kind, all the same, needed to decide. */
+      minMatches: z.number().int().min(2).max(20).default(2),
+      /** Least probability of the desk-triage seat for the card's class. */
+      minConfidence: z.number().min(0.5).max(1).default(0.9),
+      /** Most cards one pass looks at. */
+      maxPerPass: z.number().int().min(1).max(200).default(20),
+    }).default({}),
   }).default({}),
 }).default({})
 
