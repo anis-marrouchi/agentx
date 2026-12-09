@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.402.1](https://github.com/anis-marrouchi/agentx/compare/v0.402.0...v0.402.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **requests:** proof link check passes good proof (work_items, open issues, refs on plain pages) ([#3173](https://github.com/anis-marrouchi/agentx/issues/3173)) ([#3174](https://github.com/anis-marrouchi/agentx/issues/3174)) ([6da4f6f](https://github.com/anis-marrouchi/agentx/commit/6da4f6f0076d1ef62a1ace67d2ed28ca7a932ab4))
+
 ## [0.402.0](https://github.com/anis-marrouchi/agentx/compare/v0.401.0...v0.402.0) (2026-12-09)
 
 
