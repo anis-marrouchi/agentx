@@ -8,7 +8,7 @@ import { agentWorkspace, handleAdminApi, setRunningOfForTest, workspaceProblem }
 import { chmodSync } from "fs"
 import { wallSettingsTarget, isWallWrite } from "../src/daemon/wall-actions"
 import {
-  agmActsHtml, agmCreateSteps, agmEditSteps, agmEmptyHtml, agmFormHtml, agmFormOf, agmHeadHtml, agmPatchable, agmRemoveHtml, agmRowHtml, agmSlug, agmStatus, agmStatusHtml, agmTestHtml,
+  agmActsHtml, agmCreateSteps, agmEditSteps, agmEmptyHtml, agmFormHtml, agmFormOf, agmHeadHtml, agmPatchable, agmShellKey, agmRemoveHtml, agmRowHtml, agmSlug, agmStatus, agmStatusHtml, agmTestHtml,
   type AgmRow,
 } from "../src/daemon/ui/pages/wall-agents"
 import { LIVE, STATE, openWall } from "./wall-settings-harness"
@@ -606,5 +606,42 @@ describe("agmPatchable: the Agents page patches rows, not the page (#2890 C28)",
     expect(agmPatchable("<s>", "<t>", ["agents.mac"], ["agents.mac"])).toBe(false)
     expect(agmPatchable("<s>", "<s>", ["agents.mac"], ["agents.mac", "agents.box"])).toBe(false)
     expect(agmPatchable("<s>", "<s>", ["agents.box", "agents.mac"], ["agents.mac", "agents.box"])).toBe(false)
+  })
+
+  it("draws the page whole when the open menu opens, closes or moves, so it can close (#3198 review)", () => {
+    const k = (menu: string) => agmShellKey("<s>", menu)
+    expect(agmPatchable(k(""), k(""), ["agents.mac"], ["agents.mac"])).toBe(true)
+    expect(agmPatchable(k("ops"), k("ops"), ["agents.mac"], ["agents.mac"])).toBe(true)
+    expect(agmPatchable(k(""), k("ops"), ["agents.mac"], ["agents.mac"])).toBe(false)
+    expect(agmPatchable(k("ops"), k(""), ["agents.mac"], ["agents.mac"])).toBe(false)
+    expect(agmPatchable(k("ops"), k("cx"), ["agents.mac"], ["agents.mac"])).toBe(false)
+  })
+
+  it("open, then close the … menu: the row shows it closed (Escape, … again, click outside)", async () => {
+    const w = openWall({ hash: "#page=agents" })
+    await w.settle()
+    const page = (w: ReturnType<typeof openWall>) => w.el("wall-agents-page")!.innerHTML as string
+    const card = (w: ReturnType<typeof openWall>, id: string) => page(w).split(`id="agent-${id}"`)[1]?.split("</article>")[0] ?? ""
+    const menu = { "data-agm-act": "menu", "data-id": "ops" }
+    const closed = () => {
+      expect(card(w, "ops")).not.toContain('id="agm-menu"')
+      expect(card(w, "ops")).toMatch(/data-agm-act="menu"[^>]*aria-expanded="false"|aria-expanded="false"[^>]*data-agm-act="menu"/)
+    }
+    await w.click(menu)
+    expect(card(w, "ops")).toContain('id="agm-menu" role="menu"')
+    await w.key("Escape")
+    closed()
+    await w.click(menu)
+    await w.click(menu)
+    closed()
+    await w.click(menu)
+    await w.click({ "data-agm-outside": "1" })
+    closed()
+    // Row A open, then row B: only B is open, one #agm-menu on the page.
+    await w.click(menu)
+    await w.click({ "data-agm-act": "menu", "data-id": "cx" })
+    closed()
+    expect(card(w, "cx")).toContain('id="agm-menu" role="menu"')
+    expect(page(w).split('id="agm-menu"').length).toBe(2)
   })
 })

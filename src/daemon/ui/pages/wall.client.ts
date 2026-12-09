@@ -89,7 +89,7 @@ import { WALL_NUMBERS_SCRIPT } from "./wall-numbers.client"
 import { numPeriodText, numTargetText, numFmt, numCounts, numDeptCardsHtml, numDeptOf, numEsc, numFilter, numGroups, numJobHtml, numMerge, numRank, numRowHtml, numSourceText, numSparkSvg, numStatusHtml, numTagKinds, numTagsOf, numbersPageHtml, numFunnelHtml, numFunnelsPageHtml, numSwitchHtml } from "./wall-numbers"
 import { WALL_JOBLEDGER_SCRIPT } from "./wall-jobledger.client"
 import { WALL_AGENTS_SCRIPT } from "./wall-agents.client"
-import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable } from "./wall-agents"
+import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable, agmShellKey } from "./wall-agents"
 import { agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath } from "@/agents/agent-form"
 import { jlDetailHtml, jlDoorLabel, jlDoors, jlEsc, jlGroup, jlGroupHtml, jlHomeHtml, jlKidHtml, jlLinkHtml, jlMoves, jlName, jlPlain, jlQueueHtml, jlRowHtml, jlSpan, jlStamp, jlStates, jlTitle, jlTitleHtml, jlTone, jlWhen, jlLocalStamps, jobLedgerPageHtml } from "./wall-jobledger"
 import { computeFunnel, formatShare, funnelGroupValues, funnelSteps } from "@/numbers/funnel"
@@ -153,7 +153,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltEngineOf, ltRequestId, ltIssueRef, ltIsPath, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml })}
   ${injectFns({ ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltWorkersHtml })}
   ${injectFns({ mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml })}
-  ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable })}
+  ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable, agmShellKey })}
   ${injectFns({ jlEsc, jlSpan, jlName, jlWhen, jlLocalStamps, jlPlain, jlGroup, jlMoves, jlStamp, jlStates, jlDoors, jlDoorLabel, jlTone, jlTitle, jlTitleHtml, jlHomeHtml, jlLinkHtml, jlKidHtml, jlDetailHtml, jlRowHtml, jlGroupHtml, jlQueueHtml, jobLedgerPageHtml })}
 ${WALL_KEEP_SCRIPT}
 ${WALL_SYNC_SCRIPT}
@@ -1066,9 +1066,10 @@ ${HUB_NAV_SCRIPT}
     var p = agentsPageParts();
     var boxes = el.querySelectorAll ? el.querySelectorAll('[data-cap]') : [];
     var drawn = Array.prototype.map.call(boxes, function (b) { return b.getAttribute('data-cap'); });
-    if (!agmPatchable(el._agmShell, p.shell, drawn, p.lists.map(function (l) { return l.key; }))) {
+    var shell = agmShellKey(p.shell, AGM.menu || '');
+    if (!agmPatchable(el._agmShell, shell, drawn, p.lists.map(function (l) { return l.key; }))) {
       if (!setHtml(el, p.full)) return;
-      el._agmShell = p.shell;
+      el._agmShell = shell;
       // Each drawn row knows its HTML, so the next patch leaves it alone.
       if (el.querySelectorAll) el.querySelectorAll('[data-cap]').forEach(function (box, i) {
         var rows = (p.lists[i] && p.lists[i].rows) || [];

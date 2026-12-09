@@ -289,6 +289,14 @@ export function agmPatchable(drawnShell: string | undefined, shell: string, draw
   return drawnShell === shell && drawnBoxes.length === boxes.length && boxes.every((k, i) => drawnBoxes[i] === k)
 }
 
+/** The shell's key for agmPatchable: the shell plus the row whose "…" menu
+ *  is open. fdPatch keeps a row with an open menu as it is, so opening,
+ *  closing or moving the menu must draw the page whole, or the menu could
+ *  never close (#3198 review). */
+export function agmShellKey(shell: string, menu: string): string {
+  return shell + "\n<!--menu:" + menu + "-->"
+}
+
 /** No agent yet, or the list still loading (rows shaped like the list). */
 export function agmEmptyHtml(owner: boolean, loading: boolean): string {
   if (loading) return '<div class="agm-skel" aria-busy="true" aria-label="Loading agents">' + '<div class="agm-skel__row"><span></span><span></span></div>'.repeat(3) + "</div>"
