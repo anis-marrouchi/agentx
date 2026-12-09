@@ -46,6 +46,9 @@ export interface RunFiles {
   files: RunFile[]
   artifacts: Array<{ filename: string; mime: string }>
   attached: string[]
+  /** Where an attached file was saved, by its name, when the run's prompt
+   *  says ("- name: /path", assistant-upload.ts): it opens from there (#3186). */
+  attachedPaths?: Record<string, string>
   /** The run's folder compare is still going (#2777): read the record again. */
   comparing?: boolean
 }
@@ -171,6 +174,19 @@ export function attachedOf(texts: string[]): string[] {
   return out
 }
 
+/** Where each attached file was saved, by name: the "- name: /path" lines
+ *  a prompt with files carries (assistant-upload.ts withAttachedFiles and the
+ *  Hub chat's FILES THEY ATTACHED list). Only absolute paths. */
+export function attachedPathsOf(texts: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const t of texts || []) {
+    const re = /(?:^|\n)- ([^\n:]+): (\/[^\n]+)/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(String(t || "")))) if (!out[m[1].trim()]) out[m[1].trim()] = m[2].trim()
+  }
+  return out
+}
+
 /** Several runs' files as one list (a chat): ops and changes add up. */
 export function mergeRunFiles(all: RunFiles[]): RunFiles {
   const rank: Record<string, number> = { read: 0, edited: 1, wrote: 2 }
@@ -178,6 +194,7 @@ export function mergeRunFiles(all: RunFiles[]): RunFiles {
   const byPath = new Map<string, RunFile>()
   const artifacts: Array<{ filename: string; mime: string }> = []
   const attached: string[] = []
+  const attachedPaths: Record<string, string> = {}
   for (const r of all || []) {
     for (const f of r.files) {
       const g = byPath.get(f.path)
@@ -191,9 +208,10 @@ export function mergeRunFiles(all: RunFiles[]): RunFiles {
     }
     for (const a of r.artifacts) if (!artifacts.some((x) => x.filename === a.filename)) artifacts.push(a)
     for (const a of r.attached) if (attached.indexOf(a) < 0) attached.push(a)
+    for (const k in r.attachedPaths || {}) if (!attachedPaths[k]) attachedPaths[k] = r.attachedPaths![k]
   }
   const files = [...byPath.values()].sort((a, b) => rank[b.op] - rank[a.op] || a.path.localeCompare(b.path))
-  return { files, artifacts, attached }
+  return { files, artifacts, attached, ...(Object.keys(attachedPaths).length ? { attachedPaths } : {}) }
 }
 
 /** A file row's or button's icon, 14 px (lucide, src/daemon/ui/icons.ts). Shipped to the
@@ -221,8 +239,11 @@ export function wflErr(text: string, retry = ""): string {
     (retry ? `<button type="button" class="wcx__re" ${retry}>${wflIcon("retry")}Retry</button>` : "") + "</div>"
 }
 
-/** The Files tab: changed files, then read ones, artifacts, attachments, and the PR when there is one. */
-export function filesTabHtml(r: RunFiles, o: { key: string; changes?: { id: string; ref: string } | null; noRead?: boolean }): string {
+/** The Files tab: changed files, then read ones, artifacts, attachments, and the PR when there is one.
+ *  `open`: the machine and agent the files are on. With it, a sent or
+ *  attached file opens in a new tab through GET /api/task/artifact, and a
+ *  link opens as itself (#3186); without it they are listed only. */
+export function filesTabHtml(r: RunFiles, o: { key: string; changes?: { id: string; ref: string } | null; noRead?: boolean; open?: { node: string; agent: string } | null }): string {
   const esc = (s: unknown) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)
   const word: Record<string, string> = { wrote: "wrote", edited: "edited", read: "read" }
   const name = (p: string) => p.replace(/^.*\//, "")
@@ -232,8 +253,20 @@ export function filesTabHtml(r: RunFiles, o: { key: string; changes?: { id: stri
   r.files.forEach((f, i) => {
     rows.push(`<li><button type="button" class="wfl__i" data-cx="wfile" data-src="${esc(o.key)}" data-i="${i}" data-tip="${esc(f.path)}"><span class="wfl__op is-${esc(f.op)}">${wflIcon(f.op)}${esc(word[f.op])}</span><b>${esc(name(f.path))}</b><small>${esc(dir(f.path))}${f.n > 1 ? ` · ${f.n}×` : ""}</small></button></li>`)
   })
-  for (const a of r.artifacts) rows.push(`<li><span class="wfl__i"><span class="wfl__op is-art">${wflIcon("art")}file</span><b>${esc(a.filename)}</b><small>${a.mime ? `${esc(a.mime)} · ` : ""}sent with the answer</small></span></li>`)
-  for (const a of r.attached) rows.push(`<li><span class="wfl__i"><span class="wfl__op is-att">${wflIcon("att")}attached</span><b>${esc(a)}</b><small>you attached it</small></span></li>`)
+  // A link opens as itself; a file through the dashboard, from its machine.
+  const href = (file: string | null | undefined): string => {
+    if (!file) return ""
+    if (/^https?:\/\//i.test(file)) return file
+    return o.open ? "/api/task/artifact?" + new URLSearchParams({ node: o.open.node, agent: o.open.agent, file }).toString() : ""
+  }
+  const row = (url: string, tip: string, inner: string) => url
+    ? `<li><a class="wfl__i" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(tip)}">${inner}</a></li>`
+    : `<li><span class="wfl__i">${inner}</span></li>`
+  for (const a of r.artifacts) rows.push(row(href(a.filename), a.filename, `<span class="wfl__op is-art">${wflIcon("art")}file</span><b>${esc(a.filename)}</b><small>${a.mime ? `${esc(a.mime)} · ` : ""}sent with the answer</small>`))
+  for (const a of r.attached) {
+    const at = (r.attachedPaths && r.attachedPaths[a]) || (a.charAt(0) === "/" ? a : "")
+    rows.push(row(href(at), at || a, `<span class="wfl__op is-att">${wflIcon("att")}attached</span><b>${esc(a.replace(/^.*\//, ""))}</b><small>you attached it</small>`))
+  }
   if (!rows.length) return `<div class="ax-af-empty"><strong>No files yet</strong>The runs here read, wrote or attached none.<button type="button" class="wcx__re" data-cx="freload" data-src="${esc(o.key)}">Reload</button></div>`
   const changed = r.files.filter((f) => f.op !== "read").length
   // noRead: a list of what a run made, its reads kept apart (#2455).

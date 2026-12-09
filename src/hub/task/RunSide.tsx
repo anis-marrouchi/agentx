@@ -73,7 +73,7 @@ export default function RunSide({ runs, taskNode, live, run, now, nameOf, watche
             </Button>
           </div>
           {!src ? <p className="ax-wall__empty text-[13px]">No machine to read this run from.</p>
-            : <Artifacts key={shown.taskId} task={shown.taskId} files={files} live={going} loading={rec.isLoading} error={rec.error} onReload={reload} />}
+            : <Artifacts key={shown.taskId} task={shown.taskId} at={src} files={files} live={going} loading={rec.isLoading} error={rec.error} onReload={reload} />}
         </section>
       )}
       {past && <TaskRuns runs={runs} taskNode={taskNode} live={live} run={run} now={now} nameOf={nameOf} part="past" watched={watched} onWatch={onWatch} onOpen={setPicked} />}
@@ -83,8 +83,8 @@ export default function RunSide({ runs, taskNode, live, run, now, nameOf, watche
 
 /** One run's artifacts: what it made, what it only read one click away, and
  *  one file opened in place with a Back to the list (FilesPanel.tsx's way). */
-function Artifacts({ task, files, live, loading, error, onReload }: {
-  task: string; files: RunFiles | null; live: boolean; loading: boolean; error: unknown; onReload: () => void
+function Artifacts({ task, at, files, live, loading, error, onReload }: {
+  task: string; at: StreamRun; files: RunFiles | null; live: boolean; loading: boolean; error: unknown; onReload: () => void
 }) {
   const split = useMemo(() => (files ? splitRunFiles(files) : null), [files])
   const [open, setOpen] = useState<{ list: "made" | "read"; path: string } | null>(null)
@@ -124,7 +124,7 @@ function Artifacts({ task, files, live, loading, error, onReload }: {
   const read = split?.read.files.length ?? 0
   return (
     <div data-shell="files" className="flex flex-col gap-2">
-      {markup(runArtifactsHtml(split?.made ?? null, "run:" + task, live))}
+      {markup(runArtifactsHtml(split?.made ?? null, "run:" + task, live, { node: at.node, agent: at.agent }))}
       {read ? (
         <Button variant="ghost" size="xs" className="-ml-2 self-start text-muted-foreground" aria-expanded={showRead} onClick={() => setShowRead((s) => !s)}>
           <Icon name={showRead ? "chevron-down" : "chevron-right"} className="size-3.5" />Files it only read ({read})
