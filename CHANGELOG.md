@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.404.0](https://github.com/anis-marrouchi/agentx/compare/v0.403.0...v0.404.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** agent filter on Tasks and Waiting, names on rows ([#3189](https://github.com/anis-marrouchi/agentx/issues/3189)) ([#3199](https://github.com/anis-marrouchi/agentx/issues/3199)) ([b39a34f](https://github.com/anis-marrouchi/agentx/commit/b39a34f4659a52a793fb75016437e34599d6ff07))
+
+
+### Performance Improvements
+
+* **plans:** no plan nudge while the step's agent is on the request ([#3200](https://github.com/anis-marrouchi/agentx/issues/3200)) ([79d885f](https://github.com/anis-marrouchi/agentx/commit/79d885ff6e9e232a6851418aaf15fc39e46f456d)), closes [#2891](https://github.com/anis-marrouchi/agentx/issues/2891)
+
 ## [0.403.0](https://github.com/anis-marrouchi/agentx/compare/v0.402.2...v0.403.0) (2026-12-09)
 
 
