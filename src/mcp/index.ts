@@ -731,6 +731,7 @@ const TOOLS = [
         on: { type: "string", description: "waiting: on whom or what." },
         until: { type: "string", description: "waiting: until when (an ISO time if you know it). Past it, the one who asked is told." },
         why: { type: "string", description: "blocked: why." },
+        jobId: { type: "string", description: "Only for another job a wake run listed as due too: that job's id. Leave out for this run's own job." },
       },
       required: ["state"],
     },
