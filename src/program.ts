@@ -71,6 +71,7 @@ import { memory as memoryCmd } from "@/commands/memory"
 import { serve } from "@/commands/serve"
 import { demo } from "@/commands/demo"
 import { exec as execCmd } from "@/commands/exec"
+import { bench as benchCmd } from "@/commands/bench"
 import { whatsapp } from "@/commands/whatsapp"
 import { content } from "@/commands/content"
 import { mirage } from "@/commands/mirage"
@@ -198,6 +199,8 @@ const ADVANCED = [
   mirage,
   // One-shot task for scripts and benchmarks
   execCmd,
+  // Benchmark baselines: freeze a window's runs as fixed numbers and cases
+  benchCmd,
   // Deprecated — superseded by `agentx attach`
   chat,
 ]
