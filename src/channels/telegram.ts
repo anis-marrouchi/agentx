@@ -48,6 +48,13 @@ export function mediaSendSpec(chatId: string, media: OutMedia, replyTo?: string)
   return { method, params }
 }
 
+/** A media url that is a file on this machine (an absolute path or file://),
+ *  sent as an upload: the Bot API only fetches http(s) urls itself. Pure. */
+export function localMediaPath(url: string): string | null {
+  if (url.startsWith("file://")) return decodeURI(url.slice("file://".length))
+  return url.startsWith("/") ? url : null
+}
+
 export interface TelegramUpdate {
   update_id: number
   message?: {
@@ -619,7 +626,8 @@ export class TelegramAdapter implements ChannelAdapter {
     }
     if (msg.media) {
       const { method, params } = mediaSendSpec(msg.chatId, msg.media, msg.replyTo)
-      const result = await this.apiCall(token, method, params)
+      const local = localMediaPath(msg.media.url)
+      const result = local ? await this.apiUpload(token, method, params, msg.media.url, local, msg.media.fileName) : await this.apiCall(token, method, params)
       const id = String(result.result?.message_id || "")
       this.recordOutboundShadow(msg.chatId, id, `[${msg.media.type}] ${msg.media.url}`, msg.agentId, msg.accountId)
       if (!msg.text?.trim()) return id
@@ -1459,6 +1467,20 @@ export class TelegramAdapter implements ChannelAdapter {
       throw new Error(`Telegram API error: ${res.status} ${text}`)
     }
 
+    return res.json()
+  }
+
+  /** apiCall with the media field's local file uploaded (#3181 PR 2). */
+  private async apiUpload(token: string, method: string, params: Record<string, unknown>, url: string, path: string, fileName?: string): Promise<any> {
+    if (!existsSync(path)) throw new Error(`Telegram media: no file at ${path}`)
+    const form = new FormData()
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined) continue
+      if (v === url) form.append(k, new Blob([readFileSync(path)]), fileName || path.split("/").pop() || "file")
+      else form.append(k, typeof v === "string" ? v : JSON.stringify(v))
+    }
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", body: form })
+    if (!res.ok) throw new Error(`Telegram API error: ${res.status} ${await res.text()}`)
     return res.json()
   }
 }

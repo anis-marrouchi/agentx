@@ -269,7 +269,8 @@ async function runningIntentPath(): Promise<{ path?: string[]; graphWeight?: num
 function postingAgentId(channel: string, args: Record<string, unknown>): string | undefined {
   const named = args.agentId as string | undefined
   if (named) return named
-  return channel === "gitlab" ? process.env.AGENTX_AGENT_ID || undefined : undefined
+  // To the owner, the running agent: its told row and a voice talk name it (#3181).
+  return channel === "gitlab" || channel === "owner" ? process.env.AGENTX_AGENT_ID || undefined : undefined
 }
 
 /** Test seams. `_reset…` drops the memoized value so a caller can change
@@ -541,21 +542,34 @@ const TOOLS = [
   {
     name: "agentx_send",
     description:
-      "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
+      "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). " +
+      "To send the OWNER something (a result, a picture, a question) use channel 'owner' and no chatId: the daemon sends it where he is now (a live voice talk, the desktop, the phone app, else Telegram) and says where it went. Do not pick his channel yourself. " +
+      "For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
     inputSchema: {
       type: "object" as const,
       properties: {
         channel: {
           type: "string",
-          description: "Target channel: telegram, whatsapp, gitlab, discord",
+          description: "Target channel: owner (where the owner is now), telegram, whatsapp, gitlab, discord",
         },
         chatId: {
           type: "string",
-          description: 'Chat ID. Telegram: numeric ("-1001234567890"). GitLab: "group/project:issue:123". WhatsApp: "+phone@s.whatsapp.net".',
+          description: 'Chat ID; leave it out for channel "owner". Telegram: numeric ("-1001234567890"). GitLab: "group/project:issue:123". WhatsApp: "+phone@s.whatsapp.net".',
         },
         text: {
           type: "string",
-          description: "Message text to send",
+          description: "Message text to send (with media: the caption).",
+        },
+        media: {
+          type: "object",
+          description: "Optional file to send with it: {type: image|document|audio|video, url (https or a local file path), caption?, fileName?}.",
+          properties: {
+            type: { type: "string", enum: ["image", "document", "audio", "video"] },
+            url: { type: "string" },
+            caption: { type: "string" },
+            fileName: { type: "string" },
+          },
+          required: ["type", "url"],
         },
         agentId: {
           type: "string",
@@ -1766,6 +1780,8 @@ async function handleToolCall(
       let channel = args.channel as string | undefined
       let chatId = args.chatId as string | undefined
       let text = args.text as string | undefined
+      // To the owner the daemon picks the chat (#3181 PR 2).
+      if (channel === "owner" && !chatId) chatId = "main"
 
       // Elicit missing required params
       if (!channel || !chatId || !text) {
@@ -1794,7 +1810,7 @@ async function handleToolCall(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // An agent's own message in the chat: it counts as its reply (#1892).
-        body: JSON.stringify({ channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true }),
+        body: JSON.stringify({ channel, chatId, text, ...(args.media ? { media: args.media } : {}), agentId: postingAgentId(channel, args), countsAsReply: true }),
       })
       const data = await res.json().catch(() => ({})) as any
       // Never "ok" in place of a missing ID: that hid lost GitLab notes (#984).

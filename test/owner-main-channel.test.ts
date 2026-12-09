@@ -5,7 +5,8 @@ import path from "path"
 import Database from "better-sqlite3"
 import { DEFAULT_TELL_SETTINGS, OwnerGate, ToldLedger, type TellSettings } from "../src/notify/told"
 import { ReachMarks } from "../src/notify/reach"
-import { MAIN_FRESH_MS, mainChannel, mainChannelLine } from "../src/notify/main-channel"
+import { MAIN_FRESH_MS, mainChannel, mainChannelLine, ownerAddress } from "../src/notify/main-channel"
+import { localMediaPath } from "../src/channels/telegram"
 import { announceInTalk, announcePrompt, type AnnounceTalk } from "../src/notify/talk-announce"
 import { MessageRouter } from "../src/channels/router"
 import { sendResultText } from "../src/daemon/send-answer"
@@ -263,5 +264,42 @@ describe("the live talk announces at a pause", () => {
     expect(commentary()[0].content).toContain("Artist sent the owner a message")
     expect(said).toEqual([true])
     s.stop("close_requested")
+  })
+})
+
+describe("owner address (#3181 PR 2)", () => {
+  const stops = ["push:default", "telegram:default", "ntfy:default"]
+  const up = () => true
+
+  it("sends voice, desktop and Telegram to Telegram, the phone app to the push", () => {
+    expect(ownerAddress({ main: { channel: "voice", agentId: "pm-agent" }, stops, up })).toEqual({ channel: "telegram", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "desktop", seenAt: NOW }, stops, up })).toEqual({ channel: "telegram", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "telegram" }, stops, up })).toEqual({ channel: "telegram", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops, up })).toEqual({ channel: "push", chatId: "default" })
+  })
+
+  it("never sends a file to the push", () => {
+    expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops, up, media: true })).toEqual({ channel: "telegram", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops: ["push:default", "ntfy:default"], up, media: true })).toBeNull()
+  })
+
+  it("falls back to the first owner address that is up", () => {
+    const down = (ch: string) => ch !== "telegram"
+    expect(ownerAddress({ main: { channel: "telegram" }, stops, up: down })).toEqual({ channel: "push", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "voice" }, stops: ["telegram:123"], up })).toEqual({ channel: "telegram", chatId: "123" })
+    expect(ownerAddress({ main: { channel: "telegram" }, stops: [], up })).toBeNull()
+  })
+
+  it("says where it went in the agent's answer", () => {
+    expect(sendResultText(true, { messageId: "7", sentTo: "telegram, picked for the owner's main channel (voice)" }))
+      .toBe("Message sent. ID: 7\nSent to telegram, picked for the owner's main channel (voice).")
+  })
+})
+
+describe("telegram local media", () => {
+  it("treats absolute paths and file urls as uploads, http urls as links", () => {
+    expect(localMediaPath("/tmp/a b.png")).toBe("/tmp/a b.png")
+    expect(localMediaPath("file:///tmp/a%20b.png")).toBe("/tmp/a b.png")
+    expect(localMediaPath("https://x.test/a.png")).toBeNull()
   })
 })

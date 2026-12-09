@@ -1,4 +1,4 @@
-import type { PresenceRow } from "./reach"
+import { stopChannel, stopChat, type PresenceRow } from "./reach"
 
 // --- The owner's main channel right now (#3181, Anis voice 12-09) ---
 //
@@ -57,4 +57,37 @@ export function mainChannelLine(m: MainChannel, agentName: (id: string) => strin
     case "phone": return "Main channel: the phone app."
     default: return "Main channel: Telegram."
   }
+}
+
+// --- Where a message "to the owner" goes (#3181 PR 2) ---
+//
+// An agent that writes to the owner names no channel (agentx_send with
+// channel "owner"): the daemon picks the owner address that reaches the
+// main channel. Voice and desktop go to Telegram: the talk announcer says
+// a text at a pause (files still land in Telegram), and Telegram's desktop
+// app shows it on the computer. The phone app takes the push. A file
+// never goes to the push, which cannot carry it. Nothing preferred is up:
+// the first owner address that is.
+
+const PREFER: Record<MainChannelName, string[]> = {
+  voice: ["telegram"],
+  desktop: ["telegram"],
+  phone: ["push", "telegram"],
+  telegram: ["telegram"],
+}
+const TEXT_ONLY = new Set(["push", "ntfy"])
+
+export function ownerAddress(input: {
+  main: MainChannel
+  /** The owner addresses, "channel:chatId", in ladder order. */
+  stops: string[]
+  up: (channel: string) => boolean
+  media?: boolean
+}): { channel: string; chatId: string } | null {
+  const usable = input.stops.filter((s) => input.up(stopChannel(s)) && !(input.media && TEXT_ONLY.has(stopChannel(s))))
+  for (const ch of PREFER[input.main.channel]) {
+    const stop = usable.find((s) => stopChannel(s) === ch)
+    if (stop) return { channel: ch, chatId: stopChat(stop) }
+  }
+  return usable[0] ? { channel: stopChannel(usable[0]), chatId: stopChat(usable[0]) } : null
 }
