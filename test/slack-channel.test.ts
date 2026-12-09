@@ -123,6 +123,9 @@ describe("SlackAdapter inbound", () => {
     await adapter.handleFrame(frame({ type: "message", channel: "C1", user: "U1", text: "chatter", ts: "3.3" }))
     expect(got).toHaveLength(0)
     await adapter.handleFrame(frame({ type: "app_mention", channel: "C1", user: "U1", text: "<@UBOT> start", ts: "3.4" }))
+    // Not answered yet: a follow-up without a mention is dropped.
+    await adapter.handleFrame(frame({ type: "message", channel: "C1", user: "U1", text: "too early", ts: "3.41", thread_ts: "3.4" }))
+    await adapter.send({ channel: "slack", chatId: "C1:3.4", text: "on it" })
     await adapter.handleFrame(frame({ type: "message", channel: "C1", user: "U1", text: "and more", ts: "3.5", thread_ts: "3.4" }))
     await adapter.handleFrame(frame({ type: "message", channel: "C1", user: "U1", text: "other thread", ts: "3.6", thread_ts: "9.9" }))
     expect(got.map((m) => [m.text, m.group?.id])).toEqual([["start", "C1:3.4"], ["and more", "C1:3.4"]])
@@ -139,6 +142,14 @@ describe("SlackAdapter inbound", () => {
     const guest = await started({ allowFrom: ["T1"] })
     await guest.adapter.handleFrame(frame({ type: "message", channel_type: "im", channel: "D3", user: "U8", team: "T2", text: "hi", ts: "4.3" }))
     expect(guest.got).toHaveLength(0)
+  })
+
+  it("drops a sender with no team fields even when allowFrom names our team", async () => {
+    const { adapter, got, logs } = await started({ allowFrom: ["T_OURS"] })
+    const ev = { type: "message", channel_type: "im", channel: "D4", user: "U9", text: "hi", ts: "4.4" }
+    await adapter.handleFrame(JSON.stringify({ type: "events_api", envelope_id: "env-E44", payload: { event_id: "E44", team_id: "T_OURS", event: ev } }))
+    expect(got).toHaveLength(0)
+    expect(logs.some((l) => l.includes("U9 not in allowFrom"))).toBe(true)
   })
 
   it("keeps to the channels list when one is set", async () => {

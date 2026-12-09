@@ -205,9 +205,10 @@ export class SlackAdapter implements ChannelAdapter {
     if (this.stopped || this.reconnecting) return
     this.reconnecting = true
     try {
+      // 1 s base doubling per attempt, plus up to one base of jitter, capped at 60 s.
       const base = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** this.attempts)
       this.attempts++
-      await this.sleep(Math.round(base / 2 + (base / 2) * this.random()))
+      await this.sleep(Math.min(MAX_BACKOFF_MS, Math.round(base + base * this.random())))
     } finally {
       this.reconnecting = false
     }
@@ -243,11 +244,11 @@ export class SlackAdapter implements ChannelAdapter {
       this.seenEvents.add(eventId)
     }
     const event = frame.payload?.event
-    if (event) await this.handleEvent(event, frame.payload?.team_id)
+    if (event) await this.handleEvent(event)
   }
 
   /** Why an event is dropped, or the message to route. Public for tests. */
-  toIncoming(event: any, teamId?: string): { msg?: IncomingMessage; drop?: string } {
+  toIncoming(event: any): { msg?: IncomingMessage; drop?: string } {
     if (event.type !== "message" && event.type !== "app_mention") return { drop: `event ${event.type}` }
     if (event.subtype && event.subtype !== "thread_broadcast" && event.subtype !== "file_share") return { drop: `subtype ${event.subtype}` }
     if (!event.user || event.user === this.botUserId) return { drop: "own or userless message" }
@@ -269,13 +270,14 @@ export class SlackAdapter implements ChannelAdapter {
       if (!mentioned && !followUp) return { drop: "channel message without a mention" }
     }
 
-    const team = event.user_team || event.team || teamId
+    // Only the sender's own team counts: no team field means no team match,
+    // so a Slack Connect guest never passes as one of ours (#2118 note).
+    const team = event.user_team || event.team
     if (!this.allowed(event.user, team)) return { drop: `sender ${event.user} not in allowFrom` }
 
     this.seenMessages.add(key)
     if (isDm) this.dmChannels.set(event.user, channel)
     const root = threadTs || ts
-    if (!isDm) this.answeredThreads.add(`${channel}:${root}`)
     const msg: IncomingMessage = {
       id: ts,
       channel: "slack",
@@ -303,8 +305,8 @@ export class SlackAdapter implements ChannelAdapter {
     })
   }
 
-  private async handleEvent(event: any, teamId?: string): Promise<void> {
-    const { msg, drop } = this.toIncoming(event, teamId)
+  private async handleEvent(event: any): Promise<void> {
+    const { msg, drop } = this.toIncoming(event)
     if (!msg) {
       if (drop && !drop.startsWith("already") && !drop.startsWith("own")) this.log(`[slack] dropped: ${drop}`)
       return
