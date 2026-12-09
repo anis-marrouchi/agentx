@@ -369,6 +369,7 @@ import { assistantChat, claudeVoiceRuns, liveSessionFactory, liveSettingsChanged
 import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
+import { TalkRecordStore } from "@/voice/live/talk-records"
 import { listSystemVoices } from "@/voice/system-voices"
 import { VoiceMeshProxy } from "@/daemon/voice-mesh-proxy"
 import { VoiceTalkService } from "@/daemon/voice-talk-api"
@@ -478,6 +479,8 @@ export class AgentXDaemon {
   /** The orb's live talks (#2796): /voice/live, and the seconds they used. */
   private voiceLive: VoiceLiveRoute | null = null
   private liveUsage = new LiveUsageStore()
+  /** Each live talk, saved when it ends (#2979). */
+  private talkRecords = new TalkRecordStore()
   private attachSweep?: ReturnType<typeof setInterval>
   /** Sends notices no run picked up within the hour (agents/notices.ts). */
   private noticeSweep?: ReturnType<typeof setInterval>
@@ -5517,6 +5520,7 @@ export class AgentXDaemon {
         config: () => this.config,
         askUrl: selfAskUrl(host, port),
         usage: this.liveUsage,
+        records: this.talkRecords,
         log: (line) => this.log(line),
         chat: (agent) => {
           const store = this.assistantStore()

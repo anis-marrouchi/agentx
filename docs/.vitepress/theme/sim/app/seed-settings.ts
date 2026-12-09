@@ -18,7 +18,7 @@ import type { ApprovalSettings, RequestSettings } from "../../../../../src/hub/s
 import type { Token } from "../../../../../src/hub/settings/system-data"
 import type { Grant } from "../../../../../src/hub/settings/GuestsPane"
 import type { WfRun, Workflow } from "../../../../../src/hub/workflows"
-import type { SeedCtx, SeedRead, SeedWrite } from "./seed-types"
+import type { SeedAgent, SeedCtx, SeedRead, SeedWrite } from "./seed-types"
 import {
   ACTIONS, DAY, HOUR, activity, approvalSettings, baseConfig, cast, doctor, errors, iso, overview, requestSettings,
   rotations, routing, tokens, wikiNotes, workflowRuns, workflows,
@@ -119,6 +119,30 @@ function cost(ctx: SeedCtx, cfg: any, q: URLSearchParams) {
   return { generatedAt: iso(ctx.now), kpis: { spendToday: since(1), spend7d: since(7) }, days }
 }
 
+/** One saved live talk with a guest (#2979), as hub-talks-routes.ts sends it. */
+function demoTalk(ctx: SeedCtx) {
+  const [host, guest] = ctx.agents
+  const start = ctx.now - 2 * HOUR
+  const at = (s: number) => iso(start + s * 1000)
+  const you = (s: number, text: string) => ({ at: at(s), speaker: "owner", name: "You", text })
+  const by = (a: SeedAgent, s: number, text: string) => ({ at: at(s), speaker: a.id, name: a.name, text })
+  const members = [host, guest].filter(Boolean).map((a) => ({ id: a.id, name: a.name }))
+  const lines = [
+    you(0, "What is left before the shop opens on Friday?"),
+    by(host, 6, "Two things: the price list and the delivery slots."),
+    ...(guest ? [you(21, "Ask the other agent about the slots."), by(guest, 30, "The slots are set: nine to noon, then two to six.")] : []),
+    you(48, "Good. Send me the price list tonight."),
+    by(host, 54, "I will send it by eight."),
+  ]
+  return { id: "live-demo-friday-open", agent: host.id, members, via: "orb" as const, startedAt: at(0), endedAt: at(70), reason: "close_requested", lines }
+}
+
+function talksReply(path: string, ctx: SeedCtx) {
+  const talk = demoTalk(ctx)
+  if (path === "/api/admin/wall/talks") return { talks: [{ ...talk, lines: talk.lines.length }] }
+  return path === `/api/admin/wall/talks/${talk.id}` ? { talk } : undefined
+}
+
 /** A few demo ideas, newest first: two open, one started, one dropped. */
 function ideasReply(ctx: SeedCtx) {
   const at = (h: number) => iso(ctx.now - h * HOUR)
@@ -205,6 +229,8 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
   // Ideas (#2156): the owner's inbox and what Start can pick (hub-ideas-routes.ts).
   if (path === "/api/admin/wall/ideas") return ideasReply(ctx)
   if (path === "/api/admin/wall/ideas/choices") return { agents: Object.entries(cfg.agents || {}).map(([id, a]: [string, any]) => ({ id, name: a?.name || id })), projects: ["example/shop", "example/site"] }
+  // Talks (#2979): saved live talks (hub-talks-routes.ts), one with a guest.
+  if (path.startsWith("/api/admin/wall/talks")) return talksReply(path, ctx)
   // Settings › Menu and the side menu (hub-menu-routes.ts handleHubMenu).
   if (path === "/api/admin/wall/menu") return menuReply(v.menu, v.menuSaved)
   // Jobs › wiki notes (the daemon's /wiki/notes, proxied).

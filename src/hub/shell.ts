@@ -65,6 +65,10 @@ export const SHELL_MORE: Readonly<Partial<Record<HubShowItem, ShellNavItem>>> = 
  *  the menu is saved, search (⌘K) finds it. */
 export const SHELL_IDEAS: ShellNavItem = { id: "ideas", label: "Ideas", icon: "lightbulb", href: "#page=home&pane=ideas" }
 
+/** The owner's saved live talks (#2979). Owner only and not in the menu:
+ *  search (⌘K) finds it, and each saved talk's link opens it. */
+export const SHELL_TALKS: ShellNavItem = { id: "talks", label: "Talks", icon: "mic", href: "#page=home&pane=talks" }
+
 /** The pages the agents list now shows (#2101 R1: one live list): what is
  *  running (Running now), the live sessions (Sessions, the old Live) and
  *  every run (Activity). They are not drawn in the menu, saved or not; ⌘K
@@ -110,7 +114,7 @@ function defaultNav(view: HubLayoutView, owner: boolean): ShellNav {
     if (IN_AGENT_LIST.has(item.id)) hidden.push(item)
     else if (view.show[id]) more.push(item)
   }
-  if (owner) hidden.push(SHELL_IDEAS)
+  if (owner) hidden.push(SHELL_IDEAS, SHELL_TALKS)
   return { main: [...SHELL_MAIN], more, hidden, foot: owner ? [SHELL_SETTINGS] : [] }
 }
 
@@ -180,6 +184,7 @@ export function menuNav(m: ShellMenu, owner: boolean, view?: HubLayoutView): She
     const item = pageItem(page)
     if (item && !shown.has(item.id) && (owner || item.id !== SHELL_IDEAS.id)) { shown.add(item.id); hidden.push(item) }
   }
+  if (owner) hidden.push(SHELL_TALKS)
   // A group header with nothing under it is not drawn.
   const kept = main.filter((i, n) => !i.group || (n + 1 < main.length && !main[n + 1].group))
   const more: ShellNavItem[] = []

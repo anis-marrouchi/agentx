@@ -47,6 +47,7 @@ import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, type OrbSocket } from "./session"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
+import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 import { SentenceCutter, speakable } from "../sentences"
 import { isLiveNoise } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
@@ -172,6 +173,8 @@ export interface ClaudeVoiceDeps {
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
   speak: (text: string, signal: AbortSignal, onPcm: (pcm: Buffer) => void) => Promise<void>
   usage: LiveUsageStore
+  /** Where the talk is saved when it ends (#2979); absent: not saved. */
+  records?: TalkRecordStore
   log: (line: string) => void
   endpointer?: EndpointerOptions
   now?: () => number
@@ -251,10 +254,13 @@ export class ClaudeVoiceSession {
   private quietSince = 0
   private startedAt: number
   private now: () => number
+  /** Who said what, saved when the talk ends (#2979). */
+  private talk: TalkLog
 
   constructor(private orb: OrbSocket, private d: ClaudeVoiceDeps) {
     this.now = d.now ?? Date.now
     this.startedAt = this.now()
+    this.talk = new TalkLog({ id: d.agent, name: d.name || d.agent }, this.now)
     this.ep = new Endpointer(d.endpointer)
     orb.on("message", (data, isBinary) => {
       if (isBinary) { this.audio(data); return }
@@ -334,11 +340,24 @@ export class ClaudeVoiceSession {
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
+    this.saveTalk(reason)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${seconds} s of audio, ${this.turns} turn(s)`)
     // Levels and counts only, never audio or words: to tune the near gate.
     const st = this.ep.stats
     this.d.log(`[voice-live] ${this.id} room: floor ${st.floor.toFixed(4)}, owner ${st.owner ? st.owner.toFixed(4) : "not learned"}, `
       + `far voices kept out ${st.farStarts}, dropped turns ${this.dropped.empty} empty + ${this.dropped.noise} noise`)
+  }
+
+  /** Saves who said what; a failure is logged, the talk has ended anyway. */
+  private saveTalk(reason: string): void {
+    if (!this.d.records) return
+    try {
+      if (this.d.records.save(this.talk.record({ id: this.id, agent: this.d.agent, via: this.d.via ?? "orb", reason }))) {
+        this.d.log(`[voice-live] ${this.id} talk saved: /hub#page=home&pane=talks&open=${this.id}`)
+      }
+    } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} talk not saved: ${e?.message ?? e}`)
+    }
   }
 
   get open(): boolean { return !this.ended }
@@ -351,6 +370,7 @@ export class ClaudeVoiceSession {
   addGuest(guest: VoiceGuest): boolean {
     if (this.ended || guest.id === this.d.agent) return false
     this.guests.set(guest.id, guest)
+    this.talk.join({ id: guest.id, name: guest.name || guest.id })
     this.d.log(`[voice-live] ${this.id} ${guest.id} joined the talk as a guest`)
     this.members()
     return true
@@ -524,7 +544,10 @@ export class ClaudeVoiceSession {
       return
     }
     // Words from the owner: the near gate learns how loud they speak.
-    if (!failed) this.ep.learnOwner(level)
+    if (!failed) {
+      this.ep.learnOwner(level)
+      this.talk.add(TALK_OWNER, "You", heard, endAt)
+    }
     // The owner spoke: a word one agent handed another drops, and the
     // agents may hand it on again (#3075).
     this.ownerAt = this.now()
@@ -835,6 +858,7 @@ export class ClaudeVoiceSession {
           // Who says it, when it is a guest (#3075), so the orb can show them.
           this.text(t.agent === this.d.agent ? { type: "said", text: line } : { type: "said", text: line, agent: t.agent, name: this.nameOf(t.agent) })
           t.said = t.said ? `${t.said} ${line}` : line
+          this.talk.add(t.agent, this.nameOf(t.agent), line)
           if (this.guests.size) this.room.add(t.agent, line)
         }
         try { this.orb.send(b) } catch { /* the orb is gone */ }

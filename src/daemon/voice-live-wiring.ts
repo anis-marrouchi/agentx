@@ -9,6 +9,7 @@ import type { DaemonConfig } from "./config"
 import { LiveSession, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
+import type { TalkRecordStore } from "@/voice/live/talk-records"
 import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
@@ -147,6 +148,8 @@ export function liveSessionFactory(o: {
   config: () => DaemonConfig
   askUrl: string
   usage: LiveUsageStore
+  /** Where each talk is saved when it ends (#2979). */
+  records?: TalkRecordStore
   log: (line: string) => void
   /** The agent's chat; none when the node has no SQLite. */
   chat?: (agent: string) => LiveChat | undefined
@@ -183,6 +186,7 @@ export function liveSessionFactory(o: {
     const instructions = call ? callInstructions(base, call.opener) : base
     return new LiveSession(socket, {
       qwen: { ...qwen, instructions, voice: qwen.voice ?? liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      name, ...(o.records ? { records: o.records } : {}),
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -348,6 +352,7 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
 /** The Claude voice engine: the jobs' providers hear and speak, the agent answers. */
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
+  records?: TalkRecordStore
   deliver?: (agent: string, answer: string) => void
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
@@ -363,6 +368,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     guestOf: (a) => voiceGuestOf(cfg, a, keyOf),
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
+    ...(o.records ? { records: o.records } : {}),
     ...(opener ? { opener } : {}),
     ...(o.deliver ? { deliver: o.deliver } : {}),
   })

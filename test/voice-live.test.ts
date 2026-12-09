@@ -7,6 +7,7 @@ import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
 import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
+import { TalkRecordStore } from "../src/voice/live/talk-records"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
 import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
 import { claimOnly, liveInstructions, personaOf, withoutClaims, withoutFiller, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
@@ -66,7 +67,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; records?: TalkRecordStore } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -78,6 +79,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     claimGuardMs: opts.claimGuardMs ?? 20,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
+    ...(opts.records ? { records: opts.records, name: "Coder" } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
   })
   return { s, orb, logs, store, get qwen() { return qwen } }
@@ -465,6 +467,19 @@ describe("a live talk", () => {
     expect(t.orb.events.at(-1)).toEqual({ type: "end", reason: "connection_lost", fallback: true })
     expect(t.orb.closed).toBe(true)
     expect(t.store.list()[0]).toMatchObject({ seconds: 42, reason: "connection_lost", agent: "coder", model: "qwen-audio-3.1-live" })
+  })
+
+  it("a dropped connection still saves the talk heard so far (#2979)", async () => {
+    const d = mkdtempSync(join(tmpdir(), "live-talks-")); dirs.push(d)
+    const records = new TalkRecordStore(d)
+    const t = session({ records })
+    await t.s.start()
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "Who are you?" })
+    t.qwen.emit({ type: "session.output_transcript.delta", delta: "I'm Coder." })
+    t.qwen.drop()
+    const r = records.get(t.s.id)!
+    expect(r).toMatchObject({ agent: "coder", reason: "connection_lost", via: "orb" })
+    expect(r.lines.map((l) => `${l.name}: ${l.text}`)).toEqual(["You: Who are you?", "Coder: I'm Coder."])
   })
 
   it("a rate limit mid-talk is said (C6)", async () => {

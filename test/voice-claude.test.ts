@@ -8,6 +8,7 @@ import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, opene
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
+import { TalkRecordStore } from "../src/voice/live/talk-records"
 import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, claudeVoiceWorkChat, liveCallOf, liveSessionFactory, talkModelOf, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -46,6 +47,7 @@ async function until(cond: () => boolean, limit = 200): Promise<void> {
 let dirs: string[] = []
 afterEach(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
 const usage = () => { const d = mkdtempSync(join(tmpdir(), "cv-")); dirs.push(d); return new LiveUsageStore(join(d, "usage.jsonl")) }
+const talks = () => { const d = mkdtempSync(join(tmpdir(), "cvt-")); dirs.push(d); return new TalkRecordStore(d) }
 
 describe("Endpointer", () => {
   it("finds a turn: start after speech, end after 800 ms of quiet, with the pre-roll", () => {
@@ -776,6 +778,37 @@ describe("ClaudeVoiceSession", () => {
     expect(s.open).toBe(false)
   })
 
+  it("stop saves the talk: who spoke, in order, with times, and logs its Hub link (#2979)", async () => {
+    const records = talks()
+    const { s, orb, said, logs } = session({ records, name: "Hakim" })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 2)
+    orb.say(JSON.stringify({ type: "stop" }))
+    const r = records.get(s.id)!
+    expect(r).toMatchObject({ agent: "pm-agent", via: "orb", reason: "close_requested", members: [{ id: "pm-agent", name: "Hakim" }] })
+    expect(r.lines.map((l) => `${l.name}: ${l.text}`)).toEqual(["You: what is on my list", "Hakim: Two things. The release and the review."])
+    expect(Date.parse(r.lines[0].at)).toBeLessThanOrEqual(Date.parse(r.lines[1].at))
+    expect(logs).toContain(`[voice-live] ${s.id} talk saved: /hub#page=home&pane=talks&open=${s.id}`)
+  })
+
+  it("a talk where nothing was said is not saved, and a failed save never stops the end (#2979)", async () => {
+    const records = talks()
+    const quiet = session({ records })
+    await quiet.s.start()
+    quiet.orb.say(JSON.stringify({ type: "stop" }))
+    expect(records.list()).toEqual([])
+    const broken = { save: () => { throw new Error("disk full") } } as unknown as TalkRecordStore
+    const t = session({ records: broken })
+    await t.s.start()
+    talk(t.orb)
+    await until(() => t.said.length === 2)
+    t.orb.say(JSON.stringify({ type: "stop" }))
+    expect(t.orb.closed).toBe(true)
+    expect(t.store.list()).toHaveLength(1)
+    expect(t.logs).toContain(`[voice-live] ${t.s.id} talk not saved: disk full`)
+  })
+
   it("a talk the phone relay opened is counted under phone (#2823)", async () => {
     const { s, orb, store } = session({ via: "phone" })
     await s.start()
@@ -1156,6 +1189,19 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       expect(delivered).toEqual(["pm-agent: Three PRs are open."])
       expect(t.said).toEqual(["On it."])
       expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
+    })
+
+    it("an idle talk the agent ends is saved too, with why it ended (#2979)", async () => {
+      const records = talks()
+      const t = handing({ deliver: () => {}, idleEndMs: 60, records })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      await until(() => !t.s.open, 2_000)
+      const r = records.get(t.s.id)!
+      expect(r.reason).toBe("agent_ended")
+      expect(r.lines.map((l) => l.speaker)).toEqual(["owner", "pm-agent"])
+      t.finish("Done.")
     })
 
     it("no talk model, the agent's own turn still working: the talk ends as agent_ended, the turn is not stopped and its answer is delivered", async () => {

@@ -50,6 +50,8 @@ import { handleSituationsPanel } from "./situations-panel"
 import { hubMenuCatalog, renderWallPage, WALL_LIVE_HREF } from "./ui/pages/wall"
 import { handleHubMenu, hubMenuDeps, isHubMenuPath } from "./hub-menu-routes"
 import { handleHubIdeas, ideasDeps, isHubIdeasPath } from "./hub-ideas-routes"
+import { hubTalksReply, isHubTalksPath } from "./hub-talks-routes"
+import { TalkRecordStore } from "@/voice/live/talk-records"
 import { WALL_COST_HREF } from "./ui/pages/wall-cost"
 import { HUB_NAME, HUB_NEEDS_YOU, HUB_PATH, hubRedirect } from "./ui/hub-name"
 import { hubReactOn } from "./ui/hub-react"
@@ -1127,6 +1129,13 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   if (isHubIdeasPath(path)) {
     if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
     await handleHubIdeas(req, res, path, method, ideasDeps(process.cwd(), () => ctx.config.dashboard?.wall?.projects ?? []))
+    return
+  }
+  // Saved live talks (#2979): read only, owner only.
+  if (isHubTalksPath(path)) {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    const r = hubTalksReply(method, path, new TalkRecordStore())
+    sendJson(res, r.status, r.body)
     return
   }
   if (isWallActionPath(path)) {
