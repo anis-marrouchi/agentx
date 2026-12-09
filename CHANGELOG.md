@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.401.0](https://github.com/anis-marrouchi/agentx/compare/v0.400.1...v0.401.0) (2026-12-09)
+
+
+### Features
+
+* **daemon:** self-care archives old conversations to a place you own ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914) PR 2) ([#3021](https://github.com/anis-marrouchi/agentx/issues/3021)) ([1315d69](https://github.com/anis-marrouchi/agentx/commit/1315d69f575eae40a6250b99ddd795e025e88f82))
+
+
+### Bug Fixes
+
+* **session-monitor:** clamp action minutes and default when instead of discarding the review ([#3149](https://github.com/anis-marrouchi/agentx/issues/3149)) ([a0359d4](https://github.com/anis-marrouchi/agentx/commit/a0359d47ab89c6de7f125e96430109b0b39d5609)), closes [#3148](https://github.com/anis-marrouchi/agentx/issues/3148)
+
 ## [0.400.1](https://github.com/anis-marrouchi/agentx/compare/v0.400.0...v0.400.1) (2026-12-09)
 
 
