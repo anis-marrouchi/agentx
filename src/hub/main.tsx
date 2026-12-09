@@ -15,6 +15,7 @@ import { LiveProvider } from "./live-react"
 import { LiveStream } from "./live"
 import { ideaLinkHash } from "./ideas"
 import { shellLandingHash } from "./shell"
+import { requestLinkHash } from "./waiting"
 import { taskEarlyRead, type TaskEarly } from "./task/early"
 import { taskThreadQuery } from "./task/task-data"
 
@@ -25,10 +26,13 @@ if (el) {
   // as it came (the old script has already turned a bare /hub into its chat
   // page). replace(): Back does not return to it; the old script follows
   // the hashchange.
-  // A task's link back to its idea (`/hub#idea=<id>`, #2156) opens Ideas.
+  // A task's link back to its idea (`/hub#idea=<id>`, #2156) opens Ideas;
+  // `/hub#page=requests&id=<id>` opens that item in Waiting on you (#3092).
   const came = window.AX_HUB_HASH ?? location.hash
-  const landing = ideaLinkHash(came, boot.pages) ?? shellLandingHash(came, boot)
+  const landing = ideaLinkHash(came, boot.pages) ?? requestLinkHash(came, boot.pages) ?? shellLandingHash(came, boot)
   if (landing) location.replace(landing)
+  // The same link followed with the Hub already open.
+  window.addEventListener("hashchange", () => { const h = requestLinkHash(location.hash, boot.pages); if (h) location.replace(h) })
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false, retry: 1 } } })
   // Opened on the Task page (req-01M8CTCW): its code loads now, and its read,
   // which the /hub document sent before the old Hub's reads (early.ts), fills

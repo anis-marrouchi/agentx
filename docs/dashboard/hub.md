@@ -213,17 +213,20 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
 *Demo data; your items will differ.*
 
 1. **Browser:** in the simple shell, select **Waiting on you** in the side menu.
-2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), the title, the question, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
-3. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
+2. **Find one:** type in **Search what waits** above the list to keep only the items that hold every word you type: in the title, the question, the agent's name or the request's id. **Esc** clears it. The chips under it keep one kind (**All**, **Decision**, **Request** and so on, each with its count). **Closed as superseded – Agree?** keeps the requests an agent closed because newer work replaced them, which now wait for your yes.
+3. **Agree with many at once:** when the list shows requests closed as superseded, a line above it offers **Agree with all N**, for the ones shown (narrow them with the search first). It asks once: **Close N requests as superseded**, then **Close N** closes them all. A request that could not be closed is named under it, with the reason. To disagree with one, open it and select **Disagree: reply on the task**.
+4. **Open one by its link:** `/hub#page=requests&id=<id>` opens that one item, by the request's id (`req-…`) or the item's key. One already answered says **No longer waiting**.
+5. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), the title, the question, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
+6. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
 
    ![An opened decision: the question, what Yes and No do, and when to answer by](/screenshots/hub-automations/waiting-open.png)
 
-4. **Answer it there:** **Yes**, **No** or a choice, or **Later**. A request offers **Pick it up again** or **Close it**, and **Open the task** opens its [Task page](#open-a-requests-task-page). A Yes that sends or publishes outside (WhatsApp, email, a post) asks you once more. The answer goes to the agent that asked at once, and the list comes back.
-5. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. When two or more requests are not finished, they are one step at the end: **Restart all**, **Close all** (it asks once more) or **One by one**. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
+7. **Answer it there:** **Yes**, **No** or a choice, or **Later**. A request offers **Pick it up again** or **Close it** (one closed as superseded offers **Agree, close it**), and **Open the task** opens its [Task page](#open-a-requests-task-page). A Yes that sends or publishes outside (WhatsApp, email, a post) asks you once more. The answer goes to the agent that asked at once, and the list comes back.
+8. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. When two or more requests are not finished, they are one step at the end: **Restart all**, **Close all** (it asks once more) or **One by one**. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
 
    ![Go through them: one item at a time, with what is left](/screenshots/hub-automations/waiting-wizard.png)
 
-6. **Phone:** the list and the opened item fill the screen.
+9. **Phone:** the list and the opened item fill the screen.
 
    ![Waiting on you on a phone](/screenshots/hub-automations/waiting-phone.png)
    ![An opened item with choices on a phone](/screenshots/hub-automations/waiting-open-phone.png)
