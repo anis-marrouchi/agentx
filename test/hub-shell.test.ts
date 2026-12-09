@@ -38,7 +38,8 @@ describe("shell side menu per layout", () => {
       expect(ids([...nav.main, ...nav.more])).not.toEqual(expect.arrayContaining(["activity"]))
       expect(ids([...nav.main, ...nav.more])).not.toEqual(expect.arrayContaining(["sessions"]))
       // Ideas (#2156): the owner's, found by search until the menu is saved.
-      expect(ids(nav.hidden)).toEqual(["activity", "sessions", "ideas"])
+      // Queue (#3177): the owner's, found by search.
+      expect(ids(nav.hidden)).toEqual(["activity", "sessions", "ideas", "queue"])
       expect(ids(shellNav(v, { owner: false }).hidden)).toEqual(["activity", "sessions"])
     }
   })
