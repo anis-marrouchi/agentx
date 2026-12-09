@@ -13,7 +13,7 @@ export const CHANNELS_ROWS = [
   { id: "sl-bot", label: "Slack bot token", help: "The .env variable that holds the xoxb- token", words: "xoxb secret", open: "ch-tab-slack" },
   { id: "sl-app", label: "Slack app token", help: "The .env variable that holds the xapp- token", words: "xapp socket mode secret", open: "ch-tab-slack" },
   { id: "sl-agent", label: "Slack default agent", help: "Who answers in Slack", words: "slack agent binding", open: "ch-tab-slack" },
-  { id: "sl-allow", label: "Slack: who may write", help: "Slack user or team ids, or * for anyone. Empty: every message is dropped", words: "allow allowFrom user team id people", open: "ch-tab-slack" },
+  { id: "sl-allow", label: "Who may write in Slack", help: "Slack user or team ids, or * for anyone. Empty: every message is dropped", words: "allow allowFrom user team id people", open: "ch-tab-slack" },
   { id: "sl-channels", label: "Slack channels", help: "Only these channel ids. Empty: every channel the bot is in", words: "channel ids limit", open: "ch-tab-slack,sl-adv" },
   { id: "sl-scopes", label: "Slack app scopes", help: "What the Slack app must be allowed", words: "chat:write app_mentions history connections:write", open: "ch-tab-slack,sl-adv" },
   { id: "ch-discord", label: "Discord", help: "Answers when @-mentioned in channels, and always in direct messages", words: "bot connect on off", open: "ch-tab-discord" },
