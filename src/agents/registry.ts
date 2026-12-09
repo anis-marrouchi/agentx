@@ -2356,6 +2356,12 @@ export class AgentRegistry {
     return this.workLanes.lastActivity(agentId, requestId)
   }
 
+  /** A run of `agentId` on the owner's request holds its lane now, in any
+   *  chat (#2891): a wake for that request would run beside it. */
+  requestRunLive(agentId: string, requestId: string): boolean {
+    return this.workLanes.held(agentId, requestId)
+  }
+
   /** The lease a run of `agentId` on this named home will hold, or null:
    *  the lease is on, the agent runs here, and the home names its project.
    *  A hand-off with no lease keeps its own wait for the run ahead

@@ -386,6 +386,28 @@ describe("nudges", () => {
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 1 })
   })
 
+  it("does not count a nudge that only replaced one still held for the agent's next run (#2891)", async () => {
+    await sweep()
+    clock += 31 * MIN
+    const merged = async (agentId: string, text: string) => { turns.push({ agentId, text }); return "merged" as const }
+    const res = await sweep({ tellAgent: merged })
+    expect(res.nudged).toBe(0)
+    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0, lastNudgeAt: clock })
+    expect(plans.events("req-1").filter((e) => e.kind === "nudge-held")).toHaveLength(1)
+    // The stall time counts from the held nudge.
+    clock += 10 * MIN
+    expect((await sweep({ tellAgent: merged })).nudged).toBe(0)
+    expect(turns).toHaveLength(2)
+  })
+
+  it("counts a nudge held as a new line: the agent reads it (#2891)", async () => {
+    await sweep()
+    clock += 31 * MIN
+    const res = await sweep({ tellAgent: async () => "held" as const })
+    expect(res.nudged).toBe(1)
+    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 1 })
+  })
+
   it("does not nudge a step whose agent reports progress", async () => {
     await sweep()
     clock += 25 * MIN

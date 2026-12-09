@@ -502,6 +502,7 @@ export interface DelegationWiring {
   onDone?: DelegationDeps["onDone"]
   callbackNote?: DelegationDeps["callbackNote"]
   onRelayFailed?: DelegationDeps["onRelayFailed"]
+  holdResult?: DelegationDeps["holdResult"]
 }
 
 /** Where a message for `channel` goes on this machine: its own adapter,
@@ -689,6 +690,7 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
     onDone: w.onDone,
     callbackNote: w.callbackNote,
     onRelayFailed: w.onRelayFailed,
+    holdResult: w.holdResult,
     // A sender's last ended send stays its next send's session as long as
     // any chat session lives (session.staleMinutes).
     senderKeyMs: w.config.session.staleMinutes * 60_000,

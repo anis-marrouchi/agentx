@@ -42,7 +42,10 @@ export interface PlanSweepDeps {
   settings: PlanSettings
   /** Start a turn on an agent. Fire and forget: the check never waits on
    *  a model. Throws when the turn could not even be asked for. */
-  tellAgent?: (agentId: string, text: string, request: RequestRecord, step: PlanStep, kind: WakeKind) => Promise<void>
+  /** Resolves "held" when the turn was kept for the agent's next run
+   *  instead of starting one, "merged" when it only replaced such a line
+   *  still waiting (requests/wake-gate.ts, #2891). */
+  tellAgent?: (agentId: string, text: string, request: RequestRecord, step: PlanStep, kind: WakeKind) => Promise<void | "held" | "merged">
   /** Tell an agent something that is not a step of its own (#2739: a step
    *  moved away from it). A failure never blocks a step. */
   tellNotice?: (agentId: string, text: string, request: RequestRecord) => Promise<void>
@@ -515,8 +518,8 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
     if (!deps.tellAgent) return false
     plans.updateStep(r.id, s.idx, { dispatchedAt: now, updatedAt: now })
     try {
-      await deps.tellAgent(s.agentId, dispatchText(r, steps, s), r, s, "plan-dispatch")
-      plans.event(r.id, s.idx, "dispatched", s.agentId, now)
+      const held = await deps.tellAgent(s.agentId, dispatchText(r, steps, s), r, s, "plan-dispatch")
+      plans.event(r.id, s.idx, "dispatched", held ? `${s.agentId} (held for its next run)` : s.agentId, now)
       requests.touch(r.id, now)
       result.dispatched++
     } catch (e: any) {
@@ -548,7 +551,16 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
   plans.updateStep(r.id, s.idx, { nudges: nudge, lastNudgeAt: now })
   const quietMinutes = (now - quietSince) / MINUTE
   try {
-    await deps.tellAgent(s.agentId, nudgeText(r, steps, s, quietMinutes, nudge, settings.maxNudges), r, s, "plan-nudge")
+    const held = await deps.tellAgent(s.agentId, nudgeText(r, steps, s, quietMinutes, nudge, settings.maxNudges), r, s, "plan-nudge")
+    // It only replaced a nudge still waiting for the agent's next run
+    // (#2891): nothing new reached the agent, so it does not count toward
+    // the block. The stall time counts from now. A new held line counts:
+    // the agent reads it.
+    if (held === "merged") {
+      plans.updateStep(r.id, s.idx, { nudges: s.nudges })
+      plans.event(r.id, s.idx, "nudge-held", `${s.agentId}: kept for its next run, quiet ${Math.round(quietMinutes)} min`, now)
+      return false
+    }
     plans.event(r.id, s.idx, "nudged", `${s.agentId}, nudge ${nudge} of ${settings.maxNudges}, quiet ${Math.round(quietMinutes)} min`, now)
     // The plan is followed: the request is not quiet.
     requests.touch(r.id, now)

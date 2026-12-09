@@ -211,6 +211,7 @@ import { jobsOn } from "@/jobs/doors"
 import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
 import { MAX_NOTICES } from "@/agents/notices"
+import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
 import { forgeCommitReader, forgeReader } from "@/requests/checkers/issue"
 import { proofChecker, type ProofChecker } from "@/requests/proof-check"
@@ -1005,9 +1006,14 @@ export class AgentXDaemon {
             // so the tracker links the run; a job in the chat it runs in.
             // Both carry the wake mark: the run waits for a slot, never
             // in a chat's queue.
-            start: (job, text) => this.registry.execute({
-              agentId: job.assignee, message: text, context: job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job),
-            }).then((res) => ({ error: res.error })),
+            start: (job, text) => {
+              // A job wake is the agent's wake run too: request wakes due
+              // in the window after it are held for its next run (#2891).
+              this.requestGate().noteWake(job.assignee)
+              return this.registry.execute({
+                agentId: job.assignee, message: text, context: job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job),
+              }).then((res) => ({ error: res.error }))
+            },
             hasAgent: (id) => !!this.registry.getAgent(id),
             // Its other chats' latest notes (#2467 item 10); the chat the
             // wake runs in is left out, its run has that history.
@@ -1357,6 +1363,10 @@ export class AgentXDaemon {
       },
       callbackNote: (rec) => this.config.requests.enabled ? this.requests?.tracker.closingNote(rec.id) : undefined,
       onRelayFailed: (rec, result, reason) => this.requests?.tracker.relayFailed(rec, result.text, reason),
+      // The answer to an agent's own send joins its next run when it had a
+      // wake run in the window (#2891 C).
+      holdResult: (rec, text, failed) => this.requestGate().holdResult(rec.caller, `dlg:${rec.id}`,
+        `[answer to your send ${rec.id} from ${rec.callee}; if it is cut short, read it with agentx_lookup handoff=${rec.id}] ${text}`, failed),
     })
     // Delegation links without their agent (#1520): from the table, which
     // now holds the old log too.
@@ -3242,6 +3252,8 @@ export class AgentXDaemon {
   private requestsSweeping = false
   /** The daemon-owned wake of jobs (src/jobs/wake.ts, #1861). */
   private jobWake: JobWake | null = null
+  /** One request wake run per agent per window (src/requests/wake-gate.ts, #2891). */
+  private wakeGate: RequestWakeGate | null = null
   /** Jobs handed to other nodes, read from those nodes (src/jobs/mesh.ts). */
   private jobMesh: JobMesh | null = null
   /** Status drift (#1138 step F): its last check, and one at a time. */
@@ -3747,7 +3759,9 @@ export class AgentXDaemon {
   /** A turn on a plan step, in the request's own chat. Fire and forget,
    *  like a pick-up. A turn that could not start comes back as { error }:
    *  the step is blocked and the owner told. */
-  private async planTurn(requests: AttachedRequests, agentId: string, text: string, r: RequestRecord, step: PlanStep, kind: WakeKind): Promise<void> {
+  private async planTurn(requests: AttachedRequests, agentId: string, text: string, r: RequestRecord, step: PlanStep, kind: WakeKind): Promise<void | "held" | "merged"> {
+    const gate = this.requestGate().decide(agentId, kind, r.id, text, step.idx)
+    if (!gate.run) return gate.merged ? "merged" : "held"
     const fail = (error: string) => {
       const cur = requests.plans.step(step.requestId, step.idx)
       if (cur?.state === "active") blockStep(requests.store, requests.plans, cur, `could not hand it to ${agentId}: ${error}`, Date.now())
@@ -3880,6 +3894,7 @@ export class AgentXDaemon {
         // failure blocks no step.
         tellNotice: async (agentId, text, r) => {
           if (!this.registry.getAgent(agentId)) return
+          if (!this.requestGate().decide(agentId, "plan-reassign", r.id, text).run) return
           void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), "plan-reassign") })
             .then((res) => { if (res?.error && !isQueued(res.error)) this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${res.error}`) })
             .catch((e: any) => this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${e?.message ?? e}`))
@@ -4262,6 +4277,7 @@ export class AgentXDaemon {
    *  pick-up chat, so the run is linked to it and a failure brings it
    *  back. Fire and forget: the check never waits on a model. */
   private tellRequestAgent(requests: AttachedRequests, agentId: string, text: string, r: RequestRecord, kind: WakeKind = "pickup"): void {
+    if (!this.requestGate().decide(agentId, kind, r.id, text).run) return
     // execute() does not reject: a turn that could not start comes
     // back as { error } with no run events, so it is read here.
     void this.registry.execute({
@@ -4274,6 +4290,36 @@ export class AgentXDaemon {
       pickupEnded(requests.store, r, { error: e?.message ?? String(e) }, Date.now(), agentId)
       this.log(`[requests] ${r.id}: turn on ${agentId} failed: ${e?.message ?? e}`)
     })
+  }
+
+  /** The request wake gate (#2891), made once. Held lines are notices of
+   *  the agent, keyed by request step; one whose request closed, or whose
+   *  step finished or moved to another agent, is dropped at delivery. */
+  private requestGate(): RequestWakeGate {
+    if (this.wakeGate) return this.wakeGate
+    const notices = this.registry.notices
+    this.wakeGate = new RequestWakeGate({
+      batchMinutes: () => this.config.requests?.jobs?.wake?.batchMinutes ?? DEFAULT_WAKE_SETTINGS.batchMinutes,
+      busyOn: (agentId, requestId) => this.registry.isChatBusy(agentId, PICKUP_CHANNEL, requestId) || this.registry.requestRunLive(agentId, requestId),
+      hold: (agentId, key, text, first) => {
+        if (!this.registry.getAgent(agentId)) return false
+        const had = notices.has(agentId, key)
+        notices.add(agentId, key.startsWith("dlg:") ? "a hand-off" : "the requests check", text, { key, act: true, max: 2500, ...(first ? { first: true } : {}) })
+        return had ? "replaced" : "new"
+      },
+      log: this.log,
+    })
+    notices.setStale((agentId, n) => {
+      const held = parseHeldKey(n.key)
+      const requests = this.requests
+      if (!held || !requests) return false
+      const r = requests.store.get(held.requestId)
+      if (!r || !OPEN_STATES.includes(r.state as OpenState)) return true
+      if (held.step === null) return false
+      const step = requests.plans.step(held.requestId, held.step)
+      return !step || FINISHED_STEP_STATES.includes(step.state) || step.agentId !== agentId
+    })
+    return this.wakeGate
   }
 
   /** Reach (#1138 step B): presence, seen/answered marks, the urgent
@@ -5685,6 +5731,9 @@ export class AgentXDaemon {
 
     this.startSensors()
 
+    // Made now, so held request lines kept across a restart are checked
+    // for staleness before any run takes them (#2891).
+    this.requestGate()
     // Notices nobody's run picked up within the hour go as one run, so a
     // quiet agent still gets them (agents/notices.ts).
     this.noticeSweep = setInterval(() => {
@@ -5698,12 +5747,18 @@ export class AgentXDaemon {
         // Taken now, not when the run gets its slot: a run that ends before
         // that (an attached session, a paused agent) would leave them here
         // and this sweep would start another run every minute (#2121).
+        const work = this.registry.notices.hasWork(agentId)
         const notes = this.registry.notices.take(agentId)
+        // Every one was out of date (held request work that moved, #2891).
+        if (!notes) continue
+        // This run is the agent's batched wake: request wakes due in the
+        // next window join its notices (#2891).
+        this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
           message: "Notices that waited for your next run are above.",
           notices: notes,
-          context: { channel: "a2a", sender: "agent", chatId: "notices" },
+          context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,
         }).catch((e: any) => this.log(`[notices] ${agentId}: ${e?.message ?? e}`))
       }
