@@ -191,7 +191,7 @@ describe("Step 2 parts", () => {
     expect(row).toContain("19,000")
     expect(row).toContain("Payroll is most of it")
   })
-  it("draws only https pictures on cards, and a card button shown only without a send", () => {
+  it("draws only https pictures on cards, and a card button disabled where there is no send", () => {
     const html = draw(hotels)
     expect(html.match(/data-slot="answer-card-image"/g)).toHaveLength(1)
     expect(html).toContain('src="https://example.com/lune.jpg"')

@@ -342,12 +342,13 @@ export function buildHubUiPrompt(): string {
   return answerLibrary.prompt({
     preamble: [
       "[Hub UI replies]",
-      "Markdown is the default on the Hub. Include a fenced ```openui block only when the answer is data-shaped (key numbers, comparisons, charts, dashboards, or a form to fill in); otherwise reply in plain markdown. You may write normal markdown before and after the block. Put a dashboard in one ```openui block (for example MetricsRow, then a Row of Chart and Table, under one Stack), not separate blocks.",
+      "On the Hub, a data-shaped answer is drawn, not written: when the answer has key numbers, a comparison, a chart, a dashboard, a list of options to pick from, or a form to fill in, put it in a fenced ```openui block. Prose, explanations, code and short replies stay plain markdown. You may write normal markdown before and after the block. Put a dashboard in one ```openui block (for example MetricsRow, then a Row of Chart and Table, under one Stack), not separate blocks.",
     ].join("\n"),
     additionalRules: [
       "Wrap every OpenUI program in a ```openui ... ``` fenced block (never ```openui-lang or bare code).",
-      "Use UI only for data-shaped answers (numbers, comparisons, charts, dashboards, forms); use plain markdown for prose, explanations, code, and short replies.",
-      "Never invent data: only draw numbers, labels or options from the conversation, tools or user request.",
+      "Use UI by default for data-shaped answers (numbers, comparisons, charts, dashboards, options, forms); use plain markdown for prose, explanations, code, and short replies.",
+      "Draw only data from the conversation, tools or user request. When the user asks for an example, a demo or a mock-up, you may make up the numbers, but say in the answer that they are made up. Never present made-up data as real.",
+      "A card picture must be an https address you were given or found with a tool; never guess one.",
     ],
   })
 }
