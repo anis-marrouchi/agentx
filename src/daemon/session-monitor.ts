@@ -24,7 +24,9 @@ const item = z.object({ text: z.string().max(2000), evidence: z.string().max(100
 export const reviewSchema = z.object({
   summary: z.string().min(1).max(1000),
   warnings: z.array(item).max(20),
-  actions: z.array(item.extend({ when: z.enum(["now", "later"]), minutes: z.number().int().min(1).max(480).default(10), effort: z.enum(["low", "medium", "high"]).default("medium"), needsHuman: z.boolean().default(true) })).max(20),
+  // A stray estimate (minutes 0, 2.5, 900) or a missing `when` used to throw
+  // away the whole review: 3,279 of 9,080 in one week. Coerce the field, keep the review.
+  actions: z.array(item.extend({ when: z.enum(["now", "later"]).default("later"), minutes: z.number().default(10).transform(m => Math.min(480, Math.max(1, Math.round(m)))), effort: z.enum(["low", "medium", "high"]).default("medium"), needsHuman: z.boolean().default(true) })).max(20),
   decisions: z.array(item).max(20),
   friction: z.array(item).max(20),
   context: z.array(item).max(20),

@@ -76,6 +76,15 @@ describe("session monitor", () => {
     const review = parseReview(JSON.stringify({ ...result, links: [{ label: "bad", url: "javascript:alert(1)" }, { label: "good", url: "https://example.com/task" }, { label: "relative", url: "/task/1" }] }))
     expect(review.links).toHaveLength(2)
   })
+  it.each([[0, 1], [-5, 1], [2.5, 3], [2.4, 2], [900, 480], [480, 480], [7, 7]])("keeps the review when an action has minutes %s (becomes %s)", (minutes, expected) => {
+    const review = parseReview(JSON.stringify({ ...result, actions: [{ ...result.actions[0], minutes }] }))
+    expect(review.actions[0].minutes).toBe(expected)
+  })
+  it("defaults a missing when to later and missing minutes to 10", () => {
+    const { when: _when, minutes: _minutes, ...rest } = result.actions[0]
+    const review = parseReview(JSON.stringify({ ...result, actions: [rest] }))
+    expect(review.actions[0]).toMatchObject({ when: "later", minutes: 10 })
+  })
   it("plans its two hot scans on indexes, never on full rows", () => {
     const { db } = fixture()
     const plan = (sql: string) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(r => r.detail).join("\n")
