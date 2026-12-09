@@ -2941,6 +2941,17 @@ export const daemonConfigSchema = z.object({
     intervalMinutes: z.number().int().min(1).default(5),
     /** Under this much free disk the npm/pnpm caches and old releases go. */
     lowDiskMB: z.number().int().min(0).default(5120),
+    /** Old claude/codex conversations moved to a place you own
+     *  (self-care-archive.ts). No destination: nothing is archived. */
+    archive: z.object({
+      /** card: suggest it, act on a tap; auto: do it when disk is low; off. */
+      mode: z.enum(["card", "auto", "off"]).default("card"),
+      olderThanDays: z.number().int().min(1).default(30),
+      destination: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("ssh"), host: z.string().min(1), path: z.string().min(1) }),
+        z.object({ kind: z.literal("folder"), path: z.string().min(1) }),
+      ]).optional(),
+    }).default({}),
   }).default({}),
   /** What the node reports about its own environment (src/node-env,
    *  #1531): GET /api/node, `agentx node` and the MCP tool `agentx_node`. */
