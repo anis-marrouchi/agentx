@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.409.0](https://github.com/anis-marrouchi/agentx/compare/v0.408.2...v0.409.0) (2026-12-09)
+
+
+### Features
+
+* **jobs:** job_events outbox + job.state on the bus, state table in shadow ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194)) ([#3224](https://github.com/anis-marrouchi/agentx/issues/3224)) ([0c556e4](https://github.com/anis-marrouchi/agentx/commit/0c556e42bec7ac81063251a04dd519402d7c495d))
+* **routing:** `agentx routing check` says whether each job model row holds ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3218](https://github.com/anis-marrouchi/agentx/issues/3218)) ([cca2b16](https://github.com/anis-marrouchi/agentx/commit/cca2b164a995f37569d1a62f8a48d261e089cd8e))
+
+
+### Bug Fixes
+
+* **workflows:** stop the run when a branch port leads nowhere ([#3203](https://github.com/anis-marrouchi/agentx/issues/3203)) ([#3205](https://github.com/anis-marrouchi/agentx/issues/3205)) ([5bda7d9](https://github.com/anis-marrouchi/agentx/commit/5bda7d99bacbe33b35a540816c33663e5d3e0b98))
+
 ## [0.408.2](https://github.com/anis-marrouchi/agentx/compare/v0.408.1...v0.408.2) (2026-12-09)
 
 
