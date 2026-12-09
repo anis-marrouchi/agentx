@@ -289,6 +289,9 @@ export const RETIRED_PAGES: Record<string, string> = {
   "/places": HUB_PATH,
 }
 
+/** Daemon GET routes the Hub reads on its own origin, passed on as they are. */
+export const DAEMON_READS: ReadonlySet<string> = new Set(["/api/incidents", "/api/queue"])
+
 export interface Ctx {
   boards: BoardConfig[]
   sources: Map<string, WorkSource>
@@ -648,15 +651,18 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     }
     return
   }
-  // The Hub's incident toasts (IncidentToasts.tsx) read the daemon's open
-  // incidents. Owner only, like the toasts; the dashboard's token goes on.
-  if (method === "GET" && path === "/api/incidents") {
+  // Daemon reads the Hub makes on its own origin: the incident toasts
+  // (IncidentToasts.tsx) and the Queue page (ShellQueue.tsx, #3192) read
+  // the daemon's open incidents and its run queue. Owner only; the
+  // dashboard's token goes on. A daemon route the Hub reads that is not
+  // passed on here is a 404 in the desktop app (#3192 review).
+  if (method === "GET" && DAEMON_READS.has(path)) {
     if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
     try {
       const headers: Record<string, string> = {}
       if (ctx.config.dashboard.token) headers["Authorization"] = `Bearer ${ctx.config.dashboard.token}`
       const daemonUrl = ctx.config.dashboard.daemonUrl.replace(/\/+$/, "")
-      const r = await fetch(`${daemonUrl}/api/incidents`, { headers, signal: AbortSignal.timeout(5_000) })
+      const r = await fetch(`${daemonUrl}${path}`, { headers, signal: AbortSignal.timeout(5_000) })
       sendJson(res, r.status, await r.json().catch(() => ({ error: `HTTP ${r.status}` })))
     } catch (e: any) {
       sendJson(res, 502, { error: "daemon unreachable", message: e.message || String(e) })
