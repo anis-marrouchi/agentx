@@ -3654,6 +3654,20 @@ Show one trace with its full ordered step log. For a new Claude Code conversatio
 | `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
 | `--json` | — | Emit JSON. |
 
+### `agentx trace flow [taskId]`
+
+Draw one run as a flow: what woke it, what filled the prompt of its first model call, each model call with its tokens, time and cost, the tools each call used, and the reply. It ends with checks that the calls add up to what AgentX recorded for the run. With `--check`, count how many of the newest runs add up exactly. Reads the trace database and the agents' Claude Code logs; changes nothing. Guide: [See where a run spends its tokens](../jobs/run-flow.md).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--cwd <cwd>` | current folder | Working directory; holds `agentx.json`, which names each agent's workspace. |
+| `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
+| `--json` | — | Emit JSON (with `--check`, the report). |
+| `--check` | — | Check the newest runs instead of drawing one. Exits 1 when any run does not add up. |
+| `--since <since>` | `7d` | With `--check`: from when (`24h`, `7d`, or an ms epoch). |
+| `--limit <n>` | `100` | With `--check`: how many runs, newest first. Each run reads a log, so keep it small on a busy machine. |
+| `--agent <id>` | — | With `--check`: one agent's runs only. |
+
 ### `agentx trace replay <taskId>`
 
 Re-run a recorded task against the current agent config.

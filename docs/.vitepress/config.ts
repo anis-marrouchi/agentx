@@ -132,6 +132,7 @@ const groups = [
     { text: "Run a health check", link: "/help/doctor" },
     { text: "Stop a mistake from coming back", link: "/jobs/retro" },
     { text: "See what keeps going wrong", link: "/jobs/failure-signals" },
+    { text: "See where a run spends its tokens", link: "/jobs/run-flow" },
     { text: "Understand costs", link: "/help/costs" },
   ] },
   { text: "Go deeper", collapsed: true, items: [
