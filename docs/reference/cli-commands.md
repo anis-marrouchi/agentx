@@ -3663,6 +3663,7 @@ Draw one run as a flow: what woke it, what filled the prompt of its first model 
 | `--cwd <cwd>` | current folder | Working directory; holds `agentx.json`, which names each agent's workspace. |
 | `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
 | `--json` | — | Emit JSON (with `--check`, the report). |
+| `--sources` | — | Under each box, say where its numbers come from. A cost shown as `~$` is an estimate. |
 | `--check` | — | Check the newest runs instead of drawing one. Exits 1 when any run does not add up. |
 | `--since <since>` | `7d` | With `--check`: from when (`24h`, `7d`, or an ms epoch). |
 | `--limit <n>` | `100` | With `--check`: how many runs, newest first. Each run reads a log, so keep it small on a busy machine. |
