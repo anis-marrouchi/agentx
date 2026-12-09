@@ -679,7 +679,7 @@ export class MessageRouter {
     // messages are off, still strip it so raw markup never reaches the chat.
     // Explicit rich fields from the caller win — the text is left alone.
     if (
-      (msg.channel === "telegram" || msg.channel === "whatsapp") &&
+      (msg.channel === "telegram" || msg.channel === "whatsapp" || msg.channel === "slack") &&
       msg.text?.includes("agentx:ui") && !msg.buttons && !msg.poll && !msg.media
     ) {
       const { cleanText, ui } = extractUiDirective(msg.text)

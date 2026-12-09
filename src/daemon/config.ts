@@ -757,6 +757,21 @@ const channelsConfigSchema = z.object({
       retentionDays: z.number().int().min(0).default(0),
     }).default({}),
   }).default({}),
+  /** Slack (#2118): one bot per machine over Socket Mode. Tokens only as
+   *  "${VAR}" with the value in .env (literalSecretProblems). */
+  slack: z.object({
+    enabled: z.boolean().default(false),
+    botToken: z.string().optional(),
+    appToken: z.string().optional(),
+    /** The agent that answers when no `@agent` is named. */
+    agentBinding: z.string().optional(),
+    /** Slack user ids (U…), team ids (T…) or "*". Empty: every message is dropped. */
+    allowFrom: z.array(z.string()).optional(),
+    /** Only these channel ids. Empty: every channel the bot was invited to. */
+    channels: z.array(z.string()).optional(),
+    /** Take replies in a thread the bot is in without a new mention. */
+    threadFollowUps: z.boolean().default(true),
+  }).default({}),
   /** Email (#1287): IMAP in, SMTP out, one account per mailbox. */
   email: z.object({
     enabled: z.boolean().default(false),
@@ -3925,6 +3940,14 @@ export function literalSecretProblems(raw: any): string[] {
       if (p && typeof p === "object" && p.apiKey !== undefined && !isRef(p.apiKey)) {
         const env = VOICE_KEY_ENVS[id as VoiceProviderId] ?? `${id.toUpperCase()}_API_KEY`
         problems.push(`voice.providers.${id}.apiKey: put the value in .env and write "\${${env}}" here`)
+      }
+    }
+  }
+  const slack = raw?.channels?.slack
+  if (slack && typeof slack === "object") {
+    for (const [k, env] of [["botToken", "SLACK_BOT_TOKEN"], ["appToken", "SLACK_APP_TOKEN"]] as const) {
+      if (slack[k] !== undefined && !isRef(slack[k])) {
+        problems.push(`channels.slack.${k}: put the value in .env and write "\${${env}}" here`)
       }
     }
   }

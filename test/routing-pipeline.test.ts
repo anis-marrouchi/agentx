@@ -335,3 +335,38 @@ describe("routing pipeline — invariants", () => {
     expect(stages.slice(0, 4)).toEqual(["self-reply-guard", "handover", "adapter-resolved", "dm-binding"])
   })
 })
+
+describe("routing pipeline — slack (#2118)", () => {
+  const slackCfg = (agentBinding?: string) => {
+    const cfg = JSON.parse(JSON.stringify(baseConfig))
+    cfg.channels.slack = { agentBinding }
+    return cfg
+  }
+  const registry = new StubRegistry({ atlas: "atlas-agent" })
+
+  it("DM goes to agentBinding", () => {
+    const r = run(makeIncoming({ channel: "slack", accountId: "slack", text: "hi" }), { config: slackCfg("cx-agent"), registry })
+    expect(r).toMatchObject({ kind: "match", agentId: "cx-agent", decidingStage: "dm-binding" })
+  })
+
+  it("an @agent in a DM wins over agentBinding", () => {
+    const r = run(makeIncoming({ channel: "slack", accountId: "slack", text: "@atlas look" }), { config: slackCfg("cx-agent"), registry })
+    expect(r).toMatchObject({ kind: "match", agentId: "atlas-agent", decidingStage: "dm-binding" })
+  })
+
+  it("DM with no binding and no @agent is dropped with a reason", () => {
+    const r = run(makeIncoming({ channel: "slack", accountId: "slack", text: "hi" }), { config: slackCfg(), registry })
+    expect(r.kind).toBe("drop")
+    expect(r.reason).toContain("slack dm")
+  })
+
+  it("thread: @agent wins, else agentBinding, else drop", () => {
+    const group = { id: "C1:171.1", name: "C1" }
+    const named = run(makeIncoming({ channel: "slack", accountId: "slack", text: "@atlas go", group }), { config: slackCfg("cx-agent"), registry })
+    expect(named).toMatchObject({ kind: "match", agentId: "atlas-agent", decidingStage: "mention" })
+    const bound = run(makeIncoming({ channel: "slack", accountId: "slack", text: "go", group }), { config: slackCfg("cx-agent"), registry })
+    expect(bound).toMatchObject({ kind: "match", agentId: "cx-agent", decidingStage: "fallback-binding" })
+    const none = run(makeIncoming({ channel: "slack", accountId: "slack", text: "go", group }), { config: slackCfg(), registry })
+    expect(none).toMatchObject({ kind: "drop", decidingStage: "fallback-binding" })
+  })
+})
