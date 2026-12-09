@@ -84,7 +84,7 @@ export const API_MODEL_PRICING: typeof CACHE_AWARE_PRICING = {
 /** Claude and API list prices together: the table before any override. */
 const DEFAULT_PRICING: typeof CACHE_AWARE_PRICING = { ...CACHE_AWARE_PRICING, ...API_MODEL_PRICING }
 
-const isClaudeModel = (model: string): boolean => /claude|fable|mythos|opus|sonnet|haiku/i.test(model)
+export const isClaudeModel = (model: string): boolean => /claude|fable|mythos|opus|sonnet|haiku/i.test(model)
 
 /**
  * The key of `table` that prices a non-Claude model, or null. Matches the
