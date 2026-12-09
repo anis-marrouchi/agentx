@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.402.0](https://github.com/anis-marrouchi/agentx/compare/v0.401.0...v0.402.0) (2026-12-09)
+
+
+### Features
+
+* **agents:** per-agent thin start prompt for a measured trial (noqta[#981](https://github.com/anis-marrouchi/agentx/issues/981)) ([#3161](https://github.com/anis-marrouchi/agentx/issues/3161)) ([d607949](https://github.com/anis-marrouchi/agentx/commit/d6079495bc7b825f95dcd3c151567a7fbefdf52d))
+
 ## [0.401.0](https://github.com/anis-marrouchi/agentx/compare/v0.400.1...v0.401.0) (2026-12-09)
 
 
