@@ -31,9 +31,13 @@ export function waterfallSummary(steps: WaterfallStepPart[]): { text: string; to
   return { text: work.length + " steps in " + span(total) + (waited ? ", " + span(waited) + " of it waiting" : "") }
 }
 
-export function RunWaterfall({ steps, title = "Where the run spent its time", onRetry, className }: {
+export function RunWaterfall({ steps, title = "Where the run spent its time", summary, marker, onRetry, className }: {
   steps: WaterfallStepPart[]
   title?: string
+  /** Replaces the default summary line (steps and time). */
+  summary?: string
+  /** The one step to mark and its word (V6); default the slowest work step. */
+  marker?: { id: string; word: string }
   /** Shown on a failed step. */
   onRetry?: (id: string) => void
   className?: string
@@ -44,10 +48,12 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", on
   // and a work step is the one someone can make faster.
   const work = steps.filter((s) => !s.wait)
   const slowest = work.reduce<WaterfallStepPart | null>((m, s) => (!m || s.durationMs > m.durationMs ? s : m), null)
-  const sum = waterfallSummary(steps)
+  const mark = marker ?? (slowest && work.length > 1 ? { id: slowest.id, word: "Slowest" } : null)
+  const sum = summary ? { text: summary, tone: undefined } : waterfallSummary(steps)
+  const figures = steps.some((s) => s.figures)
   const table = {
-    columns: ["Step", "State", "Starts at", "Took"],
-    rows: steps.map((s) => ({ key: s.id, cells: [s.title, stateLook(s.state).word, "+" + span(s.startAt - t0), span(s.durationMs)] })),
+    columns: ["Step", "State", "Starts at", "Took", ...(figures ? ["Tokens and cost"] : [])],
+    rows: steps.map((s) => ({ key: s.id, cells: [s.title, stateLook(s.state).word, "+" + span(s.startAt - t0), span(s.durationMs), ...(figures ? [s.figures ?? ""] : [])] })),
   }
   return (
     <DataView name="run-waterfall" title={title} summary={sum.text} tone={sum.tone} table={table} className={className}>
@@ -55,20 +61,23 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", on
         {steps.map((s) => {
           const left = ((s.startAt - t0) / total) * 100
           const width = (s.durationMs / total) * 100
-          const isSlowest = s === slowest && work.length > 1
-          const label = s.title + ", " + stateLook(s.state).word.toLowerCase() + ", " + span(s.durationMs) + (isSlowest ? ", the slowest" : "")
+          const marked = mark?.id === s.id
+          const label = s.title + ", " + stateLook(s.state).word.toLowerCase() + ", " + span(s.durationMs) + (s.figures ? ", " + s.figures : "") + (marked ? ", " + mark!.word.toLowerCase() : "")
           return (
             <li key={s.id} data-slot="run-waterfall-step" data-state={s.state} data-wait={s.wait || undefined}
               className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-x-3 py-1 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-              <span className={cn("flex min-w-0 items-center gap-1.5 text-xs", s.wait && "text-muted-foreground")}>
+              <span className={cn("flex min-w-0 items-center gap-1.5 text-xs", s.wait && "text-muted-foreground", s.depth && "pl-4 text-muted-foreground")}>
                 {s.wait ? <Icon name="hourglass" className="size-3.5 shrink-0 text-warn-ink" /> : <StateIcon state={s.state} className="[&_svg]:size-3.5" />}
-                <span className="truncate" title={s.title}>{s.title}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate" title={s.title}>{s.title}</span>
+                  {s.figures && <span className="truncate text-[11px] text-muted-foreground tabular-nums" title={s.figures}>{s.figures}</span>}
+                </span>
               </span>
               <span className="relative flex h-5 items-center" role="img" aria-label={label}>
                 <span className={cn("absolute h-3 rounded-sm", s.wait ? (s.state === "waiting" ? BAR.waiting : "border border-dashed border-muted-foreground/50 bg-muted/50") : BAR[s.state] ?? BAR.pending)} style={{ left: left + "%", width: "max(3px, " + width + "%)" }} />
                 <span className={cn("absolute whitespace-nowrap pl-1.5 text-[11px] text-muted-foreground tabular-nums", left + width > 70 && "-translate-x-full pr-1.5 pl-0")}
                   style={{ left: (left + width > 70 ? left : left + width) + "%" }}>
-                  {span(s.durationMs)}{isSlowest && <span className="ml-1.5 rounded-sm bg-muted px-1 py-px text-foreground">Slowest</span>}
+                  {span(s.durationMs)}{marked && <span className="ml-1.5 rounded-sm bg-muted px-1 py-px text-foreground">{mark!.word}</span>}
                 </span>
               </span>
               {s.state === "failed" && (
