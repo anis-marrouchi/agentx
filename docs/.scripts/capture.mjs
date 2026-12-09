@@ -23,35 +23,44 @@ const askSteps = [
   { click: ".ax-chat__send" },
   { wait: ".ax-chat__applybtn" },
 ]
+// The new Settings (#2101): a pane, and a row it scrolls to and marks for
+// 1.4 s, so a shot of a row waits that out first.
+const st = (section, row) => ({ path: `/hub#page=settings-preview&section=${section}${row ? "&row=" + row : ""}`, wait: `[data-pane=${section}] [data-row${row ? `="${row}"` : ""}]`, steps: row ? [{ ms: 1600 }] : [] })
+const agentSt = row => ({ path: `/hub#page=settings-preview&section=agent&agent=cx${row ? "&row=" + row : ""}`, wait: `[data-pane=agent] [data-row="${row || "wake"}"]` })
+const agentEdits = [{ fill: 'input[aria-label="Display name"]', text: "CX Desk" }, { fill: 'input[aria-label="Wake words"]', text: "@cx, desk" }, { wait: '[aria-label="Changes not saved"]' }]
+// The feed (#2101, orca mock #2387) and the one Task page per request.
+const FEED = "/hub#page=feed-preview"
+const FEED_ALL = FEED + "&status=all"
+const task = id => ({ path: `/hub#page=task&id=${id}`, wait: "[data-slot=task-page] [data-slot=task-head]" })
 const shots = [
   // The Wall (#1180): the home page, a post's thread, the list, and a phone.
-  { name: "wall/wall", path: "/hub", wait: ".wp" },
-  { name: "wall/thread", path: "/hub", wait: ".wp", steps: [{ click: "#post-req-docs-wall-handoff [data-thread]" }, { wait: "#post-req-docs-wall-handoff .wt li" }], clipTo: "#post-req-docs-wall-handoff" },
-  // #1242: a post leads with its result; one tap opens the request under it.
-  { name: "wall/result-first", path: "/hub#status=", wait: "#post-req-docs-wall-done .wp__result", clipTo: "#post-req-docs-wall-done" },
-  { name: "wall/result-request", path: "/hub#status=", wait: "#post-req-docs-wall-done .wp__ask", steps: [{ click: "#post-req-docs-wall-done .wp__ask summary" }, { wait: "#post-req-docs-wall-done .wp__ask[open]" }], clipTo: "#post-req-docs-wall-done" },
+  { name: "wall/wall", path: FEED, wait: "[data-slot=feed-row]" },
+  { name: "wall/thread", path: FEED_ALL, wait: "#post-req-docs-wall-handoff", steps: [{ click: "#post-req-docs-wall-handoff [data-fk=thread]" }, { wait: "#post-req-docs-wall-handoff [data-slot=feed-thread]" }], clipTo: "#post-req-docs-wall-handoff" },
+  // #1242: a post leads with its result; one tap opens its Task page.
+  { name: "wall/result-first", path: FEED + "&status=done", wait: "#post-req-docs-wall-done", steps: [{ click: '[data-slot=feed-section][data-state=closed] button[aria-expanded="false"]' }], clipTo: "#post-req-docs-wall-done" },
+  { name: "wall/result-request", ...task("req-docs-wall-done") },
   { name: "wall/list", path: "/hub#status=&grp=owner&view=list", wait: ".wl__g" },
   // #1316: a post on its own with its thread, and the nav's own pages.
-  { name: "wall/post", path: "/hub#status=&post=req-docs-wall-done", wait: "#open-req-docs-wall-done .wt li" },
-  { name: "wall/task", path: "/hub#status=&post=req-docs-plan", wait: "#open-req-docs-plan .wtk__plan", clipTo: "#open-req-docs-plan" },
+  { name: "wall/post", ...task("req-docs-wall-done") },
+  { name: "wall/task", ...task("req-docs-plan") },
   { name: "wall/agents", path: "/hub#page=agents", wait: ".wag" },
   // #2144: the owner's Agents manager: a status per agent, New agent's one form.
   { name: "wall/agents-manager", path: "/hub#page=agents", wait: ".wag .agm-acts" },
   { name: "wall/agents-new", path: "/hub#page=agents", wait: ".agm-head", steps: [{ click: "[data-agm-act=new]" }, { type: "#agm-f-name", text: "Sales Desk" }, { wait: ".agm-form" }], clipTo: ".agm-form" },
   // #1355: the feed keeps posts compact; these flags show on the opened post.
-  { name: "wall/concurrent", path: "/hub#status=&post=req-docs-wall-question", wait: "#open-req-docs-wall-question .ax-conc", clipTo: "#open-req-docs-wall-question" },
-  // A pending decision card on its post (#1185), under "Waiting on the owner".
-  { name: "wall/owner-card", path: "/hub#status=waiting_owner&post=req-docs-wall-question", wait: "#open-req-docs-wall-question .wc", clipTo: "#open-req-docs-wall-question" },
+  { name: "wall/concurrent", ...task("req-docs-wall-question") },
+  // A pending decision card on its post (#1185), under "Needs you".
+  { name: "wall/owner-card", path: FEED_ALL, wait: "#post-req-docs-wall-question", clipTo: "#post-req-docs-wall-question" },
   // A QA verdict on its post, and the awaiting-QA filter (#1188).
-  { name: "wall/qa", path: "/hub#status=&post=req-docs-qa-block", wait: "#open-req-docs-qa-block .wp__qa", clipTo: "#open-req-docs-qa-block" },
+  { name: "wall/qa", path: FEED_ALL, wait: "#post-req-docs-qa-block", clipTo: "#post-req-docs-qa-block" },
   { name: "wall/qa-awaiting", path: "/hub#status=&qa=1&view=list", wait: ".wl" },
-  { name: "wall/phone", path: "/hub", wait: ".wp", phone: true },
+  { name: "wall/phone", path: FEED, wait: "[data-slot=feed-row]", phone: true },
   // #1355: Projects as cards, Jobs per machine, the Creator, the phone dark.
   { name: "wall/projects", path: "/hub#status=open&view=projects", wait: ".wpc" },
   { name: "wall/jobs", path: "/hub#status=open&view=jobs", wait: ".wjb" },
   // The Hub pages the docs link from every page (#1448): its side menu on a
   // phone, the build line, and the Activity and Workflows pages.
-  { name: "hub-sidemenu/phone-sheet", path: "/hub", wait: ".wp", phone: true, steps: [{ click: "#wall-menu-btn" }, { wait: ".ax-wall.is-sheet" }] },
+  { name: "hub-sidemenu/phone-sheet", path: FEED, wait: "[data-slot=feed-row]", phone: true, steps: [{ click: ".hub-rail-open" }, { wait: 'nav[aria-label="Side menu"]' }] },
   { name: "wall/build-line", path: "/hub", wait: "#wall-build:not(.is-wait)", clipTo: ".ax-wall__head" },
   { name: "wall/activity", path: "/hub#page=activity", wait: "#wall-activity > *" },
   { name: "wall/workflows", path: "/hub#page=workflows", wait: "#wall-workflows .wwf__tabs" },
@@ -61,32 +70,32 @@ const shots = [
   // /approvals redirects to Needs you (#1440): a drafted post on the Drafts
   // chip, Done and Drop on an open post, and the Requests settings.
   { name: "wall/needs-you-drafts", path: "/hub#status=open&view=decide", wait: "#wall-decide .wdc", steps: [{ click: '[data-dkind="drafts"]' }, { wait: '[data-dkind="drafts"].is-on' }] },
-  { name: "wall/post-close", path: "/hub#status=&post=req-docs-plan", wait: "#wdo-close [data-act=close-done]", steps: [{ click: "#wdo-close [data-act=close-done]" }, { wait: "#wdo-close .wdc__confirm" }], clipTo: "#open-req-docs-plan .wdo" },
-  { name: "wall/settings-requests", path: "/hub#page=settings&section=requests", wait: "#wall-settings [data-st-form=req]" },
-  { name: "wall/settings-approvals", path: "/hub#page=settings&section=inbox", wait: "#wall-settings [data-st-form=apv]", steps: [{ scroll: "#wall-settings [data-st-form=apv]" }] },
+  { name: "wall/post-close", ...task("req-docs-plan"), steps: [{ clickText: "Done", within: "[data-slot=task-actions] button" }, { wait: "[data-slot=task-actions] [role=alertdialog]" }], clipTo: "[data-slot=task-actions]" },
+  { name: "wall/settings-requests", ...st("approvals", "rq-on") },
+  { name: "wall/settings-approvals", ...st("approvals") },
   { name: "wall/creator", path: "/hub#page=creator", wait: ".wcr__a", steps: [{ click: ".wcr__a" }, { wait: ".wcr__a.is-on" }, { type: "#cr-text", text: "Summarise the open support tickets by topic" }, { type: "#cr-done", text: "A short list in the post" }] },
-  { name: "wall/comment", path: "/hub#status=&post=req-docs-wall-done", wait: "#wdo-text", steps: [{ type: "#wdo-text", text: "Thanks. @builder please add the delivery times to the shop page too" }], clipTo: ".wdo" },
-  { name: "wall/phone-dark", path: "/hub", wait: ".wp", phone: true, dark: true },
-  // Settings on the Wall (#1428): the Agents section, one agent, a save, and a phone.
-  { name: "wall/settings", path: "/hub#page=settings&section=agents", wait: ".wsa" },
-  // #1428 / #1451 frame 2: two changes not saved, then Save… open, then Saved.
-  { name: "wall/settings-agent", path: "/hub#page=settings&section=agents&agent=cx", wait: "#st-e-name", steps: [{ fill: "#st-e-maxConcurrent", text: "3" }, { fill: "#st-e-triggerWords", text: "@cx, desk" }, { wait: "#st-bar:not([hidden])" }] },
-  { name: "wall/settings-confirm", path: "/hub#page=settings&section=agents&agent=cx", wait: "#st-e-name", steps: [{ fill: "#st-e-maxConcurrent", text: "3" }, { fill: "#st-e-triggerWords", text: "@cx, desk" }, { click: "[data-st-act=review]" }, { wait: ".wsd" }] },
-  { name: "wall/settings-saved", path: "/hub#page=settings&section=agents&agent=cx", wait: "#st-e-name", steps: [{ fill: "#st-e-maxConcurrent", text: "3" }, { click: "[data-st-act=review]" }, { click: "#st-dlg-save" }, { waitText: ["#st-n-edit", "Saved"] }], clipTo: "#st-bar" },
-  { name: "wall/settings-phone", path: "/hub#page=settings", wait: ".wst__sec", phone: true },
-  { name: "wall/settings-phone-agents", path: "/hub#page=settings&section=agents", wait: ".wsa", phone: true },
-  { name: "wall/settings-health", path: "/hub#page=settings&section=health", wait: ".wsh__nodes" },
-  { name: "wall/settings-handovers", path: "/hub#page=settings&section=agents&agent=cx&atab=handovers", wait: ".wsa-tab h4", steps: [{ click: ".wsa-tab .wsx > summary" }, { wait: "#st-h-chat" }] },
+  { name: "wall/comment", ...task("req-docs-wall-done"), steps: [{ type: "[data-slot=task-composer] textarea", text: "Thanks. @builder please add the delivery times to the shop page too" }], clipTo: "[data-slot=task-composer]" },
+  { name: "wall/phone-dark", path: FEED, wait: "[data-slot=feed-row]", phone: true, dark: true },
+  // Settings (#2101): the Agents row, one agent, a save, and a phone.
+  { name: "wall/settings", ...st("general", "agents") },
+  // Two changes not saved, then Review and save open, then Saved.
+  { name: "wall/settings-agent", ...agentSt(), steps: agentEdits },
+  { name: "wall/settings-confirm", ...agentSt(), steps: [...agentEdits, { clickText: "Review and save" }, { wait: "[role=dialog][data-state=open]" }] },
+  { name: "wall/settings-saved", ...agentSt(), steps: [{ fill: 'input[aria-label="Wake words"]', text: "@cx, desk" }, { clickText: "Review and save" }, { wait: "[role=dialog][data-state=open]" }, { clickText: "Save changes" }, { waitText: ["[data-pane=agent]", "Saved."] }] },
+  { name: "wall/settings-phone", path: "/hub#page=settings-preview", wait: 'nav[aria-label="Settings sections"]', phone: true },
+  { name: "wall/settings-phone-agents", ...st("general", "agents"), phone: true },
+  { name: "wall/settings-health", ...st("general", "machines") },
+  { name: "wall/settings-handovers", ...agentSt("handovers"), steps: [{ ms: 1600 }] },
   // #1355: the status tabs with the filters open, and the composer.
-  { name: "wall/filters", path: "/hub#status=waiting", wait: ".wp", steps: [{ click: "#wall-search" }, { wait: "#wall-filters.is-open" }] },
-  { name: "wall/compose", path: "/hub", wait: ".wp", steps: [{ type: "#wc-text", text: "@cx please summarise the open support tickets" }], clipTo: "#wall-compose" },
+  { name: "wall/filters", path: FEED + "&status=waiting", wait: "[data-slot=feed-row]", steps: [{ clickText: "Filters" }, { wait: "[data-radix-popper-content-wrapper]" }] },
+  { name: "wall/compose", path: FEED, wait: "[data-slot=feed-row]", steps: [{ type: 'textarea[aria-label="Give an agent a task"]', text: "@cx please summarise the open support tickets" }], clipTo: 'form[aria-label="Give an agent a task"]' },
   // The portfolio (#1194), opened with the demo-only key seed-demo.mjs made.
   { name: "wall/portfolio", path: "/portfolio", wait: "#key-form", steps: [{ type: "#key", text: "agx_live_" + "demo".repeat(16) }, { click: "#key-form button" }, { wait: "#projects table" }], full: true },
-  { name: "wall/portfolio-phone", path: "/portfolio", wait: "#projects table", phone: true },
+  { name: "wall/portfolio-phone", path: "/portfolio", wait: "#key-form", steps: [{ type: "#key", text: "agx_live_" + "demo".repeat(16) }, { click: "#key-form button" }, { wait: "#projects table" }], phone: true },
   // The posts of one goal under its progress and cost (#1392).
   { name: "wall/goal", path: "/hub#status=&goal=shop-relaunch", wait: ".wgl__bar" },
   // An agent's profile over its own posts (#1207).
-  { name: "wall/profile", path: "/hub#owner=cx&status=", wait: ".wpf" },
+  { name: "wall/profile", path: FEED_ALL + "&owner=cx", wait: "[data-slot=feed-row]" },
   // Blocked tasks grouped by the agent that blocks them (#1193).
   { name: "wall/blocked", path: "/hub#status=blocked&by=agent&view=list", wait: ".wl" },
   // The review queue: pending and decided classifications (#1182).
@@ -108,11 +117,11 @@ const shots = [
   { name: "hub/settings-general", path: "/hub#page=settings-preview&section=general", wait: "body" },
   { name: "hub/settings-channels", path: "/hub#page=settings-preview&section=channels", wait: "body" },
   // Hub Settings sections, which /admin opens since #1447.
-  { name: "settings-channels", path: "/hub#page=settings&section=channels", wait: "#wall-settings [data-st-form=tg]" },
-  { name: "settings-crons", path: "/hub#page=settings&section=schedules", wait: "#wall-settings [data-st-form=cron]" },
-  { name: "settings-tokens", path: "/hub#page=settings&section=tokens", wait: "#wall-settings [data-st-form=token]" },
-  { name: "notifications/dashboard-routing", path: "/hub#page=settings&section=inbox", wait: "#wall-settings [data-st-form=inbox]" },
-  { name: "notifications/dashboard-this-mac", path: "/hub#page=settings&section=inbox", wait: "#st-in-icon", steps: [{ fill: "#st-in-icon", text: "/Users/you/Pictures/team-logo.png" }, { scroll: "#st-in-icon" }] },
+  { name: "settings-channels", ...st("channels") },
+  { name: "settings-crons", ...st("jobs", "schedules") },
+  { name: "settings-tokens", ...st("general", "tokens") },
+  { name: "notifications/dashboard-routing", ...st("inbox") },
+  { name: "notifications/dashboard-this-mac", ...st("inbox", "in-banner") },
   { name: "workflows-list", path: "/workflows", wait: "body" },
   { name: "editor-chat-closed", path: "/workflows/editor?id=demo-report", wait: ".ax-chat__pill" },
   { name: "editor-chat-reply", path: "/workflows/editor?id=demo-report", wait: ".ax-chat__pill", steps: askSteps },
@@ -133,16 +142,16 @@ const shots = [
   { name: "pictures/wall-agents", path: "/hub#page=agents", wait: ".wag .av--pic" },
   { name: "pictures/wall-profile", path: "/hub#page=agents", wait: "#agent-cx .av", steps: [{ click: "#agent-cx .av" }, { wait: "#wall-profile .wpc-pic" }], clipTo: "#wall-profile" },
   { name: "pictures/wall-profile-phone", path: "/hub#page=agents", wait: "#agent-cx .av", phone: true, steps: [{ click: "#agent-cx .av" }, { wait: "#wall-profile .wpc-pic" }] },
-  { name: "settings/webhooks", path: "/hub#page=settings&section=webhooks", wait: "#wall-settings [data-st-form=wh]" },
-  { name: "settings/webhook-routing", path: "/hub#page=settings&section=webhooks", wait: "#wall-settings .wsj__route", steps: [{ click: "#wall-settings .wsj__route summary" }, { scroll: "#wall-settings .wsj__route" }] },
-  { name: "settings/mesh", path: "/hub#page=settings&section=mesh", wait: "#wall-settings [data-st-form=mesh-peer]", steps: [{ click: "#wall-settings details.wsc > summary" }] },
-  { name: "settings/mesh-cadence", path: "/hub#page=settings&section=mesh", wait: "#wall-settings [data-st-form=mesh-health]", steps: [{ scroll: "#wall-settings [data-st-form=mesh-health]" }] },
-  { name: "wiki-notes/settings", path: "/hub#page=settings&section=schedules", wait: "#wall-settings [data-st-form=wn]", steps: [{ scroll: "#wall-settings [data-st-form=wn]" }] },
-  { name: "wiki-notes/recent", path: "/hub#page=settings&section=schedules", wait: "#wall-settings [data-st-form=wn]", steps: [{ click: "[data-st-act=wn-list]" }, { wait: "#wall-settings [data-st-form=wn] ~ .wsj__trig li" }, { scroll: "#wall-settings [data-st-form=wn] ~ .wsj__trig" }] },
-  { name: "settings/boards", path: "/hub#page=settings&section=boards", wait: "#wall-settings [data-st-form=bd]", steps: [{ click: "#wall-settings details.wsc:has([data-st-form=bd]) > summary" }, { scroll: "#wall-settings [data-st-form=bd]" }] },
-  { name: "settings/actions", path: "/hub#page=settings&section=actions", wait: "#wall-settings .wsj__route", steps: [{ click: "#wall-settings .wsj__route summary" }, { type: "#wall-settings [data-st-form=ac-run] input", text: "the team" }, { click: "#wall-settings [data-st-form=ac-run] button[type=submit]" }, { wait: "#wall-settings .wst-out" }, { scroll: "#wall-settings .wsj__route" }] },
-  { name: "settings/advanced", path: "/hub#page=settings&section=advanced", wait: "#st-adv-text" },
-  { name: "channels/gitlab", path: "/hub#page=settings&section=channels", wait: "#wall-settings .wsj__tabs", steps: [{ click: '[data-st-act=ch][data-ch="gitlab"]' }, { wait: "#st-gl-env" }, { fill: "#st-gl-env", text: "GITLAB_TOKEN" }, { scroll: "#wall-settings [data-st-form=gitlab]" }] },
+  { name: "settings/webhooks", ...st("jobs", "webhooks") },
+  { name: "settings/webhook-routing", ...st("jobs", "add-webhook") },
+  { name: "settings/mesh", ...st("mesh", "peers") },
+  { name: "settings/mesh-cadence", ...st("mesh", "mh-interval") },
+  { name: "wiki-notes/settings", ...st("jobs", "wn-on") },
+  { name: "wiki-notes/recent", ...st("jobs", "wn-recent") },
+  { name: "settings/boards", ...st("business", "boards") },
+  { name: "settings/actions", ...st("actions", "actions") },
+  { name: "settings/advanced", ...st("machine", "cfg") },
+  { name: "channels/gitlab", ...st("channels", "ch-gitlab") },
   { name: "agent-memory/wiki-absorb", path: "/admin/agents/cx", wait: '.ax-opts[data-field="wikiAbsorb"] button.is-active', steps: [{ scroll: '.ax-opts[data-field="wikiAbsorb"]' }] },
   { name: "agents/personality", path: "/admin/agents/cx", wait: "#f-triggers .ax-trig-pill", steps: [{ click: 'a[data-tab="identity"]' }] },
   // The guided first run (#2143): the four steps on one page.
@@ -155,13 +164,13 @@ const shots = [
   { name: "costs/budgets", path: "/hub#status=open&view=cost&range=30", wait: "#wall-cost .wc__form", clipTo: "#wall-cost-budgets" },
   // Only the first check group: the others describe this machine's desktop
   // app and home folder, which a screenshot must not publish.
-  { name: "doctor/tab", path: "/hub#page=settings&section=diagnostics", wait: ".wsdg__tabs", steps: [{ click: "[data-st-act=dg-tab][data-id=doctor]" }, { wait: ".wsdg__checks" }], clipBefore: "#wall-settings .wsc + .wsc" },
-  { name: "health/routing", path: "/hub#page=settings&section=diagnostics", wait: ".wsdg__tabs", steps: [{ click: "[data-st-act=dg-tab][data-id=routing]" }, { wait: "#wall-settings .wsf__hint" }] },
+  { name: "doctor/tab", ...st("diagnostics", "dg-doctor"), clipTo: '[data-pane=diagnostics] section[aria-label="Environment"]' },
+  { name: "health/routing", ...st("diagnostics", "dg-routing") },
   { name: "live/running-build", path: "/mesh", wait: ".ax-build", clipTo: ".ax-topbar__right" },
   // Last: the scripted reply takes a minute, so later shots would show it running.
   // Wall Live (#1439): a running task's page with Pause; the same task
   // paused, with its plan open; Live with it; the machine cards; a phone.
-  { name: "wall/task-pause", path: "/hub#page=live", wait: ".wlv", steps: [{ task: { agent: "cx", message: "Go through the demo backlog and tell me what is ready." } }, { wait: ".wls.is-work" }, { click: ".wls.is-work" }, { wait: "#wtask-ops .wtask__pause" }] },
+  { name: "wall/task-pause", path: "/hub#page=live", wait: ".wlv", steps: [{ task: { agent: "cx", message: "Go through the demo backlog and tell me what is ready." } }, { wait: ".wls.is-work" }, { click: ".wls.is-work" }, { wait: "[data-shell=pause]" }] },
   { name: "wall/live-paused", path: "/hub#page=live", wait: ".wlv", steps: [{ pause: "cx" }, { wait: ".wls.is-stopped .wls__plan" }, { click: ".wls.is-stopped .wls__plan summary" }, { wait: ".wls.is-stopped .wls__plan[open]" }], clipTo: ".wls.is-stopped" },
   { name: "wall/live", path: "/hub#page=live", wait: ".wls.is-stopped" },
   { name: "wall/live-machines", path: "/hub#page=live", wait: ".wmc", clipTo: ".wlv__mc" },
@@ -171,8 +180,8 @@ const shots = [
   { name: "workflows/required-settings", path: "/workflows", wait: "#wf-required", steps: [{ click: "#wf-required > summary" }, { wait: "#wf-required-agents select" }, { click: "#wf-required-enabled" }, { waitText: ["#wf-required-note", "Saved"] }, { click: ".ax-wf__req-agents > summary" }], clipTo: ".ax-wf__required" },
   { name: "live/running-task-workflow", path: "/hub#page=live", wait: ".wlv", steps: [{ task: { agent: "cx", message: "Go through the demo backlog and tell me what is ready." } }, { waitText: [".wls.is-work", "Workflow"] }, { post: { path: "/api/workflows/required", body: { enabled: false } } }], clipTo: ".wls.is-work" },
   // #2101 T1: the one Task page per request (#page=task since T3, owner only).
-  { name: "hub-task/task", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]" },
-  { name: "hub-task/task-phone", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=agent-plan-step]", phone: true },
+  { name: "hub-task/task", ...task("req-docs-plan") },
+  { name: "hub-task/task-phone", ...task("req-docs-plan"), phone: true },
   { name: "hub-task/task-confirm", path: "/hub#page=task&id=req-docs-plan", wait: "[data-slot=task-actions]", steps: [{ clickText: "Done" }, { wait: "[data-slot=task-actions] [role=alertdialog]" }], clipTo: "[data-slot=task-actions]" },
 ]
 
@@ -257,6 +266,7 @@ try {
     await sleep(700)
     for (const step of shot.steps || []) {
       if (step.wait) await wait(step.wait)
+      if (step.ms) await sleep(step.ms)
       if (step.waitText) {
         const [sel, text] = step.waitText
         for (let i = 0; i < 200 && !(await evaluate(`(document.querySelector(${JSON.stringify(sel)})?.textContent || "").includes(${JSON.stringify(text)})`)); i++) await sleep(150)
@@ -313,8 +323,11 @@ try {
     if (shot.clipTo) {
       // In page coordinates, captured beyond the viewport: an element below
       // the fold would otherwise come out blank.
-      const r = await evaluate(`(() => { const b = document.querySelector(${JSON.stringify(shot.clipTo)}).getBoundingClientRect(); return { x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height } })()`)
-      params.captureBeyondViewport = true
+      // The React pages scroll inside their own box, not the window: bring
+      // the element into view first, and keep the viewport when it fits.
+      const r = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(shot.clipTo)}); e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(); return { x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height, fits: b.top >= 0 && b.bottom <= innerHeight } })()`)
+      params.captureBeyondViewport = !r.fits
+      delete r.fits
       // The fixed Ask bar would land over the element.
       await evaluate("(() => { const s=document.createElement('style'); s.textContent='#ax-as-dock,#ax-as-handle{display:none!important}';document.head.append(s) })()")
       params.clip = { x: Math.max(0, r.x - 12), y: Math.max(0, r.y - 8), width: r.width + 24, height: r.height + 16, scale: 1 }
