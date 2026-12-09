@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { SHELL_QUEUE, shellNav } from "../src/hub/shell"
 import { parseHash } from "../src/hub/router"
 import { shellPane } from "../src/hub/tasks"
-import { heldWords, queueHolds, runTitle, waitedWords, type QueueReply } from "../src/hub/queue"
+import { heldWords, incidentOwnerWords, incidentsInOrder, queueHolds, runTitle, waitedWords, type QueueIncident, type QueueReply } from "../src/hub/queue"
 import { QueueBody } from "../src/hub/pages/ShellQueue"
 import { TooltipProvider } from "../src/hub/ui"
 import { resolveHubLayout } from "../src/hub/layout"
@@ -85,5 +85,44 @@ describe("the pane's states", () => {
     expect(out).toContain("Not enough free disk")
     expect(out).toContain("A telegram run")
     expect(out).toContain("Waiting its turn")
+  })
+})
+
+const incident = (id: string, o: Partial<QueueIncident> = {}): QueueIncident => ({
+  id, name: "machine.disk_low", summary: "Disk 4 GB free, under the 10 GB limit", openedAt: "2026-12-09T14:00:00.000Z",
+  status: "with-owner", owners: ["devops-agent"], why: "", ...o,
+})
+
+describe("incidents on the Queue page", () => {
+  it("puts unhandled first, then the oldest, and drops closed ones", () => {
+    const order = incidentsInOrder([
+      incident("owned-old", { openedAt: "2026-12-09T10:00:00.000Z" }),
+      incident("closed", { status: "closed" }),
+      incident("unhandled", { status: "unhandled", openedAt: "2026-12-09T14:30:00.000Z" }),
+      incident("handled", { status: "handled" }),
+    ]).map((i) => i.id)
+    expect(order).toEqual(["unhandled", "owned-old", "handled"])
+  })
+  it("says who has it", () => {
+    const name = (id: string) => id
+    expect(incidentOwnerWords(incident("a"), name)).toBe("devops-agent is handling it")
+    expect(incidentOwnerWords(incident("a", { status: "unhandled", owners: [], why: "no agent listens for it" }), name)).toBe("No agent has it: no agent listens for it")
+    expect(incidentOwnerWords(incident("a", { status: "handled", owner: { kind: "handled", agentId: "devops-agent" } }), name)).toBe("devops-agent fixed it. Waiting for the next reading to confirm")
+  })
+  it("draws incidents above the waiting runs, unhandled on top", () => {
+    const out = html(createElement(QueueBody, {
+      q: reply({ waiting: [waiting("a")] }), now,
+      incidents: { open: [incident("owned"), incident("lost", { status: "unhandled", why: "the owner's wake failed" })], closed: [], unhandled: 1 },
+    }))
+    expect(out.indexOf('data-queue="incidents"')).toBeLessThan(out.indexOf('data-queue="waiting"'))
+    expect(out.indexOf('data-queue-incident="lost"')).toBeLessThan(out.indexOf('data-queue-incident="owned"'))
+    expect(out).toContain("No agent has it: the owner&#x27;s wake failed")
+    expect(out).toContain("devops-agent is handling it")
+  })
+  it("no open incident, no section; a failed read says so with Try again", () => {
+    expect(html(createElement(QueueBody, { q: reply(), now, incidents: { open: [], closed: [], unhandled: 0 } }))).not.toContain('data-queue="incidents"')
+    const out = html(createElement(QueueBody, { q: reply(), now, incidentsError: "not found" }))
+    expect(out).toContain("Could not read incidents: not found")
+    expect(out).toContain("Try again")
   })
 })

@@ -8,7 +8,10 @@ import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { apiGet } from "../api"
 import { stamp } from "../feed/model"
-import { QUEUE_URL, heldWords, queueHolds, runTitle, waitedWords, type QueueReply, type QueueRunning, type QueueWaiting } from "../queue"
+import {
+  INCIDENTS_URL, QUEUE_URL, heldWords, incidentOwnerWords, incidentsInOrder, queueHolds, runTitle, waitedWords,
+  type IncidentsReply, type QueueIncident, type QueueReply, type QueueRunning, type QueueWaiting,
+} from "../queue"
 import { useAgentNameOf } from "./ShellWaiting"
 import { Badge, Button, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from "../ui"
 
@@ -35,6 +38,58 @@ function Holds({ holds }: { holds: string[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+const INCIDENT_LOOK: Record<QueueIncident["status"], { icon: string; tone: string; word: string }> = {
+  unhandled: { icon: "triangle-alert", tone: "text-warn-ink", word: "Unhandled" },
+  "with-owner": { icon: "user-round", tone: "text-muted-foreground", word: "Being handled" },
+  handled: { icon: "circle-check", tone: "text-muted-foreground", word: "Fixed, checking" },
+  closed: { icon: "circle-check", tone: "text-muted-foreground", word: "Closed" },
+}
+
+function IncidentRow({ i, nameOf, now }: { i: QueueIncident; nameOf: (id: string) => string; now: number }) {
+  const look = INCIDENT_LOOK[i.status]
+  const opened = Date.parse(i.openedAt)
+  return (
+    <li data-queue-incident={i.id} data-state={i.status} className="flex items-start gap-3 px-3 py-2.5">
+      <Icon name={look.icon} className={`mt-0.5 size-3.5 shrink-0 ${look.tone}`} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-[13px]"><span className="sr-only">{look.word}: </span>{i.summary || i.name}</span>
+        <span className="truncate text-xs text-muted-foreground">{incidentOwnerWords(i, nameOf)}</span>
+      </span>
+      {Number.isFinite(opened) ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <time dateTime={i.openedAt} className="w-[92px] shrink-0 pt-px text-right text-xs tabular-nums text-muted-foreground">{waitedWords((now - opened) / 1000)}</time>
+          </TooltipTrigger>
+          <TooltipContent>{look.word}, opened {stamp(opened)}</TooltipContent>
+        </Tooltip>
+      ) : null}
+    </li>
+  )
+}
+
+/** Open incidents from the sensors, unhandled first; none open, no section. */
+function Incidents({ incidents, error, onRetry, nameOf, now }: { incidents?: IncidentsReply; error?: string | null; onRetry?: () => void; nameOf: (id: string) => string; now: number }) {
+  if (error) {
+    return (
+      <Section title="Incidents" name="incidents">
+        <p className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+          <span role="alert">Could not read incidents: {error}</span>
+          <Button size="xs" variant="ghost" onClick={onRetry}>Try again</Button>
+        </p>
+      </Section>
+    )
+  }
+  const open = incidentsInOrder(incidents?.open ?? [])
+  if (!open.length) return null
+  return (
+    <Section title="Incidents" count={open.length} name="incidents">
+      <ul className="divide-y divide-border rounded-md border border-border">
+        {open.map((i) => <IncidentRow key={i.id} i={i} nameOf={nameOf} now={now} />)}
+      </ul>
+    </Section>
   )
 }
 
@@ -73,7 +128,10 @@ function RunningRow({ r, nameOf, now }: { r: QueueRunning; nameOf: (id: string) 
 }
 
 /** Loading, error, or the queue, in reading order. */
-export function QueueBody({ q, error, onRetry, now = Date.now() }: { q?: QueueReply; error?: string | null; onRetry?: () => void; now?: number }) {
+export function QueueBody({ q, error, onRetry, incidents, incidentsError, onRetryIncidents, now = Date.now() }: {
+  q?: QueueReply; error?: string | null; onRetry?: () => void
+  incidents?: IncidentsReply; incidentsError?: string | null; onRetryIncidents?: () => void; now?: number
+}) {
   const nameOf = useAgentNameOf()
   if (error) {
     return (
@@ -87,6 +145,7 @@ export function QueueBody({ q, error, onRetry, now = Date.now() }: { q?: QueueRe
   return (
     <div className="flex flex-col gap-5">
       <Holds holds={queueHolds(q)} />
+      <Incidents incidents={incidents} error={incidentsError} onRetry={onRetryIncidents} nameOf={nameOf} now={now} />
       <Section title="Waiting" count={q.waiting.length} name="waiting">
         {q.waiting.length ? (
           <ul className="divide-y divide-border rounded-md border border-border">
@@ -117,6 +176,8 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer 
 /** The pane: reads the queue every 15 s, as Waiting on you does. */
 export function QueuePane({ phoneBar }: { phoneBar?: ReactNode }) {
   const q = useQuery({ queryKey: ["shell-queue"], queryFn: () => apiGet<QueueReply>(QUEUE_URL), refetchInterval: 15_000 })
+  // The same key as the incident toasts (IncidentToasts.tsx), so both read one copy.
+  const inc = useQuery({ queryKey: ["incidents"], queryFn: () => apiGet<IncidentsReply>(INCIDENTS_URL), refetchInterval: 15_000 })
   return (
     <section aria-label="Queue" data-shell="queue" className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
@@ -125,7 +186,10 @@ export function QueuePane({ phoneBar }: { phoneBar?: ReactNode }) {
         {q.data ? <span className="text-xs tabular-nums text-muted-foreground">{q.data.waiting.length}</span> : null}
       </header>
       <div className="mx-auto min-h-0 w-full max-w-[784px] flex-1 overflow-y-auto px-4 py-4">
-        <QueueBody q={q.data} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+        <QueueBody
+          q={q.data} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()}
+          incidents={inc.data} incidentsError={inc.isError ? errText(inc.error) : null} onRetryIncidents={() => void inc.refetch()}
+        />
       </div>
     </section>
   )

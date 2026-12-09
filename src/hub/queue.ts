@@ -48,6 +48,43 @@ export function queueHolds(q: QueueReply): string[] {
   return out
 }
 
+// --- Incidents (GET /api/incidents, #3177 PR A: src/incidents/ledger.ts) ---
+
+export const INCIDENTS_URL = "/api/incidents"
+
+/** The fields of an open incident the page reads (IncidentView in PR A). */
+export interface QueueIncident {
+  id: string
+  name: string
+  summary: string
+  openedAt: string
+  status: "with-owner" | "handled" | "unhandled" | "closed"
+  /** The agents that listen for it. */
+  owners: string[]
+  /** Why it is unhandled, or where the owner's run is. */
+  why: string
+  owner?: { kind: "handled" | "no_fix"; agentId: string }
+}
+export interface IncidentsReply { open: QueueIncident[]; closed: QueueIncident[]; unhandled: number }
+
+const STATUS_ORDER: Record<QueueIncident["status"], number> = { unhandled: 0, "with-owner": 1, handled: 2, closed: 3 }
+
+/** Open incidents, unhandled ones first, then the oldest first. */
+export function incidentsInOrder(open: readonly QueueIncident[]): QueueIncident[] {
+  return open
+    .filter((i) => i.status !== "closed")
+    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || Date.parse(a.openedAt) - Date.parse(b.openedAt))
+}
+
+/** Who has the incident and where it stands, in one line. */
+export function incidentOwnerWords(i: QueueIncident, nameOf: (id: string) => string): string {
+  if (i.status === "unhandled") return i.why ? `No agent has it: ${i.why}` : "No agent has it"
+  const who = i.owner?.agentId ?? i.owners[0]
+  if (!who) return i.why || "No agent has it"
+  if (i.status === "handled") return `${nameOf(who)} fixed it. Waiting for the next reading to confirm`
+  return `${i.owners.map(nameOf).join(", ")} is handling it`
+}
+
 /** A run's headline: its label, else where it came from. */
 export function runTitle(r: { label: string; channel: string }): string {
   return r.label?.trim() || `A ${r.channel} run`
