@@ -41,8 +41,10 @@ describe("send list (#1892 j)", () => {
       // 2 sendToChat, 3 sendOutbound (definition and two notice paths),
       // 5 run-on notices on the issue (#2104: held for left-behind work,
       // every mesh host left behind, placed run refused, runs dropped,
-      // node offline): all false
-      "channels/router.ts": 29,
+      // node offline): all false; 1 sendOutbound re-send when a live
+      // voice talk ends before the message is said (#3181): the
+      // original message's own flag
+      "channels/router.ts": 30,
       "situations/send-to-chat.ts": 2, // the one adapter.send, the definition
       "daemon/delegation-wiring.ts": 5, // deliverToChat: as the caller says
       // 15 sendOutbound (/send, /channel/send, mesh answers, alerts…) +
