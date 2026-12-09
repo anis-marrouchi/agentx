@@ -3453,6 +3453,20 @@ Replay the source ledger onto a fresh tmp ledger; report divergences.
 | `-n, --limit <n>` | — | Max events to replay (defaults to all). |
 | `--json` | — | Emit JSON. |
 
+## routing (advanced)
+
+`agentx routing`: Check the job → model rows (`decisions.routing.jobModels`). **Advanced.**
+
+### `agentx routing check`
+
+Per row: the share of fresh runs that used the row's model, dollars and median tokens per run before and after `since`, failures, and redos (a run on another model in the same chat within an hour). Redos above 10% read `turn off`. Read only. See [One model per repeating job](../architecture/jev.md#one-model-per-repeating-job).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--cwd <cwd>` | current directory | Working directory with `agentx.json` and `.agentx/db.sqlite`. |
+| `--days <n>` | `7` | Span for a row with no `since`. |
+| `--json` | — | Emit JSON. |
+
 ## decisions (advanced)
 
 `agentx decisions`: Inspect the typed-decision shadow store (.agentx/decisions/decisions.sqlite). **Advanced.**
