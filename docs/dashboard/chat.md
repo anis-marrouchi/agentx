@@ -31,6 +31,8 @@ The question carries the page you're on and its tab. Some pages also send their 
 
 The panel follows the answer as it is written. Scroll up to read something earlier and it stops following; a round **↓** button (**Jump to latest**) shows just above the message box. Select it to go back to the newest text and follow again. Sending a message, or opening another conversation, also goes to the newest text.
 
+Above each answer, one line says what the agent did: **Working…** until its first step, then **Working for 42s · 3 steps** with the step in hand, and **Worked for 1m 12s · 5 steps** once it is done, with **1 failed** in red when a step failed. Select the line to open one row per step (**Read table.tsx**, **Ran npm test**); select a row to see its input and its output or error. When the agent thinks aloud, a **Thinking…** line above it folds open to its thoughts while the answer is written; finished answers keep their steps for 90 days, not their thoughts.
+
 Earlier turns of the conversation fold to one line each: what you asked and how many replies came back. Select a line to open that turn; it stays open while the answer streams. The newest turn is always open.
 
 Under the message box, **Goes with it** says what the Hub sends with your message: the page, the status tab, the filters that are set, the open post or run, and up to ten headlines in view. Select it to see the exact fields.
@@ -89,7 +91,8 @@ A form is filled in only in Hub chat (in the browser or in the desktop app). Whi
 2. Ask a question about the page. A reply appears in the panel.
 3. Select **History**. Your conversation is listed.
 4. Ask a second question that needs a long answer. Your first question folds to one line. While the answer streams, scroll up: the **↓** button shows. Select it: the panel is back at the newest text and keeps following.
-5. In Hub chat, ask a data-shaped question, for example "Compare weekly ad spend across four weeks with totals and a bar chart." The reply shows key numbers and a chart; select the table button in the chart's top right corner to switch to its table view and back.
+5. In Hub chat, ask something that makes the agent read a file. While it works, the line above the answer counts its steps; once done it says **Worked for …**. Select it: one row per step shows.
+6. In Hub chat, ask a data-shaped question, for example "Compare weekly ad spend across four weeks with totals and a bar chart." The reply shows key numbers and a chart; select the table button in the chart's top right corner to switch to its table view and back.
 
 ## If something is wrong
 
@@ -102,6 +105,7 @@ A form is filled in only in Hub chat (in the browser or in the desktop app). Whi
 - **The chat says "Not sent" with a reason:** the machine got the message but could not take it; the reason is the machine's own error. Fix what it names (for example a full disk or a locked store), then send again. **Terminal:** run `agentx daemon status` on that machine. If it says **This node does not answer just now**, the machine cannot be reached: see [It's not answering](../help/its-not-answering.md).
 - **Stop says "Not stopped. Try again":** the machine running the answer did not take the stop. Select it again, or open the run with **Open the run** and stop it there.
 - **The answer only shows when it is finished, with no text arriving as it is written:** the panel can't reach the run's stream, so it falls back to checking every few seconds. The answer still lands. A Hub served by the daemon itself, rather than the dashboard, has no stream.
+- **An answer has no Worked for line:** the agent used no tools for it, or its run is older than 90 days, so its steps are no longer kept.
 - **The ↓ button does not show when you scroll up:** the conversation is shorter than the panel, so there is nothing below to jump to. On a phone's Task page the whole page scrolls instead of the conversation pane, so the button does not show there.
 - **An answer shows a raw `openui` code block instead of a chart or cards:** the agent wrote a block that did not match the Hub's parts (for example an unknown part name or missing argument), so the Hub fell back to showing the code. Ask the agent to try again, or read the values from the code block.
 - **An agent never answers with charts or cards in Hub chat:** plain text is the default, so ask for a chart, comparison or dashboard directly. If it still never uses them, check that `richMessages` is not set to `false` for that agent in [Settings: agents and runtime](../reference/config-agents.md), and that you typed the message rather than using the microphone.
