@@ -25,9 +25,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Every OS gets install + build + tsc + package smoke. The unit suite runs on
+    # Linux and macOS; Windows unit tests wait for the port in #3032 (#2971).
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -39,9 +44,18 @@ jobs:
       - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - name: Build source package
         if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        # TypeScript 5.9's declaration build needs more than macOS's default heap.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+      - name: Typecheck
+        if: ${{ github.event_name != 'schedule' && !inputs.package }}
+        run: pnpm typecheck
+      - name: Unit tests
+        if: ${{ github.event_name != 'schedule' && !inputs.package && runner.os != 'Windows' }}
+        run: pnpm exec vitest run
       - name: Install and exercise package
         env:
           PACKAGE_SPEC: ${{ github.event_name == 'schedule' && 'agentix-cli@latest' || inputs.package }}
