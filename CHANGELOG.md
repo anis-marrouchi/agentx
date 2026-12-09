@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.410.3](https://github.com/anis-marrouchi/agentx/compare/v0.410.2...v0.410.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **incidents:** incident wake takes an extra slot past the owner's busy run ([#3208](https://github.com/anis-marrouchi/agentx/issues/3208)) ([5da7d2b](https://github.com/anis-marrouchi/agentx/commit/5da7d2b4603468410fa264a88fda1e818509e24a))
+* **incidents:** send again an incident wake a daemon restart lost ([#3177](https://github.com/anis-marrouchi/agentx/issues/3177)) ([#3220](https://github.com/anis-marrouchi/agentx/issues/3220)) ([2a10410](https://github.com/anis-marrouchi/agentx/commit/2a1041077461f446372b57e3893b0645655f2519))
+
 ## [0.410.2](https://github.com/anis-marrouchi/agentx/compare/v0.410.1...v0.410.2) (2026-12-09)
 
 
