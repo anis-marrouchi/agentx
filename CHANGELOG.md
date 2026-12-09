@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.408.1](https://github.com/anis-marrouchi/agentx/compare/v0.408.0...v0.408.1) (2026-12-09)
+
+
+### Performance Improvements
+
+* **lanes:** a message on a request another run holds goes into that run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3212](https://github.com/anis-marrouchi/agentx/issues/3212)) ([dd5cfae](https://github.com/anis-marrouchi/agentx/commit/dd5cfae777f5c889f0f22843767baacf9f316b4c))
+
 ## [0.408.0](https://github.com/anis-marrouchi/agentx/compare/v0.407.0...v0.408.0) (2026-12-09)
 
 
