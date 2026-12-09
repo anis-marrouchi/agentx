@@ -389,6 +389,17 @@ describe("DELETE /api/admin/agents and the bots: Remove leaves nothing behind (#
     expect(saved().channels.discord.agentBinding).toBe("sales")
   })
 
+  it("saves Slack's Who may write and Channels, refuses names, keeps them when left out (#2118 PR 2)", async () => {
+    const slack = { botTokenEnv: "SLACK_BOT", appTokenEnv: "SLACK_APP", agentBinding: "lead" }
+    expect((await call({ ...slack, allowFrom: "U012AB, T0XYZ", channels: "C1 C1" }, "POST", "/api/admin/channels/slack")).status).toBe(200)
+    expect(saved().channels.slack).toMatchObject({ allowFrom: ["U012AB", "T0XYZ"], channels: ["C1"] })
+    const r = await call({ ...slack, allowFrom: "@anis" }, "POST", "/api/admin/channels/slack")
+    expect(r).toMatchObject({ status: 400, json: { error: expect.stringMatching(/^"@anis" is not a Slack user or team id/) } })
+    expect(saved().channels.slack.allowFrom).toEqual(["U012AB", "T0XYZ"])
+    expect((await call(slack, "POST", "/api/admin/channels/slack")).status).toBe(200)
+    expect(saved().channels.slack).toMatchObject({ allowFrom: ["U012AB", "T0XYZ"], channels: ["C1"] })
+  })
+
   it("keeps the same instructions limit on create and edit, and does not cut them", async () => {
     const long = "a".repeat(4001)
     expect((await call({ id: "w", name: "W", triggerWords: "@w", personality: long })).json.error).toMatch(/up to 4000 characters/)

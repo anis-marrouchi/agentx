@@ -17,6 +17,7 @@ import { helperStatus } from "@/notify/helper-status"
 import { loadNativeAdapter, type NativeAdapter } from "@/native"
 import { readMirror } from "@/approvals/mirror"
 import { nodeVersionSupported } from "@/utils/node-version"
+import { slackSetupProblems } from "@/channels/slack-allow"
 
 // --- agentx doctor ---
 //
@@ -795,6 +796,10 @@ function runRoutingChecks(checks: Check[], cfg: any): void {
       })
     }
   }
+
+  // 6b. Slack (#2118): on but closed to everyone, a token missing or of the
+  //     wrong kind, or answering as an agent that does not exist.
+  findings.push(...slackSetupProblems(cfg.channels?.slack, agentIds, { ...readEnvFile(), ...process.env }))
 
   // 7. Per-agent integrations: missing env vars + unknown kinds + duplicates.
   //    The new agents[].integrations[] block declares third-party credentials
