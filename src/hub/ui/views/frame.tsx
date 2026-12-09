@@ -51,16 +51,21 @@ export function DataView({ name, title, summary, tone, table, chartIcon, childre
         </div>
         <ViewSwitch table={asTable} onChange={setAsTable} chartIcon={chartIcon} />
       </header>
-      {asTable ? (
-        <div className="overflow-x-auto">
-          <table data-slot="data-view-table" className="w-full text-left text-xs">
-            <thead><tr className="text-muted-foreground">{table.columns.map((c) => <th key={c} scope="col" className="py-1.5 pr-4 font-normal">{c}</th>)}</tr></thead>
-            <tbody className="[&>tr]:border-t [&>tr]:border-border">
-              {table.rows.map((r) => <tr key={r.key}>{r.cells.map((c, i) => <td key={i} className="py-1.5 pr-4 tabular-nums [overflow-wrap:anywhere]">{c}</td>)}</tr>)}
-            </tbody>
-          </table>
-        </div>
-      ) : <div data-slot={name}>{children}</div>}
+      {asTable ? <DataTable table={table} /> : <div data-slot={name}>{children}</div>}
     </section>
+  )
+}
+
+/** The table a data view switches to, also drawn alone by an answer's Table part (#3081). */
+export function DataTable({ table }: { table: ViewTable }) {
+  return (
+    <div className="overflow-x-auto">
+      <table data-slot="data-view-table" className="w-full text-left text-xs">
+        <thead><tr className="text-muted-foreground">{table.columns.map((c, i) => <th key={i} scope="col" className="py-1.5 pr-4 font-normal">{c}</th>)}</tr></thead>
+        <tbody className="[&>tr]:border-t [&>tr]:border-border">
+          {table.rows.map((r) => <tr key={r.key}>{r.cells.map((c, i) => <td key={i} className="py-1.5 pr-4 tabular-nums [overflow-wrap:anywhere]">{c}</td>)}</tr>)}
+        </tbody>
+      </table>
+    </div>
   )
 }
