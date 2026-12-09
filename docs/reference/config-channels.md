@@ -533,7 +533,7 @@ The call bot joins a call, writes down what is said and posts it to a chat. It d
 ## If something is wrong
 
 - **`config check` names a field:** fix that field. A `required` field in the tables above is missing.
-- **Slack ignores every message:** `agentx daemon logs` shows `[slack] dropped: sender … not in allowFrom`. Add that user ID or your team ID to `channels.slack.allowFrom`. `channel message without a mention` means the message did not `@`-mention the bot.
+- **Slack ignores every message:** `agentx daemon logs` shows `[slack] dropped: sender … not in allowFrom`. Add that user ID or your team ID to `channels.slack.allowFrom`, or type it in **Settings › Channels › Slack › Who may write**. `agentx doctor` also says when Slack is on and no one may write, when a token variable is unset or holds the wrong kind of token, and when the default agent does not exist. `channel message without a mention` means the message did not `@`-mention the bot.
 - **Slack says `token refused`:** the token in `.env` was revoked or is the wrong kind. Put a new `xoxb-` token in `SLACK_BOT_TOKEN` and the `xapp-` token in `SLACK_APP_TOKEN`, then restart the daemon.
 - **Telegram ignores every message:** neither the account's `allowFrom` nor `channels.telegram.policy.allowFrom` is set, or your id isn't in it.
 - **Telegram logs `409 Conflict`:** two daemons read the same bot. Set `pollInbound` to `false` on the machine that shouldn't read it.

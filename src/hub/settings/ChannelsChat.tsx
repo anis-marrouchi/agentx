@@ -186,23 +186,32 @@ export function EmailTab({ s, send }: { s?: ChannelsState; send: Send }) {
 export function SlackTab({ s, send }: { s?: ChannelsState; send: Send }) {
   const sl = s?.slack ?? {}
   const configured = secretName(sl.botTokenRef).set && secretName(sl.appTokenRef).set
-  const [f, set] = useFields(() => ({ bot: secretName(sl.botTokenRef).name, app: secretName(sl.appTokenRef).name, agent: sl.agentBinding ?? "" }), sl)
+  const [f, set] = useFields(() => ({
+    bot: secretName(sl.botTokenRef).name, app: secretName(sl.appTokenRef).name, agent: sl.agentBinding ?? "",
+    allow: (sl.allowFrom ?? []).join(", "), only: (sl.channels ?? []).join(", "),
+  }), sl)
+  const ids = (label: string, k: "allow" | "only", ph: string) => (
+    <input className={cn(INPUT, "w-36 font-mono sm:w-[230px]")} aria-label={label} value={f[k]} onChange={(e) => set(k, e.target.value)} placeholder={ph} autoComplete="off" spellCheck={false} />
+  )
+  const closed = configured && (sl.allowFrom ?? []).length === 0
   return (
     <>
       <SettingsGroup pane={PANE} title="Slack" help="Socket Mode: no public address needed.">
         <ConnectorRow row="ch-slack" name="Slack" on={sl.enabled} toggle={configured ? "slack/toggle" : undefined} send={send}
-          help={configured ? <>Answers as <At id={sl.agentBinding} /></> : "Not connected yet: fill in the tokens below."} />
+          help={!configured ? "Not connected yet: fill in the tokens below." : closed ? "Nobody may write yet: every message is dropped. Fill in Who may write." : <>Answers as <At id={sl.agentBinding} /></>} />
       </SettingsGroup>
       <SettingsGroup pane={PANE} title={configured ? "Connection" : "Connect Slack"} help="Saving moves the bot to the default agent.">
         <SettingsRow pane={PANE} row="sl-bot" control={<EnvInput label="Bot token variable" r={sl.botTokenRef} value={f.bot} onChange={(v) => set("bot", v)} ph="SLACK_BOT_TOKEN" />} />
         <SettingsRow pane={PANE} row="sl-app" control={<EnvInput label="App token variable" r={sl.appTokenRef} value={f.app} onChange={(v) => set("app", v)} ph="SLACK_APP_TOKEN" />} />
         <SettingsRow pane={PANE} row="sl-agent" control={<AgentSelect label="Default agent" className="h-8 w-36 sm:w-[230px]" value={f.agent} onChange={(v) => set("agent", v)} agents={s?.agents ?? []} none="None" />} />
+        <SettingsRow pane={PANE} row="sl-allow" control={ids("Who may write", "allow", "U012AB3CD, T012AB3CD or *")} />
         <Disclosure id="sl-adv" label="Slack app setup">
+          <SettingsRow pane={PANE} row="sl-channels" control={ids("Channels", "only", "C012AB3CD")} />
           <SettingsRow pane={PANE} row="sl-scopes" help={<>Bot: <Mono>chat:write</Mono>, <Mono>app_mentions:read</Mono>, <Mono>channels:history</Mono>, <Mono>im:history</Mono>. App-level token: <Mono>connections:write</Mono>.</>} />
         </Disclosure>
         <SaveFoot label={configured ? "Save" : "Connect"} run={async () => {
           const bad = badEnv(f.bot.trim(), f.app.trim()); if (bad) return bad
-          await send("POST", API + "slack", { botTokenEnv: f.bot.trim(), appTokenEnv: f.app.trim(), agentBinding: f.agent, moveBot: true })
+          await send("POST", API + "slack", { botTokenEnv: f.bot.trim(), appTokenEnv: f.app.trim(), agentBinding: f.agent, moveBot: true, allowFrom: f.allow, channels: f.only })
         }} />
       </SettingsGroup>
     </>

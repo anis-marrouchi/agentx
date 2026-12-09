@@ -37,7 +37,7 @@ export interface WatchRule { id: string; agent: string; enabled?: boolean; chats
 export interface ChannelsState extends AdminState {
   telegram?: { enabled?: boolean; accounts?: TgAccount[]; policyAllowFrom?: string[] }
   email?: { enabled?: boolean; accounts?: Mailbox[] }
-  slack?: { enabled?: boolean; botTokenRef?: SecretRef; appTokenRef?: SecretRef; agentBinding?: string }
+  slack?: { enabled?: boolean; botTokenRef?: SecretRef; appTokenRef?: SecretRef; agentBinding?: string; allowFrom?: string[]; channels?: string[] }
   discord?: { enabled?: boolean; tokenRef?: SecretRef; agentBinding?: string }
   gitlab?: { enabled?: boolean; host?: string; webhookPort?: number; tokenRef?: SecretRef; routeCount?: number; agentMappingCount?: number }
   whatsapp?: { enabled?: boolean; sessionDir?: string; routeCount?: number }
