@@ -5540,6 +5540,7 @@ export class AgentRegistry {
         tier2CacheCreateTokens: split?.tier2CacheCreateTokens,
         resumed: Boolean(resumeSessionId),
         resumeSessionId: resumeSessionId || undefined,
+        finalSessionId: response.claudeSessionId || response.codexSessionId || response.opencodeSessionId || response.antigravitySessionId || undefined,
         jevArm: requestGate.arm,
         numTurns: response.numTurns,
         // The start-size guard (#2009): the same first-call usage the cost

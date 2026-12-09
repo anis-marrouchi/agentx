@@ -166,6 +166,10 @@ export interface TraceRecord {
   numTurns: number | null
   /** What a fresh start's first call read (#2009). NULL: not measured. */
   startTokens: number | null
+  /** What the run cost, USD (task_traces.cost_usd). NULL: not priced. */
+  costUsd: number | null
+  /** What woke the run (message, job, plan-dispatch…). NULL on older rows. */
+  wakeKind: string | null
   /** NULL on rows recorded before lesson-impact capture (#98). */
   injectedContext: InjectedContext | null
   error: string | null
@@ -388,6 +392,8 @@ function rowToTrace(row: Record<string, unknown>): TraceRecord {
     jevArm: (row.jev_arm as string) ?? null,
     numTurns: (row.num_turns as number) ?? null,
     startTokens: (row.start_tokens as number) ?? null,
+    costUsd: (row.cost_usd as number) ?? null,
+    wakeKind: (row.wake_kind as string) ?? null,
     injectedContext: parseInjectedContext(row.injected_context),
     error: (row.error as string) ?? null,
     messagePreview: (row.message_preview as string) ?? null,
