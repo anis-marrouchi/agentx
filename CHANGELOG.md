@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.408.2](https://github.com/anis-marrouchi/agentx/compare/v0.408.1...v0.408.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **hub:** Agents page Orca checklist misses ([#2890](https://github.com/anis-marrouchi/agentx/issues/2890)) ([#3198](https://github.com/anis-marrouchi/agentx/issues/3198)) ([4c53938](https://github.com/anis-marrouchi/agentx/commit/4c53938ae365061817f5ff98f317b4891016aea0))
+* **hub:** pass GET /api/queue through the dashboard so the Queue page loads in the desktop app ([#3221](https://github.com/anis-marrouchi/agentx/issues/3221)) ([60d5195](https://github.com/anis-marrouchi/agentx/commit/60d51950cafa0e42b2bef2cc4030109f15ddb508))
+
 ## [0.408.1](https://github.com/anis-marrouchi/agentx/compare/v0.408.0...v0.408.1) (2026-12-09)
 
 
