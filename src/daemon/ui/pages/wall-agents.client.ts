@@ -460,8 +460,14 @@ export const WALL_AGENTS_CSS = `
 .agm-st { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--ax-muted); }
 .agm-st.is-needs { color: var(--ax-amber-ink); }
 .agm-st .ha__si svg { width: 12px; height: 12px; }
-.agm-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin-top: 2px; font-size: 12.5px; color: var(--ax-muted); }
-.agm-row__meta > span + span::before { content: "·"; margin: 0 6px; color: var(--ax-border-2); }
+/* Every bit starts with its "·"; the line is moved 16px left and that strip
+   is clipped, so the dot that opens each wrapped line never shows (#2890). */
+.agm-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 2px 0 0 -16px; clip-path: inset(-4px -4px -4px 16px); font-size: 12.5px; color: var(--ax-muted); }
+.agm-row__meta > span::before { content: "·"; display: inline-block; width: 16px; text-align: center; color: var(--ax-border-2); }
+/* An agent in "reports to" reads as a person does: plain text, a link on hover. */
+.agm-row__meta button[data-agent] { all: unset; color: inherit; cursor: pointer; border-radius: var(--ax-radius-sm); }
+@media (hover: hover) { .agm-row__meta button[data-agent]:hover { color: var(--ax-text); text-decoration: underline; text-underline-offset: 3px; } }
+.agm-row__meta button[data-agent]:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 2px; }
 .agm-row__meta code { font-family: var(--ax-mono); font-size: 12px; }
 .agm-count { all: unset; color: var(--ax-text-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--ax-border-2); text-underline-offset: 3px; }
 .agm-count.is-needs { color: var(--ax-amber-ink); }
@@ -472,9 +478,14 @@ export const WALL_AGENTS_CSS = `
 .agm-acts > a.ax-btn { margin-right: 4px; text-decoration: none; }
 .agm-acts__q { display: flex; align-items: center; gap: 2px; }
 .agm-acts svg { width: 14px; height: 14px; }
+/* On a computer they lie over the row's end, left of the action at rest, so
+   at rest they hold no room (#2890); a fill the colour of the hovered row
+   covers the line under them. */
 @media (hover: hover) and (pointer: fine) {
-  .agm-acts__q { opacity: 0; transition: opacity 120ms ease-out; }
-  .agm-row:hover .agm-acts__q, .agm-row:focus-within .agm-acts__q { opacity: 1; }
+  .agm-acts { position: relative; }
+  .agm-acts__q { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); padding-left: 8px; background: var(--ax-surface-2); opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+  .agm-row:focus-within { background: var(--ax-surface-2); }
+  .agm-row:hover .agm-acts__q, .agm-row:focus-within .agm-acts__q { opacity: 1; pointer-events: auto; }
 }
 @media (pointer: coarse) { .agm-acts .ax-btn--xs { height: 36px; } .agm-acts .ax-btn--icon-7 { width: 36px; height: 36px; } }
 .agm-more { position: relative; display: inline-flex; }
@@ -497,7 +508,8 @@ export const WALL_AGENTS_CSS = `
   .agm-page { padding: 12px 16px 40px; }
   .agm-row { grid-template-columns: 28px minmax(0, 1fr); }
   .agm-acts { grid-column: 2; margin-top: 6px; flex-wrap: wrap; }
-  .agm-acts__q { opacity: 1; } /* narrow is touch in practice: no hidden buttons holding room */
+  /* Narrow: always shown, in the row's flow (a narrow computer window too). */
+  .agm-acts__q { position: static; transform: none; padding-left: 0; background: none; opacity: 1; pointer-events: auto; }
 }
 .agm-sheet { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; }
 .agm-sheet__scrim { position: absolute; inset: 0; border: 0; padding: 0; background: rgb(0 0 0 / 35%); cursor: default; }

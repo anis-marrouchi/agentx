@@ -8,7 +8,7 @@ import { agentWorkspace, handleAdminApi, setRunningOfForTest, workspaceProblem }
 import { chmodSync } from "fs"
 import { wallSettingsTarget, isWallWrite } from "../src/daemon/wall-actions"
 import {
-  agmActsHtml, agmCreateSteps, agmEditSteps, agmEmptyHtml, agmFormHtml, agmFormOf, agmHeadHtml, agmRemoveHtml, agmRowHtml, agmSlug, agmStatus, agmStatusHtml, agmTestHtml,
+  agmActsHtml, agmCreateSteps, agmEditSteps, agmEmptyHtml, agmFormHtml, agmFormOf, agmHeadHtml, agmPatchable, agmRemoveHtml, agmRowHtml, agmSlug, agmStatus, agmStatusHtml, agmTestHtml,
   type AgmRow,
 } from "../src/daemon/ui/pages/wall-agents"
 import { LIVE, STATE, openWall } from "./wall-settings-harness"
@@ -162,9 +162,15 @@ describe("the manager's markup escapes fleet text", () => {
     expect(agmActsHtml(row({ hold: "paused", status: st("paused") }))).toContain('data-agm-act="resume"')
     // Waiting: the row's one action at rest is Approve, and no Pause.
     const wait = agmActsHtml(row({ hold: "waiting", status: st("waiting"), primary: { label: "Approve", href: "#d" } }))
-    expect(wait).toContain('<a class="ax-btn ax-btn--xs" href="#d">Approve</a>')
+    // An outline button: the page keeps one primary (#2890 C6).
+    expect(wait).toContain('<a class="ax-btn ax-btn--ghost ax-btn--xs" href="#d">Approve</a>')
     expect(wait).not.toContain('data-agm-act="pause"')
     expect(agmTestHtml("cx", evil, { agent: "cx", msgs: [{ kind: "agent", text: evil }] })).not.toContain("<img")
+    // New agent and Retry are outline buttons; the empty page's New agent is the one primary (#2890 C6, C11).
+    expect(agmHeadHtml(true, "", "", "Read failed")).toMatch(/class="ax-btn ax-btn--ghost ax-btn--sm" data-agm-act="new"/)
+    expect(agmHeadHtml(true, "", "", "Read failed")).toMatch(/class="ax-btn ax-btn--ghost ax-btn--xs" data-agm-act="retry"/)
+    expect(agmEmptyHtml(true, false)).toContain('<button type="button" class="ax-btn ax-btn--sm" data-agm-act="new">')
+    expect(agmRowHtml(row({}))).toContain('data-key="a:cx"')
     // Anyone but the owner: the Org chart link only, no New agent and no restart.
     expect(agmHeadHtml(false, "x", "needed", "")).not.toContain("data-agm-act")
     expect(agmHeadHtml(false, "x", "needed", "")).toContain('href="/org"')
@@ -590,5 +596,15 @@ describe("N2: Tab stays inside the Sheet and the Remove dialog", () => {
     const { WALL_AGENTS_SCRIPT } = await import("../src/daemon/ui/pages/wall-agents.client")
     expect(WALL_AGENTS_SCRIPT).toMatch(/ev\.key === 'Tab' && \(AGM\.ask \|\| AGM\.open\)/)
     expect(WALL_AGENTS_SCRIPT).toContain("'.agm-rm .wsd__box' : '.agm-sheet__panel'")
+  })
+})
+
+describe("agmPatchable: the Agents page patches rows, not the page (#2890 C28)", () => {
+  it("patches only when the shell and its list boxes are the ones drawn", () => {
+    expect(agmPatchable("<s>", "<s>", ["agents.mac"], ["agents.mac"])).toBe(true)
+    expect(agmPatchable(undefined, "<s>", [], ["agents.mac"])).toBe(false)
+    expect(agmPatchable("<s>", "<t>", ["agents.mac"], ["agents.mac"])).toBe(false)
+    expect(agmPatchable("<s>", "<s>", ["agents.mac"], ["agents.mac", "agents.box"])).toBe(false)
+    expect(agmPatchable("<s>", "<s>", ["agents.box", "agents.mac"], ["agents.mac", "agents.box"])).toBe(false)
   })
 })

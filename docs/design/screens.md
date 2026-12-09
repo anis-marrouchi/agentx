@@ -20,7 +20,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Session tab and Files (Run artifacts, Project, Workspace, Session, Changes, File) | `src/hub/shell/SessionTab.tsx`, `src/hub/shell/FilesPanel.tsx`, `src/hub/shell/ChangesTab.tsx` | #2612 (e022a422), Changes and File tabs of #2188 restored for #2101 (this PR) | `wall-context.client.ts`, `wall-diff.client.ts`: old right panel |
 | Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
 | Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
-| Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2581 (91647666) | current: not moved to React yet |
+| Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2698 (14aae479) | current: not moved to React yet |
 | Events (event types, listeners, history: who each event woke, replies) | `src/daemon/ui/pages/wall-events.client.ts` (old page, still current), data `src/daemon/wall-events.ts`, catalog and listeners `src/events/catalog.ts` | #3095 PR (rows, folds and state pills of Jobs #2574); #3096 PR (Event types and Listeners folds, closed at first) | current: not moved to React yet |
 | Settings (including the R6 Add agent template picker) | `src/hub/settings/` (ST1 to ST5), picker in `AddAgentDialog.tsx` | #2580 (9da50467), one menu #2481 (b38b435b) | `wall-settings*.client.ts`: frozen |
 | Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |

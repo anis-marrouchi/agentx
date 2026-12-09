@@ -235,8 +235,10 @@ export function agmModelListHtml(q: string, current: string, tier: string, engin
 }
 
 /** An agent's actions (C12): the one at rest (Approve, Answer, Open run),
- *  then Edit, Pause or Resume and Call on hover or focus (always on touch),
- *  then "…" with Test drive, Settings, Activity and, last after a line,
+ *  as an outline button (C6: the page's one primary is New agent when it
+ *  is empty, or the Sheet's Create), then Edit, Pause or Resume and Call on
+ *  hover or focus (always on touch), drawn over the row's end so at rest
+ *  they hold no room, then "…" with Test drive, Settings, Activity and, last after a line,
  *  Remove in red. Anyone but the owner gets Call and the links only. */
 export function agmActsHtml(r: AgmRow): string {
   const e = agmEsc(r.id), open = r.menu === r.id
@@ -254,7 +256,7 @@ export function agmActsHtml(r: AgmRow): string {
     (r.activity ? item("activity", "Activity", 'href="' + agmEsc(r.activity) + '"') : "") +
     (r.owner ? "<hr>" + item("trash-2", "Remove…", 'data-agm-act="ask" data-id="' + e + '"', "is-danger") : "") + "</div>"
   return '<div class="agm-acts" data-status="' + agmEsc(r.status.key) + '">' +
-    (r.primary ? '<a class="ax-btn ax-btn--xs" href="' + agmEsc(r.primary.href) + '">' + agmEsc(r.primary.label) + "</a>" : "") +
+    (r.primary ? '<a class="ax-btn ax-btn--ghost ax-btn--xs" href="' + agmEsc(r.primary.href) + '">' + agmEsc(r.primary.label) + "</a>" : "") +
     (quiet ? '<span class="agm-acts__q">' + quiet + "</span>" : "") +
     '<span class="agm-more"><button type="button" class="ax-btn ax-btn--ghost ax-btn--icon-7" data-agm-act="menu" data-id="' + e + '" aria-haspopup="menu" aria-expanded="' + open + '" aria-label="' + agmEsc("More for " + r.name) + '" data-tip="More">' +
     agmIcon("ellipsis") + "</button>" + items + "</span></div>"
@@ -273,11 +275,18 @@ export function agmRowHtml(r: AgmRow): string {
   })
   const meta = [r.role ? agmEsc(r.role) : ""].concat(r.org || [], [r.engine ? agmEsc(r.engine) : "", r.model ? '<code>' + agmEsc(r.model) + "</code>" : "", r.last ? "Active " + r.last : ""])
     .filter(Boolean).concat(counts).map((x) => "<span>" + x + "</span>").join("")
-  return '<article class="agm-row" id="agent-' + e + '" data-status="' + agmEsc(r.status.key) + '">' +
+  return '<article class="agm-row" id="agent-' + e + '" data-key="a:' + e + '" data-status="' + agmEsc(r.status.key) + '">' +
     '<button type="button" class="agm-av" data-agent="' + e + '" tabindex="-1" aria-hidden="true">' + face + "</button>" +
     '<div class="agm-row__b"><div class="agm-row__h"><button type="button" class="agm-row__name" data-agent="' + e + '" data-tip="' + agmEsc("@" + r.id + ": profile and posts") + '">' + agmEsc(r.name) + "</button>" +
     agmStatusHtml(r.status) + "</div>" + (meta ? '<div class="agm-row__meta">' + meta + "</div>" : "") + "</div>" +
     agmActsHtml(r) + (r.below ? '<div class="agm-row__below">' + r.below + "</div>" : "") + "</article>"
+}
+
+/** Whether the Agents page can patch its rows (#2890 C28): the page drawn
+ *  has the same shell (head, Sheet, notes, folds) and the same list boxes,
+ *  in order. Otherwise it is drawn whole. */
+export function agmPatchable(drawnShell: string | undefined, shell: string, drawnBoxes: string[], boxes: string[]): boolean {
+  return drawnShell === shell && drawnBoxes.length === boxes.length && boxes.every((k, i) => drawnBoxes[i] === k)
 }
 
 /** No agent yet, or the list still loading (rows shaped like the list). */
@@ -343,7 +352,7 @@ export function agmTestHtml(id: string, name: string, td: AgmTestDrive | null, d
 
 /** The top of the page: the org chart and, for the owner, New agent (an
  *  outline button: the Sheet's Create is the one primary), what just
- *  happened, a read error with Retry, and the restart a new or removed
+ *  happened, a read error with Retry (outline too), and the restart a new or removed
  *  agent waits for. `waitFor` is the name of the agent just created: after
  *  the restart the page waits until /api/live reports it, then opens its
  *  Test drive. */
@@ -355,6 +364,6 @@ export function agmHeadHtml(owner: boolean, flash: string, restart: string, erro
       ' <button type="button" class="ax-btn ax-btn--xs" data-agm-act="restart">Restart when idle</button></p>' : ""
   return '<div class="agm-head"><span class="wdo__n" id="agm-n" role="status">' + agmEsc(flash) + "</span>" +
     '<a class="ax-btn ax-btn--ghost ax-btn--sm" href="/org">' + agmIcon("network") + "Org chart</a>" +
-    (owner ? '<button type="button" class="ax-btn ax-btn--sm" data-agm-act="new">' + agmIcon("plus") + "New agent</button>" : "") + "</div>" +
-    (error ? '<p class="agm-error" role="alert">' + agmEsc(error) + ' <button type="button" class="ax-btn ax-btn--xs" data-agm-act="retry">' + agmIcon("rotate-ccw") + "Retry</button></p>" : "") + rs
+    (owner ? '<button type="button" class="ax-btn ax-btn--ghost ax-btn--sm" data-agm-act="new">' + agmIcon("plus") + "New agent</button>" : "") + "</div>" +
+    (error ? '<p class="agm-error" role="alert">' + agmEsc(error) + ' <button type="button" class="ax-btn ax-btn--ghost ax-btn--xs" data-agm-act="retry">' + agmIcon("rotate-ccw") + "Retry</button></p>" : "") + rs
 }
