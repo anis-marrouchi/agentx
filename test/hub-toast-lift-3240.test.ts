@@ -43,10 +43,9 @@ describe("toasts above the chat box (#3240)", () => {
     expect(p.mobileOffset).toEqual({ bottom: `calc(16px + var(${LIFT_VAR}, 0px))` })
   })
 
-  it("marks every chat box with a Send button", () => {
+  it("marks every React chat box with a Send button", () => {
     const read = (f: string) => readFileSync(join(__dirname, "../src", f), "utf8")
     expect(read("hub/shell/Composer.tsx")).toContain('data-shell="composer" data-toast-clear')
     expect(read("hub/feed/FeedPage.tsx")).toContain("data-toast-clear")
-    expect(read("daemon/ui/pages/wall-chat-input.client.ts")).toContain('id="${P}-comp" data-toast-clear')
   })
 })

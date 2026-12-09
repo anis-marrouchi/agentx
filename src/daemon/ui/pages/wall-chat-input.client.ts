@@ -49,8 +49,7 @@ const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 export function wallChatInputHtml(o: { id?: string; chat?: boolean; acts?: string; placeholder?: string; label?: string } = {}): string {
   const P = o.id || "hc"
   const chat = o.chat !== false
-  // data-toast-clear: the Hub's toasts stand above this box (#3240, src/hub/ui/toast-lift.ts).
-  return `<div class="hc__comp" id="${P}-comp" data-toast-clear>` +
+  return `<div class="hc__comp" id="${P}-comp">` +
     (chat ? `
       <div class="hc__compto"><span class="hc__totag" id="${P}-to-tag" hidden><span class="hc__av" id="${P}-to-av" aria-hidden="true"></span><span id="${P}-to">To</span></span></div>` : "") + `
       <div class="hc__files hc__files--draft" id="${P}-files" hidden></div>` +
