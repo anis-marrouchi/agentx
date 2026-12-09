@@ -29,6 +29,7 @@ import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { claimOnly } from "./context"
 import type { LiveUsageStore } from "./usage-store"
+import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 
 export interface OrbSocket {
   send(data: string | Buffer): void
@@ -50,6 +51,10 @@ export interface LiveSessionDeps {
    *  so the voice can tell the first sentence while the agent works on. */
   askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void }, signal: AbortSignal) => Promise<string>
   usage: LiveUsageStore
+  /** Where the talk is saved when it ends (#2979); absent: not saved. */
+  records?: TalkRecordStore
+  /** The agent's display name, for the saved talk. */
+  name?: string
   log: (line: string) => void
   ws?: WsFactory
   /** Keeps one exchange (the person's words, the voice's answer) in the
@@ -148,6 +153,11 @@ export class LiveSession {
   /** The exchange being heard and said, until the person speaks again. */
   private heard = ""
   private said = ""
+  /** When the exchange's words and answer started, for the saved talk. */
+  private heardAt = 0
+  private saidAt = 0
+  /** Who said what, saved when the talk ends (#2979). */
+  private talk: TalkLog
   /** Tasks handed over in this exchange, for the turn log. */
   private handed = 0
   private turnNo = 0
@@ -184,6 +194,7 @@ export class LiveSession {
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = this.now = d.now ?? Date.now
     this.startedAt = now()
+    this.talk = new TalkLog({ id: d.agent, name: d.name || d.agent }, now)
     this.q = new QwenLive(d.qwen, {
       audio: (pcm) => {
         const at = now()
@@ -200,6 +211,7 @@ export class LiveSession {
         }
         // The person speaks again after an answer: that exchange is over.
         if (this.said.trim()) this.keepExchange()
+        if (!this.heard) this.heardAt = now()
         this.heard += words
         // The voice already answered something real: these words are new.
         if (this.reply && !onlyClaims(this.reply)) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
@@ -208,6 +220,7 @@ export class LiveSession {
         if (this.reply) this.armGuard()
       },
       voiceSpeech: (words) => {
+        if (!this.said) this.saidAt = now()
         this.said += words
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
@@ -504,6 +517,8 @@ export class LiveSession {
     this.said = ""
     this.handed = 0
     if (!said && !answer) return
+    this.talk.add(TALK_OWNER, "You", said, this.heardAt)
+    this.talk.add(this.d.agent, this.d.name || this.d.agent, answer, this.saidAt)
     // What was heard and said, so a turn with no hand-over can be read (#2796).
     this.d.log(`[voice-live] ${this.id} turn ${++this.turnNo}: heard "${clipLog(said)}", said "${clipLog(answer)}", ${handed} handed over`)
     if (!this.d.record) return
@@ -539,7 +554,20 @@ export class LiveSession {
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
+    this.saveTalk(reason)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
+  }
+
+  /** Saves who said what; a failure is logged, the talk has ended anyway. */
+  private saveTalk(reason: string): void {
+    if (!this.d.records) return
+    try {
+      if (this.d.records.save(this.talk.record({ id: this.id, agent: this.d.agent, via: this.d.via ?? "orb", reason }))) {
+        this.d.log(`[voice-live] ${this.id} talk saved: /hub#page=home&pane=talks&open=${this.id}`)
+      }
+    } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} talk not saved: ${e?.message ?? e}`)
+    }
   }
 
   private text(ev: Record<string, unknown>): void {
