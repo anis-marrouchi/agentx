@@ -218,8 +218,8 @@ describe("status line and panel tabs (#2101 R18)", () => {
     expect(taskTabs(r({}, [step()]), 0, 1)).toEqual({ tabs: ["plan", "facts", "links"], first: "plan" })
     expect(taskTabs(r({ result }, [step()]), 0, 0)).toEqual({ tabs: ["plan", "result", "facts"], first: "result" })
     // One run, the live one alone: Run is there and open (Anis 2026-11-30).
-    expect(taskTabs(r({}, [step()]), 1, 0)).toEqual({ tabs: ["run", "plan", "facts"], first: "run" })
-    expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "plan", "result", "facts", "links"], first: "run" })
+    expect(taskTabs(r({}, [step()]), 1, 0)).toEqual({ tabs: ["run", "flow", "plan", "facts"], first: "run" })
+    expect(taskTabs(r({ result }, [step()]), 3, 1)).toEqual({ tabs: ["run", "flow", "plan", "result", "facts", "links"], first: "run" })
   })
 })
 
