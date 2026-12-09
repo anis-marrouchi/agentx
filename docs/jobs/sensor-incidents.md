@@ -73,6 +73,10 @@ Unhandled incidents come first. An incident is unhandled when:
 - `agentx incidents close machine.swap_high "known, more memory ordered"` closes one by hand.
 - `GET /api/incidents` returns the list as JSON.
 
+## Toasts in the Hub and the desktop app
+
+Every open incident also shows as a small toast at the bottom right of the Hub, so in the desktop app too. It says what is wrong and which agent has it (or why no agent has it). It stays on screen until the sensor reports the problem cleared, then goes away by itself. Closing a toast hides it in that window only; the incident stays in `agentx incidents`. Only the machine's owner sees these toasts.
+
 ## Settings
 
 All under `incidentSensors` in `agentx.json`. See [the config reference](/reference/config-operations#incidentsensors).
