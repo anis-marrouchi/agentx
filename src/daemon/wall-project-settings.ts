@@ -31,6 +31,18 @@ export function wallProjectAdd(body: Record<string, unknown>): { problem: string
   return { entry: { name, repos, agents } }
 }
 
+/** The agents the entry names that this node does not have (#2461 C1), as a
+ *  sentence, so a typo is refused instead of claiming no work. Null: all known. */
+export function unknownAgentsProblem(agents: string[], known: string[]): string | null {
+  const ids = new Set(known)
+  const bad = agents.filter((a) => !ids.has(a))
+  if (!bad.length) return null
+  const names = bad.map((a) => `"${a}"`).join(", ")
+  return bad.length === 1
+    ? `There is no agent ${names} on this computer. Use an agent id from the Agents list.`
+    : `There are no agents ${names} on this computer. Use agent ids from the Agents list.`
+}
+
 export async function addWallProject(entry: WallProjectAdd, opts: { configPath?: string; reload?: boolean } = {}): Promise<MutationResult> {
   return applyConfigMutation((cfg) => {
     const dash = (cfg.dashboard ??= {})

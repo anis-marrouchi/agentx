@@ -9,6 +9,7 @@
 //
 // Plain data and pure functions, so the tests check them without a browser.
 import { buildHash } from "./router"
+import { NO_PROJECT } from "./tasks"
 
 /** Adds a project (wall-project-settings.ts), under the owner's guard. */
 export const PROJECT_ADD_URL = "/api/admin/wall/project"
@@ -24,8 +25,9 @@ export function projectState(r: ProjectRow): ProjectState {
   return r.stalled ? "stalled" : r.blocked ? "blocked" : r.open ? "moving" : "quiet"
 }
 
-/** The project's tasks: the Tasks pane with its filter set. */
-export const projectTasksHref = (name: string) => buildHash({ page: "home", pane: "tasks", project: name })
+/** The project's tasks: the Tasks pane with its filter set. Null ("Other",
+ *  work no project claims) opens Tasks on No project (#2461 C2). */
+export const projectTasksHref = (name: string | null) => buildHash({ page: "home", pane: "tasks", project: name ?? NO_PROJECT })
 
 /** The Add dialog's text fields in a body: repos and agents are comma or
  *  space separated. A sentence when something is missing. */

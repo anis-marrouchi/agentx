@@ -31,7 +31,7 @@ export function ProjectLine({ r }: { r: ProjectRow }) {
   const n = (v: number) => <span className="hidden text-xs tabular-nums sm:block">{v}</span>
   return (
     <a
-      href={projectTasksHref(r.project ?? "")} data-project={name}
+      href={projectTasksHref(r.project)} data-project={name}
       className={`grid ${cols} items-center gap-x-3 border-b border-border px-3 py-2 last:border-b-0 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
     >
       <span className="flex min-w-0 items-center gap-2">
