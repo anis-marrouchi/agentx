@@ -76,6 +76,11 @@ export function incidentsInOrder(open: readonly QueueIncident[]): QueueIncident[
     .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || Date.parse(a.openedAt) - Date.parse(b.openedAt))
 }
 
+/** The open incidents, the Queue menu item's count. */
+export function openIncidentCount(r?: { open?: readonly Pick<QueueIncident, "status">[] }): number {
+  return (r?.open ?? []).filter((i) => i.status !== "closed").length
+}
+
 /** Who has the incident and where it stands, in one line. */
 export function incidentOwnerWords(i: QueueIncident, nameOf: (id: string) => string): string {
   if (i.status === "unhandled") return i.why ? `No agent has it: ${i.why}` : "No agent has it"

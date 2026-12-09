@@ -367,7 +367,8 @@ describe("the Workspace, saved groups, More and Other pages folds (#2808)", () =
     for (const [id, label] of [["workspace", "Workspace"], ["group:g1", "Daily"], ["group:g3", "Fleet"]]) {
       expect(html).toMatch(new RegExp(`<button type="button" data-shell-fold="${id}" aria-expanded="true"[^>]*>[\\s\\S]*?lucide-chevron-right[\\s\\S]*?${label}</span><span[^>]*>\\d+</span></button>`))
     }
-    expect(html).toMatch(/data-shell-fold="group:g1"[\s\S]*?Daily<\/span><span[^>]*>3</)
+    // needs, Queue (#3177, after it), hub, tasks.
+    expect(html).toMatch(/data-shell-fold="group:g1"[\s\S]*?Daily<\/span><span[^>]*>4</)
     expect(html).toContain('data-shell-item="people"')
     // More has items only in the full layout.
     const plain = menu({ view: full })
@@ -412,7 +413,7 @@ describe("the Workspace, saved groups, More and Other pages folds (#2808)", () =
   it("Workspace's items are cut at the saved group headers", () => {
     const nav = shellNav(simple, { owner: true, menu: saved })
     const chunks = menuChunks(nav.main.filter((i) => i.id !== "search" && i.id !== "agents"))
-    expect(chunks.map((c) => [c.head?.id ?? null, c.items.map((i) => i.id)])).toEqual([["g1", ["needs", "hub", "tasks"]], ["g3", ["people"]]])
+    expect(chunks.map((c) => [c.head?.id ?? null, c.items.map((i) => i.id)])).toEqual([["g1", ["needs", "queue", "hub", "tasks"]], ["g3", ["people"]]])
     expect(menuChunks([{ id: "a", label: "A", icon: "" }]).map((c) => c.head)).toEqual([undefined])
   })
   it("the old pages' menu slot keeps its height, so the foot is not clipped", () => {

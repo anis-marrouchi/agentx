@@ -65,8 +65,9 @@ export const SHELL_MORE: Readonly<Partial<Record<HubShowItem, ShellNavItem>>> = 
  *  the menu is saved, search (⌘K) finds it. */
 export const SHELL_IDEAS: ShellNavItem = { id: "ideas", label: "Ideas", icon: "lightbulb", href: "#page=home&pane=ideas" }
 
-/** The work this computer holds and why (#3177). The owner's, found by
- *  the menu's search, saved menu or not. */
+/** The work this computer holds and why (#3177). The owner's: in the menu
+ *  under Waiting on you, saved menu or not (withQueue), with the open
+ *  incidents as its count. */
 export const SHELL_QUEUE: ShellNavItem = { id: "queue", label: "Queue", icon: "hourglass", href: "#page=home&pane=queue" }
 
 /** The pages the agents list now shows (#2101 R1: one live list): what is
@@ -114,8 +115,15 @@ function defaultNav(view: HubLayoutView, owner: boolean): ShellNav {
     if (IN_AGENT_LIST.has(item.id)) hidden.push(item)
     else if (view.show[id]) more.push(item)
   }
-  if (owner) hidden.push(SHELL_IDEAS, SHELL_QUEUE)
-  return { main: [...SHELL_MAIN], more, hidden, foot: owner ? [SHELL_SETTINGS] : [] }
+  if (owner) hidden.push(SHELL_IDEAS)
+  return { main: owner ? withQueue(SHELL_MAIN) : [...SHELL_MAIN], more, hidden, foot: owner ? [SHELL_SETTINGS] : [] }
+}
+
+/** The menu with Queue in it (#3177: "a place where I can see the queue"):
+ *  right after Waiting on you, else at the end. */
+function withQueue(main: readonly ShellNavItem[]): ShellNavItem[] {
+  const at = main.findIndex((i) => i.id === "needs")
+  return at < 0 ? [...main, SHELL_QUEUE] : [...main.slice(0, at + 1), SHELL_QUEUE, ...main.slice(at + 1)]
 }
 
 // --- The saved Hub menu (#2149 M2) ---
@@ -184,9 +192,9 @@ export function menuNav(m: ShellMenu, owner: boolean, view?: HubLayoutView): She
     const item = pageItem(page)
     if (item && !shown.has(item.id) && (owner || item.id !== SHELL_IDEAS.id)) { shown.add(item.id); hidden.push(item) }
   }
-  if (owner) hidden.push(SHELL_QUEUE)
   // A group header with nothing under it is not drawn.
-  const kept = main.filter((i, n) => !i.group || (n + 1 < main.length && !main[n + 1].group))
+  const filled = main.filter((i, n) => !i.group || (n + 1 < main.length && !main[n + 1].group))
+  const kept = owner ? withQueue(filled) : filled
   const more: ShellNavItem[] = []
   for (const [id, item] of Object.entries(SHELL_MORE) as [HubShowItem, ShellNavItem][]) {
     if (view?.show[id] && !shown.has(item.id) && !IN_AGENT_LIST.has(item.id)) more.push(item)

@@ -4,10 +4,12 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
-import { SHELL_QUEUE, shellNav } from "../src/hub/shell"
+import { SHELL_QUEUE, shellNav, type ShellMenu } from "../src/hub/shell"
 import { parseHash } from "../src/hub/router"
 import { shellPane } from "../src/hub/tasks"
-import { heldWords, incidentOwnerWords, incidentsInOrder, queueHolds, runTitle, waitedWords, type QueueIncident, type QueueReply } from "../src/hub/queue"
+import { hubMenuCatalog } from "../src/daemon/ui/pages/wall"
+import { SideMenu } from "../src/hub/shell/SideMenu"
+import { heldWords, incidentOwnerWords, incidentsInOrder, openIncidentCount, queueHolds, runTitle, waitedWords, type QueueIncident, type QueueReply } from "../src/hub/queue"
 import { QueueBody } from "../src/hub/pages/ShellQueue"
 import { TooltipProvider } from "../src/hub/ui"
 import { resolveHubLayout } from "../src/hub/layout"
@@ -32,10 +34,23 @@ describe("Queue in the menu", () => {
   it("opens in the shell's centre", () => {
     expect(shellPane(parseHash(SHELL_QUEUE.href!)).pane).toBe("queue")
   })
-  it("is found by the menu's search for the owner only", () => {
+  it("is in the owner's side menu, default or saved, and nobody else's", () => {
     const view = resolveHubLayout({ layout: "simple" })
-    expect(shellNav(view, { owner: true }).hidden.map((i) => i.id)).toContain("queue")
-    expect(shellNav(view, { owner: false }).hidden.map((i) => i.id)).not.toContain("queue")
+    const saved: ShellMenu = { menu: { items: [{ id: "m1", kind: "page", page: "needs" }] }, saved: true, catalog: hubMenuCatalog() }
+    for (const menu of [undefined, saved]) {
+      const nav = shellNav(view, { owner: true, menu })
+      expect(nav.main.map((i) => i.id)).toContain("queue")
+      expect(nav.hidden.map((i) => i.id)).not.toContain("queue")
+      expect(shellNav(view, { owner: false, menu }).main.map((i) => i.id)).not.toContain("queue")
+    }
+  })
+  it("counts the open incidents as its badge", () => {
+    expect(openIncidentCount(undefined)).toBe(0)
+    expect(openIncidentCount({ open: [incident("a", { status: "unhandled" }), incident("b", { status: "with-owner" }), incident("c", { status: "closed" })] })).toBe(2)
+    const view = resolveHubLayout({ layout: "simple" })
+    const out = html(createElement(SideMenu, { view, owner: true, incidents: 2 }))
+    expect(out).toContain("2 open incidents")
+    expect(html(createElement(SideMenu, { view, owner: true }))).not.toContain("open incident")
   })
 })
 
