@@ -272,6 +272,8 @@ Move this node (launchd) to a built release folder: holds new runs and waits for
 
 Show daemon status, agents, crons, and mesh.
 
+Uptime rounds down: 59 min 59 s shows as `59m`, not `1h`.
+
 | Flag | Default | What it does |
 |---|---|---|
 | `-c, --config <path>` | — | Path to agentx.json. |
@@ -351,6 +353,19 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 | `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
 | `--json` | — | Print the raw JSON. |
 
+## heavy
+
+`agentx heavy [options] -- <command...>`: Run heavy work (a build, an install, an encode, a browser, a dev server) once the node has room for it, then clean up. See [Let heavy work take turns](/jobs/session-queue#let-heavy-work-take-turns).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--mem <MB>` | `1024` | Memory the work needs. |
+| `--disk <MB>` | `0` | Disk the work needs. |
+| `--label <text>` | the command | Short text for the queue view. |
+| `--agent <id>` | `$AGENTX_AGENT_ID` | Agent running the work. |
+| `-c, --config <path>` | — | Daemon config file. |
+| `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
+
 ## node
 
 `agentx node`: Show what this node knows about itself: the machine, its programs, the Claude account's limits and the work running now, each with the time it was checked. See [Ask the node about its machine and account](/jobs/node-facts).
@@ -406,6 +421,8 @@ Set agent capability flags (intents, maxDelegationDepth, contextReferences, cont
 | `--context-references <bool>` | — | Render the deterministic [Verified References] block (true\|false). |
 | `--context-strategy <name>` | — | Per-agent override: layered \| planner. |
 | `--max-execution-minutes <n>` | — | Wall-clock cap on a single Claude Code call (1–240). |
+| `--hosts <csv>` | — | Hosts this agent can ssh to, checked before a hand-off ('*' any, '-' to stop checking). Sets `reach.hosts`. |
+| `--merge <csv>` | — | Repos (owner/repo) this agent may merge in, checked before a hand-off ('*' any, '-' to stop checking). Sets `reach.merge`. |
 | `--show` | — | Just print the current capability fields. |
 
 ### `agentx agent picture set <file>`
@@ -965,6 +982,8 @@ Report one finished run of a registered session; sends the last 90 KB of its tra
 | `--run <id>` | required | Stable unique turn ID; reuse this ID when retrying delivery. |
 | `--transcript <file>` | required | Local transcript file; only the last 90 KB is submitted. |
 | `--url <url>` | `http://127.0.0.1:19900` | Daemon URL. |
+
+A missing or empty transcript file stops with `Transcript file not found: <path>` or `Transcript file is empty: <path>`. Bad input prints one line per field, for example `label: must not be empty`. Both exit with code 1.
 
 ## tui
 
@@ -4102,6 +4121,15 @@ Run an arbitrary read-only SQL query (escape hatch).
 | `--cwd <cwd>` | current folder | Working directory. |
 | `--json` | — | Emit JSON. |
 
+### `agentx db vacuum`
+
+Shrink `.agentx/db.sqlite` and the decisions database. It first deletes decision rows whose `decision_calls` row is gone, then switches each file to `auto_vacuum = INCREMENTAL`, so the daemon's startup prune keeps the file small from then on. It prints each file's size before and after. When no daemon is running, it vacuums straight away. When a daemon holds the files, it saves a request instead, and the daemon vacuums at its next start, before it opens any database. The sizes then appear in the daemon log. A VACUUM run beside the daemon would hold the write lock long enough to fail the daemon's writes. A file is skipped when the disk has less free space than the file, because VACUUM writes a full copy.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--cwd <cwd>` | current folder | Working directory. |
+| `--decisions <path>` | `.agentx/decisions/decisions.sqlite` | Decisions database (`decisions.dbPath`). |
+
 ## quality (advanced)
 
 `agentx quality`: Engineering quality from merged PRs: fix share, regressions, lead time, CI and model cost, and the weekly report on the epic issue. **Advanced.** See [Measure code quality](../guides/quality-report.md) and [Post a weekly quality report](../jobs/quality-report.md).
@@ -4821,6 +4849,53 @@ An agent's content calendar (`calendar.md` in its workspace).
 |---|---|---|
 | `--agent <id>` | required | The content agent, such as `content`. |
 | `--days <n>` | `14` | How many days ahead. |
+
+## mirage (advanced)
+
+`agentx mirage typing`: See who types changes in a Mirage Studio (a public page where visitors type a change to a video), and turn typing off for one visitor. **Advanced.** It reads the Studio's admin API. Set two things first:
+
+- `MIRAGE_URL`: the Studio's address, such as `https://studio.example.com`.
+- `MIRAGE_ADMIN_TOKEN`: the same admin token the Studio server has. Without it the Studio refuses every call.
+
+A fingerprint is a short code the Studio page makes from the visitor's browser. It is easy to fake, so treat it as one more way to stop a visitor, not as proof of who they are. The Studio clears addresses, fingerprints and typed text after 30 days.
+
+### `agentx mirage typing log`
+
+The typed asks, newest first: time, how it ended (`done`, `empty`, `failed`, `limited`, `blocked`, `pending`), address, fingerprint, scene and the text.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--since <ISO>` | — | Only asks after this time, such as `2026-01-01T10:00:00Z`. |
+| `--limit <n>` | `50` | How many asks. |
+| `-f, --follow` | — | Keep printing new asks as they come, every 5 seconds. |
+| `--json` | — | Print the raw JSON. |
+
+### `agentx mirage typing blocks`
+
+Who may not type changes.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--json` | — | Print the raw JSON. |
+
+### `agentx mirage typing block`
+
+Turn typing off for one address, user or fingerprint. Give exactly one of the first three flags.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--ip <address>` | — | The visitor's address, such as `203.0.113.7`. |
+| `--user <id>` | — | A signed-in user. |
+| `--fp <fingerprint>` | — | The browser fingerprint, from `typing log`. |
+| `--reason <text>` | — | Why, kept with the block. |
+
+### `agentx mirage typing unblock`
+
+Turn typing back on. Takes the same `--ip`, `--user` or `--fp` as `block`.
+
+**Check it worked:** `agentx mirage typing blocks` lists the block; the visitor's Studio page shows typing as off after a reload.
+
+**If something is wrong:** "refused the admin token" means `MIRAGE_ADMIN_TOKEN` differs from the Studio server's. "Set MIRAGE_URL" means the address is missing.
 
 ## demo (advanced)
 

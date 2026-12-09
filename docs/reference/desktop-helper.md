@@ -46,7 +46,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 
 | Verb | What it does | Needed for |
 |---|---|---|
-| `read` | Lists the controls in the window you are using | point |
+| `read` | Lists the controls in the window you are using. When the AgentX orb is in front, it reads the window under the orb instead (macOS) | point |
 | `ocr` | Reads text off the screen, on the computer | point |
 | `point` | Moves the cursor to a control and highlights it | point |
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |
@@ -72,3 +72,4 @@ The full list, with what each system uses underneath, is kept in `src/computer-u
 - **`AGENTX_MAC_HELPER` is ignored on Windows:** that name only works on a Mac. Use `AGENTX_DESKTOP_HELPER`.
 - **No banner appears on Windows:** open **Settings → System → Notifications** and check that notifications are on, and that **Windows PowerShell** is allowed to show them.
 - **A sound name is not accepted on Windows:** use the name of a `.wav` file in `C:\Windows\Media` without the `.wav`, for example `tada`.
+- **`refusing to click: … something is covering it`** (macOS): a click names the control it expects (`--expect`), and the helper checks what is on top at that spot first. When the spot shows a layer with no name, or a browser's page area (`AXWebArea`, named after the page title), the helper looks in the front window for a control with the expected name that covers the spot, and clicks if it finds one. It still refuses when another named control or another app's window is on top, or when no control with that name is at the spot. A see-through overlay on a web page that the browser leaves out of the accessibility tree also looks like the page area, so the click goes through; the click's reply then says whether the screen `changed`.

@@ -85,6 +85,16 @@ export interface HaRow {
    *  and its details (#2374, #2615); left out when the snapshot has none. */
   tier?: string
   model?: string
+  /** Set when `tier`/`model` are not the configured ones: the run is on
+   *  another engine (Anis 2026-12-07). `moved` says why; `setTier` and
+   *  `setModel` are the configured engine and model. */
+  moved?: string
+  setTier?: string
+  setModel?: string
+  /** When the run it is on started, ms since 1970, for the engine card's
+   *  run time (#2641); `at` is when it last moved. Left out when the row is
+   *  not working or the run has no start. */
+  startedAt?: number
   /** What its runs going now set going (#2145): hand-offs, workflows and
    *  runs that name one of them as their parent, the run it is on first.
    *  Added on the server (hub-agents-api.ts hubAddWorkers); left out when
@@ -298,7 +308,17 @@ export function hubAgentRows(nodes: LtNode[], needs: HaNeed[], now: number, dayS
         taskId: t ? t.id : "", runs: runs.length, // hourlyTasks holds only finished runs (persistTaskRecord), so the runs
         // going now that started today are added: a first run shows 1 today.
         today: haRunsToday(a.hourlyTasks, now, dayStart) + runs.filter((r) => haRunStart(r) >= dayStart).length,
-        ...(a.tier ? { tier: a.tier } : {}), ...(a.model ? { model: a.model } : {}),
+        // The engine the run going (else the latest run) really used, when it
+        // is not the configured one (Anis 2026-12-07); inline: injected code.
+        ...(((t && t.engine) || a.engineNow)
+          ? (() => {
+              const e = (t && t.engine) || a.engineNow!
+              const model = e.model || a.model
+              const differs = e.tier !== (a.tier || "claude-code") || (!!model && !!a.model && model !== a.model)
+              return { tier: e.tier, ...(model ? { model } : {}), ...(differs ? { setTier: a.tier || "claude-code", ...(a.model ? { setModel: a.model } : {}), ...(e.moved ? { moved: e.moved } : {}) } : {}) }
+            })()
+          : { ...(a.tier ? { tier: a.tier } : {}), ...(a.model ? { model: a.model } : {}) }),
+        ...(t && haRunStart(t) ? { startedAt: haRunStart(t) } : {}),
         ...(t && t.chatId ? { chatId: t.chatId } : {}), ...(t && t.channel ? { channel: haChannelLabel(t.channel) } : {}),
         ...(sorted.length > 1 ? { more: sorted.slice(1).map((r) => ({ taskId: r.id, channel: haChannelLabel(r.channel), line: title(r).slice(0, 140) })) } : {}),
         ...(q ? { asks: q.list.map((x) => ({ key: x.key, title: x.title.slice(0, 140), at: x.at })), askMs: q.at ? Math.max(0, now - q.at) : -1 } : {}),
@@ -354,6 +374,10 @@ export interface HaDraw {
   /** The row's buttons: Stop (working) and "…"; "menu" is the "…" alone
    *  (the phone, #2144 PR 2: Stop needs app:live there). */
   acts?: boolean | "menu"
+  /** Needs you's heading number when known: Waiting on you's number, the
+   *  one the desktop shows (#2651; the phone's /api/app/hub/agents `waiting`).
+   *  Without it, the heading counts the group's rows. */
+  needs?: number
 }
 
 /** Where a row goes: a working row its run's Task page, `runHref(row)`
@@ -500,9 +524,10 @@ export function haListHtml(m: HaModel, cur: string, open: boolean | HaOpen, esc:
       : ""
     // Needs you and Working start open, as in the approved mock; the rest start folded.
     const isOpen = g.id === "needs" || g.id === "working" ? op[g.fold as keyof HaOpen] !== false : !!op[g.fold as keyof HaOpen]
+    const n = g.id === "needs" && o && typeof o.needs === "number" ? o.needs : all.length
     body += '<details class="ha__fold" data-key="g:' + g.id + '" data-ha-open="' + g.fold + '"' + (isOpen ? " open" : "") + ">" +
       '<summary class="ha__h">' + (ic["chevron-right"] ? '<span class="ha__chev" aria-hidden="true">' + ic["chevron-right"] + "</span>" : "") +
-      '<span class="ha__ht">' + g.label + '</span><span class="ha__hn" data-n="' + all.length + '">' + all.length + "</span></summary>" + list + more + "</details>"
+      '<span class="ha__ht">' + g.label + '</span><span class="ha__hn" data-n="' + n + '">' + n + "</span></summary>" + list + more + "</details>"
   }
   // Empty, with its action (#2152): set the first agent up.
   if (!body) body = '<div class="ax-af-empty" data-key="empty"><strong>No agents yet.</strong><span>An agent answers your messages and runs your work.</span><a class="ax-btn ax-btn--ghost" href="#page=agents">Set up an agent</a></div>'

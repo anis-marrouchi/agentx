@@ -69,7 +69,7 @@ Add `--limit 50` for a longer list, or `--json` for a script.
 
 By default a listed person can write to any agent, like before. To limit them:
 
-1. **Terminal:** run `agentx people allow sara coder-agent pm-agent`. Use the agent ids from `agentx agents`.
+1. **Terminal:** run `agentx people allow sara coder-agent pm-agent`. Use the agent ids from `agentx agent list`.
 2. From then on a message from Sara to any other agent is answered with one line: *Sara B, you can reach coder-agent, pm-agent here, not devops-agent. Ask the owner if you need devops-agent.* No run starts, nothing is queued. This holds for an agent on another node too: the message is refused here and never leaves.
 3. The limit follows her work: an agent working for her cannot hand it to an agent she may not reach either, on this node or on another. The agent that asked is told why, and the refusal is in her trail. A hand-off to another node that names no agent is refused as well, since that node would pick the agent.
 4. To lift it, run `agentx people allow sara all`.

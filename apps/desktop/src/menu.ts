@@ -36,6 +36,8 @@ export interface TrayActions {
   onToggleWindow: () => void
   onToggleOrb: () => void
   onQuit: () => void
+  /** Starts the desktop app again (#3108); the daemon and the dashboard keep running. */
+  onRestartApp: () => void
   onDaemon: (action: "start" | "stop" | "restart") => void
   onSetting: (change: Partial<AppSettings>) => void
 }
@@ -135,6 +137,8 @@ export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorO
     },
     { label: "Closing the window", submenu: [close("hide"), close("quit")] },
     { type: "separator" },
+    // The way out when the app stops answering (#3106), without a terminal.
+    { label: "Restart AgentX", click: a.onRestartApp },
     ...(s.appBuild ? [{ label: s.appBuild, enabled: false }] : []),
     { label: "Quit AgentX", click: a.onQuit },
   ]

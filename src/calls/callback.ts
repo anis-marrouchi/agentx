@@ -1,10 +1,12 @@
 // --- The agent calls the owner back (#2265) ---
 //
-// When a request the owner asked for himself is done, starts waiting on
-// him, or needs his attention, and it ran longer than
-// calls.callback.afterMinutes (or he said "call me when it's done"), the
-// agent that has it calls him: a voice call on the widget and the phone,
-// placed by the daemon. It hangs off the request store's own state
+// When a request the owner asked for himself starts waiting on him, or
+// needs his attention, and it ran longer than calls.callback.afterMinutes
+// (or he said "call me when it's done"), the agent that has it calls him:
+// a voice call on the widget and the phone, placed by the daemon. A done
+// request rings only when he asked for that call in words (#3079): its
+// result is in the chat. Before it rings, each request is checked again
+// (stillNeedsOwner). It hangs off the request store's own state
 // changes (every close path: close, closeVerified, settle; wait; needs
 // attention), so there is no poller and no schedule (noqta#609).
 //
@@ -17,7 +19,7 @@
 // back from here.
 
 import type { CallsConfig } from "@/daemon/config"
-import { OWNER_BY, type RequestRecord, type RequestStore } from "@/requests/store"
+import { CLOSED_STATES, OWNER_BY, type RequestRecord, type RequestStore } from "@/requests/store"
 import type { CallService } from "./service"
 import { callbackRef, type CallbackRef, type CallbackState } from "./store"
 
@@ -50,10 +52,21 @@ export function wantsCallback(r: RequestRecord, state: CallbackState, cfg: Calls
   if (!cfg.enabled || !askedByOwner(r)) return false
   // The done it corrects already passed the time rule (#2281).
   if (state === "reopened") return true
-  // He closed it himself: he knows.
-  if (state === "done" && r.closedBy === OWNER_BY) return false
+  // Done never rings (#3079): the result is in the chat, and a call about
+  // finished work does not need him. Only "call me when it's done" does.
+  if (state === "done") return r.closedBy !== OWNER_BY && ASKED_TO_CALL.test(r.text)
   if (ASKED_TO_CALL.test(r.text)) return true
   return now - r.createdAt >= cfg.afterMinutes * 60_000
+}
+
+/** Is the request still where its call-back found it (#3079)? A wait or a
+ *  stuck item that moved on no longer needs the owner, so it does not
+ *  ring. A done ("call me when it's done") stays done. */
+export function stillNeedsOwner(r: Pick<RequestRecord, "state"> | null, state: CallbackState): boolean {
+  if (!r) return false
+  if (state === "done") return r.state === "done"
+  if (state === "reopened") return !(CLOSED_STATES as readonly string[]).includes(r.state)
+  return r.state === state
 }
 
 /** A request's headline for the ring: the agent's or the model's, else
@@ -64,7 +77,14 @@ export function headlineOf(r: Pick<RequestRecord, "headline" | "text">): string 
 }
 
 /** One line on a request, for the opener the agent reads when he answers. */
-export function callbackBrief(r: RequestRecord, state: CallbackState): string {
+export function callbackBrief(r: RequestRecord, state: CallbackState, notes = ""): string {
+  const line = briefLine(r, state)
+  // The latest notes from every channel (#2467 item 10), under the line,
+  // so the call does not say what another channel already took back.
+  return notes ? `${line}\n${notes.split("\n").map((l) => `  ${l}`).join("\n")}` : line
+}
+
+function briefLine(r: RequestRecord, state: CallbackState): string {
   const title = `"${headlineOf(r)}" (${r.id})`
   if (state === "done") return `${title} is done. Proof: ${r.evidence ?? "none given"}`
   if (state === "waiting_owner") return `${title} waits on them: ${r.question ?? r.need ?? "an answer"}`

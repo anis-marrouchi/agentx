@@ -174,7 +174,21 @@ describe("GET diff: an issue's pull and merge requests", () => {
 
   it("answers an empty list when nothing names the issue", async () => {
     const m = mockFetch({ [`${GH}/repos/acme/shop/issues/3/timeline`]: [] })
-    expect(await handleWallDiff({ id: "issue" }, gh(m.fetch))).toEqual({ status: 200, body: { prs: [], ref: null, provider: "github", title: null, state: null, headSha: null, files: [], truncated: false } })
+    expect(await handleWallDiff({ id: "issue" }, gh(m.fetch))).toEqual({ status: 200, body: { prs: [], ref: null, provider: "github", title: null, state: null, headSha: null, files: [], truncated: false, adds: 0, dels: 0 } })
+  })
+
+  it("finds a PR a plan step's proof names, and takes its ref in any case (#2101 v4 PR 4)", async () => {
+    const m = mockFetch({
+      [`${GH}/repos/acme/shop/issues/3/timeline`]: [],
+      [`${GH}/repos/acme/shop/pulls/31`]: ghPull(31, SHA_A),
+      [`${GH}/repos/acme/shop/pulls/31 diff`]: DIFF,
+    })
+    const plans = { steps: (id: string) => id === "issue" ? [{ evidence: "https://github.com/Acme/Shop/pull/31", note: null }, { evidence: null, note: "waits" }] : [] }
+    const d = { ...gh(m.fetch), plans }
+    expect((await handleWallDiff({ id: "issue" }, d)).body).toMatchObject({ prs: [{ ref: "acme/shop#31" }], ref: "acme/shop#31", adds: 1, dels: 1 })
+    expect((await handleWallDiff({ id: "issue", pr: "Acme/Shop#31" }, d)).body).toMatchObject({ ref: "acme/shop#31" })
+    // Without plans the same request names no PR.
+    expect((await handleWallDiff({ id: "issue" }, { ...gh(m.fetch), plans: { steps: () => { throw new Error("no plan tables") } } })).body).toMatchObject({ prs: [], ref: null })
   })
 
   it("finds a PR named in the request's own words, and keeps the list a minute", async () => {
@@ -239,6 +253,8 @@ describe("GET diff: an issue's pull and merge requests", () => {
     const r = await handleWallAction("GET", WALL_DIFF_PATH, { id: "mr" }, deps)
     expect(r!.body).toMatchObject({ ref: "acme/web!7", provider: "gitlab", truncated: true, files: [{ truncated: true }] })
     expect((r!.body as any).files[0].hunks[0].lines).toHaveLength(3000)
+    // The counts are the whole PR's, read before the cap.
+    expect(r!.body).toMatchObject({ adds: 4000, dels: 0 })
   })
 
   it("is a Wall route but a read: not a Wall write, and only GET", async () => {

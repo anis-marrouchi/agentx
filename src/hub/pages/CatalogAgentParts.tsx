@@ -4,7 +4,7 @@ import { useState } from "react"
 import { AgentPlan, ApprovalCard, Icon, Reasoning, ToolCall, planProgress, type PlanStepPart, type ToolCallPart } from "../ui"
 
 const DEMO_PLAN: PlanStepPart[] = [
-  { id: "1", title: "Read the failing test", state: "done", owner: "Coder", proof: { href: "https://example.com/pr/12", text: "Proof" } },
+  { id: "1", title: "Read the failing test", state: "done", owner: "Coder", proof: { href: "https://example.com/pr/12", text: "Proof" }, counts: { adds: 48, dels: 112 } },
   { id: "2", title: "Fix the login redirect", state: "running", owner: "Coder", doneWhen: "the test passes" },
   { id: "3", title: "Review the change", state: "waiting", owner: "Reviewer", note: "Waits for the fix" },
   { id: "4", title: "Old screenshot step", state: "skipped", owner: "Coder" },

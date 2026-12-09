@@ -1130,6 +1130,79 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(asks[1].model).toBe("claude-haiku-5-5")
   })
 
+  describe("the agent ends an idle talk, its handed-over work goes on (#3076)", () => {
+    const handing = (over: Partial<ClaudeVoiceDeps>) => {
+      let finish: (a: string) => void = () => {}
+      const t = session({
+        talkModel: "claude-haiku-5-5",
+        ask: async (_a, _m, on) => { on.onText("On it. HANDOFF: list the open PRs"); return "" },
+        work: () => new Promise((r) => { finish = r }),
+        ...over,
+      })
+      return { ...t, finish: (a: string) => finish(a) }
+    }
+
+    it("owner quiet with work running: the talk ends as agent_ended and the work's answer is delivered, not said", async () => {
+      const delivered: string[] = []
+      const t = handing({ deliver: (agent, a) => delivered.push(`${agent}: ${a}`), idleEndMs: 60 })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      await until(() => !t.s.open, 2_000)
+      expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "agent_ended", fallback: false })
+      expect(t.orb.events.find((e) => e.type === "note")?.text).toMatch(/carrying on with the work/)
+      t.finish("Three PRs are open.")
+      await until(() => delivered.length === 1)
+      expect(delivered).toEqual(["pm-agent: Three PRs are open."])
+      expect(t.said).toEqual(["On it."])
+      expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
+    })
+
+    it("no talk model, the agent's own turn still working: the talk ends as agent_ended, the turn is not stopped and its answer is delivered", async () => {
+      const delivered: string[] = []
+      const cancels: string[] = []
+      let finish: (a: string) => void = () => {}
+      let signal: AbortSignal | undefined
+      const t = session({
+        ask: (_a, _m, on, s) => { signal = s; on.onTool("Reading the PRs"); return new Promise((r) => { finish = r }) },
+        cancel: (a) => cancels.push(a),
+        deliver: (agent, a) => delivered.push(`${agent}: ${a}`),
+        idleEndMs: 60,
+      })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => !t.s.open, 2_000)
+      expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "agent_ended", fallback: false })
+      expect(signal?.aborted).toBe(false)
+      expect(cancels).toEqual([])
+      finish("Three PRs are open.")
+      await until(() => delivered.length === 1)
+      expect(delivered).toEqual(["pm-agent: Three PRs are open."])
+      expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
+    })
+
+    it("no work running: an idle talk stays open", async () => {
+      const t = session({ deliver: () => {}, idleEndMs: 20 })
+      await t.s.start()
+      await new Promise((r) => setTimeout(r, 100))
+      expect(t.s.open).toBe(true)
+      t.s.stop("close_requested")
+    })
+
+    it("the owner's end keeps today's way: nothing is delivered", async () => {
+      const delivered: string[] = []
+      const t = handing({ deliver: (_a, a) => delivered.push(a), idleEndMs: 10_000 })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      t.orb.say(JSON.stringify({ type: "stop" }))
+      t.finish("Three PRs are open.")
+      await new Promise((r) => setTimeout(r, 20))
+      expect(delivered).toEqual([])
+      expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "close_requested", fallback: false })
+    })
+  })
+
   it("a turn while handed-over work runs is told the work is still running, with its last step (step 5)", async () => {
     const asks: string[] = []
     let finish: (a: string) => void = () => {}

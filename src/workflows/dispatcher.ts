@@ -389,7 +389,9 @@ export class WorkflowDispatcher {
         this.log(`[workflow:${wf.id}] run ${fresh.id} resumed from signal "${emission.name}"`)
         this.emitRunEvent({ runId: fresh.id, workflowId: wf.id, nodeId: fresh.pausedAt.nodeId, phase: "resumed", status: "running", note: `signal:${emission.name}`, rootId: fresh.eventRootId })
       })
-      void this.walk(wf, run.id, `signal:${emission.name}`)
+      // Keyed by the emission (#3122): a second signal of the same name
+      // (a run that waits again) is a new event, not a duplicate.
+      void this.walk(wf, run.id, `signal:${emission.name}:${emission.emittedAt}`)
         .catch((e: any) => this.log(`[workflow:${wf.id}] walk-after-signal failed: ${e.message}`))
     }
   }

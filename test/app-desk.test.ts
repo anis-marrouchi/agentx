@@ -72,7 +72,10 @@ describe("the desk script", () => {
   })
 
   it("keeps no card of its own: it draws what the board route returns", () => {
-    expect(APP_DESK_SCRIPT).toContain("ax.api('GET', '/api/app/desk')")
-    expect(APP_DESK_SCRIPT).not.toContain("localStorage")
+    expect(APP_DESK_SCRIPT).toContain("ax.api('GET', '/api/app/desk', undefined, ctl ? ctl.signal : undefined)")
+    // Only the last board that loaded is kept, to show while the computer
+    // does not answer (#2651); it is replaced by every load.
+    expect(APP_DESK_SCRIPT.match(/localStorage\.setItem\(/g)).toHaveLength(1)
+    expect(APP_DESK_SCRIPT).toContain("localStorage.setItem(LAST, JSON.stringify(d))")
   })
 })

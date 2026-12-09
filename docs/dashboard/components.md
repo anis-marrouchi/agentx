@@ -6,7 +6,7 @@ The Hub draws what an agent is doing with one set of parts: its plan, each tool 
 
 | Part | What it shows | Where it is used |
 |---|---|---|
-| `AgentPlan` | A request's plan as a checklist: each step's state, who holds it, what proves it done, and its proof link. The header reads "2 of 5". | Task page, Plan tab |
+| `AgentPlan` | A request's plan as a checklist: each step's state, who holds it, what proves it done, and its proof link. The header reads "2 of 5". When a step's proof is a pull or merge request, the step also shows its size, as "+48 −112" (lines added, lines removed), in the Changes tab's colours. | Task page, Plan tab |
 | `ToolCall` | One tool call as a folded row: its name, state and how long it took. Open it to see the Input and the Output, or the Error. | Catalog (the run view uses it next) |
 | `Reasoning` | The agent's thinking, folded. It says "Thinking…" while it runs and "Thought for 4 s" when done. | Catalog (the run view uses it next) |
 | `ApprovalCard` | A question that waits on you: what it asks, what the agent suggests, what happens with no answer, when it expires, and Deny or Approve. Once answered, it shrinks to one line. | Feed (cards that wait on you) |
@@ -53,7 +53,7 @@ Like the agent parts, the views never fetch: `src/hub/ui/views/adapt.ts` turns t
 1. **Browser:** open the Hub as its owner and go to `#page=catalog`.
 2. Scroll to **Agent parts**. Each of the four parts shows in every state, with the same icon and word for a state.
 3. Scroll to **Data views**. Each view has a summary line, and the table button shows the same data as a table.
-4. Open a task that has a plan and select the **Plan** tab. Its checklist looks like the `AgentPlan` in the catalog, and the header reads how many steps are done out of all of them.
+4. Open a task that has a plan and select the **Plan** tab. Its checklist looks like the `AgentPlan` in the catalog, and the header reads how many steps are done out of all of them. A step whose proof is a pull or merge request shows "+N −M" beside its Proof link, the same numbers as that request's files in the **Changes** tab added up.
 
 ## If something is wrong
 

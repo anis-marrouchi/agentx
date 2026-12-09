@@ -11,11 +11,14 @@
 //   2. A pending `agentx_node move` comes first; past PENDING_MOVE_TTL_MS it
 //      is dropped, and the log says why (C6).
 //   3. The CLIs the owner allowed for this agent, in the owner's order,
-//      without the agent's own CLI, Antigravity (no MCP and no usage reader
-//      yet, S3) and the CLI this agent left less than MIN_STAY_MS ago (C5).
+//      without the agent's own CLI, Antigravity (no MCP yet, S3) and the CLI this agent left less than MIN_STAY_MS ago (C5).
 //   4. The first CLI that is installed, signed in, not marked full by a
 //      rate_limit (C4), read, with room, with the same or closest model,
 //      and whose fit-check losses the owner ticked (C3).
+//      With "spread" on (Anis 2026-12-07), every CLI that passes 4 is a
+//      candidate and the one whose fullest window is least used wins, the
+//      owner's order breaking ties, so the work spreads over Claude and
+//      Codex instead of always filling the first.
 //   5. None: with "may drop model" on and the hold coming from a model's
 //      own seven-day window, a smaller model on the agent's own CLI (S2).
 //      Otherwise the run holds.
@@ -37,6 +40,8 @@ export interface CliRoom {
   reading: "ok" | "none" | "unread"
   /** Whether every window has room. */
   room: boolean
+  /** How full its fullest window is, 0-1, when read (spread picks the lowest). */
+  fullest?: number
 }
 
 export interface MoveInput {
@@ -61,7 +66,7 @@ export interface MoveDeps {
 }
 
 export type MoveDecision =
-  | { kind: "move"; cli: CliProvider; move: EngineMove; exact: boolean; pending?: "used" }
+  | { kind: "move"; cli: CliProvider; move: EngineMove; exact: boolean; pending?: "used"; tried: { cli: CliProvider; why: string }[] }
   | { kind: "drop"; model: string; why: string }
   | { kind: "hold"; why: string; tried: { cli: CliProvider; why: string }[] }
 
@@ -91,6 +96,7 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
   const order = !held ? [pending!.cli] : pending ? [pending.cli, ...allowed.filter((c) => c !== pending!.cli)] : allowed
 
   const tried: { cli: CliProvider; why: string }[] = []
+  const passed: CliProvider[] = []
   for (const cli of order) {
     const why = refusal(cli, own, justLeft, agent.accepted, input, deps)
     if (why) {
@@ -98,17 +104,36 @@ export function decideMove(input: MoveInput, deps: MoveDeps, onPending: (p: Pend
       if (pending && cli === pending.cli) onPending({ agentId: input.agentId, outcome: "refused", why: `pending move to ${cli} refused: ${why}` })
       continue
     }
+    passed.push(cli)
+    // A pending move that passes is used as asked; without spread the first CLI that passes wins.
+    if ((pending && cli === pending.cli) || !ls.spread) break
+  }
+  const pick = passed.length > 1 ? leastUsed(passed, deps) : passed[0]
+  if (pick) {
+    const cli = pick
     const m = matchModel(input.model, input.tier, PROVIDER_TIER[cli])!
     const why2 = !held ? `agentx_node move: ${pending!.reason}` : `${own ?? input.tier} held${input.holdWindow ? ` (${input.holdWindow})` : ""}`
     const usedPending = pending && cli === pending.cli
     if (usedPending) onPending({ agentId: input.agentId, outcome: "used", why: `pending move to ${cli} used` })
-    return { kind: "move", cli, exact: m.exact, move: { tier: PROVIDER_TIER[cli], model: m.model, why: why2, at: input.now }, ...(usedPending && { pending: "used" as const }) }
+    const spreadWhy = passed.length > 1 ? `; spread: least used of ${passed.join(", ")}` : ""
+    return { kind: "move", cli, exact: m.exact, move: { tier: PROVIDER_TIER[cli], model: m.model, why: why2 + spreadWhy, at: input.now }, tried, ...(usedPending && { pending: "used" as const }) }
   }
 
   if (!held) return { kind: "hold", why: "pending move refused", tried }
   const drop = ls.mayDropModel ? smallerModel(input.tier, input.model, input.holdWindow) : null
   if (drop) return { kind: "drop", model: drop, why: `no CLI with room; ${input.holdWindow} is full, so a smaller model runs` }
   return { kind: "hold", why: tried.length ? "no allowed CLI has room" : "no other CLI is allowed", tried }
+}
+
+/** The CLI whose fullest window is least used; an unknown one counts as full; ties keep the order. */
+function leastUsed(clis: CliProvider[], deps: MoveDeps): CliProvider {
+  let best = clis[0]
+  let bestUse = deps.room(best).fullest ?? 1
+  for (const c of clis.slice(1)) {
+    const u = deps.room(c).fullest ?? 1
+    if (u < bestUse) { best = c; bestUse = u }
+  }
+  return best
 }
 
 function hold(why: string): MoveDecision { return { kind: "hold", why, tried: [] } }
@@ -129,7 +154,7 @@ export function checkMoveRequest(input: MoveInput, cli: CliProvider, deps: MoveD
 
 function refusal(cli: CliProvider, own: CliProvider | undefined, justLeft: CliProvider | undefined, accepted: string[], input: MoveInput, deps: MoveDeps): string | null {
   if (cli === own) return "it is the agent's own CLI"
-  if (cli === "antigravity") return "Antigravity has no MCP and no usage reader yet (#2348)"
+  if (cli === "antigravity") return "Antigravity has no MCP yet (#2348)"
   if (cli === justLeft) return `left less than ${MIN_STAY_MS / 60_000} min ago`
   const r = deps.room(cli)
   if (r.installed === false) return "not installed"

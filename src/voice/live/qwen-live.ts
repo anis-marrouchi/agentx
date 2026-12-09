@@ -56,6 +56,8 @@ export interface QwenLiveEvents {
   /** Seconds of audio billed so far in this session. */
   usage?: (seconds: number) => void
   closed?: (reason: string) => void
+  /** An error Live sent after the session opened, key masked. */
+  error?: (message: string) => void
 }
 
 /** Why a session could not open, in words a person can act on. */
@@ -143,6 +145,7 @@ export class QwenLive {
         if (ev.type === "error") {
           const err = errorOf(ev, (s) => this.mask(s))
           if (!settled) { fail(err); this.close(); return }
+          this.on.error?.(err.message)
           // A client error keeps the connection open; a server error ends it.
           if (err.kind === "rate" || err.kind === "server") { this.closedReason ??= err.kind === "rate" ? "rate_limited" : "server_error"; this.close() }
           return
@@ -169,6 +172,14 @@ export class QwenLive {
     this.send({ type: "session.commentary.append", content })
   }
 
+  /** Words for the voice to answer, as a message in the talk. A result of a
+   *  task Qwen never handed over goes this way: commentary without a
+   *  delegation id is taken and never said, and a made-up id is refused
+   *  with CONFLICT (live endpoint 12-03); this one is said. */
+  sendText(content: string): void {
+    this.send({ type: "session.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: content }] } })
+  }
+
   close(): void {
     if (!this.ws) return
     this.closedReason ??= "close_requested"
@@ -189,7 +200,7 @@ export class QwenLive {
         if (typeof ev.delta === "string") this.on.voiceSpeech?.(ev.delta)
         break
       case "session.delegation.created":
-        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: String(ev.context ?? "") })
+        if (ev.delegation_id) this.on.delegation?.({ id: String(ev.delegation_id), summary: String(ev.summary ?? ""), context: contextText(ev.context) })
         break
       case "session.usage.updated":
         if (typeof ev.usage?.seconds === "number") this.on.usage?.(ev.usage.seconds)
@@ -214,6 +225,20 @@ export class QwenLive {
   private mask(s: string): string {
     return this.cfg.apiKey ? s.split(this.cfg.apiKey).join("[key]") : s
   }
+}
+
+/** A delegation's context as text. Live sends an object ({summary,
+ *  messages:[{role, content}]}, live endpoint 12-03), which String() made
+ *  "[object Object]"; its summary and the person's own words are kept. */
+export function contextText(ctx: unknown): string {
+  if (typeof ctx === "string") return ctx
+  if (!ctx || typeof ctx !== "object") return ""
+  const c = ctx as { summary?: unknown; messages?: Array<{ role?: unknown; content?: unknown }> }
+  const words = (Array.isArray(c.messages) ? c.messages : [])
+    .filter((m) => m?.role === "user" && typeof m.content === "string" && m.content.trim())
+    .map((m) => String(m.content).trim())
+  return [typeof c.summary === "string" ? c.summary.trim() : "", words.length ? `The user said: ${words.join(" ")}` : ""]
+    .filter(Boolean).join("\n")
 }
 
 function parse(data: unknown): any {

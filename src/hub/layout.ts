@@ -121,6 +121,19 @@ export function hubHiddenItems(view: HubLayoutView): HubShowItem[] {
   return HUB_SHOW_IDS.filter((id) => !view.show[id])
 }
 
+/** A saved view, on the open page at once, as the old Settings › Layout did
+ *  (hub-layout.ts hlApply): the old pages hide by `data-hub-hide`, and the
+ *  shell's More reads `window.AX_HUB_LAYOUT` (shell.ts currentLayout), so a
+ *  switch turned on in Settings › Menu shows with no reload. */
+export function showHubLayoutNow(
+  view: HubLayoutView,
+  w: { AX_HUB_LAYOUT?: unknown } = window as { AX_HUB_LAYOUT?: unknown },
+  root: Pick<Element, "setAttribute"> = document.documentElement,
+): void {
+  w.AX_HUB_LAYOUT = view
+  root.setAttribute("data-hub-hide", hubHiddenItems(view).join(" "))
+}
+
 /** A change from Settings › Layout: a layout, or one item's switch. */
 export interface HubLayoutPatch {
   layout?: HubLayout

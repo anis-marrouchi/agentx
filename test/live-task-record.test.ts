@@ -3,7 +3,7 @@ import { liveTaskRecord, type LiveTaskSource } from "../src/daemon/live-task-rec
 
 const run = { id: "t1", messagePreview: "Fix it", message: "Fix it", channel: "a2a", sender: "pm-agent", startedAt: new Date("2026-11-27T11:00:00Z") }
 
-function source(output: { initial: string; done: boolean } | null): LiveTaskSource & { unsub: ReturnType<typeof vi.fn> } {
+function source(output: { initial: string; done: boolean; cut?: boolean } | null): LiveTaskSource & { unsub: ReturnType<typeof vi.fn> } {
   const unsub = vi.fn()
   return {
     unsub,
@@ -26,6 +26,11 @@ describe("liveTaskRecord (#2101 R17b)", () => {
     const src = source({ initial: "x", done: false })
     expect(liveTaskRecord(src, "other", "t1")).toBeNull()
     expect(liveTaskRecord(src, "cx", "t2")).toBeNull()
+  })
+
+  it("says when the node cut the start of the live output (#2101 R17c)", () => {
+    expect(liveTaskRecord(source({ initial: "tail", done: false, cut: true }), "cx", "t1")).toMatchObject({ live: true, transcript: "tail", cut: true })
+    expect(liveTaskRecord(source({ initial: "all", done: false, cut: false }), "cx", "t1")).not.toHaveProperty("cut")
   })
 
   it("is null when the output is gone", () => {

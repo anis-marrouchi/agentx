@@ -3,7 +3,8 @@ import { TURN_SECRET_ENV, taskSecret } from "./turn-secret"
 import { openCodeMajor, openCodeProcessPool, OpenCodeServerUnavailable } from "./opencode-process"
 import { execa } from "execa"
 import { codexProcessPool, CodexUnavailable } from "./codex-process"
-import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, buildAgyArgs } from "./antigravity-cli"
+import { AGY_COMMAND, AgyStream, agyAccountEnv, agyMissingMessage, agyQuotaError, agyRetryAt, buildAgyArgs } from "./antigravity-cli"
+import { agyModelProblem } from "./antigravity-guard"
 import { redactSecrets } from "./memory-trust"
 import { execFile, spawn } from "child_process"
 import { StringDecoder } from "string_decoder"
@@ -212,6 +213,9 @@ export interface AgentTask {
   /** Set on the one automatic retry of a run whose preparation steps hit
    *  the pre-spawn deadline (#340). A retry that hits it again is reported. */
   preSpawnRetry?: number
+  /** Set on the one rerun of a turn whose own Antigravity hit its limit
+   *  mid-turn: the CLI the chat moved to (#3077). Never rerun again. */
+  limitRerun?: string
   /** Notices already taken for this run (the hourly sweep, #2121), put
    *  before the message once its work-lane key is read. */
   notices?: string
@@ -291,6 +295,9 @@ export interface AgentTask {
   context?: {
     channel?: string
     sender?: string
+    /** A hand-off the delegation queue sends again once this agent is free
+     *  (#3122): a busy refusal is not also kept as a notice. */
+    handoffQueue?: boolean
     /** false: `sender` is a name a caller gave, not an agent of this
      *  machine (#2052). The prompt says so. */
     senderVerified?: boolean
@@ -377,8 +384,11 @@ export interface AgentResponse {
    *  full FriendlyError taxonomy is in error-map.ts; common ones to
    *  branch on: `out_of_credits`, `rate_limit`, `auth`, `timeout`. */
   errorKind?: FriendlyError["kind"]
-  /** dispatch_hold only: when a cold dispatch can go again (ms), when known. */
+  /** dispatch_hold, and an Antigravity rate_limit: when the run can go again (ms), when known. */
   retryAt?: number
+  /** antigravity-cli: what the run did (tool steps, and the answer so far
+   *  when it failed), for the memo on a move off Antigravity (#3077). */
+  agyWork?: { steps: string[]; partial?: string }
   tokensUsed?: number
   duration?: number
   claudeSessionId?: string
@@ -1778,6 +1788,9 @@ export async function executeAntigravityCli(
   try {
     const timeoutMs = Math.max(60_000, (agent.maxExecutionMinutes ?? 20) * 60_000)
     const model = task.model || agent.model
+    // Only a named Gemini model: its limits are the ones the guard watches (#3071).
+    const modelProblem = agyModelProblem(model)
+    if (modelProblem) return { content: "", error: modelProblem, errorKind: "invalid_request", duration: Date.now() - start }
     const proc = execa(AGY_COMMAND, buildAgyArgs({
       // Print mode has no system prompt flag: it goes first in the prompt, as on codex-cli.
       prompt: buildCodexPrompt(buildPrompt(agent, task, historyContext), task.systemPromptAppend),
@@ -1840,7 +1853,18 @@ export async function executeAntigravityCli(
       else if (stream.error) errMsg = stream.error
       else if (r.code === "ENOENT" || /ENOENT|spawn agy/i.test((r.shortMessage || "") + " " + stderrText)) errMsg = agyMissingMessage()
       else errMsg = stderrText.trim() || `Antigravity CLI exited with code ${r.exitCode ?? "unknown"}`
-      return { content: "", ...buildErrorEnvelope(redactSecrets(errMsg)), duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId() }
+      // The memo is pinned and sent to another CLI: redact it here too (#3077 B1).
+      const work = { steps: stream.toolSteps, partial: redactSecrets(stream.text.trim()) || undefined }
+      // agy's quota error is plain text the Anthropic map does not know: it
+      // is a rate_limit, so the CLI switch can move the chat (#3077).
+      if (!r.timedOut && agyQuotaError(errMsg)) {
+        const safe = redactSecrets(errMsg).split("\n")[0].slice(0, 220)
+        return {
+          content: "", error: `Antigravity hit its usage limit: ${safe}`, errorKind: "rate_limit", retryAt: agyRetryAt(errMsg, Date.now()),
+          duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId(), agyWork: work,
+        }
+      }
+      return { content: "", ...buildErrorEnvelope(redactSecrets(errMsg)), duration: Date.now() - start, usage: stream.usage, antigravitySessionId: sessionId(), agyWork: work }
     }
     return {
       // A token split across two text deltas is whole again here (#2348).
@@ -1849,6 +1873,7 @@ export async function executeAntigravityCli(
       usage: stream.usage,
       billedModel: stream.model || model,
       antigravitySessionId: sessionId(),
+      agyWork: { steps: stream.toolSteps },
     }
   } catch (error: any) {
     if (abortSignal?.aborted) return { content: "", error: "task cancelled by operator", errorKind: "cancelled", duration: Date.now() - start }

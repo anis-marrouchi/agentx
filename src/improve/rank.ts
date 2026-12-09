@@ -54,6 +54,9 @@ export const KIND_WEIGHT: Record<SignalKind, number> = {
   owner_asked_subject: 2,
   // retro:01M8AG6YTMQG790EQXF01DFG00: a whole run spent only on a nudge.
   waiting_step_unfiled: 1,
+  // #3122: a hand-off waited for a busy receiver, or went past its due time.
+  handoff_queued_busy: 1,
+  handoff_waiting_past_due: 2,
 }
 
 /** Kinds whose detail is the owner's or a checker's own words: never the

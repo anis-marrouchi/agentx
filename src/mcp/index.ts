@@ -867,7 +867,7 @@ const TOOLS = [
   {
     name: "agentx_computer",
     description:
-      "Use this computer's screen with the owner, live (#2955). look: the controls and text in the front window. " +
+      "Use this computer's screen with the owner, live (#2955). look: the controls and text in the front window (the window under the AgentX orb when the orb is in front). " +
       "point: your own drawn cursor glides to target (the words on it) and highlights it, text in its bubble; it never moves the owner's mouse. " +
       "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
       "click: target. type: target (the field) and text. key: keys like cmd+l, tab, down. " +

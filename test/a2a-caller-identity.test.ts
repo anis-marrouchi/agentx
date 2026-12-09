@@ -449,7 +449,8 @@ describe("a named sender that is not a local agent (review item 2)", () => {
   it("is passed from /send/agent to the hand-off as the sender's label", () => {
     const src = readFileSync(join(__dirname, "../src/daemon/index.ts"), "utf-8")
     const none = src.slice(src.indexOf("  private startNone("), src.indexOf("  private recordInboundDispatch("))
-    expect(none).toMatch(/sender: `agent:\$\{label\}`/)
+    // agent:<label>, or script:<name> for a named script (#2467 item 5).
+    expect(none).toMatch(/sender: senderTagOf\(label\)/)
     // The inbound record marks it unverified too (#2052).
     expect(none).toMatch(/named \? \{ senderVerified: true \} : label \? \{ senderVerified: false \}/)
   })

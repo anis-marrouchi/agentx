@@ -118,6 +118,7 @@ Use these names so the agent that sends and the agents that follow agree without
 | Name | Send it when |
 |---|---|
 | `pr.ready` | a pull or merge request is ready for review (`ref`: its link) |
+| `pr.merge_ready` | a pull request is Ready and its review passed on its head commit. The daemon sends it itself; see [Merge-ready cue](../jobs/merge-policy.md#merge-ready-cue) (`ref`: its link) |
 | `pr.merged` | a pull or merge request was merged (`ref`: its link) |
 | `deploy.done` | a deploy or release finished (`ref`: the version or run) |
 | `job.done` | a job others wait for is done (`ref`: its issue or request) |

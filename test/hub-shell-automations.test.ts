@@ -15,7 +15,7 @@ import {
   type LiveReply,
 } from "../src/hub/automations"
 import {
-  WAITING_URL, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon, waitingTaskId,
+  WAITING_URL, answerBadge, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon, waitingTaskId,
   type WaitingItem, type WaitingReply,
 } from "../src/hub/waiting"
 import { AutomationRow, AutomationsBody, RunStrip } from "../src/hub/pages/ShellAutomations"
@@ -209,6 +209,14 @@ describe("waiting on you as data", () => {
     expect(answerByWord(at(20 * 60_000), now)).toBe("in 20 min")
     expect(answerByWord(at(-60_000), now)).toBe("expired")
     expect(answerByWord({}, now)).toBe("")
+  })
+  it("an expired item's badge says Answer expired, never Answer today (#2976)", () => {
+    const at = (ms: number) => ({ expires: new Date(now + ms).toISOString() })
+    expect(answerBadge(at(-60_000), now)).toBe("Answer expired")
+    expect(answerBadge(at(-3 * 86_400_000), now)).toBe("Answer expired")
+    expect(answerBadge(at(3 * 3600_000), now)).toBe("Answer in 3 h")
+    expect(answerBadge(at(3 * 86_400_000), now)).toBe("")
+    expect(answerBadge({}, now)).toBe("")
   })
   it("an item opened from the hash", () => {
     expect(shellPane(parseHash(waitingHref("card:c2")))).toEqual({ pane: "waiting", open: "card:c2", project: null })

@@ -212,6 +212,43 @@ export interface ThreadMessage {
   notice?: string | null
   /** A pending turn only: what the agent is doing now, in plain words (#2838). */
   doing?: string
+  /** A question's one-line recap, made once by the daemon (#2724). */
+  recap?: string
+}
+
+// --- "What I asked" (#2724 PR 2) ---
+
+/** Longest request that is its own recap. Same rule as the daemon's
+ *  src/daemon/assistant-recap.ts (RECAP_MAX, quickRecap, recapFallback):
+ *  keep both in step. */
+export const RECAP_MAX = 80
+
+/** What the orb's "What I asked" shows: the recap on top, the full words below. */
+export interface OrbAsked {
+  recap: string
+  /** The full words, or "" when the request is its own recap. */
+  words: string
+}
+
+const flatLine = (s: string): string => s.replace(/\s+/g, " ").trim()
+
+/**
+ * The orb's own question in a thread read, as "What I asked": its kept recap
+ * (made once by the daemon), or, before that is made, the request itself
+ * when it is one short line, else its first line, clipped. `after` is how
+ * many messages the thread had before the orb sent it (answerOf); `words`
+ * stand in when the read does not hold the question.
+ */
+export function askedOf(messages: readonly ThreadMessage[], after: number, words: string): OrbAsked | null {
+  const mine = messages.slice(Math.max(0, after)).find((m) => m.role === "user")
+  const full = String(mine?.content || words || "").trim()
+  if (!full) return null
+  let recap = typeof mine?.recap === "string" ? flatLine(mine.recap) : ""
+  if (!recap) {
+    const first = full.split("\n").map(flatLine).find(Boolean) ?? ""
+    recap = first.length > RECAP_MAX ? first.slice(0, RECAP_MAX - 1).trimEnd() + "…" : first
+  }
+  return { recap, words: full === recap ? "" : full }
 }
 
 export type AnswerState =

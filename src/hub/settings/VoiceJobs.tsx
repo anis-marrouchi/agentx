@@ -6,6 +6,7 @@
 // where it has one; no key reaches the Hub. A model or voice row shows only
 // when there is a choice to make.
 import { useQuery } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import { apiGet } from "../api"
 import { Choice } from "./fields"
 import { SettingsRow } from "./parts"
@@ -48,10 +49,12 @@ export function JobRows({ job, pick, providers, disabled, onSave }: {
   const keep = { provider: pick.provider, model: pick.set ? pick.model : null, voice: pick.voice ?? null }
 
   return <>
-    <SettingsRow
-      pane={PANE} row={rows.provider}
-      control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={able.map((p) => ({ value: p.id, label: p.label }))} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
-    />
+    <Mark on={job === "live"} step={1} focus label={rowDef(PANE, rows.provider).label}>
+      <SettingsRow
+        pane={PANE} row={rows.provider}
+        control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={able.map((p) => ({ value: p.id, label: p.label }))} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
+      />
+    </Mark>
     {keyMissing && job !== "live" && <Note text={`${provider!.label} needs its key under Service keys.`} />}
     {q.isError && <Note text={`Could not list ${provider?.label ?? pick.provider}'s models and voices: ${(q.error as Error).message}`} />}
     {o && o.models.length > 1 && (
@@ -61,10 +64,12 @@ export function JobRows({ job, pick, providers, disabled, onSave }: {
       />
     )}
     {o && rows.voice && o.voices.length > 0 && (
-      <SettingsRow
-        pane={PANE} row={rows.voice}
-        control={<Choice label={rowDef(PANE, rows.voice).label} value={pick.voice ?? ""} options={choices(o.voices, pick.voice ?? "", job === "tts" ? null : o.defaults.voice)} disabled={disabled} className="h-8 w-[220px]" onChange={(voice) => onSave({ ...keep, voice: voice || null })} />}
-      />
+      <Mark on={job === "live"} step={2} label={rowDef(PANE, rows.voice).label}>
+        <SettingsRow
+          pane={PANE} row={rows.voice}
+          control={<Choice label={rowDef(PANE, rows.voice).label} value={pick.voice ?? ""} options={choices(o.voices, pick.voice ?? "", job === "tts" ? null : o.defaults.voice)} disabled={disabled} className="h-8 w-[220px]" onChange={(voice) => onSave({ ...keep, voice: voice || null })} />}
+        />
+      </Mark>
     )}
   </>
 }
@@ -80,6 +85,13 @@ export function choices(list: VoiceOption[], value: string, fallback: string | n
     ...list.map((x) => ({ value: x.id, label: optionLabel(x) })),
     ...(value && !list.some((x) => x.id === value) ? [{ value, label: value }] : []),
   ]
+}
+
+/** Docs marks (noqta/mirage#30) on the live job's rows: a plain block
+ *  around the row, so the layout is the same with or without it. */
+function Mark({ on, step, focus, label, children }: { on: boolean; step: number; focus?: boolean; label: string; children: ReactNode }) {
+  if (!on) return <>{children}</>
+  return <div data-mirage-step={step} data-mirage-focus={focus ? "" : undefined} data-mirage-label={label}>{children}</div>
 }
 
 function Note({ text }: { text: string }) {

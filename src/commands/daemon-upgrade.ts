@@ -12,6 +12,7 @@ import { releaseVersion, runUpgrade, type UpgradeRunOptions } from "./daemon-upg
 import { appVerdict, desktopSourceHash, installedBuildInfo, readBuildInfo } from "@/desktop/app-build"
 import { installedOrbApp } from "@/desktop/app-refresh"
 import { isMacOS } from "@/native/macos/platform"
+import { sleep } from "@/utils/sleep"
 
 /** What the upgrade would do to the installed desktop app, for --dry-run. */
 function desktopAppPlan(dir: string): string {
@@ -31,8 +32,6 @@ function desktopAppPlan(dir: string): string {
 // leaving AgentX down. The work runs in a one-shot launchd job, so it keeps
 // going when the daemon (and any agent that typed the command) stops. This
 // process only starts that job and shows its log. See docs/jobs/upgrade.md.
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 function fail(msg: string, hint?: string): never {
   console.log(chalk.red(`  ${msg}`))

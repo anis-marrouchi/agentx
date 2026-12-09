@@ -46,7 +46,10 @@ export const APP_AGENTS_SCRIPT = `
     if (!S.model) return;
     var cur = window.AXChat && window.AXChat.target() ? window.AXChat.target().agent : '';
     var manage = window.AXAgm && window.AXAgm.on();
-    box.innerHTML = haListHtml(S.model, cur || '', S.open, esc, age, manage ? { ic: HA_IC, acts: 'menu' } : { ic: HA_IC });
+    // Needs you shows the desktop's number (#2651): the server's waiting count.
+    var draw = manage ? { ic: HA_IC, acts: 'menu' } : { ic: HA_IC };
+    if (typeof S.model.waiting === 'number') draw.needs = S.model.waiting;
+    box.innerHTML = haListHtml(S.model, cur || '', S.open, esc, age, draw);
   }
   function refresh() {
     if (panel.hidden || S.loading || document.visibilityState !== 'visible') return;

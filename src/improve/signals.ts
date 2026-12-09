@@ -44,6 +44,10 @@ export const SIGNAL_KINDS = [
   // retro:01M8AG6YTMQG790EQXF01DFG00: a run ended waiting until a time on
   // a plan step it filed nothing on (requests.waitingStep warn).
   "waiting_step_unfiled",
+  // #3122: a hand-off to a busy agent waited in the queue; one that ended
+  // waiting went past its due time and woke its owner or sender.
+  "handoff_queued_busy",
+  "handoff_waiting_past_due",
 ] as const
 export type SignalKind = (typeof SIGNAL_KINDS)[number]
 
@@ -52,7 +56,7 @@ export const SIGNAL_MEANING: Record<SignalKind, string> = {
   owner_reopened: "the owner reopened a closed request",
   owner_check_mismatch: "a close did not do what the owner asked (owner-words check)",
   request_stalled: "a request needs attention: failed, timed out, cut off or quiet",
-  handoff_refused: "a hand-off was refused (budget, cycle or permissions), or its receiver was blocked by missing information",
+  handoff_refused: "a hand-off was refused (budget, cycle, permissions, capability or an unnamed sender), or its receiver was blocked by missing information",
   delegation_failed: "a hand-off ended in error, timeout or lost",
   callback_repeat_skipped: "a helper's end repeated what it had already written",
   same_work_waited: "a run waited for another run of the same agent on the same request",
@@ -71,6 +75,8 @@ export const SIGNAL_MEANING: Record<SignalKind, string> = {
   clarification_asked: "the receiver of a hand-off asked back what was meant or missing instead of starting",
   owner_asked_subject: "the owner asked what a reply was about",
   waiting_step_unfiled: "a run ended waiting until a time and filed nothing on the plan step it owns, so the step would be nudged (requests.waitingStep warn)",
+  handoff_queued_busy: "a hand-off found every slot of its receiver busy and waited in the hand-off queue until it was free (#3122)",
+  handoff_waiting_past_due: "a hand-off that ended waiting went past its due time and woke its owner, then its sender (#3122)",
 }
 
 export const DEDUPE_MS = 10 * 60_000

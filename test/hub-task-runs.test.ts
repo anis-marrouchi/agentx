@@ -119,6 +119,13 @@ describe("runState", () => {
     expect(runState(run("t", 0, "ended"), none)).toEqual({ icon: "circle", word: "Ended", tone: "idle" })
     expect(runState(run("t", 0, "ended"), new Set(["t"]))).toMatchObject({ word: "Working" })
   })
+  it("names a live run with the same word as the runs list (#2557 W5)", () => {
+    for (const f of ["src/hub/task/RunSide.tsx", "src/hub/shell/FilesPanel.tsx"]) {
+      const src = readFileSync(join(__dirname, "..", f), "utf8")
+      expect(src).toContain('<AfStateLabel state="running" label="Working" />')
+      expect(src).not.toContain('label="Running"')
+    }
+  })
   it("says how long a run took", () => {
     expect([runTook(null), runTook(45_000), runTook(180_000), runTook(80 * 60_000)]).toEqual(["", "45 s", "3 min", "1 h 20 min"])
   })

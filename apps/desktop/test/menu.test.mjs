@@ -1,6 +1,7 @@
 // Run with `npm test` (compiles src/ to dist/ first).
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import menu from "../dist/menu.js"
 
 const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true }
@@ -9,6 +10,7 @@ const actions = {
   onToggleWindow: () => calls.push("toggle"),
   onToggleOrb: () => calls.push("orb"),
   onQuit: () => calls.push("quit"),
+  onRestartApp: () => calls.push("restart app"),
   onDaemon: (a) => calls.push(a),
   onSetting: (c) => calls.push(c),
 }
@@ -18,7 +20,7 @@ const byLabel = (s, prefix) => items(s).find((i) => i.label.startsWith(prefix))
 
 test("all the controls are in the menu", () => {
   const labels = items(state()).map((i) => i.label)
-  assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Quit AgentX"])
+  assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Restart AgentX", "Quit AgentX"])
   assert.equal(byLabel(state({ windowVisible: false }), "Show").label, "Show AgentX")
 })
 
@@ -109,4 +111,30 @@ test("the build line sits above Quit, shown only when given (#2605 follow-up)", 
   assert.equal(items[at].enabled, false)
   assert.equal(items[at + 1].label, "Quit AgentX")
   assert.equal(menu.menuTemplate(state({}), actions).some((i) => String(i.label).startsWith("AgentX 0.")), false)
+})
+
+test("#3108: Restart AgentX restarts the app only, whatever the daemon is doing", () => {
+  for (const s of [state(), state({ busy: "restarting" }), state({ daemon: null }), state({ remote: true })]) {
+    const item = items(s).find((i) => i.label === "Restart AgentX")
+    assert.notEqual(item.enabled, false)
+    calls.length = 0
+    item.click()
+    assert.deepEqual(calls, ["restart app"], "not a daemon action")
+  }
+  const all = menu.menuTemplate(state({ appBuild: "AgentX 0.322.0 · 1a2b3c4d" }), actions)
+  const at = all.findIndex((i) => i.label === "Restart AgentX")
+  assert.deepEqual([all[at + 1].label, all[at + 2].label], ["AgentX 0.322.0 · 1a2b3c4d", "Quit AgentX"])
+})
+
+test("#3108: the restart logs a line, then relaunches and exits; the app menu has it too", () => {
+  const src = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n") // Windows checks out CRLF
+
+  const body = src.slice(src.indexOf("function restartApp()"), src.indexOf("\n}\n", src.indexOf("function restartApp()")))
+  const order = ["log(", "app.relaunch()", "app.exit(0)"].map((x) => body.indexOf(x))
+  assert.ok(order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])), "log, then relaunch, then exit")
+  assert.equal(/daemon|spawn|exec/i.test(body.replace(/\/\/.*$/gm, "")), false, "the daemon is not touched")
+  assert.match(src, /onRestartApp: restartApp/)
+  const appMenu = src.slice(src.indexOf("function appMenu()"))
+  assert.match(appMenu, /label: "Restart AgentX", click: restartApp/)
+  assert.ok((appMenu.match(/\brestart,/g) || []).length === 2, "macOS app menu and the File menu")
 })

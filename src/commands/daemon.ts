@@ -7,8 +7,9 @@ import { existsSync, readFileSync } from "fs"
 import { restartCommand } from "./daemon-restart"
 import { upgradeCommand } from "./daemon-upgrade"
 import { checkoutMoved, pinnedBuildEnv, soakCommand, soakGate } from "./daemon-soak"
-import { lastBoot, statusBlock, stoppedBlock, type StatusService } from "./daemon-status"
+import { ago, lastBoot, statusBlock, stoppedBlock, type StatusService } from "./daemon-status"
 import { computerUseSupport, supportLine } from "@/computer-use/support"
+import { runRequestedVacuum } from "@/storage/vacuum"
 
 // --- agentx daemon: start/stop/status/logs ---
 
@@ -150,6 +151,10 @@ daemon
     // the runtime was launched with.
     try { loadDotenv(resolve(process.cwd(), ".env")) } catch { /* best effort */ }
 
+    // `agentx db vacuum` asked while a daemon ran (#3033): do it now, before
+    // anything opens the databases.
+    runRequestedVacuum(process.cwd(), (m) => console.log(m))
+
     const d = new AgentXDaemon(opts.config)
     await d.start()
   })
@@ -277,7 +282,7 @@ daemon
 
       console.log()
       console.log(chalk.bold(`  ${data.node.name}`) + chalk.dim(` (${data.node.id})`))
-      console.log(chalk.green("  Status: running") + chalk.dim(` — uptime ${formatDuration(data.uptime)}`))
+      console.log(chalk.green("  Status: running") + chalk.dim(` — uptime ${ago(data.uptime * 1000)}`))
       for (const line of statusBlock(data, service, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone)) console.log(`  ${line}`)
       console.log(computerUseLine)
       // A GitLab token GitLab now rejects: every write with it fails (#984).
@@ -463,7 +468,8 @@ daemon
         body = { peer: opts.peer, message, agent }
       } else {
         url = `${baseUrl}/task`
-        body = { agent, message }
+        // Names its sender (#2467 item 5).
+        body = { agent, message, script: "agentx-cli" }
       }
 
       console.log(chalk.dim(`  Sending to ${opts.peer ? `${opts.peer}/${agent}` : agent}...`))
@@ -610,16 +616,10 @@ daemon
 
 // Default: `agentx daemon` without subcommand starts the daemon
 daemon.action(async (opts) => {
+  runRequestedVacuum(process.cwd(), (m) => console.log(m))
   const d = new AgentXDaemon(opts.config)
   await d.start()
 })
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-  if (seconds < 86400) return `${Math.round(seconds / 3600)}h ${Math.round((seconds % 3600) / 60)}m`
-  return `${Math.round(seconds / 86400)}d ${Math.round((seconds % 86400) / 3600)}h`
-}
 
 /** Whether a process exists (signal 0 checks without sending anything). */
 function isAlive(pid: number): boolean {

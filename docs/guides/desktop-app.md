@@ -17,17 +17,51 @@ The app does not run your agents. The AgentX **daemon** runs them: it is the bac
 
 - AgentX is installed and the daemon is running on this computer. The dashboard opens in a browser at `http://127.0.0.1:4202`.
 - A microphone, if you want to talk to your agents from the Hub.
+- A GitHub account, signed in. GitHub lets only signed-in people download build files (see [Install](#install)).
+
+### Which computers it runs on
+
+| System | Runs on |
+|---|---|
+| macOS | macOS 13 (Ventura) or newer, on Apple silicon (M1 and later) or Intel. There is one `.dmg` for each. |
+| Windows | Windows 10 or 11, 64-bit (x64). |
+| Ubuntu | 64-bit (x64). |
+
+[Switch a Mac from AgentX Voice to the orb](#switch-a-mac-from-agentx-voice-to-the-orb) (`agentx desktop orb`) needs more: Apple silicon and macOS 14 (Sonoma) or newer.
 
 ## Install
 
 The app is still in preview. Each change to it is built for all three systems by the **Desktop app** job on GitHub, and the builds are not signed yet.
 
-1. Open the repository's **Actions** tab on GitHub and select the latest green **Desktop app** run.
-2. Under **Artifacts**, download the file for your system: `agentx-desktop-macos` (a `.dmg`), `agentx-desktop-windows` (an `.exe` installer) or `agentx-desktop-linux` (an `.AppImage` and a `.deb`).
-3. Install it:
-   - **macOS**: open the `.dmg` and drag **AgentX** into **Applications**. The build is not signed, so the first time, right-click **AgentX** in Applications, click **Open**, then click **Open** again.
+1. Sign in to GitHub. Without it, GitHub shows the files but does not let you download them.
+2. Open the repository's **Actions** tab on GitHub, choose **Desktop app** in the list on the left, set the **Branch** filter to `main`, and open the latest run with a green tick. Without the filter, the newest run can be a build of someone's unfinished branch.
+3. At the bottom of the run, under **Artifacts**, download the file for your system: `agentx-desktop-macos`, `agentx-desktop-windows` or `agentx-desktop-linux`. Each one is a `.zip` file of about 120 to 250 MB. GitHub keeps them for 90 days after the run; for an older run, take a newer one.
+4. Open the `.zip`. Inside are:
+   - **macOS**: two `.dmg` files. `AgentX-<version>-arm64.dmg` is for Apple silicon. `AgentX-<version>.dmg` is for Intel. To see which Mac you have, open the Apple menu › **About This Mac**: **Chip** means Apple silicon, **Processor** means Intel.
+   - **Windows**: an `.exe` installer.
+   - **Ubuntu**: an `.AppImage` and a `.deb`.
+5. Install it:
+   - **macOS**: open the `.dmg` and drag **AgentX** into **Applications**. Then do the [first open on a Mac](#first-open-on-a-mac) below.
    - **Windows**: run the `.exe`. If SmartScreen warns you, click **More info**, then **Run anyway**.
    - **Ubuntu**: run `sudo apt install ./agentx-desktop_*.deb` in a terminal, or make the `.AppImage` executable and open it.
+
+### First open on a Mac
+
+The build is not signed by Apple. When you open a downloaded copy the first time, macOS says **"AgentX" is damaged and can't be opened. You should move it to the Trash.** The app is not damaged: macOS says this about an app with no Apple signature that came from the internet. Right-click › **Open** does not help, and **Open Anyway** does not show in System Settings for it. (Checked on an Apple silicon Mac with macOS 15.6.1 and the Desktop app build of 2026-12-03.)
+
+On an Intel Mac the message may instead say that Apple could not check AgentX for malware (not checked yet: the Intel build is not signed at all). The steps below work for both messages.
+
+1. Click **Cancel**. Do not click **Move to Trash**.
+2. Open **Terminal** (in Applications › Utilities) and run:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/AgentX.app
+   ```
+
+   This removes the "downloaded from the internet" mark from AgentX only. It prints nothing when it works.
+3. Open **AgentX** from Applications again. It opens, and macOS does not ask again for this copy.
+
+You do this once per downloaded copy. A copy built on your own Mac by `agentx desktop orb` or [Build it yourself](#build-it-yourself) has no such mark and opens straight away.
 
 ## Use it
 
@@ -51,9 +85,10 @@ The app is still in preview. Each change to it is built for all three systems by
 | **Start** | Runs `agentx daemon start --detach` in the folder of `AGENTX_CONFIG`. Off, with the reason in brackets, while a launchd job or systemd unit for the daemon is loaded (**Start (kept by launchd tn.noqta.agentx)**): the service starts it, and a second daemon would run next to it. Once the app has seen the daemon run under launchd or systemd, Start stays off while it is down (for example during an upgrade), until the app restarts. Also off when `AGENTX_CONFIG` is not set (**Start (set AGENTX_CONFIG)**). |
 | **Stop** | Stops the daemon. It finishes its running tasks first. Only for a daemon you started from a terminal: a daemon kept running by launchd or systemd would start again at once, so the menu says so and leaves Stop off. Use **Restart** for it. Stop is also off for a daemon on another machine (`AGENTX_DAEMON_URL` not on 127.0.0.1, ::1 or localhost), and it refuses when the process the daemon names is not an `agentx` process on this computer (a port forwarded from another machine). |
 | **Restart…** | Asks first, then runs `agentx daemon restart --when-idle --abort-on-timeout`: it waits until no task is running (up to 30 minutes) and then restarts. If tasks are still running after 30 minutes, it does not restart. It works for both kinds. |
-| **Open at login** | Starts the app when you log in. macOS and Windows only. The first time the app starts, it shows what the system already has. |
+| **Open at login** | Starts the app when you log in. macOS and Windows only. On Ubuntu it is greyed out and says **Not available on Linux**. The first time the app starts, the tick copies the system: ticked if AgentX is already in **System Settings › General › Login Items** (Mac) or the startup apps (Windows), unticked if not. After that, the app keeps the system in line with the tick. If the system refuses a change, the tick goes back and the [log file](#log-file) says so. |
 | **Show the window at launch** | Off: the app starts in the top bar only. |
 | **Closing the window** | **Hide to the tray** (the default) or **Quit the app**. |
+| **Restart AgentX** | Closes this app and opens it again, for when the window or the orb stops answering. The daemon and the dashboard keep running, and running work goes on. Also in the app menu (macOS: **AgentX › Restart AgentX**; Windows and Ubuntu: **File › Restart AgentX**). The [log file](#log-file) has `restart asked from the menu`, then a new `started:` line. |
 | **AgentX 0.322.0 · 1a2b3c4d · built …** | Which build this app is: the AgentX release, its commit and when it was built. **build not stamped** means it was built before stamps, so it is older than the release. `agentx daemon upgrade` rebuilds the app when a release changes it ([move to a new release](../jobs/restart-safely.md#move-to-a-new-release-mac)). |
 | **Quit AgentX** | Closes the app. The daemon keeps running. |
 
@@ -71,6 +106,7 @@ A small round orb floats above your other windows, on every desktop, also over f
   ![The orb's pill names the answering agent, Nadia, with an arrow to switch to another agent](/screenshots/desktop-app/orb-agent.png)
 
 - While the agent works, the orb turns. It does not show the agent's words until the answer is done ([#2523](https://github.com/anis-marrouchi/agentx/issues/2523)). Then it says the answer in the agent's voice. Under the orb, the whole answer shows phrase by phrase, fading from one phrase to the next; nothing is cut off ([#2597](https://github.com/anis-marrouchi/agentx/issues/2597)). The phrases follow the voice: the first one waits until the voice starts, each next one comes up as the voice reaches it, and the text stops when the voice stops ([#2708](https://github.com/anis-marrouchi/agentx/issues/2708)). The answer shows as rich text: bold, italics, `code` and lists look as they do in the Hub chat, and a link shows underlined, with its address when you point at it (it does not open from the orb) ([#2722](https://github.com/anis-marrouchi/agentx/issues/2722)). Tap the orb (or press Escape) to stop it. A notice or an error, which has no voice, reads at reading speed (about 220 words a minute, each phrase at least 1.8 seconds); tap the orb to put it away early.
+- **What I asked:** while the answer shows, a speech-bubble button sits next to the agent's name (**What I asked** when you point at it). Press it to see, in place of the answer, one line that sums up your request and your full words under it; a request that fits on one line shows once. Press it again or press Escape to see the answer again. While it is open, the pill stays after the voice ends, until you close it. The one line is the same one the [Hub chat](../dashboard/hub.md) shows under that answer: it is made once when you send the request; until a long request's summary is ready, the first line of your words shows ([#2724](https://github.com/anis-marrouchi/agentx/issues/2724)).
 - When the agent does not simply answer, the orb shows the whole reason in plain words, never a cut-off error or a bare `HTTP 502`. There are two kinds of message ([#2598](https://github.com/anis-marrouchi/agentx/issues/2598)):
   - **Notices** (calm): the agent is still on your last request; your message waits for room on the machine (for example, low disk space) and starts on its own; AgentX is upgrading, with how long it will take (a message sent then waits; if the restart stops it, it shows as interrupted and you send it again). During an upgrade's last minutes, and while AgentX restarts, your question is kept (see the next point).
   - **Errors**: the model or the run failed (in the same words the Hub chat uses), the dashboard or the machine did not answer, or the app is not signed in to the dashboard.
@@ -85,6 +121,7 @@ A small round orb floats above your other windows, on every desktop, also over f
 - While the agent works and has said nothing yet, the pill shows what it is doing, in plain words: **Searching the web**, **Reading a file**, **Messaging another agent** ([#2838](https://github.com/anis-marrouchi/agentx/issues/2838)). The line names the step, never a file path, a command or a key. It changes when the agent moves to another step, and the answer replaces it as soon as it starts. With **Claude voice** on, a live talk shows the same line while an agent is on it, and while it is quiet the voice says a short human line such as **One moment, I'm checking that**, never the step itself and never over you.
 
   ![The orb's pill says Coder, Searching the web, while the agent works](/screenshots/desktop-app/orb-doing.png)
+- **Bring another agent into a live talk** ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979)). With **Claude voice** on, say **invite Nadia** (or **bring Nadia in**, **Nadia, join us**) during the talk. Nadia says hello in her own voice and the pill's title names everyone in the talk. Name her at the start or the end of a sentence to ask her (**Nadia, is the copy ready?**); every other sentence goes to the agent you opened the talk with, which is told what Nadia said. Each line in the pill starts with the name of the agent who says it. Say **remove Nadia** (or **Nadia, you can go**) to let her go. Only agents on this computer can join for now.
 - Notices and errors show the same way, in full, and stay until all of it was shown. Live words while you speak show your newest phrase.
 - Live words come from the node's own speech to text, one pass at a time, on the first 30 seconds of a recording only. Past 30 seconds the orb shows your voice level, and the whole recording is written down when you let go. A recording stops by itself after two minutes. The last writing-down waits for a live pass that is still running, so the two never run at once. A pass that takes more than 60 seconds is stopped.
 - The first time, the system asks for the microphone for AgentX. If you let go before the microphone opens (for example while that question is on screen), the orb goes back to rest and sends nothing. If the recording cannot be read when you let go, the orb says so.
@@ -120,6 +157,12 @@ agentx desktop orb --undo
 ```
 
 It turns off **Open at login** for the AgentX app and hides its orb, quits it, turns the AgentX Voice login item back on and starts AgentX Voice. Only the app can remove its own login item, so the undo starts it once in the background for a few seconds and quits it again. AgentX.app stays installed, and a copy the switch renamed stays renamed. To check, look under System Settings → General → Login Items.
+
+### Open a page from a link
+
+A link of the form `agentx://open?path=/hub/...` opens that dashboard page in the app's window. For example, `agentx://open?path=/hub` opens the Hub. The app registers `agentx://` links with the system when it starts.
+
+The link only opens pages. A path must start with one `/` and stay on the dashboard; any other link, or any other command after `agentx://`, is ignored and written to the log file. A link that starts the app opens its page once the window is ready.
 
 ## Settings
 
@@ -164,25 +207,36 @@ To read it on a Mac:
 - After you allow the microphone, the Hub's microphone button records.
 - The orb floats at the bottom right of the screen. Drag it, quit the app and start it again: it is where you left it.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
+- Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
+- On macOS, run `open 'agentx://open?path=/hub'` in a terminal: the window comes to the front on the Hub, and the log file has `deep link opens http://127.0.0.1:4202/hub`.
+- In a Claude voice talk, say **invite** and another agent's name: it greets you in its own voice, the pill's title shows both names, and the daemon log has `[voice-live] … nadia joined the talk as a guest`.
 
 ## If something is wrong
 
+- **What I asked shows the first line of your words, not a summary**: the summary of a long request is made in the background and was not ready yet, or could not be made on that machine; the daemon log then says **recap not made**. Your full words still show under it. No button at all: the answer was a notice or an error, which has no request to show, or the app is older than this version.
 - **The window says "AgentX is not answering"**: the daemon is not running, or it uses another port. Run `agentx daemon start` in a terminal, then click **Try again**. If you use another port, set `AGENTX_DASHBOARD_URL` before you start the app.
 - **The Hub asks you to sign in**: the app is pointed at a dashboard on another computer. It signs in by itself only for the dashboard on its own computer.
 - **The microphone does nothing on macOS**: open **System Settings › Privacy & Security › Microphone** and turn on **AgentX**, then quit and reopen the app.
-- **macOS says the app is damaged or cannot be opened**: the build is not signed. Right-click the app, click **Open**, then click **Open** again.
+- **macOS says the app is damaged, cannot be opened, or could not be checked for malware**: the build is not signed by Apple. Click **Cancel**, then do the [first open on a Mac](#first-open-on-a-mac).
+- **`agentx desktop orb` says "apps/desktop is missing from this installation"**: your AgentX release is older than this fix. Run `agentx daemon upgrade`, then try again.
+- **`agentx desktop orb` says "AgentX Voice currently requires Apple Silicon and macOS 14 or newer."**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, install the `.dmg` instead (see [Install](#install)).
 - **Start is off and says "kept by launchd …" or "kept by systemd …"**: the service runs the daemon and starts it again by itself. Wait a minute, or check it with `agentx daemon status` in a terminal.
 - **Start is off and says "set AGENTX_CONFIG"**: set `AGENTX_CONFIG` to your `agentx.json` before you start the app, or start the daemon in a terminal.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **The orb or the window ignores clicks**: choose **Restart AgentX** in the icon's menu. Only the app starts again; the daemon and running work are not touched.
+- **"Invite Nadia" is answered by the agent instead of bringing her in**: the talk runs on Qwen Live, which takes no guests; pick **Claude voice** in Settings › Voice. Or the name was not heard as an agent's: use the name, id or a mention the agent has in its settings. A sentence that goes on after the name (**get Nadia here please**) is not taken as an invite; say just **invite Nadia**.
 - **A click on the agent's name opens nothing**: the app has not read the agent list from the dashboard yet. It asks again at once; try again in a few seconds. The log file then has `orb: the agent list is empty`.
 - **The orb failed and you do not know why**: read the end of the log file ([Log file](#log-file)). A line such as `failed after 3 ms (ECONNREFUSED)` means AgentX was not running then; `answered HTTP 503` means it was restarting.
+- **A live talk stopped by itself**: the app may have missed the end of the old talk. The next press ends that old talk (and hangs up its call, if any) and opens a new live talk; the log file then has `orb live: an old talk was still held (the page had none); ending it`. A live talk whose connection fails ends at once and the orb goes on turn by turn, with `orb live: ended (socket error)` in the log ([#3106](https://github.com/anis-marrouchi/agentx/issues/3106)).
+- **A press on the orb shows "AgentX is busy and did not answer in time"**: AgentX was too busy to say which voice engine is set (its log has `[loop] main thread blocked`). Press again in a moment. Once the app has had one answer, a busy AgentX no longer stops a press: it uses the last answer, with `orb live: the daemon's voice settings did not answer; using the last answer` in the log ([#3106](https://github.com/anis-marrouchi/agentx/issues/3106)).
 - **The orb says "AgentX is restarting" for minutes**: AgentX is still starting again. Check it with `agentx daemon status` in a terminal. The orb gives up after 5 minutes and says your question was not sent.
 - **A fix is out but the app does not have it**: compare the build line above **Quit AgentX** with the release, or open the daemon's `/health` and look at `desktop.stale`. If the line says **build not stamped**, or `stale` is `true`, run `agentx desktop orb` once (or the next `agentx daemon upgrade` rebuilds it).
 - **The orb says "Transcribing on this Mac, slower"**: the cloud transcriber (ElevenLabs) failed or is not set up, so this computer writes your words down with Whisper. That can take close to a minute on a busy Mac. The orb waits up to almost 3 minutes.
 - **The menu says "Talk: press ⌥Space, press again to send (macOS permission not given)"**: open **System Settings › Privacy & Security › Accessibility**, turn on **AgentX**, then turn **Global talk key** off and on.
 - **⌥Space does two things on a Mac**: the AgentX Voice app also uses ⌥Space. Turn off **Global talk key** here, or quit AgentX Voice.
 - **The menu says "is taken by another app"**: another app holds Alt+Space. Free it there, then turn **Global talk key** off and on.
+- **An `agentx://` link does nothing**: read the log file. `deep link ignored (...)` says why the link was refused; only `agentx://open?path=/...` with a dashboard path opens. No line at all: the system does not send `agentx://` links to this app yet. Start the installed app once, then try the link again. A copy run from a checkout (`npm start`) registers itself instead of the installed app.
 - **No icon in the Ubuntu top bar**: some GNOME versions hide notification-area icons. Install the **AppIndicator and KStatusNotifierItem Support** extension.

@@ -33,6 +33,7 @@ import { process_ as processCmd } from "@/commands/process"
 import { signalCmd } from "@/commands/signal"
 import { situationCmd } from "@/commands/situation"
 import { queue } from "@/commands/queue"
+import { heavy } from "@/commands/heavy"
 import { node as nodeCmd } from "@/commands/node"
 import { reviewGateCmd } from "@/commands/review-gate"
 import { cloudSessionsCmd } from "@/commands/cloud-sessions"
@@ -72,6 +73,7 @@ import { demo } from "@/commands/demo"
 import { exec as execCmd } from "@/commands/exec"
 import { whatsapp } from "@/commands/whatsapp"
 import { content } from "@/commands/content"
+import { mirage } from "@/commands/mirage"
 import { plugin as pluginCmd } from "@/commands/plugin"
 import { completion } from "@/commands/completion"
 import { contribute } from "@/commands/contribute"
@@ -114,6 +116,7 @@ export async function buildProgram(): Promise<Command> {
     appCmd,                      // the phone app
     daemon, doctor,              // operate
     queue,                       // what runs on this node, what waits, why
+    heavy,                       // heavy work: wait for room, run, clean up
     nodeCmd,                     // what the node knows about its machine and account
     agent, channel, schedule,    // configure the things that carry work
     team,                        // ready-made teams, installed in one step
@@ -191,6 +194,8 @@ const ADVANCED = [
   whatsapp, demo,
   // Posts drafted in your voice (the content team)
   content,
+  // A Mirage Studio's typed-change tracker: the log, and typing off per address or browser
+  mirage,
   // One-shot task for scripts and benchmarks
   execCmd,
   // Deprecated — superseded by `agentx attach`

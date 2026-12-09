@@ -37,6 +37,9 @@ export interface HubJob {
   node?: string
   /** The machine's name, shown when more than one is read. */
   nodeName?: string
+  /** Set by the page, not the API (#2852): the headline of the job this
+   *  one was handed from or to, for a job with none of its own. */
+  kin?: string | null
 }
 export interface HubJobRun { runId: string; status: string | null; startedAt: number | null; finishedAt: number | null; costUsd: number | null; error?: string | null }
 export interface HubJobDetail {
@@ -114,10 +117,38 @@ export function jlName(id: string | null | undefined, names?: Record<string, str
   return at > 0 ? name + " on " + bare.slice(at + 1) : name
 }
 
+/** A moment in the reader's local time (#2852, W6): "16:30" today, else
+ *  "Dec 4 16:30", as the daemon's own "sleeping until" lines write it. */
+export function jlWhen(ms: number, now?: number): string {
+  const d = new Date(ms), n = new Date(now == null ? Date.now() : now)
+  const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) return hm
+  return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getDate() + " " + hm
+}
+
+/** Every UTC stamp in a text ("2026-12-03T15:30:00.000Z", "2026-12-03
+ *  15:30 UTC", "… 15:30Z") as the reader's local time (#2852, W8). */
+export function jlLocalStamps(t: string, now?: number): string {
+  return String(t || "").replace(/\b(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(?:Z| ?UTC\b)/g,
+    (_m: string, y: string, mo: string, d: string, h: string, mi: string) => jlWhen(Date.UTC(+y, +mo - 1, +d, +h, +mi), now))
+}
+
 /** A status line in plain words (W6): agent ids as their names, no
- *  dlg-/req-/prm-/job- ids. The line as sent stays in the tooltip. */
-export function jlPlain(status: string, names?: Record<string, string>): string {
-  let t = String(status || "").replace(/\s*\(?\b(?:dlg|req|prm|job|run)-[A-Za-z0-9_-]+\)?/g, "")
+ *  dlg-/req-/prm-/job- ids, and no UTC stamps: each is the reader's local
+ *  time (#2852, W8). The line as sent stays in the tooltip. */
+export function jlPlain(status: string, names?: Record<string, string>, now?: number): string {
+  let t = String(status || "")
+  // A run held by the Claude plan, in one line: what holds it, and when it goes on.
+  const plan = /Claude plan at (\d+)% of the (seven day|[\w -]+?) window\b[\s\S]*?\((\d{4}-\d\d-\d\dT[\d:.]+Z)\)/.exec(t)
+  if (plan) t = "Held: Claude " + (plan[2] === "seven day" ? "week" : plan[2] + " window") + " at " + plan[1] + "%, goes on " + jlWhen(Date.parse(plan[3]), now)
+  // A provider quota used up. "Resets in 103h38m31s" counts from when the
+  // line was written, not from now, so it stays a span, as the line says it.
+  const quota = /\b(Individual|Third-party) quota reached\b[\s\S]*?Resets in (?:(\d+)h)?(?:(\d+)m)?/.exec(t)
+  if (!plan && quota) t = "Held: " + (quota[1] === "Individual" ? "model" : "third-party model") + " quota used up (it said: resets in " + jlSpan((+(quota[2] || 0) * 60 + +(quota[3] || 0)) * 60000) + ")"
+  // "It is due now (<stamp>), owed to <who>: " repeats the time the line already gives.
+  t = t.replace(/It is due now \([^)]*\), owed to [^:]+: /g, "")
+  t = jlLocalStamps(t, now)
+  t = t.replace(/\s*\(?\b(?:dlg|req|prm|job|run)-[A-Za-z0-9_-]+\)?/g, "")
   // The daemon's "waiting on owner" is the reader (W5).
   t = t.replace(/\bwaiting on owner\b/g, "waiting on you")
   // Whole ids only: "pm-agent" is not changed inside "xpm-agent".
@@ -179,20 +210,32 @@ export function jlTone(j: { state: string; status: string }): string {
   return /^(working|continue|waiting|blocked|stalled|done|dropped)$/.test(j.state) ? j.state : "working"
 }
 
-/** What a row is called: the headline its sender wrote. Never the start
- *  of its text cut short (#2555): with none, "Untitled job from <who>",
- *  so the gap shows and is counted. */
-export function jlTitle(j: { headline: string | null; requester?: string | null; assignee?: string }): string {
-  const t = String(j.headline || "").replace(/\s+/g, " ").trim()
+/** What a row is called: the headline its sender wrote. Without one
+ *  (#2852, W2): the headline of the job it was handed from or to (`kin`),
+ *  then what its text names in whole words: the daemon's tag ("[Event]
+ *  … task:completed coder-agent@…" is "Event: task:completed from
+ *  Coder"), or the whole text when it is short enough to be a title.
+ *  Never the start of a longer text cut short (#2555): otherwise
+ *  "Untitled job from <who>", so the gap shows and is counted. */
+export function jlTitle(j: { headline: string | null; kin?: string | null; text?: string; requester?: string | null; assignee?: string }, names?: Record<string, string>): string {
+  const flat = (s: unknown) => jlLocalStamps(String(s || "").replace(/\s+/g, " ").trim())
+  const max = 80
+  const t = flat(j.headline) || flat(j.kin)
   if (t) return t
+  const text = flat(j.text)
+  const ev = /^\[Event\] A subscription of yours matched: \S+ \S+ (\S+) ([\w-]+)/.exec(text)
+  if (ev) return "Event: " + ev[1] + " from " + jlName(ev[2], names)
+  const tag = /^\[(?!agentx:)([^\]]{3,60})\]/.exec(text)
+  if (tag) return tag[1]
+  if (text && text.length <= max) return text
   const who = String(j.requester || "").replace(/^agent:/, "").replace(/^cron:/, "schedule ").trim()
   return who ? "Untitled job from " + who : "Untitled job for " + (j.assignee || "an agent")
 }
 
-/** The title as HTML: muted when the job has no headline. */
-export function jlTitleHtml(j: { headline: string | null; requester?: string | null; assignee?: string }): string {
-  const untitled = !String(j.headline || "").trim()
-  return untitled ? '<span class="wjl__untitled">' + jlEsc(jlTitle(j)) + "</span>" : jlEsc(jlTitle(j))
+/** The title as HTML: muted when nothing names the job. */
+export function jlTitleHtml(j: { headline: string | null; kin?: string | null; text?: string; requester?: string | null; assignee?: string }, names?: Record<string, string>): string {
+  const title = jlTitle(j, names)
+  return /^Untitled job (from|for) /.test(title) && !String(j.headline || "").trim() ? '<span class="wjl__untitled">' + jlEsc(title) + "</span>" : jlEsc(title)
 }
 
 /** The job's home: a link when it is a web address, text otherwise. */
@@ -206,8 +249,15 @@ export function jlHomeHtml(home: { kind: string; link: string } | null): string 
 
 /** A button that opens another job: a parent or a child. */
 export function jlLinkHtml(j: HubJob, node: string, names?: Record<string, string>): string {
-  return '<button type="button" class="wjl__link" data-jlopen="' + jlEsc(j.id) + '" data-jlnode="' + jlEsc(node) + '">' + jlTitleHtml(j) + "</button>" +
+  return '<button type="button" class="wjl__link" data-jlopen="' + jlEsc(j.id) + '" data-jlnode="' + jlEsc(node) + '">' + jlTitleHtml(j, names) + "</button>" +
     ' <small title="' + jlEsc(j.assignee) + '">' + jlEsc(jlName(j.assignee, names)) + '</small> <span class="wjl__st is-' + jlTone(j) + '" title="' + jlEsc(j.status) + '">' + jlEsc(jlPlain(j.status, names)) + "</span>"
+}
+
+/** A hand-off folded under the job it came from (#2852, W1): who has it
+ *  and its line; it opens like any row. */
+export function jlKidHtml(c: HubJob, names: Record<string, string> | undefined, now: number): string {
+  return '<li><button type="button" class="wjl__link" data-jlopen="' + jlEsc(c.id) + '" data-jlnode="' + jlEsc(c.node || "") + '">Handed to <span title="' + jlEsc(c.assignee) + '">' + jlEsc(jlName(c.assignee, names)) + "</span></button> " +
+    '<span class="wjl__st is-' + jlTone(c) + '" title="' + jlEsc(c.status) + '">' + jlEsc(jlPlain(c.status, names, now)) + "</span></li>"
 }
 
 /** What opens under a row: full text, the tree and the runs. */
@@ -242,7 +292,7 @@ export function jlDetailHtml(d: HubJobDetail | null, err: string, node: string, 
 }
 
 /** One job: the row, its facts line and, when opened, its details. */
-export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | null; detailErr: string; multi: boolean; now: number; names?: Record<string, string> }): string {
+export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | null; detailErr: string; multi: boolean; now: number; names?: Record<string, string>; kids?: HubJob[] }): string {
   const node = j.node || ""
   const home = jlHomeHtml(j.home)
   const names = o.names
@@ -260,10 +310,11 @@ export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | 
   const moves = jlMoves(j, names)
   return '<article class="wjl is-' + jlTone(j) + (o.open ? " is-open" : "") + '">' +
     '<button type="button" class="wjl__row" data-jlopen="' + jlEsc(j.id) + '" data-jlnode="' + jlEsc(node) + '" aria-expanded="' + (o.open ? "true" : "false") + '">' +
-    '<span class="wjl__h">' + jlTitleHtml(j) + "</span>" +
-    '<span class="wjl__st is-' + jlTone(j) + '" title="' + jlEsc(j.status) + '">' + jlEsc(jlPlain(j.status, names)) + "</span></button>" +
+    '<span class="wjl__h">' + jlTitleHtml(j, names) + "</span>" +
+    '<span class="wjl__st is-' + jlTone(j) + '" title="' + jlEsc(j.status) + '">' + jlEsc(jlPlain(j.status, names, o.now)) + "</span></button>" +
     (moves ? '<p class="wjl__moves">' + jlEsc(moves) + "</p>" : "") +
     '<p class="wjl__facts">' + facts + "</p>" +
+    (o.kids && o.kids.length ? '<ul class="wjl__kids wjl__folded">' + o.kids.map((c) => jlKidHtml(c, names, o.now)).join("") + "</ul>" : "") +
     (o.open ? jlDetailHtml(o.detail, o.detailErr, node, o.now, names) : "") + "</article>"
 }
 
@@ -302,7 +353,35 @@ export function jobLedgerPageHtml(m: JobLedgerModel): string {
   // A job handed to another machine has the same id on both: the row
   // that is open is the one on the machine it was opened on.
   const isOpen = (j: HubJob) => m.open === j.id && (j.node || "") === (m.node || "")
-  const opts = (j: HubJob) => ({ open: isOpen(j), detail: m.detail, detailErr: m.detailErr, multi: m.multi, now: m.now, names })
+  // A hand-off whose parent is on the list folds under it: one row per
+  // piece of work (#2852, W1). The one opened keeps a row of its own.
+  // A job with no headline borrows its parent's or a child's (W2).
+  const key = (node: string | undefined, id: string) => (node || "") + "\n" + id
+  const listed: Record<string, HubJob> = {}
+  for (const j of m.list) listed[key(j.node, j.id)] = j
+  const kidsOf: Record<string, HubJob[]> = {}
+  const folded: Record<string, boolean> = {}
+  // A hand-off of a hand-off folds under the first one's parent: the row shown.
+  const rootOf = (j: HubJob): string => {
+    let at = j, k = key(j.node, j.id)
+    for (let i = 0; i < 20 && at.parentId && listed[key(at.node, at.parentId)] && !isOpen(at); i++) { k = key(at.node, at.parentId); at = listed[k] }
+    return k
+  }
+  for (const j of m.list) {
+    const own = key(j.node, j.id), root = rootOf(j)
+    if (root === own) continue
+    ;(kidsOf[root] = kidsOf[root] || []).push(j)
+    folded[own] = true
+  }
+  const kinOf = (j: HubJob): string | null => {
+    const p = j.parentId ? listed[key(j.node, j.parentId)] : undefined
+    const named = (kidsOf[key(j.node, j.id)] || []).filter((c) => String(c.headline || "").trim())
+    return (p && p.headline) || (named.length ? named[0].headline : null)
+  }
+  const list = m.list.map((j) => String(j.headline || "").trim() ? j : { ...j, kin: kinOf(j) })
+  const shown = list.filter((j) => !folded[key(j.node, j.id)])
+  const opts = (j: HubJob) => ({ open: isOpen(j), detail: m.detail, detailErr: m.detailErr, multi: m.multi, now: m.now, names,
+    kids: (kidsOf[key(j.node, j.id)] || []).filter((c) => folded[key(c.node, c.id)]) })
   // A parent or child opened from a row may not be in this list: it shows on top.
   const away = m.open && !m.list.some(isOpen)
   const top = !away ? "" : m.detail ? jlRowHtml(m.detail.job, opts(m.detail.job))
@@ -312,7 +391,13 @@ export function jobLedgerPageHtml(m: JobLedgerModel): string {
   const more = m.total > m.list.length ? '<p class="wjl__foot">Showing the ' + m.list.length + " most recently active of " + m.total + ".</p>" : ""
   if (m.state === "open" && !m.door) {
     const g: Record<string, string[]> = { you: [], moving: [], stuck: [] }
-    for (const j of m.list) g[jlGroup(j)].push(jlRowHtml(j, opts(j)))
+    // A row takes the most urgent group of itself and its folded hand-offs,
+    // so a hand-off that waits on you stays under Needs you (#2852).
+    const rank = { you: 0, stuck: 1, moving: 2 }
+    for (const j of shown) {
+      const grp = [j, ...opts(j).kids].map(jlGroup).sort((a, b) => rank[a] - rank[b])[0]
+      g[grp].push(jlRowHtml(j, opts(j)))
+    }
     const work = !m.list.length
       ? '<p class="ax-wall__empty">No open jobs. Work shows here as soon as an agent takes it.</p>'
       : jlGroupHtml("you", "Needs you", g.you, { empty: "Nothing waits on you." }) +
@@ -321,6 +406,6 @@ export function jobLedgerPageHtml(m: JobLedgerModel): string {
     return warn + topHtml + work + more + tools + queue
   }
   const empty = m.door ? "No jobs came through this door in this state. Pick All doors to see the rest." : "No jobs in this state. Pick Open to see the work under way."
-  const rows = m.list.map((j) => jlRowHtml(j, opts(j))).join("")
+  const rows = shown.map((j) => jlRowHtml(j, opts(j))).join("")
   return tools + warn + topHtml + (rows ? '<div class="wjl__list">' + rows + "</div>" : '<p class="ax-wall__empty">' + empty + "</p>") + more + queue
 }

@@ -170,4 +170,38 @@
     <string name="update_checking">Checking for an update…</string>
     <string name="update_install">Update to %1$s</string>
     <string name="update_check_failed">Could not check for an update: %1$s</string>
+    <!-- Assistant (#1848): hold the power button, speak, hear the answer -->
+    <string name="assist_title">Assistant</string>
+    <string name="assist_lead">Hold the power button, or swipe up from a bottom corner, and speak. AgentX hears you on this phone\'s microphone and answers on its speaker. The words and the answer also go to the phone app\'s Chat.</string>
+    <string name="assist_switch">Use AgentX as the assistant</string>
+    <string name="assist_role_heading">Android\'s assistant</string>
+    <string name="assist_role_ours">Android\'s assistant is AgentX.</string>
+    <string name="assist_role_other">Android\'s assistant is another app. Pick AgentX under Digital assistant app.</string>
+    <string name="assist_role_open">Open Android\'s assistant setting</string>
+    <string name="assist_role_where">Open Android Settings › Apps › Default apps › Digital assistant app, and pick AgentX.</string>
+    <string name="assist_samsung">Samsung: also set Settings › Advanced features › Side key › Press and hold to Digital assistant.</string>
+    <string name="assist_agent_heading">Who answers</string>
+    <string name="assist_agent_is">%1$s answers: the agent picked in Talk.</string>
+    <string name="assist_agent_none">No agent is picked yet. Choose one in Talk.</string>
+    <string name="assist_agent_choose">Choose the agent in Talk</string>
+    <string name="assist_xiaomi_heading">Xiaomi, Redmi and POCO phones</string>
+    <string name="assist_xiaomi_why">Allow Autostart and turn off the battery saver for AgentX, so the assistant opens when the app is closed.</string>
+    <string name="assist_xiaomi_open">Open the Xiaomi steps</string>
+    <string name="assist_way_out_heading">To stop</string>
+    <string name="assist_way_out">Turn the switch off, and pick another app under Android\'s Digital assistant app. Nothing else changes.</string>
+    <string name="assist_recogniser_note">While AgentX is Android\'s assistant, apps that use Android\'s built-in speech recognition get an error from it. Keyboards with their own voice typing still work.</string>
+    <string name="assist_pick_agentx">Now pick AgentX under Digital assistant app, then come back.</string>
+    <string name="assist_ready">On. Hold the power button and speak.</string>
+    <string name="assist_turned_off">Off.</string>
+    <string name="assist_off_still_picked">Off. Android still opens AgentX on the power button: pick another app under Digital assistant app.</string>
+    <!-- On the assistant's sheet -->
+    <string name="assist_not_paired">This phone is not paired with a computer yet.</string>
+    <string name="assist_off">The assistant is off. Turn it on in AgentX › Assistant.</string>
+    <string name="assist_no_mic">AgentX may not use the microphone. Allow it on the Assistant screen.</string>
+    <string name="assist_no_agent">Choose the agent that answers, on the Assistant screen.</string>
+    <string name="assist_open_settings">Open settings</string>
+    <string name="assist_speak_again">Speak again</string>
+    <string name="assist_close">Close</string>
+    <string name="assist_say_nothing">I didn\'t hear anything.</string>
+    <string name="assist_say_failed">Something went wrong. Try again.</string>
 </resources>

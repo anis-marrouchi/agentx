@@ -48,6 +48,21 @@ describe("hubAgentRows", () => {
     expect([withEngine.rows[0].tier, withEngine.rows[0].model]).toEqual(["antigravity-cli", "claude-opus-5-5"])
     expect("tier" in by("pm") || "model" in by("pm")).toBe(false)
   })
+  it("shows the engine a run really used, with the configured one beside it (Anis 2026-12-07)", () => {
+    const moved = { tier: "claude-code", model: "claude-opus-5-5", moved: "antigravity held (gemini_seven_day)" }
+    const nodes = [{ name: "Mac", url: "http://mac", reachable: true, agents: [{ id: "co", name: "co", tier: "antigravity-cli", model: "gemini-4-neon-high", runningTasks: [{ id: "t1", channel: "a2a", startedAt: new Date(NOW - 60_000).toISOString(), engine: moved }] }] }]
+    const going = hubAgentRows(nodes, [], NOW, DAY, title, ltPlain, liveWorkCount(nodes))
+    expect(going.rows[0]).toMatchObject({ tier: "claude-code", model: "claude-opus-5-5", setTier: "antigravity-cli", setModel: "gemini-4-neon-high", moved: moved.moved })
+    const idle = hubAgentRows([{ name: "Mac", url: "http://mac", reachable: true, agents: [{ id: "co", name: "co", tier: "antigravity-cli", model: "gemini-4-neon-high", engineNow: moved }] }], [], NOW, DAY, title, ltPlain, liveWorkCount([]))
+    expect(idle.rows[0]).toMatchObject({ tier: "claude-code", setTier: "antigravity-cli" })
+    const same = hubAgentRows([{ name: "Mac", url: "http://mac", reachable: true, agents: [{ id: "co", name: "co", tier: "antigravity-cli", model: "gemini-4-neon-high", engineNow: { tier: "antigravity-cli", model: "gemini-4-neon-high" } }] }], [], NOW, DAY, title, ltPlain, liveWorkCount([]))
+    expect("setTier" in same.rows[0]).toBe(false)
+  })
+  it("carries when a working row's run started, for its card's run time (#2641), and none when unknown", () => {
+    expect(by("coder").startedAt).toBe(NOW - 240_000)
+    expect("startedAt" in by("main")).toBe(false)
+    expect("startedAt" in by("pm")).toBe(false)
+  })
   it("names the machines that do not answer, once", () => {
     expect(m.down).toEqual(["down"])
     expect(hubAgentRows(nodes.slice(0, 2), [], NOW, DAY, title, ltPlain, liveWorkCount(nodes)).down).toBeUndefined()

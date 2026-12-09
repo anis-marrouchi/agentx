@@ -4,6 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { extractUiDirective } from "@/channels/ui-directive"
 import { toSpeakable } from "@/voice/speakable"
+import { sayNumbers } from "@/voice/spoken-numbers"
 import { extractArtifacts } from "@/utils/artifact-sentinel"
 import { elevenLabsSpeed, type VoiceRef } from "@/voice/speaker"
 import {
@@ -183,7 +184,8 @@ async function elevenLabsAudio(key: string, voice: VoiceRef, text: string): Prom
   const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.elevenlabs)}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": key, "Content-Type": "application/json" },
-    body: JSON.stringify({ text, model_id: "eleven_flash_v2_5", ...(speed ? { voice_settings: { speed } } : {}) }),
+    // ElevenLabs mumbles digits and ids: words only (#3061).
+    body: JSON.stringify({ text: sayNumbers(text), model_id: "eleven_flash_v2_5", ...(speed ? { voice_settings: { speed } } : {}) }),
     signal: AbortSignal.timeout(60_000),
   })
   if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)

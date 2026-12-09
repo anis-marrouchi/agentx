@@ -395,6 +395,7 @@ Messages about finished, failed or long tasks. See [get notified](/jobs/notifica
 | `notifications.told.addresses` | list of strings | `[]` | Your other private chats, as `channel:chatId`, for example `telegram:123456789`. |
 | `notifications.told.record` | list of strings | `[]` | Your chats with agents, as `channel:chatId`, for example `telegram:123456789`. Each message an agent sends there is written down for [the number](/jobs/notifications#8-how-many-reached-you-the-number), and nothing else: never held back, never checked for a repeat, never sent on to another channel. A chat also in `addresses` is checked as before instead. |
 | `notifications.told.digestNags` | boolean | `true` | System reminders, such as "Not finished", a missing voice or a channel that stopped, wait for the daily digest (`approvals.digest`) instead of a notification each. Off, or with no digest destination: each is sent at once. |
+| `notifications.told.dailyCap` | number (0 to 1000) | `15` | At most this many messages reach you in any 24 hours. Past it, a message waits for the next digest and is one line there; the same item is named once. Urgent messages and replies to your own messages always go and are not counted. Nothing is kept back without a digest destination. `0`: no cap. |
 | `notifications.reach` | object | `{}` | Urgent messages that follow you. Seen and answered marks, where you were last seen and channel health are always recorded; this switches only the second send. See [Did it land](/jobs/notifications#7-did-it-land-seen-answered-and-urgent-messages). |
 | `notifications.reach.enabled` | boolean | `false` | An urgent message goes where you were seen last and, unseen, once to the next address. |
 | `notifications.reach.escalateAfterMinutes` | integer (1 to 1440) | `10` | Minutes an urgent message waits to be seen or answered before it is sent once to the next address. |
@@ -426,7 +427,7 @@ Agents ringing you for a live voice call on AgentX Voice and your phone. See [Ca
 | `calls.callback.enabled` | boolean | `true` | The agent calls you back when a request you asked for yourself is done, waits on you or needs your attention, and took longer than `calls.callback.afterMinutes`. Not limited by `calls.allow`. See [When an agent calls you back](/dashboard/calls#when-an-agent-calls-you-back). |
 | `calls.callback.afterMinutes` | number (0–1440) | `3` | Requests shorter than this don't call back, unless the request says "call me when it's done". |
 | `calls.callback.quietWhenFocus` | boolean | `true` | In Focus a call-back doesn't ring: it is kept as a missed call, and its notice waits until Focus ends. |
-| `calls.callback.pauseAfterHangupSeconds` | number (0–3600) | `120` | After you hang up a call, a call-back waits this long before it rings, and call-backs in that time join it. `0` rings at once. |
+| `calls.callback.pauseAfterHangupSeconds` | number (0–3600) | `600` | After you hang up a call or end a live talk, a call-back waits this long before it rings, and call-backs in that time join it. A critical request rings at once. `0` rings at once. |
 | `calls.phone.appUrl` | string (an origin) | unset | The address your phone opens the app at, such as `https://my-mac.example.ts.net`. With ntfy, a tap on the call opens it in the phone app. Also used for what a tap on an ntfy notification opens when `notifications.publicUrl` is unset. Not needed for Web Push. |
 
 ## `approvals`
@@ -443,6 +444,7 @@ The Approvals inbox. See [Approvals](/dashboard/approvals#settings).
 | `approvals.digest` | object | `{}` | One reminder a day of what is waiting. |
 | `approvals.digest.enabled` | boolean | `true` | Sends the daily reminder. |
 | `approvals.digest.time` | string | `"09:00"` | Time of day, 24-hour `HH:MM`. |
+| `approvals.digest.secondTime` | string | — | A second digest later the same day, 24-hour `HH:MM`, after `time`. It carries what the daily cap (`notifications.told.dailyCap`) kept back since the first. Unset: one digest a day. |
 | `approvals.digest.timezone` | string | — | Timezone for `time`, for example `Europe/Paris`. Unset: this machine's. |
 | `approvals.digest.destination` | object | — | Where the reminder goes. Unset: `notifications.destination`. |
 | `approvals.digest.destination.channel` | string | required | Channel for the reminder. |
@@ -760,6 +762,16 @@ Pausing a running task with a resume plan, and resuming it later. You may always
 | `signals.allowPeers` | list of strings | `[]` | Mesh machines (their node names) whose signals this machine accepts, including a stop-all order (`agentx signal stop --all --mesh`). A machine using its own token from `mesh.peers` is that machine, with or without naming itself. The list does not hold for the shared `MESH_TOKEN`: such a machine is believed about its name, and counts as the owner when it names none. Use per-peer tokens in `mesh.peers` if machines are not equally trusted. |
 | `signals.maxPerRoot` | number (1–100) | `6` | Loop brake: most signals from agents and other machines one request (one root id) may carry in a day. The owner's are never counted. |
 | `signals.saveBuilderWork` | boolean | `true` | When a stop stops a task with background builders, save the changes they left uncommitted as one commit on a local `agentx/wip/<taskId>` branch in each git folder, without touching the checkout or pushing. `false`: nothing is written in those folders, each one with changes is listed as not saved, and the stop does not add the 60 seconds for saving. |
+
+## `workspaceHistory`
+
+Keeps a history of each agent's workspace folder. When a Claude Code or Codex agent finishes a run, AgentX saves what the run changed in that folder as one git commit (git is the tool that records versions of files). The commit names the agent, the run id and the request id, and starts with the first line of what was asked. A folder that is not yet a git repo becomes one, with a `.gitignore` that leaves out secrets (`.env`, keys), logs, databases, videos and installed packages; an existing `.gitignore` is kept. Files over 10 MB that are not yet saved are left out. A run that changed nothing makes no commit. Nothing is ever pushed, and old commits are never changed. A workspace inside another project's repo is left alone, and so is a workspace that is already a repo with a remote (a real project, such as a live site): no commit, no changes to its git settings.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `workspaceHistory.enabled` | boolean | `true` | Turns the commit after each run on. Off: no commit is made and no folder is turned into a repo. |
+
+Read a workspace's history in the terminal: `git log` inside the workspace folder.
 
 ## `reminders`
 

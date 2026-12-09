@@ -1,6 +1,7 @@
 import type { EventEnvelope } from "./envelope"
 import type { TypedEventBus } from "./bus"
 import type { WakeJournal, WakeRecord, WakeStatus } from "./wake-journal"
+import { nodeListeners, seenTypes, type NodeListener, type SeenType } from "./catalog"
 
 // --- The Hub's events feed (#1648) ---
 //
@@ -19,6 +20,11 @@ import type { WakeJournal, WakeRecord, WakeStatus } from "./wake-journal"
 //   2. its sender was woken by a feed event with the same root;
 //   3. the latest earlier feed event in the same root from someone else.
 // Every field is a bounded summary: no prompt and no answer is kept.
+//
+// The feed lists named events and announcements, and any other event that
+// woke or was noticed by an agent (#3096): a run failure a subscriber
+// heard about shows with its deliveries. A share also carries the
+// machine's subscriptions and the kinds seen in its ring (catalog.ts).
 
 /** Kinds the feed lists: named events and mesh announcements. */
 export const FEED_KINDS = ["custom", "announce"]
@@ -59,13 +65,23 @@ export interface NodeEventsShare {
   node: string
   events: EventEnvelope[]
   wakes: Array<WakeRecord & { node?: string }>
+  /** Its agents' subscriptions (absent from an older AgentX). */
+  listeners?: NodeListener[]
+  /** Each kind/type in its ring, with a count. */
+  seen?: SeenType[]
 }
 
-export function nodeEventsFeed(bus: Pick<TypedEventBus, "recent" | "nodeName">, journal: WakeJournal | null | undefined): NodeEventsShare {
+export function nodeEventsFeed(
+  bus: Pick<TypedEventBus, "recent" | "nodeName">,
+  journal: WakeJournal | null | undefined,
+  agents: Parameters<typeof nodeListeners>[1] = {},
+): NodeEventsShare {
   const node = bus.nodeName
-  const events = bus.recent().filter((e) => FEED_KINDS.includes(e.kind)).slice(-NODE_EVENTS_MAX)
+  const ring = bus.recent()
   const wakes = (journal?.list() ?? []).slice(-NODE_EVENTS_MAX).map((w) => ({ ...w, node }))
-  return { node, events, wakes }
+  const delivered = new Set(wakes.map((w) => w.eventId))
+  const events = ring.filter((e) => FEED_KINDS.includes(e.kind) || delivered.has(e.id)).slice(-NODE_EVENTS_MAX)
+  return { node, events, wakes, listeners: nodeListeners(node, agents), seen: seenTypes(ring) }
 }
 
 export interface GroupedFeed {
@@ -79,9 +95,10 @@ export function groupEventsFeed(shares: NodeEventsShare[], opts: { limit?: numbe
   const now = opts.now ?? Date.now()
   const limit = Math.max(1, Math.min(EVENTS_FEED_MAX, Math.floor(opts.limit || EVENTS_FEED_DEFAULT)))
   // The same event can reach several machines through the mesh feed: keep it once.
+  const delivered = new Set(shares.flatMap((s) => s.wakes.map((w) => w.eventId)))
   const byId = new Map<string, EventEnvelope>()
   for (const s of shares) for (const e of s.events) {
-    if (FEED_KINDS.includes(e.kind) && !byId.has(e.id)) byId.set(e.id, e)
+    if ((FEED_KINDS.includes(e.kind) || delivered.has(e.id)) && !byId.has(e.id)) byId.set(e.id, e)
   }
   const events = [...byId.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id))
 

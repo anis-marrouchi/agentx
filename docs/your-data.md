@@ -78,6 +78,7 @@ AgentX keeps its own files in its own folder. It writes in your folders only in 
 | Each Claude Code agent's workspace | `CLAUDE.md` and the files in `.claude/rules/`. A file AgentX wrote is marked as its own and kept up to date; a file without the mark is yours and left alone. | Same. | Remove AgentX's mark from the file. |
 | Each Claude Code agent's workspace | `.claude/settings.json`, if missing; afterwards only the keys AgentX needs are added (its hooks, and the [ObservationPack](/reference/config-agents) hook when `session.observationPack` is on). | Same. | `session.observationPack.enabled: false` for the ObservationPack hook. |
 | Each git folder a stopped task's background builders changed, a shared checkout too | One commit, made by **AgentX**, holding the changes not committed, and a local branch `agentx/wip/<taskId>` pointing at it. The checkout, its branch, its index and its files are not changed. Nothing is pushed. | On every stop of a task that had started builders. See [Background builders](/jobs/pause-and-resume#background-builders). | `signals.saveBuilderWork: false` |
+| Each Claude Code or Codex agent's workspace, when it is not inside another git repo and is not a repo with a remote | A local git repo (with a `.gitignore`, if missing) and one commit per run that changed files, made in the agent's name, with the run and request id in the message. Nothing is pushed. | When a run of that agent ends. See [`workspaceHistory`](/reference/config-automation#workspacehistory). | `workspaceHistory.enabled: false` |
 
 ## Check it worked
 

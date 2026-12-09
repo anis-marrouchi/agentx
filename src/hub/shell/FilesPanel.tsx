@@ -307,7 +307,7 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
           {run ? (
             <div className="flex min-h-8 items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={run.ask}>{run.ask || (isCurrent ? "This run" : "An earlier run")}</span>
-              {run.live ? <AfStateLabel state="running" label="Running" /> : null}
+              {run.live ? <AfStateLabel state="running" label="Working" /> : null}
               {!isCurrent ? (
                 <Button variant="outline" size="xs" onClick={() => setPicked(null)}>Current run</Button>
               ) : null}

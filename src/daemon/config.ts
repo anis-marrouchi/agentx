@@ -11,6 +11,7 @@ import { monthlyBudgetSchema } from "@/agents/budget-schema"
 import { CACHE_TTL_MINUTES } from "@/agents/prompt-cache"
 import { autonomyLevelSchema } from "@/guard/autonomy"
 import { sshServerSchema } from "@/agents/ssh-run"
+import { agyModelProblem } from "@/agents/antigravity-guard"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
@@ -330,6 +331,19 @@ const agentConfigSchema = z.object({
    *  chain. The check prevents cascade loops where A → B → A → B → ...
    *  blows past sane chain depth. */
   maxDelegationDepth: z.number().int().min(0).max(50).default(5),
+  /** What this agent can reach (#2467 item 4). A hand-off that asks for
+   *  ssh to a host, or a merge on a repo (owner/repo), that a declared
+   *  list does not hold is refused before it starts, and the caller is
+   *  told which agent declares it. A list left out is not checked; "*"
+   *  holds everything of its kind.
+   *  Example: { hosts: ["web-1", "db.example.com"], merge: ["acme/app"] } */
+  reach: z
+    .object({
+      hosts: z.array(z.string().min(1)).optional(),
+      merge: z.array(z.string().min(1)).optional(),
+    })
+    .strict()
+    .optional(),
   /** MCP servers this agent's Claude Code session should load. Synced
    *  to <workspace>/.mcp.json at daemon boot via agent-mcp.ts. Operator
    *  edits to .mcp.json are respected (see SyncResult.skipped-operator-owned). */
@@ -777,6 +791,20 @@ const channelsConfigSchema = z.object({
      *  ["team-"], an agent with no agentMappings row answers to @<id> and
      *  @team-<id>. Default: only @<id>. */
     agentUsernamePrefixes: z.array(z.string().min(1)).default([]),
+    /** @mentions in agent-written notes (#3122 AC4): alias -> agent id or
+     *  GitLab username. { "devops": "devops-agent" } turns "@devops" into
+     *  the devops agent's real bot username. Agent ids become their bot
+     *  username without an entry. */
+    mentionAliases: z.record(z.string()).default({}),
+    /** From Ready to live (#3122 AC3): an MR that leaves draft is handed
+     *  to `reviewer`; the reviewer's PASS note hands it to `deployer`;
+     *  it stays open on the reviewer's list until a note says it is live
+     *  with the commit sha. No reviewer: off. `projects`: only these. */
+    readyFlow: z.object({
+      reviewer: z.string().optional(),
+      deployer: z.string().optional(),
+      projects: z.array(z.string()).default([]),
+    }).default({}),
     /** An issue or MR carrying this label starts no run on any event or
      *  note, with or without a project rule (noqta/noqta#800). "" turns
      *  it off. */
@@ -1309,6 +1337,40 @@ const meshConfigSchema = z.object({
     /** The longest such a hand-off is held. A reset further away (a weekly
      *  limit) ends it as an error, as before. From 1 to 168. */
     limitHoldMaxHours: z.number().min(1).max(168).default(12),
+    /** A hand-off to an agent on this machine whose every slot is busy
+     *  (#3122) waits in the hand-off queue and is sent once the agent has
+     *  a free slot, instead of ending as an error. Off: it ends as an
+     *  error and is kept as a notice for the agent's next run, as before. */
+    holdWhenBusy: z.boolean().default(true),
+    /** A queued hand-off not started this many minutes after it was sent
+     *  wakes the agent that sent it, once. From 5 to 1440. */
+    busyDueMinutes: z.number().int().min(5).max(1440).default(60),
+    /** The longest a hand-off waits in the queue; past it, it ends as an
+     *  error. From 1 to 168. */
+    busyHoldMaxHours: z.number().min(1).max(168).default(24),
+    /** A hand-off that ended waiting (#3122 AC2) and is past its due time,
+     *  or this many minutes after it ended when it named none, wakes the
+     *  agent that waits on it; still waiting the same time after that, it
+     *  wakes the agent that sent it. 0: off. From 0 to 1440. */
+    waitingWakeMinutes: z.number().int().min(0).max(1440).default(60),
+    /** A hand-off to an agent on this machine that asks for access the
+     *  callee's `reach` does not declare (#2467 item 4): "refuse" answers
+     *  409 with the agent to send it to instead; "warn" only logs it and
+     *  counts a signal; "off" skips the check. */
+    capabilityCheck: z.enum(["refuse", "warn", "off"]).default("refuse"),
+    /** A /send/agent or /task request from this machine that names no
+     *  sender (#2467 item 5): no `senderAgentId`, no `script`, and on /task
+     *  no context channel or sender. "refuse" answers 400; "warn" lets it
+     *  go, logs it and counts a `handoff_unnamed` signal; "off" skips the
+     *  check. Requests from a mesh peer are not checked. */
+    requireSender: z.enum(["refuse", "warn", "off"]).default("warn"),
+    /** One owner per home (#2467 item 7): when more than this many agents
+     *  acted on one issue or merge request in the last day (asked or were
+     *  asked, the new hand-off included), the callee of a hand-off there
+     *  is told the count and the home's one owner (the agent that took the
+     *  most hand-offs on it), and the warning is logged once a day per
+     *  home. 0: off. */
+    homeAgentLimit: z.number().int().min(0).max(50).default(5),
     /** An agent's send_agent from a turn no person waits on (#1100): the
      *  answer, failure or timeout comes back as a turn in the asking
      *  agent's own chat, and a message the callee writes back to it lands
@@ -1588,7 +1650,8 @@ export const callsSchema = z.object({
     phoneMinutes: z.number().int().min(1).max(1440).default(15),
   }).default({}),
   /** Call-back (#2265): the agent calls the owner when a request he asked
-   *  for himself is done, waits on him, or needs his attention, and it ran
+   *  for himself waits on him or needs his attention (done only when he
+   *  said "call me when it's done", #3079), and it ran
    *  longer than `afterMinutes` (or he said "call me when it's done"). Not
    *  bound by `allow`: he asked for the work. */
   callback: z.object({
@@ -1598,9 +1661,12 @@ export const callsSchema = z.object({
     /** In Focus a call-back does not ring: it is kept as a missed call,
      *  and its notice waits until Focus ends. */
     quietWhenFocus: z.boolean().default(true),
-    /** After the owner hangs up a call, a call-back waits this long
-     *  before it rings; later ones join it. 0 rings at once. */
-    pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(120),
+    /** After the owner hangs up a call or ends a live talk, a call-back
+     *  waits this long before it rings; later ones join it, and one whose
+     *  request moved on meanwhile does not ring. A critical request skips
+     *  it. 0 rings at once. 600 (#3079): 120 let one ring 135 s after a
+     *  talk ended (2026-12-05). */
+    pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
 }).default({})
 
@@ -1663,6 +1729,12 @@ const notificationsSchema = z.object({
     addresses: z.array(z.string().regex(/^[a-z0-9_-]+:\S+$/i, "use channel:chatId, for example telegram:123456789")).default([]),
     /** Nags wait for the daily digest. Off: each is sent like any notice. */
     digestNags: z.boolean().default(true),
+    /** The owner's attention budget (#2467 item 6): at most this many
+     *  messages reach him in any 24 hours. Past it, a message waits for
+     *  the next digest instead, folded into its one line. Urgent messages
+     *  and answers to his own messages always go and are not counted.
+     *  0: no cap. */
+    dailyCap: z.number().int().min(0).max(1000).default(15),
     /** The owner's chats with agents, as "channel:chatId" (#1936): each
      *  message that goes out there is recorded for the number, never
      *  gated, never on the urgent ladder, never checked for a repeat. An
@@ -1835,6 +1907,15 @@ export const mergePolicyConfigSchema = z.object({
   /** In required mode, raise an approvals card for the owner on each
    *  unapproved core commit; YES approves that commit. */
   ownerCard: z.boolean().default(true),
+}).default({})
+/** Merge-ready cue (#2467 item 9, src/quality/merge-ready.ts): one
+ *  `pr.merge_ready` event when a GitHub PR is Ready and its review passed
+ *  on its head commit. The merging agent subscribes to it with "wake". */
+export const mergeReadyConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  /** Agent ids whose PASS comment counts as a review pass. Empty: only an
+   *  "Approve" review on GitHub from a person counts. */
+  reviewers: z.array(z.string().min(1)).default([]),
 }).default({})
 /** Precedent cards (#2619, src/precedents). Inert until `repos` names a
  *  repository: request cards are written either way while enabled. */
@@ -2343,6 +2424,10 @@ export const approvalsConfigSchema = z.object({
     enabled: z.boolean().default(true),
     /** Local time, 24-hour HH:MM. */
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM, 24-hour").default("09:00"),
+    /** A second list later the same day, local HH:MM, after `time`
+     *  (#2467 item 6): what the daily cap kept back since the morning
+     *  waits half a day, not a whole one. Unset: one digest a day. */
+    secondTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM, 24-hour").optional(),
     /** IANA timezone for `time`. Unset: this machine's. */
     timezone: z.string().refine((tz) => {
       try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true } catch { return false }
@@ -2696,6 +2781,9 @@ export const daemonConfigSchema = z.object({
     /** Merge policy (#1047): core paths need a person's approval; the
      *  commit status `agentx/merge-policy` says which a PR is. */
     mergePolicy: mergePolicyConfigSchema,
+    /** Merge-ready cue (#2467 item 9): `pr.merge_ready` when a PR is
+     *  Ready and its review passed on its head. */
+    mergeReady: mergeReadyConfigSchema,
   }).default({}),
   /** How a daemon stop treats runs still in flight. */
   shutdown: z.object({
@@ -2869,6 +2957,11 @@ export const daemonConfigSchema = z.object({
       }),
     ])).default(["claude", "codex", "git", "gh", "glab", "node", "pnpm", "npm", "python3", "docker"]),
     toolsRefreshHours: z.number().min(0.25).max(168).default(6),
+  }).default({}),
+  /** Workspace history (agents/workspace-history, #3072): each agent
+   *  workspace is its own git repo, committed when one of its runs ends. */
+  workspaceHistory: z.object({
+    enabled: z.boolean().default(true),
   }).default({}),
   /** Stop and resume signals (agents/signals, #857): stop a running task
    *  cleanly, keep the agent's resume plan, resume it later. The owner may
@@ -3839,6 +3932,11 @@ export function validateWorkspaces(config: DaemonConfig): string[] {
             `Claude Code native features (hooks, MCP, skills) won't be available.`
         )
       }
+    }
+
+    if (agent.tier === "antigravity-cli") {
+      const problem = agyModelProblem(agent.model)
+      if (problem) warnings.push(`Agent "${id}": ${problem}. Its runs are refused until it has one (#3071).`)
     }
 
     // Check provider availability

@@ -665,7 +665,8 @@ const signalWaitHandler: NodeHandler = async (ctx) => {
   const name = String(rendered.name ?? "")
   if (!name) return { error: `signal.wait "${ctx.node.id}" missing config.name` }
   const scope = rendered.scope === "global" ? "global" : "workflow"
-  const match = (cfg.match && typeof cfg.match === "object") ? cfg.match as Record<string, unknown> : {}
+  // Rendered (#3122): a run waits on its own entity, e.g. { mr: "{{start.mr}}" }.
+  const match = (rendered.match && typeof rendered.match === "object" && !Array.isArray(rendered.match)) ? rendered.match as Record<string, unknown> : {}
   return {
     paused: true,
     pausedAt: {

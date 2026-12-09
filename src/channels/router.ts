@@ -708,7 +708,7 @@ export class MessageRouter {
       const { title, body } = splitTitle(msg.text)
       const d = gate.decide({ channel: msg.channel, chatId: msg.chatId, title, text: body }, { from: msg.agentId, ...msg.told })
       if (d.verdict !== "send") {
-        this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: not sent, ${d.verdict === "repeat" ? "already told" : "kept for the digest"}: ${title.slice(0, 80)}`)
+        this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: not sent, ${d.verdict === "repeat" ? "already told" : d.capped ? "over the daily cap, kept for the digest" : "kept for the digest"}: ${title.slice(0, 80)}`)
         return
       }
       toldRow = d.rowId

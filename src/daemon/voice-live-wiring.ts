@@ -9,9 +9,10 @@ import type { DaemonConfig } from "./config"
 import { LiveSession, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
-import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, type LiveTurn } from "@/voice/live/context"
+import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import type { VoiceGuest } from "@/voice/live/guests"
 import { AGENT_MODEL } from "@/voice/providers/claude"
 import { VOICE_PROVIDERS, voiceProvider } from "@/voice/providers"
 import type { Transcriber } from "@/voice/providers/types"
@@ -88,6 +89,10 @@ export function askVia(askUrl: string) {
   }
 }
 
+/** The question a delivered answer is kept under in the Hub chat, after
+ *  the agent ended an idle talk (#3076). */
+export const VOICE_WORK_QUESTION = "(Work from the voice talk, finished after the talk ended)"
+
 /** One agent's chat as a live talk sees it: what was said, and where a
  *  talk's own exchanges are kept. */
 export interface LiveChat {
@@ -106,7 +111,9 @@ export function assistantChat(store: AssistantStore, agent: string): LiveChat {
   const history: LiveTurn[] = threadId
     ? store.messages(threadId)
       .filter((m) => m.status === "done" && m.content && !m.notice)
-      .slice(-LIVE_HISTORY_TURNS)
+      // Room for the "checking" exchanges liveInstructions drops before
+      // it keeps LIVE_HISTORY_TURNS.
+      .slice(-LIVE_HISTORY_TURNS * 3)
       .map((m) => ({ role: m.role, content: m.content }))
     : []
   return {
@@ -115,7 +122,7 @@ export function assistantChat(store: AssistantStore, agent: string): LiveChat {
       const question = said || "(spoken)"
       if (!threadId) threadId = store.createThread(agent, null, question).id
       const seq = store.appendTurn(threadId, question)
-      store.resolve(threadId, seq, answer || "(no answer)", "done")
+      store.resolve(threadId, seq, answer || NO_ANSWER, "done")
     },
   }
 }
@@ -150,6 +157,8 @@ export function liveSessionFactory(o: {
   keyOf?: KeyOf
   /** An agent's call the talk answers (?call=): its agent and opener. */
   callOpener?: LiveCallOpener
+  /** Work's answer after the agent ended an idle talk (#3076). */
+  deliver?: (agent: string, answer: string) => void
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
@@ -180,6 +189,7 @@ export function liveSessionFactory(o: {
       // possible delay"). /ask stays for a daemon without those runs.
       ...(o.claude ? { askStream: o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
+      ...(o.deliver ? { deliver: o.deliver } : {}),
     })
   }
 }
@@ -338,16 +348,35 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
 /** The Claude voice engine: the jobs' providers hear and speak, the agent answers. */
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
+  deliver?: (agent: string, answer: string) => void
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
-  const io = claudeVoiceIo(cfg, agent, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log)
+  const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
+  const io = claudeVoiceIo(cfg, agent, keyOf, o.log)
   if ("refuse" in io) return io
   return new ClaudeVoiceSession(socket, {
     agent, via, ...o.claude, ...io,
+    // So a guest can name the host and hand it the word (#3075).
+    name: cfg.agents[agent]?.name || agent, mentions: cfg.agents[agent]?.mentions ?? [],
+    // "Invite Nadia" said in the talk (#2979): agents of this node only.
+    invitable: () => Object.entries(cfg.agents).map(([id, a]) => ({ id, name: a.name, mentions: a.mentions })),
+    guestOf: (a) => voiceGuestOf(cfg, a, keyOf),
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
     ...(opener ? { opener } : {}),
+    ...(o.deliver ? { deliver: o.deliver } : {}),
   })
+}
+
+/** An agent of this node as a guest of a Claude voice talk (#3075): the
+ *  names it answers to, and its own voice through the talk's speaker. */
+export function voiceGuestOf(cfg: DaemonConfig, agent: string, keyOf: KeyOf = (id) => providerKey(cfg.voice, id)): VoiceGuest | { refuse: string } {
+  const a = cfg.agents[agent]
+  if (!a) return { refuse: `No agent ${agent} on this computer.` }
+  if (liveJob(cfg.voice).provider !== "claude") return { refuse: "Guests join Claude voice talks only: Settings › Voice has another live engine." }
+  const io = claudeVoiceIo(cfg, agent, keyOf)
+  if ("refuse" in io) return io
+  return { id: agent, name: a.name || agent, mentions: a.mentions ?? [], speak: io.speak }
 }
 
 /** Settings › Voice › Test: opens a session and closes it at once. */

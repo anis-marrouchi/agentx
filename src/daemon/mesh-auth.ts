@@ -47,6 +47,9 @@ export function isMeshGatedPath(path: string): boolean {
     // A voice provider's models and voices (#2859): read with this node's
     // key, and an ElevenLabs list names the account's own voices.
     path === "/voice/providers/options" ||
+    // Guests in the owner's live talk (#3075): a guest hears what the owner
+    // says and speaks in the talk, so who joins or leaves is the operator's.
+    path === "/voice/live/guests" ||
     // A run's session (#2101 R4): every turn asked and answered in its chat.
     /^\/agents\/[^/]+\/tasks\/[^/]+\/session$/.test(path) ||
     // An agent's workspace, read only (#2101 R17): its folders and text files.
@@ -158,6 +161,8 @@ export function isMeshGatedPath(path: string): boolean {
 export function isControlPost(path: string): boolean {
   return path === "/reload" || path === "/api/processes/kill" ||
     path === "/send" || path === "/send/agent" || path === "/send/contact" ||
+    // Heavy work books memory and disk on this node (#3026).
+    path === "/api/queue/heavy" ||
     // A note to the whole mesh, published in this node's name.
     path === "/mesh/announce" ||
     // A named event that can wake agents here (#1284).

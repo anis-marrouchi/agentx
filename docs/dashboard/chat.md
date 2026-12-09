@@ -43,6 +43,29 @@ Chat and **New post** stay separate: the chat asks a question and leaves no post
 
 Anyone who is not the owner sees **Chat is for the owner**, with **Sign in** when `dashboard.token` is set. The rest of the Hub stays readable.
 
+## UI answers in Hub chat
+
+When you write to an agent in Hub chat (in the browser or in the desktop app, which opens the Hub), the agent can answer with visual blocks instead of plain text whenever the answer is data-shaped:
+
+- **Key numbers** side by side, with a short change line under each one.
+- **Bar and line charts** for comparisons and trends, with a chart-or-table switch in the top right corner so the raw numbers are one click away.
+- **Comparison cards** for a short list of options, each with a title, note and fact line.
+- **Usage meters** showing how much of a quota window is used and when it resets.
+- **Forms** with fields to fill in; the form's button sends your answers to the agent (see [Answer a form in a reply](#answer-a-form-in-a-reply)).
+
+Plain text stays the default. Normal questions, explanations, code and short replies come back as ordinary formatted text. The agent draws a visual block only when numbers, comparisons, charts or a form make the answer clearer, and it puts a dashboard together in one block rather than splitting it up. Blocks appear as the answer streams in; if a finished block cannot be read, the Hub falls back to showing its code instead of dropping the answer.
+
+Only written Hub and desktop chat turns receive the UI answer rule:
+
+- **Spoken turns** (using the microphone button in Hub chat, the desktop orb or AgentX Voice) stay plain spoken text with no UI blocks.
+- **Other channels** (the phone app, Telegram, WhatsApp, GitLab and GitHub) keep their own format and do not receive UI blocks.
+
+To turn UI answers off for one agent, set `richMessages` to `false` in [Settings: agents and runtime](../reference/config-agents.md). The agent is then not told about UI blocks and replies in plain text.
+
+![An agent's UI answer in Hub chat: key numbers, a bar chart with its chart-or-table switch, and comparison cards](/screenshots/chat/ui-answers.png)
+
+*Demo data; your answers will differ.*
+
 ## Continue or start over
 
 1. To reopen an earlier conversation, select **History** in the panel, then pick one.
@@ -54,12 +77,19 @@ The browser remembers which conversation was open; the conversations themselves 
 
 The workflow editor has its own assistant, **Ask AI to build…**, which proposes workflows. See [Describe what you want](../automations/describe-it.md).
 
+## Answer a form in a reply
+
+When an agent's reply in Hub chat shows a form (for example trip dates and a city), fill in the fields and select its button. Your answers go to the agent as your next message in that chat, one line per field, and the form shows **Sent to the chat.** The button sends once: a second tap, or a tap while it is sending, sends nothing. If it shows **Not sent. Try again.**, select the button again.
+
+A form is filled in only in Hub chat (in the browser or in the desktop app). While the reply is still being written, and anywhere else a form is shown, its fields are locked and it says **Answer in the chat for now.**
+
 ## Check it worked
 
 1. **Browser:** open the panel. The **Agent** list shows your agents (not **Loading agents…**).
 2. Ask a question about the page. A reply appears in the panel.
 3. Select **History**. Your conversation is listed.
 4. Ask a second question that needs a long answer. Your first question folds to one line. While the answer streams, scroll up: the **↓** button shows. Select it: the panel is back at the newest text and keeps following.
+5. In Hub chat, ask a data-shaped question, for example "Compare weekly ad spend across four weeks with totals and a bar chart." The reply shows key numbers and a chart; select the table button in the chart's top right corner to switch to its table view and back.
 
 ## If something is wrong
 
@@ -73,4 +103,6 @@ The workflow editor has its own assistant, **Ask AI to build…**, which propose
 - **Stop says "Not stopped. Try again":** the machine running the answer did not take the stop. Select it again, or open the run with **Open the run** and stop it there.
 - **The answer only shows when it is finished, with no text arriving as it is written:** the panel can't reach the run's stream, so it falls back to checking every few seconds. The answer still lands. A Hub served by the daemon itself, rather than the dashboard, has no stream.
 - **The ↓ button does not show when you scroll up:** the conversation is shorter than the panel, so there is nothing below to jump to. On a phone's Task page the whole page scrolls instead of the conversation pane, so the button does not show there.
+- **An answer shows a raw `openui` code block instead of a chart or cards:** the agent wrote a block that did not match the Hub's parts (for example an unknown part name or missing argument), so the Hub fell back to showing the code. Ask the agent to try again, or read the values from the code block.
+- **An agent never answers with charts or cards in Hub chat:** plain text is the default, so ask for a chart, comparison or dashboard directly. If it still never uses them, check that `richMessages` is not set to `false` for that agent in [Settings: agents and runtime](../reference/config-agents.md), and that you typed the message rather than using the microphone.
 - **Costs:** every question uses the chosen agent's normal model and billing.

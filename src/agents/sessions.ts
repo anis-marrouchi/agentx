@@ -626,8 +626,9 @@ export class SessionStore {
   /**
    * Move the chat to another CLI (#2351): the old native session ids go (a
    * new session starts there, with today's history pushed in) and the move
-   * is stored. No rotation memo is made: on a full Claude it would spend
-   * the quota the move is for (design 7257588874, blocker 5).
+   * is stored. No rotation memo is made here: on a full Claude it would spend
+   * the quota the move is for (design 7257588874, blocker 5). A move off
+   * Antigravity gets the node's own memo, with no model call (registry.ts, #3077).
    */
   setEngineMove(agentId: string, channel: string, chatId: string, move: EngineMove): void {
     this.clearClaudeSessionId(agentId, channel, chatId)

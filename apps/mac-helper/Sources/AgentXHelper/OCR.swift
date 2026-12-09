@@ -95,23 +95,9 @@ enum OCR {
     ///
     /// Capturing the whole screen would work and is worse: more to read,
     /// slower, and it pulls in every other application's content.
+    /// The window under AgentX's orb when the orb is in front (#3093).
     static func focusedWindowFrame() -> CGRect? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        var windowRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &windowRef) == .success,
-              CFGetTypeID(windowRef) == AXUIElementGetTypeID()
-        else { return nil }
-        let window = unsafeBitCast(windowRef, to: AXUIElement.self)
-
-        var posRef: CFTypeRef?, sizeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success
-        else { return nil }
-        var p = CGPoint.zero, s = CGSize.zero
-        AXValueGetValue(posRef as! AXValue, .cgPoint, &p)
-        AXValueGetValue(sizeRef as! AXValue, .cgSize, &s)
-        guard s.width > 0, s.height > 0 else { return nil }
-        return CGRect(origin: p, size: s)
+        guard let window = Target.resolve()?.window else { return nil }
+        return Target.frame(window)
     }
 }

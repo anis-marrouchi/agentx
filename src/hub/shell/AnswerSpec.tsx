@@ -1,100 +1,64 @@
-// Hub parts inside an agent's answer (#2755): a fenced ```json-render block
-// in the answer is a json-render spec (vercel-labs/json-render, Apache-2.0)
-// and is drawn with real Hub parts instead of shown as code. The catalog
-// below is the only list of parts an answer may use; a part not in it is
-// shown as plain text, and a block that is not a valid spec stays code.
-import { defineCatalog, type Spec } from "@json-render/core"
-import { JSONUIProvider, Renderer, defineRegistry, type ComponentRenderProps } from "@json-render/react"
-import { schema } from "@json-render/react/schema"
-import { z } from "zod"
-import { UsageMeter } from "../ui"
+// Hub parts inside an agent's answer (#2755, #3081): a fenced ```openui
+// block in the answer is OpenUI Lang (thesysdev/openui, MIT) and is drawn
+// with the Hub parts in answer-parts.tsx instead of shown as code. While the
+// reply streams, an open block draws as it arrives; once it is closed, a
+// block that does not parse cleanly against the parts stays code.
+import { Renderer, createParser } from "./openui"
+import { answerLibrary } from "./answer-parts"
 
-export const SPEC_FENCE = "json-render"
+export const SPEC_FENCE = "openui"
 
-const usageWindow = z.object({
-  id: z.string(),
-  label: z.string(),
-  used: z.number().min(0).max(1),
-  startAt: z.number(),
-  resetsAt: z.number(),
-  active: z.boolean(),
-})
-
-const PARTS = {
-  Stack: { props: z.object({}), description: "Parts one under the other" },
-  Text: { props: z.object({ text: z.string() }), description: "A line of plain text" },
-  UsageMeter: {
-    props: z.object({ title: z.string().nullable(), windows: z.array(usageWindow) }),
-    description: "Share of each usage window used, with a forecast to its reset",
-  },
-}
-
-export const answerCatalog = defineCatalog(schema, { components: PARTS, actions: {} })
-
-const { registry } = defineRegistry(answerCatalog, {
-  components: {
-    Stack: ({ children }) => <div className="flex flex-col gap-2">{children}</div>,
-    Text: ({ props }) => <p className="text-sm">{props.text}</p>,
-    UsageMeter: ({ props }) => <UsageMeter windows={props.windows} now={Date.now()} title={props.title ?? undefined} />,
-  },
-})
-
-/** A part the catalog does not know: its type in words, nothing drawn. */
-function Unknown({ element }: ComponentRenderProps) {
-  return <p className="text-xs text-muted-foreground">({element.type} is not a Hub part)</p>
-}
-
-export type AnswerPart = { kind: "md"; text: string } | { kind: "spec"; spec: Spec }
+export type AnswerPart = { kind: "md"; text: string } | { kind: "ui"; source: string; streaming: boolean }
 
 const FENCE = new RegExp("^```" + SPEC_FENCE + "[ \\t]*\\n([\\s\\S]*?)\\n```[ \\t]*$", "gm")
+const OPEN = new RegExp("^```" + SPEC_FENCE + "[ \\t]*\\n", "gm")
+const CLOSE = /^```[ \t]*$/m
 
-/** Splits an answer into markdown and specs. Only a closed fence holding a
- *  valid spec becomes a spec; anything else stays in the markdown. */
-export function splitAnswer(md: string): AnswerPart[] {
+const parser = createParser(answerLibrary.toJSONSchema(), answerLibrary.root)
+
+/** True when a whole block draws: it has a root and every part and
+ *  argument fits the library. */
+export function parsesCleanly(source: string): boolean {
+  const r = parser.parse(source)
+  return r.root != null && r.meta.errors.length === 0 && r.meta.unresolved.length === 0
+}
+
+/** Splits an answer into markdown and UI blocks. A closed block becomes UI
+ *  only when it parses cleanly. While streaming, a last block still open
+ *  becomes UI too, so it draws as it arrives. */
+export function splitAnswer(md: string, streaming = false): AnswerPart[] {
   const parts: AnswerPart[] = []
   let last = 0
   for (const m of md.matchAll(FENCE)) {
-    const spec = parseSpec(m[1])
-    if (!spec) continue
+    if (!parsesCleanly(m[1])) continue
     const at = m.index ?? 0
     if (at > last) parts.push({ kind: "md", text: md.slice(last, at) })
-    parts.push({ kind: "spec", spec })
+    parts.push({ kind: "ui", source: m[1], streaming: false })
     last = at + m[0].length
   }
-  if (last < md.length) parts.push({ kind: "md", text: md.slice(last) })
-  return parts.filter((p) => p.kind === "spec" || p.text.trim() !== "")
-}
-
-/** The spec in a block, or null when it is not JSON, not a spec, uses a part
- *  the catalog does not have or gives a part the wrong props. A leaf may
- *  leave out its empty children list. */
-export function parseSpec(raw: string): Spec | null {
-  let data: unknown
-  try {
-    data = JSON.parse(raw)
-  } catch {
-    return null // not JSON: the block stays code in the answer
+  let tail = md.slice(last)
+  if (streaming) {
+    const open = [...tail.matchAll(OPEN)].pop()
+    const body = open ? tail.slice((open.index ?? 0) + open[0].length) : ""
+    if (open && !CLOSE.test(body)) {
+      parts.push({ kind: "md", text: tail.slice(0, open.index) })
+      parts.push({ kind: "ui", source: body, streaming: true })
+      tail = ""
+    } else {
+      // Hold back a last line that may still become the block's opening
+      // fence ("```", "```op", "```openui"), so it never shows as code first.
+      const line = tail.slice(tail.lastIndexOf("\n") + 1)
+      if (line && ("```" + SPEC_FENCE).startsWith(line.trimEnd())) tail = tail.slice(0, tail.length - line.length)
+    }
   }
-  const s = data as Partial<Spec> | null
-  if (!s || typeof s.root !== "string" || !s.elements || typeof s.elements !== "object") return null
-  if (!(s.root in s.elements)) return null
-  const elements = Object.fromEntries(Object.entries(s.elements).map(([k, e]) => [k, { children: [], ...e }]))
-  if (!answerCatalog.validate({ ...s, elements }).success) return null
-  // The catalog check reads props only when it has one part, so each
-  // element's props are checked against its own part here.
-  const fits = Object.values(elements).every((e) => {
-    const part = PARTS[(e as { type?: string }).type as keyof typeof PARTS]
-    return part?.props.safeParse((e as { props?: unknown }).props).success === true
-  })
-  return fits ? ({ ...s, elements } as Spec) : null
+  parts.push({ kind: "md", text: tail })
+  return parts.filter((p) => p.kind === "ui" || p.text.trim() !== "")
 }
 
-export function AnswerSpec({ spec }: { spec: Spec }) {
+export function AnswerSpec({ source, streaming }: { source: string; streaming: boolean }) {
   return (
-    <div data-shell="answer-spec" className="my-2">
-      <JSONUIProvider registry={registry}>
-        <Renderer spec={spec} registry={registry} fallback={Unknown} />
-      </JSONUIProvider>
+    <div data-shell="answer-spec" aria-busy={streaming} className="my-2">
+      <Renderer response={source} library={answerLibrary} isStreaming={streaming} />
     </div>
   )
 }

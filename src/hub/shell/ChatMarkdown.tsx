@@ -7,19 +7,19 @@
 // own (ShellPage lazy-loads this file), so Streamdown is not in the shell's
 // first load.
 //
-// A closed ```json-render block holding a valid spec is drawn with Hub parts
-// (AnswerSpec.tsx, #2755); the rest of the answer stays markdown.
+// An ```openui block is drawn with Hub parts (AnswerSpec.tsx, #2755, #3081),
+// as it streams; the rest of the answer stays markdown.
 import { Response } from "../../web/task-conversation/elements/Response"
 import { AnswerSpec, splitAnswer } from "./AnswerSpec"
 import "../../web/task-conversation/styles.css"
 import "./chat-markdown.css"
 
 export default function ChatMarkdown({ md, streaming }: { md: string; streaming: boolean }) {
-  const parts = splitAnswer(md)
+  const parts = splitAnswer(md, streaming)
   return (
     <div className="axc-reply" data-shell="answer">
-      {parts.map((p, i) => p.kind === "spec"
-        ? <AnswerSpec key={i} spec={p.spec} />
+      {parts.map((p, i) => p.kind === "ui"
+        ? <AnswerSpec key={i} source={p.source} streaming={p.streaming} />
         : <Response key={i} md={p.text} streaming={streaming && i === parts.length - 1} />)}
     </div>
   )

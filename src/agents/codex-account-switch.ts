@@ -119,3 +119,27 @@ export function codexSessionInDir(dir: string, id: string): boolean | null {
   try { readdirSync(root) } catch { return null }
   return walk(root, 0)
 }
+
+/** An account must be this much less used than the active one before spread makes it active (keeps chats on their account). */
+export const SPREAD_ACCOUNT_MARGIN = 0.1
+
+/**
+ * The Codex accounts a new run could use, least used first (spread, Anis
+ * 2026-12-07): not marked full, read, every window under 100%. The active
+ * account keeps first place unless another is SPREAD_ACCOUNT_MARGIN less
+ * used, so chats are not moved between accounts for a point or two. With
+ * auto switch off for Codex only the active account counts.
+ */
+export async function codexAccountsWithRoom(deps: CodexSwitchDeps = {}): Promise<{ name: string; fullest: number }[]> {
+  const now = deps.now ?? Date.now()
+  const state = deps.state ?? readCliAccounts(deps.file)
+  const active = state.codex?.active ?? DEFAULT_PROFILE
+  const pool = accountDirs(state).filter((a) => (state.codex?.auto || a.name === active) && !codexAccountMarkedFull(a.name, now))
+  const read = deps.read ?? readCodexPlanUsageCached
+  const rows = (await Promise.all(pool.map(async (a) => ({ name: a.name, r: await read(a.dir, now).catch(() => null) }))))
+    .filter((x): x is { name: string; r: CodexPlanUsage } => !!x.r)
+    .map((x) => ({ name: x.name, fullest: codexFullest(x.r, now) }))
+    .filter((x) => x.fullest < 1)
+  const rank = (x: { name: string; fullest: number }) => x.fullest - (x.name === active ? SPREAD_ACCOUNT_MARGIN : 0)
+  return rows.sort((a, b) => rank(a) - rank(b))
+}

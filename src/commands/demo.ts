@@ -359,7 +359,7 @@ export const demo = new Command()
         console.log(chalk.bold("  ── Scenario: red pipeline, cross-node fix ──"))
         say("You → @cx (laptop-paris)", KICKOFF, chalk.cyan)
 
-        const s1 = await post(specs[0].port, "/task", { agent: "cx", message: KICKOFF })
+        const s1 = await post(specs[0].port, "/task", { agent: "cx", message: KICKOFF, script: "agentx-demo" })
         say("@cx (laptop-paris)", s1.content || "(no content)", chalk.green)
 
         console.log()
@@ -380,6 +380,7 @@ export const demo = new Command()
         const s3 = await post(specs[0].port, "/task", {
           agent: "cx",
           message: `[demo] Builder reports: ${builderReply}`,
+          script: "agentx-demo",
         })
         say("@cx (laptop-paris)", s3.content || "(no content)", chalk.green)
 

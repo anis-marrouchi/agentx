@@ -169,3 +169,34 @@ describe("roomOf", () => {
     expect(roomOf(undefined).reading).toBe("unread")
   })
 })
+
+describe("an agent on Antigravity (#3071 guard)", () => {
+  const agyArgs = { ...args, tier: "antigravity-cli", model: "gemini-4-neon-high" }
+  const claudeUse = { engine: "claude-code", label: "Claude", account: "default", installed: true, signedIn: true, reading: "ok" as const, windows: [{ window: "five_hour", usedPercent: 30, resetsAt: null }], readAt: null, model: "claude-opus-5-5" }
+  const toClaude: LimitSwitch = { cli: true, mayDropModel: false, order: ["claude"], agents: { ops: { clis: ["claude"], accepted: [] } } }
+  const sensor = async () => ({ agent: "ops", checkedAt: "", current: {} as any, others: [claudeUse], switch: { accounts: {}, cli: "off" as const } })
+
+  it("near a Gemini limit, a resumed turn moves to Claude on the same class, and the log says why", async () => {
+    const { d, s } = deps({ sensor, resumeId: () => "agy-1", ownHold: async () => ({ window: "gemini_five_hour", why: "gemini_five_hour has 18% left" }) }, { ls: toClaude })
+    const r = await turnEngine(agyArgs, d)
+    expect(r.move).toMatchObject({ tier: "claude-code", model: "claude-opus-5-5" })
+    expect(s.ls.lastMove?.ops).toMatchObject({ from: "antigravity", to: "claude" })
+    expect(s.log.join("\n")).toMatch(/antigravity-cli held: gemini_five_hour has 18% left/)
+  })
+
+  it("with room, it stays; with the switch off it is not even read", async () => {
+    expect((await turnEngine(agyArgs, deps({ sensor, ownHold: async () => null }, { ls: toClaude }).d)).move).toBeUndefined()
+    const ownHold = vi.fn(async () => ({ why: "x" }))
+    expect(await turnEngine(agyArgs, deps({ sensor, ownHold }, { ls: { ...toClaude, cli: false } }).d)).toEqual({})
+    expect(ownHold).not.toHaveBeenCalled()
+  })
+
+  it("a moved chat comes back only when the stricter back check passes", async () => {
+    const move = { tier: "claude-code", model: "claude-opus-5-5", why: "x", at: NOW - MIN_STAY_MS }
+    const ownHold = vi.fn(async (back?: boolean) => (back ? { why: "not enough room to come back" } : null))
+    const { d, s } = deps({ sensor, ownHold }, { move, ls: toClaude })
+    expect((await turnEngine(agyArgs, d)).move).toEqual(move)
+    expect(ownHold).toHaveBeenCalledWith(true)
+    expect(s.rotated).toEqual([])
+  })
+})

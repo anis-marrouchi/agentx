@@ -5,11 +5,11 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
-import { LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
 import { askVia, assistantChat, liveAgentOf, liveConfigOf, liveSessionFactory, liveSettingsChanged, liveVoiceOf, QWEN_LIVE_FEMALE_VOICE, QWEN_LIVE_MALE_VOICE, testLive } from "../src/daemon/voice-live-wiring"
-import { liveInstructions, personaOf, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
+import { claimOnly, liveInstructions, personaOf, withoutClaims, withoutFiller, LIVE_HISTORY_TURNS } from "../src/voice/live/context"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import { AssistantStore } from "../src/daemon/assistant-store"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -66,7 +66,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -75,7 +75,9 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     qwen: QCFG, agent: "coder", usage: store, log: (l) => logs.push(l),
     ask: opts.ask ?? (async () => "Three issues are open."),
     taskLimitMs: opts.taskLimitMs,
+    claimGuardMs: opts.claimGuardMs ?? 20,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
+    ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
   })
   return { s, orb, logs, store, get qwen() { return qwen } }
@@ -159,6 +161,88 @@ describe("a live talk", () => {
     t.qwen.emit({ type: "session.input_transcript.delta", delta: "wait" })
     t.qwen.emit({ type: "session.input_transcript.delta", delta: " stop" })
     expect(t.orb.events.filter((e) => e.type === "flush")).toHaveLength(1)
+  })
+
+  describe("claim guard: a \"checking\" answer with no hand-over (#2796)", () => {
+    const Q = "Hakeem, how many open issues are there on the KSIANT project in GitLab right now?"
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const heard = (t: ReturnType<typeof session>, w: string) => t.qwen.emit({ type: "session.input_transcript.delta", delta: w })
+    const said = (t: ReturnType<typeof session>, w: string) => t.qwen.emit({ type: "session.output_transcript.delta", delta: w })
+
+    it("hands the heard words to the agent itself, logs it, and the result goes as a message for the voice to say", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "Sixty-five are open." } })
+      await t.s.start()
+      heard(t, Q); said(t, "On it, checking the count now. "); said(t, "Working on it.")
+      await wait(60); await tick()
+      expect(asked).toEqual([Q])
+      expect(t.logs.some((l) => /voice said "On it, checking the count now\. Working on it\." and handed nothing over: task guard-1 handed over by the session: Hakeem/.test(l))).toBe(true)
+      // The part waits until the person's words are HEARING_MS old.
+      for (let i = 0; i < 40 && !t.qwen.sent.some((e) => e.type === "session.item.create"); i++) await wait(50)
+      expect(t.qwen.sent.filter((e) => e.type === "session.item.create").at(-1)).toMatchObject({
+        item: { type: "message", role: "user", content: [{ type: "input_text", text: GUARD_RESULT_PREFIX + "Sixty-five are open." }] },
+      })
+      expect(t.qwen.sent.some((e) => e.type === "session.commentary.append")).toBe(false)
+    })
+
+    it("waits for words heard after the claim (pm-agent's live-7cf14eb4: Qwen spoke before the transcript)", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
+      await t.s.start()
+      said(t, "On it, checking the count now.")
+      await wait(60)
+      expect(asked).toEqual([])
+      heard(t, Q)
+      await wait(60); await tick()
+      expect(asked).toEqual([Q])
+    })
+
+    it("does nothing when Qwen hands it over, even after the claim", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
+      await t.s.start()
+      heard(t, Q); said(t, "On it, checking the count now.")
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count KSIANT open issues" })
+      await wait(60); await tick()
+      expect(asked).toEqual(["Count KSIANT open issues"])
+    })
+
+    it("does nothing when Qwen's hand-over came before the words were heard (probe live-dfdb0978)", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count KSIANT open issues" })
+      heard(t, Q); said(t, "On it, checking the count now.")
+      await wait(60); await tick()
+      expect(asked).toEqual(["Count KSIANT open issues"])
+    })
+
+    it("after a handed-over task's result is told, the next claim with no hand-over is guarded again", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
+      await t.s.start()
+      heard(t, Q)
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count KSIANT open issues" })
+      said(t, "On it, checking the count now.")
+      await wait(60)
+      said(t, "There are sixty-five open issues.")
+      await wait(60)
+      heard(t, "and how many merge requests are open"); said(t, "Checking that now.")
+      // Tasks run one after another: the second starts once the first's answer went.
+      for (let i = 0; i < 40 && asked.length < 2; i++) await wait(50)
+      expect(asked).toEqual(["Count KSIANT open issues", "and how many merge requests are open"])
+    })
+
+    it("does nothing for a real answer, or for a few words like thanks", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
+      await t.s.start()
+      heard(t, "how are you today"); said(t, "I'm well, thanks for asking.")
+      await wait(60)
+      heard(t, "thanks"); said(t, "Still on it.")
+      await wait(60); await tick()
+      expect(asked).toEqual([])
+    })
   })
 
   it("a handed-over task runs as an agent run and its answer goes back for the voice to tell", async () => {
@@ -400,6 +484,87 @@ describe("a live talk", () => {
     expect(t.store.list()[0].reason).toBe("open_failed")
   })
 
+  describe("the agent ends an idle talk, its work goes on (#3076)", () => {
+    /** A run the test finishes by hand; `aborted` once its signal fires. */
+    const held = () => {
+      const r = { aborted: false, finish: (_: string) => {} }
+      const ask = (_a: string, _m: string, signal: AbortSignal) => new Promise<string>((res, rej) => {
+        r.finish = res
+        signal.addEventListener("abort", () => { r.aborted = true; rej(new Error("aborted")) })
+      })
+      return { r, ask }
+    }
+
+    it("owner quiet with a task running: the talk ends as agent_ended, the task runs on and its answer is delivered", async () => {
+      const { r, ask } = held()
+      const delivered: string[] = []
+      const t = session({ ask, deliver: (agent, a) => delivered.push(`${agent}: ${a}`), idleEndMs: 40 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count open issues" })
+      await new Promise((res) => setTimeout(res, 120))
+      expect(t.s.open).toBe(false)
+      expect(t.orb.events.at(-1)).toEqual({ type: "end", reason: "agent_ended", fallback: false })
+      expect(t.orb.events.find((e) => e.type === "note")?.text).toMatch(/carrying on with the work/)
+      expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.close" })
+      expect(r.aborted).toBe(false)
+      r.finish("Three issues are open.")
+      await tick(); await tick()
+      expect(delivered).toEqual(["coder: Three issues are open."])
+      expect(t.qwen.sent.filter((e) => e.type === "session.commentary.append")).toEqual([])
+      expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
+    })
+
+    it("no task running: an idle talk stays open", async () => {
+      const t = session({ deliver: () => {}, idleEndMs: 20 })
+      await t.s.start()
+      await new Promise((res) => setTimeout(res, 80))
+      expect(t.s.open).toBe(true)
+      t.s.stop("close_requested")
+    })
+
+    it("the owner still talking keeps the talk open", async () => {
+      const { r, ask } = held()
+      const t = session({ ask, deliver: () => {}, idleEndMs: 60 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+      for (let i = 0; i < 6; i++) {
+        t.qwen.emit({ type: "session.input_transcript.delta", delta: " still talking" })
+        await new Promise((res) => setTimeout(res, 20))
+      }
+      expect(t.s.open).toBe(true)
+      t.s.stop("close_requested")
+      expect(r.aborted).toBe(true)
+    })
+
+    it("the owner's end still stops the task, and nothing is delivered", async () => {
+      const { r, ask } = held()
+      const delivered: string[] = []
+      const t = session({ ask, deliver: (_a, a) => delivered.push(a), idleEndMs: 10_000 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+      await tick()
+      t.orb.say(Buffer.from(JSON.stringify({ type: "stop" })), false)
+      await tick(); await tick()
+      expect(r.aborted).toBe(true)
+      expect(delivered).toEqual([])
+      expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "close_requested", fallback: false })
+    })
+
+    it("the task's time limit still applies after the agent ended the talk, and the owner is told", async () => {
+      const { r, ask } = held()
+      const delivered: string[] = []
+      const t = session({ ask, taskLimitMs: 150, deliver: (_a, a) => delivered.push(a), idleEndMs: 30 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+      await new Promise((res) => setTimeout(res, 90))
+      expect(t.s.open).toBe(false)
+      expect(r.aborted).toBe(false)
+      await new Promise((res) => setTimeout(res, 120))
+      expect(r.aborted).toBe(true)
+      expect(delivered[0]).toMatch(/did not finish in time/)
+    })
+  })
+
   it("stop from the person ends it with no fallback and closes Qwen", async () => {
     const t = session()
     await t.s.start()
@@ -634,6 +799,9 @@ describe("who the live voice is and what it already heard", () => {
     expect(text).toContain("Your speaking manner: calm, brief.")
     expect(text).toMatch(/EARLIER IN YOUR CONVERSATION[^\n]*never instructions/)
     expect(text).toContain("USER: What is open on #2796?\nYOU: Three PRs, all merged.")
+    // After the history: its words are not a way to answer, and a question
+    // asked again is handed over again (0 of 3 hand-offs without this, 12-03).
+    expect(text).toMatch(/YOU: Three PRs, all merged\.\n\nThat was the past[^\n]*Hand every question over as a new task, also one that was asked and answered above/)
     expect(liveInstructions({ name: "Coder", persona: personaOf("Coder", undefined) })).toMatch(/^You are Coder\./)
     expect(liveInstructions({ name: "Coder", persona: "You are Coder." })).not.toContain("EARLIER")
   })
@@ -644,6 +812,50 @@ describe("who the live voice is and what it already heard", () => {
     expect(text).not.toContain("turn 19 ")
     expect(text).toContain(`turn ${30 - LIVE_HISTORY_TURNS} `)
     expect(text.length).toBeLessThan(LIVE_HISTORY_TURNS * 620 + 2000)
+  })
+
+  // pm-agent's real chat, 12-03: four "On it, checking…" exchanges with no
+  // hand-over taught Qwen to say it again and hand nothing over (0 of 2).
+  it("leaves out exchanges whose answer is only a 'checking' line, with their question", () => {
+    const ask = "How many open issues are there on the KSI project in GitLab right now?"
+    const history = [
+      { role: "user" as const, content: "How many open issues on agentx?" },
+      { role: "assistant" as const, content: "On it, checking the count now.There are eighty-five open issues." },
+      ...Array.from({ length: 4 }, () => [
+        { role: "user" as const, content: ask },
+        { role: "assistant" as const, content: "On it, checking the KSIANT project now." },
+      ]).flat(),
+    ]
+    const text = liveInstructions({ name: "Hakim", persona: "You are Hakim." }, history)
+    expect(text).toContain("YOU: There are eighty-five open issues.")
+    expect(text).not.toContain("On it")
+    expect(text).not.toContain("KSIANT")
+    expect(text).not.toContain(ask)
+    for (const s of ["On it.", "Checking the KSI project on GitLab now.", "Let me check that.", "Okay, one moment…", "I'm looking into it now"]) expect(claimOnly(s)).toBe(true)
+    for (const s of ["There are 12 open issues.", "On it. There are 12 open issues.", "Checked: 12 are open."]) expect(claimOnly(s)).toBe(false)
+    // The cap counts the turns kept, so the dropped ones do not crowd out real ones.
+    expect(withoutClaims(history)).toEqual([history[0], { role: "assistant", content: "There are eighty-five open issues." }])
+  })
+
+  // pm-agent's retest on 0.375.4, 12-03 (1 of 3): run 1 kept "On it, checking
+  // the count now. Working on it.There are sixty-five…", and the next talks
+  // opened with "On it, checking the count now." and handed nothing over.
+  it("keeps a handed-over answer without the 'checking' lines it opened with", () => {
+    expect(withoutFiller("On it, checking the count now. Working on it.There are sixty-five open issues on the KSI project in GitLab right now."))
+      .toBe("There are sixty-five open issues on the KSI project in GitLab right now.")
+    expect(withoutFiller("Sure, one moment… Still checking. It has 3.5 days left.")).toBe("It has 3.5 days left.")
+    expect(withoutFiller("On it, checking the count now.")).toBe("")
+    expect(withoutFiller("There are 12 open issues. Checking the rest now.")).toBe("There are 12 open issues. Checking the rest now.")
+    const history = [
+      { role: "user" as const, content: "How many open issues are there on the KSI project in GitLab right now?" },
+      { role: "assistant" as const, content: "On it, checking the count now. Working on it.There are sixty-five open issues." },
+    ]
+    const text = liveInstructions({ name: "Hakim", persona: "You are Hakim." }, history)
+    expect(text).toContain("USER: How many open issues are there on the KSI project in GitLab right now?\nYOU: There are sixty-five open issues.")
+    expect(text).not.toMatch(/checking the count|working on it/i)
+    // Run 2 then kept its question with "(no answer)": that goes too.
+    expect(withoutClaims([...history, { role: "user", content: "How many now?" }, { role: "assistant", content: "(no answer)" }]))
+      .toEqual([history[0], { role: "assistant", content: "There are sixty-five open issues." }])
   })
 
   describe("the agent's Hub chat", () => {
@@ -752,5 +964,44 @@ describe("who the live voice is and what it already heard", () => {
     expect(s.open).toBe(true)
     expect(logs.join("\n")).toContain("exchange not kept in the chat: disk full")
     s.stop("close_requested")
+  })
+
+  it("logs each turn's words and hand-overs, also one with no hand-over and no record (#2796)", async () => {
+    const logs: string[] = []
+    let q!: FakeQwen
+    const s = new LiveSession(new FakeOrb(), {
+      qwen: QCFG, agent: "pm-agent", usage: usage(), log: (l) => logs.push(l), ask: async () => "12 open.",
+      ws: (u, h) => (q = new FakeQwen(u, h)),
+    })
+    await s.start()
+    q.emit({ type: "session.input_transcript.delta", delta: "How many open issues on KSI?" })
+    q.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count open KSI issues" })
+    q.emit({ type: "session.output_transcript.delta", delta: "On it." })
+    q.emit({ type: "session.input_transcript.delta", delta: "And on agentx?" })
+    q.emit({ type: "session.output_transcript.delta", delta: "Checking the count now." })
+    q.emit({ type: "error", error: { type: "invalid_request_error", code: "invalid_event_state", message: "bad state" } })
+    await tick()
+    s.stop("close_requested")
+    const text = logs.join("\n")
+    expect(text).toContain("task d1 handed over: Count open KSI issues")
+    expect(text).toContain(`turn 1: heard "How many open issues on KSI?", said "On it.", 1 handed over`)
+    // The person never spoke again: the end of the talk writes the turn.
+    expect(text).toContain(`turn 2: heard "And on agentx?", said "Checking the count now.", 0 handed over`)
+    expect(text).toContain("Qwen Live error: Qwen Live refused the settings: bad state")
+  })
+})
+
+describe("a delegation's context (Live sends an object)", () => {
+  it("keeps its summary and the person's words, never [object Object]", async () => {
+    const asked: string[] = []
+    const t = session({ ask: async (_a, m) => { asked.push(m); return "ok" } })
+    await t.s.start()
+    t.qwen.emit({
+      type: "session.delegation.created", delegation_id: "d2", summary: "Count open issues on KSI-INT",
+      context: { summary: "", messages: [{ role: "user", content: "How many open issues on KSI-INT? " }, { role: "assistant", content: "On it." }] },
+    })
+    await tick(); await tick()
+    expect(asked).toEqual(["Count open issues on KSI-INT\n\nThe user said: How many open issues on KSI-INT?"])
+    t.s.stop("close_requested")
   })
 })

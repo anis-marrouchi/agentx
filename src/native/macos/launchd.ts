@@ -4,6 +4,7 @@ import { homedir } from "os"
 import { join } from "path"
 import { parseLaunchctlPrint } from "../../daemon/restart"
 import { bootstrapWithRetry, plistNamesDir } from "../../daemon/upgrade"
+import { sleep } from "../../utils/sleep"
 
 // --- Reloading a launchd job without leaving it down ---
 //
@@ -18,8 +19,6 @@ export function hasLaunchd(platform: NodeJS.Platform = process.platform): boolea
 }
 
 export interface LaunchdJob { label: string; domain: string }
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 function launchctl(args: string[]): { code: number; out: string } {
   const r = spawnSync("launchctl", args, { encoding: "utf-8", timeout: 30_000 })
