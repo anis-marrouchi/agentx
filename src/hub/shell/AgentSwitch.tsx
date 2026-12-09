@@ -115,7 +115,7 @@ export function AgentSwitch({ agent, agents = [], pictures = {}, onSwitch, size 
         <Command>
           <CommandInput placeholder={sessions.length ? "Search agents and sessions" : "Search agents"} />
           <CommandList>
-            <CommandEmpty>No agent found.</CommandEmpty>
+            <CommandEmpty>{sessions.length ? "No agent or session found." : "No agent found."}</CommandEmpty>
             <CommandGroup heading={sessions.length ? "Agents" : undefined}>
               {pickerRows(agents).map((a) => (
                 <CommandItem

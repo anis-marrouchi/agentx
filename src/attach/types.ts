@@ -117,13 +117,23 @@ export interface AttachOptions {
   maxDrainPerTurn: number
   /** Longest single message injected into a session's context. */
   maxItemChars: number
+  /** How long a message typed in the Hub waits in a session's inbox (#2109
+   *  S3). Longer than claimTimeoutMs: nobody falls back to a spawn, and the
+   *  person at the terminal has to see the note and run /inbox. */
+  hubWaitMs: number
 }
+
+/** The channel of a message typed in the Hub to a coding session (#2109 S3).
+ *  Such a message is never handed over by the Stop hook: it only says it is
+ *  waiting, and the person takes it with /inbox (research note §5, C1). */
+export const HUB_CHANNEL = "hub"
 
 export const DEFAULT_ATTACH_OPTIONS: AttachOptions = {
   claimTimeoutMs: 90_000,
   staleSessionMs: 15 * 60_000,
   maxDrainPerTurn: 5,
   maxItemChars: 4_000,
+  hubWaitMs: 30 * 60_000,
 }
 
 /** What the Stop hook should hand back to Claude Code. Mirrors the documented

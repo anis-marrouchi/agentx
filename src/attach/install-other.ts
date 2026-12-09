@@ -57,7 +57,12 @@ function readSettings(path: string): Record<string, any> {
     const s = JSON.parse(readFileSync(path, "utf-8"))
     return s && typeof s === "object" && !Array.isArray(s) ? s : {}
   } catch (e: any) {
-    throw new Error(`${path} is not valid JSON (${e?.message}) — refusing to rewrite it`)
+    // Gemini CLI allows comments in its settings file; JSON.parse does not,
+    // and rewriting would drop them. Refuse, and say what to do.
+    throw new Error(
+      `${path} is not valid JSON (${e?.message}) — refusing to rewrite it. ` +
+        `If it has comments, remove them or add the hooks by hand.`,
+    )
   }
 }
 

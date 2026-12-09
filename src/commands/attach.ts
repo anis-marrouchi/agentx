@@ -8,7 +8,8 @@ import {
   userSettingsPath,
   configuredDaemonPort,
 } from "@/attach/install"
-import { installOtherHooks, otherHooksInstalled, uninstallOtherHooks, type OtherTool } from "@/attach/install-other"
+import { OTHER_TOOLS, installOtherHooks, otherHooksInstalled, otherSettingsPath, uninstallOtherHooks, type OtherTool } from "@/attach/install-other"
+import { toolHookEvents } from "@/attach/local-sessions"
 import { resolveDaemonRoot } from "@/utils/daemon-root"
 import { DELIVERY_MODES, isDeliveryMode, type AttachSession, type DeliveryMode } from "@/attach"
 
@@ -331,6 +332,8 @@ attach
         )
       }
       for (const tool of chosenTools(opts)) {
+        // Say what goes in before writing it (research note §5).
+        console.log(chalk.gray(`  Adding ${toolName(tool)} status hooks to ${otherSettingsPath(tool)}: ${toolHookEvents(tool).join(", ")}`))
         const o = installOtherHooks(tool, port)
         console.log(
           `${chalk.green("✓")} ${o.changed ? "Installed" : "Already up to date:"} ${toolName(tool)} status hooks in ${chalk.gray(o.path)}`,
@@ -348,19 +351,22 @@ attach
 
 attach
   .command("uninstall")
-  .description("remove the attach hooks from ~/.claude/settings.json")
+  .description("remove the attach hooks from ~/.claude/settings.json, and the Codex and Gemini CLI status hooks if present")
   .option("--path <file>", "settings file to patch (default: ~/.claude/settings.json)")
   .option("--remove-guard", "also remove the PreToolUse guard hook")
   .option("--codex", "also remove the Codex status hooks from ~/.codex/hooks.json")
   .option("--gemini", "also remove the Gemini CLI status hooks from ~/.gemini/settings.json")
   .action((opts) => {
     try {
-      for (const tool of chosenTools(opts)) {
+      // --codex / --gemini take out only those; the Claude Code hooks stay.
+      // A plain uninstall takes out everything attach put in, those too.
+      const named = chosenTools(opts)
+      const others = named.length ? named : OTHER_TOOLS.filter((t) => otherHooksInstalled(t))
+      for (const tool of others) {
         const o = uninstallOtherHooks(tool)
         console.log(o.changed ? `${chalk.green("✓")} Removed ${toolName(tool)} status hooks from ${chalk.gray(o.path)}` : chalk.gray(`No ${toolName(tool)} status hooks to remove.`))
       }
-      // --codex / --gemini take out only those; the Claude Code hooks stay.
-      if (chosenTools(opts).length) return
+      if (named.length) return
       const r = uninstallAttachHooks({ path: opts.path, keepGuard: !opts.removeGuard })
       console.log(
         r.changed

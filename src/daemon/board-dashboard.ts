@@ -1193,13 +1193,20 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     } catch (e: any) { sendJson(res, 502, { error: e.message }) }
     return
   }
-  // The Hub's "On this Mac" group (#2109 S1): the Claude Code sessions a
-  // person opened here, and one session's prompts and answers, read only.
+  // The Hub's "On this Mac" group (#2109 S1): the coding sessions a person
+  // opened here and one session's prompts and answers; S3: a message for a
+  // Claude Code session, which waits in its inbox for the person's /inbox.
   //   GET /api/admin/hub/local-sessions, GET /api/admin/hub/local-sessions/<id>
+  //   POST /api/admin/hub/local-sessions/<id>/send  { text }
   const localTarget = localSessionsTarget(method, path)
   if (localTarget) {
     if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
-    const reply = await readLocalSessions(ctx.config.dashboard.daemonUrl, localTarget)
+    let send: { text: string } | undefined
+    if (method === "POST") {
+      try { send = { text: String((await readJson(req))?.text ?? "") } }
+      catch { sendJson(res, 400, { error: "invalid JSON" }); return }
+    }
+    const reply = await readLocalSessions(ctx.config.dashboard.daemonUrl, localTarget, fetch, send)
     sendJson(res, reply.status, reply.body)
     return
   }

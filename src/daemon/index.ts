@@ -418,6 +418,7 @@ import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SE
 import { getAttachRegistry, isDeliveryMode, cursorAtEnd, parseWatchSubscriptions } from "@/attach"
 import { onSessionStart, onPrompt, onStop, onSessionEnd, type HookPayload } from "@/attach/service"
 import { LOCAL_HOOK_EVENTS, getLocalSessions, localToolEvent } from "@/attach/local-sessions"
+import { hubMessages, sendFromHub } from "@/attach/hub-talk"
 import { ServiceMatcher } from "@/services/matcher"
 import { BusinessLayer } from "@/business"
 import { listAgentFiles } from "./file-ops"
@@ -7603,6 +7604,16 @@ export class AgentXDaemon {
           res.end("")
           return
         }
+        // A message typed in the Hub for one open Claude Code session (#2109
+        // S3): queued in its inbox and only announced, never handed over by
+        // the hook (attach/hub-talk.ts). The dashboard posts it for the owner.
+        const sendTo = path.match(/^\/attach\/local\/([A-Za-z0-9-]{1,80})\/send$/)
+        if (sendTo) {
+          const r = sendFromHub(getAttachRegistry(), getLocalSessions(), sendTo[1], String((payload as any).text ?? ""), "the owner")
+          if (r.ok) this.json(res, 200, { ok: true, message: r.message })
+          else this.json(res, r.status, { error: r.error })
+          return
+        }
         // Every Claude Code session a person opened, for the Hub's "On this
         // Mac" list (#2109); AgentX's own runs send run=1 and are left out.
         const localEvent = LOCAL_HOOK_EVENTS[path]
@@ -7859,7 +7870,7 @@ export class AgentXDaemon {
         const id = path.slice("/attach/local/".length)
         const thread = /^[A-Za-z0-9-]{1,80}$/.test(id) ? store.thread(id) : null
         if (!thread) { this.json(res, 404, { error: "session not open" }); return }
-        this.json(res, 200, thread)
+        this.json(res, 200, { ...thread, hub: hubMessages(getAttachRegistry(), id) })
         return
       }
 

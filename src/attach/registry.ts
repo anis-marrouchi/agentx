@@ -1,6 +1,7 @@
 import { newEventId } from "@/intent/ulid"
 import {
   DEFAULT_ATTACH_OPTIONS,
+  HUB_CHANNEL,
   type AttachOptions,
   type AttachSession,
   type DeliveryMode,
@@ -286,6 +287,40 @@ export class AttachRegistry {
     })
   }
 
+  /**
+   * A message typed in the Hub for one coding session (#2109 S3). No agent
+   * identity and no waiter: nobody spawns a fallback, the item just waits
+   * `hubWaitMs` for the person to take it with /inbox, then expires. The
+   * Stop hook never hands it over by itself (service.ts), whatever the
+   * session's mode. Undefined when the session has not registered (no hook
+   * event since the daemon started) or only watches.
+   */
+  offerFromHub(sessionId: string, text: string, sender: string, now: number = Date.now()): InboxItem | undefined {
+    const session = this.sessions.get(sessionId)
+    if (!session || session.watch) return undefined
+    const item: InboxItem = {
+      id: newEventId(now),
+      agentId: HUB_CHANNEL,
+      sessionId,
+      state: "pending",
+      text: clip(text, this.opts.maxItemChars),
+      channel: HUB_CHANNEL,
+      chatId: sessionId,
+      sender,
+      createdAt: now,
+    }
+    this.items.set(item.id, item)
+    return item
+  }
+
+  /** The Hub's messages to a session, oldest first, answered and expired
+   *  ones too until prune() drops them: the Hub shows what became of each. */
+  hubItems(sessionId: string): InboxItem[] {
+    return [...this.items.values()]
+      .filter((i) => i.sessionId === sessionId && i.channel === HUB_CHANNEL)
+      .sort((a, b) => a.createdAt - b.createdAt)
+  }
+
   /** Items still waiting on a session, oldest first. */
   pending(sessionId: string): InboxItem[] {
     return [...this.items.values()]
@@ -310,12 +345,14 @@ export class AttachRegistry {
    * reads Claude Code's `last_assistant_message`, and that is only
    * unambiguous if exactly one question is in flight.
    */
-  claim(sessionId: string, now: number = Date.now()): InboxItem | undefined {
+  claim(sessionId: string, now: number = Date.now(), opts: { skipHub?: boolean } = {}): InboxItem | undefined {
     const session = this.sessions.get(sessionId)
     if (!session) return undefined
     if (session.awaitingAnswer) return undefined
 
-    const next = this.pending(sessionId)[0]
+    // The Stop hook's auto drain passes skipHub: a Hub message waits for
+    // the person's /inbox and is never taken on their behalf.
+    const next = this.pending(sessionId).find((i) => !(opts.skipHub && i.channel === HUB_CHANNEL))
     if (!next || next.state !== "pending") return undefined
 
     next.state = "claimed"
@@ -374,17 +411,24 @@ export class AttachRegistry {
    */
   sweep(now: number = Date.now()): number {
     let expired = 0
+    const holdsHub = new Set<string>()
     for (const item of this.items.values()) {
-      if (item.state === "pending" && now - item.createdAt >= this.opts.claimTimeoutMs) {
+      const budget = item.channel === HUB_CHANNEL ? this.opts.hubWaitMs : this.opts.claimTimeoutMs
+      if (item.state === "pending" && now - item.createdAt >= budget) {
         if (this.expire(item.id, "not claimed in time", now)) expired++
       } else if (
         item.state === "claimed" &&
-        now - (item.claimedAt ?? item.createdAt) >= this.opts.claimTimeoutMs
+        now - (item.claimedAt ?? item.createdAt) >= budget
       ) {
         if (this.expire(item.id, "claimed but never answered", now)) expired++
+      } else if (item.channel === HUB_CHANNEL && (item.state === "pending" || item.state === "claimed")) {
+        holdsHub.add(item.sessionId)
       }
     }
     for (const session of this.sessions.values()) {
+      // A quiet session keeps its place while a Hub message waits for it:
+      // the person may be away from the terminal longer than staleSessionMs.
+      if (holdsHub.has(session.sessionId)) continue
       if (now - session.lastSeenAt > this.opts.staleSessionMs) {
         this.deregister(session.sessionId, now)
       }

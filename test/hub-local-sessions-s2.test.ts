@@ -95,6 +95,14 @@ describe("agentx attach install --codex --gemini", () => {
     expect(readFileSync(file, "utf-8")).toBe("{ nope")
   })
 
+  it("a Gemini settings file with comments is refused, and says what to do", () => {
+    const file = join(dir, "settings.json")
+    const withComments = '{\n  // my theme\n  "theme": "dark"\n}\n'
+    writeFileSync(file, withComments)
+    expect(() => installOtherHooks("gemini", "18800", { path: file })).toThrow(/remove them or add the hooks by hand/)
+    expect(readFileSync(file, "utf-8")).toBe(withComments)
+  })
+
   it("uninstall takes only ours out and drops empty events", () => {
     const file = join(dir, "hooks.json")
     writeFileSync(file, JSON.stringify({ hooks: { Stop: [orca] } }))
