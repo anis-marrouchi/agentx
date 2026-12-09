@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.405.0](https://github.com/anis-marrouchi/agentx/compare/v0.404.0...v0.405.0) (2026-12-09)
+
+
+### Features
+
+* **incidents:** channel down as a sensor, toasts say what to do ([#3182](https://github.com/anis-marrouchi/agentx/issues/3182)) ([#3187](https://github.com/anis-marrouchi/agentx/issues/3187)) ([4981d14](https://github.com/anis-marrouchi/agentx/commit/4981d14ae56c95942a1e84a0364e39240115b976))
+
 ## [0.404.0](https://github.com/anis-marrouchi/agentx/compare/v0.403.0...v0.404.0) (2026-12-09)
 
 
