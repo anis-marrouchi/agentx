@@ -1,4 +1,4 @@
-import { DELIVERED_SPOKEN, DELIVERED_TEXT, MidTurnInbox, midTurnChat, midTurnKey, type MidTurnEntry } from "./mid-turn"
+import { DELIVERED_SPOKEN, DELIVERED_TEXT, SAME_WORK_DELIVERED_TEXT, MidTurnInbox, midTurnChat, midTurnKey, type MidTurnEntry } from "./mid-turn"
 import { redactSourcesRead } from "@/situations/sources/redact"
 import type { DaemonConfig, AgentDef } from "@/daemon/config"
 import { modelAfterSwitch } from "./engine-model"
@@ -2312,7 +2312,7 @@ export class AgentRegistry {
     // the home's lane, then the request's lane (always in that order).
     const home = this.leaseHomeOfTask(task)
     if (home) return this.executeOnHome(home, key, task, onDelta, onThinking, onEvent)
-    return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent)
+    return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent, task.message)
   }
 
   private resolveTaskResponseFormat(task: AgentTask, def?: AgentDef): ResponseFormat | undefined {
@@ -2507,6 +2507,8 @@ export class AgentRegistry {
         onFollowUp: (p) => { followUp = p },
       })
       if (entry.note) run = { ...run, message: entry.note + run.message }
+      // No same-work offer from a home (#2891): a forge reply would post
+      // the delivered text as a stray comment.
       response = await this.executeInLane(key, run, onDelta, onThinking, onEvent)
       // The slot wait after the lane ran out: the lane wait used the budget
       // up, or another run took the slot in the gap (C1). Kept either way.
@@ -2599,14 +2601,41 @@ export class AgentRegistry {
     ;(t as any).unref?.()
   }
 
-  private async executeInLane(key: string | null, task: AgentTask, onDelta?: StreamCallback, onThinking?: ThinkingCallback, onEvent?: (event: any) => void): Promise<AgentResponse> {
+  /** The same-work queue (#2891): offer `message` to the run of `agentId`
+   *  that holds the request `key`, in that run's chat. Only a claude-code
+   *  run hears it (its workspace hook reads the inbox). Returns the offer's
+   *  id, or undefined when nothing was offered. */
+  private offerToLaneHolder(task: AgentTask, key: string, holder: { channel: string; chatId: string } | undefined, message: string): string | undefined {
+    const agentId = task.agentId
+    if (!holder || this.config.session?.midTurnMessages === false) return undefined
+    if (this.agents.get(agentId)?.def.tier !== "claude-code") return undefined
+    const ctx = (task.context ?? {}) as Record<string, any>
+    // A forge comment's answer is posted as a comment: never the delivered text.
+    if (ctx.channel === "gitlab" || ctx.channel === "github") return undefined
+    const sender = String(ctx.sender?.name ?? ctx.sender ?? "AgentX")
+    const from = `${sender} (on ${key}, from ${ctx.channel ?? "api"}:${ctx.chatId ?? "-"}; no other run will answer it)`
+    const e = this.midTurn.offer(midTurnKey(agentId, holder.channel, holder.chatId), "-", message, from)
+    this.log(`[${agentId}] ${key}: message offered to the run on it (${e.id}) chat=${holder.channel}:${holder.chatId}`)
+    return e.id
+  }
+
+  private async executeInLane(key: string | null, task: AgentTask, onDelta?: StreamCallback, onThinking?: ThinkingCallback, onEvent?: (event: any) => void, rawMessage?: string): Promise<AgentResponse> {
     if (!key) {
       const startedAt = Date.now()
       const response = await this.runWithRecovery(task, onDelta, onThinking, onEvent)
       this.queueRunSignals(task, response, startedAt)
       return response
     }
-    const entry = await this.workLanes.enter(task.agentId, key, currentRoot()?.rootId, task.callerSignal)
+    // Same-work queue (#2891): while this waits for the run on the request,
+    // that run is offered the message mid-turn. Read: this never runs.
+    let offered: string | undefined
+    const entry = await this.workLanes.enter(task.agentId, key, currentRoot()?.rootId, task.callerSignal, {
+      chat: warmProcessChat(task.context),
+      onHeld: (holder) => { if (rawMessage) offered = this.offerToLaneHolder(task, key, holder, rawMessage) },
+      delivered: () => this.midTurn.isTaken(offered),
+      withdraw: () => !!offered && this.midTurn.withdraw(offered),
+    })
+    if (entry.delivered) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
     let response: AgentResponse = { content: "", error: "run did not end" }
     let run = task
     const startedAt = Date.now()
