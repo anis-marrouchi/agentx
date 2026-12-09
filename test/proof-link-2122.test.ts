@@ -185,20 +185,23 @@ describe("checkProofLink: forge links read through the API (#2122)", () => {
 
 describe("checkProofLink: other links through the URL check (#2122)", () => {
   it("verifies a page that answers 2xx and holds the ref the claim names", async () => {
-    const s = server({ "https://docs.example.com/release": () => new Response("Released in abc1234f, see #42", { status: 200 }) })
+    // Only a version endpoint is asked for the commit (#3173).
+    const s = server({ "https://docs.example.com/version": () => new Response("Released in abc1234f, see #42", { status: 200 }) })
     const fetch = guardedFetch({ fetch: s.fetch, lookup: PUBLIC })
-    expect(await checkProofLink("https://docs.example.com/release", "deployed abc1234f", { fetch })).toEqual({ state: "verified", detail: 'https://docs.example.com/release answered with "abc1234f"' })
-    expect((await checkProofLink("https://docs.example.com/release", "shipped #42", { fetch })).state).toBe("verified")
+    expect(await checkProofLink("https://docs.example.com/version", "deployed abc1234f", { fetch })).toEqual({ state: "verified", detail: 'https://docs.example.com/version answered with "abc1234f"' })
+    expect((await checkProofLink("https://docs.example.com/version", "shipped #42", { fetch })).state).toBe("verified")
   })
 
   it("fails a page that is missing, or does not hold the ref", async () => {
     const s = server({
       "https://docs.example.com/gone": () => new Response("no", { status: 404 }),
-      "https://docs.example.com/release": () => new Response("Released", { status: 200 }),
+      "https://docs.example.com/health": () => new Response("0.300.0 1111aaa", { status: 200 }),
     })
     const fetch = guardedFetch({ fetch: s.fetch, lookup: PUBLIC })
     expect(await checkProofLink("https://docs.example.com/gone", "done", { fetch })).toEqual({ state: "failed", detail: "https://docs.example.com/gone answered HTTP 404", firm: true })
-    expect((await checkProofLink("https://docs.example.com/release", "shipped #42", { fetch })).state).toBe("failed")
+    const r = await checkProofLink("https://docs.example.com/health", "deployed abc1234f", { fetch })
+    expect(r.state).toBe("failed")
+    expect(r.firm).toBeUndefined()
   })
 
   it("is unverifiable for a private link, a timeout, or no link at all", async () => {
