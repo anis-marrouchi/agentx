@@ -129,8 +129,9 @@ agentx heavy --mem 2048 --disk 1024 -- pnpm build
 2. If the work does not fit next to that, it waits and prints why and its place, for example `waiting, place 1 of 2: room: needs 2048 MB memory, 1500 MB available after 1 heavy run(s) booked 1500 MB (keeps 819 MB free)`.
 3. When it fits, the command runs in its own process group, with its own temp folder (`TMPDIR`).
 4. When the command ends, or `agentx heavy` is stopped, it stops every process the command left running, deletes the temp folder and frees the booking. If `agentx heavy` itself dies, the daemon frees the booking when its connection closes.
+5. When `agentx heavy` runs on the same machine as the daemon, it gives the daemon its process group and temp folder once the command starts. If `agentx heavy` is killed before it can clean up (for example with `kill -9`), the daemon stops what is left of that group and deletes the folder when the booking closes. The daemon deletes only `agentx-heavy-*` folders in the system temp folder, and it takes no process group from another machine.
 
-Heavy work takes no session seat and does not hold back chat runs. It never starts past the gate when the node is idle: it must fit. `agentx queue` shows heavy work with `[heavy … MB mem, … MB disk]` and the total booked.
+Heavy work takes no session seat and no class slot, and does not hold back chat runs. It never starts past the gate when the node is idle: it must fit. It keeps its place in the queue order, so heavy work waiting behind held chat work shows `behind earlier work` until the run ahead of it starts. `agentx queue` shows heavy work with `[heavy … MB mem, … MB disk]` and the total booked.
 
 A run the queue refuses after `maxWaitMinutes` exits with code 75 and never starts. When no daemon answers, the command runs at once with a warning.
 

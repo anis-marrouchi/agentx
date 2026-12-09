@@ -157,6 +157,10 @@ AgentX receives GitLab webhooks and answers `@`-mentions in issues and merge req
 | `token` | string | — | This agent's own GitLab token, so it comments as itself. |
 | `node` | string | — | Mesh node the agent lives on, when it runs on another machine. |
 | `channels.gitlab.noWakeLabel` | string | `"agent:no-wake"` | An issue or merge request carrying this label starts no run and no workflow, on any change or note, even one that @-mentions an agent. A project rule is not needed. Remove the label to let the agent in. `""` turns this off. |
+| `channels.gitlab.mentionAliases` | object | `{}` | Other names agents write in `@`-mentions, each pointing at an agent id or a GitLab username, for example `{ "reviewer": "review-agent" }`. See [Mentions in agent notes](#mentions-in-agent-notes). |
+| `channels.gitlab.readyFlow.reviewer` | string | — | The agent that gets every merge request marked Ready. Not set: this is off. See [From Ready to live](#from-ready-to-live). |
+| `channels.gitlab.readyFlow.deployer` | string | — | The agent that gets a merge request after the reviewer's PASS, to merge and deploy it. |
+| `channels.gitlab.readyFlow.projects` | list of strings | `[]` | Only these projects (`group/project`). Empty: every project. |
 | `channels.gitlab.ci.fixAttempts` | number | `3` | How many times failed pipelines on one merge request start its agent, counted across all its commits. Each commit starts the agent at most once. After that, AgentX posts one note on the merge request asking a person to look. A passing pipeline on the merge request's latest commit resets the count, if no pipeline of that commit failed. `0` never starts the agent. See [Failed pipelines](#failed-pipelines). |
 | `channels.gitlab.ci.holdSeconds` | number (0–3600) | `30` | AgentX waits this many seconds after the first failed pipeline of a commit. Every failed pipeline of that commit in the wait goes into one start. |
 
@@ -190,6 +194,34 @@ An agent's comments, comment edits, label changes, time logs and new issues go o
 ```
 
 The agent's own GitLab user may not be a member of every project the shared token can reach. When GitLab refuses a write made with an `integrations` token (error `401`, `403` or `404`), AgentX tries the same write once more with the shared token. The comment then shows under the shared account, and the daemon log has a line that starts with `[gitlab/identity]` and names the agent, the project and the error. Other errors are not retried. A token from `agentMappings` is never retried this way.
+
+### Mentions in agent notes
+
+Agents often write a short name, such as `@reviewer`, instead of the GitLab account the other agent posts as. That mention reaches nobody. Before an agent's note is posted, AgentX checks each `@`-mention:
+
+- A name in `mentionAliases` becomes the GitLab username of the agent it points at.
+- An agent id becomes the username that agent posts as, when that is another name.
+- A name that looks like an agent's (it ends in `-agent` or `_bot`) but is no known account loses its `@`, so it pings nobody by mistake.
+- Every other mention, such as a person's username, is left as it is. So is text in code quotes.
+
+Each change is written to the daemon log, on a line that starts with `[gitlab/mentions]`.
+
+### From Ready to live
+
+With `readyFlow.reviewer` set, a merge request has an owner at each step. The steps are the `mr-ready-flow` workflow, which AgentX writes into the workflow folder at start. Each merge request gets one run of it, which you can follow on the Workflows page:
+
+1. A merge request leaves draft, or is opened ready. AgentX hands it to the reviewer agent and puts it on that agent's open list.
+2. The reviewer posts a note on it with the word `PASS` in capitals. AgentX hands it to the `deployer` agent to merge and deploy. A note that also says `FAIL`, `BLOCK` or `CHANGES NEEDED` is not a PASS.
+3. A note on it says it is live, with the commit (for example `Live at 1a2b3c4`). The item on the reviewer's list closes, with that note as its proof. A note that says "not live", "isn't live" or "not deployed" does not count.
+
+A merge request closed without a merge ends its run and leaves the list. A run is kept across restarts, so no step happens twice. AgentX writes `mr-ready-flow.yaml` again when it differs from the shipped one. To stop the flow, unset `readyFlow.reviewer`.
+
+```json
+"gitlab": {
+  "readyFlow": { "reviewer": "review-agent", "deployer": "release-agent" },
+  "mentionAliases": { "reviewer": "review-agent", "release": "release-agent" }
+}
+```
 
 ### Commands an agent runs
 
@@ -467,6 +499,7 @@ The call bot joins a call, writes down what is said and posts it to a chat. It d
 2. **Terminal:** run `agentx config get channels.telegram.enabled` (or the field you changed). It prints the new value.
 3. **Terminal:** restart the daemon, then send the agent a test message on that channel. It answers.
 4. **GitLab:** ask an agent that has its own GitLab token to comment on an issue with `glab`. The comment shows under that agent's GitLab user.
+5. **GitLab, with `readyFlow` set:** mark a test merge request Ready. The daemon log shows `[mr-flow] <project>!<number>: handed to <reviewer>`.
 
 ## If something is wrong
 
@@ -477,6 +510,8 @@ The call bot joins a call, writes down what is said and posts it to a chat. It d
 - **A GitHub issue still starts several runs:** the changes came further apart than `debounceSeconds`. Raise it.
 - **An agent's GitLab comment shows under the shared account:** run `agentx daemon logs` and look for `[gitlab/identity]`. `GLOBAL token` with `agent has no per-agent token` means the agent has no token in `agentMappings` or in its `integrations`; add one. `refused the agent's integrations token` means its GitLab user can't write to that project; add the user to the project, or fix the token named by `tokenEnv`.
 - **`glab` in an agent's run answers `403` or `404`:** the run now uses the agent's own GitLab user, which is not a member of that project. Add the user to the project, or set `channels.gitlab.ownTokenInAgentEnv` to `false`.
+- **A merge request marked Ready reaches no reviewer:** check that `channels.gitlab.readyFlow.reviewer` names an agent and that the webhook sends **Merge request events**. Look for `[mr-flow]` lines in `agentx daemon logs`.
+- **An agent's `@`-mention pings nobody:** look for `[gitlab/mentions]` in `agentx daemon logs`. `rejected` means the name matched no account; add it to `channels.gitlab.mentionAliases`.
 - **GitLab says the webhook failed:** check that `channels.gitlab.webhookPort` is reachable from GitLab and that the secret matches `channels.gitlab.webhookSecret`.
 - **A notification never arrives:** run `agentx daemon logs` and look for `ntfy: attempt` or `send failed` lines. `ETIMEDOUT` points at a slow link (see `node.connectAttemptTimeoutMs` in [Configuration: agents and runtime](./config-agents.md#node)); a `401` or `403` points at a wrong `token` or `topic`.
 - **A value is empty at runtime:** a `${…}` reference points at a variable missing from `.env`. Add it and restart the daemon.

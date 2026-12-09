@@ -12,6 +12,7 @@ import { recordGitLabTargetDispatch, recordGitLabNoteDispatch, recordGitLabIssue
 import { computeIssueTargets, describeIssueChange } from "./gitlab-issue-targets"
 import { checkIssueCreate } from "@/gates/issue-gate"
 import type { GateMode } from "@/gates/issue-complete"
+import { checkAgentMentions, type MentionCheck } from "./mention-check"
 import { CI_FIX_ATTEMPTS_DEFAULT, CI_HOLD_SECONDS_DEFAULT, CiFixLoop, ciFixKey, ciNoOwnerNote, ciOwner, ciStillRedNote } from "./ci-fix"
 
 // --- GitLab webhook channel adapter ---
@@ -69,6 +70,10 @@ export interface GitLabChannelConfig {
   /** Prefixes for extra derived usernames (e.g. "team-" → @team-<agentId>).
    *  An organisation's naming convention, so it lives in config, not code. */
   agentUsernamePrefixes?: string[]
+  /** @mention aliases in agent-written notes (#3122 AC4): alias -> agent
+   *  id or GitLab username. "@devops" with { devops: "devops-agent" }
+   *  becomes the devops agent's real bot username. Read live. */
+  mentionAliases?: () => Record<string, string> | undefined
   /** An agent's token from its `integrations[]` (kind gitlab-user,
    *  tokenEnv). Wired by the daemon; used when `agentMappings` has no token
    *  for the agent (#1745). */
@@ -181,6 +186,9 @@ export interface GitLabMREvent {
     assignees?: { previous?: Array<{ id: number; username: string }>; current?: Array<{ id: number; username: string }> }
     reviewers?: { previous?: Array<{ id: number; username: string }>; current?: Array<{ id: number; username: string }> }
     labels?: { previous?: unknown[]; current?: unknown[] }
+    draft?: { previous?: boolean; current?: boolean }
+    work_in_progress?: { previous?: boolean; current?: boolean }
+    title?: { previous?: string; current?: string }
   }
 }
 
@@ -268,6 +276,38 @@ export interface MergeRequestEventInfo {
   authorLogin: string
   title: string
   body: string
+  /** The MR just became ready for review (#3122 AC3): it left draft, or
+   *  was opened as ready. */
+  readyNow?: boolean
+  /** A "closed" that is a merge. */
+  merged?: boolean
+  url?: string
+}
+
+/** A new note on a merge request (#3122 AC3). `agentId`: the agent that
+ *  wrote it, set only for a note from an account AgentX posts as. */
+export interface MergeRequestNote {
+  repo: string
+  number: number
+  text: string
+  author: string
+  agentId?: string
+  url?: string
+}
+
+/** Did this MR webhook take it out of draft (or open it ready)? GitLab
+ *  sends `changes.draft` (newer) or `changes.title` losing its "Draft:" /
+ *  "WIP:" prefix (older). */
+export function mrBecameReady(event: GitLabMREvent): boolean {
+  const a = event.object_attributes
+  if (a.draft ?? a.work_in_progress) return false
+  if (a.action === "open" || a.action === "reopen") return true
+  if (a.action !== "update") return false
+  const c = event.changes ?? {}
+  if (c.draft?.previous === true && c.draft.current === false) return true
+  if (c.work_in_progress?.previous === true && c.work_in_progress.current === false) return true
+  const draftTitle = /^\s*(\[draft\]|\(draft\)|draft:|wip:)/i
+  return !!c.title?.previous && draftTitle.test(c.title.previous) && !draftTitle.test(c.title.current ?? "")
 }
 
 /** The gate's view of a GitLab merge request webhook, or null when it has
@@ -293,6 +333,9 @@ export function mergeRequestEventInfo(event: GitLabMREvent): MergeRequestEventIn
     authorLogin: event.user?.username ?? "",
     title: a.title ?? "",
     body: a.description ?? "",
+    ...(mrBecameReady(event) ? { readyNow: true } : {}),
+    ...(a.action === "merge" ? { merged: true } : {}),
+    ...(a.url ? { url: a.url } : {}),
   }
 }
 
@@ -302,6 +345,7 @@ export class GitLabAdapter implements ChannelAdapter {
   private handler?: (msg: IncomingMessage) => Promise<void>
   private mergeRequestListeners: Array<(event: MergeRequestEventInfo) => void> = []
   private activityListeners: Array<(a: WorkActivity) => void> = []
+  private mrNoteListeners: Array<(n: MergeRequestNote) => void> = []
   private server?: ReturnType<typeof createServer>
   private botUsername?: string  // resolved on first API call
   private botUsernames: Set<string> = new Set()  // all known bot users (to prevent cascading)
@@ -397,6 +441,35 @@ export class GitLabAdapter implements ChannelAdapter {
    *  #1292). Called before the bot and project-rule filters below. */
   onMergeRequestEvent(listener: (event: MergeRequestEventInfo) => void): void {
     this.mergeRequestListeners.push(listener)
+  }
+
+  /** Every new note on a merge request, with its text and the agent that
+   *  signed it (from an account AgentX posts as), for the MR ready flow
+   *  (#3122 AC3). Called before the cascade filters. */
+  onMergeRequestNote(listener: (n: MergeRequestNote) => void): void {
+    this.mrNoteListeners.push(listener)
+  }
+
+  /** Check the @mentions of a note an agent is about to post (#3122 AC4):
+   *  aliases and agent ids become the real bot username; agent-shaped
+   *  names no account has lose their "@". Logged when anything changed. */
+  checkMentions(text: string, agentId?: string): MentionCheck {
+    const known = (id: string) => this.agentToUsername.has(id) || (this.config.knownAgentIds ?? []).includes(id)
+      || (this.config.agentMappings ?? []).some((m) => m.agentId === id)
+    const r = checkAgentMentions(text, {
+      aliases: this.config.mentionAliases?.() ?? {},
+      isAgent: known,
+      usernameOf: (id) => this.agentToUsername.get(id),
+      isKnownUsername: (u) => this.postsAs(u) || [...this.botUsernames].some((b) => b.toLowerCase() === u.toLowerCase())
+        || [...this.agentToUsername.values()].includes(u.toLowerCase()),
+    })
+    if (r.resolved.length || r.rejected.length) {
+      this.log(`[gitlab/mentions] note from "${agentId || "unknown"}": ${[
+        ...r.resolved.map((x) => `@${x.from} -> @${x.to}`),
+        ...r.rejected.map((x) => `@${x} rejected (no such account; posted without @)`),
+      ].join(", ")}`)
+    }
+    return r
   }
 
   /** Every new note and every label change on an issue or merge request,
@@ -584,6 +657,8 @@ export class GitLabAdapter implements ChannelAdapter {
     const iid = parts.pop()!
     const noteableType = parts.pop()!
     const project = parts.join(":") // rejoin in case project path had colons
+    // An agent's @mentions reach its real bot accounts (#3122 AC4).
+    if (msg.agentId) msg = { ...msg, text: this.checkMentions(msg.text, msg.agentId).text }
 
     const encodedProject = encodeURIComponent(project)
     let endpoint: string
@@ -758,6 +833,7 @@ export class GitLabAdapter implements ChannelAdapter {
     const user = event.user
     const noteId = String(event.object_attributes.id)
     this.noteActivity(event)
+    this.mergeRequestNote(event)
 
     if (!this.handler) { res.writeHead(200); res.end("ok"); return }
 
@@ -1361,6 +1437,25 @@ export class GitLabAdapter implements ChannelAdapter {
   /** A new note on an issue or merge request, as work activity. Note edits
    *  and AgentX status notes are left out; the no-wake mark counts only
    *  from an account AgentX posts with. */
+  private mergeRequestNote(event: GitLabNoteEvent): void {
+    if (!this.mrNoteListeners.length) return
+    const attrs = event.object_attributes
+    if (attrs.noteable_type !== "MergeRequest" || !event.merge_request?.iid) return
+    if (attrs.action && attrs.action !== "create") return
+    const trusted = this.postsAs(event.user.username) || this.isBotUser(event.user.username)
+    const n: MergeRequestNote = {
+      repo: event.project.path_with_namespace,
+      number: event.merge_request.iid,
+      text: attrs.note,
+      author: event.user.username,
+      ...(trusted ? { agentId: detectAgentxMarker(attrs.note) ?? this.usernameToAgent.get(event.user.username.toLowerCase()) } : {}),
+      ...(attrs.url ? { url: attrs.url } : {}),
+    }
+    for (const l of this.mrNoteListeners) {
+      try { l(n) } catch (e: any) { this.log(`merge request note listener failed: ${e?.message || e}`) }
+    }
+  }
+
   private noteActivity(event: GitLabNoteEvent): void {
     if (!this.activityListeners.length) return
     const attrs = event.object_attributes

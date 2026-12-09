@@ -17,7 +17,7 @@ describe("engine registry (#2594)", () => {
     expect(reg.map((e) => e.engine)).toEqual(["claude-code", "codex-cli", "opencode", "sdk", "orchestrator", "antigravity-cli"])
     const agy = reg.find((e) => e.engine === "antigravity-cli")!
     expect(agy).toMatchObject({ limit: "tokens", short: "Antigravity", full: "Antigravity CLI" })
-    expect(agy.unread).toBe("The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown")
+    expect(agy.unread).toBe("The Antigravity CLI gave no limits on agy /usage (signed out, or it did not answer), so no limit bar is shown")
   })
 
   it("the usage API sends the registry with the readings", () => {
@@ -44,7 +44,7 @@ describe("the one usage popover (#2594)", () => {
     expect(html).toContain('<section class="hsu__sec" data-engine="antigravity-cli">')
     expect(html).toContain("<b>Antigravity CLI</b>")
     expect(html).toContain("Used today <b>12.3K tokens</b>")
-    expect(html).toContain("The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown")
+    expect(html).toContain("The Antigravity CLI gave no limits on agy /usage (signed out, or it did not answer), so no limit bar is shown")
     // Antigravity has no accounts to add (#2348); Claude does.
     expect(html.match(/data-hsu-add=/g)).toHaveLength(1)
     expect(html).toContain('data-hsu-add="claude"')
@@ -104,5 +104,31 @@ describe("the one usage popover (#2594)", () => {
 
   it("an empty list says no engine is in use", () => {
     expect(hubUsagePopHtml([], now, esc, icon, false, reg)).toContain("No engine in use yet.")
+  })
+})
+
+describe("Antigravity's Gemini limits on the bar (#3071)", () => {
+  const agy = { readAt: now - 60_000, source: "asked", windows: [
+    { window: "gemini_five_hour", utilization: 0, resetsAt: now + 2 * 3_600_000 },
+    { window: "gemini_seven_day", utilization: 0.75, resetsAt: now + 72 * 3_600_000 },
+    { window: "other_seven_day", utilization: 1, resetsAt: now + 11 * 3_600_000 },
+  ] }
+
+  it("/usage/plan's agy reading becomes Antigravity's 5 hours and week rows, Gemini group only", () => {
+    const e = hubUsageFromPlan({ agy }, now).engines.find((x) => x.engine === "antigravity-cli")!
+    expect(e.rows.map((r) => [r.window, r.utilization])).toEqual([["five_hour", 0], ["seven_day", 0.75]])
+    expect(e).toMatchObject({ readAt: now - 60_000, source: "plan", plan: "Gemini" })
+    expect(hubUsageFromPlan({ agy: null }, now).engines.find((x) => x.engine === "antigravity-cli")).toBeUndefined()
+  })
+
+  it("the item and popover show the bars, and no 'no limit bar' line", () => {
+    const use = hubUsageFromPlan({ agy }, now).engines.find((x) => x.engine === "antigravity-cli")!
+    const rows = hubUsageRows(use.rows, now)
+    const list: HubUsageSection[] = [{ engine: "antigravity-cli", use, rows, agents: [{ id: "g1", name: "Gem" }] }]
+    const pop = hubUsagePopHtml(list, now, esc, icon, true, reg)
+    expect(pop).toContain("Gemini limits")
+    expect(pop).toContain('aria-valuenow="75"')
+    expect(pop).not.toContain("no limit bar is shown")
+    expect(hubUsageChipHtml(list, now, esc, icon, reg)).toContain("<b>75%</b>")
   })
 })

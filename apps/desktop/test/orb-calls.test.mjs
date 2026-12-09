@@ -392,6 +392,90 @@ test("live: orb-live opens the call's talk through the page, on /voice/live?call
   }
 })
 
+test("#3106: a talk whose socket died with no close event does not block the next press", async () => {
+  const live = require("../dist/orb-live.js")
+  const realFetch = globalThis.fetch
+  const realWs = globalThis.WebSocket
+  const sockets = []
+  const logs = []
+  class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 1
+      this.sentData = []
+      sockets.push(this)
+    }
+    send(d) { this.sentData.push(d) }
+    close() { this.readyState = 3 }
+  }
+  globalThis.WebSocket = FakeWs
+  globalThis.fetch = async (url) => (String(url).endsWith("/voice/settings") ? reply(200, { general: { engine: "claude" } }) : reply(404, {}))
+  const open = async () => {
+    const n = sockets.length
+    const pressed = invokers["orb:live-start"](ORB)
+    for (let i = 0; i < 20 && sockets.length === n; i++) await flush()
+    sockets.at(-1).onmessage({ data: JSON.stringify({ type: "ready" }) })
+    return pressed
+  }
+  try {
+    live.setupOrbLive({ daemonUrl: "http://127.0.0.1:18800", remote: false, isOrb: (e) => e === ORB, send: (ch, ...a) => sent.push([ch, ...a]), log: (m) => logs.push(m) })
+    assert.deepEqual(await open(), { ok: true })
+    // The socket dies silently: no close, no error, no end. The page shows idle and presses again.
+    assert.deepEqual(await open(), { ok: true })
+    assert.equal(sockets.length, 2, "a new talk opened")
+    assert.equal(sockets[0].readyState, 3, "the old socket is closed")
+    assert.ok(logs.some((m) => m.includes("an old talk was still held")))
+    assert.ok(!logs.some((m) => m.includes("not used (a live talk")))
+    handlers["orb:live-stop"](ORB)
+  } finally {
+    globalThis.fetch = realFetch
+    globalThis.WebSocket = realWs
+  }
+})
+
+test("#3106: a daemon too busy to answer its voice settings does not make a press do nothing", async () => {
+  const live = require("../dist/orb-live.js")
+  const realFetch = globalThis.fetch
+  const realWs = globalThis.WebSocket
+  const sockets = []
+  const logs = []
+  class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 1
+      sockets.push(this)
+    }
+    send() {}
+    close() { this.readyState = 3 }
+  }
+  globalThis.WebSocket = FakeWs
+  const timeout = () => Promise.reject(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }))
+  try {
+    // Never answered: the press says so on the pill instead of going quiet.
+    globalThis.fetch = timeout
+    live.setupOrbLive({ daemonUrl: "http://127.0.0.1:18800", remote: false, isOrb: (e) => e === ORB, send: (ch, ...a) => sent.push([ch, ...a]), log: (m) => logs.push(m) })
+    const r = await invokers["orb:live-start"](ORB)
+    assert.equal(r.ok, false)
+    assert.match(r.note, /busy/)
+    assert.equal(sockets.length, 0)
+    // Answered once, then busy: the press uses the last answer and opens the talk.
+    globalThis.fetch = async (url) => (String(url).endsWith("/voice/settings") ? reply(200, { general: { engine: "claude" } }) : reply(404, {}))
+    live.setupOrbLive({ daemonUrl: "http://127.0.0.1:18800", remote: false, isOrb: (e) => e === ORB, send: (ch, ...a) => sent.push([ch, ...a]), log: (m) => logs.push(m) })
+    for (let i = 0; i < 5; i++) await flush()
+    globalThis.fetch = timeout
+    const pressed = invokers["orb:live-start"](ORB)
+    for (let i = 0; i < 20 && !sockets.length; i++) await flush()
+    assert.equal(sockets.length, 1, "the talk opens on the last answer")
+    sockets[0].onmessage({ data: JSON.stringify({ type: "ready" }) })
+    assert.deepEqual(await pressed, { ok: true })
+    assert.ok(logs.some((m) => m.includes("using the last answer (claude)")))
+    handlers["orb:live-stop"](ORB)
+  } finally {
+    globalThis.fetch = realFetch
+    globalThis.WebSocket = realWs
+  }
+})
+
 test("#2878: a hang-up the daemon did not take is sent again until it answers", async () => {
   const live = fakeLive(true)
   const waits = []

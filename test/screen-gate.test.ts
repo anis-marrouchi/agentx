@@ -29,7 +29,8 @@ describe("card rules at write", () => {
     expect(createCard(root, { ...BASE, title: "x".repeat(121) }, { now: NOW })).toMatchObject({ ok: false, error: expect.stringContaining("120") })
     expect(createCard(root, { ...BASE, ask: `${"x".repeat(300)}?` }, { now: NOW })).toMatchObject({ ok: false, error: expect.stringContaining("300") })
     expect(createCard(root, { ...BASE, choices: ["a", "b", "c", "d"] }, { now: NOW })).toMatchObject({ ok: false, error: "at most 3 choices" })
-    expect(createCard(root, { ...BASE, choices: ["a", "b", "c"] }, { now: NOW }).ok).toBe(true)
+    // Choices in words: a bare letter is refused on its own (#2499 part 3).
+    expect(createCard(root, { ...BASE, choices: ["Today", "Tomorrow", "Next week"] }, { now: NOW }).ok).toBe(true)
   })
 
   it("refuses an unknown follow-up kind", () => {

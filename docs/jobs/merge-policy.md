@@ -81,6 +81,41 @@ Under `quality.mergePolicy`:
 | `approvers` | list of GitHub logins | `[]` | Only these logins' reviews count. Empty: owners, members and collaborators of the repository, except the author and AgentX's own accounts. |
 | `ownerCard` | boolean | `true` | In required mode, raise an approvals card for each unapproved core commit. |
 
+## Merge-ready cue
+
+The merging agent should not wait for someone to tell it "this one passed review". When a GitHub pull request is **Ready** (open, not a draft) and its review has **passed on its head commit**, AgentX sends one `pr.merge_ready` event for that commit. It needs no merge-policy setting and sends nothing to GitHub.
+
+A review passes in either of these ways:
+
+- **A reviewer agent writes PASS.** The comment carries the mark of an agent listed in `quality.mergeReady.reviewers` and is posted by an AgentX GitHub account (its App bot, a token owner or a mapped agent login). A comment from any other login is ignored even if it has the mark, since anyone can type it. Its first three lines say `PASS` in capitals and name the head commit (at least 7 characters of it). For example: `**Review: PASS** on head \`9fdd8901\``. If those lines also say NOT READY, FAIL, BLOCKED or CHANGES NEEDED, it is not a pass.
+- **A person approves on GitHub.** The approval is on the head commit, from someone who is not the author and not an AgentX account.
+
+A pass on an older commit does not count, so after a new push the pull request needs a new pass. If the pass comes while the pull request is still a draft, AgentX keeps it and sends the event when the pull request is marked Ready on that same commit. Each commit gets at most one event, and the record survives a restart.
+
+The event summary names the pull request, who passed it and the commit to merge. It also tells the merging agent to wait until CI and `agentx/merge-policy` are green: a core change still needs a person's approval. Its `ref` is the pull request's link. Subscribe the merging agent with `wake`. Anyone who only wants a copy can subscribe with `digest` or `notice`:
+
+```json
+"devops-agent": { "subscriptions": [
+  { "kinds": ["pr.merge_ready"], "delivery": "wake", "prompt": "Merge the named head on green CI, or say on the PR why not." }
+] },
+"pm-agent": { "subscriptions": [
+  { "kinds": ["pr.merge_ready"], "delivery": "digest" }
+] }
+```
+
+When the pull request is merged, the daemon writes how many minutes passed between the review pass and the merge. Each event and each merge is one line in `.agentx/quality/merge-ready.jsonl`.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `quality.mergeReady.enabled` | boolean | `true` | Sends the event. |
+| `quality.mergeReady.reviewers` | list of agent ids | `[]` | Agents whose PASS comment counts. Empty: only a person's GitHub approval counts. |
+
+**Check it worked.** **Browser:** on a Ready pull request, have a reviewer agent write a PASS that names the head commit. The Hub's **Events** page shows `pr.merge_ready` with that pull request's link, and under it the merging agent's wake. **Terminal:** the daemon log has the line `[merge-ready] owner/repo#N@abc1234: pr.merge_ready sent`.
+
+**If no event comes:** the log says "PASS does not name head" when the comment names an older commit or none at all. The agent must also be listed in `reviewers`, and the webhook must send **Issue comments** events (for PASS comments) or **Pull request reviews** events (for approvals). A "PASS mark from non-agent login" line means the comment was not posted by an AgentX account.
+
+**Known limit:** a pass given on a draft is held in memory only. If the daemon restarts before the pull request is marked Ready, the reviewer has to pass it again.
+
 ## Check it worked
 
 1. **Browser:** have an agent open a pull request that changes only an edge file. Its checks list shows `agentx/merge-policy` green with "edge only".

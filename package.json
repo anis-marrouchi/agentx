@@ -1,6 +1,6 @@
 {
   "name": "agentix-cli",
-  "version": "0.382.0",
+  "version": "0.400.0",
   "description": "Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own. Runs a team of AI agents across Telegram, WhatsApp, GitLab, GitHub, crons, webhooks and mesh tasks, on Claude Code, Codex, OpenCode or any LLM API. Web wizard for operators, CLI for engineers.",
   "license": "MIT",
   "author": {
@@ -33,7 +33,14 @@
     "apps/mac-voice/build.sh",
     "apps/mac-helper/Sources",
     "apps/mac-helper/Resources",
-    "apps/mac-helper/build.sh"
+    "apps/mac-helper/build.sh",
+    "apps/desktop/src",
+    "apps/desktop/resources",
+    "apps/desktop/build",
+    "apps/desktop/package.json",
+    "apps/desktop/package-lock.json",
+    "apps/desktop/tsconfig.json",
+    "apps/desktop/LICENSE.orca"
   ],
   "keywords": [
     "ai",
@@ -62,6 +69,7 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "gen:state-words": "tsx scripts/gen-state-words.ts",
+    "gen:openui-prompt": "tsx scripts/gen-openui-prompt.ts",
     "bench:context": "tsx bench/context-size.ts",
     "bench:profiles": "tsx bench/context-profiles.ts",
     "bench:compare": "tsx bench/compare-claude-code.ts",
@@ -92,8 +100,6 @@
     "postinstall": "node scripts/postinstall.mjs"
   },
   "dependencies": {
-    "@json-render/core": "^0.23.2",
-    "@json-render/react": "^0.23.2",
     "@radix-ui/react-collapsible": "^1.2.1",
     "@radix-ui/react-dropdown-menu": "^2.2.1",
     "@radix-ui/react-popover": "^1.3.1",
@@ -139,9 +145,10 @@
     "web-push": "^3.6.7",
     "ws": "^8.20.0",
     "yaml": "^2.8.4",
-    "zod": "^3.20.2"
+    "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@openuidev/react-lang": "^1.2.1",
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-slot": "^1.5.0",
     "@radix-ui/react-tabs": "^1.2.1",
@@ -181,6 +188,9 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "better-sqlite3"
+    ],
+    "ignoredBuiltDependencies": [
+      "@openuidev/lang-core"
     ]
   },
   "optionalDependencies": {

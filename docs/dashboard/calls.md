@@ -139,7 +139,7 @@ The same happens while AgentX Voice runs a turn of yours or records: the agent i
 A live talk on the orb or the phone counts as a call:
 
 - **Another agent calls:** it waits as above. It is told you are busy in a live talk, and with which agent. When the talk ends, its call rings.
-- **The same agent calls from another of its runs** (for example a request it was working on finished): nothing rings. The agent you are talking with says it in the talk, in a sentence or two, once its answer is finished and you are quiet. Until then the call shows as `later`, with `ringOn` `in-talk` and the note `waits to be said in the open live talk`; once said, it shows as `ended` with the note `said in the open live talk` (a call-back's requests count as told only then). If you end the talk before it is said, the call rings as usual; if the talk never reports back, it rings after 10 minutes. The calling run is told this, so it does not call again.
+- **The same agent calls from another of its runs** (for example a request it was working on now waits on your answer): nothing rings. The agent you are talking with says it in the talk, in a sentence or two, once its answer is finished and you are quiet. Until then the call shows as `later`, with `ringOn` `in-talk` and the note `waits to be said in the open live talk`; once said, it shows as `ended` with the note `said in the open live talk` (a call-back's requests count as told only then). If you end the talk before it is said, the call rings as usual; if the talk never reports back, it rings after 10 minutes. The calling run is told this, so it does not call again.
 - **You call an agent yourself** (a Hub post's Call): it rings as before.
 
 A waiting call is still one call. It counts once against `calls.maxPerHour`, however long it waits. An urgent call waits too, since the pill can ring only one call at a time. Its notifications pass Focus, as urgent ones do.
@@ -186,14 +186,18 @@ You can change the times with `calls.presence.idleSeconds`, `calls.presence.away
 
 ## When an agent calls you back
 
-You don't have to ask again when a long request is finished. When a request **you** asked for is done, waits on your answer, or is stuck and needs you, the agent that has it calls you. It only does this when the request took longer than `calls.callback.afterMinutes` (3 minutes by default), so quick answers don't ring. Say "call me when it's done" in your request and it calls even when the work is quick.
+An agent calls you back only when you are needed. When a request **you** asked for waits on your answer, or is stuck and only you can unblock it, the agent that has it calls you. It only does this when the request took longer than `calls.callback.afterMinutes` (3 minutes by default), so quick answers don't ring.
+
+- **Done work doesn't ring.** Its result is in the chat where you asked, as the agent's reply. Say "call me when it's done" in your request and the agent calls you when it is done, even when the work is quick.
+- **Checked again before it rings.** A call-back that waited (after a hang-up, for a busy widget, or snoozed) rings only if its request still waits on you or is still stuck. If you answered in the chat meanwhile, or the work moved on, the call ends without ringing, with the note `not rung: nothing waits on the owner any more`.
 
 - **What counts as your request:** one you asked on AgentX Voice, in the Hub, in the phone app, or in your own Telegram or WhatsApp chat. Work agents ask each other, scheduled jobs and requests you closed yourself never call.
 - **Answer**, and the agent speaks first: the result in two or three sentences, the one question it needs answered, or what is stuck and what would unblock it. AgentX then counts the request as told, so the requests check doesn't tell you again. If you speak before the agent has said anything, it still answers about the request the ring named first.
-- **Right after you hang up:** a call-back doesn't ring at once. It waits `calls.callback.pauseAfterHangupSeconds` (2 minutes by default), and other call-backs that come in that time join it, so you get one call. Set it to `0` to ring at once.
+- **What the agent knows on the call:** the call is a fresh voice session, so it also gets the request's latest notes from every chat it was discussed in (see [One memory across channels](../jobs/open-requests.md#one-memory-across-channels)). If one of those chats took the result back ("the button still opens the old page"), it says so instead of reading out the proof.
+- **Right after you hang up or end a live talk:** a call-back doesn't ring at once. It waits `calls.callback.pauseAfterHangupSeconds` (10 minutes by default), and other call-backs that come in that time join it, so you get one call. A request marked critical rings at once. Set it to `0` to ring at once.
 - **Calls.allow doesn't apply.** You asked for the work, so any agent that has your request may call you back.
 - **Focus:** a call-back doesn't ring. It is kept as a missed call, and you get its notice when Focus ends. Set `calls.callback.quietWhenFocus` to `false` to let call-backs ring through Focus.
-- **"Done" turned out wrong:** when the agent called to say a request is done and the owner-words check then opens it again (the close didn't do what you asked), the agent calls once more: "Not done after all", and when you answer it says what is still missing. It calls once per reopen, under the same rules (your own request, Focus, `calls.callback.enabled`). When the work is really done, you get a new "Done" call. You reopening a request yourself never rings.
+- **"Done" turned out wrong:** when the agent called to say a request is done (you asked it to call) and the owner-words check then opens it again (the close didn't do what you asked), the agent calls once more: "Not done after all", and when you answer it says what is still missing. It calls once per reopen, under the same rules (your own request, Focus, `calls.callback.enabled`). When the work is really done, you get a new "Done" call. You reopening a request yourself never rings.
 - **Several at once:** while one call-back from an agent is still ringing, the next one from that agent joins it ("2 of your requests need you or are done"). When the agent is already on a call with you, or has used its `calls.maxPerHour`, the call-back is kept as a missed call and you get its notice, so nothing is lost.
 - **You are away from the Mac:** the call-back follows [Where a call rings: Mac or phone](#where-a-call-rings-mac-or-phone): the phone rings when you have the phone app, else it holds until you are back.
 - **Only requests on this computer** call back. A request handled on another AgentX computer doesn't ring here.
@@ -236,10 +240,10 @@ All settings are under `calls` in `agentx.json`:
 | `calls.presence.awaySeconds` | `600` | No keyboard or mouse for this many seconds, or the screen locked: the Mac reads away. |
 | `calls.presence.phoneMinutes` | `15` | The phone counts as reachable for this many minutes after you last used the phone app. |
 | `calls.phone.appUrl` | not set | The address your phone opens the app at, for example `https://my-mac.example.ts.net`. With ntfy, a tap on the call opens it in the phone app. |
-| `calls.callback.enabled` | `true` | The agent calls you back when a long request you asked for is done, waits on you or needs you. See [When an agent calls you back](#when-an-agent-calls-you-back). |
+| `calls.callback.enabled` | `true` | The agent calls you back when a long request you asked for waits on you or needs you (done only when you said "call me when it's done"). See [When an agent calls you back](#when-an-agent-calls-you-back). |
 | `calls.callback.afterMinutes` | `3` | Requests shorter than this don't call back, unless you said "call me when it's done". |
 | `calls.callback.quietWhenFocus` | `true` | In Focus, a call-back doesn't ring: it is kept as missed and you are told when Focus ends. |
-| `calls.callback.pauseAfterHangupSeconds` | `120` | After you hang up, a call-back waits this long before it rings; others join it. `0` rings at once. |
+| `calls.callback.pauseAfterHangupSeconds` | `600` | After you hang up a call or end a live talk, a call-back waits this long before it rings; others join it. A critical request rings at once. `0` rings at once. |
 
 For example:
 

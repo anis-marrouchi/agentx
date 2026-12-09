@@ -163,7 +163,7 @@ describe("agy tokens: a real process run", () => {
   const run = async () => {
     const events: unknown[] = []
     const res = await executeAntigravityCli(
-      { name: "gem", tier: "antigravity-cli", workspace: dir, maxExecutionMinutes: 1 } as any,
+      { name: "gem", tier: "antigravity-cli", model: "gemini-3.8-flash-low", workspace: dir, maxExecutionMinutes: 1 } as any,
       { agentId: "gem", prompt: "hi", message: "hi" } as any,
       undefined, undefined, undefined, (e) => events.push(e),
     )
@@ -199,5 +199,20 @@ describe("agy tokens: repo", () => {
       if (e.status !== 1) throw e // 1 = no match
     }
     expect(hits).toBe("")
+  })
+})
+
+describe("agy tokens: the move memo (#3077 B1)", () => {
+  it("redacts a token in a tool step before it is pinned to the new session", async () => {
+    const { agyMoveMemo } = await import("../src/agents/agy-move-memo")
+    const s = new AgyStream()
+    for (const l of [
+      step({ step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: `curl -H "Authorization: Bearer ${ACCESS}" https://x.test` } } }),
+      step({ step_index: 1, state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: `curl -H "Authorization: Bearer ${ACCESS}" https://x.test` }, output: "ok" } }),
+    ]) s.push(l)
+    expect(s.toolSteps[0]).toContain("[redacted]")
+    const memo = agyMoveMemo({ request: "call the API", steps: s.toolSteps, partial: s.text || undefined }, "claude", "quota")
+    expect(memo).toContain("run_command curl")
+    expect(leaks(memo)).toBe(false)
   })
 })

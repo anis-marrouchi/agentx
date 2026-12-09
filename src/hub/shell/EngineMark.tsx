@@ -55,6 +55,12 @@ export function engineFacts(r: HaRow, now = Date.now()): EngineFact[] {
   if (r.line) out.push({ label: r.state === "working" ? "Working on" : r.state === "needs" ? "Asks" : "Last answer", value: r.line, wrap: true, title: r.line })
   if (r.state === "working" && r.startedAt) out.push({ label: "Running for", value: shortAgo(r.startedAt, now), at: r.startedAt })
   out.push({ label: "Model", value: r.model ? ltModel(r.model) : "The engine's default", mono: !!r.model, title: r.model || undefined })
+  // On another engine than the one set (a moved chat, Anis 2026-12-07): say what is set and why it differs.
+  if (r.setTier) {
+    const set = engineName(r.setTier) + (r.setModel ? " · " + ltModel(r.setModel) : "")
+    out.push({ label: "Set to", value: set, title: r.moved ? "Moved: " + r.moved : undefined })
+    if (r.moved) out.push({ label: "Why", value: r.moved, wrap: true, title: r.moved })
+  }
   if (r.node) out.push({ label: "Computer", value: r.node })
   return out
 }

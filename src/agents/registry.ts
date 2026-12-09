@@ -58,6 +58,7 @@ import { getDefaultLedger } from "@/intent/instance"
 import { loadRecipes, resolveRecipes, type RecipeIndex } from "./references/recipes"
 import type { ReferenceIndex } from "./references/types"
 import { getEventBus, type AgentXEvents } from "@/events/bus"
+import { HUB_UI_PROMPT } from "./openui-prompt.generated"
 
 /** How long the pipeline waits for the intent classification before
  *  workflow matching (cache hits only) and before the wiki entry stamp. */
@@ -131,12 +132,15 @@ import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchC
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
 import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
-import { changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
+import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
+import { agyHold } from "./antigravity-guard"
 import { turnEngine, type TurnEngine } from "./limit-switch-turn"
 import { fitLosses } from "./limit-switch-fit"
-import { markCliFull } from "./limit-switch"
+import { cliMarkedFull, markCliFull } from "./limit-switch"
+import { moveMemo, type AgyWork } from "./agy-move-memo"
 import { usageLimitHold } from "@/a2a/usage-hold"
-import { autoSwitchCodexAccount, codexAccountFull, codexSessionInDir, markCodexAccountFull } from "./codex-account-switch"
+import { autoSwitchCodexAccount, codexAccountFull, codexAccountsWithRoom, codexSessionInDir, markCodexAccountFull } from "./codex-account-switch"
 import { runSensor } from "@/node-env/run-sensor"
 
 /** Own limit for each preparation step, in ms. The run's pre-spawn
@@ -264,7 +268,14 @@ export interface RunningTask {
   /** The workers this run started (#2145). Filled in by GET /agents,
    *  never stored. */
   workers?: import("./run-workers").RunWorker[]
+  /** The engine and model this run really runs on, once chosen: a moved
+   *  chat runs on another CLI than the agent's own (#2351). The Hub shows
+   *  it in place of the configured one (Anis 2026-12-07). */
+  engine?: RunEngine
 }
+
+/** The engine a run runs on; `moved`: why it is not the agent's own CLI. */
+export interface RunEngine { tier: string; model?: string; moved?: string; at?: string }
 
 type TaskOutputSubscriber = (chunk: string) => void
 
@@ -957,6 +968,16 @@ interface AgentState {
   runningTasks: RunningTask[]
 }
 
+/** The engine an agent is on now, when it is not its configured one: its
+ *  newest run going, else its latest run. Nothing when they match. */
+export function engineNowOf(def: Pick<AgentDef, "tier" | "model">, running: ReadonlyArray<Pick<RunningTask, "engine" | "startedAt">>, last?: RunEngine): { engineNow?: RunEngine } {
+  const going = running.filter((r) => r.engine).sort((a, b) => +b.startedAt - +a.startedAt)[0]?.engine
+  const e = going ?? last
+  if (!e) return {}
+  const same = e.tier === (def.tier ?? "claude-code") && (!e.model || !def.model || e.model === def.model)
+  return same ? {} : { engineNow: e }
+}
+
 /** The answer to an awaited caller refused on a home (#2084): another run
  *  of the agent held it past the caller's wait budget. Not run now; when
  *  `kept`, the message waits as a notice for the agent's next run (#2337). */
@@ -1098,6 +1119,11 @@ export class AgentRegistry {
   private interruptedRuns: Map<string, string> = new Map()
   /** Runs a stop signal ended, with the reason each one reports (#857). */
   private stoppedRuns: Map<string, string> = new Map()
+  /** Per chat (agent:channel:chatId), the last run on the agent's own
+   *  Antigravity, for the memo on a move off it (#3077). Lost on restart. */
+  private agyWork: Map<string, AgyWork> = new Map()
+  /** Turns to rerun once on the CLI the chat moved to (#3077). */
+  private limitReruns: WeakMap<AgentTask, string> = new WeakMap()
   /** The job's state a running run stated with agentx_job_state or
    *  agentx_waiting (run-state.ts), read when it ends. */
   private jobStates: Map<string, JobState> = new Map()
@@ -1538,6 +1564,8 @@ export class AgentRegistry {
   /** A tier (and its model) saved while the agent was busy, applied when its
    *  last run ends. */
   private pendingTiers = new Map<string, { tier: AgentDef["tier"]; model: string | undefined }>()
+  /** The engine of each agent's latest run (RunEngine), kept in memory for GET /agents. */
+  private lastEngines = new Map<string, RunEngine>()
   private switchEngine(state: AgentState, tier: AgentDef["tier"], model: string | undefined): void {
     const { model: _old, ...rest } = state.def
     state.def = model ? { ...rest, tier, model } : { ...rest, tier }
@@ -1581,7 +1609,16 @@ export class AgentRegistry {
       now,
       settings: () => readCliAccounts().limitSwitch,
       getMove: () => this.sessions.getEngineMove(agentId, channel, chatId),
-      setMove: (m) => this.sessions.setEngineMove(agentId, channel, chatId, m),
+      setMove: (m) => {
+        this.sessions.setEngineMove(agentId, channel, chatId, m)
+        // Off Antigravity, the new session gets a memo of the work in
+        // progress; off Claude none (blocker 5, agy-move-memo.ts).
+        const memo = moveMemo(def.tier, this.agyWork.get(`${agentId}:${channel}:${chatId}`), providerOfTier(m.tier) ?? m.tier, m.why)
+        if (memo) {
+          this.sessions.setRotationMemo(agentId, channel, chatId, memo, "engine-move")
+          this.log(`[${agentId}] cli switch ${channel}:${chatId}: memo of the Antigravity work pinned for the new session`)
+        }
+      },
       endMove: () => this.sessions.clearEngineMove(agentId, channel, chatId),
       // A stale session is rotated later in this turn, so it counts as none
       // here: a cold start after idle is the common held case. Read before
@@ -1589,7 +1626,13 @@ export class AgentRegistry {
       resumeId: (tier) => this.sessions.isSessionStale(agentId, channel, chatId)
         ? undefined
         : this.resumeIdFor(agentId, tier as AgentDef["tier"], channel, chatId),
-      ownHold: () => {
+      ownHold: async (back) => {
+        if (def.tier === "antigravity-cli") {
+          // A limit hit mid-turn (#3077) holds it even when the last reading had room.
+          if (cliMarkedFull("antigravity", now)) return { why: "Antigravity hit its limit mid-turn" }
+          const usage = await readAgyPlanUsageCached(activeCliDir("antigravity"), now).catch(() => null)
+          return agyHold(usage, runModel, now, back)
+        }
         if (def.tier !== "claude-code") return null
         const priority = priorityOfTask(task)
         const gate = preflightQuotaGate(false, now, runModel, priority, claudeAccount?.account)
@@ -1604,6 +1647,11 @@ export class AgentRegistry {
       record: (fn) => { changeLimitSwitch(fn) },
       rotated: (reason) => getEventBus().emit("session:rotated", { agentId, channel, chatId, reason, at: new Date().toISOString() }),
       log: (m) => this.log(m),
+      codexAccounts: () => codexAccountsWithRoom({ now }),
+      useCodexAccount: (name, why) => {
+        const from = readCliAccounts().codex?.active ?? DEFAULT_PROFILE
+        if (from !== name && autoUseCliAccount("codex", from, name, why, now)) this.log(`[${agentId}] codex account switch: ${from} → ${name} (${why})`)
+      },
     })
   }
 
@@ -2509,12 +2557,25 @@ export class AgentRegistry {
     }
   }
 
+  /** True when the agent has a free slot now (#3122): the hand-off queue
+   *  sends a queued hand-off only then. An unknown agent is not free. */
+  hasFreeSlot(agentId: string): boolean {
+    const state = this.agents.get(agentId)
+    return !!state && !this.slotFull(state)
+  }
+
   /** A message refused on a busy home is not lost (#2337): it waits as a
    *  notice for the agent's next run of agent work (notices.ts), or runs on
    *  its own within the notice hold. An event wake is left out: its waker
    *  holds the wake and sends it again. True: kept. */
   private keepRefused(task: AgentTask, home: string, channel: string, chatId: string, why = "while another run of yours held it (home_busy)"): boolean {
     if (channel === "events") return false
+    // A hand-off the delegation queue sends again once this agent is free
+    // (#3122): a notice too would run it twice.
+    if (task.context?.handoffQueue === true) {
+      this.log(`[${task.agentId}] ${home}: refused hand-off from ${channel}:${chatId} goes back to the hand-off queue`)
+      return false
+    }
     const sender = typeof task.context?.sender === "string" ? task.context.sender : `${channel}:${chatId}`
     this.notices.add(task.agentId, sender, `Refused on ${home} ${why}; kept so it is not lost. Message:\n${task.message}`)
     this.log(`[${task.agentId}] ${home}: refused message from ${channel}:${chatId} kept as a notice for the next run`)
@@ -2611,6 +2672,13 @@ export class AgentRegistry {
     if (preSpawn && !task.preSpawnRetry) {
       this.log(`[${task.agentId}] ${response.error}; retrying the run once`)
       return this.runWithRecovery({ ...task, preSpawnRetry: 1, runningTaskId: undefined }, onDelta, onThinking, onEvent)
+    }
+    // Antigravity ran out mid-turn and the chat moved (#3077): the same
+    // turn once more, on the CLI it moved to. The rerun is never rerun.
+    const rerunOn = this.limitReruns.get(task)
+    this.limitReruns.delete(task)
+    if (rerunOn && !interruptedBy && !stoppedBy && !task.limitRerun) {
+      return this.runWithRecovery({ ...task, limitRerun: rerunOn, runningTaskId: undefined }, onDelta, onThinking, onEvent)
     }
     if (preSpawn) {
       const step = response.error!.match(/in step "([^"]+)"/)?.[1] ?? "start"
@@ -4715,6 +4783,8 @@ export class AgentRegistry {
     // helps") so agents don't spray buttons on every reply.
     // A spoken question in a phone conversation is still a voice turn (#1455).
     const richReplyInstruction = richReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel)
+    // OpenUI answer-block rule — written Hub/desktop chat turns only (#3081 PR 2).
+    const hubUiReplyInstruction = hubUiReplyPrompt(state.def.richMessages, task.context?.via === "voice" ? "voice" : channel, chatId)
 
     // Context Surgery — Fix 3: per-workspace CLAUDE.md auto-injection. Read
     // once at task-setup, cap at 4KB to bound prompt size, silent fallback so
@@ -4803,6 +4873,7 @@ export class AgentRegistry {
           state.def.systemPrompt || "",
           codeFirstInstruction,
           richReplyInstruction,
+          hubUiReplyInstruction,
           // Every agent, in a worktree or not: the CI fix loop finds a
           // change's agent by this marker (#2102 review).
           requestMarkerInstruction(task.agentId),
@@ -5084,6 +5155,12 @@ export class AgentRegistry {
     // full and no CLI had room; after the job table, so no upgrade undoes it.
     const turnModel = task.model ?? dropModel
       ?? (resumeSessionId ? resumeModel(storedModel, jobModel, runDef.model) : modelRotatedTo ?? jobModel ?? runDef.model)
+    // What this run really runs on, for the Hub (Anis 2026-12-07): the
+    // configured engine is only the default.
+    const runEngine: RunEngine = { tier: runDef.tier ?? "claude-code", ...(turnModel ? { model: turnModel } : {}), ...(engineMove && !outsideMovedSession ? { moved: engineMove.why } : {}), at: new Date().toISOString() }
+    const liveRun = state.runningTasks.find((r) => r.id === task.runningTaskId)
+    if (liveRun) liveRun.engine = runEngine
+    this.lastEngines.set(task.agentId, runEngine)
     const downgradeDropped = Boolean(routedModel) && jobModel !== routedModel
     if (edgeRoute && (edgeRoute.upgraded || edgeRoute.subagents || downgradeDropped || (edgeRoute.impliedP ?? 0) >= IMPLIED_AT)) {
       this.log(`[${task.agentId}] ${edgeRouteLog(edgeRoute, routedModel)}`)
@@ -5419,6 +5496,12 @@ export class AgentRegistry {
       }
 
       finalResponse = response
+      // The work of a run on the agent's own Antigravity, kept for the memo
+      // if the chat moves off it (#3077).
+      const ownAgy = state.def.tier === "antigravity-cli" && runDef.tier === "antigravity-cli"
+      if (ownAgy && response.agyWork) {
+        this.agyWork.set(`${task.agentId}:${channel}:${chatId}`, { request: task.message, ...response.agyWork })
+      }
       // Only a turn that went through counts as sent (turn-blocks.ts).
       if (turnBlocks && !response.error) this.sessions.setBlockHashes(task.agentId, channel, chatId, turnBlocks.hashes)
 
@@ -5509,11 +5592,29 @@ export class AgentRegistry {
         this.log(`[${task.agentId}] error: ${response.error}`)
         // C4 (#2351): the moved-to CLI hit its own limit. A 429 may write no
         // reading, so the failure itself marks it full; the next turn ends
-        // the move and goes through the rule again. Never retried here.
+        // the move and goes through the rule again. Never retried here
+        // (the agent's own Antigravity is, below).
         const movedCli = engineMove && !outsideMovedSession ? providerOfTier(runDef.tier) : undefined
         if (movedCli && response.errorKind === "rate_limit") {
           markCliFull(movedCli, Date.now(), typeof response.retryAt === "number" ? response.retryAt : undefined)
           this.log(`[${task.agentId}] cli switch: ${movedCli} hit its own limit, marked full`)
+        }
+        // The agent's own Antigravity ran out mid-turn (#3077): marked full,
+        // the chat moves by the same rule as before a turn, and the turn is
+        // rerun once there (runWithRecovery). A guarded turn, a rerun, or no
+        // CLI with room: the error goes out as it is.
+        if (ownAgy && response.errorKind === "rate_limit") {
+          markCliFull("antigravity", Date.now(), typeof response.retryAt === "number" ? response.retryAt : undefined)
+          const tag = `[${task.agentId}] cli switch ${channel}:${chatId}`
+          if (!guardedTurn && !task.limitRerun) {
+            const turn = await this.turnEngineFor(state.def, task, channel, chatId, false, claudeAccount)
+              .catch((e: any) => { this.log(`${tag}: mid-turn move failed: ${e?.message ?? e}`); return {} as TurnEngine })
+            const to = turn.move ? providerOfTier(turn.move.tier) ?? turn.move.tier : undefined
+            if (to) this.limitReruns.set(task, to)
+            this.log(`${tag}: antigravity-cli hit its limit mid-turn, ${to ? `turn rerun on ${to}` : "no CLI with room, not rerun"}`)
+          } else {
+            this.log(`${tag}: antigravity-cli hit its limit mid-turn, marked full (${guardedTurn ? "guarded turn" : "already a rerun"}, not rerun)`)
+          }
         }
         // A Codex account hit its limit (#2351): mark it full and make
         // another Codex account with room the active one for the next run.
@@ -5764,6 +5865,9 @@ export class AgentRegistry {
     runningTasks: RunningTask[]
     lastSummary?: { text: string; at: string; ok: boolean }
     hourlyTasks?: number[]
+    /** The engine its newest run going (else its latest run) really used,
+     *  when it differs from `tier`/`model` (Anis 2026-12-07). */
+    engineNow?: RunEngine
   }> {
     return Array.from(this.agents.values()).map((s) => {
       const summary = this.lastSummaries.get(s.id)
@@ -5781,6 +5885,7 @@ export class AgentRegistry {
         runningTasks: this.withLastActivity(this.withWorkflowSteps(s.runningTasks)),
         lastSummary: summary ? { text: summary.text, at: summary.at.toISOString(), ok: summary.ok } : undefined,
         hourlyTasks: this.getHourlySparkline(s.id, 24),
+        ...engineNowOf(s.def, s.runningTasks, this.lastEngines.get(s.id)),
       }
     })
   }
@@ -6539,4 +6644,18 @@ export function richReplyPrompt(richMessages: boolean | undefined, channel: stri
       ? ['In this phone app you may also offer up to 4 short answers the user can tap instead of typing: "quickReplies": ["Yes", "Not now"] (at most 40 characters each), or a button with a reply instead of a url: {"label": "Run the tests", "reply": "Please run the tests"}. A tap sends that text as the user\'s next message, nothing more. Offer them only when the user is likely to answer with one of them.']
       : []),
   ].join("\n")
+}
+
+/** The OpenUI answer-block rule for an agent's system prompt (#3081 PR 2):
+ *  only for written Hub/desktop chat turns (`dashboard` + `assistant`), and
+ *  only when the agent hasn't opted out with `richMessages: false`. Spoken
+ *  turns (Hub mic, desktop orb, /ask) pass `channel: "voice"` and get nothing. */
+export function hubUiReplyPrompt(
+  richMessages: boolean | undefined,
+  channel: string | undefined,
+  chatId?: string,
+): string {
+  if (richMessages === false) return ""
+  if (channel !== "dashboard" || chatId !== "assistant") return ""
+  return HUB_UI_PROMPT
 }

@@ -93,7 +93,7 @@ export function wakeKindOf(ctx: object | undefined | null): WakeKind | undefined
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
 /** What the woken run is told. */
-export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWakes">): string {
+export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWakes">, notes = ""): string {
   const lines = [
     `[agentx:job-wake id=${job.id}] The daemon started this run to continue a job you left open (wake ${job.wakeCount + 1} of at most ${settings.maxWakes}).`,
     "",
@@ -102,6 +102,8 @@ export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWak
   ]
   if (job.home) lines.push("", `Where the work lives: ${job.home.link}`)
   if (job.note) lines.push("", `Why you are woken now: ${job.note}`)
+  // What was said about it in its other chats (#2467 item 10).
+  if (notes) lines.push("", notes)
   lines.push(
     "",
     "Continue the work now. Do not repeat an outside action you already took (a message sent, a comment posted, a deploy): check first.",
@@ -129,6 +131,9 @@ export interface JobWakeDeps {
    *  its own. False when it cannot take it now: it is tried again at the
    *  next pass. Unset: nobody is told. */
   tell?: (agentId: string, text: string, job: JobRecord) => boolean
+  /** The latest notes on the job from its other chats (#2467 item 10),
+   *  added to the wake text. Unset or "": none. */
+  notes?: (job: JobRecord) => string
   log: (msg: string) => void
   now?: () => number
 }
@@ -190,6 +195,17 @@ export class JobWake {
     let cached: JobRun[] | null = null
     const runs = () => (cached ??= this.deps.jobs.runs(job.id))
     return this.deps.facts ? this.deps.facts(job, runs) : ledgerFacts(runs())
+  }
+
+  /** The notes block, "" when unset or when reading them failed: notes
+   *  never stop a wake. */
+  private notesOf(job: JobRecord): string {
+    try {
+      return this.deps.notes?.(job) ?? ""
+    } catch (e: any) {
+      this.deps.log(`[jobs] notes for ${job.id} not read: ${e?.message ?? e}`)
+      return ""
+    }
   }
 
   /** One pass: wake what is due, then mark what nobody holds. */
@@ -270,7 +286,7 @@ export class JobWake {
       result.woken++
       log(`[jobs] waking ${job.id} for ${job.assignee} (wake ${job.wakeCount + 1})`)
       void Promise.resolve()
-        .then(() => this.deps.start(job, wakeText(job, settings)))
+        .then(() => this.deps.start(job, wakeText(job, settings, this.notesOf(job))))
         .then((res) => {
           const error = res && typeof res === "object" ? res.error : undefined
           // Queued behind a busy agent: the run will start, nothing to arm.

@@ -82,10 +82,29 @@ export async function stopGroup(pgid: number, graceMs: number): Promise<boolean>
   return true
 }
 
+function isLocalUrl(u: string): boolean {
+  try { return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(new URL(u).hostname) } catch { return false }
+}
+
+async function claim(o: HeavyRunOptions, body: { claim: string; pgid: number; tmp: string }): Promise<void> {
+  try {
+    const res = await fetch(`${o.baseUrl}/api/queue/heavy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) o.say(`agentx heavy: the daemon did not take the clean-up claim (HTTP ${res.status}); this runner still cleans up itself`)
+    await res.body?.cancel()
+  } catch (e) {
+    o.say(`agentx heavy: could not send the clean-up claim (${(e as Error)?.message ?? e}); this runner still cleans up itself`)
+  }
+}
+
 export async function runHeavy(o: HeavyRunOptions): Promise<number> {
   const ctl = new AbortController()
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
   let booked = false
+  let bookingId = ""
   try {
     const res = await fetch(`${o.baseUrl}/api/queue/heavy`, {
       method: "POST",
@@ -100,7 +119,7 @@ export async function runHeavy(o: HeavyRunOptions): Promise<number> {
       const r = await readUntil(res.body, (e) => {
         if (e.type === "waiting") o.say(`agentx heavy: waiting, place ${e.position} of ${e.of}: ${e.blockedBy.join("; ") || "no room"}`)
         if (e.type === "refused") refused = e
-        if (e.type === "started") booked = true
+        if (e.type === "started") { booked = true; bookingId = e.id }
         return e.type === "started" || e.type === "refused"
       })
       reader = r.reader
@@ -126,6 +145,9 @@ export async function runHeavy(o: HeavyRunOptions): Promise<number> {
   const [cmd, ...args] = o.command
   const child = spawn(cmd, args, { stdio: "inherit", env, detached: true })
   const pgid = child.pid
+  // Name the group and temp folder to a daemon on this machine, so it cleans
+  // them up if this runner is killed before it can (SIGKILL, crash).
+  if (booked && bookingId && pgid && isLocalUrl(o.baseUrl)) void claim(o, { claim: bookingId, pgid, tmp })
   const signals = o.signals ?? ["SIGINT", "SIGTERM", "SIGHUP"]
   let stoppedBy: NodeJS.Signals | null = null
   const onSignal = (sig: NodeJS.Signals) => {

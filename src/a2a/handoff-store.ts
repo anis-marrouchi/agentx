@@ -125,7 +125,25 @@ export const HANDOFF_JOURNAL_COLUMNS: Array<[string, string]> = [
   // only while the row is open; and when it was sent again (once).
   ["resend_json", "TEXT"],
   ["resent_at", "INTEGER"],
+  // #3122 AC2: how often a hand-off that ended waiting was woken past its
+  // due time ({ count, at }): 1 its owner, 2 its sender.
+  ["wake_json", "TEXT"],
 ]
+
+/** A hand-off that ended waiting, as the wake check reads it (#3122 AC2). */
+export interface WaitingRow {
+  id: string
+  caller: string
+  callee: string
+  home?: string
+  endedAt: number
+  kind: "waiting" | "continue"
+  on: string
+  dueAt?: number
+  /** Times it was woken past due so far, and when last. */
+  wakes: number
+  wokenAt?: number
+}
 
 /** A hand-off as GET /a2a/delegations lists it: ids, agents and status,
  *  never the request or the answer. */
@@ -335,6 +353,61 @@ export class HandoffStore {
     return rows.map((r) => ({ id: r.id, caller: r.caller, callee: r.callee, endedAt: r.ended_at, request: r.request }))
   }
 
+  /**
+   * Local hand-offs that ended waiting since `since` and were woken fewer
+   * than twice (#3122 AC2), oldest first. One the work moved on from is
+   * left out: a later hand-off to the same callee on the same home, or
+   * with the same join key.
+   */
+  waitingRows(since: number): WaitingRow[] {
+    const rows = this.sql(`
+      SELECT h.id, h.caller, h.callee, h.home, h.ended_at, h.waiting_json, h.wake_json FROM handoffs h
+      WHERE h.status = 'waiting' AND h.ended_at IS NOT NULL AND h.ended_at >= ?
+        AND h.peer IS NULL AND h.caller IS NOT NULL AND h.callee IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM handoffs n WHERE n.id <> h.id AND n.started_at >= h.ended_at AND n.callee = h.callee
+            AND ((h.home IS NOT NULL AND n.home = h.home) OR (h.join_key IS NOT NULL AND n.join_key = h.join_key))
+        )
+      ORDER BY h.ended_at, h.rowid
+    `).all(since) as Array<{ id: string; caller: string; callee: string; home: string | null; ended_at: number; waiting_json: string | null; wake_json: string | null }>
+    const out: WaitingRow[] = []
+    for (const r of rows) {
+      let w: any = {}
+      let k: any = {}
+      try { w = JSON.parse(r.waiting_json ?? "{}") ?? {} } catch { /* unreadable: no due time */ }
+      try { k = JSON.parse(r.wake_json ?? "{}") ?? {} } catch { /* unreadable: never woken */ }
+      const wakes = Number(k.count) > 0 ? Number(k.count) : 0
+      if (wakes >= 2) continue
+      out.push({
+        id: r.id, caller: r.caller, callee: r.callee, ...(r.home ? { home: r.home } : {}), endedAt: r.ended_at,
+        kind: w.kind === "continue" ? "continue" : "waiting", on: String(w.on ?? ""),
+        ...(Number(w.dueAt) > 0 ? { dueAt: Number(w.dueAt) } : {}),
+        wakes, ...(Number(k.at) > 0 ? { wokenAt: Number(k.at) } : {}),
+      })
+    }
+    return out
+  }
+
+  /** Note that a waiting hand-off was woken (#3122 AC2). False when it is
+   *  no longer waiting, or another process noted this wake first. */
+  markWoken(id: string, count: number, at: number): boolean {
+    const prev = count > 1 ? JSON.stringify({ count: count - 1 }) : null
+    return this.sql(`
+      UPDATE handoffs SET wake_json = ?, updated_at = ?
+      WHERE id = ? AND status = 'waiting' AND (CASE WHEN ? IS NULL THEN wake_json IS NULL ELSE json_extract(wake_json, '$.count') = ? END)
+    `).run(JSON.stringify({ count, at }), at, id, prev, count - 1).changes > 0
+  }
+
+  /** Note that a waiting hand-off never woken is too old to wake (#3125):
+   *  it counts as both misses, so nobody is woken for it. False when it was
+   *  woken already or is no longer waiting. */
+  markSeen(id: string, at: number): boolean {
+    return this.sql(`
+      UPDATE handoffs SET wake_json = ?, updated_at = ?
+      WHERE id = ? AND status = 'waiting' AND wake_json IS NULL
+    `).run(JSON.stringify({ count: 2, at, seen: true }), at, id).changes > 0
+  }
+
   /** The open hand-off with this join key, or null. */
   openByJoin(key: string): string | null {
     const row = this.sql("SELECT id FROM handoffs WHERE join_key = ? AND status IS NULL").get(key) as { id: string } | undefined
@@ -433,6 +506,17 @@ export class HandoffStore {
       ORDER BY started_at DESC, rowid DESC LIMIT ?
     `).all(Math.max(1, Math.min(500, Math.floor(limit) || 50))) as Row[]
     return rows.map(summaryOf)
+  }
+
+  /** Who asked and who was asked on `home` since `since` (#2467 item 7):
+   *  one range read on idx_handoffs_started. Rows joined to an open one
+   *  were never written, so a repeat is not counted twice. */
+  homeActors(home: string, since: number): Array<{ caller: string; callee: string; startedAt: number }> {
+    const rows = this.sql(`
+      SELECT caller, callee, started_at FROM handoffs
+      WHERE started_at >= ? AND home = ? AND caller IS NOT NULL AND callee IS NOT NULL
+    `).all(since, home) as Array<{ caller: string; callee: string; started_at: number }>
+    return rows.map((r) => ({ caller: r.caller, callee: r.callee, startedAt: r.started_at }))
   }
 
   /** A row with its record: inserted, or filled in when it is a done-only

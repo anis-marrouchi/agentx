@@ -46,6 +46,18 @@ export async function checkReply(spec: ReplySpec, ctx: Pick<CheckContext, "inbou
 
 const INBOUND_LIMIT = 5
 
+/** A person's turns in one chat. Seeks idx_traces_chat_started (#3113):
+ *  on started_at alone it walked every run since `after` once a minute. */
+export const INBOUND_SQL = `SELECT person, started_at AS at FROM task_traces
+         WHERE (channel = ? OR channel LIKE ? ESCAPE '\\') AND chat_id = ? AND started_at > ? AND lower(person) = lower(?)
+         ORDER BY started_at LIMIT ?`
+
+/** An agent's messages to another agent on a2a. Seeks
+ *  idx_traces_a2a_agent_started, whose lower(agent_id) matches this text. */
+export const A2A_SENT_SQL = `SELECT started_at AS at FROM task_traces
+         WHERE channel = 'a2a' AND lower(agent_id) = ? AND lower(sender) = ? AND started_at > ?
+         ORDER BY started_at LIMIT ?`
+
 /** The two agents of an a2a chat id (`a2a:<caller>:<callee>[:<dlg id>]`),
  *  or null for any other chat id. */
 export function a2aPair(chatId: string): [string, string] | null {
@@ -65,11 +77,7 @@ export function traceInbound(db: Database.Database): InboundLog {
   return (channel, chatId, after, person) => {
     let rows: Array<{ person: string | null; at: number }>
     try {
-      rows = db.prepare(
-        `SELECT person, started_at AS at FROM task_traces
-         WHERE (channel = ? OR channel LIKE ? ESCAPE '\\') AND chat_id = ? AND started_at > ? AND lower(person) = lower(?)
-         ORDER BY started_at LIMIT ?`,
-      ).all(channel, `${channel.replace(/[\\%_]/g, "\\$&")}@%`, chatId, after, person, INBOUND_LIMIT) as Array<{ person: string | null; at: number }>
+      rows = db.prepare(INBOUND_SQL).all(channel, `${channel.replace(/[\\%_]/g, "\\$&")}@%`, chatId, after, person, INBOUND_LIMIT) as Array<{ person: string | null; at: number }>
     } catch {
       // No task_traces (or no person column) here.
       return null
@@ -81,11 +89,7 @@ export function traceInbound(db: Database.Database): InboundLog {
     if (who !== a && who !== b) return rows
     const other = who === a ? b : a
     try {
-      const sent = db.prepare(
-        `SELECT started_at AS at FROM task_traces
-         WHERE channel = 'a2a' AND lower(agent_id) = ? AND lower(sender) = ? AND started_at > ?
-         ORDER BY started_at LIMIT ?`,
-      ).all(other, `agent:${who}`, after, INBOUND_LIMIT) as Array<{ at: number }>
+      const sent = db.prepare(A2A_SENT_SQL).all(other, `agent:${who}`, after, INBOUND_LIMIT) as Array<{ at: number }>
       return sent.map((r) => ({ person, at: r.at }))
     } catch {
       // No sender column on this node: only the person match can say.

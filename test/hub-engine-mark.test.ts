@@ -34,6 +34,11 @@ describe("engine card facts (#2641)", () => {
       "State: Working", "Model: The engine's default", "Computer: mac",
     ])
   })
+  it("a run on another engine than the one set: says what is set and why (Anis 2026-12-07)", () => {
+    expect(facts(row({ state: "idle", taskId: "", node: "", tier: "claude-code", model: "claude-opus-5-5", setTier: "antigravity-cli", setModel: "gemini-4-neon-high", moved: "antigravity held (gemini_seven_day)" }))).toEqual([
+      "State: Idle", "Model: opus-5.5", "Set to: Antigravity · gemini-4-neon-high", "Why: antigravity held (gemini_seven_day)",
+    ])
+  })
   it("the run time keeps its full start in a title", () => {
     const run = engineFacts(row({ startedAt: NOW - 90 * 60_000 }), NOW).find((f) => f.label === "Running for")!
     expect(run.value).toBe("1h")

@@ -1,0 +1,137 @@
+# MR ready flow: from Ready to live, one owner at each step (#3122 AC3).
+#
+# One run per GitLab merge request (entity <group/project>!<number>),
+# started by the GitLab adapter when the MR leaves draft or opens ready,
+# never by hand: channels.gitlab.readyFlow.reviewer set turns it on.
+#
+#   1. review:    the MR goes to readyFlow.reviewer, with an open item on
+#                 that agent's list until the MR is live.
+#   2. wait_pass: waits for a note on the MR. The reviewer's PASS goes on
+#                 to deploy. A close without a merge, or a live note from
+#                 the deployer, goes to close. Anything else: waits again.
+#   3. deploy:    the MR goes to readyFlow.deployer to merge and deploy.
+#   4. wait_live: waits for a note that says it is live with the commit sha
+#                 ("not live" and "not deployed" notes do not count), or a
+#                 close without a merge.
+#   5. close:     the reviewer's item closes with that note as its proof.
+#
+# The notes reach the run as the `mr-flow` signal; who counts as reviewer
+# and deployer is read from channels.gitlab.readyFlow at each step.
+#
+# Why not a child of cx-request-lifecycle (cx-ship-review, cx-ship-merge,
+# cx-ship-deploy-check): those run once per approved client request, keyed
+# by its CX request id and the client's `ship.on`. The MRs here (AgentX,
+# Mirage and other in-house projects) have no client request, so there is
+# no parent run to hang these steps on.
+#
+# AgentX writes this file again when it differs from the shipped one. To
+# stop the flow, unset channels.gitlab.readyFlow.reviewer.
+
+id: mr-ready-flow
+version: 2
+title: MR ready flow
+description: A GitLab merge request marked Ready goes to the reviewer; its PASS goes to the deployer; it stays on the reviewer's list until a note says it is live with the commit sha.
+autoStart: false
+
+nodes:
+  - id: start
+    type: trigger.manual
+    config:
+      inputSchema:
+        type: object
+        properties:
+          mr:     { type: string, description: "group/project!number" }
+          repo:   { type: string }
+          number: { type: number }
+          url:    { type: string, description: "The merge request's page" }
+          title:  { type: string }
+        required: [mr, repo, number]
+
+  - id: review
+    type: action.builtin
+    config:
+      name: mr.flow.handoff
+      input:
+        stage: review
+        mr: "{{start.mr}}"
+        url: "{{start.url}}"
+        title: "{{start.title}}"
+
+  - id: wait_pass
+    type: signal.wait
+    config:
+      name: mr-flow
+      match: { mr: "{{start.mr}}" }
+
+  - id: after_pass
+    type: branch
+    config:
+      cases:
+        - when: { kind: equals, params: { path: wait_pass.payload.kind, value: pass } }
+          to: deploy
+        - when: { kind: equals, params: { path: wait_pass.payload.kind, value: closed } }
+          to: close_early
+        - when: { kind: equals, params: { path: wait_pass.payload.kind, value: live-deployer } }
+          to: close_early
+      default: wait_pass
+
+  - id: close_early
+    type: action.builtin
+    config:
+      name: mr.flow.close
+      input:
+        itemId: "{{review.itemId}}"
+        proof: "{{wait_pass.payload.proof}}"
+
+  - id: deploy
+    type: action.builtin
+    config:
+      name: mr.flow.handoff
+      input:
+        stage: deploy
+        mr: "{{start.mr}}"
+        url: "{{start.url}}"
+        title: "{{start.title}}"
+        by: "{{wait_pass.payload.by}}"
+        proof: "{{wait_pass.payload.proof}}"
+
+  - id: wait_live
+    type: signal.wait
+    config:
+      name: mr-flow
+      match: { mr: "{{start.mr}}" }
+
+  - id: after_live
+    type: branch
+    config:
+      cases:
+        - when: { kind: matches, params: { path: wait_live.payload.kind, regex: "^(live|live-deployer|closed)$" } }
+          to: close
+      default: wait_live
+
+  - id: close
+    type: action.builtin
+    config:
+      name: mr.flow.close
+      input:
+        itemId: "{{review.itemId}}"
+        proof: "{{wait_live.payload.proof}}"
+
+  - id: done
+    type: end
+    config:
+      status: completed
+
+edges:
+  - { from: start, to: review }
+  - { from: review, to: wait_pass }
+  - { from: wait_pass, to: after_pass }
+  - { from: after_pass, fromPort: deploy, to: deploy }
+  - { from: after_pass, fromPort: close_early, to: close_early }
+  - { from: after_pass, fromPort: wait_pass, to: wait_pass }
+  - { from: close_early, to: done }
+  - { from: deploy, to: wait_live }
+  - { from: wait_live, to: after_live }
+  - { from: after_live, fromPort: close, to: close }
+  - { from: after_live, fromPort: wait_live, to: wait_live }
+  - { from: close, to: done }

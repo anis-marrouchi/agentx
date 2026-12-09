@@ -1281,7 +1281,7 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
   // settings in cli-accounts.json, each Claude Code agent's fit-check losses
   // and last move. Owner only; names only.
   //   GET  /api/admin/hub/limit-switch
-  //   POST /api/admin/hub/limit-switch {cli?, mayDropModel?, order?, agent?: {id, clis?, accepted?}}
+  //   POST /api/admin/hub/limit-switch {cli?, mayDropModel?, spread?, order?, agent?: {id, clis?, accepted?}}
   if (path === "/api/admin/hub/limit-switch" && (method === "GET" || method === "POST")) {
     if (!wallOwnerOk(req, ctx)) { sendJson(res, 403, { error: "This setting is for the owner." }); return }
     const agents = currentAgents(ctx.config)
@@ -2826,12 +2826,15 @@ export function withLastGood(url: string, node: NodeLive, now: number = Date.now
  *  row (the day's schedules stay empty), with the agents and runs of its last
  *  good live answer, marked checking. Without it a slow primary read as
  *  "0 Tasks running" on /mesh while the Hub listed its runs (#2101-state).
+ *  Only a timed-out node (checking) borrows them: a refused connection or an
+ *  HTTP error is a down machine, and its old runs must not be counted (#2469).
  *  Never stored as last good: a day's schedules are not the live ones. */
 export function dayWithLastGood(url: string, node: NodeLive, now: number = Date.now()): NodeLive {
   if (node.reachable && !node.error) {
     lastGoodDayAgents.set(url, { node, at: now })
     return node
   }
+  if (!node.checking) return node
   // The newer of the live view's last good answer and the day view's.
   const live = lastGoodNode.get(url), dayGood = lastGoodDayAgents.get(url)
   const good = !live ? dayGood : !dayGood ? live : live.at >= dayGood.at ? live : dayGood

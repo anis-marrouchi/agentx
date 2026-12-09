@@ -26,7 +26,9 @@ import { SideMenu, SideRail, type SideMenuProps } from "../shell/SideMenu"
 import { Composer, sayAnswer, type ComposerSend } from "../shell/Composer"
 import { FilesPanel } from "../shell/FilesPanel"
 import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQuestions"
+import { AnswerSendContext } from "../shell/answer-send"
 import { liveAnswer, storedAnswer, useTaskStream } from "../shell/chat-stream"
+import { answerMarker } from "../ask"
 import { hubAgentsUrl, idleModel, readMenuRail, saveMenuRail, shellShortcut, type HaAsk, type HaModel, type HaRow } from "../shell/menu"
 import { LatestConversation } from "../shell/LatestConversation"
 import { AgentSwitch, answeringAgent, useAgentPictures } from "../shell/AgentSwitch"
@@ -183,18 +185,22 @@ function WhatIAsked({ asked }: { asked: Pick<ChatMessage, "content" | "recap"> }
 /** One turn of the chat. A failed answer shows its error with Try again,
  *  which sends the question before it again (P10). `who`: the answering
  *  agent's label, above every answer (#2721). */
-export function ChatTurn({ m, live = "", last = false, onRetry, who, asked }: {
+export function ChatTurn({ m, live = "", last = false, onRetry, who, asked, marker }: {
   m: ChatMessage; live?: string; last?: boolean; onRetry?: () => void; who?: ReactNode
   /** The question this answer replies to, for "What I asked" (#2724). */
   asked?: Pick<ChatMessage, "content" | "recap"> | null
+  /** Ask the agent (#2499 part 1): what to draw for the answer its last
+   *  line `[[answer: …]]` names. The line itself is never shown. */
+  marker?: (answer: string) => ReactNode
 }) {
+  const said = m.role === "assistant" && m.status === "done" ? answerMarker(storedAnswer(m.content)) : null
   // The daemon's own call prompt is not the owner's message (#2101): a system line.
   const note = m.role === "user" ? callNote(m.content) : ""
   if (note) return <div data-role="system" data-shell="call-note" className="self-center rounded-full bg-muted px-3 py-0.5 text-xs text-muted-foreground">{note}</div>
   return (
     <div data-role={m.role} className={cn("text-sm", m.role === "user" ? "self-end max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2" : "min-w-0")}>
       {who && m.role === "assistant" ? <div className="mb-1.5 flex min-w-0" data-shell="answered-by">{who}</div> : null}
-      {m.status === "pending" ? <PendingAnswer text={live} />
+      {m.status === "pending" ? <PendingAnswer text={answerMarker(live).text} />
         : m.status === "error" ? (
           <div className="flex flex-col items-start gap-2" data-shell="turn-error">
             <span className="whitespace-pre-wrap text-err-ink">{m.content || "The run ended with an error."}</span>
@@ -203,10 +209,11 @@ export function ChatTurn({ m, live = "", last = false, onRetry, who, asked }: {
         )
         : m.role === "assistant" ? (
           <>
-            <ChatAnswer md={storedAnswer(m.content)} streaming={false} />
+            <ChatAnswer md={said?.text ?? storedAnswer(m.content)} streaming={false} />
+            {marker && said?.answer ? marker(said.answer) : null}
             {last || asked ? (
               <div className="mt-1 flex items-center gap-1" data-shell="actions">
-                {last ? <CopyAnswer text={storedAnswer(m.content)} /> : null}
+                {last ? <CopyAnswer text={said?.text ?? storedAnswer(m.content)} /> : null}
                 {asked ? <WhatIAsked asked={asked} /> : null}
               </div>
             ) : null}
@@ -219,11 +226,17 @@ export function ChatTurn({ m, live = "", last = false, onRetry, who, asked }: {
 
 /** Ideas for an empty chat (A14): a pill sends its words. */
 const SUGGESTIONS = ["What are you working on?", "What did you get done today?", "Is anything waiting on me?"]
+/** The same, when asking about a waiting item (#2499 part 1). */
+const ABOUT_SUGGESTIONS = ["What do you suggest, and why?", "What happens if I say no?", "What happens if I wait?"]
 
 /** The centre: the agent in view's newest conversation and the writing box.
  *  `agents` and `onSwitch`: the answer labels' agent picker (#2721). */
-export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }: {
+export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, about, pinned, headerEnd, marker }: {
   agent?: ShellAgent; agents?: ShellAgent[]; onSwitch?: (id: string) => void; asks?: HaAsk[]; phoneBar?: ReactNode; onThread?: (id: string | null) => void
+  /** Ask the agent about a waiting item (#2499 part 1): its key, sent as
+   *  `about`; the conversation about it opens again. `pinned` shows above
+   *  the turns, `headerEnd` at the end of the bar, `marker` under an answer. */
+  about?: string; pinned?: ReactNode; headerEnd?: ReactNode; marker?: (answer: string) => ReactNode
 }) {
   const client = useQueryClient()
   // An agent that waits on the owner opens on its questions (#2505); its
@@ -251,8 +264,8 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
 
   // A new agent in view: open its newest conversation, if any.
   const latest = useQuery({
-    queryKey: ["assistant-threads", agent?.id],
-    queryFn: () => apiGet<{ threads?: { id: string }[] }>("/api/assistant/threads?agent=" + encodeURIComponent(agent!.id)),
+    queryKey: ["assistant-threads", agent?.id, about ?? null],
+    queryFn: () => apiGet<{ threads?: { id: string }[] }>("/api/assistant/threads?agent=" + encodeURIComponent(agent!.id) + (about ? "&about=" + encodeURIComponent(about) : "")),
     enabled: !!agent,
   })
   // A send before the list loads picks the thread itself: the list must not overwrite it.
@@ -285,7 +298,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
     mutationFn: (s: ComposerSend) =>
       apiPost<{ threadId: string }>("/api/assistant", {
         agentId: agent?.id, threadId: threadId ?? undefined, node: threadId ? thread.data?.node || undefined : undefined,
-        message: s.message, attachments: s.attachments, model: s.model, spoken: s.spoken,
+        message: s.message, attachments: s.attachments, model: s.model, spoken: s.spoken, ...(about ? { about } : {}),
       }),
     onSuccess: (d, s) => {
       sentHere.current = true
@@ -295,11 +308,15 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
     },
     onError: (e: unknown) => setError("Not sent: " + (e instanceof Error ? e.message : "the computer did not answer")),
   })
-  const onSend = (s: ComposerSend) => {
-    if (!agent || send.isPending) return Promise.resolve(false)
+  // Kept stable so the answer cards under AnswerSendContext do not re-render
+  // on every keystroke.
+  const { isPending: sending, mutateAsync: sendAsync } = send
+  const onSend = useCallback((s: ComposerSend) => {
+    if (!agent || sending) return Promise.resolve(false)
     setError("")
-    return send.mutateAsync(s).then(() => true, () => false)
-  }
+    return sendAsync(s).then(() => true, () => false)
+  }, [agent, sending, sendAsync])
+  const answerSend = useMemo(() => agent ? (message: string) => onSend({ message }) : null, [agent, onSend])
   // Stop ends the running reply (POST /api/task/action kind=cancel, as the
   // old Hub chat and the feed do); the thread read then shows how it ended.
   const stop = useMutation({
@@ -348,31 +365,37 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread }:
         <h1 className="flex min-w-0 flex-1 items-center text-sm font-medium">
           {agent ? <AgentSwitch agent={agent} agents={agents} pictures={pictures} onSwitch={onSwitch} size="title" /> : "Chat"}
         </h1>
+        {headerEnd}
       </header>
+      {pinned}
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto">
           <div className="mx-auto flex max-w-[760px] flex-col gap-4 px-4 py-6" aria-live="polite" data-shell="messages">
-            {agent && asking ? <AgentQuestions agentId={agent.id} list={questions} whole={whole} onWhole={setWhole} onAnswered={onAnswered} /> : null}
-            {!agent ? (
-              <EmptyState title="Pick an agent to chat with">Your agents are in the side menu.</EmptyState>
-            ) : !showThread ? null : thread.isLoading ? (
-              <AfSkeletonRows />
-            ) : messages.length === 0 ? (
-              <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
-                <h2 className="text-base font-semibold">Ask {agent.name} anything</h2>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {SUGGESTIONS.map((q) => (
-                    <Button key={q} variant="outline" size="sm" className="rounded-full" data-shell="suggestion" disabled={send.isPending} onClick={() => { void onSend({ message: q }) }}>{q}</Button>
-                  ))}
+            {/* A form in an answer sends the next message here (#3081 PR 3). */}
+            <AnswerSendContext.Provider value={answerSend}>
+              {agent && asking ? <AgentQuestions agentId={agent.id} list={questions} whole={whole} onWhole={setWhole} onAnswered={onAnswered} /> : null}
+              {!agent ? (
+                <EmptyState title="Pick an agent to chat with">Your agents are in the side menu.</EmptyState>
+              ) : !showThread ? null : thread.isLoading ? (
+                <AfSkeletonRows />
+              ) : messages.length === 0 ? (
+                <div className="flex flex-col items-center gap-4 pt-16 text-center" data-shell="greeting">
+                  <h2 className="text-base font-semibold">{about ? `Ask ${agent.name} about this` : `Ask ${agent.name} anything`}</h2>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {(about ? ABOUT_SUGGESTIONS : SUGGESTIONS).map((q) => (
+                      <Button key={q} variant="outline" size="sm" className="rounded-full" data-shell="suggestion" disabled={send.isPending} onClick={() => { void onSend({ message: q }) }}>{q}</Button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : messages.map((m, i) => (
-              <ChatTurn
-                key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
-                onRetry={m.status === "error" ? retry(i) : undefined} who={who}
-                asked={m.role === "assistant" ? askedBefore(messages, i) : null}
-              />
-            ))}
+              ) : messages.map((m, i) => (
+                <ChatTurn
+                  key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
+                  onRetry={m.status === "error" ? retry(i) : undefined} who={who}
+                  asked={m.role === "assistant" ? askedBefore(messages, i) : null}
+                  marker={m.seq === lastSeq ? marker : undefined}
+                />
+              ))}
+            </AnswerSendContext.Provider>
           </div>
         </div>
         {away ? (

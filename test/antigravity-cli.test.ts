@@ -165,3 +165,22 @@ describe("antigravity-cli: live stream (#2606)", () => {
     expect(seen.map((s) => [s.name, s.action ?? null, s.status])).toEqual([["tool_use", "read_file", "in-flight"], ["tool_result", null, "ok"]])
   })
 })
+
+describe("antigravity-cli: a quota failure (#3077)", () => {
+  it("is told apart by agy's own test, and its reset time is read when given", async () => {
+    const { agyQuotaError, agyRetryAt } = await import("../src/agents/antigravity-cli")
+    expect(agyQuotaError("RESOURCE_EXHAUSTED: Quota exceeded for gemini-4-neon-high")).toBe(true)
+    expect(agyQuotaError("You have exhausted your capacity on this model")).toBe(true)
+    expect(agyQuotaError("HTTP 429 Too Many Requests")).toBe(true)
+    expect(agyQuotaError("model not found")).toBe(false)
+    expect(agyRetryAt("quota exceeded, retry in 41.5s", 1000)).toBe(1000 + 41_500)
+    expect(agyRetryAt("quota resets after 2h", 0)).toBe(7_200_000)
+    expect(agyRetryAt("quota exceeded", 0)).toBeUndefined()
+  })
+
+  it("keeps each finished tool step as one line for the move memo", () => {
+    const s = new AgyStream()
+    RUN.forEach((l) => s.push(l))
+    expect(s.toolSteps).toEqual(["read_file /tmp/w/note.txt"])
+  })
+})

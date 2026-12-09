@@ -66,7 +66,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -77,6 +77,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
+    ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
   })
   return { s, orb, logs, store, get qwen() { return qwen } }
@@ -481,6 +482,87 @@ describe("a live talk", () => {
     expect(t.orb.events[0]).toEqual({ type: "note", text: expect.stringMatching(/refused the key.*turn by turn/) })
     expect(t.orb.events.at(-1)).toMatchObject({ type: "end", reason: "open_failed", fallback: true })
     expect(t.store.list()[0].reason).toBe("open_failed")
+  })
+
+  describe("the agent ends an idle talk, its work goes on (#3076)", () => {
+    /** A run the test finishes by hand; `aborted` once its signal fires. */
+    const held = () => {
+      const r = { aborted: false, finish: (_: string) => {} }
+      const ask = (_a: string, _m: string, signal: AbortSignal) => new Promise<string>((res, rej) => {
+        r.finish = res
+        signal.addEventListener("abort", () => { r.aborted = true; rej(new Error("aborted")) })
+      })
+      return { r, ask }
+    }
+
+    it("owner quiet with a task running: the talk ends as agent_ended, the task runs on and its answer is delivered", async () => {
+      const { r, ask } = held()
+      const delivered: string[] = []
+      const t = session({ ask, deliver: (agent, a) => delivered.push(`${agent}: ${a}`), idleEndMs: 40 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count open issues" })
+      await new Promise((res) => setTimeout(res, 120))
+      expect(t.s.open).toBe(false)
+      expect(t.orb.events.at(-1)).toEqual({ type: "end", reason: "agent_ended", fallback: false })
+      expect(t.orb.events.find((e) => e.type === "note")?.text).toMatch(/carrying on with the work/)
+      expect(t.qwen.sent.at(-1)).toMatchObject({ type: "session.close" })
+      expect(r.aborted).toBe(false)
+      r.finish("Three issues are open.")
+      await tick(); await tick()
+      expect(delivered).toEqual(["coder: Three issues are open."])
+      expect(t.qwen.sent.filter((e) => e.type === "session.commentary.append")).toEqual([])
+      expect(t.store.list()[0]).toMatchObject({ reason: "agent_ended" })
+    })
+
+    it("no task running: an idle talk stays open", async () => {
+      const t = session({ deliver: () => {}, idleEndMs: 20 })
+      await t.s.start()
+      await new Promise((res) => setTimeout(res, 80))
+      expect(t.s.open).toBe(true)
+      t.s.stop("close_requested")
+    })
+
+    it("the owner still talking keeps the talk open", async () => {
+      const { r, ask } = held()
+      const t = session({ ask, deliver: () => {}, idleEndMs: 60 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+      for (let i = 0; i < 6; i++) {
+        t.qwen.emit({ type: "session.input_transcript.delta", delta: " still talking" })
+        await new Promise((res) => setTimeout(res, 20))
+      }
+      expect(t.s.open).toBe(true)
+      t.s.stop("close_requested")
+      expect(r.aborted).toBe(true)
+    })
+
+    it("the owner's end still stops the task, and nothing is delivered", async () => {
+      const { r, ask } = held()
+      const delivered: string[] = []
+      const t = session({ ask, deliver: (_a, a) => delivered.push(a), idleEndMs: 10_000 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+      await tick()
+      t.orb.say(Buffer.from(JSON.stringify({ type: "stop" })), false)
+      await tick(); await tick()
+      expect(r.aborted).toBe(true)
+      expect(delivered).toEqual([])
+      expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "close_requested", fallback: false })
+    })
+
+    it("the task's time limit still applies after the agent ended the talk, and the owner is told", async () => {
+      const { r, ask } = held()
+      const delivered: string[] = []
+      const t = session({ ask, taskLimitMs: 150, deliver: (_a, a) => delivered.push(a), idleEndMs: 30 })
+      await t.s.start()
+      t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+      await new Promise((res) => setTimeout(res, 90))
+      expect(t.s.open).toBe(false)
+      expect(r.aborted).toBe(false)
+      await new Promise((res) => setTimeout(res, 120))
+      expect(r.aborted).toBe(true)
+      expect(delivered[0]).toMatch(/did not finish in time/)
+    })
   })
 
   it("stop from the person ends it with no fallback and closes Qwen", async () => {

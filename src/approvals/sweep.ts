@@ -31,6 +31,8 @@ export interface ApprovalSettings {
     enabled: boolean
     /** Local time, HH:MM. */
     time: string
+    /** A second list later the same day, HH:MM (#2467 item 6). Unset: one a day. */
+    secondTime?: string
     timezone?: string
     destination?: { channel: string; chatId: string; accountId?: string }
   }
@@ -89,10 +91,21 @@ export function localClock(now: number, timezone?: string): { date: string; minu
   return { date: `${get("year")}-${get("month")}-${get("day")}`, minutes: hour * 60 + Number(get("minute")) }
 }
 
-export function digestDue(settings: ApprovalSettings["digest"], lastDigest: string | undefined, now: number): { due: boolean; date: string } {
+/** Is a digest due now. `date` is the slot to record once it goes: the
+ *  local day for the first time of the day, "<day>#2" for the second
+ *  (#2467 item 6), so each goes once a day. Before the day's first time
+ *  nothing is due; a daemon that was down past both sends the later one
+ *  only. */
+export function digestDue(settings: Pick<ApprovalSettings["digest"], "time" | "timezone" | "secondTime">, lastDigest: string | undefined, now: number): { due: boolean; date: string } {
   const { date, minutes } = localClock(now, settings.timezone)
-  const [h, m] = settings.time.split(":").map(Number)
-  return { due: lastDigest !== date && minutes >= h * 60 + m, date }
+  const at = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m }
+  const first = at(settings.time)
+  const second = settings.secondTime ? at(settings.secondTime) : null
+  if (second !== null && second > first && minutes >= second) {
+    const slot = `${date}#2`
+    return { due: lastDigest !== slot, date: slot }
+  }
+  return { due: lastDigest !== date && lastDigest !== `${date}#2` && minutes >= first, date }
 }
 
 export function digestText(list: Pick<OwnerList, "count" | "later" | "items">, dashboardUrl?: string, nagLine?: string, numberLine?: string): string {

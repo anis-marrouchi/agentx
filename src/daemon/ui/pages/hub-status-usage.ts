@@ -70,7 +70,7 @@ export function hubRegistry(reg?: HubEngineInfo[] | null): HubEngineInfo[] {
     { engine: "opencode", limit: "api", short: "OpenCode", full: "OpenCode" },
     { engine: "sdk", limit: "api", short: "API", full: "Anthropic API" },
     { engine: "orchestrator", limit: "api", short: "Orchestrator", full: "Orchestrator" },
-    { engine: "antigravity-cli", limit: "tokens", short: "Antigravity", full: "Antigravity CLI", unread: "The Antigravity CLI gives no reading of its plan limit, so no limit bar is shown" },
+    { engine: "antigravity-cli", limit: "tokens", short: "Antigravity", full: "Antigravity CLI", unread: "The Antigravity CLI gave no limits on agy /usage (signed out, or it did not answer), so no limit bar is shown" },
   ]
 }
 
@@ -313,13 +313,14 @@ export function hubEnginePopHtml(engine: string, use: HubEngineUse | null, rows:
   const plan = api ? "No plan limit" : tok ? "Google account" : use && use.plan ? use.plan.charAt(0).toUpperCase() + use.plan.slice(1) : ""
   let body = ""
   if (tok) {
-    // #2348: what its runs used today, here; its plan limit cannot be read.
+    // #2348: what its runs used today, here. #3071: its Gemini limits, when agy /usage answered.
     const runs = spend ? spend.runs || 0 : 0, away = spend ? spend.elsewhere : 0
     const inp = spend ? spend.input || 0 : 0, out = spend ? spend.output || 0 : 0
-    body = (runs ? '<p class="hsu__spend" data-tip="Since 00:00 UTC, from each run\'s recorded tokens">Used today <b>' + hubTokens(inp + out) + " tokens</b></p>" +
+    body = (rows.length ? '<p class="hsu__h">Gemini limits</p>' + hubRowsHtml(rows, use ? use.source : "plan", now, esc) : "") +
+      (runs ?'<p class="hsu__spend" data-tip="Since 00:00 UTC, from each run\'s recorded tokens">Used today <b>' + hubTokens(inp + out) + " tokens</b></p>" +
         '<p class="hsu__read">' + runs + (runs === 1 ? " run" : " runs") + " · " + hubTokens(inp) + " in · " + hubTokens(out) + " out</p>" : "") +
       (spend && spend.usd ? '<p class="hsu__spend">Spent today <b>' + hubUsd(spend.usd) + "</b></p>" : "") +
-      (info && info.unread ? '<p class="hsu__read">' + esc(info.unread) + "</p>" : "") +
+      (!rows.length && info && info.unread ? '<p class="hsu__read">' + esc(info.unread) + "</p>" : "") +
       (away ? '<p class="hsu__read">' + (away === 1 ? "1 agent runs on another machine; its" : away + " agents run on other machines; their") + " use is kept there</p>" : "")
   } else if (api) {
     // R28e: what its runs cost today, here; nothing summed that is not known.

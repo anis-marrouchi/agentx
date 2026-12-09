@@ -1099,6 +1099,25 @@ export class RequestStore {
     return row ? toRecord(row) : null
   }
 
+  /** Every chat request `id` was discussed in (#2467 item 10): its own chat
+   *  first, then the chats its linked runs ran in, newest run first.
+   *  Without the trace table (a bare test database) only its own chat. */
+  chatsOf(id: string): Array<{ channel: string; chatId: string }> {
+    const own = this.db.prepare("SELECT channel, chat_id AS chatId FROM requests WHERE id = ?").get(id) as { channel: string; chatId: string } | undefined
+    const chats = own ? [own] : []
+    try {
+      const runs = this.db.prepare(
+        `SELECT t.channel, t.chat_id AS chatId FROM request_links l JOIN task_traces t ON t.task_id = l.ref
+         WHERE l.request_id = ? AND l.kind = 'run' AND t.channel IS NOT NULL AND t.chat_id IS NOT NULL
+         ORDER BY t.started_at DESC LIMIT 20`,
+      ).all(id) as Array<{ channel: string; chatId: string }>
+      chats.push(...runs)
+    } catch {
+      // no task_traces table here: the request's own chat is all there is
+    }
+    return chats
+  }
+
   /** Whether an open request of `agentId` has this forge issue as a home
    *  (#2102): its latest home or any issue link, by address or short ref.
    *  Pull and merge request homes do not count. Another agent's request

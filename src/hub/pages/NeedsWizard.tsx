@@ -42,11 +42,15 @@ export interface AnswerBarProps {
   /** Wizard only: move on without answering; with the last answer that
    *  could not be sent, so the summary lists it under "Not sent". */
   onSkip?: (failed: SentAnswer | null) => void
+  /** Ask the agent that raised it (#2499 part 1); no button without it or
+   *  without an agent. */
+  onAsk?: (item: WaitingItem) => void
 }
 
 /** Yes, No (or the choices), Later, under one item. A yes that sends or
  *  publishes outside asks once more; everything else is sent on the tap. */
-export function AnswerBar({ item, onSent, onSkip }: AnswerBarProps) {
+export function AnswerBar({ item, onSent, onSkip, onAsk }: AnswerBarProps) {
+  const nameOf = useAgentNameOf()
   const [choice, setChoice] = useState<number | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -90,6 +94,11 @@ export function AnswerBar({ item, onSent, onSkip }: AnswerBarProps) {
         )}
         <Button variant="ghost" disabled={busy} onClick={() => void go("later")} data-answer-act="later">Later</Button>
         {onSkip ? <Button variant="ghost" disabled={busy} onClick={() => onSkip(failed)} data-answer-act="skip">Skip</Button> : null}
+        {onAsk && item.agent ? (
+          <Button variant="outline" disabled={busy} onClick={() => onAsk(item)} data-answer-act="ask">
+            <Icon name="message-square" />Ask {nameOf(item.agent)}
+          </Button>
+        ) : null}
         {task ? <a href={taskHref(task)} className={cn(buttonVariants({ variant: "link" }), "px-1")} data-answer-act="task">Open the task</a> : null}
         {busy ? <span role="status" className="text-xs text-muted-foreground">Sending…</span> : null}
       </div>
@@ -234,10 +243,14 @@ export interface NeedsWizardProps {
   live: ReadonlySet<string> | null
   onClose: () => void
   now?: number
+  /** Ask the agent about the item in view (#2499 part 1; key A). */
+  onAsk?: (item: WaitingItem) => void
+  /** The Ask panel is open: Esc and A are its, not the wizard's. */
+  asking?: boolean
 }
 
 /** The wizard: one step at a time, "N left", then the summary. Esc closes. */
-export function NeedsWizard({ items, live, onClose, now = Date.now() }: NeedsWizardProps) {
+export function NeedsWizard({ items, live, onClose, now = Date.now(), onAsk, asking = false }: NeedsWizardProps) {
   const [steps, setSteps] = useState<WizardStep[]>(() => wizardSteps(items))
   const [at, setAt] = useState(0)
   const [sent, setSent] = useState<SentAnswer[]>([])
@@ -248,11 +261,22 @@ export function NeedsWizard({ items, live, onClose, now = Date.now() }: NeedsWiz
   const gone = stepGone(step, live)
   useEffect(() => { if (gone) setAt((n) => n + 1) }, [gone])
   useEffect(() => { top.current?.focus() }, [at])
+  const asked = step?.kind === "one" && !gone && step.item.agent && onAsk ? step.item : null
   useEffect(() => {
-    const on = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    if (asking) return
+    const on = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { onClose(); return }
+      // A asks the agent, unless the owner is typing.
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+      if ((e.key === "a" || e.key === "A") && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && asked && onAsk) {
+        e.preventDefault()
+        onAsk(asked)
+      }
+    }
     window.addEventListener("keydown", on)
     return () => window.removeEventListener("keydown", on)
-  }, [onClose])
+  }, [onClose, asking, asked, onAsk])
   const left = steps.length - at
   return (
     <div data-shell="wizard" className="flex flex-col gap-4">
@@ -271,7 +295,7 @@ export function NeedsWizard({ items, live, onClose, now = Date.now() }: NeedsWiz
               onOneByOne={() => setSteps((s) => oneByOne(s, at))}
             />
           ) : (
-            <WaitingDetail item={step.item} now={now} actions={<AnswerBar key={step.item.key} item={step.item} onSent={(a) => next([a])} onSkip={(f) => next(f ? [f] : [])} />} />
+            <WaitingDetail item={step.item} now={now} actions={<AnswerBar key={step.item.key} item={step.item} onSent={(a) => next([a])} onSkip={(f) => next(f ? [f] : [])} onAsk={onAsk} />} />
           )}
       </div>
     </div>

@@ -434,7 +434,8 @@ export class AdmissionQueue {
     const id = `adm-${++this.seq}`
     const base = {
       id, agentId: req.agentId, channel: req.channel || "api", chatId: req.chatId,
-      priority: priorityOf(req, s), cls: classOf(req, s),
+      // Heavy work takes no class slot, as it takes no session seat (#3026).
+      priority: priorityOf(req, s), cls: req.reserve ? null : classOf(req, s),
       label: (req.label || "").replace(/\s+/g, " ").slice(0, 80),
       reserve: req.reserve,
     }

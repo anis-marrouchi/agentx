@@ -22,6 +22,7 @@ import { timingSafeEqual } from "crypto"
 import type { IncomingMessage, Server } from "http"
 import type { Duplex } from "stream"
 import { WebSocketServer } from "ws"
+import type { VoiceGuest } from "@/voice/live/guests"
 /** One open talk, whichever engine runs it (Qwen Live or Claude voice). */
 interface LiveSession {
   start(): Promise<boolean>
@@ -30,6 +31,18 @@ interface LiveSession {
   readonly agent?: string
   readonly open?: boolean
   relay?(message: string, done?: (said: boolean) => void): boolean
+  /** Claude voice only (#3075): another agent joins or leaves the talk. */
+  addGuest?(guest: VoiceGuest): boolean
+  removeGuest?(agent: string): boolean
+  readonly guestIds?: string[]
+}
+
+/** An open talk that takes guests (#3075). */
+export interface GuestTalk {
+  agentId: string
+  guests: string[]
+  add: (guest: VoiceGuest) => boolean
+  remove: (agent: string) => boolean
 }
 
 /** An open talk, as the call service sees it (#2854). */
@@ -76,6 +89,11 @@ export interface VoiceLiveRoute {
   readonly open: number
   /** The talks open now, with their agent: a call checks them before it rings (#2854). */
   talks(): OpenTalk[]
+  /** When the last talk that started ended, or null: a call-back waits a
+   *  pause after it (#3079). */
+  endedAt(): number | null
+  /** The open talks a guest can join (#3075). */
+  guestTalks(): GuestTalk[]
 }
 
 export function attachVoiceLive(server: Server, deps: {
@@ -88,6 +106,7 @@ export function attachVoiceLive(server: Server, deps: {
 }): VoiceLiveRoute {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 })
   const sessions = new Set<LiveSession>()
+  let endedAt: number | null = null
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if ((req.url ?? "").split("?")[0] !== VOICE_LIVE_PATH) return
     const refusal = liveUpgradeRefusal(req as any, deps.ownerToken(), deps.allowedOrigins?.())
@@ -106,8 +125,12 @@ export function attachVoiceLive(server: Server, deps: {
         return
       }
       sessions.add(s)
-      ws.on("close", () => sessions.delete(s))
-      void s.start().then((ok) => { if (!ok) sessions.delete(s) })
+      let started = false
+      ws.on("close", () => {
+        sessions.delete(s)
+        if (started) endedAt = Date.now()
+      })
+      void s.start().then((ok) => { if (ok) started = true; else sessions.delete(s) })
     })
   })
   return {
@@ -118,11 +141,20 @@ export function attachVoiceLive(server: Server, deps: {
       return n
     },
     get open() { return sessions.size },
+    endedAt() { return endedAt },
     talks() {
       const out: OpenTalk[] = []
       for (const s of sessions) {
         if (s.open === false || !s.agent || !s.relay) continue
         out.push({ agentId: s.agent, relay: (m, done) => s.relay!(m, done) })
+      }
+      return out
+    },
+    guestTalks() {
+      const out: GuestTalk[] = []
+      for (const s of sessions) {
+        if (s.open === false || !s.agent || !s.addGuest || !s.removeGuest) continue
+        out.push({ agentId: s.agent, guests: s.guestIds ?? [], add: (g) => s.addGuest!(g), remove: (a) => s.removeGuest!(a) })
       }
       return out
     },

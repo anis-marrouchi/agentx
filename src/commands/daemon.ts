@@ -9,6 +9,7 @@ import { upgradeCommand } from "./daemon-upgrade"
 import { checkoutMoved, pinnedBuildEnv, soakCommand, soakGate } from "./daemon-soak"
 import { ago, lastBoot, statusBlock, stoppedBlock, type StatusService } from "./daemon-status"
 import { computerUseSupport, supportLine } from "@/computer-use/support"
+import { runRequestedVacuum } from "@/storage/vacuum"
 
 // --- agentx daemon: start/stop/status/logs ---
 
@@ -149,6 +150,10 @@ daemon
     // units. Existing process.env values win — we never overwrite what
     // the runtime was launched with.
     try { loadDotenv(resolve(process.cwd(), ".env")) } catch { /* best effort */ }
+
+    // `agentx db vacuum` asked while a daemon ran (#3033): do it now, before
+    // anything opens the databases.
+    runRequestedVacuum(process.cwd(), (m) => console.log(m))
 
     const d = new AgentXDaemon(opts.config)
     await d.start()
@@ -463,7 +468,8 @@ daemon
         body = { peer: opts.peer, message, agent }
       } else {
         url = `${baseUrl}/task`
-        body = { agent, message }
+        // Names its sender (#2467 item 5).
+        body = { agent, message, script: "agentx-cli" }
       }
 
       console.log(chalk.dim(`  Sending to ${opts.peer ? `${opts.peer}/${agent}` : agent}...`))
@@ -610,6 +616,7 @@ daemon
 
 // Default: `agentx daemon` without subcommand starts the daemon
 daemon.action(async (opts) => {
+  runRequestedVacuum(process.cwd(), (m) => console.log(m))
   const d = new AgentXDaemon(opts.config)
   await d.start()
 })

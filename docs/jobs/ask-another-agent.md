@@ -53,6 +53,18 @@ A helper on this machine can stop because its plan is over its usage limit (for 
 
 The work is held at most three times, and never longer than `limitHoldMaxHours` (12 hours unless you change it). A limit that resets later than that, such as a weekly limit with days to go, or a fourth stop on the limit, ends the work as failed, as before, and your agent tells you. If AgentX restarts while the work is held, it is sent again right after the restart (see above), but only while `resendAfterRestart` is on. With it off, held work is reported as lost after the restart. Work handed to an agent on another machine is not held. Turn this off with `holdOnUsageLimit` below.
 
+## When the helper is busy
+
+A helper on this machine may already be running as many jobs as it is allowed. Your agent's message then waits in the hand-off queue instead of failing. AgentX checks every minute whether the helper has a free slot, and sends the message as soon as it does, with a first line saying it waited in the queue. The helper's answer then comes back as usual.
+
+If the helper has not started on it within `busyDueMinutes` (60 minutes unless you change it), your agent gets one short notice saying so, so it can ask another agent or tell you. The work keeps waiting. Only after `busyHoldMaxHours` (24 hours) does it end as failed. If AgentX restarts while the work waits, it is sent again right after the restart, but only while `resendAfterRestart` is on. Work handed to an agent on another machine is not queued here. Turn this off with `holdWhenBusy` below.
+
+## When a helper's work waits past its due time
+
+A helper can end its run waiting on something, for example a review or a pipeline, with a time it expects it by. When that time passes, or 60 minutes after it ended when it gave no time, and nothing has moved on the work, AgentX wakes the helper with a notice: do the next step, or say the new state. If it is still waiting 60 minutes after that, your agent gets the notice instead, so it can chase it, give it to another agent or tell you. Each is told once. A later message to the helper on the same issue or merge request counts as the work moving on, and nobody is woken. Set the time with `waitingWakeMinutes` below; `0` turns it off.
+
+After an upgrade or a restart, a hand-off that was already past due by more than `waitingWakeMinutes` when AgentX started wakes nobody: it is marked seen, so old work does not come back all at once. One check wakes one agent for at most 5 hand-offs, each with its own notice; any more come in one notice that lists them.
+
 ## Which chats this applies to
 
 It applies when a person started the conversation on one of these: Telegram, WhatsApp, a GitLab or GitHub comment, the phone app, voice, or the dashboard chat.
@@ -82,7 +94,13 @@ These settings live under `mesh.delegation` in `agentx.json`. They apply to help
 | `mesh.delegation.resendAfterRestart` | `true` | If AgentX restarts while a helper on this machine is working on, or waiting to start, a message from your agent, the helper gets the message once more after the restart. Turn it off (`false`) to have such work reported as lost or failed, as in older versions. |
 | `mesh.delegation.holdOnUsageLimit` | `true` | If a helper on this machine stops because its plan is over its usage limit, the work waits for the limit to reset and is sent again, and your agent is told once. Held work is sent again after a restart only while `resendAfterRestart` is on. Turn it off (`false`) to have such work reported as failed, as in older versions. |
 | `mesh.delegation.limitHoldMaxHours` | `12` | The longest work waits for a helper's usage limit to reset. From 1 to 168. A later reset ends the work as failed. |
+| `mesh.delegation.holdWhenBusy` | `true` | If every slot of a helper on this machine is busy, the work waits in the hand-off queue and is sent once the helper is free (see **When the helper is busy** above). Turn it off (`false`) to have such work fail and wait as a notice for the helper's next run, as in older versions. |
+| `mesh.delegation.busyDueMinutes` | `60` | How long queued work may wait before your agent is told it has not started. From 5 to 1440. |
+| `mesh.delegation.busyHoldMaxHours` | `24` | The longest work waits in the queue. From 1 to 168. Past it, the work ends as failed. |
+| `mesh.delegation.waitingWakeMinutes` | `60` | Work a helper left waiting, past its due time or this many minutes after it ended when it gave none, wakes the helper; the same time later, your agent. From 0 to 1440. `0` turns it off. |
 | `mesh.delegation.capabilityCheck` | `refuse` | Checks a message against the helper's `reach` before the helper starts (see **When the helper cannot reach what the work needs** above). `warn` lets the work go ahead and only logs it; `off` skips the check. Use `warn` for the first week after you write `reach` lists (see **Turning the check on**). |
+| `mesh.delegation.requireSender` | `warn` | A message from this machine must say who sends it: `senderAgentId` (an agent) or `script` (a script's name); see [Name the sender](/reference/a2a#name-the-sender). `warn` lets a message that names nobody go and logs it; `refuse` answers `400`; `off` skips the check. |
+| `mesh.delegation.homeAgentLimit` | `5` | One owner per home: when more than this many agents worked on one issue in the last day, the helper is told how many and which agent owns the issue, and sends its part to that owner instead of acting beside the others. `0` turns it off. |
 | `mesh.delegation.callbackSends` | `true` | When one agent sends another a message and no person is waiting, the answer, a failure or a timeout still comes back to the sending agent, in the chat it sent from. Turn it off (`false`) to only queue such messages, as in older versions. |
 | `mesh.delegation.coalesceSeconds` | `120` | How long a helper's answer waits for the other helpers your agent asked from the same chat, so they all come back as one message. From 0 to 900. With `0`, only answers that are already in are joined. |
 | `mesh.delegation.topicSessions` | `false` | Turn it on (`true`) so a message that names one issue or merge request, but no `home`, continues the helper's last run on that issue while it is still fresh (see **One issue named in the message** below). Read at start: restart AgentX after changing it. |
@@ -160,7 +178,7 @@ Otherwise (the daemon cannot tell which turn is sending, the send comes from a p
 ```
 
 - When the sender is one of this machine's agents, it gets a short **notice** when the hand-off ends, at the start of its next run (or as a run of its own after an hour; see [A notice instead of a run](#a-notice-instead-of-a-run)). The notice gives the id and how it ended. The sender then reads the answer by its id: with the `agentx_lookup` tool (`handoff: "dlg-…"`), or `GET /lookup?handoff=<id>&as=<sender>`, or `GET /a2a/delegations/<id>?as=<sender>`. All three use the same rules: an agent reads only hand-offs it asked for or worked on.
-- A sender that names no agent of this machine is recorded as `?`. Nobody is told; the answer is read by its id with the operator key. If it gave a name in `senderAgentId` (a script, say), that name keeps a session of its own with the other agent and shows as the message's sender, marked "(not an agent of this machine; its name is not checked)" so the other agent does not take it for one of its own; a sender with no name at all shares one session.
+- A sender that names no agent of this machine is recorded as `?`. Nobody is told; the answer is read by its id with the operator key. If it gave a name in `senderAgentId`, or a script's name in `script` (recorded as `script:<name>`), that name keeps a session of its own with the other agent and shows as the message's sender, marked "(not an agent of this machine; its name is not checked)" so the other agent does not take it for one of its own; a sender with no name at all shares one session.
 - If the agent on this machine is busy with other work, the message waits in line for it to be free, for up to 6 hours, and then runs. The daemon log shows `busy, waiting for a slot (up to 360m)` when it starts waiting. Unlike before, the hand-off survives a restart: it then ends `lost`, and the sender is told.
 
 `"async": false` no longer makes a send wait. It is ignored, and the receipt carries `"asyncIgnored": true`.

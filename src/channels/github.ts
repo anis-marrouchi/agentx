@@ -161,7 +161,14 @@ export interface PullRequestReviewEventInfo {
 export interface IssueEventInfo { action: string; repo: string; number: number; title: string; body: string; url: string }
 
 /** A comment written on an issue or PR (precedent cards, #2619). */
-export interface IssueCommentEventInfo { action: string; repo: string; number: number; id: number; body: string }
+export interface IssueCommentEventInfo {
+  action: string; repo: string; number: number; id: number; body: string
+  /** The comment is on a pull request (the merge-ready cue, #2467). */
+  isPullRequest: boolean
+  /** GitHub login that wrote the comment. The `<!-- agentx:id -->` mark is
+   *  plain text anyone can type, so the merge-ready cue checks this too. */
+  login: string
+}
 
 /** A pull_request event as the review gate sees it (#990). */
 export interface PullRequestEventInfo {
@@ -474,7 +481,7 @@ export class GitHubAdapter implements ChannelAdapter {
   private notifyIssueComment(event: GitHubIssueCommentEvent): void {
     if (!this.commentListener || !event.comment?.id || !event.issue?.number) return
     try {
-      this.commentListener({ action: event.action, repo: event.repository.full_name, number: event.issue.number, id: event.comment.id, body: event.comment.body ?? "" })
+      this.commentListener({ action: event.action, repo: event.repository.full_name, number: event.issue.number, id: event.comment.id, body: event.comment.body ?? "", isPullRequest: !!event.issue.pull_request, login: event.comment.user?.login ?? "" })
     } catch (e: any) {
       this.log(`issue_comment listener failed: ${e?.message || e}`)
     }

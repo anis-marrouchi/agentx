@@ -46,7 +46,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 
 | Verb | What it does | Needed for |
 |---|---|---|
-| `read` | Lists the controls in the window you are using | point |
+| `read` | Lists the controls in the window you are using. When the AgentX orb is in front, it reads the window under the orb instead (macOS) | point |
 | `ocr` | Reads text off the screen, on the computer | point |
 | `point` | Moves the cursor to a control and highlights it | point |
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |

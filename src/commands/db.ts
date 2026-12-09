@@ -3,6 +3,7 @@ import chalk from "chalk"
 import { resolve } from "path"
 import { existsSync } from "fs"
 import { openDb } from "@/storage/sqlite"
+import { DEFAULT_DECISIONS_DB, DEFAULT_MAIN_DB, daemonHoldsDb, formatResult, requestVacuum, vacuumFile } from "@/storage/vacuum"
 
 // --- agentx db ---
 //
@@ -262,4 +263,35 @@ db
       console.log(chalk.red(`  ${e.message}`))
       process.exit(1)
     }
+  })
+
+// --- db vacuum (#3033) ---
+
+db
+  .command("vacuum")
+  .description("shrink db.sqlite and decisions.sqlite (and drop orphan decision rows); runs now, or at the next daemon start when a daemon holds the files")
+  .option("--cwd <cwd>", "working directory", process.cwd())
+  .option("--decisions <path>", "decisions database (decisions.dbPath)", DEFAULT_DECISIONS_DB)
+  .action((opts) => {
+    const cwd = resolve(opts.cwd)
+    const files = [DEFAULT_MAIN_DB, opts.decisions]
+    const pid = daemonHoldsDb(cwd)
+    if (pid) {
+      // VACUUM beside the daemon's connections would fail its writes with
+      // SQLITE_BUSY, so leave the work for the next boot instead.
+      const req = requestVacuum(cwd, files)
+      console.log(chalk.yellow(`  The daemon (PID ${pid}) holds the databases, so the vacuum waits for its next start.`))
+      console.log(chalk.dim(`  Request saved at ${req}. Restart with \`agentx daemon restart --when-idle\`; the daemon log shows the sizes before and after.`))
+      return
+    }
+    let failed = false
+    for (const file of files) {
+      try {
+        console.log(`  ${formatResult(vacuumFile(resolve(cwd, file)))}`)
+      } catch (e: any) {
+        failed = true
+        console.log(chalk.red(`  ${file}: ${e.message}`))
+      }
+    }
+    if (failed) process.exit(1)
   })
