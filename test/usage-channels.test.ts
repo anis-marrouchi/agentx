@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { channelCosts, costPerTask } from "../src/daemon/usage-channels"
+import { channelCosts, costPerTask, emptyRangeReason } from "../src/daemon/usage-channels"
 import type { DailyUsage } from "../src/daemon/token-tracker"
 
 const ch = (tasks: number, cacheRead: number) => ({
@@ -40,5 +40,17 @@ describe("channelCosts", () => {
   it("has no cost per task for a channel with no tasks", () => {
     expect(costPerTask(undefined)).toBeNull()
     expect(costPerTask(channelCosts(tracker, "2026-09-01", "2026-09-02").total)).toBeNull()
+  })
+})
+
+describe("emptyRangeReason", () => {
+  it("names the missing folder and how to fix it", () => {
+    expect(emptyRangeReason({ days: 0 }, "/tmp/x/.agentx/usage", false)).toContain("No usage folder at /tmp/x/.agentx/usage")
+  })
+  it("flags a range with no file, so it is not read as zero usage", () => {
+    expect(emptyRangeReason({ days: 0 }, "/a/.agentx/usage", true)).toContain("No usage file in /a/.agentx/usage")
+  })
+  it("is null when the range has data", () => {
+    expect(emptyRangeReason({ days: 3 }, "/a/.agentx/usage", true)).toBeNull()
   })
 })

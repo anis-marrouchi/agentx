@@ -198,9 +198,11 @@ usage
   .option("--baseline <file>", "a file written by --save, shown beside this range")
   .option("--json", "raw JSON output")
   .action(async (opts) => {
-    const { readFileSync, writeFileSync } = await import("fs")
+    const { readFileSync, writeFileSync, existsSync } = await import("fs")
+    const { resolve } = await import("path")
     const { TokenTracker } = await import("@/daemon/token-tracker")
-    const { channelCosts, costPerTask } = await import("@/daemon/usage-channels")
+    const { channelCosts, costPerTask, emptyRangeReason } = await import("@/daemon/usage-channels")
+    type Report = import("@/daemon/usage-channels").ChannelCostReport
 
     const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d))
     if (!isDay(opts.from) || !isDay(opts.to) || opts.from > opts.to) {
@@ -209,7 +211,19 @@ usage
       return
     }
 
-    const report = channelCosts(new TokenTracker(), opts.from, opts.to)
+    // Check before new TokenTracker(): its constructor creates the folder.
+    const usageDir = resolve(process.cwd(), ".agentx/usage")
+    const dirExists = existsSync(usageDir)
+    const report: Report = dirExists
+      ? channelCosts(new TokenTracker(usageDir), opts.from, opts.to)
+      : { from: opts.from, to: opts.to, days: 0, channels: {}, total: { tasks: 0, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, cost: 0 } }
+    const empty = emptyRangeReason(report, usageDir, dirExists)
+    if (empty) {
+      // stderr, so --json output stays parseable; exit 1 so a script cannot read "no data" as "no usage".
+      console.error(chalk.red(`  ${empty}`))
+      process.exitCode = 1
+      if (!dirExists) return
+    }
     if (opts.save) writeFileSync(opts.save, JSON.stringify(report, null, 2))
     let baseline: typeof report | null = null
     if (opts.baseline) {
