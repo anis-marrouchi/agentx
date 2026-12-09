@@ -102,7 +102,7 @@ describe("dayWithLastGood (#2101-state)", () => {
 describe("stale runs stop counting after 30 s (#3201)", () => {
   const U = "http://stalled"
   const t0 = Date.parse("2026-12-09T16:59:00Z")
-  const ok = (): any => ({ id: "mac", name: "MacBook-Local", url: U, reachable: true, agents: [{ id: "coder-agent", runningTasks: [{ id: "c1" }] }, { id: "pm-agent", runningTasks: [] }] })
+  const ok = (): any => ({ id: "mac", name: "MacBook-Local", url: U, reachable: true, agents: [{ id: "coder-agent", active: 1, runningTasks: [{ id: "c1" }] }, { id: "pm-agent", active: 0, runningTasks: [] }] })
   const late = (): any => ({ id: U, name: "MacBook-Local", url: U, reachable: false, error: "timed out", checking: true, agents: [] })
   const target = { name: "MacBook-Local", url: U } as any
   beforeEach(() => resetLiveCaches())
@@ -113,19 +113,20 @@ describe("stale runs stop counting after 30 s (#3201)", () => {
     const old = stillChecking(target, t0 + 60_000)
     expect(old).toMatchObject({ checking: true, stale: true })
     expect(old.agents.map((a: any) => a.id)).toEqual(["coder-agent", "pm-agent"])
-    expect(old.agents.every((a: any) => a.runningTasks.length === 0)).toBe(true)
+    expect(old.agents.every((a: any) => a.runningTasks.length === 0 && a.active === 0)).toBe(true)
   })
 
   it("the full and day views drop old runs the same way", () => {
     withLastGood(U, ok(), t0)
     expect(withLastGood(U, late(), t0 + 10_000).agents[0].runningTasks).toHaveLength(1)
-    expect(withLastGood(U, late(), t0 + 60_000).agents[0].runningTasks).toEqual([])
-    expect(dayWithLastGood(U, late(), t0 + 60_000).agents[0].runningTasks).toEqual([])
+    expect(withLastGood(U, late(), t0 + 10_000).agents[0].active).toBe(1)
+    expect(withLastGood(U, late(), t0 + 60_000).agents[0]).toMatchObject({ active: 0, runningTasks: [] })
+    expect(dayWithLastGood(U, late(), t0 + 60_000).agents[0]).toMatchObject({ active: 0, runningTasks: [] })
   })
 
   it("never changes the stored answer", () => {
     withLastGood(U, ok(), t0)
     stillChecking(target, t0 + 60_000)
-    expect(stillChecking(target, t0 + 1_000).agents[0].runningTasks).toHaveLength(1)
+    expect(stillChecking(target, t0 + 1_000).agents[0]).toMatchObject({ active: 1, runningTasks: [{ id: "c1" }] })
   })
 })

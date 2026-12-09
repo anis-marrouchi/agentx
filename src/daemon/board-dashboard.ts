@@ -2775,11 +2775,11 @@ const lastGoodNode = new Map<string, { node: NodeLive; at: number }>()
  *  5-minute-old run list showed the Hub one agent at work while others ran. */
 const STALE_RUNS_MS = 30_000
 
-/** The agents of a last good answer seen at `at`: their runs dropped once
- *  older than STALE_RUNS_MS (#3201). */
+/** The agents of a last good answer seen at `at`: their runs and `active`
+ *  count dropped once older than STALE_RUNS_MS (#3201). */
 function lastGoodAgents(node: NodeLive, at: number, now: number): NodeLive["agents"] {
   if (now - at <= STALE_RUNS_MS) return node.agents
-  return node.agents.map((a) => ({ ...a, runningTasks: [] }))
+  return node.agents.map((a) => ({ ...a, active: 0, runningTasks: [] }))
 }
 const inflightSnapshots = new Map<string, Promise<LiveSnapshot>>()
 /** A whole live snapshot is reused this long: every open tab and the SSE
