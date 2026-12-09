@@ -94,6 +94,19 @@ export class MidTurnInbox {
     return !!id && this.taken.has(id)
   }
 
+  /** Take back an offer nobody read (#2891). True when it was already
+   *  taken: the reader has it, so the caller must not run it again. */
+  withdraw(id: string): boolean {
+    if (this.taken.has(id)) return true
+    for (const [key, list] of this.byKey) {
+      const left = list.filter((e) => e.id !== id)
+      if (left.length === list.length) continue
+      if (left.length) this.byKey.set(key, left)
+      else this.byKey.delete(key)
+    }
+    return false
+  }
+
   /** The run ended: what it never took goes on its usual way. */
   endRun(runId: string): void {
     for (const [key, list] of this.byKey) {

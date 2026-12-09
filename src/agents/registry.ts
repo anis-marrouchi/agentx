@@ -2507,7 +2507,9 @@ export class AgentRegistry {
         onFollowUp: (p) => { followUp = p },
       })
       if (entry.note) run = { ...run, message: entry.note + run.message }
-      response = await this.executeInLane(key, run, onDelta, onThinking, onEvent, task.message)
+      // No same-work offer from a home (#2891): a forge reply would post
+      // the delivered text as a stray comment.
+      response = await this.executeInLane(key, run, onDelta, onThinking, onEvent)
       // The slot wait after the lane ran out: the lane wait used the budget
       // up, or another run took the slot in the gap (C1). Kept either way.
       if (response.errorKind === "agent_busy" && /slot wait timed out/.test(response.error ?? "")) {
@@ -2608,6 +2610,8 @@ export class AgentRegistry {
     if (!holder || this.config.session?.midTurnMessages === false) return undefined
     if (this.agents.get(agentId)?.def.tier !== "claude-code") return undefined
     const ctx = (task.context ?? {}) as Record<string, any>
+    // A forge comment's answer is posted as a comment: never the delivered text.
+    if (ctx.channel === "gitlab" || ctx.channel === "github") return undefined
     const sender = String(ctx.sender?.name ?? ctx.sender ?? "AgentX")
     const from = `${sender} (on ${key}, from ${ctx.channel ?? "api"}:${ctx.chatId ?? "-"}; no other run will answer it)`
     const e = this.midTurn.offer(midTurnKey(agentId, holder.channel, holder.chatId), "-", message, from)
@@ -2627,8 +2631,9 @@ export class AgentRegistry {
     let offered: string | undefined
     const entry = await this.workLanes.enter(task.agentId, key, currentRoot()?.rootId, task.callerSignal, {
       chat: warmProcessChat(task.context),
-      onHeld: (holder) => { offered = this.offerToLaneHolder(task, key, holder, rawMessage ?? task.message) },
+      onHeld: (holder) => { if (rawMessage) offered = this.offerToLaneHolder(task, key, holder, rawMessage) },
       delivered: () => this.midTurn.isTaken(offered),
+      withdraw: () => !!offered && this.midTurn.withdraw(offered),
     })
     if (entry.delivered) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
     let response: AgentResponse = { content: "", error: "run did not end" }

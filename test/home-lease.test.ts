@@ -488,6 +488,29 @@ describe("same-work queue (#2891)", () => {
     r.cancelRunningTask(holderId, "done")
     await holder.run
   }, 15_000)
+
+  it("B2: a forge comment or a run with a home makes no offer, and runs after the holder", async () => {
+    const { r } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const forge = start(r, { channel: "gitlab", chatId: "noqta/agentx:issue:9", sender: "anis" }, { message: `see ${REQ}` })
+    const homed = start(r, a2a("a2a:reviewer:coder:2", "noqta/agentx#9"), { message: `also ${REQ}` })
+    await tick(1200)
+    expect(r.takeMidTurn("coder", "a2a", "a2a:pm:coder:1")).toEqual([])
+    expect(forge.didStart()).toBe(false)
+    expect(homed.didStart()).toBe(false)
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+    // One request lane: they run one after the other, each as a real run.
+    for (let i = 0; i < 2; i++) {
+      await tick(1500)
+      for (const t of [forge, homed]) if (t.didStart()) r.cancelRunningTask(await t.started, "done")
+    }
+    const [f, h] = await Promise.all([forge.run, homed.run])
+    expect(f.midTurnDelivered).toBeFalsy()
+    expect(h.midTurnDelivered).toBeFalsy()
+    expect(forge.didStart() && homed.didStart()).toBe(true)
+  }, 20_000)
 })
 
 describe("workflow nodes through the real wrapper", () => {

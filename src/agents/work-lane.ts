@@ -102,6 +102,10 @@ export interface LaneEnterOptions {
   onHeld?: (holder: LaneChat | undefined) => void
   /** True once the holder read the message: stop waiting, do not run. */
   delivered?: () => boolean
+  /** The wait ends unread (holder done, time out, abort): take the offer
+   *  back so the holder cannot read it while this runs. True when it was
+   *  read in the meantime: end as delivered. */
+  withdraw?: () => boolean
 }
 
 export class WorkLanes {
@@ -118,14 +122,18 @@ export class WorkLanes {
     const start = this.now()
     const waitMs = this.opts.waitMs ?? LANE_WAIT_MS
     let waited = false
+    let withdrawn = false
+    const deliveredEntry = (): LaneEntry => {
+      this.opts.log?.(`[${agentId}] ${key}: the run on it read this message mid-turn; not run again`)
+      return { note: "", waitedMs: this.now() - start, delivered: true, release: () => {} }
+    }
     for (;;) {
-      if (waited && opts.delivered?.()) {
-        this.opts.log?.(`[${agentId}] ${key}: the run on it read this message mid-turn; not run again`)
-        return { note: "", waitedMs: this.now() - start, delivered: true, release: () => {} }
-      }
+      if (waited && opts.delivered?.()) return deliveredEntry()
       const h = this.holders.get(lane)
       if (!h || (rootId && h.rootId === rootId)) break
       if (signal?.aborted || this.now() - start > waitMs) {
+        withdrawn = true
+        if (waited && opts.withdraw?.()) return deliveredEntry()
         this.opts.log?.(`[${agentId}] ${key}: going ahead beside a run still on it (waited ${Math.round((this.now() - start) / 1000)}s)`)
         // The wait ran out: two runs now do the same work (#1997). A wait
         // the caller cut short (abort) starts no second run of its own.
@@ -142,6 +150,8 @@ export class WorkLanes {
       waited = true
       await Promise.race([h.done, (this.opts.sleep ?? defaultSleep)(1000)])
     }
+    // Leaving the wait unread: one answer per message, never two (#2891).
+    if (waited && !withdrawn && opts.withdraw?.()) return deliveredEntry()
     let resolve!: () => void
     const done = new Promise<void>((r) => { resolve = r })
     const mine: Holder = { rootId, startedAt: this.now(), done, ...(opts.chat ? { chat: opts.chat } : {}) }

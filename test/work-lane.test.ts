@@ -122,6 +122,28 @@ describe("WorkLanes", () => {
     e.release({ text: "ok", ok: true })
   })
 
+  it("takes the offer back when the wait runs out unread, then runs (#2891 B1)", async () => {
+    const lanes = new WorkLanes({ waitMs: 30, sleep: () => new Promise((r) => setTimeout(r, 5)) })
+    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "a2a", chatId: "dlg-1" } })
+    let withdrawn = 0
+    const e = await lanes.enter("devops", REQ, "root-b", undefined, { onHeld: () => {}, delivered: () => false, withdraw: () => { withdrawn++; return false } })
+    expect(withdrawn).toBe(1)
+    expect(e.delivered).toBeUndefined()
+    e.release({ text: "ok", ok: true })
+    holder.release({ text: "done", ok: true })
+  })
+
+  it("ends as delivered when the holder read the offer just as the wait ran out (#2891 B1)", async () => {
+    const lanes = new WorkLanes({ waitMs: 30, sleep: () => new Promise((r) => setTimeout(r, 5)) })
+    const holder = await lanes.enter("devops", REQ, "root-a")
+    const ac = new AbortController()
+    const p = lanes.enter("devops", REQ, "root-b", ac.signal, { onHeld: () => {}, delivered: () => false, withdraw: () => true })
+    ac.abort()
+    const e = await p
+    expect(e.delivered).toBe(true)
+    holder.release({ text: "done", ok: true })
+  })
+
   it("tells nothing about a run that was only queued", async () => {
     const lanes = new WorkLanes()
     const a = await lanes.enter("devops", REQ)
