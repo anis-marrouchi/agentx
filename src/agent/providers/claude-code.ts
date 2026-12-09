@@ -10,6 +10,7 @@ import type {
   ContentBlock,
 } from "./types"
 import { resolveToken, loadAuthConfig } from "@/utils/auth-store"
+import { usageFrom } from "@/usage/side-calls"
 import { execa } from "execa"
 import { tmpdir } from "os"
 import { getLegacyTools } from "../tools/definitions"
@@ -680,6 +681,7 @@ export class ClaudeCodeProvider implements AgentProvider {
       tokensUsed: parsed.usage
         ? (parsed.usage.input_tokens || 0) + (parsed.usage.output_tokens || 0)
         : 0,
+      usage: usageFrom(parsed.usage, parsed.total_cost_usd),
     }
   }
 
@@ -814,6 +816,7 @@ export class ClaudeCodeProvider implements AgentProvider {
       files,
       followUp,
       tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
+      usage: usageFrom(response.usage),
     }
   }
 }

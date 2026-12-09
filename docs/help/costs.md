@@ -141,6 +141,20 @@ Example output (shortened):
 
 Counting only happens inside an AgentX folder (one with `agentx.json` or `.agentx`). Setting the environment variable `AGENTX_NO_TELEMETRY` turns it off.
 
+## See what the daemon's small model calls cost
+
+Besides your agents' work, the daemon makes small model calls of its own: it sorts each message into a work type (the classifier), checks a close against your words, reads a reply for promises, lists what a request asked for, writes card headlines, and reviews finished sessions. We call these *side calls*. AgentX keeps one line per side call in the local database: where it came from (the *site*), the model, how long it took, whether it worked, and the tokens and price the model reported. Lines older than 30 days are deleted. Nothing is sent anywhere.
+
+1. **Terminal:** in the folder with `agentx.json`, run:
+   ```sh
+   agentx usage side-calls
+   ```
+   It shows one row per day and site for the last day: the number of calls, how many failed, the average input and output tokens of a call that worked, the cache tokens read, and the price in dollars.
+2. Optional: look further back with `--days`, for example `agentx usage side-calls --days 7`.
+3. Optional: add `--json` to get the raw rows for a script or a spreadsheet.
+
+The price shows only for calls made through a Claude subscription sign-in; calls through an API key show tokens and `0.00`. Calls through a non-Claude provider show the number of calls and the time, without tokens.
+
 ## When the Claude plan runs out
 
 If your agents use Claude Code with a subscription, the plan has a rolling five-hour and a seven-day limit. Claude Code tells AgentX on every turn how full those windows are. When Claude Code reports a window as **rejected**, AgentX stops starting fresh Claude Code sessions until the window resets, so scheduled jobs do not fail one after another with the same refusal. A conversation that is already open always goes through.
@@ -341,6 +355,7 @@ A project works like an agent: one notice at 80%, and at 100% new runs for that 
 6. **Terminal:** `agentx usage plan` also prints `Claude plan use (read from Claude)` with a line per window and `Read … min ago.`, then either `No run class is held` or a `Holding … runs` line.
 7. **Browser:** the Cost page shows **Monthly budgets** with **Budget for** and **Save**. To try the pause, choose a test agent, type `0.01`, select **Save**, and send it two messages: the first runs, the second is refused with `Monthly budget reached`.
 8. **Terminal:** while that agent is paused, send it a chat message, then run `agentx daemon restart`. Raise its budget on the Cost page: the message runs and its answer reaches the chat.
+9. **Terminal:** after the daemon has handled a few messages, `agentx usage side-calls` prints at least one row, such as a `classifier` or `headline` row with a number of calls.
 
 ## If something is wrong
 
@@ -348,6 +363,7 @@ A project works like an agent: one notice at 80%, and at 100% new runs for that 
 - **`Script not found: …/scripts/token-report.py`:** `agentx usage report` was run outside a copy of the AgentX source code. Go to that folder and run it again.
 - **`Analysis failed. Is Python 3 installed?`:** install Python 3 so that `python3` works in the terminal, then run the report again.
 - **`No surface usage recorded in the last 30 days.`:** nothing has been counted yet. Counting starts once this version has been running for a while, and only inside an AgentX folder. Check that `AGENTX_NO_TELEMETRY` is not set.
+- **`No side calls recorded in the last 1 day(s).`:** the daemon has not made a small model call since it started on this version, or the feature that makes it (the work-type classifier, the request checks, headlines) is off. Send an agent a message, wait a minute, and run it again.
 - **`No tasks recorded yet`:** no agent has run yet on this machine. Send an agent a message first.
 - **The Cost page is empty:** it only counts work done since AgentX started recording on this machine. Pick **All** to see everything it has.
 - **Requests fail with `Credit balance is too low`:** the API key's account has no credits. In the provider's console, add a payment method and buy credits, then try again.
