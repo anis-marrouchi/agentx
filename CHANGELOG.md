@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.402.2](https://github.com/anis-marrouchi/agentx/compare/v0.402.1...v0.402.2) (2026-12-09)
+
+
+### Performance Improvements
+
+* **jobs:** one wake run per agent per hour, listing every due job ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3180](https://github.com/anis-marrouchi/agentx/issues/3180)) ([5ef4b05](https://github.com/anis-marrouchi/agentx/commit/5ef4b05f2030262c6bd2e89893fdbe73ed34e93b))
+
 ## [0.402.1](https://github.com/anis-marrouchi/agentx/compare/v0.402.0...v0.402.1) (2026-12-09)
 
 
