@@ -42,6 +42,8 @@ export const traceFlow: BuiltinAction<TraceFlowInput, TraceFlowOutput> = {
     const db = openDb({ quiet: true })
     const rec = db ? getTrace(db, taskId) : null
     if (!rec) return { found: false, boxes: [], checks: [], gaps: [db ? `No run ${taskId}.` : "The run store is not open."] }
-    return { found: true, ...readRunFlow(rec.task, rec.steps, workspaceOf) }
+    const flow = readRunFlow(rec.task, rec.steps, workspaceOf)
+    // Spread the run and each box into plain objects so they meet the passthrough schemas.
+    return { found: true, ...flow, run: { ...flow.run }, boxes: flow.boxes.map((b) => ({ ...b })) }
   },
 }
