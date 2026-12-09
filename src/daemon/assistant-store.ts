@@ -44,6 +44,10 @@ export interface AssistantThread {
   title: string
   agentId: string
   node: string | null
+  /** The Waiting on you item the conversation is about (`card:<id>`,
+   *  `request:<id>`, #2499 part 1), null for any other conversation. Ask
+   *  again on the same item opens this conversation again. */
+  about: string | null
   createdAt: number
   updatedAt: number
 }
@@ -69,6 +73,8 @@ export class AssistantStore {
     if (!cols.some(c => c.name === "task_id")) db.exec("ALTER TABLE assistant_messages ADD COLUMN task_id TEXT")
     if (!cols.some(c => c.name === "notice")) db.exec("ALTER TABLE assistant_messages ADD COLUMN notice TEXT")
     if (!cols.some(c => c.name === "recap")) db.exec("ALTER TABLE assistant_messages ADD COLUMN recap TEXT")
+    const tcols = db.prepare("PRAGMA table_info(assistant_threads)").all() as Array<{ name: string }>
+    if (!tcols.some(c => c.name === "about")) db.exec("ALTER TABLE assistant_threads ADD COLUMN about TEXT")
     // A turn in flight when the daemon stopped is never coming back; leaving
     // it "pending" would spin the drawer forever.
     db.prepare("UPDATE assistant_messages SET status='error', content=?, notice=NULL WHERE status='pending'")
@@ -82,20 +88,28 @@ export class AssistantStore {
     return (t.length > 60 ? t.slice(0, 59) + "…" : t) || "Untitled"
   }
 
-  createThread(agentId: string, node: string | null, firstMessage: string): AssistantThread {
+  createThread(agentId: string, node: string | null, firstMessage: string, about: string | null = null): AssistantThread {
     const now = Date.now()
     const id = `t${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`
-    this.db.prepare("INSERT INTO assistant_threads VALUES (?,?,?,?,?,?)")
-      .run(id, AssistantStore.titleFrom(firstMessage), agentId, node, now, now)
-    return { id, title: AssistantStore.titleFrom(firstMessage), agentId, node, createdAt: now, updatedAt: now }
+    this.db.prepare(`INSERT INTO assistant_threads (id, title, agent_id, node, created_at, updated_at, about)
+      VALUES (?,?,?,?,?,?,?)`).run(id, AssistantStore.titleFrom(firstMessage), agentId, node, now, now, about)
+    return { id, title: AssistantStore.titleFrom(firstMessage), agentId, node, about, createdAt: now, updatedAt: now }
   }
 
   /** Newest first; `agentId` keeps one agent's conversations, so the Hub
-   *  chat reopens that agent's history when it is picked again (#2101). */
-  listThreads(limit = 30, agentId?: string): Array<AssistantThread & { messages: number }> {
-    const where = agentId ? "WHERE t.agent_id = ?" : ""
-    const args: unknown[] = agentId ? [agentId, limit] : [limit]
-    return this.db.prepare(`SELECT t.id, t.title, t.agent_id AS agentId, t.node,
+   *  chat reopens that agent's history when it is picked again (#2101);
+   *  `about` keeps the ones about one waiting item (#2499 part 1). With an
+   *  agent and no `about`, only plain conversations come back, so the
+   *  agent's normal chat never reopens an item conversation. */
+  listThreads(limit = 30, agentId?: string, about?: string): Array<AssistantThread & { messages: number }> {
+    const conds: string[] = []
+    const args: unknown[] = []
+    if (agentId) { conds.push("t.agent_id = ?"); args.push(agentId) }
+    if (about) { conds.push("t.about = ?"); args.push(about) }
+    else if (agentId) conds.push("t.about IS NULL")
+    const where = conds.length ? "WHERE " + conds.join(" AND ") : ""
+    args.push(limit)
+    return this.db.prepare(`SELECT t.id, t.title, t.agent_id AS agentId, t.node, t.about,
       t.created_at AS createdAt, t.updated_at AS updatedAt,
       (SELECT COUNT(*) FROM assistant_messages m WHERE m.thread_id = t.id) AS messages
       FROM assistant_threads t ${where}
@@ -124,7 +138,7 @@ export class AssistantStore {
   }
 
   thread(id: string): AssistantThread | undefined {
-    return this.db.prepare(`SELECT id, title, agent_id AS agentId, node,
+    return this.db.prepare(`SELECT id, title, agent_id AS agentId, node, about,
       created_at AS createdAt, updated_at AS updatedAt FROM assistant_threads WHERE id=?`).get(id) as any
   }
 

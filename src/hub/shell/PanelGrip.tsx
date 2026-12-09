@@ -81,12 +81,14 @@ export interface PanelGripProps {
   onWidth: (w: number, done: boolean) => void
   onReset: () => void
   onFold: () => void
+  /** What the edge resizes, said to a screen reader; by `id` when not given. */
+  label?: string
 }
 
 /** The edge you drag (orca-design P11): the menu's right edge or the right
  *  column's left one. Double-click: the default width. Focused: ← → move
  *  it 16 px, Enter folds the panel. */
-export function PanelGrip({ id, width, min, max, onWidth, onReset, onFold }: PanelGripProps) {
+export function PanelGrip({ id, width, min, max, onWidth, onReset, onFold, label: said }: PanelGripProps) {
   const [drag, setDrag] = useState(false)
   const from = useRef<{ x: number; w: number } | null>(null)
   // The menu grows to the right, the right column to the left.
@@ -118,7 +120,7 @@ export function PanelGrip({ id, width, min, max, onWidth, onReset, onFold }: Pan
       onFold()
     }
   }
-  const label = id === "nav" ? "Resize the side menu" : "Resize the right column"
+  const label = said ?? (id === "nav" ? "Resize the side menu" : "Resize the right column")
   return (
     <div
       role="separator" aria-orientation="vertical" aria-label={label} title="Drag to resize. Double-click to reset."
