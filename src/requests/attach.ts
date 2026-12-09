@@ -10,6 +10,7 @@ import { RequestTracker, type RequestSettings } from "./tracker"
 import { traceInbound, type InboundLog } from "./checkers/reply"
 import { DriftStore } from "./drift/store"
 import { JobStore } from "@/jobs/store"
+import { JobEventPublisher } from "@/jobs/publisher"
 import { JobDoors, jobsOn, type JobDoorsDeps } from "@/jobs/doors"
 import { isSystemMessage } from "@/jobs/headline"
 import { SlotStore } from "./slot-store"
@@ -34,6 +35,8 @@ export interface AttachedRequests {
   jobs: JobStore
   /** Opens a job for every run that is not the owner's turn (#1861). */
   doors: JobDoors
+  /** Puts every job state move on the bus as `job.state` (#3194). */
+  jobEvents: JobEventPublisher
   /** Work registered in the queue, with its computed due time (#1909). */
   slots: SlotStore
   detach: () => void
@@ -104,6 +107,8 @@ export function attachRequests(
   const jobCompleted = doors.taskCompleted.bind(doors)
   bus.on("task:started", jobStarted)
   bus.on("task:completed", jobCompleted)
+  const jobEvents = new JobEventPublisher(db, bus, log)
+  jobEvents.start()
   return {
     store,
     tracker,
@@ -115,12 +120,14 @@ export function attachRequests(
     drift: new DriftStore(db),
     jobs,
     doors,
+    jobEvents,
     slots: new SlotStore(db),
     detach: () => {
       bus.off("task:started", started)
       bus.off("task:completed", completed)
       bus.off("task:started", jobStarted)
       bus.off("task:completed", jobCompleted)
+      jobEvents.stop()
     },
   }
 }

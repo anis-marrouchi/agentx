@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { ensureColumns } from "@/storage/sqlite"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
+import { ensureJobEvents } from "./outbox"
 
 // --- The job ledger (#1861) ---
 //
@@ -129,6 +130,8 @@ export function ensureJobColumns(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_requests_wake ON requests(wake_at) WHERE wake_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_job_home ON requests(agent_id, home_link) WHERE state = 'job' AND home_link IS NOT NULL;
   `)
+  // Every job state move is logged in the same transaction (#3194).
+  ensureJobEvents(db)
   retireWatcherTable(db)
 }
 
