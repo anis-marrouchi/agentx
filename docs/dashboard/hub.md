@@ -247,7 +247,9 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
    ![Go through them: one item at a time, with what is left](/screenshots/hub-automations/waiting-wizard.png)
 
 6. **Not finished** (below the topics) is one row for the requests your agents stopped before they were done: how many, why they stopped (past due time, no activity, an account limit and so on), how many each agent has and how many are older than a week. Select it to open the list by agent, 3 rows each, then **Show all**; select a request to pick it up again or close it.
-7. **Phone:** the list and the opened item fill the screen.
+7. **Find one:** type in **Search what waits** above the list to keep only the items that hold every word you type: in the title, the question, what is known, the agent's name or the request's id. **Esc** clears it. The chips under it keep one kind (**All**, **Decision**, **Request** and so on, each with its count). While you search or use a chip, **Not finished** opens by itself so no match is hidden. To send someone to one item, use `/hub#page=requests&id=<id>`, with the request's id (`req-…`) or the item's key.
+8. **Agree with many at once:** the chip **Closed as superseded – Agree?** keeps the requests an agent closed because newer work replaced them, which now wait for your yes. A line above the list offers **Agree with all N** for the ones shown (narrow them with the search first). It asks once, then **Close N** closes them. A request that could not be closed is named under it, with the reason. Opened on its own, such a request offers **Agree, close it** or **Disagree: reply on the task**.
+9. **Phone:** the list and the opened item fill the screen.
 
    ![Waiting on you on a phone](/screenshots/hub-automations/waiting-phone.png)
    ![An opened item with choices on a phone](/screenshots/hub-automations/waiting-open-phone.png)

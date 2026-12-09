@@ -88,6 +88,65 @@ export function waitingKind(kind: string): string {
 /** Where an item opens in the shell. */
 export const waitingHref = (key?: string) => buildHash({ page: "home", pane: "waiting", open: key })
 
+/** An item by its key or by the id after the key's kind (`req-…` for
+ *  `request:req-…`), as `/hub#page=requests&id=<id>` names it (#3092). */
+export function waitingFind(items: readonly WaitingItem[], id: string | null | undefined): WaitingItem | undefined {
+  if (!id) return undefined
+  return items.find((i) => i.key === id) ?? items.find((i) => i.key.slice(i.key.indexOf(":") + 1) === id)
+}
+
+/** `/hub#page=requests&id=<id>` opens that one item in Waiting on you
+ *  (#3092); null for any other address, or where the shell is not drawn. */
+export function requestLinkHash(hash: string, pages: readonly string[]): string | null {
+  const q = new URLSearchParams(hash.replace(/^#/, ""))
+  if (q.get("page") !== "requests" || !pages.includes("home")) return null
+  return waitingHref(q.get("id") || undefined)
+}
+
+/** A request its agent closed as superseded, which the check handed to the
+ *  owner with one question (requests/owner-check.ts supersededAsk). */
+export function waitingSuperseded(item: Pick<WaitingItem, "kind" | "ask">): boolean {
+  return item.kind === "request" && /^Closed as superseded by /.test(item.ask ?? "")
+}
+
+export const SUPERSEDED = "superseded"
+/** The chip an item counts under: its kind, or "superseded". */
+export const waitingChipOf = (item: WaitingItem): string => (waitingSuperseded(item) ? SUPERSEDED : item.kind)
+
+export interface WaitingChip { id: string; label: string; n: number }
+
+/** All, then one chip per kind in the list (most first), and the requests
+ *  closed as superseded last, under their own question. */
+export function waitingChips(items: readonly WaitingItem[]): WaitingChip[] {
+  const n = new Map<string, number>()
+  for (const i of items) n.set(waitingChipOf(i), (n.get(waitingChipOf(i)) ?? 0) + 1)
+  const kinds = [...n.keys()].filter((k) => k !== SUPERSEDED).sort((a, b) => n.get(b)! - n.get(a)! || a.localeCompare(b))
+  return [
+    { id: "", label: "All", n: items.length },
+    ...kinds.map((k) => ({ id: k, label: waitingKind(k), n: n.get(k)! })),
+    ...(n.has(SUPERSEDED) ? [{ id: SUPERSEDED, label: "Closed as superseded – Agree?", n: n.get(SUPERSEDED)! }] : []),
+  ]
+}
+
+/** The items under a chip whose words hold the search, in any case: title,
+ *  question, need, facts, what was said, the agent's id and name, the key. */
+export function waitingFilter(items: readonly WaitingItem[], chip: string, search: string, nameOf: (id: string) => string = (id) => id): WaitingItem[] {
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  return items.filter((i) => {
+    if (chip && waitingChipOf(i) !== chip) return false
+    if (!words.length) return true
+    const hay = [i.title, i.ask, i.need, i.facts, i.said, i.agent, i.agent ? nameOf(i.agent) : "", i.key].join(" ").toLowerCase()
+    return words.every((w) => hay.includes(w))
+  })
+}
+
+/** Agree with a close as superseded: the owner closes the request, as its
+ *  "Yes: close it" says. Not the decide call, which only answers a request
+ *  that needs attention (approvals/inbox.ts). */
+export function agreeCall(item: Pick<WaitingItem, "key">): { path: string; body: { id: string; action: "drop"; reason: string } } {
+  return { path: "/api/admin/wall/request/close", body: { id: item.key.slice("request:".length), action: "drop", reason: "The owner agreed it was superseded." } }
+}
+
 /** A request's id, so its task opens in Tasks; null for any other kind. */
 export function waitingTaskId(item: Pick<WaitingItem, "key" | "kind">): string | null {
   return item.key.startsWith("request:") ? item.key.slice("request:".length) || null : null
@@ -138,8 +197,9 @@ export function byUrgent(a: WaitingItem, b: WaitingItem): number {
 }
 
 /** A request its agent stopped before it was done ("Not finished"), not
- *  a request whose agent asked the owner a question (#3275). */
-export const notFinished = (i: Pick<WaitingItem, "kind" | "can">) => i.kind === "request" && i.can?.answer !== false
+ *  a request whose agent asked the owner a question (#3275), nor one closed
+ *  as superseded (#3092). */
+export const notFinished = (i: Pick<WaitingItem, "kind" | "ask" | "can">) => i.kind === "request" && i.can?.answer !== false && !waitingSuperseded(i)
 
 /** One step of the wizard: one item (with the copies its answer also
  *  goes to, #3275), or every "Not finished" request at once. */
@@ -240,9 +300,11 @@ const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}#]+/gu, " ").tr
 /** Two items are the same when they are the same kind from the same agent
  *  and say the same thing: the same title, or the same home with the same
  *  question. Two agents asking the same title are two rows: one answer must
- *  not reach an agent that did not ask (#3275 PR 3). */
+ *  not reach an agent that did not ask (#3275 PR 3). A request closed as
+ *  superseded is never the same as one still to do: agreeing with the first
+ *  must not close the second (#3092). */
 function sameKey(i: WaitingItem): string {
-  return `${i.kind}|${i.agent ?? ""}|${flat(i.title)}`
+  return `${waitingChipOf(i)}|${i.agent ?? ""}|${flat(i.title)}`
 }
 
 /** The items, each asked once: copies fold into the first (oldest) one. */
@@ -250,7 +312,7 @@ export function collapseSame(items: WaitingItem[]): WaitingEntry[] {
   const out: WaitingEntry[] = []
   const at = new Map<string, WaitingEntry>()
   for (const i of items) {
-    const keys = [sameKey(i), ...(i.home && i.ask ? [`${i.kind}|${i.agent ?? ""}|${i.home}|${flat(i.ask)}`] : [])]
+    const keys = [sameKey(i), ...(i.home && i.ask ? [`${waitingChipOf(i)}|${i.agent ?? ""}|${i.home}|${flat(i.ask)}`] : [])]
     const hit = keys.map((k) => at.get(k)).find(Boolean)
     if (hit) { hit.copies.push(i); for (const k of keys) at.set(k, hit); continue }
     const e: WaitingEntry = { item: i, copies: [] }
@@ -415,8 +477,9 @@ export function requestsSummary(items: WaitingItem[], now = Date.now()): Request
 }
 
 /** Why an item waits on the owner and the one thing to do, by kind. */
-export function waitingWhy(item: Pick<WaitingItem, "kind" | "agent">): string {
+export function waitingWhy(item: Pick<WaitingItem, "kind" | "agent" | "ask">): string {
   const who = item.agent || "An agent"
+  if (waitingSuperseded(item)) return `${who} closed it because newer work replaced it. Agree closes it for good; to disagree, reply on its task.`
   switch (item.kind) {
     case "schedule": return `${who} may not start a job on a timer without your yes. Yes starts it, no drops the request.`
     case "request": return `${who} stopped before it was done. Pick it up again sends it back; close it ends it. Nothing closes by itself.`
