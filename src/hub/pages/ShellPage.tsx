@@ -54,6 +54,7 @@ import { WikiPane } from "./ShellWiki"
 import { SessionsPane } from "./ShellSessions"
 import { UsagePane } from "./ShellUsage"
 import { IdeasPane } from "./ShellIdeas"
+import { QueuePane } from "./ShellQueue"
 import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
@@ -475,6 +476,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "sessions": return <SessionsPane phoneBar={bar} />
     case "usage": return <UsagePane agents={props.agents} phoneBar={bar} />
     case "ideas": return <IdeasPane open={props.openTask ?? null} phoneBar={bar} />
+    case "queue": return <QueuePane phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane
