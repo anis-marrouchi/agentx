@@ -1,8 +1,15 @@
 #!/usr/bin/env tsx
-import { TokenTracker } from "../daemon/token-tracker"
+import { existsSync } from "fs"
+import { resolve } from "path"
+import { TokenTracker, usageDir } from "../daemon/token-tracker"
 
 const date = process.argv[2] // optional: specific date (YYYY-MM-DD)
-const tracker = new TokenTracker()
+const dir = usageDir()
+if (!existsSync(dir)) {
+  console.error(`No usage folder at ${dir}. Start the daemon once, or set AGENTX_ROOT to the AgentX folder.`)
+  process.exit(1)
+}
+const tracker = new TokenTracker(dir, { create: false })
 const report = tracker.generateDailyReport(date)
 
 if (!report || report.totalTasks === 0) {
@@ -10,7 +17,7 @@ if (!report || report.totalTasks === 0) {
   process.exit(0)
 }
 
-tracker.appendToTokenCosts(report)
+tracker.appendToTokenCosts(report, resolve(dir, "..", "TOKEN_COSTS.md"))
 
 const fmt = (n: number) => n < 0.01 ? n.toFixed(4) : n.toFixed(2)
 
