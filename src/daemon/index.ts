@@ -79,6 +79,8 @@ import { TelegramAdapter, TELEGRAM_ALLOW_EVERYONE } from "@/channels/telegram"
 import { WhatsAppAdapter } from "@/channels/whatsapp"
 import { GitLabAdapter, gitlabErrorDetail } from "@/channels/gitlab"
 import { sendAnswer, type PostingIdentity } from "./send-answer"
+import { announceInTalk } from "@/notify/talk-announce"
+import { mainChannelLine } from "@/notify/main-channel"
 import { GitHubAdapter, parseWebhookBody } from "@/channels/github"
 import { issueHomeLinks, type CiStillRed } from "@/channels/ci-fix"
 import { recordCiStillRedStep } from "@/channels/ci-still-red"
@@ -4316,8 +4318,18 @@ export class AgentXDaemon {
       idleSeconds: this.native.idle ? () => this.native.idle!.seconds() : undefined,
       focus: async () => (await this.native.focus?.active()) ?? null,
       inCall: () => this.calls?.inCall() ?? null,
+      talks: () => (this.voiceLive?.talks() ?? []).map((t) => t.agentId),
       log: this.log,
     })
+    // An agent's message to the owner while he talks live waits for a
+    // pause in that talk (#3181); said, its told row is seen via voice.
+    this.router.setTalkAnnouncer((a, sendOn) => announceInTalk(a, {
+      talks: () => this.voiceLive?.talks() ?? [],
+      agentName: (id) => this.config.agents[id]?.name || id,
+      heard: () => { if (a.rowId !== undefined) reach.marks.seen([a.rowId], "voice") },
+      sendOn,
+      log: this.log,
+    }))
     this.reachTimer = setInterval(() => { void reach.tick() }, 60_000)
     this.reachTimer.unref?.()
     return reach
@@ -5682,6 +5694,7 @@ export class AgentXDaemon {
         return { kept: { told: d.verdict, key: d.key } }
       }
       told.passed = true
+      told.rowId = d.rowId
       row = d.rowId
     }
     return { told, failed: () => { if (row !== undefined) gate?.outcome(row, "failed") } }
@@ -10072,6 +10085,10 @@ export class AgentXDaemon {
               throw e
             })
             const answer = sendAnswer(messageId, { channel: body.channel as string, agentId: body.agentId as string | undefined, identity: this.postingIdentity(body.channel as string, body.agentId as string | undefined) })
+            // To the owner: say which channel he is on now (#3181).
+            if (this.reach && this.ownerGate?.isOwnerAddress(String(body.channel), String(body.chatId))) {
+              answer.body.mainChannel = mainChannelLine(this.reach.mainChannel(), (id) => this.config.agents[id]?.name || id)
+            }
             this.json(res, answer.status, answer.body)
           } catch (e: any) {
             // A down channel is refused with its reason (#1138 step B).

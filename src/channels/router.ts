@@ -45,6 +45,7 @@ import { droppedNoteText, leftBehindNoteText, leftBehindOfTask, offlineNoteText,
 import { isSshNode } from "@/agents/ssh-run"
 import { changeSourceOf } from "@/agents/task-worktrees"
 import { ClaimHold } from "@/gates/claim-hold"
+import { TALK_MESSAGE_PREFIX, type TalkAnnouncer } from "@/notify/talk-announce"
 
 /** A send refused because its channel is down (#1138 step B). */
 export class ChannelDownError extends Error {
@@ -236,6 +237,15 @@ export class MessageRouter {
    *  addresses is recorded, repeats and nags are kept back. */
   setOwnerGate(gate: OwnerGate | null): void {
     this.ownerGate = gate
+  }
+
+  /** Hands an agent's message to the owner's open live voice talk (#3181).
+   *  True: a talk took it, and calls `sendOn` if the talk ends before it is
+   *  said. Unset: nothing is handed to a talk. */
+  private talkAnnouncer: TalkAnnouncer | null = null
+
+  setTalkAnnouncer(fn: TalkAnnouncer | null): void {
+    this.talkAnnouncer = fn
   }
 
   /** The courtesy-close gate (#1892). Unset: no message is judged. */
@@ -712,6 +722,21 @@ export class MessageRouter {
         return
       }
       toldRow = d.rowId
+    }
+    // The owner is in a live voice talk (#3181): an agent's message to his
+    // own address waits for a pause in the talk instead. Only plain text.
+    if (this.talkAnnouncer && gate && msg.agentId && !msg.told?.announced && !msg.media && !msg.buttons && !msg.poll
+      && gate.isOwnerAddress(msg.channel, msg.chatId)) {
+      const original = msg
+      const rowId = toldRow ?? msg.told?.rowId
+      const { title, body } = splitTitle(msg.text)
+      const talkAgent = this.talkAnnouncer({ from: msg.agentId, title, text: body, rowId }, async () => {
+        await this.sendOutbound({ ...original, told: { ...original.told, passed: true, announced: true } }, { ...opts, idempotencyKey: undefined })
+      })
+      if (talkAgent) {
+        this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: waits for a pause in the live voice talk with ${talkAgent}: ${title.slice(0, 80)}`)
+        return `${TALK_MESSAGE_PREFIX}${talkAgent}`
+      }
     }
     const { told: toldMeta, ...wire } = msg
     msg = wire
