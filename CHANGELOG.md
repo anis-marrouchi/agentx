@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.411.0](https://github.com/anis-marrouchi/agentx/compare/v0.410.4...v0.411.0) (2026-12-09)
+
+
+### Features
+
+* **channels:** Slack who-may-write field in Settings and a doctor check ([#2118](https://github.com/anis-marrouchi/agentx/issues/2118) PR 2) ([#3232](https://github.com/anis-marrouchi/agentx/issues/3232)) ([bb23dd6](https://github.com/anis-marrouchi/agentx/commit/bb23dd6a19a619d87126ce9e5cd4b672769a0eaf))
+* **hub:** UI by default for data-shaped Hub chat answers, labelled made-up examples ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) step 2 PR 2) ([#3217](https://github.com/anis-marrouchi/agentx/issues/3217)) ([31de300](https://github.com/anis-marrouchi/agentx/commit/31de300962d682c6ad8a5b5cd368d86eac0b6eb2))
+
 ## [0.410.4](https://github.com/anis-marrouchi/agentx/compare/v0.410.3...v0.410.4) (2026-12-09)
 
 
