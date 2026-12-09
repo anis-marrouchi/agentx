@@ -1,6 +1,6 @@
 # Configuration: channels
 
-The `channels` section of `agentx.json` turns on the apps your agents talk through: Telegram, WhatsApp, GitLab, GitHub, phone app notifications (push), ntfy and browser calls (WebRTC). This page lists every field. For the other sections, see the [Configuration reference](./config.md); for what each channel does, see [Channels](./channels.md).
+The `channels` section of `agentx.json` turns on the apps your agents talk through: Telegram, WhatsApp, Slack, email, GitLab, GitHub, phone app notifications (push), ntfy and browser calls (WebRTC). This page lists every field. For the other sections, see the [Configuration reference](./config.md); for what each channel does, see [Channels](./channels.md).
 
 Every channel is off until you set its `enabled` to `true`. Put secrets in `.env` and point to them with `${VARIABLE}` references.
 
@@ -90,6 +90,34 @@ Set up with `agentx connect email`, or **Settings › Channels › Email**. Step
 | `channels.email.accounts.<id>.send` | `"approve"` \| `"auto"` | `"approve"` | `approve`: each reply waits in Approvals (`email:<id>`) until you send it. `auto`: replies are sent as soon as the agent writes them. |
 
 Only mail that arrives after the first read is answered. The mailbox is never changed: where AgentX got to is kept in `.agentx/email/`, with each customer's thread and the waiting replies.
+
+## Slack
+
+One Slack bot per machine, over Socket Mode: the daemon opens the connection to Slack, so the machine needs no public address. The bot answers direct messages, channel messages that `@`-mention it, and later replies in a thread it is in. Each thread is its own conversation. Write `@agent` in the message to pick an agent; otherwise `agentBinding` answers.
+
+The Slack app needs Socket Mode turned on, an app-level token with `connections:write`, and these bot scopes: `app_mentions:read`, `chat:write`, `channels:history`, `groups:history`, `im:history`, `im:read`, `users:read`, `reactions:write`. Subscribe the bot to the events `app_mention`, `message.im`, `message.channels` and `message.groups`, then invite the bot to the channels it should read.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `channels.slack.enabled` | boolean | `false` | Turns the Slack channel on. |
+| `channels.slack.botToken` | string | required | The bot token (`xoxb-…`). Only as `${SLACK_BOT_TOKEN}`, with the value in `.env`; a token written in `agentx.json` is refused when the config loads. |
+| `channels.slack.appToken` | string | required | The app-level token (`xapp-…`) for Socket Mode. Only as `${SLACK_APP_TOKEN}`. |
+| `channels.slack.agentBinding` | string | — | The agent that answers when no `@agent` is named. Unset: only messages that name an agent are answered. |
+| `channels.slack.allowFrom` | list of strings | — | Who may write: Slack user IDs (`U…`), your workspace's team ID (`T…`) for everyone in it, or `"*"` for anyone who can reach the bot. Unset or empty, every message is ignored (closed by default). |
+| `channels.slack.channels` | list of strings | — | Only read these channel IDs (`C…`, `G…`). Unset: every channel the bot was invited to. Direct messages are not limited by it. |
+| `channels.slack.threadFollowUps` | boolean | `true` | Answer later replies in a thread the bot is in without a new `@`-mention. |
+
+```json
+"slack": {
+  "enabled": true,
+  "botToken": "${SLACK_BOT_TOKEN}",
+  "appToken": "${SLACK_APP_TOKEN}",
+  "agentBinding": "helper",
+  "allowFrom": ["REPLACE-WITH-YOUR-TEAM-ID"]
+}
+```
+
+If Slack refuses a token (revoked or wrong), the channel stops, sends are refused with the reason, and you get one notice. Messages sent while the connection is down are not fetched afterwards.
 
 ## WhatsApp triage
 
@@ -499,11 +527,14 @@ The call bot joins a call, writes down what is said and posts it to a chat. It d
 2. **Terminal:** run `agentx config get channels.telegram.enabled` (or the field you changed). It prints the new value.
 3. **Terminal:** restart the daemon, then send the agent a test message on that channel. It answers.
 4. **GitLab:** ask an agent that has its own GitLab token to comment on an issue with `glab`. The comment shows under that agent's GitLab user.
-5. **GitLab, with `readyFlow` set:** mark a test merge request Ready. The daemon log shows `[mr-flow] <project>!<number>: handed to <reviewer>`.
+5. **Slack:** after a restart, `agentx daemon logs` shows `[slack] signed in as …`. Send the bot a direct message; it answers in the same chat.
+6. **GitLab, with `readyFlow` set:** mark a test merge request Ready. The daemon log shows `[mr-flow] <project>!<number>: handed to <reviewer>`.
 
 ## If something is wrong
 
 - **`config check` names a field:** fix that field. A `required` field in the tables above is missing.
+- **Slack ignores every message:** `agentx daemon logs` shows `[slack] dropped: sender … not in allowFrom`. Add that user ID or your team ID to `channels.slack.allowFrom`. `channel message without a mention` means the message did not `@`-mention the bot.
+- **Slack says `token refused`:** the token in `.env` was revoked or is the wrong kind. Put a new `xoxb-` token in `SLACK_BOT_TOKEN` and the `xapp-` token in `SLACK_APP_TOKEN`, then restart the daemon.
 - **Telegram ignores every message:** neither the account's `allowFrom` nor `channels.telegram.policy.allowFrom` is set, or your id isn't in it.
 - **Telegram logs `409 Conflict`:** two daemons read the same bot. Set `pollInbound` to `false` on the machine that shouldn't read it.
 - **A GitHub issue starts no run:** the daemon log says why, with a line such as `skipped: action="labeled" not in channels.github.issueActions`. Add the change to `issueActions` or to the project rule's `actions` list.
