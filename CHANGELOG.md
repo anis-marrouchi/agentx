@@ -2,6 +2,17 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.400.1](https://github.com/anis-marrouchi/agentx/compare/v0.400.0...v0.400.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **docs:** demo seed card question in plain words, so the Hub page check seeds again ([#3153](https://github.com/anis-marrouchi/agentx/issues/3153)) ([c625470](https://github.com/anis-marrouchi/agentx/commit/c62547092243239a01b995ec21a50453f7cd61bb))
+* **history:** name workspace commits after the work, not the daemon nudge ([#3098](https://github.com/anis-marrouchi/agentx/issues/3098)) ([#3099](https://github.com/anis-marrouchi/agentx/issues/3099)) ([0db472e](https://github.com/anis-marrouchi/agentx/commit/0db472e2d8b30b23effa06139c11dc336012e2bf))
+* **hub:** Projects pane refuses unknown agent ids, Other opens No project ([#2454](https://github.com/anis-marrouchi/agentx/issues/2454)) ([#3024](https://github.com/anis-marrouchi/agentx/issues/3024)) ([a079c84](https://github.com/anis-marrouchi/agentx/commit/a079c84dd10eebff82b0d6ed9335c52a3350b553))
+* **orb:** stopping a live talk while it opens no longer cuts off the next talk ([#3112](https://github.com/anis-marrouchi/agentx/issues/3112)) ([#3114](https://github.com/anis-marrouchi/agentx/issues/3114)) ([ea266f2](https://github.com/anis-marrouchi/agentx/commit/ea266f2d5e7b2e07d39cdff3702be35f035e9daf))
+* **requests:** retry failed job headlines and name older open jobs ([#3018](https://github.com/anis-marrouchi/agentx/issues/3018)) ([79ece8e](https://github.com/anis-marrouchi/agentx/commit/79ece8e17abdf1435460ec9fb9e95e274b0f0e66))
+
 ## [0.400.0](https://github.com/anis-marrouchi/agentx/compare/v0.399.2...v0.400.0) (2026-12-09)
 
 
