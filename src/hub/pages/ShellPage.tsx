@@ -59,6 +59,7 @@ import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas
 import { useOpenIncidents } from "../IncidentToasts"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
+import type { LocalRow } from "../local-sessions"
 import {
   AfSkeletonRows, Button, EmptyState, Icon, Popover, PopoverContent, PopoverTrigger, Sheet, SheetContent, SheetTitle,
   Tooltip, TooltipContent, TooltipTrigger, cn,
@@ -243,8 +244,10 @@ const ABOUT_SUGGESTIONS = ["What do you suggest, and why?", "What happens if I s
 
 /** The centre: the agent in view's newest conversation and the writing box.
  *  `agents` and `onSwitch`: the answer labels' agent picker (#2721). */
-export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, about, pinned, headerEnd, marker }: {
+export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, about, pinned, headerEnd, marker, sessions }: {
   agent?: ShellAgent; agents?: ShellAgent[]; onSwitch?: (id: string) => void; asks?: HaAsk[]; phoneBar?: ReactNode; onThread?: (id: string | null) => void
+  /** The coding sessions open on this Mac, in the title's switch list (#2109 S2). */
+  sessions?: LocalRow[]
   /** Ask the agent about a waiting item (#2499 part 1): its key, sent as
    *  `about`; the conversation about it opens again. `pinned` shows above
    *  the turns, `headerEnd` at the end of the bar, `marker` under an answer. */
@@ -376,7 +379,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
         <h1 className="flex min-w-0 flex-1 items-center text-sm font-medium">
-          {agent ? <AgentSwitch agent={agent} agents={agents} pictures={pictures} onSwitch={onSwitch} size="title" /> : "Chat"}
+          {agent ? <AgentSwitch agent={agent} agents={agents} pictures={pictures} onSwitch={onSwitch} size="title" sessions={sessions} /> : "Chat"}
         </h1>
         {headerEnd}
       </header>
@@ -445,6 +448,8 @@ export function RightTabs({ threadId = null, inSheet = false }: { threadId?: str
 // --- The shell ---
 
 export interface SimpleShellProps extends SideMenuProps {
+  /** The coding sessions open on this Mac (#2109), for the chat's switch list. */
+  localRows?: LocalRow[]
   /** The agents of this Hub, for the chat (/api/agents). Without `model`,
    *  the menu lists them as not working today. */
   agents?: ShellAgent[]
@@ -482,7 +487,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     default: return (
       <AgentPane
         key={current?.id} agent={current} row={row} phoneBar={bar} onThread={onThread}
-        agents={props.agents} onSwitch={props.onSwitch} chatFirst={!!current && switched === current.id}
+        agents={props.agents} onSwitch={props.onSwitch} chatFirst={!!current && switched === current.id} sessions={props.localRows}
       />
     )
   }
@@ -492,16 +497,16 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
  *  questions opens on its latest conversation, read only, until New Hub
  *  chat; the others open the Hub chat. A working agent never gets here: its
  *  row opens its live run (ShellPage onAgent). */
-function AgentPane({ agent, row, phoneBar, onThread, agents, onSwitch, chatFirst = false }: {
+function AgentPane({ agent, row, phoneBar, onThread, agents, onSwitch, chatFirst = false, sessions }: {
   agent?: ShellAgent; row?: HaRow; phoneBar: ReactNode; onThread: (id: string | null) => void
-  agents?: ShellAgent[]; onSwitch?: (id: string) => void
+  agents?: ShellAgent[]; onSwitch?: (id: string) => void; sessions?: LocalRow[]
   /** Picked from an answer's label: the next message goes to it, so the chat opens (#2721). */
   chatFirst?: boolean
 }) {
   const [hub, setHub] = useState(chatFirst)
   // Decided when the agent is picked: a refresh of the rows does not swap the pane.
   const [opens] = useState(() => rowOpens(row))
-  const chat = <ShellChat agent={agent} agents={agents} onSwitch={onSwitch} asks={row?.state === "needs" ? row.asks : undefined} phoneBar={phoneBar} onThread={onThread} />
+  const chat = <ShellChat agent={agent} agents={agents} onSwitch={onSwitch} asks={row?.state === "needs" ? row.asks : undefined} phoneBar={phoneBar} onThread={onThread} sessions={sessions} />
   if (!agent || !row || hub || opens !== "latest") return chat
   return (
     <LatestConversation
@@ -733,13 +738,13 @@ export default function ShellPage({ params }: HubPageProps) {
   // fails, the side menu is the default list. A saved menu.json that can't
   // be parsed reads back as the "everything" preset (hub-menu.ts read()).
   const menu = useQuery({ queryKey: MENU_QUERY_KEY, queryFn: () => apiGet<MenuReply>(MENU_API), enabled: boot.owner })
-  // The Claude Code sessions open on this Mac (#2109 S1), the owner's only.
+  // The coding sessions open on this Mac (#2109 S1, S2), the owner's only.
   const localRows = useLocalSessions(boot.owner)
   const localOpen = pane === "mac" ? open ?? undefined : undefined
   const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} incidents={incidents} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} incidents={incidents} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local} localRows={localRows}
       pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
     />
   )

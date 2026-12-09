@@ -964,6 +964,8 @@ Wire the attach hooks into ~/.claude/settings.json (one time, all sessions).
 | `--path <file>` | — | Settings file to patch (default: ~/.claude/settings.json). |
 | `--no-guard` | — | Skip the PreToolUse guard hook (not recommended). |
 | `--root <dir>` | — | Daemon folder the guard reads its rules from (default: the folder the daemon runs in). |
+| `--codex` | — | Also add status-only hooks to ~/.codex/hooks.json, so Codex sessions show in the Hub. |
+| `--gemini` | — | Also add status-only hooks to ~/.gemini/settings.json, so Gemini CLI sessions show in the Hub. |
 
 ### `agentx attach uninstall`
 
@@ -973,6 +975,8 @@ Remove the attach hooks from ~/.claude/settings.json.
 |---|---|---|
 | `--path <file>` | — | Settings file to patch (default: ~/.claude/settings.json). |
 | `--remove-guard` | — | Also remove the PreToolUse guard hook. |
+| `--codex` | — | Remove only the Codex status hooks from ~/.codex/hooks.json; the Claude Code hooks stay. |
+| `--gemini` | — | Remove only the Gemini CLI status hooks from ~/.gemini/settings.json; the Claude Code hooks stay. |
 
 ## monitor
 

@@ -1,4 +1,4 @@
-// --- "On this Mac": the Claude Code sessions open on this machine (#2109 S1) ---
+// --- "On this Mac": the coding sessions open on this machine (#2109 S1, S2) ---
 //
 // The data side of the side menu's "On this Mac" group (shell/LocalSessions.tsx)
 // and of its read-only thread in the centre (pages/ShellLocalSession.tsx).
@@ -12,10 +12,12 @@ export const LOCAL_SESSIONS_KEY = ["hub-local-sessions"] as const
 export const LOCAL_PANE = "mac"
 
 export type LocalState = "working" | "done" | "idle"
+/** Claude Code since S1; Codex and Gemini CLI once their status hooks are in (S2). */
+export type LocalTool = "claude" | "codex" | "gemini"
 
 export interface LocalRow {
   sessionId: string
-  tool: "claude"
+  tool: LocalTool
   folder: string
   model?: string
   state: LocalState
@@ -53,14 +55,18 @@ export function localStateWord(s: LocalState): string {
 }
 
 /** What the row says under its name: the state and the tool. */
-export function localLine(r: LocalRow): string {
-  const tool = "Claude Code"
-  return localStateWord(r.state) + " · " + tool + (r.model ? " · " + shortModel(r.model) : "")
+export function localLine(r: Pick<LocalRow, "state" | "tool" | "model">): string {
+  return localStateWord(r.state) + " · " + toolName(r.tool) + (r.model ? " · " + shortModel(r.model) : "")
+}
+
+/** The tool's own name, as people know it. An unknown one reads as Claude Code, the S1 default. */
+export function toolName(t: LocalTool | undefined): string {
+  return t === "codex" ? "Codex" : t === "gemini" ? "Gemini CLI" : "Claude Code"
 }
 
 /** The row's name: its folder, or the tool when the hook gave no folder (no ids, orca-design W6). */
-export function localName(r: Pick<LocalRow, "folder">): string {
-  return r.folder || "Claude Code session"
+export function localName(r: Pick<LocalRow, "folder"> & { tool?: LocalTool }): string {
+  return r.folder || toolName(r.tool) + " session"
 }
 
 /** "claude-opus-4-5-20251101" → "opus-4-5"; anything else as it is. */

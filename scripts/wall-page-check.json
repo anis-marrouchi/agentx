@@ -1,5 +1,5 @@
 {
-  "$comment": "Hub views the shared page check opens (#1454). A new Hub view adds one line: name, the hash path, and a selector that exists once the view has drawn. scripts/wall-page-check.mjs opens each at 390 px and at desktop width. old-address opens the Hub's old /wall address, which redirects to /hub (#1485); old-approvals opens /approvals, which redirects to Needs you (#1440). react-* load the React Hub (#2218, ?react=1): the component catalog, and three old views with the React app loaded, which must look the same as without it (condition C1). settings-opens-new also loads React: #page=settings redirects to the new Settings only when the React app is there to draw it (#2101). react-tasks-old-open: an old in-pane task address opens the Task page chat (#2101 R18). on-this-mac opens a Claude Code session seeded by scripts/seed-local-sessions.mjs, read only, with the On this Mac group in the menu (#2109).",
+  "$comment": "Hub views the shared page check opens (#1454). A new Hub view adds one line: name, the hash path, and a selector that exists once the view has drawn. scripts/wall-page-check.mjs opens each at 390 px and at desktop width. old-address opens the Hub's old /wall address, which redirects to /hub (#1485); old-approvals opens /approvals, which redirects to Needs you (#1440). react-* load the React Hub (#2218, ?react=1): the component catalog, and three old views with the React app loaded, which must look the same as without it (condition C1). settings-opens-new also loads React: #page=settings redirects to the new Settings only when the React app is there to draw it (#2101). react-tasks-old-open: an old in-pane task address opens the Task page chat (#2101 R18). on-this-mac opens a Claude Code session seeded by scripts/seed-local-sessions.mjs, read only, with the On this Mac group in the menu (#2109); on-this-mac-codex opens the seeded Codex session (#2109 S2).",
   "views": [
     { "name": "feed", "path": "/hub#status=", "ready": "#wall-feed > *" },
     { "name": "list", "path": "/hub#status=&view=list", "ready": "#wall-list > *" },
@@ -41,6 +41,7 @@
     { "name": "react-tasks", "path": "/hub?react=1#page=home&pane=tasks", "ready": "[data-shell=tasks] a[data-task]" },
     { "name": "react-tasks-old-open", "path": "/hub?react=1#page=home&pane=tasks&open=req-docs-plan", "ready": "[data-slot=task-chat] [data-slot=task-composer]" },
     { "name": "react-ideas", "path": "/hub?react=1#page=home&pane=ideas", "ready": "[data-shell=ideas] [data-ideas=capture]" },
-    { "name": "on-this-mac", "path": "/hub?react=1#page=home&pane=mac&open=demo-cc-shop", "ready": "[data-shell=local-session] [data-shell=local-turn]" }
+    { "name": "on-this-mac", "path": "/hub?react=1#page=home&pane=mac&open=demo-cc-shop", "ready": "[data-shell=local-session] [data-shell=local-turn]" },
+    { "name": "on-this-mac-codex", "path": "/hub?react=1#page=home&pane=mac&open=demo-codex-api", "ready": "[data-shell=local-session] [data-shell=local-turn] [data-role=assistant]" }
   ]
 }
