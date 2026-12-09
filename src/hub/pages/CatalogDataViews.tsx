@@ -37,9 +37,9 @@ const STEP_TITLES: Record<string, string> = {
   collect: "Collect requests", link_check: "link check", reply_check: "reply check", done: "Finish",
 }
 
-/** The daemon's /usage/plan reading at NOW. */
+/** The daemon's /usage/plan reading at NOW; the week's rate measured from the stored readings (#3137). */
 const USAGE = [{ name: "Claude", active: true, rows: [
-  { window: "seven_day", utilization: 0.42, resetsAt: 1796400000412 },
+  { window: "seven_day", utilization: 0.42, resetsAt: 1796400000412, burnPerHour: 0.6 },
   { window: "seven_day_fable", utilization: 0.01, resetsAt: 1796400000413 },
 ] }]
 
