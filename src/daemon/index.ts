@@ -124,6 +124,7 @@ import { DEFAULT_TELL_SETTINGS, mediaKey, OwnerGate, splitTitle, TOLD_KEEP_DAYS,
 import { attachReach, type AttachedReach } from "@/notify/reach-attach"
 import { DEFAULT_REACH_SETTINGS } from "@/notify/reach"
 import { ChannelDownError } from "@/channels/router"
+import { fileMedia } from "@/channels/file-media"
 import { buildScreen } from "@/daemon/screen-api"
 import { getUsageReadMode, loadTodayRollup } from "@/storage/usage-query"
 import { findLeftWork } from "@/agents/resume/work-left"
@@ -10303,6 +10304,14 @@ export class AgentXDaemon {
           if (!body.channel || !body.chatId || !body.text) {
             this.json(res, 400, { error: "Required: channel, chatId, text" })
             return
+          }
+          // A file (#3209): sent as a picture or document with the text as
+          // its caption, through the checks and the gate below like any send.
+          if (typeof body.file === "string" && body.file.trim()) {
+            try { body.media = fileMedia(body.file, String(body.text)) } catch (e: any) {
+              this.json(res, 400, { error: e.message })
+              return
+            }
           }
           // A file from this Mac goes only to the owner's own chats (#3181):
           // never to a client or a group by a wrong chatId.

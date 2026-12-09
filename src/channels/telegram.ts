@@ -2,7 +2,7 @@ import type { ChannelAdapter, IncomingMessage, OutgoingMessage, ChannelMeta, See
 import { markdownToTelegramHtml } from "./telegram-format"
 import { splitMessageText, TG_CHUNK_CHARS, TG_MAX_MESSAGE_CHARS } from "./message-chunks"
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs"
-import { resolve, dirname } from "path"
+import { resolve, dirname, basename } from "path"
 import { getCursorStore, type CursorStore } from "./cursor-store"
 import { situationKey } from "@/situations/key"
 import { publishSignal, wantsSignal } from "@/situations/sources/hub"
@@ -15,7 +15,7 @@ export { TELEGRAM_ALLOW_EVERYONE } from "./telegram-allow"
 import { TELEGRAM_ALLOW_EVERYONE } from "./telegram-allow"
 
 type OutPoll = { name: string; values: string[]; selectableCount?: number }
-type OutMedia = { type: "image" | "document" | "audio" | "video"; url: string; caption?: string }
+type OutMedia = { type: "image" | "document" | "audio" | "video"; url: string; caption?: string; mimetype?: string; fileName?: string }
 
 /** Build sendPoll params. Telegram requires 2–10 options; `allows_multiple_answers`
  *  is on when the caller asked to select more than one. Pure — unit-testable. */
@@ -32,6 +32,8 @@ export function pollParams(chatId: string, poll: OutPoll, replyTo?: string): Rec
   return params
 }
 
+export const CAPTION_MAX = 1024
+
 /** Map an outbound media object to the Bot API method + params. Pure. */
 export function mediaSendSpec(chatId: string, media: OutMedia, replyTo?: string): { method: string; params: Record<string, unknown> } {
   const method =
@@ -43,7 +45,9 @@ export function mediaSendSpec(chatId: string, media: OutMedia, replyTo?: string)
     media.type === "audio" ? "audio" :
     media.type === "video" ? "video" : "document"
   const params: Record<string, unknown> = { chat_id: chatId, [field]: media.url }
-  if (media.caption) params.caption = media.caption
+  // Telegram takes a caption of 1024 characters at most; a longer one
+  // goes as the text message after the file.
+  if (media.caption && media.caption.length <= CAPTION_MAX) params.caption = media.caption
   if (replyTo) params.reply_to_message_id = parseInt(replyTo, 10)
   return { method, params }
 }
@@ -626,11 +630,16 @@ export class TelegramAdapter implements ChannelAdapter {
     }
     if (msg.media) {
       const { method, params } = mediaSendSpec(msg.chatId, msg.media, msg.replyTo)
+      // A local file is uploaded (#3181, #3209); a web address or a
+      // Telegram file id goes as it is.
       const local = localMediaPath(msg.media.url)
-      const result = local ? await this.apiUpload(token, method, params, msg.media.url, local, msg.media.fileName) : await this.apiCall(token, method, params)
+      const result = local
+        ? await this.apiUpload(token, method, params, msg.media, local)
+        : await this.apiCall(token, method, params)
       const id = String(result.result?.message_id || "")
       this.recordOutboundShadow(msg.chatId, id, `[${msg.media.type}] ${msg.media.url}`, msg.agentId, msg.accountId)
-      if (!msg.text?.trim()) return id
+      // The text went as the caption: not sent twice.
+      if (!msg.text?.trim() || params.caption === msg.text) return id
     }
 
     const chunks = splitMessageText(msg.text, TG_CHUNK_CHARS)
@@ -1470,17 +1479,23 @@ export class TelegramAdapter implements ChannelAdapter {
     return res.json()
   }
 
-  /** apiCall with the media field's local file uploaded (#3181 PR 2). */
-  private async apiUpload(token: string, method: string, params: Record<string, unknown>, url: string, path: string, fileName?: string): Promise<any> {
+  /** A local file goes up as multipart form data (#3181, #3209). */
+  private async apiUpload(token: string, method: string, params: Record<string, unknown>, media: OutMedia, path: string): Promise<any> {
     if (!existsSync(path)) throw new Error(`Telegram media: no file at ${path}`)
-    const form = new FormData()
-    for (const [k, v] of Object.entries(params)) {
-      if (v === undefined) continue
-      if (v === url) form.append(k, new Blob([readFileSync(path)]), fileName || path.split("/").pop() || "file")
-      else form.append(k, typeof v === "string" ? v : JSON.stringify(v))
-    }
-    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", body: form })
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", body: uploadForm(params, media, path) })
     if (!res.ok) throw new Error(`Telegram API error: ${res.status} ${await res.text()}`)
     return res.json()
   }
+}
+
+/** The form for an upload: the params, with the file at `path` in place
+ *  of the media url. */
+export function uploadForm(params: Record<string, unknown>, media: OutMedia, path = media.url): FormData {
+  const form = new FormData()
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined) continue
+    if (v === media.url) form.append(k, new Blob([readFileSync(path)], media.mimetype ? { type: media.mimetype } : {}), media.fileName ?? basename(path))
+    else form.append(k, typeof v === "string" ? v : JSON.stringify(v))
+  }
+  return form
 }

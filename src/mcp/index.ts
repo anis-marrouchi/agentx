@@ -544,6 +544,7 @@ const TOOLS = [
     description:
       "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). " +
       "To send the OWNER something (a result, a picture, a question) use channel 'owner' and no chatId: the daemon sends it where he is now (a live voice talk, the desktop, the phone app, else Telegram) and says where it went. Do not pick his channel yourself. " +
+      "To send a picture or any file, set file (a local path or an https address): text becomes its caption. Never call a channel's bot API directly (curl to api.telegram.org or the like): that skips the told-the-owner check. " +
       "For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
     inputSchema: {
       type: "object" as const,
@@ -558,11 +559,15 @@ const TOOLS = [
         },
         text: {
           type: "string",
-          description: "Message text to send (with media: the caption).",
+          description: "Message text to send. With file or media, the file's caption.",
+        },
+        file: {
+          type: "string",
+          description: "Optional file to send on Telegram or WhatsApp: a local path (absolute, ~/..., or relative to your folder) or an https address. Pictures (.jpg, .png, .webp) go as a photo, video and audio as such, anything else as a document.",
         },
         media: {
           type: "object",
-          description: "Optional file to send with it: {type: image|document|audio|video, url (https or a local file path), caption?, fileName?}.",
+          description: "Optional file with its kind set by hand: {type: image|document|audio|video, url (https or a local file path), caption?, fileName?}. Prefer file.",
           properties: {
             type: { type: "string", enum: ["image", "document", "audio", "video"] },
             url: { type: "string" },
@@ -1816,7 +1821,13 @@ async function handleToolCall(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // An agent's own message in the chat: it counts as its reply (#1892).
-        body: JSON.stringify({ channel, chatId, text, ...(args.media ? { media: args.media } : {}), agentId: postingAgentId(channel, args), countsAsReply: true, ...(args.new === true ? { told: { new: true } } : {}) }),
+        // A file (#3209) goes through /send too, so the told gate sees it.
+        body: JSON.stringify({
+          channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true,
+          ...(args.media ? { media: args.media } : {}),
+          ...(typeof args.file === "string" && args.file.trim() ? { file: (await import("@/channels/file-media")).fileAddress(args.file) } : {}),
+          ...(args.new === true ? { told: { new: true } } : {}),
+        }),
       })
       const data = await res.json().catch(() => ({})) as any
       // Never "ok" in place of a missing ID: that hid lost GitLab notes (#984).
