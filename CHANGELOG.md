@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.410.1](https://github.com/anis-marrouchi/agentx/compare/v0.410.0...v0.410.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **usage:** 'usage channels' says why it found no data ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3229](https://github.com/anis-marrouchi/agentx/issues/3229)) ([9e8feae](https://github.com/anis-marrouchi/agentx/commit/9e8feae706987406b5ccadaa7353c294489d9a2d))
+
+
+### Performance Improvements
+
+* **requests:** one request wake run per agent per hour ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3228](https://github.com/anis-marrouchi/agentx/issues/3228)) ([9900dc5](https://github.com/anis-marrouchi/agentx/commit/9900dc5fc14e66137be5c9ed3bf59eccfcb7d62e))
+
 ## [0.410.0](https://github.com/anis-marrouchi/agentx/compare/v0.409.0...v0.410.0) (2026-12-09)
 
 
