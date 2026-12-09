@@ -6,6 +6,7 @@ import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/clau
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, type VoiceGuest } from "../src/voice/live/guests"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
+import { TalkRecordStore } from "../src/voice/live/talk-records"
 import { handleGuests } from "../src/daemon/voice-live-guests-api"
 import type { GuestTalk } from "../src/daemon/voice-live-route"
 import { decideMeshAuth, isMeshGatedPath } from "../src/daemon/mesh-auth"
@@ -140,6 +141,31 @@ describe("a guest in the Claude voice talk (#3075)", () => {
     expect(orb.events.filter((e) => e.type === "said")).toEqual([
       { type: "said", text: "Yes, I hear you.", agent: "marketing-agent", name: "Nadia" },
       { type: "said", text: "It is out today." },
+    ])
+  })
+
+  it("a talk with a guest is saved with every member and who said each line (#2979)", async () => {
+    const d = mkdtempSync(join(tmpdir(), "cvgt-")); dirs.push(d)
+    const records = new TalkRecordStore(d)
+    const { s, orb, spoken, nadia } = threeWay({
+      heard: ["Nadia, can you hear me?", "And the release?"],
+      answers: { "marketing-agent": ["Yes, I hear you."], "pm-agent": ["It is out today."] },
+      over: { records },
+    })
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => spoken.length === 1)
+    talk(orb)
+    await until(() => spoken.length === 2)
+    s.stop("close_requested")
+    const r = records.get(s.id)!
+    expect(r.members).toEqual([{ id: "pm-agent", name: "Hakim" }, { id: "marketing-agent", name: "Nadia" }])
+    expect(r.lines.map((l) => `${l.speaker}/${l.name}: ${l.text}`)).toEqual([
+      "owner/You: Nadia, can you hear me?",
+      "marketing-agent/Nadia: Yes, I hear you.",
+      "owner/You: And the release?",
+      "pm-agent/Hakim: It is out today.",
     ])
   })
 
