@@ -306,6 +306,27 @@ To add a row:
    ```
 2. Save the file. A running daemon reloads it, and its log shows `[reload] applied: decisions.routing.jobModels(1)`. The next fresh start of that job uses the row. No restart is needed, and deleting a row works the same way. A session that is still live keeps the model it started with, so a change reaches it at its next fresh start, or at its next cold resume when the `task-tier` or `task-edge` seat is active.
 3. In the daemon log, a run that uses a row prints one line, for example `[ops] job cron hourly-status → claude-sonnet-5-5 (row)`.
+4. **Terminal:** a day later, and again a week later, run `agentx routing check` (add `--json` for the numbers). For each row it shows:
+   - **applied:** the share of the job's fresh runs since `since` that ran on the row's model. Below 80% reads `not applied`.
+   - **per run:** dollars and median tokens per run, against the same length of time before `since`. A row without `since` has no before.
+   - **failed:** the share of runs that did not end ok.
+   - **redos:** runs on the row's model whose chat got another run of the same agent, on another model, within an hour. The cheap answer was not enough. Above 10% reads `turn off`.
+
+   With fewer than 10 runs on the row's model it reads `too few runs`. The check only reads; it never changes `agentx.json`.
+
+The risk: a job that sometimes needs careful judgment now gets a cheaper model. The redo number is the place it shows. When a row reads `turn off`, set its `off` (for example `"off": "redos 14%, 2026-12-12"`): the next run is back on the agent's own model, with no restart.
+
+A sample, for the job wakes that only check and report (#2891):
+
+```json
+"jobModels": [
+  { "agent": "pm-agent", "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10" },
+  { "agent": "devops-agent", "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10" },
+  { "channel": "requests", "job": "wake:no-due", "model": "claude-sonnet-5-5", "since": "2026-12-10" }
+]
+```
+
+Keep code agents, the owner's own words (`wake:owner-words`) and reviews on the agent's own model.
 
 ## Check it worked
 
