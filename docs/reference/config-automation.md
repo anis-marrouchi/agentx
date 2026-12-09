@@ -542,6 +542,7 @@ To turn it on by hand:
 | `requests.jobs.wake.maxCostUsd` | number (up to 1000) | `10` | What one job may cost, in US dollars, before the daemon stops waking it: its runs, and the replies the agent writes on its own when background work ends. |
 | `requests.jobs.wake.graceMinutes` | number (1 to 1440) | `10` | Minutes an open job may sit with no run, no wake and nobody it waits on before it is marked stalled. |
 | `requests.jobs.wake.maxBackgroundMinutes` | number (1 to 1440) | `180` | Minutes a job waits on background work its run left (a script, a build) before it is marked stalled. |
+| `requests.jobs.wake.batchMinutes` | number (0 to 1440) | `60` | Minutes between two wake runs of one agent. The agent's jobs that are due together go in one run, which lists them all; a job that falls due sooner waits for the next run. Your own requests are never held. `0`: one run per job, at once, as before (#2891). |
 | `requests.ownerCheck.enabled` | boolean | `false` | Read every request close you did not make yourself against your own words. A close that does not deliver what you asked opens again as needing attention, and you are told once. See [the owner-words check](/jobs/open-requests#when-someone-else-closes-your-request-the-owner-words-check). |
 | `requests.ownerCheck.provider` | string | `"claude-code"` | Provider for the check's call. Use one you already set up. |
 | `requests.ownerCheck.model` | string | `"claude-sonnet-5-5"` | Model that reads each close. |

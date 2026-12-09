@@ -100,6 +100,7 @@ describe("the wake", () => {
 
   it("stops at the cap of wakes, and at the cap of cost, and says why", async () => {
     settings.maxWakes = 2
+    settings.batchMinutes = 0 // wakes back to back, no window between them
     open()
     for (let i = 0; i < 2; i++) {
       jobs.declare("job-1", { state: "continue", wakeAt: clock, note: "more" }, { now: clock })
@@ -135,6 +136,7 @@ describe("the wake", () => {
   })
 
   it("a wake run that began and was stopped, failed or was cut is not armed again", async () => {
+    settings.batchMinutes = 0 // one run per job, so each end is seen
     for (const id of ["job-stop", "job-fail", "job-cut"]) {
       open(id)
       jobs.declare(id, { state: "continue", wakeAt: clock, note: "x" }, { now: clock })
@@ -863,5 +865,107 @@ describe("a time-limit stop, through the doors", () => {
     expect(jobs.get("job-1")).toMatchObject({ state: "blocked", declaredRun: "run-job-1" })
     expect(wake.timeLimitStopped(["run-job-1", "running-x"], "n")).toBe("job-1")
     expect(jobs.get("job-1")).toMatchObject({ state: "continue", wakeAt: clock, note: "n" })
+  })
+})
+
+describe("batched wakes, one run per agent per window (#2891)", () => {
+  const due = (id: string, over: Partial<Parameters<JobStore["open"]>[0]> = {}, note = `left on ${id}`) => {
+    open(id, { chatId: `chat-${id}`, ...over })
+    jobs.declare(id, { state: "continue", wakeAt: clock, note }, { now: clock })
+  }
+
+  it("starts one run for an agent's due jobs, listing the others, and holds them for the window", async () => {
+    due("job-1"); clock += 1; due("job-2"); clock += 1; due("job-3")
+    expect(wake.tick().woken).toBe(1)
+    await flush()
+    expect(started.map((s) => s.id)).toEqual(["job-1"])
+    expect(started[0].text).toContain("Your other jobs that are due now (2)")
+    expect(started[0].text).toContain("- job-2 (asked by pm): build the report")
+    expect(started[0].text).toContain("Why it is due: left on job-3")
+    expect(started[0].text).toContain("agentx_job_state and its jobId")
+    // The listed jobs are not taken: no wake counted, wake moved a window on.
+    expect(jobs.get("job-2")).toMatchObject({ state: "continue", wakeCount: 0, wakeAt: clock + HOUR })
+    expect(jobs.get("job-1")).toMatchObject({ wakeCount: 1, wakeAt: null })
+  })
+
+  it("a job due inside the window waits for the next one; the next run takes all that are due", async () => {
+    due("job-1")
+    wake.tick(); await flush()
+    clock += 10 * MIN
+    due("job-2")
+    expect(wake.tick().woken).toBe(0)
+    expect(jobs.get("job-2")!.wakeAt).toBe(clock - 10 * MIN + HOUR)
+    clock += 50 * MIN
+    due("job-3")
+    expect(wake.tick().woken).toBe(1)
+    await flush()
+    expect(started.map((s) => s.id)).toEqual(["job-1", "job-2"])
+    expect(started[1].text).toContain("- job-3")
+  })
+
+  it("waits while the last batched run is still on, even past its window", async () => {
+    let finish!: () => void
+    wake = new JobWake({
+      jobs, settings: () => settings, log: (m) => logs.push(m), now: () => clock,
+      facts: (): JobFacts => ({ lastRunEndedAt: clock - HOUR }),
+      start: (job, text) => { started.push({ id: job.id, text }); return new Promise<void>((r) => { finish = r }) },
+      hasAgent: () => true,
+    })
+    due("job-1")
+    wake.tick(); await flush()
+    clock += 2 * HOUR
+    due("job-2")
+    expect(wake.tick().woken).toBe(0)
+    expect(jobs.get("job-2")!.wakeAt).toBe(clock + 5 * MIN)
+    finish(); await flush()
+    clock += 5 * MIN
+    expect(wake.tick().woken).toBe(1)
+  })
+
+  it("each agent has its own window, and an owner's request is never held", async () => {
+    due("job-1")
+    due("job-2", { assignee: "devops" })
+    expect(wake.tick().woken).toBe(2)
+    await flush()
+    clock += MIN
+    due("job-3")
+    requests.addCandidate({ id: "req-1", runId: "o-req-1", channel: "telegram", chatId: "c1", sender: "owner", agentId: "coder", text: "ship it", now: clock })
+    requests.progress("req-1", clock)
+    expect(requests.armDueWake("req-1", clock, "It is due now", clock)).toBe(true)
+    wake.tick(); await flush()
+    const ids = started.map((s) => s.id)
+    expect(ids).toContain("req-1")
+    expect(ids).not.toContain("job-3")
+  })
+
+  it("a start that did not take does not spend the agent's window", async () => {
+    startError = "agent busy"
+    due("job-1")
+    wake.tick(); await flush()
+    expect(jobs.get("job-1")!.wakeAt).toBe(clock + 5 * MIN)
+    startError = undefined
+    clock += 5 * MIN
+    expect(wake.tick().woken).toBe(1)
+  })
+
+  it("batchMinutes 0 wakes each job at once, as before", async () => {
+    settings.batchMinutes = 0
+    due("job-1"); due("job-2")
+    expect(wake.tick().woken).toBe(2)
+    await flush()
+    expect(started[0].text).not.toContain("Your other jobs")
+  })
+
+  it("the batched run states a listed job by its id; not another agent's, an owner's request, or one with a run on it", () => {
+    due("job-1"); due("job-2"); due("job-3", { assignee: "devops" })
+    expect(wake.stateListed("job-2", "coder", { state: "waiting", on: "pm review", until: "2026-11-15T10:00:00Z" }, "w1")).toBeNull()
+    expect(jobs.get("job-2")).toMatchObject({ state: "waiting", waitingOn: "pm review", wakeAt: null })
+    expect(wake.stateListed("job-1", "coder", { state: "done", proof: "https://x/pr/1" }, "w1")).toBeNull()
+    expect(jobs.get("job-1")!.state).toBe("done")
+    expect(wake.stateListed("job-1", "coder", { state: "done", proof: "again" }, "w1")).toMatch(/closed/)
+    expect(wake.stateListed("job-3", "coder", { state: "done", proof: "p" }, "w1")).toMatch(/devops's job/)
+    expect(wake.stateListed("nope", "coder", { state: "done", proof: "p" }, "w1")).toMatch(/no job/)
+    due("job-4"); live.add("job-4")
+    expect(wake.stateListed("job-4", "coder", { state: "done", proof: "p" }, "w1")).toMatch(/has a run on it/)
   })
 })

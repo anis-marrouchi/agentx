@@ -2145,6 +2145,9 @@ export const requestsConfigSchema = z.object({
       graceMinutes: z.number().min(1).max(24 * 60).default(10),
       /** Minutes a job waits on background work its run left before it stalls. */
       maxBackgroundMinutes: z.number().min(1).max(24 * 60).default(180),
+      /** Minutes between two wake runs of one agent (#2891): the jobs due
+       *  together go in one run that lists them all. 0: one run per job. */
+      batchMinutes: z.number().min(0).max(24 * 60).default(60),
     }).default({}),
   }).default({}),
   /** Resend once (src/requests/resend.ts, #1542): a request that needs

@@ -9735,6 +9735,15 @@ export class AgentXDaemon {
           }
           const turn = resolveCallerTurn(callerHintFrom(req, body), this.registry)
           if (!turn?.taskId) { this.json(res, 403, { error: "no running turn matches this call: use the agentx_job_state tool from inside your run" }); break }
+          // Another job a batched wake listed (#2891): written on that job,
+          // not on this run's.
+          const listedId = typeof body.jobId === "string" ? body.jobId.trim() : ""
+          if (listedId) {
+            const why = this.jobWake ? this.jobWake.stateListed(listedId, turn.agentId, state, turn.taskId) : "jobs are off on this node"
+            if (why) { this.json(res, 400, { error: why }); break }
+            this.json(res, 200, { ok: true, state, note: `Recorded: ${listedId} is ${describeJobState(state)}. State this run's own job too, without a jobId.` })
+            break
+          }
           this.registry.recordJobState(turn.taskId, state)
           if (state.state === "waiting") {
             this.delegations.markWaiting(turn.taskId, { on: state.on, ...(dueAt ? { dueAt } : {}) })
