@@ -222,6 +222,10 @@ export const NOTHING_WAITS_NOTE = "not rung: nothing waits on the owner any more
 const NO_HANGUP_NOTE = "no hang-up"
 /** If the talk never reports back, the call rings after this. */
 const IN_TALK_SAFETY_MS = 10 * 60_000
+/** A call the open talk already said is not said again for this long (#2891). */
+export const IN_TALK_REPEAT_MS = 30 * 60_000
+/** The note on a call that was already said in the open live talk. */
+export const IN_TALK_REPEAT_NOTE = "already said in the open live talk"
 
 export const SUMMARY_PROMPT =
   "[Call ended] The owner hung up. In two or three plain sentences, summarise what " +
@@ -239,6 +243,9 @@ export class CallService {
   private phonePolledAt = 0
   /** The daemon's own idle reading, kept a few seconds. */
   private nativeIdle: { at: number; seconds: number | null } | null = null
+  /** What each open talk last said for a call, and when (#2891): the same
+   *  news again within IN_TALK_REPEAT_MS ends without a model run. */
+  private toldInTalk = new Map<string, number>
 
   constructor(private deps: CallDeps) {
     this.waiting = deps.store.waiting()
@@ -517,13 +524,18 @@ export class CallService {
     if (call.kind !== "voice" || call.placedBy === "owner") return false
     const talk = this.openTalks().find((t) => t.agentId === call.agentId)
     if (!talk) return false
+    const briefs = this.briefsOf(call)
+    const key = this.toldKey(call, briefs)
+    for (const [k, at] of this.toldInTalk) if (this.now() - at >= IN_TALK_REPEAT_MS) this.toldInTalk.delete(k)
+    const toldAt = this.toldInTalk.get(key)
+    if (toldAt !== undefined && this.now() - toldAt < IN_TALK_REPEAT_MS) return this.alreadyToldInTalk(call)
     const held = this.deps.store.transition(call.id, "ringing", {
       status: "later", ringingSince: null, ringAgainAt: this.now() + IN_TALK_SAFETY_MS, note: IN_TALK_WAIT_NOTE,
     })
     if (!held) return false
     this.rangOn(call, "in-talk", `the owner is already talking live with ${this.name(call.agentId)}; said there once the answer under way is said`)
     let taken = false
-    try { taken = talk.relay(inTalkPrompt(call, this.briefsOf(call)), (said) => { void this.saidInTalk(call, said) }) } catch (e: any) {
+    try { taken = talk.relay(inTalkPrompt(call, briefs), (said) => { if (said) this.toldInTalk.set(key, this.now()); void this.saidInTalk(call, said) }) } catch (e: any) {
       this.deps.log?.(`[calls] ${call.id}: could not say it in the open talk: ${e?.message ?? e}`)
     }
     if (!taken) {
@@ -532,6 +544,28 @@ export class CallService {
       return false
     }
     this.deps.log?.(`[calls] ${call.id} from ${call.agentId} waits to be said in the open live talk, no ring`)
+    return true
+  }
+
+  /** Same agent, same news: the first line of each brief (the request and
+   *  its state, not its changing notes), or the reason of a plain call. */
+  private toldKey(call: Call, briefs: string[]): string {
+    const what = briefs.length ? briefs.map((b) => b.split("\n")[0]).sort().join("\n") : call.reason
+    return `${call.agentId}\n${what}`
+  }
+
+  /** The open talk said this news lately (#2891): the call ends as said,
+   *  with no relay turn, so no model run tells the owner the same again. */
+  private alreadyToldInTalk(call: Call): boolean {
+    const now = this.now()
+    const over = this.deps.store.transition(call.id, "ringing", {
+      status: "ended", ringingSince: null, ringAgainAt: null, answeredAt: now, endedAt: now, note: IN_TALK_REPEAT_NOTE,
+    })
+    if (!over) return false
+    if (call.origin === "callback") {
+      try { this.deps.callbackAnswered?.(over) } catch (e: any) { this.deps.log?.(`[calls] ${call.id}: could not mark its requests told: ${e?.message ?? e}`) }
+    }
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} was already said in the open live talk; not said again`)
     return true
   }
 

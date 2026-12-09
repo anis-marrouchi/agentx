@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import Database from "better-sqlite3"
 import { CallStore, type Call } from "../src/calls/store"
-import { CallService, WIDGET_FRESH_MS, IN_TALK_NOTE, IN_TALK_WAIT_NOTE, busyText, openerPrompt, SUMMARY_PROMPT, callerHeaders, type CallDeps } from "../src/calls/service"
+import { CallService, WIDGET_FRESH_MS, IN_TALK_NOTE, IN_TALK_WAIT_NOTE, IN_TALK_REPEAT_MS, IN_TALK_REPEAT_NOTE, busyText, openerPrompt, SUMMARY_PROMPT, callerHeaders, type CallDeps } from "../src/calls/service"
 import { handleCalls, isCallsPath } from "../src/daemon/calls-api"
 import { isMeshGatedPath } from "../src/daemon/mesh-auth"
 import { callsSchema, type CallsConfig } from "../src/daemon/config"
@@ -674,6 +674,50 @@ describe("before ringing: the owner is already in a live talk (#2854 PR 2)", () 
     relayed[0].done(true)
     await settle()
     expect(told.map((c) => c.status)).toEqual(["ended"])
+  })
+
+  it("the same news again in the same talk: ended as already said, no relay turn (#2891)", async () => {
+    await orbUp()
+    openTalk("writer")
+    const first = await place({ agentId: "writer", reason: "The deploy is done" })
+    if (!first.ok) return
+    relayed[0].done(true)
+    await settle()
+    now += 5 * 60_000
+    const again = await place({ agentId: "writer", reason: "The deploy is done" })
+    expect(again.ok && again.rang).toBe("in-talk")
+    if (!again.ok) return
+    expect(relayed).toHaveLength(1)
+    expect(calls.get(again.call.id)).toMatchObject({ status: "ended", note: IN_TALK_REPEAT_NOTE })
+    // Other news is still said.
+    const other = await place({ agentId: "writer", reason: "CI failed on main" })
+    expect(other.ok && other.rang).toBe("in-talk")
+    expect(relayed).toHaveLength(2)
+  })
+
+  it("the same news after the repeat window is said again", async () => {
+    await orbUp()
+    openTalk("writer")
+    await place({ agentId: "writer", reason: "The deploy is done" })
+    relayed[0].done(true)
+    await settle()
+    now += IN_TALK_REPEAT_MS
+    await place({ agentId: "writer", reason: "The deploy is done" })
+    expect(relayed).toHaveLength(2)
+  })
+
+  it("news the talk did not say is not a repeat", async () => {
+    await orbUp()
+    openTalk("writer")
+    const first = await place({ agentId: "writer", reason: "The deploy is done" })
+    if (!first.ok) return
+    talks = []
+    relayed[0].done(false)
+    await settle()
+    calls.decline(first.call.id)
+    openTalk("writer")
+    await place({ agentId: "writer", reason: "The deploy is done" })
+    expect(relayed).toHaveLength(2)
   })
 
   it("the talk never reports back: the call rings when its safety time comes", async () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest"
 import Database from "better-sqlite3"
 import { CallStore } from "../src/calls/store"
 import { CallService, NOTHING_WAITS_NOTE, WIDGET_FRESH_MS, openerPrompt, type CallDeps, type PhoneRing } from "../src/calls/service"
-import { askedByOwner, attachCallbacks, callbackBrief, stillNeedsOwner, wantsCallback, OWNER_CHANNELS } from "../src/calls/callback"
+import { askedByOwner, attachCallbacks, callbackBrief, isCallNotice, stillNeedsOwner, wantsCallback, OWNER_CHANNELS } from "../src/calls/callback"
 import { callsSchema, type CallsConfig } from "../src/daemon/config"
 import { OWNER_BY, RequestStore, type RequestRecord } from "../src/requests/store"
 import { handleCalls } from "../src/daemon/calls-api"
@@ -171,6 +171,24 @@ describe("when it calls back", () => {
     waitOn(id)
     await settle()
     expect(callbacks()).toHaveLength(1)
+  })
+
+  it("a call line said in a live talk never calls back, so it cannot loop (#3087)", async () => {
+    for (const text of [
+      "[Call during this talk] Another run of yours tried to call the owner while they are talking with you here",
+      "[Call answered] You called the owner back about work they asked you for:",
+      "[Call ended] The owner hung up.",
+    ]) {
+      expect(isCallNotice(text)).toBe(true)
+      const id = ask({ text, ago: 60 })
+      waitOn(id)
+      await settle()
+      expect(wantsCallback(requests.get(id)!, "waiting_owner", cfg.callback, now)).toBe(false)
+    }
+    expect(callbacks()).toEqual([])
+    // The owner's own words that mention a call still count.
+    expect(isCallNotice("Call me when the deploy is done")).toBe(false)
+    expect(isCallNotice("About [Call answered] lines in the log")).toBe(false)
   })
 
   it("the agent the owner handed it to is the one who calls", async () => {

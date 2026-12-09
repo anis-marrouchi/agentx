@@ -47,9 +47,21 @@ export function askedByOwner(r: Pick<RequestRecord, "channel" | "sender" | "prom
   return OWNER_CHANNELS.has(base(r.channel))
 }
 
+/** The daemon's own call lines, spoken in a live talk as the owner's turn
+ *  ("[Call during this talk] …", "[Call answered] …", "[Call ended] …"). */
+const CALL_NOTICE = /^\s*\[Call (during this talk|answered|ended)\]/
+
+/** Is this request text one of the daemon's call lines, not the owner's ask? */
+export function isCallNotice(text: string): boolean {
+  return CALL_NOTICE.test(text)
+}
+
 /** Should this change of state call the owner back? */
 export function wantsCallback(r: RequestRecord, state: CallbackState, cfg: CallsConfig["callback"], now: number): boolean {
   if (!cfg.enabled || !askedByOwner(r)) return false
+  // A call line said in a live talk can land as an owner request; calling
+  // back about it said the last call again, and that made the next (#3087).
+  if (isCallNotice(r.text)) return false
   // The done it corrects already passed the time rule (#2281).
   if (state === "reopened") return true
   // Done never rings (#3079): the result is in the chat, and a call about
