@@ -82,6 +82,8 @@ export function wokenJobId(ctx: object | undefined | null): string | undefined {
 export type WakeKind =
   | "job" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
   | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
+  /** The run that delivers request wakes held for the agent (#2891). */
+  | "request-batch"
 
 const WAKE_KIND = Symbol("runs.wakeKind")
 

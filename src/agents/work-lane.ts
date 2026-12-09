@@ -174,6 +174,11 @@ export class WorkLanes {
   /** When a run of `agentId` on `key` was last at work (#2891): now while
    *  one holds the lane, else when the last one ended (kept LANE_MEMORY_MS),
    *  else null. A run that was only queued never counts. */
+  /** Does a run of `agentId` hold the lane on `key` now? */
+  held(agentId: string, key: string): boolean {
+    return this.holders.has(`${agentId}\u0000${key}`)
+  }
+
   lastActivity(agentId: string, key: string): number | null {
     const lane = `${agentId}\u0000${key}`
     if (this.holders.has(lane)) return this.now()
