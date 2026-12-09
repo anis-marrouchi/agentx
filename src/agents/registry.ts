@@ -161,7 +161,7 @@ const STEP_BUDGET_MS: Record<string, number> = {
   "route-edge": 5_000,
 }
 import { appAttachHint } from "@/utils/artifact-sentinel"
-import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
+import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
 import { waitRefusalText } from "@/admission/wait-notice"
 import { ResourceSampler } from "@/native/resources"
 import { prepareOutbox } from "@/utils/app-outbox"
@@ -3268,6 +3268,9 @@ export class AgentRegistry {
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
+        // The owner's wake for a machine.* incident: not held by the
+        // shortage it was woken for (#3177, reportsThrough).
+        ...(reportsOf((task.context as any)?.admissionReports) ? { reports: reportsOf((task.context as any)?.admissionReports) } : {}),
         // A hop whose caller waits on it; a callback turn has no waiting parent.
         delegated: isInsideDelegation(task.context as any) && !(task.context as any)?.delegation,
         // A chat message still waiting at shutdown is replayed by the router.

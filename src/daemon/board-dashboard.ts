@@ -648,6 +648,21 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     }
     return
   }
+  // The Hub's incident toasts (IncidentToasts.tsx) read the daemon's open
+  // incidents. Owner only, like the toasts; the dashboard's token goes on.
+  if (method === "GET" && path === "/api/incidents") {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    try {
+      const headers: Record<string, string> = {}
+      if (ctx.config.dashboard.token) headers["Authorization"] = `Bearer ${ctx.config.dashboard.token}`
+      const daemonUrl = ctx.config.dashboard.daemonUrl.replace(/\/+$/, "")
+      const r = await fetch(`${daemonUrl}/api/incidents`, { headers, signal: AbortSignal.timeout(5_000) })
+      sendJson(res, r.status, await r.json().catch(() => ({ error: `HTTP ${r.status}` })))
+    } catch (e: any) {
+      sendJson(res, 502, { error: "daemon unreachable", message: e.message || String(e) })
+    }
+    return
+  }
   if (method === "GET" && path === "/workflows") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
     res.end(renderWorkflowsPage({ peers: buildTopbarPeers(ctx.config), localToken: pageToken(req, ctx.token) }))

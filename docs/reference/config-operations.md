@@ -542,22 +542,23 @@ The session queue: every new agent session waits until the machine has room. Rea
 
 ## selfCare
 
-Self-care: every few minutes the daemon reads its machine and does the safe fixes on its own, so the `admission` disk check (2 GB) is not reached ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914)).
+Self-care: every few minutes the daemon reads its machine and does the routine cleanup on its own ([#2914](https://github.com/anis-marrouchi/agentx/issues/2914)). Low disk is no longer fixed here: the [sensors](#incidentsensors) send `machine.disk_low` and the agent that owns it runs `agentx self-care fix disk`. See [Let the right agent handle a machine problem](/jobs/sensor-incidents).
 
 | Key | Default | What it does |
 |---|---|---|
 | `enabled` | `true` | Off: no readings, no fixes. `AGENTX_SELF_CARE=off` in the daemon's environment turns it off without a config change. |
 | `intervalMinutes` | `5` | How often it reads the machine. The first reading is one minute after the daemon starts. |
-| `lowDiskMB` | `5120` | Under this much free disk, the npm and pnpm caches are cleared and release folders beyond the last 2 are deleted. |
+| `lowDiskMB` | `5120` | When `agentx self-care fix disk` has cleared the caches and old releases and free disk is still under this, it archives old conversations (see `selfCare.archive`). |
 
-**What it reads:** free disk, memory and swap, load, the 5 processes using the most memory and CPU, the longest main-thread stall, the number of workflow run files, the database size and leftover `claude`/`codex` processes. One line each time in the daemon log: `[self-care] disk 4383 MB free; memory …`. When the disk is still low after the fixes, the line also names the 5 biggest folders in your home folder (read at most once an hour).
+**What it reads:** free disk, memory and swap, load, the 5 processes using the most memory and CPU, the longest main-thread stall, the number of workflow run files, the database size and leftover `claude`/`codex` processes. One line each time in the daemon log: `[self-care] disk 4383 MB free; memory …`.
 
 **What it does on its own**, each logged as `[self-care] <action>: <what>, freed <N> MB`:
 
 - A log in `~/.agentx/logs` or `.agentx/logs` over 100 MB keeps its last 10 MB in `<log>.1` and starts empty.
 - AgentX's own scratch folders in the temp folder (named `agentx-<name>-` plus 6 random characters), older than a day and not used by a running program, are deleted. Files such as the daemon's pid file, git checkouts and the `agentx-teach-chrome` profile are kept.
 - AgentX's own `claude` or `codex` processes whose parent is gone (no task can read them), running for 30 minutes and idle for 30 minutes, are stopped. Only processes started by AgentX are stopped (they carry `AGENTX_AGENT_ID`); others are only counted.
-- When disk is under `lowDiskMB`: `npm cache clean --force`, `pnpm store prune`, and release folders beside the running one beyond the last 2 (the same rules as `agentx daemon upgrade`: a folder a launchd file, a link or a running program names is kept).
+
+**What it does only when asked** (`agentx self-care fix disk`, run by the owner of `machine.disk_low`): `npm cache clean --force`, `pnpm store prune`, and release folders beside the running one beyond the last 2 (the same rules as `agentx daemon upgrade`: a folder a launchd file, a link or a running program names is kept). When free disk is still under `lowDiskMB` after that, it names the 5 biggest folders in your home folder and runs the archive step below. It prints free disk before and after.
 
 It never touches key or token files, the database, your own files or other apps' programs.
 
@@ -569,7 +570,7 @@ Old agent conversations (the `claude` session files in `~/.claude/projects` and 
 
 | Key | Default | What it does |
 |---|---|---|
-| `mode` | `"card"` | `"card"`: when disk stays under `lowDiskMB` after the fixes above, a `[self-care] suggest: archive …` line says what an archive would free (at most once an hour); nothing moves until you ask. `"auto"`: the archive runs on its own then, and logs `[self-care] sessions archived: …, freed <N> MB`. `"off"`: never. |
+| `mode` | `"card"` | `"card"`: when disk stays under `lowDiskMB` after the disk fix, a `[self-care] suggest: archive …` line says what an archive would free (at most once an hour); nothing moves until you ask. `"auto"`: the disk fix runs the archive then, and logs `[self-care] sessions archived: …, freed <N> MB`. `"off"`: never. |
 | `olderThanDays` | `30` | Files last written before this many days ago are archived. |
 | `destination` | none | `{ "kind": "ssh", "host": "oldmac", "path": "~/backups/agentx/sessions" }` (another machine you own, over SSH or Tailscale, with key login) or `{ "kind": "folder", "path": "/Volumes/Backup/agentx" }` (an external drive or a synced folder). No destination: nothing is archived, and the suggestion line says so. |
 
@@ -585,6 +586,24 @@ agentx archive restore 2026-12-03  # bring a date back; files that exist are kep
 Restored files get today's date, so they are not archived again for `olderThanDays`.
 
 **Check it worked:** `agentx archive test` prints `… works`, and after a run `agentx archive list` shows the archive. **If it fails:** the error names the step (no destination, checksum does not match, ssh exited); nothing local was removed. For ssh, `ssh <host> true` must work without a password prompt.
+
+## incidentSensors
+
+Sensors only send events; the agent that owns the event acts ([Let the right agent handle a machine problem](/jobs/sensor-incidents)). Each line, when crossed, sends its event, and the matching `_ok` event once the reading is back.
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Off: no readings, no events. `AGENTX_SENSORS=off` in the daemon's environment turns it off without a config change. |
+| `everySeconds` | `60` | How often the sensors read (20 or more). |
+| `diskLowMB` | `5120` | `machine.disk_low` under this much free disk. |
+| `memoryLowMB` | `1024` | `machine.memory_low` under this much available memory. |
+| `swapHighMB` | `8192` | `machine.swap_high` over this much swap in use. A machine with no swap has no swap line. |
+| `sessionLimitShare` | `0.9` | `session.limit` at or over this share (0 to 1) of the Claude 5-hour window. Needs `session.planUsage` on. |
+| `queueHeldMinutes` | `15` | `queue.held` when a run has waited in the session queue this long. |
+| `repeatMinutes` | `60` | While a line stays crossed, its event is sent again this often. |
+| `margin` | `0.1` | How far back past the line (share of the line) a reading must come before the `_ok` event. |
+
+**Check it worked:** `agentx incidents` prints `Incidents: none open` on a healthy machine. **If something is wrong:** no `[sensors]` lines in `agentx daemon logs` means it is off; an incident that says "no agent listens" needs a `wake` subscription on its owner.
 
 ## environment
 

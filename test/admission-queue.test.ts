@@ -854,3 +854,61 @@ describe("start hold for a daemon upgrade (#2360)", () => {
     expect(a.ticket).toBeTruthy()
   })
 })
+
+// #3177: an incident owner's wake is not held by the shortage it reports.
+describe("incident owner wake past the shortage it reports (#3177)", () => {
+  async function busy(sample: Partial<ResourceSample>) {
+    const t = setup({}, sample)
+    const first = ask(t.q, "first")
+    await tick(); await tick()
+    expect(first.ticket).toBeTruthy()
+    return t
+  }
+
+  it("machine.disk_low at ~1 GiB free and short memory: disk owner waits on memory, memory owner starts", async () => {
+    const { q } = await busy({ diskFreeMB: 1024, memAvailableMB: 300 })
+    const normal = ask(q, "normal")
+    const diskOwner = ask(q, "disk-owner", { channel: "events", atLeast: "critical", reports: ["disk:"] })
+    const memOwner = ask(q, "mem-owner", { channel: "events", atLeast: "critical", reports: ["memory:"] })
+    await tick(); await tick()
+    expect(normal.ticket).toBeUndefined()
+    expect(memOwner.ticket).toBeTruthy()
+    // Disk is reported, memory is not: the disk owner still waits on memory.
+    expect(diskOwner.ticket).toBeUndefined()
+  })
+
+  it("machine.disk_low at ~1 GiB free: the owner's wake starts while normal work waits", async () => {
+    const { q } = await busy({ diskFreeMB: 1024 })
+    const normal = ask(q, "normal")
+    const owner = ask(q, "owner", { channel: "events", atLeast: "critical", reports: ["disk:"] })
+    await tick(); await tick()
+    expect(owner.ticket).toBeTruthy()
+    expect(normal.ticket).toBeUndefined()
+  })
+
+  it("machine.memory_low: the owner's wake starts on short memory, behind held normal work", async () => {
+    const { q } = await busy({ memAvailableMB: 300 })
+    const normal = ask(q, "normal")
+    const plainCritical = ask(q, "alert", { atLeast: "critical" })
+    const owner = ask(q, "owner", { channel: "events", atLeast: "critical", reports: ["memory:"] })
+    await tick(); await tick()
+    expect(owner.ticket).toBeTruthy()
+    expect(normal.ticket).toBeUndefined()
+    expect(plainCritical.ticket).toBeUndefined()
+  })
+
+  it("the disk owner is still held under the 500 MB floor", async () => {
+    const { q } = await busy({ diskFreeMB: 400 })
+    const owner = ask(q, "owner", { atLeast: "critical", reports: ["disk:"] })
+    await tick(); await tick()
+    expect(owner.ticket).toBeUndefined()
+    expect(q.snapshot().waiting[0].blockedBy.join()).toMatch(/floor for live and critical runs/)
+  })
+
+  it("reportsOf keeps only the machine shortages", async () => {
+    const { reportsOf } = await import("../src/admission/queue")
+    expect(reportsOf(["disk:", "load:", "x"])).toEqual(["disk:"])
+    expect(reportsOf("disk:")).toBeUndefined()
+    expect(reportsOf([])).toBeUndefined()
+  })
+})

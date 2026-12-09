@@ -2963,6 +2963,23 @@ export const daemonConfigSchema = z.object({
       ]).optional(),
     }).default({}),
   }).default({}),
+  /** Sensors only emit (src/incidents, Anis 2026-12-09): each line, when
+   *  crossed, sends its named event (machine.disk_low, machine.memory_low,
+   *  machine.swap_high, session.limit, queue.held) and `<name>_ok` once it
+   *  is back. The agent that subscribes to the event acts; an event nobody
+   *  takes stays in `agentx incidents` and the queue view as unhandled. */
+  incidentSensors: z.object({
+    enabled: z.boolean().default(true),
+    everySeconds: z.number().int().min(20).default(60),
+    diskLowMB: z.number().int().min(0).default(5120),
+    memoryLowMB: z.number().int().min(0).default(1024),
+    swapHighMB: z.number().int().min(0).default(8192),
+    /** Share of the Claude 5-hour window, 0..1. */
+    sessionLimitShare: z.number().min(0).max(1).default(0.9),
+    queueHeldMinutes: z.number().int().min(1).default(15),
+    repeatMinutes: z.number().int().min(1).default(60),
+    margin: z.number().min(0).max(1).default(0.1),
+  }).default({}),
   /** What the node reports about its own environment (src/node-env,
    *  #1531): GET /api/node, `agentx node` and the MCP tool `agentx_node`. */
   environment: z.object({

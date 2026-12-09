@@ -83,10 +83,20 @@ describe("self-care parsing", () => {
 })
 
 describe("self-care safe fixes", () => {
-  it("disk under 5 GB: caches cleared and old releases deleted, kept the last 2", async () => {
+  it("the tick never fixes low disk on its own: the sensor emits, the owner asks (Anis 2026-12-09)", async () => {
     mkdirSync(join(paths.home, ".npm", "_cacache"), { recursive: true })
-    const d = deps({ disk: [4383, 4383, 9000] })
-    const freed = await new SelfCare(settings(), paths, d).tick()
+    const d = deps({ disk: [1000] })
+    await new SelfCare(settings(), paths, d).tick()
+    expect(d.runs).toEqual([])
+    expect(existsSync(join(root, "rel/agentx-release-a"))).toBe(true)
+  })
+  it("fixDisk: caches cleared and old releases deleted, kept the last 2", async () => {
+    mkdirSync(join(paths.home, ".npm", "_cacache"), { recursive: true })
+    const d = deps({ disk: [4383, 9000] })
+    const out = await new SelfCare(settings(), paths, d).fixDisk()
+    const freed = out.freed
+    expect(out.beforeMB).toBe(4383)
+    expect(out.afterMB).toBe(9000)
     expect(d.runs).toContain("npm cache clean --force")
     expect(d.runs).toContain("pnpm store path")
     expect(freed.map((f) => f.action)).toEqual(expect.arrayContaining(["npm cache cleared", "releases deleted"]))
@@ -105,7 +115,7 @@ describe("self-care safe fixes", () => {
   })
   it("a release a running process names is kept", async () => {
     const d = deps({ disk: [1000], inUseText: () => `node ${join(root, "rel/agentx-release-a")}/dist/cli.js` })
-    await new SelfCare(settings(), paths, d).tick()
+    await new SelfCare(settings(), paths, d).fixDisk()
     expect(existsSync(join(root, "rel/agentx-release-a"))).toBe(true)
     expect(existsSync(join(root, "rel/agentx-release-b"))).toBe(false)
   })

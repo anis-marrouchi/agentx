@@ -161,6 +161,8 @@ export class SimBackend {
       // diff is empty and the tab shows its "no changes" state.
       if (p === "/api/admin/wall/diff") return ok({ prs: [], ref: null, headSha: null, files: [], truncated: false, adds: 0, dels: 0 })
       if (p === "/api/admin/wall/diff-file") return ok({ ref: null, headSha: null, path: q.get("path") || "", status: "", lines: [], truncated: false, changed: [] })
+      // Incident toasts (#3178): the sim fleet has no sensors, so nothing is open.
+      if (p === "/api/incidents") return ok({ open: [] })
       // Settings (#2664): agentx.json as /api/admin/state shows it, the org
       // chart, the tokens and the file itself.
       // The rest of Settings is the seed modules' (#2665); Telegram is the

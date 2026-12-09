@@ -11,9 +11,10 @@
 //   temp folder older than a day are deleted (files, git checkouts and the
 //   teach Chrome profile are kept), and AgentX's own claude/codex processes left without a parent
 //   (no task can read them) and idle for 30 min are stopped;
-// - when free disk is under `lowDiskMB` (5 GB): the npm and pnpm caches are
-//   cleared and release folders beyond the last 2 are deleted, so the
-//   admission gate (2 GB) is never reached. Still low after that: with
+// - not on its own any more (Anis 2026-12-09, sensors only emit): low disk
+//   is sent as machine.disk_low by the sensor loop (src/incidents), and its
+//   owner runs `agentx self-care fix disk` (fixDisk below): the npm and pnpm
+//   caches are cleared and release folders beyond the last 2 are deleted. Still low after that: with
 //   `archive.mode` "auto" old conversations go to the archive destination
 //   (self-care-archive.ts); with "card" a suggestion line names what an
 //   archive would free (the card in PR 3 offers it).
@@ -258,18 +259,9 @@ export class SelfCare {
       freed.push(...await this.step("logs", () => this.rotateLogs()))
       freed.push(...await this.step("scratch", () => this.cleanTmp()))
       freed.push(...await this.step("leftovers", () => this.stopLeftovers(reading.leftovers)))
-      const low = reading.res.diskFreeMB !== null && reading.res.diskFreeMB < this.settings().lowDiskMB
-      if (low) {
-        freed.push(...await this.step("caches", () => this.clearCaches()))
-        freed.push(...await this.step("releases", () => this.pruneReleases()))
-        // Still low after the fixes: name the big folders (the card in PR 2 uses them).
-        const after = await this.d.sample()
-        if (after.diskFreeMB !== null && after.diskFreeMB < this.settings().lowDiskMB) {
-          reading.res = after
-          reading.topFolders = await this.topFolders()
-          freed.push(...await this.step("archive", () => this.archive()))
-        }
-      }
+      // Low disk is not fixed here any more (Anis 2026-12-09): the sensor
+      // loop (src/incidents) sends machine.disk_low and the owning agent
+      // runs `agentx self-care fix disk`, which calls fixDisk().
       this.latest = reading
       this.d.log(readingLine(reading))
       return freed
@@ -279,6 +271,26 @@ export class SelfCare {
     } finally {
       this.running = false
     }
+  }
+
+  /** The disk fixes, run when the owner of machine.disk_low asks
+   *  (`agentx self-care fix disk`, POST /api/self-care/fix): the npm and
+   *  pnpm caches, release folders beyond the last 2, then the archive
+   *  (selfCare.archive) when free disk is still under `lowDiskMB`. Returns
+   *  what was freed and free disk before and after. */
+  async fixDisk(): Promise<{ beforeMB: number | null; afterMB: number | null; freed: Freed[]; topFolders?: { path: string; mb: number }[] }> {
+    const before = await this.d.sample()
+    const freed: Freed[] = []
+    freed.push(...await this.step("caches", () => this.clearCaches()))
+    freed.push(...await this.step("releases", () => this.pruneReleases()))
+    let after = await this.d.sample()
+    let topFolders: { path: string; mb: number }[] | undefined
+    if (after.diskFreeMB !== null && after.diskFreeMB < this.settings().lowDiskMB) {
+      topFolders = await this.topFolders()
+      freed.push(...await this.step("archive", () => this.archive()))
+      after = await this.d.sample()
+    }
+    return { beforeMB: before.diskFreeMB, afterMB: after.diskFreeMB, freed, ...(topFolders ? { topFolders } : {}) }
   }
 
   private async step(name: string, fn: () => Promise<Freed[]>): Promise<Freed[]> {
