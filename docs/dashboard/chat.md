@@ -51,15 +51,19 @@ When you write to an agent in Hub chat (in the browser or in the desktop app, wh
 
 - **Key numbers** side by side, with a short change line under each one.
 - **Bar and line charts** for comparisons and trends, with a chart-or-table switch in the top right corner so the raw numbers are one click away.
-- **Comparison cards** for a short list of options, each with a title, note and fact line.
+- **Tables** with a title, column headings and an optional summary line.
+- **Comparison cards** for a short list of options, each with a title, note and fact line. A card can also show a picture and a button (see [Pick a card in a reply](#pick-a-card-in-a-reply)).
 - **Usage meters** showing how much of a quota window is used and when it resets.
 - **Forms** with fields to fill in; the form's button sends your answers to the agent (see [Answer a form in a reply](#answer-a-form-in-a-reply)).
 
-Plain text stays the default. Normal questions, explanations, code and short replies come back as ordinary formatted text. The agent draws a visual block only when numbers, comparisons, charts or a form make the answer clearer, and it puts a dashboard together in one block rather than splitting it up. Blocks appear as the answer streams in; if a finished block cannot be read, the Hub falls back to showing its code instead of dropping the answer.
+A data-shaped answer is drawn by default. When the answer has key numbers, a comparison, a chart, a dashboard, a few options to pick from or a form, the agent puts it in a visual block without being asked. Normal questions, explanations, code and short replies stay ordinary formatted text. A dashboard comes as one block: key numbers on top, then a chart and a table side by side on a wide screen, one under the other on a phone. Blocks appear as the answer streams in; if a finished block cannot be read, the Hub falls back to showing its code instead of dropping the answer.
+
+The agent draws only numbers it got from you, from the conversation or from its tools. When you ask for an example, a demo or a mock-up, it may make the numbers up, and the answer then says they are made up.
 
 Only written Hub and desktop chat turns receive the UI answer rule:
 
 - **Spoken turns** (using the microphone button in Hub chat, the desktop orb or AgentX Voice) stay plain spoken text with no UI blocks.
+- **Task pages** show an agent's replies as plain text, so a task thread started from another channel does not get the rule.
 - **Other channels** (the phone app, Telegram, WhatsApp, GitLab and GitHub) keep their own format and do not receive UI blocks.
 
 To turn UI answers off for one agent, set `richMessages` to `false` in [Settings: agents and runtime](../reference/config-agents.md). The agent is then not told about UI blocks and replies in plain text.
@@ -67,6 +71,8 @@ To turn UI answers off for one agent, set `richMessages` to `false` in [Settings
 ![An agent's UI answer in Hub chat: key numbers, a bar chart with its chart-or-table switch, and comparison cards](/screenshots/chat/ui-answers.png)
 
 *Demo data; your answers will differ.*
+
+![A dashboard answer in Hub chat: key numbers, then a bar chart and a table side by side](/screenshots/chat/openui-parts/finance-light-1440.png)
 
 ## Continue or start over
 
@@ -84,6 +90,14 @@ The workflow editor has its own assistant, **Ask AI to build…**, which propose
 When an agent's reply in Hub chat shows a form (for example trip dates and a city), fill in the fields and select its button. Your answers go to the agent as your next message in that chat, one line per field, and the form shows **Sent to the chat.** The button sends once: a second tap, or a tap while it is sending, sends nothing. If it shows **Not sent. Try again.**, select the button again.
 
 A form is filled in only in Hub chat (in the browser or in the desktop app). While the reply is still being written, and anywhere else a form is shown, its fields are locked and it says **Answer in the chat for now.**
+
+## Pick a card in a reply
+
+When an agent's reply shows cards with a button (for example **Book** under each hotel), select the button on the one you want. The Hub sends `<button>: <card title>` to the agent as your next message, for example `Book: Hotel Lune`, and the card shows **Sent to the chat.** Each card's button sends once, like a form's. Every card has its own button, so selecting **Book** on two cards sends two messages; use that to ask about more than one option. While the reply is still being written, and outside Hub chat, the buttons are locked.
+
+A card picture is shown only when its address starts with `https://`; otherwise the card shows no picture, and a picture that fails to load is hidden. The agent is told to use only picture addresses it was given or found with a tool. When a reply shows a picture, your browser loads it straight from the site that hosts it, which can see that the picture was requested (no page address is sent with it).
+
+![Cards with a picture and a Book button in a Hub chat reply](/screenshots/chat/openui-parts/hotels-light-1440.png)
 
 ## Check it worked
 
@@ -108,5 +122,5 @@ A form is filled in only in Hub chat (in the browser or in the desktop app). Whi
 - **An answer has no Worked for line:** the agent used no tools for it, or its run is older than 90 days, so its steps are no longer kept.
 - **The ↓ button does not show when you scroll up:** the conversation is shorter than the panel, so there is nothing below to jump to. On a phone's Task page the whole page scrolls instead of the conversation pane, so the button does not show there.
 - **An answer shows a raw `openui` code block instead of a chart or cards:** the agent wrote a block that did not match the Hub's parts (for example an unknown part name or missing argument), so the Hub fell back to showing the code. Ask the agent to try again, or read the values from the code block.
-- **An agent never answers with charts or cards in Hub chat:** plain text is the default, so ask for a chart, comparison or dashboard directly. If it still never uses them, check that `richMessages` is not set to `false` for that agent in [Settings: agents and runtime](../reference/config-agents.md), and that you typed the message rather than using the microphone.
+- **An agent never answers with charts or cards in Hub chat:** the agent draws a block only for data-shaped answers, so ask for a chart, comparison or dashboard directly. If it still never uses them, check that `richMessages` is not set to `false` for that agent in [Settings: agents and runtime](../reference/config-agents.md), and that you typed the message rather than using the microphone.
 - **Costs:** every question uses the chosen agent's normal model and billing.
