@@ -34,11 +34,12 @@ export function nextNodes(input: WalkInput): WalkResult {
   if (!fromNode) return { nextPending: [] }
   const outgoing = workflow.edges.filter((e) => e.from === fromNodeId)
 
-  // Branch nodes: only the edge whose fromPort matches the selectedPort fires.
+  // Branch and rule nodes: only the edge whose fromPort matches the
+  // selectedPort fires (#3203).
   // Linear nodes: all outgoing edges fire (rare in v1; defaults to one).
   // Follow-up steps: an edge without a port leaves on the main port.
   const ports = FOLLOW_UP_PORTS[fromNode.type]
-  const firing = fromNode.type === "branch"
+  const firing = fromNode.type === "branch" || fromNode.type === "rule"
     ? outgoing.filter((e) => (e.fromPort ?? "") === (selectedPort ?? ""))
     : ports
       ? outgoing.filter((e) => (e.fromPort ?? ports.main) === (selectedPort ?? ports.main))
