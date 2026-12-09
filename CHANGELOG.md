@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.406.0](https://github.com/anis-marrouchi/agentx/compare/v0.405.0...v0.406.0) (2026-12-09)
+
+
+### Features
+
+* **reach:** main channel and voice-talk announcements for owner messages ([#3181](https://github.com/anis-marrouchi/agentx/issues/3181)) ([#3185](https://github.com/anis-marrouchi/agentx/issues/3185)) ([73fef31](https://github.com/anis-marrouchi/agentx/commit/73fef31fa95ceef040a7198d3e98bb5dd12fa4c0))
+
 ## [0.405.0](https://github.com/anis-marrouchi/agentx/compare/v0.404.0...v0.405.0) (2026-12-09)
 
 
