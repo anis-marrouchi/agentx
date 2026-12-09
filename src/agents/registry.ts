@@ -98,6 +98,7 @@ import { situationContextFor } from "@/situations/context"
 import { surfaceForTurn } from "@/situations/surfaces"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
+import { THIN_WIKI_LINE } from "./thin-start"
 import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, isSpokenChannel, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, SPOKEN_HISTORY_CAP, startTools } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { resolve } from "path"
@@ -3843,6 +3844,10 @@ export class AgentRegistry {
     // An isolated run (#990) gets none of the context below, pushed or on
     // demand: only its own message.
     const isolated = task.isolated === true
+    // noqta#981: an agent set to `startPrompt: "thin"` starts a Claude Code
+    // session with each instruction section once, the memory lines that
+    // match the message, and a one-line wiki note (thin-start.ts).
+    const thinStart = !isolated && runDef.tier === "claude-code" && state.def.startPrompt === "thin"
     const leanOnDemand = !isolated && sessionProfile === "lean" && lean.contextOnDemand
     // A spoken turn (#2902): no skill or intent step before it, and a fresh
     // lean start still gets the last lines of the talk.
@@ -4456,7 +4461,7 @@ export class AgentRegistry {
     // Fresh sessions only — `--resume` replays the transcript, so the
     // catalog injected on turn one is still there.
     const wikiContext = !resumeSessionId && !isCodexCli
-      ? buildWikiContext(agentWiki, task.agentId, {
+      ? thinStart ? THIN_WIKI_LINE : buildWikiContext(agentWiki, task.agentId, {
         notesInbox: wikiNotesHint(this.config),
         catalog: this.config.wiki?.startCatalog,
       })
@@ -4753,7 +4758,7 @@ export class AgentRegistry {
     // bootstrapContext so the `[Identity]` / `[Personality]` block is
     // suppressed in the rendered context (Claude sees them once, cached).
     const bootstrapFiles = loadBootstrapFiles(state.def.workspace, activeSoul)
-    const bootstrapContextText = buildBootstrapContext(bootstrapFiles)
+    const bootstrapContextText = buildBootstrapContext(bootstrapFiles, { thin: thinStart })
 
     // Compose the cacheable system-prompt preamble. Order matters for cache
     // stability: agent.systemPrompt is the most stable (config-defined),
@@ -5445,7 +5450,9 @@ export class AgentRegistry {
         if (local.refused) return { content: "", error: local.refused } as AgentResponse
         // Claude Code's auto-memory is cut from the top (#2891): it lists
         // its newest notes last; the cut line names the file to Read.
-        const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources, undefined, this.config.session.autoMemoryMaxChars)
+        const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources, undefined, this.config.session.autoMemoryMaxChars,
+          thinStart ? (task.requestText?.trim() || task.message) : undefined)
+        if (thinStart) this.log(`[${task.agentId}] thin start (noqta#981): instructions ${own.task.systemPromptAppend?.length ?? 0} chars, memory ${own.autoMemory.length} chars`)
         // The two memory indexes, volatile, go first in the task text and
         // only on a fresh start: a resumed session already has them.
         // Structured JSON-only tasks omit them so the user turn stays clean.
