@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.403.0](https://github.com/anis-marrouchi/agentx/compare/v0.402.2...v0.403.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** one agent-turn part in Hub Chat (Hub review batch 7) ([#3191](https://github.com/anis-marrouchi/agentx/issues/3191)) ([6ca6804](https://github.com/anis-marrouchi/agentx/commit/6ca680403b26aac59b5da16265f54cfc96939140))
+* **incidents:** sensors only emit, the owning agent acts, unhandled incidents stay in view ([#3178](https://github.com/anis-marrouchi/agentx/issues/3178)) ([ba1d3e4](https://github.com/anis-marrouchi/agentx/commit/ba1d3e440872751a7e233c421972e448f049906d))
+
 ## [0.402.2](https://github.com/anis-marrouchi/agentx/compare/v0.402.1...v0.402.2) (2026-12-09)
 
 
