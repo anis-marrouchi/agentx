@@ -5,6 +5,7 @@
 // directly.
 
 import { existsSync, statSync } from "fs"
+import { homedir } from "os"
 import path from "path"
 import type { OutgoingMessage } from "./types"
 
@@ -35,7 +36,7 @@ export const isLocalFile = (s: string) => path.isAbsolute(s) && existsSync(s) &&
  *  agent's file, not the daemon's. */
 export function fileAddress(file: string): string {
   const f = file.trim()
-  return isWebAddress(f) ? f : path.resolve(f.replace(/^~(?=\/)/, process.env.HOME ?? "~"))
+  return isWebAddress(f) ? f : path.resolve(f.replace(/^~(?=\/)/, homedir()))
 }
 
 /** The media part of a message for a file: its kind from the name, the

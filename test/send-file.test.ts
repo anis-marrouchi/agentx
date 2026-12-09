@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { mkdtempSync, rmSync, writeFileSync } from "fs"
-import { tmpdir } from "os"
+import { homedir, tmpdir } from "os"
 import path from "path"
 import Database from "better-sqlite3"
 import { DEFAULT_TELL_SETTINGS, mediaKey, OwnerGate, ToldBeforeError, ToldLedger } from "../src/notify/told"
@@ -42,7 +42,7 @@ describe("a file as a message", () => {
 
   it("makes a relative path absolute where the agent works", () => {
     expect(fileAddress("out/a.png")).toBe(path.resolve("out/a.png"))
-    expect(fileAddress("~/a.png")).toBe(path.join(process.env.HOME!, "a.png"))
+    expect(fileAddress("~/a.png")).toBe(path.join(homedir(), "a.png"))
   })
 })
 
