@@ -158,6 +158,7 @@ const SETUP_PAGE_CSS = `
 .sw-status { margin: 4px 0 10px; color: var(--ax-text); line-height: 1.55; }
 .sw-status.is-ok::before { content: "✓ "; color: var(--ax-accent); font-weight: 600; }
 .sw-hint { margin: 0 0 6px; color: var(--ax-muted); font-size: var(--ax-fs-sm); }
+#t-wait { margin-top: 10px; }
 .sw-cmd { margin: 8px 0 12px; }
 .sw-cmd__row { display: flex; gap: 8px; align-items: center; }
 .sw-cmd__row code { flex: 1; background: var(--ax-surface-2); padding: 8px 10px; border-radius: 4px; font-family: var(--ax-mono); font-size: var(--ax-fs-sm); overflow-x: auto; white-space: nowrap; }
