@@ -2,21 +2,22 @@ import { resolve } from "path"
 import type { IncomingMessage, ServerResponse } from "http"
 import { HUB_PATH } from "./ui/hub-name"
 import {
-  accountCandidates, accountFailure, checkModel, createFirstAgent, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
+  accountCandidates, accountFailure, checkModel, createFirstAgent, knownModel, firstAgent, isAccountError, plainError, saveModelKey, switchEngine, testModel,
   SetupError, type SetupEngine, type SetupEnv, type TestResult,
 } from "./setup-flow"
 import { listAccounts } from "./setup-accounts"
 
 // --- The guided first run, over HTTP (#2143) ---
 //
-//   GET  /api/setup/state                 → { model, agent, daemon, hubChat }  (no model call)
+//   GET  /api/setup/state                 → { model, agent, daemon, hubChat }  (no model call;
+//                                           a test passed in the last minutes counts)
 //   POST /api/setup/test {fresh?}         → one real request on the account → { model }
 //   POST /api/setup/model-key {key}       → saves the key to .env, tests it → { model }
 //   POST /api/setup/engine {engine}       → first agent on that account, tested → { model }
 //   POST /api/setup/agent {name, workspace} → the first agent, once, and a
 //                                           daemon that has loaded it
 //   POST /api/setup/first-task {message}  → { threadId }  (the daemon's POST /api/assistant)
-//   GET  /api/setup/first-task?thread=<id> → { status, taskId?, answer?, error?, reconnect? }
+//   GET  /api/setup/first-task?thread=<id> → { status, taskId?, notice?, doing?, answer?, error?, reconnect? }
 //
 // The ✓ in step 1 comes only from /test: a real request that answered,
 // with the account named (CX first-run test, #2640: the old check ticked a
@@ -115,9 +116,13 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
   const method = (req.method || "GET").toUpperCase()
   const route = `${method} ${url.pathname}`
   const routes: Record<string, () => Promise<unknown>> = {
-    "GET /api/setup/state": async () => ({
-      model: { ...checkModel(deps), accounts: listAccounts(deps) }, agent: firstAgent(deps.dir), daemon: (await deps.daemon.probe()) === "ours", hubChat: `${HUB_PATH}#chat=open`,
-    }),
+    "GET /api/setup/state": async () => {
+      const model = knownModel(deps)
+      const tested = model.tested && model.engine && model.engine !== "other" ? { [model.engine]: { ok: true, account: model.account } } : {}
+      return {
+        model: { ...model, accounts: listAccounts(deps, tested) }, agent: firstAgent(deps.dir), daemon: (await deps.daemon.probe()) === "ours", hubChat: `${HUB_PATH}#chat=open`,
+      }
+    },
     "POST /api/setup/test": async () => {
       const body = await deps.readBody(req).catch(() => ({})) || {}
       if (body.fresh) deps.forgetTests?.()
@@ -194,7 +199,17 @@ export async function handleSetupFlowApi(req: IncomingMessage, res: ServerRespon
       if (r.status === 404) throw new SetupError(404, "That task was not found. Send it again.")
       if (r.status >= 400) throw new SetupError(502, plainError(r.body?.error || `HTTP ${r.status}`))
       const last = (r.body?.messages || []).filter((m: any) => m.role === "assistant").pop()
-      if (!last || last.status === "pending") return { status: "pending", taskId: last?.taskId || null }
+      // While it waits: the daemon's own line on a run held in its queue
+      // ("Not started yet: …") and the step a started run is on, so the page
+      // says why nothing has come yet (#2143, step 3 said only "Waiting"
+      // for 6 minutes behind 5 hand-offs).
+      if (!last || last.status === "pending") {
+        return {
+          status: "pending", taskId: last?.taskId || null,
+          ...(last?.notice ? { notice: String(last.notice) } : {}),
+          ...(last?.doing ? { doing: String(last.doing) } : {}),
+        }
+      }
       if (last.status === "error") {
         const reconnect = isAccountError(last.content)
         if (reconnect) deps.forgetTests?.()

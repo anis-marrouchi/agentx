@@ -13,7 +13,8 @@ The setup page takes you from nothing to a first answer in three steps, all in t
 
 1. **Terminal:** run `npx agentix-cli start` (or `agentx start` if you installed the `agentx` command). On a first run it opens the setup page in your browser. To open it yourself, go to `/setup` on your dashboard, for example `http://127.0.0.1:4202/setup`.
 2. **Browser:** under **Connect your AI model account**, read what AgentX found on this computer. Under the message, each account it found has its own line, by name: **answered a test request**, **did not answer a test request**, **not signed in** (that account is never used or offered) or **found, not tested yet**.
-   - **Sending it a short test request:** AgentX found an account (Claude Code, Codex CLI or an API key) and checks that it really answers. This takes up to 90 seconds.
+   - **Sending it a short test request:** AgentX found an account (Claude Code, Codex CLI or an API key) and checks that it really answers. The seconds count up while it waits; this takes up to 90 seconds.
+   - **The test request has not come back after … seconds:** the page stopped waiting after 150 seconds. Select **Check again**. If it happens again, sign in again with the command for your account in Terminal.
    - **… answered a test request. It is connected.** The step names the account, for example `Claude Code (signed in as you@example.com, max plan)`. Nothing to do, go on to the next step.
    - **… did not answer a test request:** the account isn't signed in, or its key is wrong. The step shows the sign-in command and the key field together.
    - **… the account could not be reached:** the request never got an answer, because this computer is offline or the account took too long. Check the internet connection, then select **Check again**.
@@ -24,11 +25,13 @@ The setup page takes you from nothing to a first answer in three steps, all in t
 3. Under **Create your first agent**, enter an **Agent name**, such as `Assistant`. Leave **Its folder** empty to keep the agent's files in the `agents` folder next to `agentx.json`, or type a folder, such as `~/Projects/assistant`.
 4. Select **Create agent**. AgentX saves the agent and starts the daemon (the background service that runs agents), or restarts it so it loads the new agent. This can take up to 30 seconds. If an agent already exists, this step shows it instead and makes no second one.
 5. Under **Give it a first task**, keep the suggested task or write your own, then select **Send**. The answer appears under it as the agent writes. This uses your model and may cost money.
+   - Until the answer starts, a line under the task says why: **Not started yet: …** when the agent is still on earlier work, or **Working: …** with the step it is on.
+   - After 2 minutes without a start, the page says you can leave it: the answer also lands in the Hub's chat. After 15 minutes it stops waiting; the task stays in the agent's queue.
 6. Under **Done**, select **Open the chat in the Hub** to keep talking to the agent in the same conversation.
 
 ![The setup page on a new computer: step 1 found Claude Code signed in, step 2 asks for the agent's name and folder, step 3 waits](/screenshots/setup/steps.png)
 
-Add more agents, Telegram, or the agent's instructions later in the Hub's **Settings**.
+Add more agents, Telegram, or the agent's instructions later in the Hub's **Settings**. The **Settings** link on the setup page opens **Settings › General**, with the list of agents.
 
 ## Try it out
 
