@@ -423,6 +423,9 @@ import { channelPushKind, channelRing, isPushHeldBySetting } from "@/channels/pu
 import { startLoopWatch, type LoopWatch } from "@/daemon/loop-watch"
 import { defaultPaths, realDeps, startSelfCare, type SelfCareLoop } from "@/daemon/self-care"
 import { ResourceSampler } from "@/native/resources"
+import { IncidentLedger } from "@/incidents/ledger"
+import { SensorLoop } from "@/incidents/loop"
+import { DEFAULT_LINES } from "@/incidents/sensors"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
 // --- AgentX Daemon: the thin orchestration layer ---
@@ -2053,6 +2056,8 @@ export class AgentXDaemon {
     if (this.qualityTimer) clearInterval(this.qualityTimer)
     this.loopWatch?.stop()
     this.selfCare?.stop()
+    this.sensorLoop?.stop()
+    this.stopIncidentFeed?.()
     if (this.pushRosterTimer) clearInterval(this.pushRosterTimer)
     this.stopReminders?.()
     this.waTriage?.stop()
@@ -3262,6 +3267,10 @@ export class AgentXDaemon {
   }
   private loopWatch?: LoopWatch
   private selfCare?: SelfCareLoop
+  /** Incidents the sensors raised and who has them (src/incidents). */
+  private incidents?: IncidentLedger
+  private sensorLoop?: SensorLoop
+  private stopIncidentFeed?: () => void
   private qualityTimer?: ReturnType<typeof setInterval>
   private qualityPosting = false
 
@@ -4516,6 +4525,49 @@ export class AgentXDaemon {
       defaultPaths(process.cwd(), liveRelease),
       realDeps({ sample: () => sampler.read(), takeWorstStallMs: () => this.loopWatch?.takeWorstMs() ?? 0, log: this.log }),
     )
+    this.startIncidentSensors(sampler)
+  }
+
+  /** Sensors only emit; the agent subscribed to the event acts; the ledger
+   *  keeps every incident in view until it recovers (src/incidents, Anis
+   *  2026-12-09). */
+  private startIncidentSensors(sampler: ResourceSampler): void {
+    const bus = getAgentEventBus()
+    const ledger = new IncidentLedger({
+      file: resolve(process.cwd(), ".agentx", "state", "incidents.json"),
+      agents: () => this.config.agents ?? {},
+      journal: () => this.wakeJournal.list(),
+      isLocal: (e) => bus.isLocal(e),
+      log: this.log,
+    })
+    this.incidents = ledger
+    this.stopIncidentFeed = bus.subscribe((e) => ledger.onEvent(e))
+    this.sensorLoop = new SensorLoop({
+      lines: () => ({ ...DEFAULT_LINES, ...(this.config.incidentSensors ?? { everySeconds: 60 }), enabled: (this.config.incidentSensors?.enabled ?? true) && process.env.AGENTX_SENSORS !== "off" }),
+      read: async () => {
+        const r = await sampler.read().catch(() => null)
+        const plan = planUsageReader.freshReading()
+        const five = plan?.windows.find((w) => w.window === "five_hour")
+        let queue: { waiting: number; oldestSeconds: number; label?: string; blockedBy?: string[] } | null = null
+        try {
+          const snap = this.registry.admission.snapshot()
+          const oldest = [...snap.waiting].sort((a, b) => b.waitingSeconds - a.waitingSeconds)[0]
+          queue = { waiting: snap.waiting.length, oldestSeconds: oldest?.waitingSeconds ?? 0, ...(oldest ? { label: `${oldest.agentId}: ${oldest.label}`, blockedBy: oldest.blockedBy } : {}) }
+        } catch { /* no admission queue: line left as it was */ }
+        return {
+          diskFreeMB: r?.diskFreeMB ?? null,
+          memAvailableMB: r?.memAvailableMB ?? null,
+          // A machine with no swap has no swap line.
+          swapUsedMB: r && (r.swapTotalMB > 0 || r.swapGrows) ? r.swapUsedMB : null,
+          sessionShare: five ? five.utilization : null,
+          queue,
+        }
+      },
+      emit: (e) => { publishNamedEvent(bus, { name: e.name, summary: e.summary, ...(e.urgent ? { urgent: true } : {}) }, new Set()) },
+      openAtStart: () => ledger.view().open,
+      log: this.log,
+    })
+    this.sensorLoop.start()
   }
 
   /** Hand due Apple Reminders back to the agent that created them (src/reminders). */
@@ -8923,6 +8975,30 @@ export class AgentXDaemon {
         if (!r.ok) { this.json(res, r.status, { error: r.error }); return }
         if (r.changed) await this.reload()
         this.json(res, 200, r)
+        return
+      }
+
+      // Incidents the sensors raised (src/incidents): open ones, unhandled
+      // first, and the last closed. `agentx incidents` prints it.
+      if (req.method === "GET" && path === "/api/incidents") {
+        this.json(res, 200, this.incidents?.view() ?? { open: [], closed: [], unhandled: 0 })
+        return
+      }
+      const incidentClose = req.method === "POST" && path.match(/^\/api\/incidents\/([^/]+)\/close$/)
+      if (incidentClose) {
+        const body = await readJsonBody(req).catch(() => ({})) as { text?: unknown }
+        const closed = this.incidents?.close(decodeURIComponent(incidentClose[1]), typeof body.text === "string" ? body.text.slice(0, 280) : "")
+        if (!closed) { this.json(res, 404, { error: "no open incident by that name or id" }); return }
+        this.json(res, 200, { ok: true, incident: closed })
+        return
+      }
+      // The disk fixes self-care no longer runs on its own: the owner of
+      // machine.disk_low asks for them (`agentx self-care fix disk`).
+      if (req.method === "POST" && path === "/api/self-care/fix") {
+        const body = await readJsonBody(req).catch(() => ({})) as { what?: unknown }
+        if (body.what !== "disk") { this.json(res, 400, { error: "send { what: \"disk\" }" }); return }
+        if (!this.selfCare) { this.json(res, 409, { error: "self-care is not running on this daemon" }); return }
+        this.json(res, 200, await this.selfCare.instance.fixDisk())
         return
       }
 

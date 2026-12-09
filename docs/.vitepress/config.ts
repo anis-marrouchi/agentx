@@ -84,6 +84,7 @@ const groups = [
     { text: "Track numbers over time", link: "/jobs/numbers" },
     { text: "Pause a task and resume it later", link: "/jobs/pause-and-resume" },
     { text: "Keep a small machine from running out of memory", link: "/jobs/session-queue" },
+    { text: "Let the right agent handle a machine problem", link: "/jobs/sensor-incidents" },
     { text: "Ask the node about its machine and account", link: "/jobs/node-facts" },
     { text: "Review what agents learn", link: "/jobs/agent-memory" },
     { text: "Let agents leave notes for the wiki run", link: "/jobs/wiki-notes" },

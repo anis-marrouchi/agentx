@@ -20,6 +20,8 @@ export const STANDARD_EVENTS: readonly StandardEvent[] = [
   { name: "job.done", when: "a job others wait for is done (ref: its issue or request)" },
   { name: "job.blocked", when: "a job is stuck and needs someone (ref: its issue or request)" },
   { name: "article.posted", when: "an article or post went live (ref: its link)" },
+  { name: "incident.handled", when: "you fixed an incident a sensor raised (ref: its name, e.g. machine.disk_low)" },
+  { name: "incident.no_fix", when: "an incident you own has no lasting fix: it shows as unhandled (ref: its name)" },
 ] as const
 
 export const STANDARD_EVENT_NAMES: readonly string[] = STANDARD_EVENTS.map((e) => e.name)

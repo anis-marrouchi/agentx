@@ -353,6 +353,23 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 | `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
 | `--json` | — | Print the raw JSON. |
 
+## incidents
+
+`agentx incidents`: Show what the sensors raised: open incidents, who owns them, and the unhandled ones. See [Let the right agent handle a machine problem](/jobs/sensor-incidents).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--closed <n>` | `0` | Also list the last n closed. |
+| `--json` | — | Print the raw JSON. |
+| `-c, --config <path>` | — | Daemon config file. |
+| `--node <url>` | — | Daemon URL (defaults to dashboard.daemonUrl). |
+
+`agentx incidents close <incident> [why...]`: Close an open incident by hand, by its name (for example `machine.disk_low`) or id.
+
+## self-care
+
+`agentx self-care fix disk`: Run the disk fix now: clear the npm and pnpm caches, delete release folders beyond the last 2, then archive old conversations if disk is still low. Prints free disk before and after. The owner of `machine.disk_low` runs it. Flags: `--json`, `-c, --config <path>`, `--node <url>`.
+
 ## heavy
 
 `agentx heavy [options] -- <command...>`: Run heavy work (a build, an install, an encode, a browser, a dev server) once the node has room for it, then clean up. See [Let heavy work take turns](/jobs/session-queue#let-heavy-work-take-turns).
