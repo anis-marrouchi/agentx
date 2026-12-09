@@ -3836,7 +3836,7 @@ Stop a running task; the agent writes a resume plan.
 | `--all` | — | Stop every running task on this machine. Each writes its plan and resumes from it the next time AgentX starts. See [Stop everything before a restart](/jobs/pause-and-resume#stop-everything-before-a-restart). |
 | `--mesh` | — | With `--all`: on every connected mesh machine too. After the restart you get one report for all of them, from this machine. |
 | `--no-wait` | — | With `--all`: answer at once instead of waiting for the plans. |
-| `-r, --reason <reason>` | — | Why: shown to the agent and on the Live page. |
+| `-r, --reason <reason>` | — | Why: shown to the agent and on the Hub's Sessions page. |
 
 ### `agentx signal list`
 

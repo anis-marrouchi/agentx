@@ -180,7 +180,7 @@ Who may ask to see, and how often, is under `calls` ([reference](../reference/co
 - **No Talk button, only the text box** — the app was opened over `http://`, the browser can't record, or `voiceInput` is `false`.
 - **Answers show but aren't read aloud** — check that **Answers aloud** says **on**, that the phone's ring switch isn't on silent, and that the volume is up.
 - **"continuous" stays in the red bar** — it counts down and stops by itself; tap **Stop watching** to end it now.
-- **"… did not answer"** — the agent's turn failed. Check the agent in the dashboard's Live page and try again.
+- **"… did not answer"** — the agent's turn failed. Check the agent on the Hub's Sessions page in the dashboard and try again.
 - **"… is already watching a camera"** — that agent still has a share open. `agentx camera watching` lists it and `agentx camera stop <id>` ends it.
 - **The agent's request never shows on the phone** — the agent isn't allowed yet (`may not ask to see`: run `agentx call allow <agent>`), or the app is closed. Open the app; the bar shows while the request is waiting. `agentx camera list --status missed` shows requests that timed out.
 - **"Could not reach …"** — AgentX isn't running on the other computer, or the mesh token differs. Check with `agentx mesh list`.

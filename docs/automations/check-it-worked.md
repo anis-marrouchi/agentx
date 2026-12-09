@@ -5,7 +5,7 @@ After you build a workflow, check three things: that it is set up the way you me
 ## Check the setup
 
 1. **Browser:** open the dashboard. The Hub is the first page you see.
-2. Select **Workflows** in the nav on the left, under **Automation**. On a phone, select the menu button at the top left, then **Workflows**.
+2. In **Search agents and pages** at the top of the side menu, type **Workflows** and open it. If you turned **Workflows** on in **Settings › Menu**, it is also under **More**. On a phone, open the menu first.
 3. Find the workflow's row. It shows its state, what starts it in words (its **trigger**, such as **Fridays at 16:00** or **When a message arrives by email**), its agents and its project.
 4. Select the workflow's name, then **Open in the editor**, to check each step's destination and settings.
 
@@ -31,7 +31,7 @@ So a workflow marked `status: "draft"` still runs if its `state` is `active`. Ke
 ## Check it worked
 
 1. **Browser:** on the Hub's **Workflows** page, the workflow's newest square is green, and its last run shows a green tick on every step.
-2. **Browser:** select **Activity** in the Hub's nav and find the agent's run for that workflow.
+2. **Browser:** type **Activity** in **Search agents and pages** and open it, then find the agent's run for that workflow.
 3. The destination (chat, issue or channel) received the expected result.
 4. **Terminal, optional:** `agentx workflow runs <workflow-id>` lists the workflow's recent runs, and `agentx workflow trace <run-id>` shows each step of one run.
 

@@ -31,29 +31,28 @@ These are rough guides, not quotes. Prices change, and your use decides the real
 - **API key, one light agent:** one agent that answers a few dozen short messages a day, on a mid-size model, often costs a few dollars to a few tens of dollars a month.
 - **What makes it grow:** schedules that run often, the largest models (such as Opus), long conversations, many agents, and Monitor's reviewer. These can take an API bill into hundreds of dollars a month.
 
-Not sure? If you already pay for a Claude plan, start with **Claude Code (recommended)**. Otherwise, start with an API key, set a spending limit, and check the [Cost page](#see-what-your-agents-spent) after the first week.
+Not sure? If you already pay for a Claude plan, start with **Claude Code (recommended)**. Otherwise, start with an API key, set a spending limit, and check the [Usage page](#see-what-your-agents-spent) after the first week.
 
 ## See what your agents spent
 
-The Cost page is on the Hub, the dashboard's home.
+The Usage page is on the Hub, the dashboard's home. It was called **Cost** before.
 
-1. **Browser:** open the dashboard and select **Cost** in the Hub's nav (under **More** on a phone).
-2. Pick a period: **7 days**, **14 days**, **30 days**, **90 days** or **All**.
-3. Read this month's total and the range's total, then one row per agent, highest spend first.
-4. Select **Show details** for the token mix, cache use and every day's figures.
-5. To keep a copy or compare with your bill, select **Export CSV**.
+1. **Browser:** open the dashboard. In **Search agents and pages** at the top of the side menu, type **Usage** and open it. If you turned **Usage** on in **Settings › Menu**, it is also under **More**. You can also open `/hub#page=home&pane=usage`.
+2. Under **Period**, pick **7 days**, **14 days**, **30 days**, **90 days** or **All**.
+3. Read **This month**, the spend for the period and **Read from cache**, then **By agent**: one row per agent, highest spend first.
+4. To keep a copy or compare with your bill, select **Save the days as CSV** at the top.
 
-![The Cost page: this month's total, the range tabs, the stacked chart and one row per agent, in the demo](/screenshots/wall/cost.png)
+![The Usage page: this month's total, the period, and one row per agent, in the demo](/screenshots/wall/cost.png)
 
-The page adds up every machine the Hub reads. Each step is described in [See what the fleet costs](../dashboard/hub.md#see-what-the-fleet-costs).
+The page adds up every machine the Hub reads. Each part is described in [See what the fleet costs](../dashboard/hub.md#see-what-the-fleet-costs).
 
-The Cost page doesn't read your bill. It counts the tokens (small pieces of text) each agent used, and multiplies them by fixed prices for Claude models (Opus, Sonnet and Haiku) built into AgentX. So what the dollar figures mean depends on how you pay:
+The Usage page doesn't read your bill. It counts the tokens (small pieces of text) each agent used, and multiplies them by fixed prices for Claude models (Opus, Sonnet and Haiku) built into AgentX. So what the dollar figures mean depends on how you pay:
 
 - **Anthropic API key:** the figures are an estimate of your bill. The built-in prices can be out of date; the provider's bill is the figure you pay.
 - **Claude subscription:** the figures show what the same work would cost with an API key. You pay the plan's fixed price, not these amounts. Use them to see which agents use the most.
-- **Another provider (such as Codex, GPT or Gemini models):** the tokens are counted, but they have no price here: the page counts these runs as **not priced** instead of adding $0. Check that provider's billing page for the cost. [Monthly budgets](#set-a-monthly-budget-for-an-agent) do count these runs, at the model's list price.
+- **Another provider (such as Codex, GPT or Gemini models):** the tokens are counted, but they have no price here, so they add nothing to the dollar figures. Check that provider's billing page for the cost. [Monthly budgets](#set-a-monthly-budget-for-an-agent) do count these runs, at the model's list price.
 
-Monitor's reviewer is not on the Cost page, because it runs outside the agents' own work.
+Monitor's reviewer is not on the Usage page, because it runs outside the agents' own work.
 
 ## Monitor's reviewer
 
@@ -80,7 +79,7 @@ The daemon (the AgentX background service) must be running for this command to w
 
 ## For developers: get a detailed token report
 
-**This section is for developers only.** The command needs a copy of the AgentX source code (the files you get by downloading the project from its code repository). It doesn't work with AgentX installed from npm or Docker. If you installed AgentX the usual way, skip this section and use the [Cost page](#see-what-your-agents-spent) or `agentx usage` instead.
+**This section is for developers only.** The command needs a copy of the AgentX source code (the files you get by downloading the project from its code repository). It doesn't work with AgentX installed from npm or Docker. If you installed AgentX the usual way, skip this section and use the [Usage page](#see-what-your-agents-spent) or `agentx usage` instead.
 
 `agentx usage report` answers "where did the tokens go, session by session?". It goes further than `agentx usage`: it also reads the conversation files Claude Code keeps on this machine (under `~/.claude/projects`), so it counts Claude Code work done outside AgentX too. It does not need the daemon.
 
@@ -263,9 +262,9 @@ Leave a setting out, or set it to `0`, to turn that cap off. AgentX applies a ch
 
 A budget is the most an agent may spend in one calendar month. You can also cap a project, or all agents together (see [Cap a project or the whole fleet](#cap-a-project-or-the-whole-fleet)). The month follows UTC (world time), so it can turn a few hours before or after midnight where you are. AgentX adds up what each run cost: the price Claude Code reports for the run, or else its tokens priced at the model's list price:
 
-- **Claude models:** the same prices as the Cost page.
+- **Claude models:** the same prices as the Usage page.
 - **OpenAI and Google API models** (such as `gpt-5`, `gpt-5-mini`, `gpt-4.1`, `o3`, `gemini-2.5-pro` or `gemini-2.5-flash`): their public list prices, built into AgentX. A Codex agent signed in with a ChatGPT plan is counted the same way, as if it paid by the token. Its runs also count toward the fleet cap (the one for all agents together), even if the agent has no budget of its own.
-- **Models with no price,** such as a local model or a model newer than AgentX's list: they don't count toward a budget, so a cap does not stop them. The Cost page counts these runs as **not priced**. To give a missing model a price, add it to `.agentx/pricing/custom.json` with its dollars per million tokens, for example `{ "gpt-5.5": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheCreate": 5 } }`, then restart the daemon.
+- **Models with no price,** such as a local model or a model newer than AgentX's list: they don't count toward a budget, so a cap does not stop them. To give a missing model a price, add it to `.agentx/pricing/custom.json` with its dollars per million tokens, for example `{ "gpt-5.5": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheCreate": 5 } }`, then restart the daemon.
 
 - When an agent reaches 80% of its budget, you get one notice. It is not repeated that month.
 - When it reaches 100%, the agent is paused. Other agents keep working.
@@ -290,22 +289,22 @@ On a Claude subscription the figures are what the work would cost with an API ke
 
 3. Optional: to be warned at another share of the budget, add `"warnRatio"`, for example `"warnRatio": 0.5` for 50%.
 4. Save the file. The budget applies at once; no restart is needed.
-5. **Browser:** on the Hub, select **Cost**. Under **Monthly budgets**, all agents, each project and each agent with a budget show their spend this month against it, with **near cap** or **paused** when that applies.
+5. **Browser:** on the Hub, open **Usage**. Under **Monthly caps**, all agents, each project and each agent with a budget show their spend this month against it, with **Near cap** or **Paused** when that applies. A cap that is near or reached also shows at the top of the page, with **Raise the cap**.
 6. **Browser:** on the Hub, select the agent. Its profile shows the same figure in one line, such as **Spent $12.50 of $100.00 this month** (see [See one agent's profile](../dashboard/hub.md#see-one-agent-s-profile)).
 
-![One agent's row on the Cost page: its spend this month against its cap, with Change cap on the right](/screenshots/wall/cost-set-cap.png)
+![One agent's row on the Usage page: its spend this month against its cap, with Change cap on the right](/screenshots/wall/cost-set-cap.png)
 
 Waiting messages are saved in `.agentx/budget-holds.json`, so they are still there after the daemon restarts, and they run when the agent resumes.
 
-### Set or raise a budget on the Cost page
+### Set or raise a budget on the Usage page
 
 You don't need to edit `agentx.json` by hand.
 
-1. **Browser:** on the Hub, select **Cost**, then **Budgets** in the box on the right. For one agent, select **Set a cap** (or **Change cap**) on its row instead: the form opens with that agent and its machine chosen, so go to step 4.
+1. **Browser:** on the Hub, open **Usage**, then select **Set a cap** next to **Monthly caps**. For one agent, select **Set a cap** (or **Change cap**) on its row under **By agent** instead: the **Monthly cap** form opens with that agent chosen, so go to step 4.
 2. With more than one machine, choose the machine where the agent runs under **Machine**.
-3. Under **Budget for**, choose **All agents**, a project or an agent. The box shows its current budget, or **No cap**.
-4. Type the most it may spend each month, in US dollars, or empty the box to remove the cap.
-5. Select **Save**. The line next to it says **Saved**. AgentX writes the budget to `agentx.json` and applies it at once. A paused agent or project whose new budget is above its spend works again, and its waiting messages run.
+3. Under **Cap for**, choose **All agents**, a project or an agent. The box shows its current cap, or **No cap**.
+4. Under **Dollars a month**, type the most it may spend each month, in US dollars, or empty the box to remove the cap.
+5. Select **Save**. A note says **Saved**. AgentX writes the budget to `agentx.json` and applies it at once. A paused agent or project whose new budget is above its spend works again, and its waiting messages run.
 
 Only the owner can save. If your dashboard has a token (`dashboard.token`), saving needs it; without it the page says **Not saved: only the owner can change a budget**.
 
@@ -333,14 +332,14 @@ A project works like an agent: one notice at 80%, and at 100% new runs for that 
 
 ## Check it worked
 
-1. **Browser:** on the Hub, select **Cost**. The page shows this month's total and figures for the range you picked.
+1. **Browser:** on the Hub, open **Usage**. The page shows **This month** and the spend for the period you picked.
 2. **Terminal:** `agentx usage` prints `Token Usage (last 7 days)` followed by a total.
 3. **Terminal (developers, in a source copy):** `agentx usage report` ends with `Report: .agentx/reports/token_report.md`, and that file exists.
 4. **Terminal:** `agentx usage surfaces` prints `Surface usage — last 30 days`. The commands you ran in the folder, such as `usage surfaces` itself, appear in the list.
 5. **Terminal:** `agentx usage plan` prints `Claude plan (as Claude Code last reported it)`, then a line per window once an agent has run a turn.
 6. **Terminal:** `agentx usage plan` also prints `Claude plan use (read from Claude)` with a line per window and `Read … min ago.`, then either `No run class is held` or a `Holding … runs` line.
-7. **Browser:** the Cost page shows **Monthly budgets** with **Budget for** and **Save**. To try the pause, choose a test agent, type `0.01`, select **Save**, and send it two messages: the first runs, the second is refused with `Monthly budget reached`.
-8. **Terminal:** while that agent is paused, send it a chat message, then run `agentx daemon restart`. Raise its budget on the Cost page: the message runs and its answer reaches the chat.
+7. **Browser:** the Usage page shows **Monthly caps** with **Set a cap**. To try the pause, select **Set a cap**, choose a test agent under **Cap for**, type `0.01`, select **Save**, and send it two messages: the first runs, the second is refused with `Monthly budget reached`.
+8. **Terminal:** while that agent is paused, send it a chat message, then run `agentx daemon restart`. Raise its budget on the Usage page: the message runs and its answer reaches the chat.
 
 ## If something is wrong
 
@@ -349,11 +348,11 @@ A project works like an agent: one notice at 80%, and at 100% new runs for that 
 - **`Analysis failed. Is Python 3 installed?`:** install Python 3 so that `python3` works in the terminal, then run the report again.
 - **`No surface usage recorded in the last 30 days.`:** nothing has been counted yet. Counting starts once this version has been running for a while, and only inside an AgentX folder. Check that `AGENTX_NO_TELEMETRY` is not set.
 - **`No tasks recorded yet`:** no agent has run yet on this machine. Send an agent a message first.
-- **The Cost page is empty:** it only counts work done since AgentX started recording on this machine. Pick **All** to see everything it has.
+- **The Usage page is empty:** it only counts work done since AgentX started recording on this machine. Pick **All** to see everything it has.
 - **Requests fail with `Credit balance is too low`:** the API key's account has no credits. In the provider's console, add a payment method and buy credits, then try again.
-- **The Cost page shows `$0` and "not priced" but your agents ran:** they use a model that isn't Claude, so AgentX has no price for it. Check that provider's billing page.
+- **The Usage page shows `$0` but your agents ran:** they use a model that isn't Claude, so AgentX has no price for it. Check that provider's billing page.
 - **A machine's spend is missing:** the page names it under **Not read** with the reason. See [If something is wrong](../dashboard/hub.md#if-something-is-wrong) on the Hub page.
-- **The Cost page shows dollars, but you pay a subscription:** that's expected. The figures show what the work would cost with an API key; you pay the plan's fixed price.
+- **The Usage page shows dollars, but you pay a subscription:** that's expected. The figures show what the work would cost with an API key; you pay the plan's fixed price.
 - **Monitor's Reviews failed keeps going up:** the reviewer can't run Claude Code on the daemon's machine. **Terminal:** on that machine, run `claude --version`. If it's not found, install Claude Code and sign in, or accept that Monitor stays empty; this costs nothing. See [Monitor's reviewer](#monitor-s-reviewer).
 - **The numbers don't match your bill:** your bill also covers use outside AgentX, and providers may round or group charges differently. Use the provider's figure.
 - **`Claude plan limit reached: Claude Code reports the … window as rejected`:** the subscription's rolling window is full. Wait for the reset time in the message; open conversations keep working. Run `agentx usage plan` to see every window, and `agentx usage plan --lift` if you know the plan is accepting work again. If this happens every day, consider a larger plan or fewer scheduled jobs.
@@ -365,11 +364,11 @@ A project works like an agent: one notice at 80%, and at 100% new runs for that 
 - **`agentx usage plan` says `Daemon answered 404`:** the running daemon is older than the command. Restart it with `agentx daemon restart`.
 - **You get `Claude plan hold blocks … open requests`:** the plan hold keeps agents from starting work on open requests until the reset time in the message (UTC). AgentX sends this once per hold window, not once per held run. It names the `agentx.json` setting that set the threshold; raise it to let the work through sooner, or wait for the reset. To stop this alert, set `"session": { "planHoldAlert": false }`.
 - **`Local dispatch cap reached: …`:** you set `session.maxClaudeCodeDispatchesPerHour` or `session.maxClaudeCodeDispatchesPer5h` and the fleet reached it. Raise the setting or remove it; the change applies when you save `agentx.json`.
-- **`Monthly budget reached: agent … has spent …`:** the agent used its budget for this month. Raise it on the Cost page, or `agents.<id>.budget.monthlyUsd` in `agentx.json`, or wait for the next month.
-- **`Monthly project budget reached: project … has spent …`:** the project used its budget for this month. Its agents still work on other projects. Raise it on the Cost page or under `dashboard.wall.projects`, or wait for the next month.
-- **`Monthly fleet budget reached: …`:** all agents together reached the top-level `budget.monthlyUsd`. Raise it on the Cost page or in `agentx.json`, or wait for the next month.
-- **The Monthly budgets card is missing:** the dashboard can't read `.agentx/db.sqlite` yet. Let an agent run once, then reload the page.
+- **`Monthly budget reached: agent … has spent …`:** the agent used its budget for this month. Raise it on the Usage page, or `agents.<id>.budget.monthlyUsd` in `agentx.json`, or wait for the next month.
+- **`Monthly project budget reached: project … has spent …`:** the project used its budget for this month. Its agents still work on other projects. Raise it on the Usage page or under `dashboard.wall.projects`, or wait for the next month.
+- **`Monthly fleet budget reached: …`:** all agents together reached the top-level `budget.monthlyUsd`. Raise it on the Usage page or in `agentx.json`, or wait for the next month.
+- **Monthly caps is missing on the Usage page:** the dashboard can't read `.agentx/db.sqlite` yet. Let an agent run once, then reload the page.
 - **Save says `Validation failed` or `no agent …`:** the value or the name was refused, and nothing was written. Check the agent or project still exists in `agentx.json`, and type a number of dollars.
-- **An agent's spend stays at `$0` with a budget set, and the card says `not priced`:** the agent runs on a model with no price in AgentX (a local model, or one newer than the built-in list), so the budget never pauses it. Add the model's price to `.agentx/pricing/custom.json` (see [Set a monthly budget](#set-a-monthly-budget-for-an-agent)) and restart the daemon, or check that provider's billing page.
-- **A chat got `This message is kept and runs when the agent resumes` and no answer came:** the agent or its project is still over its budget. Raise it on the Cost page; the waiting messages run at once. They are kept across a restart in `.agentx/budget-holds.json`; if the daemon log says `couldn't read held messages`, that file was damaged and the messages in it must be sent again.
-- **Spending is higher than expected:** check **Settings** › **Schedules** for jobs that run very often, and lower their frequency.
+- **An agent's spend stays at `$0` with a budget set:** the agent runs on a model with no price in AgentX (a local model, or one newer than the built-in list), so the budget never pauses it. Add the model's price to `.agentx/pricing/custom.json` (see [Set a monthly budget](#set-a-monthly-budget-for-an-agent)) and restart the daemon, or check that provider's billing page.
+- **A chat got `This message is kept and runs when the agent resumes` and no answer came:** the agent or its project is still over its budget. Raise it on the Usage page; the waiting messages run at once. They are kept across a restart in `.agentx/budget-holds.json`; if the daemon log says `couldn't read held messages`, that file was damaged and the messages in it must be sent again.
+- **Spending is higher than expected:** check **Settings** › **Jobs**, under **Schedules**, for jobs that run very often, and lower their frequency.

@@ -594,7 +594,7 @@ Example, with made-up values. In `agentx.json`:
   "sender": {
     "kind": "smtp",
     "from": "no-reply@mg.example.com",
-    "name": "Example Wall",
+    "name": "Example Hub",
     "host": "smtp.example-mail.net",
     "user": "${AGENTX_MAIL_USER}",
     "password": "${AGENTX_MAIL_PASSWORD}"

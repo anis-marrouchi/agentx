@@ -92,9 +92,8 @@ The step number is the one `agentx requests show` prints: 1 is the first step.
 
 In the dashboard:
 
-1. **Browser:** on the [Hub](../dashboard/hub.md#choose-approvals-and-requests), select **Settings** in the nav, then **Requests**.
-2. **Browser:** under **Plans**, set: **Follow requests of two or more steps as plans**, the minutes before a nudge, the number of nudges, the step kinds you approve when the plan is made, the agents that may not open a plan, the kinds of work an agent must plan before it starts, and the minutes of work that need a plan.
-3. **Browser:** select **Save**.
+1. **Browser:** on the [Hub](../dashboard/hub.md#choose-approvals-and-requests), select **Settings** at the foot of the side menu, then **Approvals**.
+2. **Browser:** under **Plans**, set **Follow requests as plans** and **Nudge a stalled step after**. Open **Advanced** for the number of nudges, the minutes of work that need a plan, the step kinds you approve once, the kinds of work an agent must plan before it starts, and the agents that may not open a plan. Each change saves at once.
 
 ![Settings, the Requests section: open requests, plans and loop checks, with one Save](/screenshots/wall/settings-requests.png)
 

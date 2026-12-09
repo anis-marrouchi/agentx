@@ -163,7 +163,7 @@ A refresh does not move someone who uses the keyboard or a screen reader. A butt
 
 ## Manage machines
 
-On the Hub, select [People](../dashboard/people.md) in the nav and select the teammate: every machine of theirs is listed with its state, the address it paired from, and its first and last use. **End access** on a line ends that machine at once.
+On the Hub, open [People](../dashboard/people.md) (`/hub#page=people`) and select the teammate: every machine of theirs is listed with its state, the address it paired from, and its first and last use. **End access** on a line ends that machine at once.
 
 ![The People page on the Hub with a teammate open: their machines, each with an End access button](/screenshots/wall/people-person.png)
 

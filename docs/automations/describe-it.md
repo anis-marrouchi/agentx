@@ -16,7 +16,7 @@ You also need at least one agent with a working model connection. It drafts the 
 
 ## Describe the automation
 
-1. **Browser:** open the dashboard. On the Hub, select **Workflows** in the nav, under **Automation**.
+1. **Browser:** open the dashboard. On the Hub, type **Workflows** in **Search agents and pages** at the top of the side menu and open it.
 2. Open the editor: select **New workflow** next to the page's title, or select a workflow's name, then **Open in the editor**.
 3. Select **Ask AI to build…** at the bottom right.
 4. Describe what should happen: when, from where, and where the result goes. For example: "Every Monday, summarize last week's GitLab issues and send the summary to Telegram."
