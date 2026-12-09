@@ -40,6 +40,18 @@ describe("sensors only emit", () => {
     expect(names).toEqual(["machine.memory_low", "machine.swap_high", "session.limit", "queue.held"])
   })
 
+  it("channel.down for a channel that is down here, skipping ones this node does not run (#3182)", () => {
+    const away = { ...ok, channels: { telegram: { up: true }, gitlab: { up: false, reason: "not configured on this node" } } }
+    expect(senseAll(away, DEFAULT_LINES, {}, 0).emits).toEqual([])
+    const down = { ...away, channels: { ...away.channels, whatsapp: { up: false, reason: "logged out" } } }
+    const a = senseAll(down, DEFAULT_LINES, {}, 0)
+    expect(a.emits).toEqual([{ name: "channel.down", summary: "whatsapp down (logged out)", urgent: true }])
+    // Unreadable: left as it was.
+    expect(senseAll({ ...ok, channels: null }, DEFAULT_LINES, a.state, MIN).emits).toEqual([])
+    const back = senseAll(away, DEFAULT_LINES, a.state, 2 * MIN)
+    expect(back.emits.map((e) => e.name)).toEqual(["channel.down_ok"])
+  })
+
   it("an unreadable reading leaves its line as it was", () => {
     const a = senseAll({ ...ok, diskFreeMB: 1000 }, DEFAULT_LINES, {}, 0)
     const b = senseAll({ ...ok, diskFreeMB: null }, DEFAULT_LINES, a.state, 5 * MIN)

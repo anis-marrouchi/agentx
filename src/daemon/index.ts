@@ -4556,6 +4556,8 @@ export class AgentXDaemon {
           const oldest = [...snap.waiting].sort((a, b) => b.waitingSeconds - a.waitingSeconds)[0]
           queue = { waiting: snap.waiting.length, oldestSeconds: oldest?.waitingSeconds ?? 0, ...(oldest ? { label: `${oldest.agentId}: ${oldest.label}`, blockedBy: oldest.blockedBy } : {}) }
         } catch { /* no admission queue: line left as it was */ }
+        let channels: Record<string, { up: boolean; reason?: string }> | null = null
+        try { channels = this.router.channelsHealth() } catch { /* unreadable: line left as it was */ }
         return {
           diskFreeMB: r?.diskFreeMB ?? null,
           memAvailableMB: r?.memAvailableMB ?? null,
@@ -4563,6 +4565,7 @@ export class AgentXDaemon {
           swapUsedMB: r && (r.swapTotalMB > 0 || r.swapGrows) ? r.swapUsedMB : null,
           sessionShare: five ? five.utilization : null,
           queue,
+          channels,
         }
       },
       emit: (e) => { publishNamedEvent(bus, { name: e.name, summary: e.summary, ...(e.urgent ? { urgent: true } : {}) }, new Set()) },

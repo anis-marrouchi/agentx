@@ -3,8 +3,8 @@
 // Every open sensor incident (disk, memory, swap, session limit, queue held)
 // shows as a small toast at the bottom right of the Hub, so of the desktop
 // app too. It stays until the sensor reports the problem cleared (the
-// incident leaves `open`) or the person dismisses it. It says what is wrong
-// and which agent has it. Dismissing hides that one incident here only: the
+// incident leaves `open`) or the person dismisses it. It says what is wrong,
+// which agent has it and what the person can do (#3182). Dismissing hides that one incident here only: the
 // incident itself stays in `agentx incidents` and the queue view.
 //
 // Pure: `planToasts` takes the open incidents, the toasts on screen and the
@@ -34,6 +34,17 @@ const WHAT: Record<string, string> = {
   "machine.swap_high": "Swap high",
   "session.limit": "Claude session limit near",
   "queue.held": "A run is held in the queue",
+  "channel.down": "A channel is down",
+}
+
+/** What the person can do while it lasts (#3182). */
+const TODO: Record<string, string> = {
+  "machine.disk_low": "Delete or move large files to free space.",
+  "machine.memory_low": "Quit apps you are not using.",
+  "machine.swap_high": "Quit apps you are not using.",
+  "session.limit": "New runs wait for the window to reset; nothing to do unless it is urgent.",
+  "queue.held": "It starts on its own when there is room; `agentx queue` shows what holds it.",
+  "channel.down": "Messages on it are not sent until it is back: fix the reason above (often a login to renew).",
 }
 
 export function toastText(i: IncidentLite): ToastText {
@@ -42,7 +53,8 @@ export function toastText(i: IncidentLite): ToastText {
     i.status === "unhandled" ? `No agent has it: ${i.why}`
     : i.status === "handled" ? `${i.owner?.agentId ?? i.owners[0]} fixed it, waiting for the reading to come back`
     : `${i.owners.join(", ")} is handling it`
-  return { id: i.id, title, body: `${i.summary}\n${who}`, tone: i.status === "unhandled" ? "error" : "warning" }
+  const todo = TODO[i.name]
+  return { id: i.id, title, body: `${i.summary}\n${who}${todo ? `\n${todo}` : ""}`, tone: i.status === "unhandled" ? "error" : "warning" }
 }
 
 export interface ToastPlan { show: ToastText[]; remove: string[] }
