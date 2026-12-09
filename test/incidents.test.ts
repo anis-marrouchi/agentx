@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach } from "vitest"
 import { mkdtempSync, existsSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { senseAll, DEFAULT_LINES, type SensorReadings } from "../src/incidents/sensors"
+import { senseAll, DEFAULT_LINES, incidentWakeAdmission, type SensorReadings } from "../src/incidents/sensors"
 import { IncidentLedger, ownersOf } from "../src/incidents/ledger"
 import { SensorLoop } from "../src/incidents/loop"
 import { formatIncidents } from "../src/incidents/format"
@@ -106,7 +106,9 @@ describe("incident ledger", () => {
     emit("machine.disk_ok", "back to 9 GiB")
     const v = l.view()
     expect(v.open).toEqual([])
-    expect(v.closed[0]).toMatchObject({ name: "machine.disk_low", closedBy: "recovered", closeText: "back to 9 GiB" })
+    expect(v.closed[0]).toMatchObject({ name: "machine.disk_low", status: "closed", closedBy: "recovered", closeText: "back to 9 GiB" })
+    // /api/incidents serves view(): closed ones carry when and how (#3177 review).
+    expect(Date.parse(v.closed[0].closedAt!)).not.toBeNaN()
   })
 
   it("the owner says handled, or that there is no lasting fix (unhandled)", () => {
@@ -131,6 +133,7 @@ describe("incident ledger", () => {
     expect(again.view().open.map((i) => i.name)).toEqual(["queue.held"])
     expect(again.close("queue.held", "known, upgrade hold")?.closedBy).toBe("person")
     expect(again.view().open).toEqual([])
+    expect(again.view().closed[0]).toMatchObject({ name: "queue.held", closedBy: "person", closedAt: expect.any(String) })
   })
 
   it("ignores a peer machine's sensor events", () => {
@@ -164,5 +167,18 @@ describe("sensor loop", () => {
     })
     await loop.tick()
     expect(sent).toEqual(["machine.memory_low"])
+  })
+})
+
+describe("incident wake admission (#3177)", () => {
+  it("every incident runs critical; a local machine incident goes past the shortage it reports", () => {
+    expect(incidentWakeAdmission("machine.disk_low", true)).toEqual({ admissionPriority: "critical", admissionReports: ["disk:"] })
+    expect(incidentWakeAdmission("machine.memory_low", true)).toEqual({ admissionPriority: "critical", admissionReports: ["memory:"] })
+    expect(incidentWakeAdmission("machine.swap_high", true)).toEqual({ admissionPriority: "critical", admissionReports: ["swap:"] })
+    expect(incidentWakeAdmission("session.limit", true)).toEqual({ admissionPriority: "critical" })
+    expect(incidentWakeAdmission("queue.held", true)).toEqual({ admissionPriority: "critical" })
+    // A peer's shortage is not this machine's: critical only.
+    expect(incidentWakeAdmission("machine.disk_low", false)).toEqual({ admissionPriority: "critical" })
+    expect(incidentWakeAdmission("pr.merged", true)).toBeUndefined()
   })
 })

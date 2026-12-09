@@ -425,7 +425,7 @@ import { defaultPaths, realDeps, startSelfCare, type SelfCareLoop } from "@/daem
 import { ResourceSampler } from "@/native/resources"
 import { IncidentLedger } from "@/incidents/ledger"
 import { SensorLoop } from "@/incidents/loop"
-import { DEFAULT_LINES } from "@/incidents/sensors"
+import { DEFAULT_LINES, incidentWakeAdmission } from "@/incidents/sensors"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
 // --- AgentX Daemon: the thin orchestration layer ---
@@ -812,7 +812,8 @@ export class AgentXDaemon {
         const response = await withRoot({ rootId: e.rootId, parentId: e.id }, () => this.registry.execute({
           message: wakeMessage(e, sub.prompt, deadline),
           agentId,
-          context: { channel: "events", chatId: agentId },
+          // An incident's owner runs critical, past the shortage it reports (#3177).
+          context: { channel: "events", chatId: agentId, ...incidentWakeAdmission(e.type, getAgentEventBus().isLocal(e)) } as any,
           ...(deadline !== undefined ? { slotWaitMs: Math.max(1_000, Math.min(DEFAULT_SLOT_WAIT_MS, deadline - Date.now())) } : {}),
         }))
         return response.errorKind === "dispatch_hold" || response.errorKind === "agent_busy"

@@ -37,6 +37,24 @@ export function isIncidentName(name: string): name is IncidentName {
   return INCIDENT_EVENTS.some((e) => e.name === name)
 }
 
+/** The admission gate reason each machine incident reports: its owner's
+ *  wake is not held by it (admission/queue.ts reportsThrough, #3177). */
+const REPORTS: Partial<Record<IncidentName, string>> = {
+  "machine.disk_low": "disk:",
+  "machine.memory_low": "memory:",
+  "machine.swap_high": "swap:",
+}
+
+/** How the owner's wake for an incident event is admitted: every incident
+ *  runs critical, so it is not held behind normal work or by swap and
+ *  load; a machine incident raised on this machine also goes past the
+ *  shortage it reports. Undefined for any other event. */
+export function incidentWakeAdmission(name: string, local: boolean): { admissionPriority: "critical"; admissionReports?: string[] } | undefined {
+  if (!isIncidentName(name)) return undefined
+  const r = local ? REPORTS[name] : undefined
+  return { admissionPriority: "critical", ...(r ? { admissionReports: [r] } : {}) }
+}
+
 export interface SensorLines {
   enabled: boolean
   /** Free disk under this many MB. */

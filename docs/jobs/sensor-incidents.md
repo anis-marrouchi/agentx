@@ -40,6 +40,8 @@ The sensors read every minute. A reading must come back past the line by 10% (`m
 
 Any agent whose `wake` or `notice` subscription matches the event counts as its owner. A `pull` subscription only reads events; it does not make the agent an owner.
 
+The owner's run starts even when the machine is short of what the event reports. In the [session queue](/jobs/session-queue), an incident wake has critical priority, so it does not wait behind normal work or for swap or load. A `machine.*` event raised on this machine also gets past its own shortage: the `machine.memory_low` owner starts while memory is short, and the `machine.disk_low` owner starts while disk is low. A disk under 500 MB still holds it, because the run needs room to write.
+
 ## What the owner does
 
 The owner is woken with the event, for example `machine.disk_low: free disk 3.1 GiB, under the 5.0 GiB line`. It then:
@@ -71,7 +73,7 @@ Unhandled incidents come first. An incident is unhandled when:
 
 - `agentx incidents --closed 10` adds the last 10 closed incidents.
 - `agentx incidents close machine.swap_high "known, more memory ordered"` closes one by hand.
-- `GET /api/incidents` returns the list as JSON.
+- `GET /api/incidents` returns the list as JSON: `open`, `closed` and `unhandled`. A closed incident has `closedAt` (when it closed) and `closedBy`: `recovered` (the reading came back) or `person` (closed by hand), with `closeText`.
 
 ## Toasts in the Hub and the desktop app
 
