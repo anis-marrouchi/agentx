@@ -164,6 +164,20 @@ A link of the form `agentx://open?path=/hub/...` opens that dashboard page in th
 
 The link only opens pages. A path must start with one `/` and stay on the dashboard; any other link, or any other command after `agentx://`, is ignored and written to the log file. A link that starts the app opens its page once the window is ready.
 
+### Machine problems
+
+When something is wrong with the computer that runs AgentX, the Hub shows a small toast at the bottom right of the window. These are the node's [incidents](/jobs/sensor-incidents): each toast says what is wrong, which agent is handling it and what you can do. It stays until the problem is gone, then goes away by itself. Each incident shows once, however often the sensors read.
+
+| Toast | When it shows |
+|---|---|
+| Disk space low | Free disk is under `incidentSensors.diskLowMB` (5 GB). |
+| Memory low / Swap high | Available memory is under its line, or swap in use is over it. |
+| Claude session limit near | The Claude plan's 5-hour window is nearly used up. |
+| A run is held in the queue | A run has waited to start longer than `queueHeldMinutes` (15). |
+| A channel is down | A channel this computer runs (WhatsApp, Telegram, …) is down or switched off. A channel set up on another node is not counted. |
+
+Close a toast with its **×** to hide it in this app. The incident itself stays in `agentx incidents` until the reading is back to normal; if the problem comes back later, the toast shows again. The toasts are shown to the owner only. The daily digest and phone notifications work as before.
+
 ## Settings
 
 | Setting | Where | Default | What it does |

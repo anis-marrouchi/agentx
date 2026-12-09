@@ -2965,7 +2965,7 @@ export const daemonConfigSchema = z.object({
   }).default({}),
   /** Sensors only emit (src/incidents, Anis 2026-12-09): each line, when
    *  crossed, sends its named event (machine.disk_low, machine.memory_low,
-   *  machine.swap_high, session.limit, queue.held) and `<name>_ok` once it
+   *  machine.swap_high, session.limit, queue.held, channel.down) and `<name>_ok` once it
    *  is back. The agent that subscribes to the event acts; an event nobody
    *  takes stays in `agentx incidents` and the queue view as unhandled. */
   incidentSensors: z.object({
