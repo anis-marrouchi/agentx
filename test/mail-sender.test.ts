@@ -128,3 +128,13 @@ describe("sendSystemMail", () => {
     expect(senderSummary(s)).toBe("AgentX <no-reply@mg.example.com> via 127.0.0.1:2525")
   })
 })
+
+describe("literalSecretProblems — slack (#2118)", () => {
+  it("refuses literal Slack tokens and accepts ${VAR}", () => {
+    expect(literalSecretProblems({ channels: { slack: { botToken: "${SLACK_BOT_TOKEN}", appToken: "${SLACK_APP_TOKEN}" } } })).toEqual([])
+    const p = literalSecretProblems({ channels: { slack: { botToken: "xoxb-1", appToken: "xapp-1" } } })
+    expect(p).toHaveLength(2)
+    expect(p[0]).toContain("channels.slack.botToken")
+    expect(p.join(" ")).not.toContain("xoxb-1")
+  })
+})

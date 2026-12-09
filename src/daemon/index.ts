@@ -4681,6 +4681,36 @@ export class AgentXDaemon {
       }
     }
 
+    // Slack (#2118)
+    const slack = this.config.channels.slack
+    if (slack?.enabled) {
+      if (!slack.botToken || !slack.appToken) {
+        this.log("  Slack: enabled but SLACK_BOT_TOKEN or SLACK_APP_TOKEN is empty in .env; not started")
+      } else {
+        const { SlackAdapter } = await import("@/channels/slack")
+        const adapter = new SlackAdapter({
+          botToken: slack.botToken,
+          appToken: slack.appToken,
+          agentBinding: slack.agentBinding,
+          allowFrom: slack.allowFrom,
+          channels: slack.channels,
+          threadFollowUps: slack.threadFollowUps,
+        }, this.log, {
+          onDown: (reason) => {
+            void this.notifyOwner("Slack stopped", reason, "slack", 4, { kind: "nag", key: "channel-down:slack" })
+              .catch((e: any) => this.log(`[slack] down notice failed: ${e?.message ?? e}`))
+          },
+        })
+        this.router.addChannel(adapter)
+        await adapter.start()
+        const allow = slack.allowFrom ?? []
+        const who = allow.length === 0
+          ? "WARNING: no allowFrom, all incoming messages are DROPPED"
+          : allow.some((e) => e.trim() === "*") ? "anyone in the workspace may write" : `allowFrom entries: ${allow.length}`
+        this.log(`  Slack: enabled → ${slack.agentBinding || "no agentBinding (only @agent messages are answered)"}; ${who}`)
+      }
+    }
+
     // Email (#1287)
     const email = this.config.channels.email
     if (email.enabled && Object.keys(email.accounts).length > 0) {
