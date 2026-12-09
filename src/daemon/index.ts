@@ -113,6 +113,7 @@ import { pushBridgeCaller } from "./push-bridge"
 import { PairCodeStore } from "./pair-codes"
 import { defaultNotifyChannel } from "@/notify/push-settings"
 import { pushToOwner } from "@/notify/owner-push"
+import { machineWords, memoryOnlyNotice } from "@/notify/machine-words"
 import { SensorRunner } from "@/sensors/runner"
 import { localAlert, localSettings, notify, readHold, writeCallHold, NotificationQueue, type Sender } from "@/notify"
 import { PlanHoldAlerts } from "@/agents/plan-hold-alert"
@@ -4370,6 +4371,13 @@ export class AgentXDaemon {
     } & TellMeta,
     opts: { soft?: boolean; localAlert?: boolean } = {},
   ): Promise<"sent" | "held" | "repeat" | "digest"> {
+    // A daemon of `agentx demo` is a made-up machine sharing ~/.agentx with
+    // the real one: its notice must not reach the owner, nor wait in the
+    // shared held queue that the real daemon sends after a call (#3171).
+    if (process.env.AGENTX_DEMO_SCRIPT) {
+      this.log(`[told] demo machine, not sent to the owner: ${input.title.slice(0, 80)}`)
+      return "held"
+    }
     // An urgent item goes where the owner was last seen (#1138 step B).
     const stop = input.urgent && !input.channel ? this.reach?.firstStop() ?? null : null
     const channel = input.channel ?? stop?.channel ?? defaultNotifyChannel(this.config)
@@ -5101,9 +5109,12 @@ export class AgentXDaemon {
     // No database: the start-up warning is in the log; the owner is told
     // too, once per cause (the notice key), on the channels now up (#1861).
     if (this.delegations.journalMode() === "memory-only") {
+      // In plain words for the phone (#3171); the cause and the fix are in
+      // the "[storage/sqlite]" and "[delegation] WARNING" log lines.
+      const notice = memoryOnlyNotice(machineWords(this.config.node))
       void this.notifyOwner(
-        "Hand-offs kept in memory only",
-        `AgentX on ${this.config.node.name || this.config.node.id || "this machine"} could not open its database, so work one agent hands to another is not written down. A restart forgets every hand-off still out, and nobody is told it was lost. The daemon log line starting "[storage/sqlite]" says why; usually \`pnpm install\` fixes it.`,
+        notice.title,
+        notice.message,
         "delegation", 4, { key: "handoffs:memory-only" },
       ).catch((e: any) => this.log(`[delegation] could not tell the owner hand-offs are memory-only: ${e?.message ?? e}`))
     }

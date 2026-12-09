@@ -12,6 +12,7 @@ The machine this daemon runs on.
 |---|---|---|---|
 | `node.id` | string | required | Stable id of this machine. Used to label workflow runs and as this node's name on the mesh. |
 | `node.name` | string | required | Readable name of this machine, shown in logs and mesh listings. |
+| `node.label` | string | — | The name people use for this machine, such as `"Anis's MacBook, Tunis"`. Alerts sent to your phone name the machine with it. Unset: they give `node.name` and the computer's own name. |
 | `node.bind` | string | `"127.0.0.1:18800"` | Address and port the daemon API listens on. |
 | `node.defaultAgent` | string | — | Agent used by voice and API calls that do not name one. |
 | `node.connectAttemptTimeoutMs` | number (250–60000) | `5000` | How long, in milliseconds, the daemon waits for each address of a server to answer before it tries the next one. Raise it on a slow internet link where every outgoing request fails with `ETIMEDOUT`. Read when the daemon starts, and by every `agentx` command: from the file given with `--config`, or else from the config file in the current folder. Write the path as `--config <file>`, `--config=<file>` or `-c <file>.json`; the short form `-c` counts only when the file name ends in `.json`, and `-c<file>` written as one word is not seen. |
