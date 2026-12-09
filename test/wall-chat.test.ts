@@ -852,7 +852,7 @@ describe("Hub chat composer (#2101 P7)", () => {
 
   it("draws one rounded card: To chip, message, attach, model, mic, send arrow", () => {
     const page = renderWallPage({ owner: true })
-    const card = /<div class="hc__comp" id="hc-comp">[\s\S]*?<p class="hc__voice"/.exec(page)?.[0] ?? ""
+    const card = /<div class="hc__comp" id="hc-comp" data-toast-clear>[\s\S]*?<p class="hc__voice"/.exec(page)?.[0] ?? ""
     for (const id of ["hc-to-tag", "hc-text", "hc-attach", "hc-model", "hc-mic", "hc-send"]) expect(card).toContain(`id="${id}"`)
     expect(card.indexOf('id="hc-attach"')).toBeLessThan(card.indexOf('id="hc-model"'))
     expect(card.indexOf('id="hc-model"')).toBeLessThan(card.indexOf('id="hc-send"'))

@@ -6,6 +6,7 @@
 import * as React from "react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { Icon } from "./icons"
+import { LIFT_VAR } from "./toast-lift"
 
 export { toast } from "sonner"
 
@@ -31,12 +32,16 @@ const STYLE = {
 // `ax-toaster` hooks the close button's look (styles.css, #3225): the
 // toaster renders outside `.ax-hub`, so the Hub's utility classes would not
 // reach it.
+// The bottom offset stands the toasts above a docked chat box (#3240,
+// ui/toast-lift.ts); Sonner's own 24 px / 16 px stay underneath.
 export function Toaster(props: ToasterProps) {
   return (
     <Sonner
       className="ax-toaster"
       position="bottom-right"
       expand
+      offset={{ bottom: `calc(24px + var(${LIFT_VAR}, 0px))` }}
+      mobileOffset={{ bottom: `calc(16px + var(${LIFT_VAR}, 0px))` }}
       icons={ICONS}
       style={STYLE}
       {...props}

@@ -1,6 +1,6 @@
 // The React Hub's frame for stage 1 (#2218 part 3): it draws the page the
 // hash names when React owns it, and nothing otherwise (the old Hub does).
-import { Suspense, lazy } from "react"
+import { Suspense, lazy, useEffect } from "react"
 import type { HubBoot } from "./boot"
 import { ConnectionLine } from "./ConnectionLine"
 import { hubRegistry } from "./registry"
@@ -9,6 +9,7 @@ import { MENU_SLOT, wantsMenuFrame } from "./shell/menu-frame"
 // Straight from the parts, not the ./ui barrel: the barrel would pull every
 // kit part (cmdk, Select, Popover) into the first load.
 import { Skeleton } from "./ui/misc"
+import { watchToastLift } from "./ui/toast-lift"
 import { TooltipProvider } from "./ui/tooltip"
 
 // Toasts answer a click, never the first paint, so Sonner loads after it.
@@ -21,6 +22,8 @@ const HubMenuFrame = lazy(() => import("./shell/HubMenuFrame").then((m) => ({ de
 export function App({ boot }: { boot: HubBoot }) {
   const params = useHashParams()
   const page = reactPageFor(params, boot.pages)
+  // Toasts stand above the chat box, on every page, the old Hub's too (#3240).
+  useEffect(watchToastLift, [])
   const Page = page ? hubRegistry.pageComponent(page) : undefined
   // The page named by the hash, React or old: the shell and the new Settings draw their own menu.
   const framed = boot.owner && hasMenuSlot() && wantsMenuFrame(params.get("page") ?? page, boot)

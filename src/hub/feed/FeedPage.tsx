@@ -357,7 +357,7 @@ function Composer({ live, onPosted }: { live: FeedLive | undefined; onPosted: ()
     setSending(false)
   }
   return (
-    <form onSubmit={send} aria-label="Give an agent a task" className={FEED_COMPOSER}>
+    <form onSubmit={send} aria-label="Give an agent a task" className={FEED_COMPOSER} data-toast-clear>
       <textarea
         rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }}
