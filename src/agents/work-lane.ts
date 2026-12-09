@@ -8,6 +8,10 @@
  * request (`req-<ULID>`) now waits while another run of the same agent
  * holds that request, and starts with a note about what that run said.
  *
+ * While it waits, the message is also handed to the run on the request
+ * (its mid-turn inbox, #2891). If that run reads it, the waiter ends as
+ * delivered and never starts a run of its own; if not, it runs as above.
+ *
  * Person channels never wait here, and a run in the same chain of work
  * (same root) as the holder goes ahead at once: it may be the holder's own
  * hand-off coming back, and waiting would deadlock it.
@@ -73,7 +77,8 @@ export function workKeyOf(message: string | undefined, channel: string | undefin
   return REQUEST_ID.exec(message)?.[0] ?? null
 }
 
-interface Holder { rootId?: string; startedAt: number; done: Promise<void> }
+export interface LaneChat { channel: string; chatId: string }
+interface Holder { rootId?: string; startedAt: number; done: Promise<void>; chat?: LaneChat }
 interface Ended { at: number; text: string; ok: boolean }
 
 export interface LaneEntry {
@@ -83,6 +88,20 @@ export interface LaneEntry {
   /** The note to put before the run's message, or "" for none. */
   note: string
   waitedMs: number
+  /** The live run read this message mid-turn (#2891): do not run it. The
+   *  lane is not held; release does nothing. */
+  delivered?: boolean
+}
+
+/** Same-work queue (#2891): instead of only waiting for the run on the
+ *  request, the waiter may hand its message to that run (mid-turn inbox). */
+export interface LaneEnterOptions {
+  /** The chat this run will work in, so a later waiter can reach it. */
+  chat?: LaneChat
+  /** Called once, when this run has to wait, with the holder's chat. */
+  onHeld?: (holder: LaneChat | undefined) => void
+  /** True once the holder read the message: stop waiting, do not run. */
+  delivered?: () => boolean
 }
 
 export class WorkLanes {
@@ -94,12 +113,16 @@ export class WorkLanes {
   private now(): number { return this.opts.now?.() ?? Date.now() }
 
   /** Wait for the lane of `agentId` on `key`, then hold it. */
-  async enter(agentId: string, key: string, rootId?: string, signal?: AbortSignal): Promise<LaneEntry> {
+  async enter(agentId: string, key: string, rootId?: string, signal?: AbortSignal, opts: LaneEnterOptions = {}): Promise<LaneEntry> {
     const lane = `${agentId}\u0000${key}`
     const start = this.now()
     const waitMs = this.opts.waitMs ?? LANE_WAIT_MS
     let waited = false
     for (;;) {
+      if (waited && opts.delivered?.()) {
+        this.opts.log?.(`[${agentId}] ${key}: the run on it read this message mid-turn; not run again`)
+        return { note: "", waitedMs: this.now() - start, delivered: true, release: () => {} }
+      }
       const h = this.holders.get(lane)
       if (!h || (rootId && h.rootId === rootId)) break
       if (signal?.aborted || this.now() - start > waitMs) {
@@ -114,13 +137,14 @@ export class WorkLanes {
       if (!waited) {
         this.opts.log?.(`[${agentId}] ${key}: another run of this agent is on it; waiting for it to end`)
         emitSignal({ kind: "same_work_waited", agentId, ref: key, detail: "the same request reached this agent twice while one run was on it" })
+        try { opts.onHeld?.(h.chat) } catch { /* an offer never breaks the lane */ }
       }
       waited = true
       await Promise.race([h.done, (this.opts.sleep ?? defaultSleep)(1000)])
     }
     let resolve!: () => void
     const done = new Promise<void>((r) => { resolve = r })
-    const mine: Holder = { rootId, startedAt: this.now(), done }
+    const mine: Holder = { rootId, startedAt: this.now(), done, ...(opts.chat ? { chat: opts.chat } : {}) }
     const prev = this.holders.get(lane)
     if (!prev) this.holders.set(lane, mine)
     const last = this.ended.get(lane)

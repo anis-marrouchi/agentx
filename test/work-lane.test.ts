@@ -92,6 +92,36 @@ describe("WorkLanes", () => {
     expect(e.waitedMs).toBeGreaterThan(120_000)
   })
 
+  it("offers a waiter's message to the holder's chat and ends it as delivered once read (#2891)", async () => {
+    const lanes = new WorkLanes({ sleep: () => new Promise((r) => setTimeout(r, 5)) })
+    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "requests", chatId: "plan-1" } })
+    const heldBy: unknown[] = []
+    let read = false
+    const waiter = lanes.enter("devops", REQ, "root-b", undefined, { onHeld: (c) => heldBy.push(c), delivered: () => read })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(heldBy).toEqual([{ channel: "requests", chatId: "plan-1" }])
+    read = true
+    const e = await waiter
+    expect(e.delivered).toBe(true)
+    // The holder still holds the lane; the delivered waiter took nothing.
+    expect(lanes.lastActivity("devops", REQ)).not.toBeNull()
+    holder.release({ text: "done", ok: true })
+  })
+
+  it("runs the waiter as before when the holder ends without reading it (#2891)", async () => {
+    const lanes = new WorkLanes()
+    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "a2a", chatId: "dlg-1" } })
+    let offers = 0
+    const waiter = lanes.enter("devops", REQ, "root-b", undefined, { onHeld: () => { offers++ }, delivered: () => false })
+    await new Promise((r) => setTimeout(r, 20))
+    holder.release({ text: "Built it.", ok: true })
+    const e = await waiter
+    expect(offers).toBe(1)
+    expect(e.delivered).toBeUndefined()
+    expect(e.note).toContain("Built it.")
+    e.release({ text: "ok", ok: true })
+  })
+
   it("tells nothing about a run that was only queued", async () => {
     const lanes = new WorkLanes()
     const a = await lanes.enter("devops", REQ)

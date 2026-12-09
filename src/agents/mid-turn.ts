@@ -19,6 +19,9 @@
 
 export const MID_TURN_MARKER = "[agentx:mid-turn"
 export const DELIVERED_TEXT = "Delivered into the run that was already working in this chat: it read this before it finished, and its answer covers it."
+/** A message on an owner's request handed to the agent's run already on
+ *  that request, in another chat (same-work queue, #2891). */
+export const SAME_WORK_DELIVERED_TEXT = "Delivered into the run of this agent that was already working on the same request: it read this before it finished and handles it there. No separate run was started."
 /** The same, to be spoken (AgentX Voice, a spoken question in the app). */
 export const DELIVERED_SPOKEN = "Got it, I passed that on to the work in progress."
 /** How long a taken message is remembered for the caller still waiting on it. */
