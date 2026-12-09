@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.407.0](https://github.com/anis-marrouchi/agentx/compare/v0.406.0...v0.407.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** Queue page with held work and sensor incidents ([#3177](https://github.com/anis-marrouchi/agentx/issues/3177) PR B) ([#3192](https://github.com/anis-marrouchi/agentx/issues/3192)) ([1b46575](https://github.com/anis-marrouchi/agentx/commit/1b46575925f1a288c7e3bd383d2c06a111c4b874))
+
 ## [0.406.0](https://github.com/anis-marrouchi/agentx/compare/v0.405.0...v0.406.0) (2026-12-09)
 
 
