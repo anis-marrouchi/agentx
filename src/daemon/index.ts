@@ -4109,7 +4109,9 @@ export class AgentXDaemon {
             { role: "system", content: "You write short card headlines. Respond with a single JSON object on one line. No prose, no code fences." },
             { role: "user", content: prompt },
           ],
-          { model: s?.model ?? "claude-haiku-4-5-20251001", maxTokens: 200, abortSignal: signal, bare: true },
+          // No thinking (#3017): with the operator's effort setting a
+          // one-line headline thought for ~29 s and hit the 30 s timeout.
+          { model: s?.model ?? "claude-haiku-4-5-20251001", maxTokens: 200, abortSignal: signal, bare: true, noThinking: true },
         )
         return res.content || ""
       },

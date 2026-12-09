@@ -169,9 +169,11 @@ export interface RequestRecord {
   /** Who wrote them: the agent, or the daemon's one model call when the
    *  agent did not. An agent's words are never replaced by the model's. */
   headlineBy: "agent" | "model" | null
-  /** When the daemon last asked the model for a headline: each request
-   *  is asked once, across restarts. */
+  /** When the daemon last asked the model for a headline, across restarts. */
   headlineTriedAt: number | null
+  /** How many times it asked (#3017): a failed call is tried again, a
+   *  few times, spaced out. */
+  headlineTries: number
   // --- One Promise (#1138 D). Null on requests from before it. ---
   /** Who owes it when it is not its agent: "owner" for a decision card. */
   owedBy: string | null
@@ -370,7 +372,7 @@ export function ensureRequestTables(db: Database.Database): void {
     ["owed_to", "TEXT"], ["promise", "INTEGER"], ["due_at", "INTEGER"], ["close_when", "TEXT"], ["checked_at", "INTEGER"],
     ["verified_at", "INTEGER"], ["verify_state", "TEXT"], ["verify_detail", "TEXT"],
     ["work", "TEXT"], ["estimate_minutes", "REAL"], ["first_work", "TEXT"], ["first_estimate_minutes", "REAL"],
-    ["headline", "TEXT"], ["need", "TEXT"], ["headline_by", "TEXT"], ["headline_tried_at", "INTEGER"],
+    ["headline", "TEXT"], ["need", "TEXT"], ["headline_by", "TEXT"], ["headline_tried_at", "INTEGER"], ["headline_tries", "INTEGER"],
     ["owed_by", "TEXT"], ["proof", "TEXT"], ["fact_id", "TEXT"],
     ["qa_requested_at", "INTEGER"], ["qa_verdict", "TEXT"], ["qa_by", "TEXT"], ["qa_at", "INTEGER"], ["qa_note", "TEXT"],
     ["goal_id", "TEXT"], ["goal_title", "TEXT"],
@@ -412,6 +414,8 @@ function toRecord(r: any): RequestRecord {
     firstWork: r.first_work ?? null, firstEstimateMinutes: r.first_estimate_minutes ?? null,
     headline: r.headline ?? null, need: r.need ?? null, headlineBy: r.headline_by === "agent" || r.headline_by === "model" ? r.headline_by : null,
     headlineTriedAt: r.headline_tried_at ?? null,
+    // A row tried before the count was kept counts as one try.
+    headlineTries: r.headline_tries ?? (r.headline_tried_at == null ? 0 : 1),
     owedBy: r.owed_by ?? null, proof: readProof(r.proof), factId: r.fact_id ?? null,
     qaRequestedAt: r.qa_requested_at ?? null,
     qa: r.qa_verdict && r.qa_by && typeof r.qa_at === "number" ? { verdict: r.qa_verdict, by: r.qa_by, at: r.qa_at, note: r.qa_note ?? null } : null,
@@ -779,23 +783,33 @@ export class RequestStore {
   }
 
   /** Open requests the owner may see that have no headline yet and were
-   *  not tried, newest first: the ones the daemon writes one for. */
-  withoutHeadline(limit = 20, jobsSince?: number): RequestRecord[] {
+   *  not tried, newest first: the ones the daemon writes one for. With
+   *  `retry`, also those tried fewer than `maxTries` times, the last
+   *  time at or before `before` (#3017). */
+  withoutHeadline(limit = 20, jobsSince?: number, retry?: { before: number; maxTries: number }): RequestRecord[] {
     // Open jobs from other doors too (#2555), when asked: only the recent
     // ones, so a backlog never turns into a long run of model calls.
     const jobs = jobsSince === undefined ? ""
       : ` OR (state = 'job' AND job_state IN ('working', 'continue', 'waiting', 'blocked', 'stalled') AND created_at >= ?)`
+    const tried = retry
+      ? `(headline_tried_at IS NULL OR (headline_tried_at <= ? AND COALESCE(headline_tries, 1) < ?))`
+      : "headline_tried_at IS NULL"
     return this.db.prepare(
-      `SELECT * FROM requests WHERE (state IN (${placeholders(OPEN_STATES.length)})${jobs}) AND headline IS NULL AND headline_tried_at IS NULL
+      `SELECT * FROM requests WHERE (state IN (${placeholders(OPEN_STATES.length)})${jobs}) AND headline IS NULL AND ${tried}
        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
-    ).all(...OPEN_STATES, ...(jobsSince === undefined ? [] : [jobsSince]), limit).map(toRecord)
+    ).all(...OPEN_STATES, ...(jobsSince === undefined ? [] : [jobsSince]), ...(retry ? [retry.before, retry.maxTries] : []), limit).map(toRecord)
   }
 
-  /** Claim the one model call for this request's headline. True for the
-   *  caller that got it; false when another caller already did, so two
-   *  passes working from older copies never both pay for it. */
-  markHeadlineTried(id: string, now: number): boolean {
-    return this.db.prepare("UPDATE requests SET headline_tried_at = ? WHERE id = ? AND headline_tried_at IS NULL").run(now, id).changes > 0
+  /** Claim the next model call for this request's headline. `seen` is
+   *  the last try the caller read: true for the caller that got it, false
+   *  when another caller claimed it since, so two passes working from
+   *  older copies never both pay for it. */
+  markHeadlineTried(id: string, now: number, seen: number | null = null): boolean {
+    return this.db.prepare(
+      `UPDATE requests SET headline_tried_at = ?,
+         headline_tries = COALESCE(headline_tries, CASE WHEN headline_tried_at IS NULL THEN 0 ELSE 1 END) + 1
+       WHERE id = ? AND headline_tried_at IS ?`,
+    ).run(now, id, seen).changes > 0
   }
 
   /** The goal the request serves (#1168), from accept. A later accept

@@ -301,6 +301,13 @@ describe("a hand-off this node started", () => {
     expect(requests.byLink("delegation", "dlg-abc-12")!.id).toBe("req-o1")
   })
 
+  it("from a script that is no agent, names the requester by the name it gave (#3017)", () => {
+    doors.delegationStarted({ id: "dlg-wd-1", caller: "?", callee: "devops", origin: { channel: "a2a", chatId: "a2a:?:devops" }, root: { sender: "agent:watchdog" } })
+    expect(jobs.get("job-dlg-wd-1")!.requester).toBe("watchdog")
+    doors.delegationStarted({ id: "dlg-wd-2", caller: "?", callee: "devops", origin: { channel: "a2a", chatId: "a2a:?:devops" } })
+    expect(jobs.get("job-dlg-wd-2")!.requester).toBe("?")
+  })
+
   it("nests: the callee's own hand-off is a child of its job", () => {
     doors.delegationStarted(dlg)
     start("d1", calleeRun)

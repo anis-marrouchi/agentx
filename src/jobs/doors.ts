@@ -1,7 +1,7 @@
 import type { AgentXEvents } from "@/events/bus"
 import { firstLink, type RequestHome, type RequestStore } from "@/requests/store"
 import { PICKUP_CHANNEL, type DelegationSignal } from "@/requests/tracker"
-import { delegationIdOfChat } from "@/a2a/delegation"
+import { delegationIdOfChat, senderLabelOf } from "@/a2a/delegation"
 import { normalizeHome } from "@/a2a/home"
 import type { JobDoor, JobRecord, JobStore } from "./store"
 import { askOf, handedJobOf, headlineOf } from "./headline"
@@ -276,7 +276,7 @@ export class JobDoors {
 
   /** An agent handed work to another from a running turn: a job owed by
    *  the callee, child of the job of that turn. */
-  delegationStarted(d: DelegationSignal & { request?: string; home?: string; headline?: string }): void {
+  delegationStarted(d: DelegationSignal & { request?: string; home?: string; headline?: string; root?: { sender?: string } }): void {
     this.guard("hand-off", () => {
       if (!this.deps.settings().enabled) return
       const ask = d.request === undefined ? `Work handed to ${d.callee} by ${d.caller}` : askOf(d.request)
@@ -286,7 +286,8 @@ export class JobDoors {
       const homeRef = normalizeHome(d.home)
       this.handed.add(d.id)
       this.deps.jobs.open({
-        id: `job-${d.id}`, door: "a2a", requester: d.caller, assignee: d.callee,
+        // A script that is no agent ("?") is named by the name it gave (#3017).
+        id: `job-${d.id}`, door: "a2a", requester: senderLabelOf(d.caller, d.root) ?? d.caller, assignee: d.callee,
         channel: "a2a", chatId: `a2a:${d.caller}:${d.callee}:${d.id}`,
         text: ask, headline: headlineOf(d.headline, ask),
         home: homeRef ? { kind: "issue", link: homeRef } : null, parentId,
