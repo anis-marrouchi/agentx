@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.400.0](https://github.com/anis-marrouchi/agentx/compare/v0.399.2...v0.400.0) (2026-12-09)
+
+
+### Features
+
+* **approvals:** plain-card check on the question and choices ([#2499](https://github.com/anis-marrouchi/agentx/issues/2499) part 3) ([#3067](https://github.com/anis-marrouchi/agentx/issues/3067)) ([f23c639](https://github.com/anis-marrouchi/agentx/commit/f23c6399faf993ce0856625f86b48da51cc92e20))
+* **cli:** agentx mirage typing — log, blocks, block, unblock for a Mirage Studio ([#3133](https://github.com/anis-marrouchi/agentx/issues/3133)) ([1563001](https://github.com/anis-marrouchi/agentx/commit/1563001d1e14c31b5293684deccb38c48aefaf83))
+* **hub:** ask the agent about a waiting item ([#2499](https://github.com/anis-marrouchi/agentx/issues/2499) part 1) ([#3066](https://github.com/anis-marrouchi/agentx/issues/3066)) ([962e620](https://github.com/anis-marrouchi/agentx/commit/962e620cdd061da004712e4fa14609f1c269974f))
+
+
+### Bug Fixes
+
+* **limit-switch:** spread can move Coder to Codex; log every skipped CLI ([#3131](https://github.com/anis-marrouchi/agentx/issues/3131)) ([#3132](https://github.com/anis-marrouchi/agentx/issues/3132)) ([c8497dc](https://github.com/anis-marrouchi/agentx/commit/c8497dc77e04e7a8cb814262f0b7dcaa04b93e1d))
+
 ## [0.399.2](https://github.com/anis-marrouchi/agentx/compare/v0.399.1...v0.399.2) (2026-12-07)
 
 
