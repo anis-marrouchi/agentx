@@ -148,6 +148,42 @@ describe("incident ledger", () => {
     expect(again.view().closed[0]).toMatchObject({ name: "queue.held", closedBy: "person", closedAt: expect.any(String) })
   })
 
+  it("a restart that lost the owner's wake marks it wakeLost; a run that finished before it does not (#3177)", () => {
+    const l = make()
+    const r = emit("machine.disk_low", "free disk 4.3 GiB")
+    if (!r.ok) throw new Error(r.error)
+    // The wake was decided and waited for a slot when the daemon stopped.
+    l.noteRun({ agentId: "ops-agent", eventId: r.event.id, eventNode: "local", rootId: r.event.rootId, status: "waiting", decidedAt: 0, attempts: 1 })
+    const fresh = () => new IncidentLedger({ file: join(dir, "incidents.json"), agents: () => agents, journal: () => [], log: () => {} })
+    let v = fresh().view().open[0]
+    expect(v).toMatchObject({ name: "machine.disk_low", status: "with-owner", wakeLost: true })
+    expect(v.why).toContain("waiting when the daemon restarted")
+    // No record at all (the wake never reached the journal): lost too.
+    const noRecord = new IncidentLedger({ file: join(dir, "none.json"), agents: () => agents, journal: () => [], log: () => {} })
+    bus.subscribe((e) => noRecord.onEvent(e))
+    emit("machine.memory_low", "1 GiB")
+    expect(noRecord.view().open[0]).toMatchObject({ name: "machine.memory_low", wakeLost: true })
+    // It ran to the end before the restart: not lost, and the view says so.
+    l.noteRun({ agentId: "ops-agent", eventId: r.event.id, eventNode: "local", rootId: r.event.rootId, status: "ran", decidedAt: 0, attempts: 1 })
+    v = fresh().view().open[0]
+    expect(v.wakeLost).toBeUndefined()
+    expect(v.why).toBe("ops-agent: ran (before the daemon restarted)")
+    // It failed before the restart: unhandled, as with a live record.
+    l.noteRun({ agentId: "ops-agent", eventId: r.event.id, eventNode: "local", rootId: r.event.rootId, status: "failed", error: "boom", decidedAt: 0, attempts: 1 })
+    v = fresh().view().open[0]
+    expect(v).toMatchObject({ status: "unhandled", why: "ops-agent's run failed: boom" })
+    expect(v.wakeLost).toBeUndefined()
+  })
+
+  it("noteRun keeps only the latest event's run", () => {
+    const l = make()
+    const first = emit("machine.disk_low", "3 GiB")
+    emit("machine.disk_low", "2 GiB")
+    if (!first.ok) throw new Error(first.error)
+    l.noteRun({ agentId: "ops-agent", eventId: first.event.id, eventNode: "local", rootId: first.event.rootId, status: "ran", decidedAt: 0, attempts: 1 })
+    expect(l.view().open[0].lastRun).toBeUndefined()
+  })
+
   it("ignores a peer machine's sensor events", () => {
     const l = new IncidentLedger({ file: join(dir, "x.json"), agents: () => agents, journal: () => [], isLocal: () => false, log: () => {} })
     bus.subscribe((e) => l.onEvent(e))
@@ -179,6 +215,27 @@ describe("sensor loop", () => {
     })
     await loop.tick()
     expect(sent).toEqual(["machine.memory_low"])
+  })
+
+  it("sends a wake the restart lost on the first round, if the line is still crossed (#3177)", async () => {
+    const sent: string[] = []
+    const logs: string[] = []
+    const now = 10 * MIN
+    const lastAt = new Date(now - 5 * MIN).toISOString()
+    const make = (diskFreeMB: number) => new SensorLoop({
+      lines: () => ({ ...DEFAULT_LINES, everySeconds: 60 }),
+      read: async () => ({ ...ok, diskFreeMB }),
+      emit: (e) => sent.push(e.name),
+      openAtStart: () => [{ id: `machine.disk_low@${lastAt}`, name: "machine.disk_low", lastAt, wakeLost: true, why: "x" } as any],
+      log: (m) => logs.push(m),
+      now: () => now,
+    })
+    await make(1000).tick()
+    expect(sent).toEqual(["machine.disk_low"])
+    expect(logs.join("\n")).toContain("lost in a restart")
+    sent.length = 0
+    await make(50_000).tick()
+    expect(sent).toEqual(["machine.disk_ok"])
   })
 })
 

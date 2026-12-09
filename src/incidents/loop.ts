@@ -5,7 +5,10 @@ import type { IncidentView } from "./ledger"
 //
 // Every `everySeconds` it takes the readings and sends what senseAll
 // returns on the bus. It starts from the incidents still open, so a
-// restart neither drops an open line nor sends a fresh wake at once.
+// restart neither drops an open line nor sends a fresh wake at once —
+// except for an incident whose owner's wake the restart lost (`wakeLost`):
+// that one is sent again on the first round if its line is still crossed
+// (#3177).
 
 export interface SensorLoopDeps {
   lines: () => SensorLines & { everySeconds: number }
@@ -25,7 +28,15 @@ export class SensorLoop {
 
   constructor(private deps: SensorLoopDeps) {
     this.now = deps.now ?? Date.now
-    for (const i of deps.openAtStart()) this.state[i.name] = { open: true, sentAt: Date.parse(i.lastAt) || this.now() }
+    for (const i of deps.openAtStart()) {
+      if (i.wakeLost) {
+        deps.log(`[sensors] ${i.name}: the wake for ${i.id} was lost in a restart (${i.why}); sending it again on the first round`)
+        // Open (so recovery still sends _ok), and due at once whatever the clock.
+        this.state[i.name] = { open: true, sentAt: Number.NEGATIVE_INFINITY }
+      } else {
+        this.state[i.name] = { open: true, sentAt: Date.parse(i.lastAt) || this.now() }
+      }
+    }
   }
 
   start(firstInMs = 30_000): void {
