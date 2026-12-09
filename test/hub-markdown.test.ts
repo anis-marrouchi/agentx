@@ -36,5 +36,7 @@ it("folds Codex output with line breaks and records completed-only tools", () =>
     ],
     errors: [],
     answer: "Finished.",
+    thoughts: [],
+    thinking: false,
   })
 })

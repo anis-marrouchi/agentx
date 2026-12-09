@@ -9,7 +9,7 @@
 //     per line: "→ Tool(input)" a tool call, "← …" its result ("← [error]"
 //     a failed one), "💭 …" a thought, "· …" or ". codex …" init and done,
 //     "[error] …" a refusal (dispatch hold, budget). cfParseLive keeps the
-//     tool calls and the error lines and drops the rest; the text after
+//     tool calls, the thoughts and the error lines and drops the rest; the text after
 //     the last tool call is the answer so far.
 //   - once it is done: the run's steps from GET /api/assistant/thread's
 //     `runs` (assistant-runs.ts), kept 90 days.
@@ -29,6 +29,11 @@ export interface CfLive {
   errors: string[]
   /** The text after the last tool call: the answer as it is written. */
   answer: string
+  /** "💭 …" lines, without the mark: the agent's thinking (React Chat's
+   *  thinking fold, Hub review batch 7). The old panel does not show them. */
+  thoughts: string[]
+  /** The last line read was a thought: the agent is thinking now. */
+  thinking: boolean
 }
 
 /** A string field of a tool call's input, read from its JSON even when
@@ -87,9 +92,16 @@ export function cfClock(start: number, end: number, now: number): string {
 
 /** The live output of a run, read line by line (see the head of this file). */
 export function cfParseLive(text: string): CfLive {
-  const out: CfLive = { steps: [], errors: [], answer: "" }
+  const out: CfLive = { steps: [], errors: [], answer: "", thoughts: [], thinking: false }
   let since: string[] = []
   for (const line of String(text || "").split("\n")) {
+    if (line.startsWith("💭")) {
+      const thought = line.replace(/^💭 ?/, "")
+      if (thought.trim()) out.thoughts.push(thought)
+      out.thinking = true
+      continue
+    }
+    if (line.trim() && line !== "[task finished]") out.thinking = false
     const tool = /^→ ([^(\s]+)\((.*)\)?$/.exec(line)
     if (tool) {
       out.steps.push({ tool: tool[1], input: tool[2].replace(/\)$/, ""), error: false })
