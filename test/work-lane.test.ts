@@ -36,6 +36,27 @@ describe("takesNotices", () => {
   })
 })
 
+describe("WorkLanes.lastActivity (#2891)", () => {
+  it("is now while a run holds the lane, its end after, and null once forgotten or only queued", async () => {
+    let t = 1_000_000
+    const lanes = new WorkLanes({ now: () => t })
+    expect(lanes.lastActivity("devops", REQ)).toBeNull()
+    const run = await lanes.enter("devops", REQ)
+    t += 5_000
+    expect(lanes.lastActivity("devops", REQ)).toBe(t)
+    expect(lanes.lastActivity("coder", REQ)).toBeNull()
+    run.release({ text: "done", ok: true })
+    const endedAt = t
+    t += 60_000
+    expect(lanes.lastActivity("devops", REQ)).toBe(endedAt)
+    t += 45 * 60_000
+    expect(lanes.lastActivity("devops", REQ)).toBeNull()
+    const queued = await lanes.enter("coder", REQ)
+    queued.release({ text: "", ok: false, ran: false })
+    expect(lanes.lastActivity("coder", REQ)).toBeNull()
+  })
+})
+
 describe("WorkLanes", () => {
   it("makes a second run of the same agent on the same request wait, then tells it what the first said", async () => {
     const lanes = new WorkLanes()

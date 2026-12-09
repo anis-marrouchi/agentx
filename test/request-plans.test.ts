@@ -394,6 +394,27 @@ describe("nudges", () => {
     expect((await sweep()).nudged).toBe(0)
   })
 
+  it("does not nudge while a run of the step's agent is on the request, nor right after it ends (#2891)", async () => {
+    await sweep()
+    clock += 31 * MIN
+    let ranAt: number | null = clock // live
+    const runActivity = (agentId: string, requestId: string) => (agentId === "devops" && requestId === "req-1" ? ranAt : null)
+    expect((await sweep({ runActivity })).nudged).toBe(0)
+    ranAt = clock + 10 * MIN // it ended 10 min later
+    clock += 20 * MIN
+    expect((await sweep({ runActivity })).nudged).toBe(0)
+    clock += 21 * MIN // 31 min after that run ended: quiet again
+    expect((await sweep({ runActivity })).nudged).toBe(1)
+    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 1 })
+  })
+
+  it("still nudges when a run of another agent is on the request", async () => {
+    await sweep()
+    clock += 31 * MIN
+    const runActivity = (agentId: string) => (agentId === "coder" ? clock : null)
+    expect((await sweep({ runActivity })).nudged).toBe(1)
+  })
+
   it("blocks the step after the last nudge and tells the owner once, not twice", async () => {
     await sweep()
     for (let i = 0; i < 3; i++) { clock += 31 * MIN; await sweep() }

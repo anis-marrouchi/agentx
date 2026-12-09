@@ -137,6 +137,16 @@ export class WorkLanes {
     }
   }
 
+  /** When a run of `agentId` on `key` was last at work (#2891): now while
+   *  one holds the lane, else when the last one ended (kept LANE_MEMORY_MS),
+   *  else null. A run that was only queued never counts. */
+  lastActivity(agentId: string, key: string): number | null {
+    const lane = `${agentId}\u0000${key}`
+    if (this.holders.has(lane)) return this.now()
+    const last = this.ended.get(lane)
+    return last && this.now() - last.at <= LANE_MEMORY_MS ? last.at : null
+  }
+
   private prune(): void {
     const cutoff = this.now() - LANE_MEMORY_MS
     for (const [k, e] of this.ended) if (e.at < cutoff) this.ended.delete(k)
