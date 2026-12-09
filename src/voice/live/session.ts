@@ -35,6 +35,7 @@ import { FalseStart, MicClock, timingLine } from "./command-timing"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
+import { TALK_OWNER, TalkLog, type TalkRecordStore } from "./talk-records"
 
 export interface OrbSocket {
   send(data: string | Buffer): void
@@ -58,6 +59,10 @@ export interface LiveSessionDeps {
    *  so the voice can tell the first sentence while the agent works on. */
   askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal) => Promise<string>
   usage: LiveUsageStore
+  /** Where the talk is saved when it ends (#2979); absent: not saved. */
+  records?: TalkRecordStore
+  /** The agent's display name, for the saved talk. */
+  name?: string
   log: (line: string) => void
   ws?: WsFactory
   /** Keeps one exchange (the person's words, the voice's answer) in the
@@ -304,6 +309,11 @@ export class LiveSession {
   /** The exchange being heard and said, until the person speaks again. */
   private heard = ""
   private said = ""
+  /** When the exchange's words and answer started, for the saved talk. */
+  private heardAt = 0
+  private saidAt = 0
+  /** Who said what, saved when the talk ends (#2979). */
+  private talk: TalkLog
   /** Tasks handed over in this exchange, for the turn log. */
   private handed = 0
   private turnNo = 0
@@ -376,6 +386,7 @@ export class LiveSession {
     this.mic = new MicClock(now)
     this.falseStart = new FalseStart(now, (l) => this.d.log(l))
     this.startedAt = now()
+    this.talk = new TalkLog({ id: d.agent, name: d.name || d.agent }, now)
     this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
     this.engineId = d.gemini ? "gemini" : "qwen"
     // The person spoke over the voice: the orb drops what it has queued.
@@ -408,6 +419,7 @@ export class LiveSession {
         if (!standIn && this.said.trim()) this.keepExchange()
         // Stand-in words are a whole turn, not a delta: keep them apart from the words before.
         const part = standIn ? ` ${words}` : words
+        if (!this.heard) this.heardAt = this.lastHeardAt
         this.heard += part
         // The voice already answered something real: these words are new.
         // An unchecked answer waits for its question, as a claim does. Read
@@ -427,6 +439,7 @@ export class LiveSession {
       voiceSpeech: (words) => {
         // The voice talking over the person mid-command does not cut their words (live-4713c99f).
         if (this.now() - this.lastHeardAt >= HEARING_MS) this.quickReset = true
+        if (!this.said) this.saidAt = now()
         this.said += words
         this.voicedCheck(words)
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
@@ -1206,6 +1219,8 @@ export class LiveSession {
     this.said = ""
     this.handed = 0
     if (!said && !answer) return
+    this.talk.add(TALK_OWNER, "You", said, this.heardAt)
+    this.talk.add(this.d.agent, this.d.name || this.d.agent, answer, this.saidAt)
     // What was heard and said, so a turn with no hand-over can be read (#2796).
     this.d.log(`[voice-live] ${this.id} turn ${++this.turnNo}: heard "${clipLog(said)}", said "${clipLog(answer)}", ${handed} handed over`)
     // #3524: the voice said it is doing something nobody is doing.
@@ -1268,7 +1283,20 @@ export class LiveSession {
     }
     // A result the voice never said is a fault to see in the log (#3620).
     for (const u of this.unvoiced.splice(0)) this.d.log(`[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end`)
+    this.saveTalk(reason)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
+  }
+
+  /** Saves who said what; a failure is logged, the talk has ended anyway. */
+  private saveTalk(reason: string): void {
+    if (!this.d.records) return
+    try {
+      if (this.d.records.save(this.talk.record({ id: this.id, agent: this.d.agent, via: this.d.via ?? "orb", reason }))) {
+        this.d.log(`[voice-live] ${this.id} talk saved: /hub#page=home&pane=talks&open=${this.id}`)
+      }
+    } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} talk not saved: ${e?.message ?? e}`)
+    }
   }
 
   private text(ev: Record<string, unknown>): void {
