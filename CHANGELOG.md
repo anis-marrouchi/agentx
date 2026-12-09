@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.408.0](https://github.com/anis-marrouchi/agentx/compare/v0.407.0...v0.408.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** Table, Row and cards with pictures and a button in OpenUI answers ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) step 2 PR 1) ([#3190](https://github.com/anis-marrouchi/agentx/issues/3190)) ([0f92873](https://github.com/anis-marrouchi/agentx/commit/0f928739c88f6962b16e097ba06a2a93f70faffb))
+
 ## [0.407.0](https://github.com/anis-marrouchi/agentx/compare/v0.406.0...v0.407.0) (2026-12-09)
 
 
