@@ -76,6 +76,65 @@ export function waitingKind(kind: string): string {
 /** Where an item opens in the shell. */
 export const waitingHref = (key?: string) => buildHash({ page: "home", pane: "waiting", open: key })
 
+/** An item by its key or by the id after the key's kind (`req-…` for
+ *  `request:req-…`), as `/hub#page=requests&id=<id>` names it (#3092). */
+export function waitingFind(items: readonly WaitingItem[], id: string | null | undefined): WaitingItem | undefined {
+  if (!id) return undefined
+  return items.find((i) => i.key === id) ?? items.find((i) => i.key.slice(i.key.indexOf(":") + 1) === id)
+}
+
+/** `/hub#page=requests&id=<id>` opens that one item in Waiting on you
+ *  (#3092); null for any other address, or where the shell is not drawn. */
+export function requestLinkHash(hash: string, pages: readonly string[]): string | null {
+  const q = new URLSearchParams(hash.replace(/^#/, ""))
+  if (q.get("page") !== "requests" || !pages.includes("home")) return null
+  return waitingHref(q.get("id") || undefined)
+}
+
+/** A request its agent closed as superseded, which the check handed to the
+ *  owner with one question (requests/owner-check.ts supersededAsk). */
+export function waitingSuperseded(item: Pick<WaitingItem, "kind" | "ask">): boolean {
+  return item.kind === "request" && /^Closed as superseded by /.test(item.ask ?? "")
+}
+
+export const SUPERSEDED = "superseded"
+/** The chip an item counts under: its kind, or "superseded". */
+export const waitingChipOf = (item: WaitingItem): string => (waitingSuperseded(item) ? SUPERSEDED : item.kind)
+
+export interface WaitingChip { id: string; label: string; n: number }
+
+/** All, then one chip per kind in the list (most first), and the requests
+ *  closed as superseded last, under their own question. */
+export function waitingChips(items: readonly WaitingItem[]): WaitingChip[] {
+  const n = new Map<string, number>()
+  for (const i of items) n.set(waitingChipOf(i), (n.get(waitingChipOf(i)) ?? 0) + 1)
+  const kinds = [...n.keys()].filter((k) => k !== SUPERSEDED).sort((a, b) => n.get(b)! - n.get(a)! || a.localeCompare(b))
+  return [
+    { id: "", label: "All", n: items.length },
+    ...kinds.map((k) => ({ id: k, label: waitingKind(k), n: n.get(k)! })),
+    ...(n.has(SUPERSEDED) ? [{ id: SUPERSEDED, label: "Closed as superseded – Agree?", n: n.get(SUPERSEDED)! }] : []),
+  ]
+}
+
+/** The items under a chip whose words hold the search, in any case: title,
+ *  question, need, facts, what was said, the agent's id and name, the key. */
+export function waitingFilter(items: readonly WaitingItem[], chip: string, search: string, nameOf: (id: string) => string = (id) => id): WaitingItem[] {
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  return items.filter((i) => {
+    if (chip && waitingChipOf(i) !== chip) return false
+    if (!words.length) return true
+    const hay = [i.title, i.ask, i.need, i.facts, i.said, i.agent, i.agent ? nameOf(i.agent) : "", i.key].join(" ").toLowerCase()
+    return words.every((w) => hay.includes(w))
+  })
+}
+
+/** Agree with a close as superseded: the owner closes the request, as its
+ *  "Yes: close it" says. Not the decide call, which only answers a request
+ *  that needs attention (approvals/inbox.ts). */
+export function agreeCall(item: Pick<WaitingItem, "key">): { path: string; body: { id: string; action: "drop"; reason: string } } {
+  return { path: "/api/admin/wall/request/close", body: { id: item.key.slice("request:".length), action: "drop", reason: "The owner agreed it was superseded." } }
+}
+
 /** A request's id, so its task opens in Tasks; null for any other kind. */
 export function waitingTaskId(item: Pick<WaitingItem, "key" | "kind">): string | null {
   return item.key.startsWith("request:") ? item.key.slice("request:".length) || null : null

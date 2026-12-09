@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { apiPost } from "../api"
 import {
-  DECIDE_URL, answerWords, decideBody, oneByOne, sendsOutside, sentSummary, stepGone, waitingTaskId, wizardSteps,
+  DECIDE_URL, agreeCall, answerWords, decideBody, oneByOne, sendsOutside, sentSummary, stepGone, waitingSuperseded, waitingTaskId, wizardSteps,
   type SentAnswer, type WaitingItem, type WizardAction, type WizardStep,
 } from "../waiting"
 import { WaitingDetail, useAgentNameOf } from "./ShellWaiting"
@@ -23,12 +23,14 @@ import { Button, Icon, buttonVariants, cn } from "../ui"
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer did not answer")
 
-/** Send one answer; the answer in words, with the error when it was not sent. */
-async function send(item: WaitingItem, action: WizardAction, choice: number | null): Promise<SentAnswer> {
+/** Send one answer; the answer in words, with the error when it was not sent.
+ *  Closing a request closed as superseded is agreeing with it (#3092). */
+export async function send(item: WaitingItem, action: WizardAction, choice: number | null): Promise<SentAnswer> {
   const words = answerWords(item, action, choice)
   const base = { key: item.key, title: item.title, agent: item.agent, words }
   try {
-    await apiPost(DECIDE_URL, decideBody(item.key, action, choice, item.textHash))
+    if (action === "no" && waitingSuperseded(item)) { const c = agreeCall(item); await apiPost(c.path, c.body) }
+    else await apiPost(DECIDE_URL, decideBody(item.key, action, choice, item.textHash))
     return base
   } catch (e) {
     return { ...base, error: errText(e) }
@@ -55,6 +57,8 @@ export function AnswerBar({ item, onSent, onSkip }: AnswerBarProps) {
   const qc = useQueryClient()
   const choices = item.choices ?? []
   const request = item.kind === "request"
+  // Closed as superseded: Agree closes it; to disagree, reply on its task.
+  const superseded = waitingSuperseded(item)
   const task = waitingTaskId(item)
   const go = async (action: WizardAction) => {
     setError("")
@@ -82,15 +86,21 @@ export function AnswerBar({ item, onSent, onSkip }: AnswerBarProps) {
         </fieldset>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={() => void go("yes")} data-answer-act="yes">
-          {request ? "Pick it up again" : choices.length ? "Send this choice" : "Yes"}
-        </Button>
-        {choices.length ? null : (
-          <Button variant="outline" disabled={busy} onClick={() => void go("no")} data-answer-act="no">{request ? "Close it" : "No"}</Button>
+        {superseded ? (
+          <Button disabled={busy} onClick={() => void go("no")} data-answer-act="agree">Agree, close it</Button>
+        ) : (
+          <>
+            <Button disabled={busy} onClick={() => void go("yes")} data-answer-act="yes">
+              {request ? "Pick it up again" : choices.length ? "Send this choice" : "Yes"}
+            </Button>
+            {choices.length ? null : (
+              <Button variant="outline" disabled={busy} onClick={() => void go("no")} data-answer-act="no">{request ? "Close it" : "No"}</Button>
+            )}
+            <Button variant="ghost" disabled={busy} onClick={() => void go("later")} data-answer-act="later">Later</Button>
+          </>
         )}
-        <Button variant="ghost" disabled={busy} onClick={() => void go("later")} data-answer-act="later">Later</Button>
         {onSkip ? <Button variant="ghost" disabled={busy} onClick={() => onSkip(failed)} data-answer-act="skip">Skip</Button> : null}
-        {task ? <a href={taskHref(task)} className={cn(buttonVariants({ variant: "link" }), "px-1")} data-answer-act="task">Open the task</a> : null}
+        {task ? <a href={taskHref(task)} className={cn(buttonVariants({ variant: "link" }), "px-1")} data-answer-act="task">{superseded ? "Disagree: reply on the task" : "Open the task"}</a> : null}
         {busy ? <span role="status" className="text-xs text-muted-foreground">Sending…</span> : null}
       </div>
       {confirm ? (
