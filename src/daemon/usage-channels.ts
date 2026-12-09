@@ -52,6 +52,18 @@ export function channelCosts(tracker: Pick<TokenTracker, "getDate" | "cost">, fr
   return report
 }
 
+/**
+ * Why a range came back empty, or null when it did not. The usage files live
+ * in `.agentx/usage` under the folder the CLI runs from; run anywhere else and
+ * every range reads "0 day(s) with data", which looks like no usage at all
+ * (agentx#2891, 2026-12-09).
+ */
+export function emptyRangeReason(report: Pick<ChannelCostReport, "days">, dir: string, dirExists: boolean): string | null {
+  if (!dirExists) return `No usage folder at ${dir}. Run this from the AgentX folder (the one that holds .agentx/), for example: cd ~/Developer/noqta/agentx`
+  if (report.days === 0) return `No usage file in ${dir} for these days. Check the dates, or run this from the AgentX folder (the one that holds .agentx/).`
+  return null
+}
+
 /** Cost of one task on a channel, the figure that survives a busy or a quiet day. */
 export function costPerTask(t: ChannelTotals | undefined): number | null {
   return t && t.tasks > 0 ? t.cost / t.tasks : null
