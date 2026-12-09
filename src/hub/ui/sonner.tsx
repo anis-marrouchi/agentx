@@ -24,6 +24,26 @@ const STYLE = {
   "--border-radius": "var(--ax-radius)",
 } as React.CSSProperties
 
+// The close button (#3225): 24px with a 32px hit area, the accent surface on
+// hover and the border tone while pressed, so a click reads as a click.
+// `!` because Sonner's own button styles sit outside the Tailwind layers.
+const CLOSE =
+  "size-6! text-muted-foreground! hover:bg-accent! hover:text-foreground! active:bg-border! " +
+  "transition-colors after:absolute after:-inset-1 after:content-['']"
+
+// `expand` keeps the toasts laid out the same with or without the pointer
+// (#3225): Sonner otherwise re-stacks them on hover at the height measured
+// when each one opened, the edge moves under the pointer and the toast
+// flickers. Hover still pauses a timed toast; leaving starts it again.
 export function Toaster(props: ToasterProps) {
-  return <Sonner position="bottom-right" icons={ICONS} style={STYLE} {...props} />
+  return (
+    <Sonner
+      position="bottom-right"
+      expand
+      icons={ICONS}
+      style={STYLE}
+      toastOptions={{ classNames: { closeButton: CLOSE } }}
+      {...props}
+    />
+  )
 }
