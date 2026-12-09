@@ -87,10 +87,12 @@ export function loadBootstrapFiles(workspace: string, soulProfile?: string): Boo
  * Build context string from bootstrap files.
  * Returns empty string if no files found.
  */
-export function buildBootstrapContext(files: BootstrapFiles): string {
+export function buildBootstrapContext(files: BootstrapFiles, opts: { thin?: boolean } = {}): string {
   const sections: string[] = []
 
-  if (files.identity) {
+  // A thin start (noqta#981) keeps SOUL.md and the first-run file only:
+  // IDENTITY.md and USER.md repeat the system prompt and the user CLAUDE.md.
+  if (files.identity && !opts.thin) {
     sections.push(`[Identity]\n${files.identity}`)
   }
 
@@ -105,7 +107,7 @@ export function buildBootstrapContext(files: BootstrapFiles): string {
   // here on top of the native CLAUDE.md path would double the bytes. Keeping
   // the load in BootstrapFiles for diagnostic/listing purposes only.
 
-  if (files.user) {
+  if (files.user && !opts.thin) {
     sections.push(`[User Profile]\n${files.user}`)
   }
 

@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, parse, resolve, sep } from "node:path"
 import { trimMemoryIndexTail } from "./agent-memory"
+import { thinInstructionFiles, thinMemoryText } from "./thin-start"
 
 /** Claude Code 2.1.329: when set, no CLAUDE.md, rule, import or MEMORY.md
  *  is loaded. Setting sources (hooks, permissions) are untouched. */
@@ -119,8 +120,9 @@ function section(path: string, label: string, content: string): string {
 
 /** The instruction files as Claude Code renders them in message 1, for the
  *  cached system prompt. Empty when there are none. */
-export function claudeMdBlock(cwd: string, sources: SettingSource[], home = homedir()): string {
-  const files = claudeMdFiles(cwd, sources, home)
+export function claudeMdBlock(cwd: string, sources: SettingSource[], home = homedir(), thin = false): string {
+  const all = claudeMdFiles(cwd, sources, home)
+  const files = thin ? thinInstructionFiles(all) : all
   if (files.length === 0) return ""
   return HEADER + files.map(([p, c]) => section(p, INSTRUCTIONS, c)).join("") + FOOTER
 }
@@ -142,10 +144,12 @@ export const AUTO_MEMORY_MAX_CHARS = 6000
  *  notes come last (#2891). Its first line counts the earlier notes left
  *  out and names the file and the notes folder, which the agent can Read.
  *  The file itself stays whole. 0 renders it uncut. */
-export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = AUTO_MEMORY_MAX_CHARS): string {
+export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = AUTO_MEMORY_MAX_CHARS, thinFor?: string): string {
   const path = autoMemoryPath(cwd, home)
   const content = readText(path)
   if (content === null) return ""
+  // A thin start (noqta#981): only the lines that match the message.
+  if (thinFor !== undefined) return `<system-reminder>${section(path, AUTO_MEMORY, thinMemoryText(content, thinFor, path))}${FOOTER}`
   // Claude Code drops the file's final newline before closing the block.
   const lines = content.trimEnd().split("\n").slice(0, AUTO_MEMORY_MAX_LINES).join("\n")
   const capped = trimMemoryIndexTail(lines, maxChars, `notes not shown here. Read ${path} for the full index; the notes are in ${dirname(path)}.`)
@@ -155,13 +159,15 @@ export function autoMemoryBlock(cwd: string, home = homedir(), maxChars = AUTO_M
 /** For a task the registry owns the files of (`ownClaudeMd`): put the
  *  instruction files of the folder the process really starts in (the task
  *  worktree when there is one, else the workspace) in front of its system
- *  prompt, and return MEMORY.md for the task text. Other tasks pass through. */
+ *  prompt, and return MEMORY.md for the task text. Other tasks pass through.
+ *  With `thinFor` (the message of a thin start, noqta#981) each section is
+ *  sent once and only the memory lines that match the message go. */
 export function withClaudeMdFiles<T extends { cwd?: string; systemPromptAppend?: string; ownClaudeMd?: boolean }>(
-  task: T, workspace: string | undefined, sources: SettingSource[], home = homedir(), memoryMaxChars = AUTO_MEMORY_MAX_CHARS,
+  task: T, workspace: string | undefined, sources: SettingSource[], home = homedir(), memoryMaxChars = AUTO_MEMORY_MAX_CHARS, thinFor?: string,
 ): { task: T; autoMemory: string } {
   const cwd = task.cwd ?? workspace
   if (!task.ownClaudeMd || !cwd) return { task, autoMemory: "" }
-  const systemPromptAppend = [claudeMdBlock(cwd, sources, home), task.systemPromptAppend ?? ""]
+  const systemPromptAppend = [claudeMdBlock(cwd, sources, home, thinFor !== undefined), task.systemPromptAppend ?? ""]
     .filter((s) => s.trim().length > 0).join("\n\n") || undefined
-  return { task: { ...task, systemPromptAppend }, autoMemory: autoMemoryBlock(cwd, home, memoryMaxChars) }
+  return { task: { ...task, systemPromptAppend }, autoMemory: autoMemoryBlock(cwd, home, memoryMaxChars, thinFor) }
 }

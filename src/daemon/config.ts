@@ -300,7 +300,7 @@ export const eventSubscriptionSchema = z.object({
 })
 
 
-const agentConfigSchema = z.object({
+export const agentConfigSchema = z.object({
   name: z.string(),
   workspace: z.string(),
   tier: z.enum(["claude-code", "codex-cli", "opencode", "antigravity-cli", "sdk", "orchestrator"]).default("claude-code"),
@@ -384,6 +384,13 @@ const agentConfigSchema = z.object({
    *  (buttons/polls/media) on chat channels. Default true — set false to make
    *  the render layer strip any directive and send plain text only. */
   richMessages: z.boolean().default(true),
+  /** noqta#981: the start prompt of a fresh Claude Code session. "full"
+   *  (default) sends every instruction file, the MEMORY.md tail and the wiki
+   *  catalog. "thin" sends each instruction section once, only the MEMORY.md
+   *  lines that match the message (at most 6) and a one-line wiki note,
+   *  without IDENTITY.md and USER.md (src/agents/thin-start.ts). Set per
+   *  agent for a measured trial; the files on disk are not changed. */
+  startPrompt: z.enum(["full", "thin"]).default("full"),
   /** Structured output format for JSON-only agents (`"json_object"`,
    *  `{ type: "json_object" }`, or `{ type: "json_schema", name, schema }`).
    *  When set, AgentX forwards `response_format` to OpenAI-compatible/DeepSeek
