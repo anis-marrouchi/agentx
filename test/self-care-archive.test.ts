@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "fs"
+import { createHash } from "crypto"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { dirname, join } from "path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
-  collectOld, listArchives, remotePath, restoreArchive, runArchive, testDestination, type ArchiveSettings,
+  collectOld, exec, listArchives, remotePath, restoreArchive, runArchive, testDestination, type ArchiveSettings,
 } from "../src/daemon/self-care-archive"
 import { SelfCare, type SelfCareDeps } from "../src/daemon/self-care"
 
@@ -62,6 +63,16 @@ describe("runArchive", () => {
     expect(existsSync(join(dataDir, "archive/run.lock"))).toBe(false)
   })
 
+  it("writes no copy of the archive on this disk: it streams to the destination", async () => {
+    // A file where a staging folder would go: any local copy or list file fails the run.
+    mkdirSync(join(dataDir, "archive"))
+    writeFileSync(join(dataDir, "archive", "staging"), "")
+    await runArchive(settings(), { home, dataDir }, now)
+    const [entry] = await listArchives(dataDir)
+    expect(createHash("sha256").update(readFileSync(join(dest, entry.name))).digest("hex")).toBe(entry.sha256)
+    expect(readdirSync(join(dataDir, "archive")).sort()).toEqual(["index.json", "staging"])
+  })
+
   it("removes nothing when the destination cannot be written", async () => {
     writeFileSync(join(root, "blocker"), "")
     await expect(runArchive(settings({ destination: { kind: "folder", path: join(root, "blocker", "sub") } }), { home, dataDir }, now)).rejects.toThrow()
@@ -103,9 +114,18 @@ describe("restoreArchive", () => {
   })
 })
 
+describe("exec", () => {
+  it("resolves only after the stdout file is fully written", async () => {
+    const src = join(root, "big.bin"), out = join(root, "out.bin")
+    writeFileSync(src, Buffer.alloc(8 * 1024 * 1024, 7))
+    await exec("cat", [src], out)
+    expect(readFileSync(out).length).toBe(8 * 1024 * 1024)
+  })
+})
+
 describe("testDestination and remotePath", () => {
   it("writes, checks and removes a probe file", async () => {
-    expect(await testDestination({ kind: "folder", path: dest }, dataDir)).toMatch(/works/)
+    expect(await testDestination({ kind: "folder", path: dest })).toMatch(/works/)
     expect(existsSync(join(dest, ".agentx-archive-test"))).toBe(false)
   })
   it("quotes remote paths but lets ~/ expand", () => {
@@ -121,6 +141,17 @@ describe("self-care tick", () => {
     run: async () => "", sizeMB: async () => 0, inUseText: () => "", now: () => now, log: (l) => lines.push(l),
   })
   const paths = () => ({ dataDir, logDirs: [], tmpDir: join(root, "tmp"), liveRelease: join(root, "rel"), home })
+
+  it("auto mode archives with less free disk than the archive's size, with no local copy", async () => {
+    file(".claude/projects/-w-a/old-big.jsonl", 40, "x".repeat(3 * 1024 * 1024))
+    mkdirSync(join(dataDir, "archive"))
+    writeFileSync(join(dataDir, "archive", "staging"), "")
+    const low = deps([])
+    low.sample = async () => ({ ...(await deps([]).sample()), diskFreeMB: 1 })
+    const freed = await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings() }), paths(), low).tick()
+    expect(freed.find((f) => f.action === "sessions archived")?.freedMB).toBe(3)
+    expect(existsSync(join(home, ".claude/projects/-w-a/old-big.jsonl"))).toBe(false)
+  })
 
   it("auto mode archives when disk stays low", async () => {
     const lines: string[] = []

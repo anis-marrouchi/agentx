@@ -56,5 +56,5 @@ archiveCmd.command("test")
   .action(() => guard(async () => {
     const d = settings().destination
     if (!d) throw new Error("no archive destination: set selfCare.archive.destination")
-    console.log(`  ${await testDestination(d, dirs().dataDir)}`)
+    console.log(`  ${await testDestination(d)}`)
   }))

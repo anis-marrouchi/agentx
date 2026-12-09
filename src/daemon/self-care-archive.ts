@@ -2,19 +2,21 @@
 //
 // The claude and codex session files (~/.claude/projects, ~/.codex/sessions)
 // older than `olderThanDays` are packed into one `agentx-sessions-<date>.tar.gz`,
-// sent to the destination (another machine over ssh, or a folder), and checked
-// by sha256 there. Only when the checksum matches are the local files
+// streamed to the destination (another machine over ssh, or a folder) while
+// it is hashed, so no copy is written on this disk, which is already low when
+// this runs (#3021 review), and checked by sha256 there. Only when the checksum matches are the local files
 // removed. Each archive is listed in <dataDir>/archive/index.json, so
 // `agentx archive restore <date>` brings it back (files that exist are kept).
 //
 // Never touched: the memory folders (`memory/`), files changed since the
 // list was made, anything outside the two session folders.
 
-import { spawn } from "child_process"
+import { spawn, type ChildProcess } from "child_process"
 import { createHash } from "crypto"
 import { createReadStream, createWriteStream } from "fs"
 import { cp, copyFile, mkdir, readdir, readFile, rm, rmdir, stat, unlink, writeFile } from "fs/promises"
 import { dirname, join, relative } from "path"
+import { Readable, Transform } from "stream"
 import { pipeline } from "stream/promises"
 import type { Freed } from "@/daemon/self-care"
 
@@ -57,19 +59,24 @@ export function remotePath(p: string): string {
   return p.startsWith("~/") ? `~/${q(p.slice(2))}` : q(p)
 }
 
-/** Run a command; stdin from a file and stdout to a file when given. */
-function exec(cmd: string, args: string[], io: { stdinFile?: string; stdoutFile?: string } = {}): Promise<string> {
+/** Resolves when the process exits 0; the error names its stderr. */
+function exited(p: ChildProcess, cmd: string, stderr: () => string): Promise<void> {
   return new Promise((res, rej) => {
-    const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] })
-    let out = "", err = ""
-    if (io.stdoutFile) p.stdout.pipe(createWriteStream(io.stdoutFile))
-    else p.stdout.on("data", (b) => { out += b })
-    p.stderr.on("data", (b) => { err += b })
-    if (io.stdinFile) createReadStream(io.stdinFile).on("error", rej).pipe(p.stdin)
-    else p.stdin.end()
     p.on("error", rej)
-    p.on("close", (code) => code === 0 ? res(out) : rej(new Error(`${cmd} exited ${code}: ${err.trim().slice(0, 300)}`)))
+    p.on("close", (code) => code === 0 ? res() : rej(new Error(`${cmd} exited ${code}: ${stderr().trim().slice(0, 300)}`)))
   })
+}
+
+/** Run a command; stdout to a file when given. With a file, resolves only
+ *  once the file is fully written, not just when the process closes. */
+export async function exec(cmd: string, args: string[], stdoutFile?: string): Promise<string> {
+  const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] })
+  let out = "", err = ""
+  p.stderr!.on("data", (b) => { err += b })
+  const written = stdoutFile ? pipeline(p.stdout!, createWriteStream(stdoutFile)) : Promise.resolve()
+  if (!stdoutFile) p.stdout!.on("data", (b) => { out += b })
+  await Promise.all([exited(p, cmd, () => err), written])
+  return out
 }
 
 export async function sha256File(path: string): Promise<string> {
@@ -104,37 +111,62 @@ async function readIndex(dataDir: string): Promise<ArchiveEntry[]> {
 
 export function listArchives(dataDir: string): Promise<ArchiveEntry[]> { return readIndex(dataDir) }
 
-async function put(d: ArchiveDestination, local: string, name: string): Promise<string> {
+/** Write a stream to `name` at the destination. Nothing is kept locally. */
+async function send(d: ArchiveDestination, name: string, src: Readable): Promise<void> {
   if (d.kind === "folder") {
     await mkdir(d.path, { recursive: true })
-    await copyFile(local, join(d.path, name))
-    return sha256File(join(d.path, name))
+    return pipeline(src, createWriteStream(join(d.path, name)))
   }
   const target = `${d.path.replace(/\/+$/, "")}/${name}`
-  await exec("ssh", [d.host, `mkdir -p ${remotePath(d.path)} && cat > ${remotePath(target)}`], { stdinFile: local })
-  const out = await exec("ssh", [d.host, `shasum -a 256 ${remotePath(target)} 2>/dev/null || sha256sum ${remotePath(target)}`])
+  const p = spawn("ssh", [d.host, `mkdir -p ${remotePath(d.path)} && cat > ${remotePath(target)}`], { stdio: ["pipe", "ignore", "pipe"] })
+  let err = ""
+  p.stderr!.on("data", (b) => { err += b })
+  await Promise.all([pipeline(src, p.stdin!), exited(p, "ssh", () => err)])
+}
+
+/** The sha256 of `name` as read back at the destination. */
+async function destinationSha(d: ArchiveDestination, name: string): Promise<string> {
+  if (d.kind === "folder") return sha256File(join(d.path, name))
+  const target = remotePath(`${d.path.replace(/\/+$/, "")}/${name}`)
+  const out = await exec("ssh", [d.host, `shasum -a 256 ${target} 2>/dev/null || sha256sum ${target}`])
   return out.trim().split(/\s+/)[0] ?? ""
+}
+
+/** `tar -cz` of the listed files (list on stdin), streamed to the destination
+ *  and hashed on the way. No archive and no list file touch this disk. */
+async function packTo(d: ArchiveDestination, name: string, home: string, files: string[]): Promise<{ sha: string; bytes: number }> {
+  const tar = spawn("tar", ["-czf", "-", "-C", home, "-T", "-"], { stdio: ["pipe", "pipe", "pipe"] })
+  let err = ""
+  tar.stderr!.on("data", (b) => { err += b })
+  tar.stdin!.on("error", (e) => { err += ` stdin: ${e.message}` }) // tar died early; its exit code reports it
+  const done = exited(tar, "tar", () => err)
+  tar.stdin!.end(files.join("\n") + "\n")
+  const h = createHash("sha256")
+  let bytes = 0
+  const hashing = new Transform({ transform(chunk: Buffer, _enc, cb) { h.update(chunk); bytes += chunk.length; cb(null, chunk) } })
+  try {
+    await Promise.all([send(d, name, tar.stdout!.pipe(hashing)), done])
+  } catch (e) {
+    tar.kill()
+    throw e
+  }
+  return { sha: h.digest("hex"), bytes }
 }
 
 async function getArchive(d: ArchiveDestination, name: string, local: string): Promise<void> {
   if (d.kind === "folder") return copyFile(join(d.path, name), local)
-  await exec("ssh", [d.host, `cat ${remotePath(`${d.path.replace(/\/+$/, "")}/${name}`)}`], { stdoutFile: local })
+  await exec("ssh", [d.host, `cat ${remotePath(`${d.path.replace(/\/+$/, "")}/${name}`)}`], local)
 }
 
 /** Write, read back and remove a small file at the destination. */
-export async function testDestination(d: ArchiveDestination, dataDir: string): Promise<string> {
-  const dir = join(dataDir, "archive", "staging")
-  await mkdir(dir, { recursive: true })
-  const probe = join(dir, ".agentx-archive-test")
-  await writeFile(probe, `agentx archive test ${new Date().toISOString()}\n`)
-  try {
-    const want = await sha256File(probe)
-    const got = await put(d, probe, ".agentx-archive-test")
-    if (got !== want) throw new Error(`checksum at ${destinationLabel(d)} does not match`)
-    if (d.kind === "folder") await unlink(join(d.path, ".agentx-archive-test"))
-    else await exec("ssh", [d.host, `rm -f ${remotePath(`${d.path.replace(/\/+$/, "")}/.agentx-archive-test`)}`])
-    return `${destinationLabel(d)} works: wrote, checked and removed a test file`
-  } finally { await rm(probe, { force: true }) }
+export async function testDestination(d: ArchiveDestination): Promise<string> {
+  const name = ".agentx-archive-test"
+  const body = Buffer.from(`agentx archive test ${new Date().toISOString()}\n`)
+  await send(d, name, Readable.from([body]))
+  if (await destinationSha(d, name) !== createHash("sha256").update(body).digest("hex")) throw new Error(`checksum at ${destinationLabel(d)} does not match`)
+  if (d.kind === "folder") await unlink(join(d.path, name))
+  else await exec("ssh", [d.host, `rm -f ${remotePath(`${d.path.replace(/\/+$/, "")}/${name}`)}`])
+  return `${destinationLabel(d)} works: wrote, checked and removed a test file`
 }
 
 /** Remove the folders left empty under the session roots, deepest first. */
@@ -155,15 +187,13 @@ export async function runArchive(s: ArchiveSettings, p: ArchivePaths, now = Date
   const d = s.destination
   if (!d) throw new Error("no archive destination: set selfCare.archive.destination")
   const dir = join(p.dataDir, "archive")
-  await mkdir(join(dir, "staging"), { recursive: true })
+  await mkdir(dir, { recursive: true })
   const lock = join(dir, "run.lock")
   try { await writeFile(lock, String(process.pid), { flag: "wx" }) } catch {
     const age = now - ((await stat(lock).catch(() => null))?.mtimeMs ?? now)
     if (age < 6 * 3600_000) throw new Error(`another archive run holds ${lock}`)
     await writeFile(lock, String(process.pid))
   }
-  const list = join(dir, "staging", "files.txt")
-  let tarPath = ""
   try {
     const { files, bytes } = await collectOld(p.home, s.olderThanDays, now)
     if (!files.length) return []
@@ -171,13 +201,10 @@ export async function runArchive(s: ArchiveSettings, p: ArchivePaths, now = Date
     const date = new Date(now).toISOString().slice(0, 10)
     const same = index.filter((e) => e.date === date).length
     const name = `agentx-sessions-${date}${same ? `-${same + 1}` : ""}.tar.gz`
-    tarPath = join(dir, "staging", name)
-    await writeFile(list, files.join("\n") + "\n")
-    await exec("tar", ["-czf", tarPath, "-C", p.home, "-T", list])
-    const sha = await sha256File(tarPath)
-    const remoteSha = await put(d, tarPath, name)
+    const { sha, bytes: sent } = await packTo(d, name, p.home, files)
+    const remoteSha = await destinationSha(d, name)
     if (remoteSha !== sha) throw new Error(`checksum at ${destinationLabel(d)} does not match (${remoteSha || "none"} vs ${sha}); nothing removed`)
-    const archiveMB = Math.round((await stat(tarPath)).size / MB)
+    const archiveMB = Math.round(sent / MB)
     index.push({ date, name, createdAt: new Date(now).toISOString(), destination: destinationLabel(d), sha256: sha, files: files.length, sourceMB: Math.round(bytes / MB), archiveMB })
     await writeFile(join(dir, "index.json"), JSON.stringify(index, null, 2) + "\n")
     // Only now, and only files not written since the list was made.
@@ -192,8 +219,6 @@ export async function runArchive(s: ArchiveSettings, p: ArchivePaths, now = Date
     await pruneEmptyDirs(p.home, files)
     return [{ action: "sessions archived", what: `${files.length} files older than ${s.olderThanDays} days to ${destinationLabel(d)} as ${name}`, freedMB: Math.round(freed / MB) }]
   } finally {
-    await rm(list, { force: true })
-    if (tarPath) await rm(tarPath, { force: true })
     await rm(lock, { force: true })
   }
 }

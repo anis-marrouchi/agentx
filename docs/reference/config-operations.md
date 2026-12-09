@@ -564,7 +564,7 @@ Old agent conversations (the `claude` session files in `~/.claude/projects` and 
 | `olderThanDays` | `30` | Files last written before this many days ago are archived. |
 | `destination` | none | `{ "kind": "ssh", "host": "oldmac", "path": "~/backups/agentx/sessions" }` (another machine you own, over SSH or Tailscale, with key login) or `{ "kind": "folder", "path": "/Volumes/Backup/agentx" }` (an external drive or a synced folder). No destination: nothing is archived, and the suggestion line says so. |
 
-Each run packs the files into one `agentx-sessions-<date>.tar.gz`, sends it, and reads its sha256 back from the destination. Only when that checksum matches are the local files removed; a failure leaves everything in place. Each archive is listed in `.agentx/archive/index.json`.
+Each run packs the files into one `agentx-sessions-<date>.tar.gz` and streams it straight to the destination, so no copy is written on the low disk, then reads its sha256 back from the destination. Only when that checksum matches are the local files removed; a failure leaves everything in place. Each archive is listed in `.agentx/archive/index.json`.
 
 ```bash
 agentx archive test                # write, check and remove a small file at the destination
