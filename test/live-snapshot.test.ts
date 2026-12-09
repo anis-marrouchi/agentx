@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { applyAttachSessions, dayWithLastGood, resetLiveCaches, withLastGood } from "../src/daemon/board-dashboard"
+import { applyAttachSessions, dayWithLastGood, resetLiveCaches, stillChecking, withLastGood } from "../src/daemon/board-dashboard"
 
 // #193 — the Live page must not lose a node that is briefly slow, and must
 // show which Claude Code session answers for which agent.
@@ -94,5 +94,38 @@ describe("dayWithLastGood (#2101-state)", () => {
     expect(shown).toMatchObject({ reachable: false, error: "unreachable", agents: [] })
     expect(shown.checking).toBeUndefined()
     expect(shown.stale).toBeUndefined()
+  })
+})
+
+// #3201: during a daemon stall the Hub showed a 5-minute-old run list as
+// "working now": one agent at work while others ran.
+describe("stale runs stop counting after 30 s (#3201)", () => {
+  const U = "http://stalled"
+  const t0 = Date.parse("2026-12-09T16:59:00Z")
+  const ok = (): any => ({ id: "mac", name: "MacBook-Local", url: U, reachable: true, agents: [{ id: "coder-agent", runningTasks: [{ id: "c1" }] }, { id: "pm-agent", runningTasks: [] }] })
+  const late = (): any => ({ id: U, name: "MacBook-Local", url: U, reachable: false, error: "timed out", checking: true, agents: [] })
+  const target = { name: "MacBook-Local", url: U } as any
+  beforeEach(() => resetLiveCaches())
+
+  it("a quick snapshot keeps runs within 30 s, then lists the agents with no runs", () => {
+    withLastGood(U, ok(), t0)
+    expect(stillChecking(target, t0 + 20_000).agents[0].runningTasks).toHaveLength(1)
+    const old = stillChecking(target, t0 + 60_000)
+    expect(old).toMatchObject({ checking: true, stale: true })
+    expect(old.agents.map((a: any) => a.id)).toEqual(["coder-agent", "pm-agent"])
+    expect(old.agents.every((a: any) => a.runningTasks.length === 0)).toBe(true)
+  })
+
+  it("the full and day views drop old runs the same way", () => {
+    withLastGood(U, ok(), t0)
+    expect(withLastGood(U, late(), t0 + 10_000).agents[0].runningTasks).toHaveLength(1)
+    expect(withLastGood(U, late(), t0 + 60_000).agents[0].runningTasks).toEqual([])
+    expect(dayWithLastGood(U, late(), t0 + 60_000).agents[0].runningTasks).toEqual([])
+  })
+
+  it("never changes the stored answer", () => {
+    withLastGood(U, ok(), t0)
+    stillChecking(target, t0 + 60_000)
+    expect(stillChecking(target, t0 + 1_000).agents[0].runningTasks).toHaveLength(1)
   })
 })
