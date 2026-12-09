@@ -58,9 +58,11 @@ function textOf(content: unknown): string {
   return content.map((c) => (c && typeof c === "object" && typeof c.text === "string" ? c.text : "")).join("")
 }
 
-export function readClaudeRun(lines: Line[], run: RunWindow): ClaudeLogRun {
+/** `now` closes the window of a run still working (finishedAt null), so
+ *  the live Flow tab grows with each call. */
+export function readClaudeRun(lines: Line[], run: RunWindow, now = Date.now()): ClaudeLogRun {
   const lo = run.startedAt - WINDOW_SLACK_MS
-  const hi = (run.finishedAt ?? run.startedAt) + WINDOW_SLACK_MS
+  const hi = (run.finishedAt ?? Math.max(now, run.startedAt)) + WINDOW_SLACK_MS
   const inWindow = (r: Line) => { const t = at(r.timestamp); return t >= lo && t <= hi }
 
   const shapes = new Map<string, Line>()

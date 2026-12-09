@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "fs"
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -6,6 +6,7 @@ import { readClaudeRun, parseLines } from "../src/traces/flow/claude-log"
 import { claudeProjectDir, findClaudeLog } from "../src/traces/flow/find-log"
 import { buildFlow, flowRun, readRunFlow } from "../src/traces/flow/build"
 import { promptBlocks } from "../src/traces/flow/prompt-blocks"
+import { clearLogCache, logCacheSize, readLogLines } from "../src/traces/flow/log-cache"
 import { flowParts } from "../src/hub/ui/views/adapt"
 import type { TraceRecord, TraceStepRecord } from "../src/storage/traces"
 
@@ -58,6 +59,41 @@ describe("readClaudeRun", () => {
     expect(log.calls[1].start).toBe(T0 + 2700)
     expect(log.tools).toEqual([expect.objectContaining({ name: "Bash", callId: "msg_a", start: T0 + 2000, end: T0 + 2600, resultChars: 11, error: false })])
     expect(log.cliCostUsd).toBe(0.5)
+  })
+
+  it("builds a run still working: its window runs to now, so later calls show as they land", () => {
+    const lines = parseLines(sessionLog())
+    // just started (window = now + 3 s slack): only the first call is in
+    expect(readClaudeRun(lines, { startedAt: T0, finishedAt: null }, T0).calls.map((c) => c.id)).toEqual(["msg_a"])
+    // 4.6 s in: both calls of the run and the next one are in, none counted as "after"
+    const live = readClaudeRun(lines, { startedAt: T0, finishedAt: null }, T0 + 4600)
+    expect(live.calls.map((c) => c.id)).toEqual(["msg_a", "msg_b", "msg_c"])
+    expect(live.after).toEqual([])
+    expect(live.tools).toHaveLength(1)
+    // the earlier run's call stays out
+    expect(live.calls.some((c) => c.id === "msg_old")).toBe(false)
+  })
+})
+
+describe("readLogLines (cache for the 4 s poll)", () => {
+  let dir: string
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "flowc-")); clearLogCache() })
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); clearLogCache() })
+
+  it("reads a file once, then only what was appended; a line still being written waits for its newline", () => {
+    const p = join(dir, "s.jsonl")
+    writeFileSync(p, '{"a":1}\n{"b":2}\n{"c":')
+    const first = readLogLines(p)
+    expect(first).toEqual([{ a: 1 }, { b: 2 }])
+    expect(readLogLines(p)).toBe(first) // unchanged file: same parsed lines, nothing read
+    appendFileSync(p, '3}\n{"é":"ü"}')
+    expect(readLogLines(p)).toEqual([{ a: 1 }, { b: 2 }, { c: 3 }, { "é": "ü" }]) // last line whole JSON, no newline yet
+    appendFileSync(p, "\n")
+    expect(readLogLines(p)).toEqual([{ a: 1 }, { b: 2 }, { c: 3 }, { "é": "ü" }])
+    // rewritten smaller: read again from the start
+    writeFileSync(p, '{"z":0}\n')
+    expect(readLogLines(p)).toEqual([{ z: 0 }])
+    expect(logCacheSize()).toBe(1)
   })
 })
 
@@ -136,7 +172,10 @@ describe("flowParts (Hub Flow tab)", () => {
     const f = buildFlow(flowRun(trace()), steps, { path: "/p", matchedBy: "session", candidates: 1, log }, "/h")
     const { steps: parts, marker } = flowParts(f)
     expect(parts.map((p) => [p.title, p.depth, p.durationMs])).toEqual([["Model call 1", 0, 1500], ["Bash", 1, 600], ["Model call 2", 0, 800]])
-    expect(parts[0].figures).toMatch(/^in 1.5 k · out 100 · \$0\.0/)
+    expect(parts[0].figures).toMatch(/^in 1.5 k · out 100 · ~\$0\.0/)
+    // each box says where its numbers come from, the cost marked as an estimate
+    expect(parts[0].source).toMatch(/Claude Code log usage, message …msg_a.*list price \(estimate\)/)
+    expect(parts[1].source).toMatch(/tool_use to tool_result/)
     expect(parts[1].figures).toBe("result 11 chars")
     expect(marker).toEqual({ id: parts[0].id, word: "Costliest" })
   })
