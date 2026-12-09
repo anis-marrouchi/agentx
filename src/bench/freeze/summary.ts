@@ -19,7 +19,8 @@ export function summaryMarkdown(b: Baseline): string {
   lines.push(`Window ${b.window.since.slice(0, 10)} to ${b.window.until.slice(0, 10)} (end not included), frozen ${b.frozenAt.slice(0, 16).replace("T", " ")}Z. Source: \`task_traces\` (finished Claude runs with tokens) and the Claude Code logs, read only.`)
   lines.push("")
   lines.push(`- **${b.totals.runs} runs** in **${b.totals.groups} groups** (agent × trigger × fresh/resumed); **${b.totals.groupsWithEnough} groups** have ${b.selection.minRuns} runs or more and get cases.`)
-  lines.push(`- **${b.accuracy.cases} cases frozen** of ${b.accuracy.casesWanted} wanted (${b.selection.perGroup} per group, smallest to largest). Every case's calls add up exactly to its run row; ${b.accuracy.rejected.length} of ${b.accuracy.tried} runs tried were set aside for not adding up or having no log, and their neighbour was taken.`)
+  const noLog = b.accuracy.rejected.filter((r) => !r.why.startsWith("sums differ")).length
+  lines.push(`- **${b.accuracy.cases} cases frozen** of ${b.accuracy.casesWanted} wanted (${b.selection.perGroup} per group, smallest to largest). Every case's calls add up exactly to its run row. Of ${b.accuracy.tried} runs tried, ${b.accuracy.rejected.length - noLog} did not add up and ${noLog} had no log; each was set aside and its neighbour taken.`)
   lines.push(`- All runs, median / p90: call-1 prompt ${pair(b.totals.startTokens)} tokens · input side ${pair(b.totals.inputSide)} · output ${pair(b.totals.output)} · turns ${pair(b.totals.turns, (n) => (n == null ? "–" : String(n)))} · time ${pair(b.totals.ms, mins)}.`)
   lines.push("")
   lines.push(`**Groups with cases** (median / p90; "spread" = p90 ÷ median of input-side tokens):`)
@@ -28,6 +29,10 @@ export function summaryMarkdown(b: Baseline): string {
   lines.push("|---|---:|---:|---:|---:|---:|---:|---:|")
   for (const g of b.groups.filter((x) => x.enough)) {
     lines.push(`| ${g.key} | ${g.runs} | ${pair(g.startTokens)} | ${pair(g.inputSide)} | ${ratio(g.inputSide)} | ${pair(g.output)} | ${pair(g.turns, (n) => (n == null ? "–" : String(n)))} | ${pair(g.ms, mins)} |`)
+  }
+  if (b.groups.some((g) => g.enough && g.runs > 0 && g.startTokens.n === 0)) {
+    lines.push("")
+    lines.push("Call-1 prompt shows – where AgentX did not record `start_tokens` for any run of the group (today, resumed runs).")
   }
   const thin = b.groups.filter((x) => !x.enough)
   if (thin.length) {
