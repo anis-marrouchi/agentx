@@ -122,6 +122,8 @@ import { ChannelDownError } from "@/channels/router"
 import { buildScreen } from "@/daemon/screen-api"
 import { getUsageReadMode, loadTodayRollup } from "@/storage/usage-query"
 import { findLeftWork } from "@/agents/resume/work-left"
+import { readRunFlow } from "@/traces/flow/build"
+import { configureTraceFlow } from "@/actions/builtin/trace"
 import { getTrace, listTraces, cleanupOrphanedTraces, spendByAgentSince, spendByChatSince, takeInterruptedRuns, type InterruptedRun } from "@/storage/traces"
 import { ResumeCoordinator } from "@/agents/resume/coordinator"
 import { SignalService, stopAllReport } from "@/agents/signals/service"
@@ -1753,6 +1755,7 @@ export class AgentXDaemon {
     // Idempotent registration; safe across daemon restarts in-process.
     try {
       registerAllBuiltins()
+      configureTraceFlow((id) => this.registry.getAgent(id)?.workspace)
       const n = listBuiltins().length
       this.log(`  Built-in actions: ${n} registered`)
     } catch (e: any) {
@@ -8661,6 +8664,17 @@ export class AgentXDaemon {
         const rec = getTrace(this.db, traceRecordMatch[1])
         if (!rec) { this.json(res, 404, { error: "not found" }); return }
         this.json(res, 200, rec)
+        return
+      }
+      // One run as a flow (#3138): tokens, time and cost per model call and
+      // tool, from the run row and its Claude Code log. Read only.
+      //   GET /traces/:taskId/flow
+      const traceFlowMatch = req.method === "GET" && path.match(/^\/traces\/([^/]+)\/flow$/)
+      if (traceFlowMatch) {
+        if (!this.db) { this.json(res, 503, { error: "sqlite not opened" }); return }
+        const rec = getTrace(this.db, traceFlowMatch[1])
+        if (!rec) { this.json(res, 404, { error: "not found" }); return }
+        this.json(res, 200, readRunFlow(rec.task, rec.steps, (id) => this.registry.getAgent(id)?.workspace))
         return
       }
 

@@ -18,6 +18,7 @@ import { meshDelegate } from "./mesh"
 import { mrFlowClose, mrFlowHandoff } from "./mr-flow"
 import { ragLexical } from "./rag"
 import { signalResume } from "./signal"
+import { traceFlow } from "./trace"
 import { situationExpire, situationNote, situationPromises, situationTranscript } from "@/situations/closing-actions"
 import { situationLearnCard, situationLearnDraft } from "@/situations/learn-actions"
 
@@ -49,6 +50,7 @@ export function registerAllBuiltins(): void {
   registerBuiltin(situationPromises)
   registerBuiltin(situationTranscript)
   registerBuiltin(situationNote)
+  registerBuiltin(traceFlow)
 }
 
 /** Test-only — clears the registry. Re-call registerAllBuiltins to repopulate. */
