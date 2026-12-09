@@ -177,11 +177,15 @@ export class SimBackend {
         }
         return ok({ message: run.ask, sender: "you", ok: true, transcript: run.text, startedAt: new Date(run.startedAt ?? NOW).toISOString(), endedAt: new Date(NOW).toISOString() })
       }
-      // Task › Flow (#3138): a sim run has no model log, so the tab shows the
-      // run row and says why there are no boxes.
+      // Task › Flow (#3138): a past run gets seed-pages.ts's example flow; a
+      // run started here has no model log, so the tab shows the run row and
+      // says why there are no boxes.
       if (p === "/api/task/flow") {
         const run = this.runs.get(q.get("task") || "")
-        if (!run) return { status: 404, json: { error: "not found" } }
+        if (!run) {
+          const past = pagesRead(p, q, this.ctx)
+          return past !== undefined ? ok(past) : { status: 404, json: { error: "not found" } }
+        }
         const startedAt = run.startedAt ?? NOW
         const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
         return ok({
