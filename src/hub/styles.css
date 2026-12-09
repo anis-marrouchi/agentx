@@ -200,6 +200,27 @@
    page but the shell (#2808). */
 .ax-wall.is-react-menu #hub-react-menu > .ax-hub { flex: 1; min-height: 0; }
 
+/* The toasts' close button (#3225, ui/sonner.tsx). The toaster renders
+   outside `.ax-hub`, so the utilities do not reach it: plain rules, on the
+   tokens, one step more specific than Sonner's own. 24px with a 32px hit
+   area, the muted tone, the accent surface on hover and the border tone
+   while pressed, so a click reads as a click. */
+.ax-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button] {
+  width: 24px; height: 24px; color: var(--ax-muted);
+  transition: opacity .1s, background-color .15s, color .15s, border-color .15s;
+}
+.ax-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]::after {
+  content: ""; position: absolute; inset: -4px;
+}
+@media (hover: hover) {
+  .ax-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:hover [data-close-button]:hover {
+    background: var(--ax-surface-3); color: var(--ax-text);
+  }
+}
+.ax-toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:hover [data-close-button]:active {
+  background: var(--ax-border);
+}
+
 /* The old Hub's Files markup in the shell's Files tab (shell/FilesPanel.tsx,
    wall-files.ts): the reset above clears its folder links' colour; give it
    back. Its other looks come from WALL_FILES_CSS as they are. */

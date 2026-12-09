@@ -24,6 +24,22 @@ const STYLE = {
   "--border-radius": "var(--ax-radius)",
 } as React.CSSProperties
 
+// `expand` keeps the toasts laid out the same with or without the pointer
+// (#3225): Sonner otherwise re-stacks them on hover at the height measured
+// when each one opened, the edge moves under the pointer and the toast
+// flickers. Hover still pauses a timed toast; leaving starts it again.
+// `ax-toaster` hooks the close button's look (styles.css, #3225): the
+// toaster renders outside `.ax-hub`, so the Hub's utility classes would not
+// reach it.
 export function Toaster(props: ToasterProps) {
-  return <Sonner position="bottom-right" icons={ICONS} style={STYLE} {...props} />
+  return (
+    <Sonner
+      className="ax-toaster"
+      position="bottom-right"
+      expand
+      icons={ICONS}
+      style={STYLE}
+      {...props}
+    />
+  )
 }

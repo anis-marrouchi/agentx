@@ -176,7 +176,7 @@ When something is wrong with the computer that runs AgentX, the Hub shows a smal
 | A run is held in the queue | A run has waited to start longer than `queueHeldMinutes` (15). |
 | A channel is down | A channel this computer runs (WhatsApp, Telegram, …) is down or switched off. A channel set up on another node is not counted. |
 
-Close a toast with its **×** to hide it in this app. The incident itself stays in `agentx incidents` until the reading is back to normal; if the problem comes back later, the toast shows again. The toasts are shown to the owner only. The daily digest and phone notifications work as before.
+Close a toast with its **×** to hide it in this app: it closes at once. These toasts never time out, so a toast that goes away was closed or its problem is gone. When several show, they stand one above the other and stay put while the pointer is over them. The incident itself stays in `agentx incidents` until the reading is back to normal; if the problem comes back later, the toast shows again. The toasts are shown to the owner only. The daily digest and phone notifications work as before.
 
 ## Settings
 
