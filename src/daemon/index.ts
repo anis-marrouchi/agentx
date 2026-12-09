@@ -292,6 +292,7 @@ import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
 import { NodeEnvironment } from "@/node-env"
 import { runSensor } from "@/node-env/run-sensor"
+import { planForecastTick, SAMPLE_EVERY_MS } from "@/agents/plan-forecast-sampler"
 import { requestMove } from "@/agents/limit-switch-move"
 import { formatNode } from "@/node-env/format"
 import { handleRoutineFire, ROUTINE_FIRE_PATH } from "@/daemon/routine-fire"
@@ -486,6 +487,8 @@ export class AgentXDaemon {
   private attachSweep?: ReturnType<typeof setInterval>
   /** Sends notices no run picked up within the hour (agents/notices.ts). */
   private noticeSweep?: ReturnType<typeof setInterval>
+  /** Plan readings stored and forecast; warns before an account runs out (#3137). */
+  private planForecastTimer?: ReturnType<typeof setInterval>
   /** Built-in readers on a timer (#863, src/sensors). */
   private sensors?: SensorRunner
   private callSweep?: ReturnType<typeof setInterval>
@@ -2071,6 +2074,7 @@ export class AgentXDaemon {
 
     if (this.attachSweep) clearInterval(this.attachSweep)
     if (this.noticeSweep) clearInterval(this.noticeSweep)
+    if (this.planForecastTimer) clearInterval(this.planForecastTimer)
     this.sensors?.stop()
     if (this.callSweep) clearInterval(this.callSweep)
     if (this.taskRunPrune) clearInterval(this.taskRunPrune)
@@ -5679,6 +5683,24 @@ export class AgentXDaemon {
       }
     }, 60_000)
     this.noticeSweep.unref?.()
+
+    // Plan runway (#3137): store each account's readings, forecast, and tell
+    // an agent and pm-agent once when its account runs out before its reset.
+    const forecastDb = openDb({ quiet: true })
+    if (forecastDb) {
+      const tick = () => {
+        void planForecastTick({
+          db: forecastDb,
+          node: this.config.node?.name,
+          planEnabled: planUsageSettings(this.config).enabled,
+          running: () => this.registry.list().filter((a) => a.active > 0).map((a) => ({ id: a.id, tier: a.engineNow?.tier ?? a.tier ?? "claude-code" })),
+          notify: (agentId, text) => { if (this.registry.getAgent(agentId)) this.registry.notices.add(agentId, "plan-forecast", text) },
+          log: (m) => this.log(m),
+        }).catch((e: any) => this.log(`[plan-forecast] tick failed: ${e?.message ?? e}`))
+      }
+      this.planForecastTimer = setInterval(tick, SAMPLE_EVERY_MS)
+      this.planForecastTimer.unref?.()
+    }
   }
 
   /**
