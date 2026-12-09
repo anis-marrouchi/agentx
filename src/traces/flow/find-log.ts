@@ -6,9 +6,10 @@
 // the run's time window, and when two overlap the one whose calls add up
 // closest to the run row is kept, and the flow says so.
 
-import { existsSync, readdirSync, readFileSync, statSync } from "fs"
+import { existsSync, readdirSync, statSync } from "fs"
 import { join, resolve } from "path"
-import { parseLines, readClaudeRun, sumCalls, WINDOW_SLACK_MS, type ClaudeLogRun } from "./claude-log"
+import { readClaudeRun, sumCalls, WINDOW_SLACK_MS, type ClaudeLogRun } from "./claude-log"
+import { readLogLines } from "./log-cache"
 import type { FlowRun } from "./types"
 
 /** Claude Code's folder for a workspace: every non-alphanumeric is "-"
@@ -42,7 +43,9 @@ export function findClaudeLog(opts: {
   if (!workspace) return null
   const dir = claudeProjectDir(home, workspace)
   if (!existsSync(dir)) return null
-  const read = (path: string) => readClaudeRun(parseLines(readFileSync(path, "utf8")), run)
+  // Parsed once per file, then only appended bytes (log-cache.ts): the
+  // Hub asks again every 4 s while a run works.
+  const read = (path: string) => readClaudeRun(readLogLines(path), run)
 
   if (sessionId && /^[A-Za-z0-9-]+$/.test(sessionId)) {
     const path = join(dir, `${sessionId}.jsonl`)
