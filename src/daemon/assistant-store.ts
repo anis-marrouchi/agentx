@@ -98,12 +98,15 @@ export class AssistantStore {
 
   /** Newest first; `agentId` keeps one agent's conversations, so the Hub
    *  chat reopens that agent's history when it is picked again (#2101);
-   *  `about` keeps the ones about one waiting item (#2499 part 1). */
+   *  `about` keeps the ones about one waiting item (#2499 part 1). With an
+   *  agent and no `about`, only plain conversations come back, so the
+   *  agent's normal chat never reopens an item conversation. */
   listThreads(limit = 30, agentId?: string, about?: string): Array<AssistantThread & { messages: number }> {
     const conds: string[] = []
     const args: unknown[] = []
     if (agentId) { conds.push("t.agent_id = ?"); args.push(agentId) }
     if (about) { conds.push("t.about = ?"); args.push(about) }
+    else if (agentId) conds.push("t.about IS NULL")
     const where = conds.length ? "WHERE " + conds.join(" AND ") : ""
     args.push(limit)
     return this.db.prepare(`SELECT t.id, t.title, t.agent_id AS agentId, t.node, t.about,

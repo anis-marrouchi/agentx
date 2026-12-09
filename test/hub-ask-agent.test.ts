@@ -113,7 +113,14 @@ describe("a conversation about an item", () => {
     expect(s.thread(about.id)?.about).toBe("card:c1")
     expect(s.thread(plain.id)?.about).toBeNull()
     expect(s.listThreads(30, "writer", "card:c1").map((t) => t.id)).toEqual([about.id])
-    expect(s.listThreads(30, "writer").length).toBe(2)
+    expect(s.listThreads(30).length).toBe(2)
+  })
+  it("does not take over the agent's plain chat", () => {
+    const s = new AssistantStore(openDb({ path: join(dir, "db.sqlite") })!)
+    const plain = s.createThread("writer", null, "hello")
+    s.createThread("writer", null, "why Thursday?", "card:c1")
+    expect(s.listThreads(30, "writer")[0]?.id).toBe(plain.id)
+    expect(s.listThreads(30, "writer").map((t) => t.id)).toEqual([plain.id])
   })
   it("opens a database from before the column", () => {
     const db = openDb({ path: join(dir, "db.sqlite") })!

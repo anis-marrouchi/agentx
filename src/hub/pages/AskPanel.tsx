@@ -101,7 +101,12 @@ export function AskPanel({ item, onClose }: { item: WaitingItem; onClose: () => 
   const wide = viewport > 1180
   useEffect(() => {
     if (!wide) return
-    const on = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    // Esc closes the panel, unless the owner is typing in it.
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+      if (e.key === "Escape" && !typing) onClose()
+    }
     window.addEventListener("keydown", on)
     return () => window.removeEventListener("keydown", on)
   }, [wide, onClose])
