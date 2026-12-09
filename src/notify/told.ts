@@ -38,6 +38,13 @@ import type Database from "better-sqlite3"
 // sees them. Those rows never pass the gate: no repeat check, no digest,
 // never urgent, never on the reach ladder. A row's `reply` flag says the
 // daemon knows it answered the owner's own message; old rows read false.
+//
+// Told by another agent (#3188): before an agent's own send to an owner
+// address or a recorded chat, `alreadyTold` looks at what went out to the
+// owner in the repeat window from any other sender. The same file, or
+// near-same words, and the send is refused with who told him and when,
+// unless the agent says it is new. An agent repeating itself is left
+// alone, as above.
 
 export type TellKind = "notice" | "nag"
 export type TellOutcome = "sent" | "held" | "digest" | "repeat" | "failed" | "recorded"
@@ -63,6 +70,9 @@ export interface TellMeta {
   /** Daemon-set: the message answers the owner's own message. A reply is
    *  not an interruption (#1936). Never taken from a caller's body. */
   reply?: boolean
+  /** The agent says the message is new, though another agent told the
+   *  owner something like it (#3188): no told-by-another check. */
+  new?: boolean
 }
 
 export interface ToldRow {
@@ -94,6 +104,8 @@ export interface ToldRow {
   state: TellState
   /** It answered the owner's own message (#1936). Old rows: false. */
   reply: boolean
+  /** The file it carried, as a short hash of its address (#3188). */
+  media: string | null
 }
 
 export interface TellSettings {
@@ -112,10 +124,61 @@ export interface TellSettings {
    *  wait for the digest (#2467 item 6). Urgent ones and answers to his
    *  own messages always go and are not counted. 0 or unset: no cap. */
   dailyCap?: number
+  /** Told by another agent (#3188): on refuses the send, shadow only logs
+   *  it, off skips the check. Unset: on. */
+  otherAgents?: "on" | "shadow" | "off"
 }
 
 export const DEFAULT_TELL_SETTINGS: TellSettings = {
-  enabled: true, repeatWindowHours: 24, channels: ["push", "ntfy"], addresses: [], digestNags: true, record: [], dailyCap: 15,
+  enabled: true, repeatWindowHours: 24, channels: ["push", "ntfy"], addresses: [], digestNags: true, record: [], dailyCap: 15, otherAgents: "on",
+}
+
+/** Share of distinct words two messages must have in common to be the
+ *  same news (#3188). */
+export const SAME_WORDS = 0.6
+/** Fewer distinct words than this and a message is too short to compare:
+ *  "Done, merged." from two agents is two answers. */
+export const SAME_WORDS_MIN = 8
+
+/** The distinct words of a message, lower case, 3 letters or more. */
+export function wordSet(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}._/-]*/gu) ?? []).filter((w) => w.length >= 3))
+}
+
+/** Words two messages share, over the words either has (0 to 1). Null
+ *  when either is too short to compare. */
+export function sameWords(a: string, b: string): number | null {
+  const x = wordSet(a)
+  const y = wordSet(b)
+  if (x.size < SAME_WORDS_MIN || y.size < SAME_WORDS_MIN) return null
+  let both = 0
+  for (const w of x) if (y.has(w)) both++
+  return both / (x.size + y.size - both)
+}
+
+/** A file's key: a short hash of its address (a URL or a path). */
+export function mediaKey(url: string | undefined | null): string | null {
+  const u = url?.trim()
+  return u ? createHash("sha256").update(u).digest("hex").slice(0, 24) : null
+}
+
+/** What another agent already told the owner (#3188). */
+export interface ToldBefore {
+  row: ToldRow
+  why: "file" | "words"
+  /** The share of words in common, for "words". */
+  score?: number
+}
+
+/** The answer an agent gets for a send refused as told before (#3188). */
+export class ToldBeforeError extends Error {
+  constructor(readonly before: ToldBefore) {
+    const at = new Date(before.row.at).toISOString().slice(11, 16)
+    const what = before.why === "file" ? "the same file" : `${Math.round((before.score ?? 0) * 100)}% the same words`
+    super(`Not sent: the owner was already told this by ${before.row.from ?? "another sender"} at ${at} UTC on ${before.row.channel} (${what}). `
+      + "If your message has news he does not have yet, send it again with new: true.")
+    this.name = "ToldBeforeError"
+  }
 }
 
 /** A text shorter than this is not its own key: "Done." twice in a day is
@@ -187,6 +250,8 @@ const REACH_COLUMNS: Array<[string, string]> = [
   ["escalated_at", "INTEGER"], ["escalation_of", "INTEGER"],
   // #1936: a send that answers the owner. Old rows read as not a reply.
   ["reply", "INTEGER NOT NULL DEFAULT 0"],
+  // #3188: the file a message carried. Old rows: none.
+  ["media", "TEXT"],
 ]
 
 function toRow(r: any): ToldRow {
@@ -198,12 +263,13 @@ function toRow(r: any): ToldRow {
     escalatedAt: r.escalated_at ?? null, escalationOf: r.escalation_of ?? null,
     state: r.answered_at != null ? "answered" : r.seen_at != null ? "seen" : "sent",
     reply: r.reply === 1,
+    media: r.media ?? null,
   }
 }
 
 /** The fields a new row is written with. */
-export type NewToldRow = Omit<ToldRow, "id" | "digestedAt" | "urgent" | "seenAt" | "seenVia" | "answeredAt" | "answeredVia" | "escalatedAt" | "escalationOf" | "state" | "reply">
-  & { urgent?: boolean; escalationOf?: number | null; reply?: boolean }
+export type NewToldRow = Omit<ToldRow, "id" | "digestedAt" | "urgent" | "seenAt" | "seenVia" | "answeredAt" | "answeredVia" | "escalatedAt" | "escalationOf" | "state" | "reply" | "media">
+  & { urgent?: boolean; escalationOf?: number | null; reply?: boolean; media?: string | null }
 
 export class ToldLedger {
   constructor(private db: Database.Database) {
@@ -212,11 +278,11 @@ export class ToldLedger {
 
   add(row: NewToldRow): number {
     return Number(this.db.prepare(
-      `INSERT INTO owner_told (at, item_key, request_id, kind, channel, chat_id, sender, title, text, outcome, urgent, escalation_of, reply)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO owner_told (at, item_key, request_id, kind, channel, chat_id, sender, title, text, outcome, urgent, escalation_of, reply, media)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       row.at, row.key, row.requestId, row.kind, row.channel, row.chatId, row.from, row.title.slice(0, 300), row.text.slice(0, TEXT_MAX), row.outcome,
-      row.urgent ? 1 : 0, row.escalationOf ?? null, row.reply ? 1 : 0,
+      row.urgent ? 1 : 0, row.escalationOf ?? null, row.reply ? 1 : 0, row.media ?? null,
     ).lastInsertRowid)
   }
 
@@ -328,7 +394,7 @@ export class OwnerGate {
 
   /** Decide, and record the decision. A send is recorded as sent at once
    *  and corrected with `outcome` once known. */
-  decide(msg: { channel: string; chatId: string; title: string; text: string }, meta: TellMeta = {}): TellDecision {
+  decide(msg: { channel: string; chatId: string; title: string; text: string; media?: string | null }, meta: TellMeta = {}): TellDecision {
     const s = this.settings()
     const now = this.now()
     const key = tellKey(meta, msg.title, msg.text)
@@ -354,9 +420,42 @@ export class OwnerGate {
     const rowId = this.ledger.add({
       at: now, key: key ?? `once:${now}`, requestId: meta.requestId ?? null,
       kind, channel: msg.channel, chatId: msg.chatId, from: meta.from ?? null, title: msg.title, text: msg.text,
-      outcome: verdict === "send" ? "sent" : verdict, urgent: meta.urgent === true, reply: meta.reply === true,
+      outcome: verdict === "send" ? "sent" : verdict, urgent: meta.urgent === true, reply: meta.reply === true, media: msg.media ?? null,
     })
     return { verdict, key, rowId, ...(capped ? { capped } : {}) }
+  }
+
+  /** Told by another agent (#3188): what went out to the owner within the
+   *  repeat window, from a sender other than `meta.from`, that carried the
+   *  same file or near-same words. Null when nothing did, when the address
+   *  is not the owner's, or when the check does not apply: no sending
+   *  agent, an answer to his own message, urgent, or marked new. */
+  alreadyTold(msg: { channel: string; chatId: string; text: string; media?: string | null }, meta: TellMeta = {}): ToldBefore | null {
+    const s = this.settings()
+    if ((s.otherAgents ?? "on") === "off" || !meta.from || meta.reply || meta.urgent || meta.new) return null
+    if (!this.isOwnerAddress(msg.channel, msg.chatId) && !this.isRecordAddress(msg.channel, msg.chatId)) return null
+    let best: ToldBefore | null = null
+    for (const row of this.ledger.wentOut(this.now() - s.repeatWindowHours * HOUR)) {
+      if (!row.from || row.from === meta.from) continue
+      if (msg.media && row.media === msg.media) return { row, why: "file" }
+      const score = sameWords(msg.text, `${row.title}\n${row.text}`)
+      if (score !== null && score >= SAME_WORDS && (!best || score > (best.score ?? 0))) best = { row, why: "words", score }
+    }
+    return best
+  }
+
+  /** Refuse with who told him when `alreadyTold` finds it and the check is
+   *  on; log it either way. */
+  checkOtherAgents(msg: { channel: string; chatId: string; text: string; media?: string | null }, meta: TellMeta, log: (line: string) => void): void {
+    const before = this.alreadyTold(msg, meta)
+    if (!before) return
+    const err = new ToldBeforeError(before)
+    if ((this.settings().otherAgents ?? "on") === "shadow") {
+      log(`[told] would refuse ${meta.from} -> ${msg.channel}:${msg.chatId} (shadow): ${err.message}`)
+      return
+    }
+    log(`[told] refused ${meta.from} -> ${msg.channel}:${msg.chatId}: told by ${before.row.from} (row ${before.row.id}, ${before.why})`)
+    throw err
   }
 
   /** Is this one of the owner's chats with agents that is only recorded?
@@ -370,13 +469,13 @@ export class OwnerGate {
   /** Record a message that went out to a record-only chat (#1936): one
    *  row, its own item, outcome `recorded`. Nothing is decided: no repeat
    *  check, no digest, never urgent. Null when the chat is not listed. */
-  record(msg: { channel: string; chatId: string; title: string; text: string }, meta: { from?: string; reply?: boolean } = {}): number | null {
+  record(msg: { channel: string; chatId: string; title: string; text: string; media?: string | null }, meta: { from?: string; reply?: boolean } = {}): number | null {
     if (!this.isRecordAddress(msg.channel, msg.chatId)) return null
     const now = this.now()
     return this.ledger.add({
       at: now, key: `record:${now}:${++this.recordedCount}`, requestId: null, kind: "notice",
       channel: msg.channel, chatId: msg.chatId, from: meta.from ?? null, title: msg.title, text: msg.text,
-      outcome: "recorded", urgent: false, reply: meta.reply === true,
+      outcome: "recorded", urgent: false, reply: meta.reply === true, media: msg.media ?? null,
     })
   }
 
@@ -430,6 +529,7 @@ export function toldOfBody(v: unknown, agentId?: unknown): TellMeta & { passed?:
     ...(kind ? { kind } : {}),
     ...(o.urgent === true ? { urgent: true } : {}),
     ...(o.textKey === true ? { textKey: true } : {}),
+    ...(o.new === true ? { new: true } : {}),
     ...(from ? { from } : {}),
   }
 }

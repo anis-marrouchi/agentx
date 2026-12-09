@@ -116,7 +116,7 @@ import { pushToOwner } from "@/notify/owner-push"
 import { SensorRunner } from "@/sensors/runner"
 import { localAlert, localSettings, notify, readHold, writeCallHold, NotificationQueue, type Sender } from "@/notify"
 import { PlanHoldAlerts } from "@/agents/plan-hold-alert"
-import { DEFAULT_TELL_SETTINGS, OwnerGate, splitTitle, TOLD_KEEP_DAYS, toldOfBody, ToldLedger, type TellKind, type TellMeta } from "@/notify/told"
+import { DEFAULT_TELL_SETTINGS, mediaKey, OwnerGate, splitTitle, TOLD_KEEP_DAYS, ToldBeforeError, toldOfBody, ToldLedger, type TellKind, type TellMeta } from "@/notify/told"
 import { attachReach, type AttachedReach } from "@/notify/reach-attach"
 import { DEFAULT_REACH_SETTINGS } from "@/notify/reach"
 import { ChannelDownError } from "@/channels/router"
@@ -1225,7 +1225,7 @@ export class AgentXDaemon {
           setSendToChatRecorder((m) => {
             if (!gate.isRecordAddress(m.channel, m.chatId)) return
             const { title, body } = splitTitle(m.text)
-            gate.record({ channel: m.channel, chatId: m.chatId, title, text: body }, { from: m.agentId, reply: m.reply })
+            gate.record({ channel: m.channel, chatId: m.chatId, title, text: body, media: mediaKey(m.media) }, { from: m.agentId, reply: m.reply })
           })
           this.reach = this.attachReach(db, ledger)
         } catch (e: any) {
@@ -5728,8 +5728,11 @@ export class AgentXDaemon {
     const gate = this.ownerGate
     let row: number | undefined
     if (gate?.isOwnerAddress(String(body.channel), String(body.chatId))) {
+      const media = mediaKey((body.media as { url?: string } | undefined)?.url)
+      // Told by another agent (#3188): checked before this send's own row.
+      if (body.agentId) gate.checkOtherAgents({ channel: String(body.channel), chatId: String(body.chatId), text: String(body.text), media }, told, (l) => this.log(l))
       const { title, body: rest } = splitTitle(String(body.text))
-      const d = gate.decide({ channel: String(body.channel), chatId: String(body.chatId), title, text: rest }, told)
+      const d = gate.decide({ channel: String(body.channel), chatId: String(body.chatId), title, text: rest, media }, told)
       if (d.verdict !== "send") {
         this.log(`[told] /send kept back (${d.capped ? "daily cap" : d.verdict}): ${title.slice(0, 80)}`)
         return { kept: { told: d.verdict, key: d.key } }
@@ -10162,6 +10165,8 @@ export class AgentXDaemon {
           } catch (e: any) {
             // A down channel is refused with its reason (#1138 step B).
             if (e instanceof ChannelDownError) this.json(res, 503, { ok: false, sent: false, refused: true, channel: e.channel, reason: e.reason, error: e.message })
+            // Told by another agent (#3188): who told him, and when.
+            else if (e instanceof ToldBeforeError) this.json(res, 409, { ok: false, sent: false, told: "told-before", toldBy: e.before.row.from, toldAt: e.before.row.at, error: e.message })
             else this.json(res, 400, { error: e.message })
           }
           break

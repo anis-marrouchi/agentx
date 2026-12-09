@@ -561,6 +561,10 @@ const TOOLS = [
           type: "string",
           description: "Agent ID to send as (determines bot account on Telegram, GitLab token, etc.). On GitLab it defaults to the running agent (AGENTX_AGENT_ID).",
         },
+        new: {
+          type: "boolean",
+          description: "Only after a send to the owner was refused because another agent already told him the same thing: true when your message has news he does not have yet. Leave it out otherwise.",
+        },
       },
       required: ["channel", "chatId", "text"],
     },
@@ -1792,7 +1796,7 @@ async function handleToolCall(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // An agent's own message in the chat: it counts as its reply (#1892).
-        body: JSON.stringify({ channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true }),
+        body: JSON.stringify({ channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true, ...(args.new === true ? { told: { new: true } } : {}) }),
       })
       const data = await res.json().catch(() => ({})) as any
       // Never "ok" in place of a missing ID: that hid lost GitLab notes (#984).

@@ -1747,6 +1747,12 @@ const notificationsSchema = z.object({
      *  gated, never on the urgent ladder, never checked for a repeat. An
      *  address also in `addresses` is gated as before instead. */
     record: z.array(z.string().regex(/^[a-z0-9_-]+:\S+$/i, "use channel:chatId, for example telegram:123456789")).default([]),
+    /** Told by another agent (#3188): an agent's send to an address above
+     *  (or in `record`) is refused when another agent sent the owner the
+     *  same file or near-same words within repeatWindowHours. The agent is
+     *  told who and when, and may send again marked new. shadow: only
+     *  logged. off: no check. */
+    otherAgents: z.enum(["on", "shadow", "off"]).default("on"),
   }).default({}),
   /** Reach (src/notify/reach.ts, #1138 step B): an urgent item goes to
    *  where the owner was last seen and, unseen after

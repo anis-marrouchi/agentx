@@ -37,6 +37,8 @@ export interface SentToChat {
   agentId?: string
   text: string
   reply: boolean
+  /** The address of the file it carried, if any (#3188). */
+  media?: string
 }
 
 let recorder: ((sent: SentToChat) => void) | null = null
@@ -123,7 +125,7 @@ export async function sendToChat(
   if (opts.countsAsReply) noteCountedSend(keyed)
   if (recorder) {
     try {
-      recorder({ channel: msg.channel, chatId: msg.chatId, agentId: msg.agentId, text: String(msg.text ?? ""), reply: opts.reply === true })
+      recorder({ channel: msg.channel, chatId: msg.chatId, agentId: msg.agentId, text: String(msg.text ?? ""), reply: opts.reply === true, ...(msg.media?.url ? { media: msg.media.url } : {}) })
     } catch { /* the send went out; the record is best-effort */ }
   }
   return id
