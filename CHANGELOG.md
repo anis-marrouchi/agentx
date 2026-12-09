@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.410.4](https://github.com/anis-marrouchi/agentx/compare/v0.410.3...v0.410.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **usage:** read usage data from the daemon's folder, not cwd ([#3234](https://github.com/anis-marrouchi/agentx/issues/3234)) ([#3235](https://github.com/anis-marrouchi/agentx/issues/3235)) ([61d0a78](https://github.com/anis-marrouchi/agentx/commit/61d0a78f93f71678a66481a88cb656d3c694f2a2))
+
 ## [0.410.3](https://github.com/anis-marrouchi/agentx/compare/v0.410.2...v0.410.3) (2026-12-09)
 
 
