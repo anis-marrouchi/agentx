@@ -159,13 +159,37 @@ const PANES: readonly ShellPane[] = ["tasks", "automations", "waiting", "project
 /** What the centre shows for this hash: `#page=home&pane=tasks&open=<id>`,
  *  `&pane=tasks&project=<name>`, `&pane=automations`, `&pane=waiting&open=<key>`,
  *  `&pane=projects` (#2454), `&pane=mac&open=<session id>` (#2109),
- *  `&pane=ideas&open=<idea id>` (#2156). */
-export function shellPane(params: URLSearchParams): { pane: ShellPane; open: string | null; project: string | null } {
+ *  `&pane=ideas&open=<idea id>` (#2156). Tasks and Waiting take
+ *  `&by=<agent id>`, the agent filter (#3189). */
+export function shellPane(params: URLSearchParams): { pane: ShellPane; open: string | null; project: string | null; by: string | null } {
   const want = params.get("pane") as ShellPane | null
   const pane: ShellPane = want && PANES.includes(want) ? want : "chat"
   const opens = pane === "tasks" || pane === "waiting" || pane === "workflows" || pane === "mac" || pane === "wiki" || pane === "ideas"
-  return { pane, open: opens ? params.get("open") || null : null, project: pane === "tasks" ? params.get("project") || null : null }
+  return {
+    pane, open: opens ? params.get("open") || null : null, project: pane === "tasks" ? params.get("project") || null : null,
+    by: pane === "tasks" || pane === "waiting" ? params.get("by") || null : null,
+  }
 }
+
+// --- The agent filter (#3189: "I don't see any of Rassam's jobs") ---
+//
+// `by=` in the address, not `agent=`: that one already picks the chat's
+// agent (#2593). A task's agent is its owner; a waiting item's, its agent.
+
+/** How many items each agent has, by id: the filter's counts. */
+export function countsBy<T>(items: T[], who: (i: T) => string | null | undefined): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const i of items) { const w = who(i); if (w) counts.set(w, (counts.get(w) ?? 0) + 1) }
+  return counts
+}
+
+/** The items of one agent, or all of them when none is picked. */
+export function itemsBy<T>(items: T[], by: string | null, who: (i: T) => string | null | undefined): T[] {
+  return by ? items.filter((i) => who(i) === by) : items
+}
+
+/** A task's agent. */
+export const taskOwner = (p: TaskPost) => p.owner || null
 
 // --- The project filter (#2226: "for the selected project") ---
 

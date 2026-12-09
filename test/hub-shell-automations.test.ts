@@ -219,9 +219,9 @@ describe("waiting on you as data", () => {
     expect(answerBadge({}, now)).toBe("")
   })
   it("an item opened from the hash", () => {
-    expect(shellPane(parseHash(waitingHref("card:c2")))).toEqual({ pane: "waiting", open: "card:c2", project: null })
-    expect(shellPane(parseHash("#page=home&pane=automations"))).toEqual({ pane: "automations", open: null, project: null })
-    expect(shellPane(parseHash("#page=home&pane=nope"))).toEqual({ pane: "chat", open: null, project: null })
+    expect(shellPane(parseHash(waitingHref("card:c2")))).toEqual({ pane: "waiting", open: "card:c2", project: null, by: null })
+    expect(shellPane(parseHash("#page=home&pane=automations"))).toEqual({ pane: "automations", open: null, project: null, by: null })
+    expect(shellPane(parseHash("#page=home&pane=nope"))).toEqual({ pane: "chat", open: null, project: null, by: null })
   })
 })
 

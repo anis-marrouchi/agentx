@@ -450,6 +450,8 @@ export interface SimpleShellProps extends SideMenuProps {
   openTask?: string | null
   /** The project picked in Tasks (`project=` in the hash). */
   project?: string | null
+  /** The agent picked in Tasks or Waiting (`by=` in the hash, #3189). */
+  by?: string | null
   /** Switch the chat to this agent from an answer's label (#2721): always
    *  the chat with it, on the same page, never its live run. */
   onSwitch?: (id: string) => void
@@ -461,9 +463,9 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
   const row = props.model?.rows.find((r) => r.id === props.agent)
   const current = props.agents?.find((a) => a.id === props.agent) ?? (row ? { id: row.id, name: row.name } : undefined)
   switch (props.pane) {
-    case "tasks": return <TasksPane view={props.tasksView ?? "list"} onView={(v) => props.onTasksView?.(v)} open={props.openTask ?? null} project={props.project ?? null} phoneBar={bar} />
+    case "tasks": return <TasksPane view={props.tasksView ?? "list"} onView={(v) => props.onTasksView?.(v)} open={props.openTask ?? null} project={props.project ?? null} by={props.by ?? null} phoneBar={bar} />
     case "automations": return <AutomationsPane phoneBar={bar} />
-    case "waiting": return <WaitingPane open={props.openTask ?? null} phoneBar={bar} />
+    case "waiting": return <WaitingPane open={props.openTask ?? null} by={props.by ?? null} phoneBar={bar} />
     case "projects": return <ProjectsPane owner={props.owner} phoneBar={bar} />
     case "activity": return <ActivityPane phoneBar={bar} />
     case "mobile": return <MobilePane phoneBar={bar} />
@@ -698,7 +700,7 @@ export default function ShellPage({ params }: HubPageProps) {
   const [agent, setAgent] = useState<string | undefined>(asked)
   useEffect(() => { if (asked) setAgent(asked) }, [asked])
   useEffect(() => { if (!agent && list?.length) setAgent(list[0].id) }, [agent, list])
-  const { pane, open, project } = shellPane(params)
+  const { pane, open, project, by } = shellPane(params)
   const [tasksView, setTasksView] = useState<TasksView>(() => readTasksView())
   const onTasksView = (v: TasksView) => { setTasksView(v); saveTasksView(v) }
   // Picking an agent while another pane is open goes back to the chat with it.
@@ -733,7 +735,7 @@ export default function ShellPage({ params }: HubPageProps) {
   return (
     <SimpleShell
       view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
-      pane={pane} openTask={open} project={project} tasksView={tasksView} onTasksView={onTasksView}
+      pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
     />
   )
 }

@@ -66,10 +66,10 @@ describe("tasks as data", () => {
 
 describe("the centre from the hash", () => {
   it("chat by default, tasks with pane=tasks, a task with open=", () => {
-    expect(shellPane(parseHash("#page=home"))).toEqual({ pane: "chat", open: null, project: null })
-    expect(shellPane(parseHash("#page=home&pane=tasks"))).toEqual({ pane: "tasks", open: null, project: null })
-    expect(shellPane(parseHash("#page=home&pane=tasks&open=r1"))).toEqual({ pane: "tasks", open: "r1", project: null })
-    expect(shellPane(parseHash("#page=home&open=r1"))).toEqual({ pane: "chat", open: null, project: null })
+    expect(shellPane(parseHash("#page=home"))).toEqual({ pane: "chat", open: null, project: null, by: null })
+    expect(shellPane(parseHash("#page=home&pane=tasks"))).toEqual({ pane: "tasks", open: null, project: null, by: null })
+    expect(shellPane(parseHash("#page=home&pane=tasks&open=r1"))).toEqual({ pane: "tasks", open: "r1", project: null, by: null })
+    expect(shellPane(parseHash("#page=home&open=r1"))).toEqual({ pane: "chat", open: null, project: null, by: null })
   })
   it("the Tasks menu item opens the pane in the shell, not the old Hub", () => {
     expect(SHELL_MAIN.find((i) => i.id === "tasks")?.href).toBe("#page=home&pane=tasks")
@@ -208,7 +208,7 @@ describe("the project filter (#2226 S5)", () => {
     expect(tasksOfProject(sample, null)).toBe(sample)
   })
   it("the project is read from the hash, for Tasks only", () => {
-    expect(shellPane(parseHash("#page=home&pane=tasks&project=agentx"))).toEqual({ pane: "tasks", open: null, project: "agentx" })
+    expect(shellPane(parseHash("#page=home&pane=tasks&project=agentx"))).toEqual({ pane: "tasks", open: null, project: "agentx", by: null })
     expect(shellPane(parseHash("#page=home&pane=automations&project=agentx")).project).toBeNull()
   })
   it("the body shows the project's tasks, each opening its Task page", () => {

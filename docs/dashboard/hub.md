@@ -128,6 +128,8 @@ An icon says which is which: a dot in a circle for an issue, the pull request ic
 2. **List or Kanban:** the switch at the bottom of the side menu (on a phone, at the top of Tasks) changes the view. This browser remembers your choice.
 3. **Project:** the box at the top of Tasks shows one project's tasks only; **All projects** shows them all again. Each project in the box has its number of tasks. **No project** shows the requests not filed under a project yet. The project is in the address (`&project=<name>`, `&project=none` for No project), so Back and a shared link keep it.
 
+   **Agent:** the box next to it shows one agent's tasks only, listed by its display name (for example **Rassam**), with its number of tasks; **Everyone** shows them all again. The two boxes work together: each one counts within what the other has picked. The agent is in the address (`&by=<agent id>`), so Back and a shared link keep it. An agent's page in Settings links straight to it (see [Change an agent](#change-an-agent)).
+
    A request is under the project it is filed under (see [Open requests](../jobs/open-requests.md)); an issue or pull request is under its repository.
 
    ![Tasks for one project, picked in the box at the top](/screenshots/hub-automations/tasks-project.png)
@@ -139,7 +141,7 @@ An icon says which is which: a dot in a circle for an issue, the pull request ic
    - **Waiting on others**, **Needs attention:** the request states of the same name.
    - **Closed:** requests done, declined or dropped in the last 7 days.
 
-   A GitLab board label decides first: `Status::Doing` is In progress, `Status::Review` In review, `Status::On Hold` Waiting on others. Each task shows who has it (for an issue with nobody assigned, who opened it), its project (with the issue or pull request number) and how long ago it last moved.
+   A GitLab board label decides first: `Status::Doing` is In progress, `Status::Review` In review, `Status::On Hold` Waiting on others. Each task shows who has it: an agent by its display name (point at it to read its id), a person by their GitHub or GitLab login (for an issue with nobody assigned, who opened it); its project (with the issue or pull request number) and how long ago it last moved.
 
    ![Tasks as a Kanban, one column per state](/screenshots/hub-tasks/kanban.png)
 
@@ -155,6 +157,8 @@ Tasks only shows: moving a card does not change a task's state. Close or hand ov
 
 ### Check Tasks worked
 
+- Pick an agent in the agent box: only its tasks show, the number beside **Tasks** is its count, and the address ends with `&by=<agent id>`.
+
 - Ask an agent something that leaves work open (for example a task it hands to another agent). Within 30 seconds it is under **In progress** in Tasks.
 - Open an issue on one of your GitHub repositories. Within about a minute it is under **To do**, with the issue icon.
 - Pick **Kanban**, reload the page: Tasks opens as a Kanban again.
@@ -169,6 +173,8 @@ Tasks only shows: moving a card does not change a task's state. Close or hand ov
 - **A task is missing:** a machine that does not answer is left out until it answers. The old Hub's feed (`/hub#status=open`) shows the same tasks.
 - **Task not found** after opening a link: it was closed more than 7 days ago, or its machine is not answering.
 - **No tasks in a project:** none of that project's tasks moved in the last 7 days. Select **All projects**. A task with no project shows under **All projects** only.
+- **No tasks for this agent:** that agent has no request that moved in the last 7 days (in the picked project, if one is picked). Select **Everyone**.
+- **A task shows `@` and an id, not a name:** the agent is not on a connected machine, or it is a GitHub or GitLab login.
 
 ### Automations
 
@@ -228,6 +234,8 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
    ![Waiting on you on a phone](/screenshots/hub-automations/waiting-phone.png)
    ![An opened item with choices on a phone](/screenshots/hub-automations/waiting-open-phone.png)
 
+**One agent's items:** the box at the top shows only what one agent waits on you for, listed by its display name with its count; **Everyone** shows them all again. **Go through them** then goes through that agent's items only. The agent is in the address (`&by=<agent id>`).
+
 What you put off with **Later** is not listed; the line under the list counts it, and it comes back when its time is up.
 
 ### Check Waiting on you worked
@@ -240,6 +248,7 @@ What you put off with **Later** is not listed; the line under the list counts it
 - **Could not read what waits on you:** the dashboard could not reach the daemon, or your sign-in ended. Select **Try again**.
 - **A yellow line above the list:** one source could not be read (for example the requests). The list may be short until it can; the line says which.
 - **No longer waiting** after opening a link: it was answered, put off, or it expired.
+- **Nothing waits on you from this agent:** the agent picked in the box has nothing waiting. Select **Everyone**.
 
 ### Projects in the shell
 
@@ -1057,7 +1066,7 @@ The other tabs:
 - **Channels**: the outside services it has credentials for (its integrations). You give the name of an environment variable that holds the secret, never the secret itself. **Remove** asks you first. Which chats and bots reach it is still on the classic agent page.
 - **Handovers**: the chats passed to another agent. A handover sends every message from one chat to another agent until you release it. See [Hand a chat to another agent](#hand-a-chat-to-another-agent).
 
-**Overview** also has **Test drive** (send it a message and read its answer on the page; it is a real run, so it can cost money) and **Delete**, which removes the agent from `agentx.json` after asking you. Its workspace folder stays on disk, and the daemon stops it after a restart.
+**Overview** also has **Its work**: **Tasks** and **Waiting on you** open those lists with only this agent's items (see [Tasks: List or Kanban](#tasks-list-or-kanban)). It also has **Test drive** (send it a message and read its answer on the page; it is a real run, so it can cost money) and **Delete**, which removes the agent from `agentx.json` after asking you. Its workspace folder stays on disk, and the daemon stops it after a restart.
 
 ### Add an agent
 

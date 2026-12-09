@@ -11,7 +11,8 @@ import { apiGet } from "../api"
 import { AgentName } from "../feed/parts"
 import { stamp } from "../feed/model"
 import { LIVE_KEY } from "../live"
-import { shortAgo } from "../tasks"
+import { countsBy, itemsBy, shortAgo } from "../tasks"
+import { AgentFilter } from "./AgentFilter"
 import { allAgents, type LiveSnapshot } from "../task/task-data"
 import {
   WAITING_URL, answerBadge, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon,
@@ -139,10 +140,12 @@ export interface WaitingBodyProps {
   error?: string | null
   onRetry?: () => void
   now?: number
+  /** The agent picked in the filter (#3189): an empty list says so. */
+  by?: string | null
 }
 
 /** Loading, error, empty, or the items, with what could not be read said above. */
-export function WaitingBody({ list, error, onRetry, now }: WaitingBodyProps) {
+export function WaitingBody({ list, error, onRetry, now, by = null }: WaitingBodyProps) {
   if (error) {
     return (
       <EmptyState title="Could not read what waits on you" action={<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}>
@@ -154,7 +157,11 @@ export function WaitingBody({ list, error, onRetry, now }: WaitingBodyProps) {
   return (
     <div className="flex flex-col gap-3">
       {list.errors.map((e, n) => <p key={n} role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn-ink">{e}</p>)}
-      {list.items.length === 0 ? (
+      {list.items.length === 0 && by ? (
+        <EmptyState title="Nothing waits on you from this agent" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href={waitingHref()}>Everyone</a>}>
+          Pick another agent, or everyone.
+        </EmptyState>
+      ) : list.items.length === 0 ? (
         <EmptyState title="Nothing waits for you" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href="#page=home&pane=tasks">See the tasks</a>}>
           When an agent asks you to decide or approve something, it shows here.
         </EmptyState>
@@ -168,13 +175,20 @@ export function WaitingBody({ list, error, onRetry, now }: WaitingBodyProps) {
   )
 }
 
+/** A waiting item's agent, the filter's key. */
+const agentOf = (i: WaitingItem) => i.agent
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer did not answer")
 
 /** The pane: reads the owner's list every 15 s, as the phone's Desk does. */
-export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?: ReactNode }) {
+export function WaitingPane({ open, by = null, phoneBar }: { open: string | null; by?: string | null; phoneBar?: ReactNode }) {
   const q = useQuery({ queryKey: ["shell-waiting"], queryFn: () => apiGet<WaitingReply>(WAITING_URL), refetchInterval: 15_000 })
-  const list = q.data ? waitingList(q.data) : undefined
-  const item = open ? list?.items.find((i) => i.key === open) : undefined
+  const all = q.data ? waitingList(q.data) : undefined
+  const nameOf = useAgentNameOf()
+  // An opened item is found in the whole list; the rows and the walk are
+  // the picked agent's only (#3189).
+  const item = open ? all?.items.find((i) => i.key === open) : undefined
+  const list = useMemo(() => (all ? { ...all, items: itemsBy(all.items, by, agentOf) } : undefined), [all, by])
   // The wizard keeps the list it opened with; `live` is what still waits.
   const [walk, setWalk] = useState<WaitingItem[] | null>(null)
   const live = useMemo(() => (list ? new Set(list.items.map((i) => i.key)) : null), [list])
@@ -201,8 +215,11 @@ export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?
         ) : null}
         <h1 className="truncate text-sm font-medium">Waiting on you</h1>
         {!open && !walk && list ? <span className="text-xs tabular-nums text-muted-foreground">{list.items.length}</span> : null}
+        {!open && !walk && all?.items.length ? (
+          <AgentFilter counts={countsBy(all.items, agentOf)} by={by} nameOf={nameOf} onPick={(v) => navigate({ page: "home", pane: "waiting", by: v })} className="ml-auto" />
+        ) : null}
         {!open && !walk && list?.items.length ? (
-          <Button size="sm" className="ml-auto" onClick={() => setWalk(list.items)} data-waiting="walk">Go through them</Button>
+          <Button size="sm" onClick={() => setWalk(list.items)} data-waiting="walk">Go through them</Button>
         ) : null}
       </header>
       <div className={cn("mx-auto min-h-0 w-full max-w-[784px] flex-1 overflow-y-auto px-4 py-4")}>
@@ -213,7 +230,7 @@ export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?
             : !item ? <EmptyState title="No longer waiting" action={<a className="text-sm text-link hover:underline" href={waitingHref()}>Waiting on you</a>}>It was answered, put off for later, or it expired.</EmptyState>
             : <WaitingDetail item={item} onAsk={setAsking} />
         ) : (
-          <WaitingBody list={list} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+          <WaitingBody list={list} by={by} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
         )}
       </div>
     </section>
