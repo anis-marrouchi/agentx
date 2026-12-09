@@ -308,7 +308,7 @@ import { MAX_TRANSCRIPT_BYTES, NotSentError, listMoves, moveSession, readLease, 
 import { snapshotWorktree, type WorktreeParcel } from "@/agents/session-worktree"
 import { NodeEnvironment } from "@/node-env"
 import { runSensor } from "@/node-env/run-sensor"
-import { planForecastTick, SAMPLE_EVERY_MS } from "@/agents/plan-forecast-sampler"
+import { planForecastTick, planForecastView, SAMPLE_EVERY_MS } from "@/agents/plan-forecast-sampler"
 import { requestMove } from "@/agents/limit-switch-move"
 import { formatNode } from "@/node-env/format"
 import { handleRoutineFire, ROUTINE_FIRE_PATH } from "@/daemon/routine-fire"
@@ -6175,6 +6175,7 @@ export class AgentXDaemon {
           db: forecastDb,
           node: this.config.node?.name,
           planEnabled: planUsageSettings(this.config).enabled,
+          readAgy: Object.values(this.config.agents ?? {}).some((a) => a.tier === "antigravity-cli"),
           running: () => this.registry.list().filter((a) => a.active > 0).map((a) => ({ id: a.id, tier: a.engineNow?.tier ?? a.tier ?? "claude-code" })),
           notify: (agentId, text) => { if (this.registry.getAgent(agentId)) this.registry.notices.add(agentId, "plan-forecast", text) },
           log: (m) => this.log(m),
@@ -9918,7 +9919,7 @@ export class AgentXDaemon {
             .catch((e: any) => { this.log(`[plan-usage] account readings failed: ${e?.message ?? e}`); return undefined })
           : undefined
         const account = new URL(req.url || "/", "http://local").searchParams.get("account") || undefined
-        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, accounts, account })
+        const reply = handlePlanUsageApi(req.method || "GET", path, Date.now(), { codex, agy, accounts, account, ...(isGet && { forecast: planForecastView() }) })
         const lifted = (reply.body as { lifted?: Array<{ window: string }> }).lifted
         if (lifted) this.log(`  Claude plan holds lifted by operator: ${lifted.map((s) => s.window).join(", ") || "none active"}`)
         this.json(res, reply.status, reply.body)

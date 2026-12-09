@@ -8,17 +8,38 @@ import { DataView } from "./frame"
 import { clock, pct, stamp } from "./format"
 import type { UsageWindowPart } from "./types"
 
+const HOUR = 3_600_000
+
 /** At the pace so far, where the window ends: the share used at the reset,
- *  and when it is full if that comes first. No forecast before 5% of the
- *  window has passed: the pace is not known yet. */
-export function usageForecast(w: Pick<UsageWindowPart, "used" | "startAt" | "resetsAt">, now: number): { atReset: number; fullAt: number | null } | null {
+ *  and when it is full if that comes first. The pace is the burn measured
+ *  from the last hours of readings when the daemon has one (#3137), else the
+ *  average since the window began; that one not before 5% of the window has
+ *  passed: the pace is not known yet. */
+export function usageForecast(w: Pick<UsageWindowPart, "used" | "startAt" | "resetsAt" | "burnPerHour">, now: number): { atReset: number; fullAt: number | null; perHour: number; measured: boolean } | null {
   const span = w.resetsAt - w.startAt
   const gone = now - w.startAt
-  if (span <= 0 || gone < span * 0.05 || now >= w.resetsAt) return null
-  const perMs = w.used / gone
+  if (span <= 0 || now >= w.resetsAt) return null
+  const measured = w.burnPerHour !== undefined
+  if (!measured && gone < span * 0.05) return null
+  const perMs = measured ? w.burnPerHour! / 100 / HOUR : w.used / gone
   const atReset = w.used + perMs * (w.resetsAt - now)
   const fullAt = perMs > 0 && atReset >= 1 ? now + (1 - w.used) / perMs : null
-  return { atReset, fullAt }
+  return { atReset, fullAt, perHour: perMs * HOUR * 100, measured }
+}
+
+/** "How this is worked out", folded under a row (progressive disclosure). */
+function PaceDetails({ f }: { f: NonNullable<ReturnType<typeof usageForecast>> }) {
+  const rate = Math.round(f.perHour * 10) / 10 + " points of the window an hour"
+  return (
+    <details data-slot="usage-meter-details" className="text-xs text-muted-foreground">
+      <summary className="w-fit cursor-pointer select-none">How this is worked out</summary>
+      <p className="mt-1 [overflow-wrap:anywhere]">
+        {f.measured
+          ? "Measured from this account's readings of the last three hours: " + rate + "."
+          : "The average since the window began: " + rate + ". A measured pace shows once there are 15 minutes of readings."}
+      </p>
+    </details>
+  )
 }
 
 const when = (ms: number, now: number) => (new Date(ms).toDateString() === new Date(now).toDateString() ? clock(ms) : stamp(ms))
@@ -78,6 +99,7 @@ export function UsageMeter({ windows, now, title = "Will we hit a limit", onSwit
                     </span>
                     {hot && onSwitch && <Button size="xs" variant="outline" onClick={() => onSwitch(w.id)}>Switch account</Button>}
                   </span>
+                  {f && <PaceDetails f={f} />}
                 </>
               )}
             </li>
