@@ -361,5 +361,5 @@ body:has([data-slot="settings"]) .hsa, body:has([data-slot="settings"]) .hsu-pop
 /* Each thing once (R27): on a computer the version is the bar's; the title
    row keeps only "Restart pending" and "as of". A phone has no bar, so its
    title row keeps the version. */
-@media (min-width: 641px) { .wbl .wbl__v, .wbl .wbl__since { display: none; } }
+@media (min-width: 641px) { .wbl .wbl__v { display: none; } }
 `
