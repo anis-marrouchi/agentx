@@ -33,7 +33,7 @@ export function promptBlocks(log: Pick<ClaudeLogRun, "shape" | "firstUserText">,
   }
   const text = log.firstUserText ?? ""
   if (text) {
-    const reminders = text.match(REMINDER) ?? []
+    const reminders: string[] = text.match(REMINDER) ?? []
     const memory = reminders.filter((r) => r.includes("MEMORY.md")).reduce((n, r) => n + r.length, 0)
     const rest = reminders.reduce((n, r) => n + r.length, 0) - memory
     if (memory) sized.push(["Workspace memory index", memory])
