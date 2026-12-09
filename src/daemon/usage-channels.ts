@@ -53,14 +53,13 @@ export function channelCosts(tracker: Pick<TokenTracker, "getDate" | "cost">, fr
 }
 
 /**
- * Why a range came back empty, or null when it did not. The usage files live
- * in `.agentx/usage` under the folder the CLI runs from; run anywhere else and
- * every range reads "0 day(s) with data", which looks like no usage at all
- * (agentx#2891, 2026-12-09).
+ * Why a range came back empty, or null when it did not, so "no data" is not
+ * read as "no usage" (agentx#2891). The folder comes from usageDir(), the
+ * daemon's folder from anywhere (agentx#3234).
  */
 export function emptyRangeReason(report: Pick<ChannelCostReport, "days">, dir: string, dirExists: boolean): string | null {
-  if (!dirExists) return `No usage folder at ${dir}. Run this from the AgentX folder (the one that holds .agentx/), for example: cd ~/Developer/noqta/agentx`
-  if (report.days === 0) return `No usage file in ${dir} for these days. Check the dates, or run this from the AgentX folder (the one that holds .agentx/).`
+  if (!dirExists) return `No usage folder at ${dir}. Start the daemon once, or set AGENTX_ROOT to the AgentX folder (the one that holds .agentx/).`
+  if (report.days === 0) return `No usage file in ${dir} for these days. Check the dates.`
   return null
 }
 

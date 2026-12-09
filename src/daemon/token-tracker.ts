@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "fs"
 import { resolve } from "path"
+import { resolveDaemonRoot } from "@/utils/daemon-root"
 
 // --- Token usage tracker ---
 // Tracks token usage per agent per day with cache-aware, tier-aware cost
@@ -285,6 +286,15 @@ export function splitTaskUsageByTier(u: TaskUsage, calls?: TaskUsage[]): {
   }
 }
 
+/**
+ * The usage folder the daemon writes, the same from any working folder: a CLI
+ * reader run from ~ or /tmp used to read `<cwd>/.agentx/usage` and find
+ * nothing (agentx#3234).
+ */
+export function usageDir(opts?: Parameters<typeof resolveDaemonRoot>[0]): string {
+  return resolve(resolveDaemonRoot(opts), ".agentx", "usage")
+}
+
 const SESSION_KEYS_MAX = 500
 const PRICING_OVERRIDE_PATH = ".agentx/pricing/custom.json"
 
@@ -293,9 +303,10 @@ export class TokenTracker {
   private cache: DailyUsage | null = null
   private pricing: typeof CACHE_AWARE_PRICING
 
-  constructor(baseDir: string = resolve(process.cwd(), ".agentx/usage")) {
+  /** Readers pass `{ create: false }`: reading must not make the folder. */
+  constructor(baseDir: string = usageDir(), opts: { create?: boolean } = {}) {
     this.dir = baseDir
-    mkdirSync(this.dir, { recursive: true })
+    if (opts.create !== false) mkdirSync(this.dir, { recursive: true })
     this.pricing = loadPricingWithOverrides()
   }
 

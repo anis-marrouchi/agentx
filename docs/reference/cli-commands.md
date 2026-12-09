@@ -1360,7 +1360,7 @@ Cost per channel over a fixed range of days, next to a saved baseline.
 | `--baseline <file>` | — | A file written by --save, shown beside this range. |
 | `--json` | — | Raw JSON output. |
 
-It reads `.agentx/usage` under the current folder, so run it from the AgentX folder. If that folder is missing, it stops with an error naming the path (exit 1). If the folder has no file for the range, it prints a warning on stderr (so `--json` output stays parseable) and exits 1.
+It reads the daemon's `.agentx/usage` from any folder: `AGENTX_ROOT` when set, else the current folder when it holds `agentx.json`, else the folder the daemon last started in (`~/.agentx/daemon-root`). It never creates the folder. If that folder is missing, it stops with an error naming the path (exit 1). If the folder has no file for the range, it prints a warning on stderr (so `--json` output stays parseable), exits 1, and does not write `--save`.
 
 ### `agentx usage surfaces`
 
