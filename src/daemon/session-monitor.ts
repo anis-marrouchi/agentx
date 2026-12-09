@@ -9,6 +9,7 @@ import { join } from "path"
 import { z } from "zod"
 import { getTrace, listTraces } from "@/storage/traces"
 import { stripAnthropicApiKey } from "@/utils/workspace-env"
+import { recordSideCall, usageFrom } from "@/usage/side-calls"
 import { askSeat, recordSeatOutcome } from "@/decisions/seat"
 import {
   MONITOR_PREFILTER_SEAT,
@@ -97,8 +98,9 @@ export async function reviewWithClaude(input: string, model: string, signal?: Ab
 
 /** As reviewWithClaude, with the dollar cost the CLI reported (null when it
  *  reported none). The self-improvement budget books it (src/improve/budget). */
-export async function reviewWithClaudeCost(input: string, model: string, signal?: AbortSignal, systemPrompt: string = REVIEW_PROMPT): Promise<{ text: string; usd: number | null }> {
+export async function reviewWithClaudeCost(input: string, model: string, signal?: AbortSignal, systemPrompt: string = REVIEW_PROMPT, site = systemPrompt === REVIEW_PROMPT ? "session-review" : "review"): Promise<{ text: string; usd: number | null }> {
   const cwd = mkdtempSync(join(tmpdir(), "agentx-review-"))
+  const started = Date.now()
   try {
     // Force the CLI onto subscription auth. The daemon injects
     // ANTHROPIC_API_KEY at runtime for API-tier providers, so inheriting it
@@ -130,7 +132,11 @@ export async function reviewWithClaudeCost(input: string, model: string, signal?
     })
     const result = JSON.parse(String(stdout))
     if (result.is_error || typeof result.result !== "string") throw new Error("Reviewer returned no result")
+    recordSideCall({ site, model, ms: Date.now() - started, ok: true, usage: usageFrom(result.usage, result.total_cost_usd) })
     return { text: result.result, usd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : null }
+  } catch (e) {
+    recordSideCall({ site, model, ms: Date.now() - started, ok: false })
+    throw e
   } finally { rmSync(cwd, { recursive: true, force: true }) }
 }
 

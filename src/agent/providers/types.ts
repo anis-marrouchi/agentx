@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { SideCallUsage } from "@/usage/side-calls"
 
 // --- Provider abstraction ---
 
@@ -12,6 +13,9 @@ export interface GenerationResult {
   files: GeneratedFile[]
   followUp?: string // Agent may ask for more info
   tokensUsed?: number
+  /** Token split and price as the provider reported them (#3139): side
+   *  calls log it to side_call_usage. Anthropic paths only for now. */
+  usage?: SideCallUsage
 }
 
 export interface GeneratedFile {

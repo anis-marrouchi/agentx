@@ -1354,6 +1354,15 @@ Which CLI commands and dashboard pages are actually used.
 | `--unused` | — | List registered surfaces with ZERO recorded use instead. |
 | `--json` | — | Raw JSON output. |
 
+### `agentx usage side-calls`
+
+Tokens of the daemon's small model calls (classifier, checks, headlines), per day and site.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--days <n>` | `1` | How many days back. |
+| `--json` | — | Print the rows as JSON. |
+
 ## serve
 
 `agentx serve`: Run agentx as an MCP server for AI editors (Claude Code, Cursor, Windsurf, etc.).

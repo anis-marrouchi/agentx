@@ -1,10 +1,13 @@
 import { Command } from "commander"
 import chalk from "chalk"
 import { loadDaemonConfig } from "@/daemon/config"
+import { sideCalls } from "./usage-side-calls"
 
 export const usage = new Command()
   .name("usage")
   .description("token usage analysis and reporting")
+
+usage.addCommand(sideCalls)
 
 // agentx usage — quick today summary
 usage
