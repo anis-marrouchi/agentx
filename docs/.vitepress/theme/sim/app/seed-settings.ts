@@ -205,6 +205,8 @@ export const settingsRead: SeedRead = (path, q, ctx) => {
   // Ideas (#2156): the owner's inbox and what Start can pick (hub-ideas-routes.ts).
   if (path === "/api/admin/wall/ideas") return ideasReply(ctx)
   if (path === "/api/admin/wall/ideas/choices") return { agents: Object.entries(cfg.agents || {}).map(([id, a]: [string, any]) => ({ id, name: a?.name || id })), projects: ["example/shop", "example/site"] }
+  // Talks (#2979): saved live talks (hub-talks-routes.ts); the demo has none yet.
+  if (path === "/api/admin/wall/talks") return { talks: [] }
   // Settings › Menu and the side menu (hub-menu-routes.ts handleHubMenu).
   if (path === "/api/admin/wall/menu") return menuReply(v.menu, v.menuSaved)
   // Jobs › wiki notes (the daemon's /wiki/notes, proxied).
