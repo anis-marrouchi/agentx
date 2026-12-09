@@ -58,6 +58,10 @@ export interface PlanSweepDeps {
   /** Read open counts, for steps with a count check (#1568). */
   counter?: ForgeCounter
   hasAgent?: (agentId: string) => boolean
+  /** When a run of `agentId` on the request was last at work (#2891): now
+   *  while one runs, its end time after; null when none ran lately. A run
+   *  on the request is not a quiet step, so it is not nudged. */
+  runActivity?: (agentId: string, requestId: string) => number | null
   /** The owner-words check before the plan closes its request (#2047).
    *  Unset or mode off: closes as before. */
   beforeClose?: BeforeCloseCtx
@@ -529,7 +533,10 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
   // then; after it, the stall time counts from that time (#1764).
   if (s.waitUntil !== null && now < s.waitUntil) return false
   const stallMinutes = s.stallMinutes ?? settings.stallMinutes
-  const quietSince = Math.max(s.updatedAt, s.dispatchedAt, s.lastNudgeAt ?? 0, s.waitUntil ?? 0)
+  // A run of the step's agent on this request, live or just ended, is not
+  // quiet (#2891): its nudge would only start a same-work run beside it.
+  const ranAt = deps.runActivity?.(s.agentId, r.id) ?? 0
+  const quietSince = Math.max(s.updatedAt, s.dispatchedAt, s.lastNudgeAt ?? 0, s.waitUntil ?? 0, ranAt)
   if (now - quietSince < stallMinutes * MINUTE) return false
   if (s.nudges >= settings.maxNudges) {
     blockStep(requests, plans, s, `no progress after ${s.nudges} nudge${s.nudges === 1 ? "" : "s"}`, now)

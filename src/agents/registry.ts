@@ -2350,6 +2350,12 @@ export class AgentRegistry {
    *  text. Person chats never wait (the same-home note still tells them),
    *  a question to a finished run is part of that run, and an agent that
    *  does not run on this node holds nothing here. */
+  /** When a run of `agentId` on the owner's request was last at work
+   *  (work-lane.ts lastActivity), for the plan nudge check (#2891). */
+  requestRunActivity(agentId: string, requestId: string): number | null {
+    return this.workLanes.lastActivity(agentId, requestId)
+  }
+
   /** The lease a run of `agentId` on this named home will hold, or null:
    *  the lease is on, the agent runs here, and the home names its project.
    *  A hand-off with no lease keeps its own wait for the run ahead

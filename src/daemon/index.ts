@@ -3902,6 +3902,7 @@ export class AgentXDaemon {
         },
         readCard: (id) => readCard(process.cwd(), id),
         hasAgent: (id) => !!this.registry.getAgent(id),
+        runActivity: (agentId, requestId) => this.registry.requestRunActivity(agentId, requestId),
         log: this.log,
       })
     } finally {
