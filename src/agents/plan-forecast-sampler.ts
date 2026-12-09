@@ -42,6 +42,8 @@ export interface TickDeps {
   notify: (agentId: string, text: string) => void
   /** session.planUsage.enabled: off, added Claude accounts are not read (plan-usage-accounts.ts). */
   planEnabled?: boolean
+  /** Ask agy for the account in use only while an agent runs on Antigravity (#3071). */
+  readAgy?: boolean
   state?: () => CliAccounts
   /** Every account's latest reading (tests pass a fake). */
   readings?: (state: CliAccounts, now: number) => Promise<Reading[]>
@@ -57,6 +59,29 @@ let last: PlanForecast | null = null
 /** The latest forecast, for agentx_node and /usage/plan; null before the first tick. */
 export function lastPlanForecast(): PlanForecast | null { return last }
 
+export interface ForecastView {
+  cli: string
+  account: string
+  /** New runs on this CLI use it. */
+  active: boolean
+  held?: string
+  windows: Record<string, { status: Runway["status"]; burnPerHour: number | null; hoursToLimit: number | null; runsOutBeforeReset: boolean }>
+}
+
+/** The latest forecast for /usage/plan and the Hub: numbers and names only. */
+export function planForecastView(state: CliAccounts = readCliAccounts()): { checkedAt: number; accounts: ForecastView[] } | null {
+  if (!last) return null
+  return {
+    checkedAt: last.checkedAt,
+    accounts: last.accounts.map((a) => ({
+      cli: a.cli, account: a.account,
+      active: PROVIDER_OF[a.cli] ? activeCliAccountName(PROVIDER_OF[a.cli], state) === a.account : false,
+      ...(a.held && { held: a.held }),
+      windows: Object.fromEntries(Object.entries(a.windows).map(([w, r]) => [w, { status: r.status, burnPerHour: r.burnPerHour, hoursToLimit: r.hoursToLimit, runsOutBeforeReset: r.runsOutBeforeReset }])),
+    })),
+  }
+}
+
 /** For tests. */
 export function clearPlanForecast(): void { last = null }
 
@@ -67,7 +92,7 @@ export function runwayOf(cli: string, account: string | null, window: string): R
 }
 
 /** The readings the readers hold now, for the account in use and the others. */
-export async function currentReadings(state: CliAccounts, now: number, enabled = true, others: () => Promise<AccountsPlanUsage> = () => readAccountsPlanUsage({ state, now, enabled })): Promise<Reading[]> {
+export async function currentReadings(state: CliAccounts, now: number, enabled = true, readAgy = true, others: () => Promise<AccountsPlanUsage> = () => readAccountsPlanUsage({ state, now, enabled })): Promise<Reading[]> {
   const out: Reading[] = []
   const claude = planUsageReader.getState().reading
   const claudeName = activeCliAccountName("claude", state)
@@ -75,7 +100,7 @@ export async function currentReadings(state: CliAccounts, now: number, enabled =
   if (claude && (!claude.account || claude.account === claudeName)) out.push({ cli: "claude-code", account: claudeName, windows: claude.windows, readAt: claude.readAt })
   const codex = await readCodexPlanUsageCached(activeCliDir("codex", state), now).catch(() => null)
   if (codex) out.push({ cli: "codex-cli", account: activeCliAccountName("codex", state), windows: codex.windows, readAt: codex.readAt })
-  const agy = await readAgyPlanUsageCached(activeCliDir("antigravity", state), now).catch(() => null)
+  const agy = readAgy ? await readAgyPlanUsageCached(activeCliDir("antigravity", state), now).catch(() => null) : null
   if (agy) out.push({ cli: "antigravity-cli", account: activeCliAccountName("antigravity", state), windows: agy.windows, readAt: agy.readAt })
   const rest = await others().catch(() => ({} as AccountsPlanUsage))
   for (const [p, list] of Object.entries(rest)) {
@@ -107,7 +132,7 @@ export async function planForecastTick(deps: TickDeps): Promise<PlanForecast> {
   const now = deps.now ?? Date.now()
   const node = deps.node ?? hostname()
   const state = (deps.state ?? readCliAccounts)()
-  const readings = deps.readings ? await deps.readings(state, now) : await currentReadings(state, now, deps.planEnabled ?? true)
+  const readings = deps.readings ? await deps.readings(state, now) : await currentReadings(state, now, deps.planEnabled ?? true, deps.readAgy ?? true)
   const held = deps.held ?? heldBy
 
   const samples: PlanSample[] = readings.flatMap((r) => r.windows.map((w) => ({

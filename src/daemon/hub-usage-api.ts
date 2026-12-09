@@ -34,6 +34,10 @@ export interface HubUsageRow {
   status?: string
   /** When this window was read (ms). */
   at: number
+  /** Measured from the stored readings of the last hours (#3137): percentage points per hour. */
+  burnPerHour?: number
+  /** Reaches 100% before it resets at that burn. */
+  runsOutBeforeReset?: true
 }
 
 /** One CLI account's usage (#2101 R28d). */
@@ -142,8 +146,32 @@ export function hubUsageFromPlan(plan: any, now: number = Date.now()): HubUsage 
     .filter((w: any) => typeof w?.window === "string" && w.window.startsWith("gemini_"))
     .map((w: any) => ({ ...w, window: w.window.slice("gemini_".length) })), agyAt) : []
   if (ar.length) engines.push({ engine: "antigravity-cli", rows: ar, readAt: agyAt!, source: "plan", plan: "Gemini" })
+  withForecast(engines, plan?.forecast)
   const windows = rows.filter((r) => r.utilization !== undefined).map((r) => ({ window: r.window, utilization: r.utilization!, ...(r.resetsAt && { resetsAt: r.resetsAt }) }))
   return { engines, windows, readAt: rows.length ? Math.max(...rows.map((r) => r.at)) : null, registry: usageEngines() }
+}
+
+/**
+ * #3137: each row's measured burn, from the daemon's forecast (stored
+ * readings, plan-forecast-sampler.ts). Only an "ok" forecast counts; the
+ * engine's own rows are its account in use.
+ */
+function withForecast(engines: HubEngineUsage[], forecast: any): void {
+  const list: any[] = Array.isArray(forecast?.accounts) ? forecast.accounts : []
+  if (!list.length) return
+  const find = (cli: string, account: string | null, window: string) => {
+    const a = list.find((x) => x?.cli === cli && (account === null ? x.active : x.account === account))
+    const w = a?.windows?.[cli === "antigravity-cli" ? "gemini_" + window : window]
+    return w?.status === "ok" && typeof w.burnPerHour === "number" ? w : null
+  }
+  const mark = (cli: string, account: string | null) => (r: HubUsageRow): HubUsageRow => {
+    const f = find(cli, account, r.window)
+    return f ? { ...r, burnPerHour: Math.round(f.burnPerHour * 10) / 10, ...(f.runsOutBeforeReset && { runsOutBeforeReset: true as const }) } : r
+  }
+  for (const e of engines) {
+    e.rows = e.rows.map(mark(e.engine, null))
+    if (e.accounts) e.accounts = e.accounts.map((a) => ({ ...a, rows: a.rows.map(mark(e.engine, a.active ? null : a.name)) }))
+  }
 }
 
 /** The reader's last error kind (claude-plan-usage.ts), as the bar says it; nothing for an error the owner cannot act on. */

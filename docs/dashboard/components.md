@@ -39,7 +39,7 @@ Four views show agent work over time, each with a one-line answer at the top and
 |---|---|---|
 | `RequestLanes` | Who holds the work, and since when? One lane per owner, time across, a line where the work passed to someone else. | A request's plan steps |
 | `RunWaterfall` | Where did the run spend its time? Each step as a bar; a wait for another run or a person is its own dashed row; the slowest row says "Slowest". | A workflow run's history |
-| `UsageMeter` | Will we hit a limit? The share used, then a dashed forecast to the reset at the pace so far. If it fills first, the row turns amber and offers **Switch account**. | The usage reading |
+| `UsageMeter` | Will we hit a limit? The share used, then a dashed forecast to the reset at the pace so far: the rate measured from the last 3 hours of readings when the daemon has one, else the average since the window began. If it fills first, the row turns amber and offers **Switch account**. **How this is worked out** opens under each row to show which rate was used. | The usage reading |
 | `DailyTokens` | What did the work use, by day? Each day split into read new, read from cache and written, the busiest day marked, and each agent's share. | Daily usage |
 
 Like the agent parts, the views never fetch: `src/hub/ui/views/adapt.ts` turns the daemon's records into their input (`types.ts`).
