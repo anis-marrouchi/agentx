@@ -38,7 +38,7 @@ const secs = (ms: number | null | undefined) => (ms == null ? "" : ms < 60_000 ?
 function boxLine(b: FlowBox): string {
   const t = b.tokens ?? {}
   const nums = b.kind === "call"
-    ? `in ${k(t.input)} · cache read ${k(t.cacheRead)} · cache write ${k(t.cacheWrite)} · out ${k(t.output)}${b.cost != null ? ` · $${b.cost.toFixed(4)}` : ""}`
+    ? `in ${k(t.input)} · cache read ${k(t.cacheRead)} · cache write ${k(t.cacheWrite)} · out ${k(t.output)}${b.cost != null ? ` · ~$${b.cost.toFixed(4)}` : ""}`
     : b.kind === "prompt" ? `${k(t.prompt)} tokens`
     : b.kind === "tool" ? `result ${k(b.resultChars)} chars${b.error ? chalk.red(" · error") : ""}`
     : b.kind === "reply" ? `out ${k(t.output)}` : ""
@@ -46,17 +46,19 @@ function boxLine(b: FlowBox): string {
   return `${pad}${chalk.dim(b.kind.padEnd(7))} ${chalk.bold(b.title)}${b.costliest ? chalk.yellow(" (costliest)") : ""}  ${nums}  ${chalk.dim(secs(b.ms))}`
 }
 
-export function printFlow(f: RunFlow): void {
+export function printFlow(f: RunFlow, opts: { sources?: boolean } = {}): void {
   const r = f.run
   console.log(chalk.bold(`Flow of run ${r.taskId}`) + chalk.dim(`  ${r.agentId} · ${r.model ?? "?"} · ${secs(r.durationMs)} · ${r.costUsd != null ? `$${r.costUsd.toFixed(3)}` : "no cost"}`))
   for (const b of f.boxes) {
     console.log(boxLine(b))
+    if (opts.sources) console.log(chalk.dim(`${b.kind === "tool" ? "              " : "          "}source: ${b.source}`))
     for (const x of b.blocks ?? []) console.log(chalk.dim(`            ${x.name.padEnd(36)} ${k(x.chars).padStart(7)} chars  ~${k(x.estTokens)} tokens`))
   }
   console.log(chalk.bold("\n  Checks"))
   for (const c of f.checks) console.log(`  ${c.ok ? chalk.green("match ") : chalk.red("differ")} ${c.name} ${chalk.dim(JSON.stringify(c.detail))}`)
   for (const g of f.gaps) console.log(chalk.yellow(`  gap    ${g}`))
   if (f.source) console.log(chalk.dim(`\n  Log: ${f.source.log} (found by ${f.source.matchedBy})`))
+  if (f.boxes.some((b) => b.cost != null)) console.log(chalk.dim(`  ~$ is an estimate: the run's cost split by each call's list price.${opts.sources ? "" : " --sources shows where each number comes from."}`))
 }
 
 export function registerTraceFlow(trace: Command, deps: { openReadOnly: (o: { cwd?: string; path?: string }) => Database.Database; parseSince: (s: string | undefined) => number | undefined }): void {
@@ -66,6 +68,7 @@ export function registerTraceFlow(trace: Command, deps: { openReadOnly: (o: { cw
     .option("--cwd <cwd>", "working directory (holds agentx.json)", process.cwd())
     .option("--path <path>", "db path relative to cwd", ".agentx/db.sqlite")
     .option("--json", "emit JSON")
+    .option("--sources", "show where each box's numbers come from")
     .option("--check", "check the newest runs add up exactly to their run row")
     .option("--since <since>", "with --check: from when (7d, 24h, ms epoch)", "7d")
     .option("--limit <n>", "with --check: how many runs, newest first", "100")
@@ -87,6 +90,6 @@ export function registerTraceFlow(trace: Command, deps: { openReadOnly: (o: { cw
       if (!rec) { console.log(chalk.red(`  No trace at ${taskId}`)); process.exit(1) }
       const flow = readRunFlow(rec.task, rec.steps, workspaceOf)
       if (opts.json) console.log(JSON.stringify(flow, null, 2))
-      else printFlow(flow)
+      else printFlow(flow, { sources: !!opts.sources })
     })
 }

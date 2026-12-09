@@ -7,6 +7,7 @@
 
 import type Database from "better-sqlite3"
 import { homedir } from "os"
+import { isClaudeModel } from "@/daemon/token-tracker"
 import { getTrace } from "@/storage/traces"
 import { readRunFlow } from "./build"
 
@@ -25,12 +26,15 @@ export interface FlowCheckReport {
 }
 
 export function checkFlows(db: Database.Database, opts: { since: number; limit: number; workspaceOf: (agentId: string) => string | null | undefined; home?: string; agentId?: string }): FlowCheckReport {
-  const ids = db.prepare(`
-    SELECT task_id FROM task_traces
-     WHERE started_at >= ? AND status = 'ok' AND input_tokens IS NOT NULL
-       AND (model IS NULL OR model LIKE 'claude%') ${opts.agentId ? "AND agent_id = ?" : ""}
-     ORDER BY started_at DESC LIMIT ?
-  `).all(...[opts.since, ...(opts.agentId ? [opts.agentId] : []), opts.limit]) as Array<{ task_id: string }>
+  // The same model rule as the Flow tab (build.ts), so the check counts
+  // every run the tab draws: ids only, filtered here, then the limit.
+  const ids = (db.prepare(`
+    SELECT task_id, model FROM task_traces
+     WHERE started_at >= ? AND status = 'ok' AND input_tokens IS NOT NULL ${opts.agentId ? "AND agent_id = ?" : ""}
+     ORDER BY started_at DESC
+  `).all(...[opts.since, ...(opts.agentId ? [opts.agentId] : [])]) as Array<{ task_id: string; model: string | null }>)
+    .filter((r) => !r.model || isClaudeModel(r.model))
+    .slice(0, opts.limit)
   const report: FlowCheckReport = { since: opts.since, runs: 0, matched: 0, exact: 0, bySession: 0, misses: [] }
   for (const { task_id } of ids) {
     const rec = getTrace(db, task_id)

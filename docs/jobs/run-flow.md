@@ -7,17 +7,19 @@ The flow is read from what is already recorded: the run's trace in `.agentx/db.s
 ## Open a run's flow
 
 - **Hub:** open a task, then the **Flow** tab in the side panel. It shows the run you are looking at (the one going, or the newest). While the run goes, the flow is read again every few seconds, so it builds as the agent works.
-- **Terminal:** `agentx trace flow <taskId>`, from the folder that holds `agentx.json`. Add `--json` for the data.
+- **Terminal:** `agentx trace flow <taskId>`, from the folder that holds `agentx.json`. Add `--sources` to see where each number comes from, `--json` for the data.
 - **From an agent:** the typed action `trace.flow` with `{"taskId": "<id>"}` returns the same data.
 
 ## What the flow shows
 
 | Part | What it shows | Measured or estimated |
 |---|---|---|
-| Model call | Tokens read (new, from cache, written to cache), tokens written, how long it took, its cost. The costliest call is marked. | Tokens and time are measured. The cost is the run's own cost split across its calls by list price. |
+| Model call | Tokens read (new, from cache, written to cache), tokens written, how long it took, its cost. The costliest call is marked. | Tokens and time are measured. The cost, shown as `~$`, is an estimate: the run's own cost split across its calls by list price. |
 | Tool | The tool's name, how long it took, how big its result was, and whether it failed. Tools sit under the call that asked for them. | Measured. |
 | Prompt of call 1 | What filled the first prompt: the Claude Code system prompt, tool schemas, the workspace memory index, CLAUDE.md files, and AgentX's blocks (rules, wiki, memory, context). | The total is measured. The split is by size, so each part is an estimate. |
 | Checks | Whether the calls add up to the run's totals, whether the tool calls match the run's steps, and on a new conversation whether the run's cost equals Claude Code's own total. | Measured. |
+
+Each part names its source. In the Hub, hover a step's name or numbers, or switch the waterfall to its table, which has a **Source** column.
 
 Runs on other engines (Codex, Gemini) show their totals only for now.
 

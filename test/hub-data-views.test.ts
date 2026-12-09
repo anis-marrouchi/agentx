@@ -135,6 +135,13 @@ describe("views", () => {
     expect(out).toContain('aria-label="Wait: check, done, 20 s"')
   })
 
+  it("waterfall: a step's source shows on hover of its title and figures (#3138)", () => {
+    const steps = [{ id: "c", title: "Model call 1", state: "done" as const, startAt: 0, durationMs: 1000, figures: "in 1 k · out 9 · ~$0.010", source: "Claude Code log usage" }]
+    const out = html(createElement(RunWaterfall, { steps }))
+    expect(out).toContain('title="Model call 1\nSource: Claude Code log usage"')
+    expect(out).toContain('title="in 1 k · out 9 · ~$0.010\nSource: Claude Code log usage"')
+  })
+
   it("usage: warns and offers the switch when the pace fills a window before its reset", () => {
     const windows = usageParts([{ name: "Claude", active: true, rows: [{ window: "seven_day", utilization: 0.6, resetsAt: 7 * D }] }])
     const out = html(createElement(UsageMeter, { windows, now: 3.5 * D, onSwitch: () => {} }))

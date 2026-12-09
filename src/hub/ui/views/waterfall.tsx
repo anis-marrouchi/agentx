@@ -51,9 +51,10 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", su
   const mark = marker ?? (slowest && work.length > 1 ? { id: slowest.id, word: "Slowest" } : null)
   const sum = summary ? { text: summary, tone: undefined } : waterfallSummary(steps)
   const figures = steps.some((s) => s.figures)
+  const sources = steps.some((s) => s.source)
   const table = {
-    columns: ["Step", "State", "Starts at", "Took", ...(figures ? ["Tokens and cost"] : [])],
-    rows: steps.map((s) => ({ key: s.id, cells: [s.title, stateLook(s.state).word, "+" + span(s.startAt - t0), span(s.durationMs), ...(figures ? [s.figures ?? ""] : [])] })),
+    columns: ["Step", "State", "Starts at", "Took", ...(figures ? ["Tokens and cost"] : []), ...(sources ? ["Source"] : [])],
+    rows: steps.map((s) => ({ key: s.id, cells: [s.title, stateLook(s.state).word, "+" + span(s.startAt - t0), span(s.durationMs), ...(figures ? [s.figures ?? ""] : []), ...(sources ? [s.source ?? ""] : [])] })),
   }
   return (
     <DataView name="run-waterfall" title={title} summary={sum.text} tone={sum.tone} table={table} className={className}>
@@ -69,8 +70,8 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", su
               <span className={cn("flex min-w-0 items-center gap-1.5 text-xs", s.wait && "text-muted-foreground", s.depth && "pl-4 text-muted-foreground")}>
                 {s.wait ? <Icon name="hourglass" className="size-3.5 shrink-0 text-warn-ink" /> : <StateIcon state={s.state} className="[&_svg]:size-3.5" />}
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate" title={s.title}>{s.title}</span>
-                  {s.figures && <span className="truncate text-[11px] text-muted-foreground tabular-nums" title={s.figures}>{s.figures}</span>}
+                  <span className="truncate" title={s.source ? s.title + "\nSource: " + s.source : s.title}>{s.title}</span>
+                  {s.figures && <span className="truncate text-[11px] text-muted-foreground tabular-nums" title={s.source ? s.figures + "\nSource: " + s.source : s.figures}>{s.figures}</span>}
                 </span>
               </span>
               <span className="relative flex h-5 items-center" role="img" aria-label={label}>

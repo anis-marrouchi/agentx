@@ -140,10 +140,10 @@ export function flowParts(flow: Pick<RunFlow, "boxes" | "run">, now = Date.now()
     const end = b.end ?? (going ? now : start)
     const t = b.tokens ?? {}
     const figures = b.kind === "call"
-      ? "in " + tokens((t.input ?? 0) + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0)) + " · out " + tokens(t.output ?? 0) + (b.cost != null ? " · $" + b.cost.toFixed(b.cost < 0.01 ? 4 : 3) : "")
+      ? "in " + tokens((t.input ?? 0) + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0)) + " · out " + tokens(t.output ?? 0) + (b.cost != null ? " · ~$" + b.cost.toFixed(b.cost < 0.01 ? 4 : 3) : "")
       : b.resultChars != null ? "result " + tokens(b.resultChars) + " chars" : undefined
     const state: PartState = b.error ? "failed" : b.end == null && going ? "running" : "done"
-    steps.push({ id, title: b.title, state, startAt: start, durationMs: Math.max(0, end - start), depth: b.kind === "tool" ? 1 : 0, ...(figures ? { figures } : {}), ...(b.error ? { note: "The tool returned an error." } : {}) })
+    steps.push({ id, title: b.title, state, startAt: start, durationMs: Math.max(0, end - start), depth: b.kind === "tool" ? 1 : 0, ...(figures ? { figures } : {}), ...(b.source ? { source: b.source } : {}), ...(b.error ? { note: "The tool returned an error." } : {}) })
     if (b.costliest) marker = { id, word: "Costliest" }
     if (b.kind === "call") prevEnd = end
   })

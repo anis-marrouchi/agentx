@@ -75,7 +75,7 @@ export function buildFlow(run: FlowRun, steps: readonly TraceStepRecord[], found
       kind: "call", title: `Model call ${i + 1}`, start: c.start, end: c.end,
       ms: c.start != null ? c.end - c.start : null, tokens: c.tokens,
       cost: listTotal > 0 ? (runCost * prices[i]) / listTotal : undefined,
-      source: `Claude Code log usage, message …${c.id.slice(-8)}`,
+      source: `Tokens: Claude Code log usage, message …${c.id.slice(-8)} (measured). Cost: ${run.costUsd != null ? "the run's cost split by each call's list price" : "list price, the run has no cost yet"} (estimate)`,
     }
     flow.boxes.push(box)
     if (box.cost != null && (!costliest || box.cost > (costliest.cost ?? 0))) costliest = box
