@@ -1,3 +1,4 @@
+import { sideCall } from "@/usage/side-calls"
 import { jobStateInText, type JobState } from "./run-state"
 
 // --- A job's state read from the run's own end, not asked for (#3264) ---
@@ -46,10 +47,10 @@ async function haikuGenerate(system: string, user: string): Promise<string> {
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS)
   try {
-    const result = await createProvider(INFER_PROVIDER).generate(
+    const result = await sideCall("job-state", INFER_MODEL, () => createProvider(INFER_PROVIDER).generate(
       [{ role: "system", content: system }, { role: "user", content: user }],
       { ...INFER_OPTIONS, abortSignal: ac.signal },
-    )
+    ))
     return result.content
   } finally {
     clearTimeout(timer)

@@ -7,6 +7,7 @@ import {
   type Classification,
 } from "./types"
 import { createProvider, type ProviderName, type AgentProvider } from "@/agent/providers"
+import { sideCall } from "@/usage/side-calls"
 import { getSeatMode } from "@/decisions/seat"
 import { INTENT_PATH_SEAT, proposePathViaSeat } from "@/decisions/seats/intent-path"
 
@@ -454,7 +455,7 @@ export class Classifier {
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), 30_000)
     try {
-      const res = await provider.generate(
+      const res = await sideCall("classifier", this.classifierModel, () => provider.generate(
         [
           {
             role: "system",
@@ -464,7 +465,7 @@ export class Classifier {
           { role: "user", content: userPrompt },
         ],
         { model: this.classifierModel, maxTokens: 800, abortSignal: ac.signal, bare: true },
-      )
+      ))
       return res.content || ""
     } finally {
       clearTimeout(timer)

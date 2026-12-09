@@ -179,6 +179,7 @@ import type { BeforeCloseCtx } from "@/requests/before-close"
 import { DueTimeGate, madeSchedule, postedNotes } from "@/requests/due-gate"
 import { fileWaitingStep } from "@/requests/waiting-step"
 import { CATCH_SYSTEM, CatchLog, catchSettingsOf, PromiseCatcher } from "@/requests/catch"
+import { SideCallLog, setSideCallSink, sideCall } from "@/usage/side-calls"
 import { createProvider, type AgentProvider, type ProviderName } from "@/agent/providers"
 import { blockStep, cutByRestart, outdatedStepTurn, planNotice, requeueCrashedStep, requeueInterruptedStep, runPlansSweep } from "@/requests/plan-sweep"
 import { continueOnTurnEnd } from "@/requests/plan-continue"
@@ -1024,6 +1025,12 @@ export class AgentXDaemon {
       this.db = db
       // Failure signals from code without a handle on the db (#1783).
       setSignalDb(db)
+      // Tokens of each bare side call (classifier, checks, headlines) (#3139).
+      if (db) {
+        const sideCalls = new SideCallLog(db)
+        sideCalls.prune()
+        setSideCallSink((r) => sideCalls.add(r))
+      }
       if (db) {
         // Close the runs the previous daemon left in flight, keeping them
         // as `interrupted` for the resume step once startup finishes
@@ -1275,7 +1282,7 @@ export class AgentXDaemon {
             settings: () => this.config.situations,
             improve: () => this.config.improve,
             // The drafter: no tools, no MCP, no session (as the retro).
-            call: (input, model, system) => reviewWithClaudeCost(input, model, undefined, system),
+            call: (input, model, system) => reviewWithClaudeCost(input, model, undefined, system, "situation-draft"),
             cards: this.learnedCards,
             log: (m) => this.log(m),
           })
@@ -4340,10 +4347,11 @@ export class AgentXDaemon {
           providerName = s.provider
           provider = createProvider((s.provider ?? "claude-code") as ProviderName)
         }
-        const res = await provider.generate(
+        const p = provider, model = s.model ?? "claude-sonnet-5-5"
+        const res = await sideCall("deliverables", model, () => p.generate(
           [{ role: "system", content: DELIVERABLES_SYSTEM }, { role: "user", content: prompt }],
-          { model: s.model ?? "claude-sonnet-5-5", maxTokens: 400, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 400, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       log: this.log,
@@ -4377,10 +4385,11 @@ export class AgentXDaemon {
           providerName = s.provider
           provider = createProvider((s.provider ?? "claude-code") as ProviderName)
         }
-        const res = await provider.generate(
+        const p = provider, model = s.model ?? "claude-sonnet-5-5"
+        const res = await sideCall("owner-check", model, () => p.generate(
           [{ role: "system", content: OWNER_CHECK_SYSTEM }, { role: "user", content: prompt }],
-          { model: s.model ?? "claude-sonnet-5-5", maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       log: this.log,
@@ -4415,16 +4424,17 @@ export class AgentXDaemon {
       settings,
       generate: async (prompt, signal) => {
         const s = this.config.requests.headlines
-        provider ??= createProvider((s?.provider ?? "claude-code") as ProviderName)
-        const res = await provider.generate(
+        const p = provider ??= createProvider((s?.provider ?? "claude-code") as ProviderName)
+        const model = s?.model ?? "claude-haiku-4-5-20251001"
+        const res = await sideCall("headline", model, () => p.generate(
           [
             { role: "system", content: "You write short card headlines. Respond with a single JSON object on one line. No prose, no code fences." },
             { role: "user", content: prompt },
           ],
           // No thinking (#3017): with the operator's effort setting a
           // one-line headline thought for ~29 s and hit the 30 s timeout.
-          { model: s?.model ?? "claude-haiku-4-5-20251001", maxTokens: 200, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 200, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       log: this.log,
@@ -4448,10 +4458,11 @@ export class AgentXDaemon {
           providerName = s.provider
           provider = createProvider((s.provider ?? "claude-code") as ProviderName)
         }
-        const res = await provider.generate(
+        const p = provider, model = s.model ?? "claude-haiku-4-5-20251001"
+        const res = await sideCall("reply-catch", model, () => p.generate(
           [{ role: "system", content: CATCH_SYSTEM }, { role: "user", content: prompt }],
-          { model: s.model ?? "claude-haiku-4-5-20251001", maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
-        )
+          { model, maxTokens: 300, abortSignal: signal, bare: true, noThinking: true },
+        ))
         return res.content || ""
       },
       say: this.log,
