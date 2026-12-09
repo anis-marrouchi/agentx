@@ -4,7 +4,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { EventEmitter } from "node:events"
-import { commitWorkspace, commitMessage, attachWorkspaceHistory, MAX_FILE_BYTES } from "../src/agents/workspace-history"
+import { commitWorkspace, commitMessage, attachWorkspaceHistory, runHeadline, MAX_FILE_BYTES } from "../src/agents/workspace-history"
+import { JOB_STATE_ASK, JOB_STATE_RULE } from "../src/agents/run-state"
+import { dispatchText } from "../src/requests/plans"
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
 
@@ -122,6 +124,61 @@ describe("workspace history (#3072)", () => {
     bus.emit("task:completed", { taskId: "t2", agentId: "coder" })
     await new Promise((r) => setTimeout(r, 300))
     expect(git(root, "rev-list", "--count", "HEAD")).toBe("1")
+  })
+
+  it("names a run from what it was about, never the daemon's lines (#3098)", () => {
+    const rule = JOB_STATE_RULE
+    // The job-state rule before the ask: the ask's first line.
+    expect(runHeadline({ asked: `${rule}Rebuild the landing hero\nwith the new logo` })).toBe("Rebuild the landing hero")
+    // Notices digest and other daemon lines are skipped.
+    expect(runHeadline({ asked: `${rule}[agentx:notices 2]\n- one\n\n[agentx:request-overdue id=r1]\nShip the fix` })).toBe("Ship the fix")
+    // Only daemon lines: no headline, so the subject says "run".
+    expect(runHeadline({ asked: `[agentx:delegation-result task=dlg-1 from=pm]\nok` })).toBeNull()
+    // The answer to the job-state ask.
+    expect(runHeadline({ asked: JOB_STATE_ASK })).toBe("job-state reply")
+    expect(runHeadline({ asked: "anything", jobStateReply: true, request: "Fix login" })).toBe("job-state reply")
+    // The request's headline, then the hand-off's.
+    expect(runHeadline({ asked: `${rule}please`, request: "Fix the login", delegation: "Other" })).toBe("Fix the login")
+    expect(runHeadline({ asked: `${rule}please do it`, delegation: "Compare hosting offers" })).toBe("Compare hosting offers")
+    // A plan step: its name, over the request's headline.
+    const step = dispatchText(
+      { id: "req-9", text: "Launch the site", goal: null } as any,
+      [{ idx: 1, name: "Write the copy", agentId: "pm", state: "running", doneWhen: "copy merged" } as any],
+      { idx: 1, name: "Write the copy", agentId: "pm", state: "running", doneWhen: "copy merged" } as any,
+    )
+    expect(runHeadline({ asked: `${rule}${step}`, request: "Launch the site" })).toBe("Write the copy")
+  })
+
+  it("commits a delegated run with its hand-off headline, a plan step with its name", async () => {
+    const bus = new EventEmitter()
+    attachWorkspaceHistory({
+      on: (e, fn) => bus.on(e, fn),
+      enabled: () => true,
+      workspaceOf: () => root,
+      requestOf: (runId) => (runId === "s1" ? { id: "req-9", headline: "Launch the site" } : null),
+      delegationHeadlineOf: (runId) => (runId === "d1" ? "Compare hosting offers" : null),
+      log: () => {},
+    })
+    writeFileSync(join(root, "a.txt"), "1")
+    bus.emit("task:started", { taskId: "d1", agentId: "coder", messagePreview: JOB_STATE_RULE.slice(0, 200), fullMessage: `${JOB_STATE_RULE}look at the offers` })
+    bus.emit("task:completed", { taskId: "d1", agentId: "coder" })
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(git(root, "log", "-1", "--format=%s")).toBe("agentx: coder — Compare hosting offers")
+
+    const step = `[agentx:plan-step id=req-9 step=2]\nYou own step 2 of 3 in the plan for the owner's request req-9: "Write the copy".\n\nWhat the owner asked:\nLaunch`
+    writeFileSync(join(root, "b.txt"), "1")
+    bus.emit("task:started", { taskId: "s1", agentId: "coder", fullMessage: `${JOB_STATE_RULE}${step}` })
+    bus.emit("task:completed", { taskId: "s1", agentId: "coder" })
+    await new Promise((r) => setTimeout(r, 1500))
+    const msg = git(root, "log", "-1", "--format=%B")
+    expect(msg.split("\n")[0]).toBe("agentx: coder — Write the copy")
+    expect(msg).toContain("Request: req-9")
+
+    writeFileSync(join(root, "c.txt"), "1")
+    bus.emit("task:started", { taskId: "j1", agentId: "coder", fullMessage: JOB_STATE_ASK, jobStateAsk: true })
+    bus.emit("task:completed", { taskId: "j1", agentId: "coder" })
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(git(root, "log", "-1", "--format=%s")).toBe("agentx: coder — job-state reply")
   })
 
   it("writes a plain message without a headline", () => {

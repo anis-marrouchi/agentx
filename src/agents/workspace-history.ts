@@ -6,6 +6,8 @@
 import { execa } from "execa"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
+import { askOf } from "@/jobs/headline"
+import { JOB_STATE_ASK } from "./run-state"
 
 /** Untracked files above this size are left out of the commit. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -59,6 +61,23 @@ export function commitMessage(r: RunEnd): string {
   if (r.requestId) lines.push(`Request: ${r.requestId}`)
   if (r.runId) lines.push(`Run: ${r.runId}`)
   return lines.join("\n") + "\n"
+}
+
+const PLAN_STEP = /^\[agentx:plan-step [^\]]*\]\n[^\n]*?: "(.+)"\.$/m
+const DAEMON_LINE = /^\[(agentx:[^\]]*|Job [a-z]+)\]/
+
+/** What a run was about, for its commit subject (#3098): the plan step's
+ *  name, the request's headline, the hand-off's headline, else the first
+ *  line of the ask without the daemon's own lines around it. */
+export function runHeadline(o: { asked?: string; request?: string | null; delegation?: string | null; jobStateReply?: boolean }): string | null {
+  const asked = o.asked ?? ""
+  if (o.jobStateReply || asked.startsWith(JOB_STATE_ASK.slice(0, 40))) return "job-state reply"
+  const ask = askOf(asked)
+  const step = PLAN_STEP.exec(ask)
+  if (step) return step[1]
+  if (o.request?.trim()) return o.request
+  if (o.delegation?.trim()) return o.delegation
+  return ask.split("\n").map((l) => l.trim()).find((l) => l && !DAEMON_LINE.test(l)) ?? null
 }
 
 /** Where the workspace stands: its own repo, inside another one, or none. */
@@ -153,16 +172,20 @@ export interface HistoryDeps {
   enabled: () => boolean
   workspaceOf: (agentId: string) => string | undefined
   requestOf: (runId: string) => { id: string; headline?: string | null } | null
+  /** The headline the sender gave a hand-off this run works on. */
+  delegationHeadlineOf?: (runId: string) => string | null | undefined
   log: (msg: string) => void
 }
 
 /** Commit an agent's workspace after each of its runs (#3072). Runs on one
  *  workspace are committed one after the other, never at the same time. */
 export function attachWorkspaceHistory(d: HistoryDeps): void {
-  const asked = new Map<string, string>()
+  const asked = new Map<string, { text: string; jobStateReply: boolean }>()
   const queue = new Map<string, Promise<void>>()
   d.on("task:started", (p) => {
-    if (p.taskId && d.enabled()) asked.set(p.taskId, p.requestText ?? p.messagePreview ?? "")
+    // The full message: the 200-character preview can be all daemon preamble.
+    const text = String(p.requestText ?? p.fullMessage ?? p.messagePreview ?? "").slice(0, 4000)
+    if (p.taskId && d.enabled()) asked.set(p.taskId, { text, jobStateReply: p.jobStateAsk === true })
   })
   d.on("task:completed", (p) => {
     const said = p.taskId ? asked.get(p.taskId) : undefined
@@ -171,7 +194,13 @@ export function attachWorkspaceHistory(d: HistoryDeps): void {
     const ws = d.workspaceOf(p.agentId)
     if (!ws) return
     const req = p.taskId ? d.requestOf(p.taskId) : null
-    const run: RunEnd = { agentId: p.agentId, runId: p.taskId, requestId: req?.id ?? null, headline: req?.headline || said || null }
+    const headline = runHeadline({
+      asked: said?.text,
+      request: req?.headline,
+      delegation: p.taskId ? d.delegationHeadlineOf?.(p.taskId) : null,
+      jobStateReply: said?.jobStateReply,
+    })
+    const run: RunEnd = { agentId: p.agentId, runId: p.taskId, requestId: req?.id ?? null, headline }
     const next = (queue.get(ws) ?? Promise.resolve()).then(async () => {
       const r = await commitWorkspace(ws, run)
       if (r.kind === "committed") {
