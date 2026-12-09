@@ -62,7 +62,7 @@ export function RunWaterfall({ steps, title = "Where the run spent its time", su
           const left = ((s.startAt - t0) / total) * 100
           const width = (s.durationMs / total) * 100
           const marked = mark?.id === s.id
-          const label = s.title + ", " + stateLook(s.state).word.toLowerCase() + ", " + span(s.durationMs) + (s.figures ? ", " + s.figures : "") + (marked ? ", " + mark!.word.toLowerCase() : "")
+          const label = s.title + ", " + stateLook(s.state).word.toLowerCase() + ", " + span(s.durationMs) + (s.figures ? ", " + s.figures : "") + (marked ? ", the " + mark!.word.toLowerCase() : "")
           return (
             <li key={s.id} data-slot="run-waterfall-step" data-state={s.state} data-wait={s.wait || undefined}
               className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-x-3 py-1 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
