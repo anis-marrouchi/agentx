@@ -5,6 +5,7 @@ import { MemoryStore } from "@/agents/memory-store"
 import { showRun, undoRun } from "@/improve/tidy"
 import { decide, listInbox, type InboxAction, type InboxContext } from "@/approvals/inbox"
 import { answeredSince, readAnswered } from "@/approvals/answered"
+import { todaysPlans } from "@/approvals/helper"
 import { popAgain } from "@/approvals/popup-runner"
 import { parseDestination, readApprovalSettings, readDeskRouting, updateApprovalSettings, type ApprovalSettingsPatch } from "@/approvals/settings"
 import { readOwnerList } from "@/desk/owner-list"
@@ -129,7 +130,9 @@ export async function handleApprovalsPanelApi(
       const desk = readOwnerList(ctx, opts.node ?? { url: "", name: "this computer" })
       const answered = url.searchParams.get("answered") === "1" ? { answered: readAnswered(ctx.root), answered_since: answeredSince(ctx.root) } : {}
       const owner = opts.owner === undefined ? {} : { owner: opts.owner }
-      sendJson(res, 200, { ...listing, desk, ...answered, ...owner, settings: { ...readApprovalSettings(ctx.configPath), desk: readDeskRouting(ctx.configPath) } })
+      // The decision helper's plans for today, in shadow (#2499 part 4, M5).
+      const helper = todaysPlans(ctx.root)
+      sendJson(res, 200, { ...listing, desk, helper, ...answered, ...owner, settings: { ...readApprovalSettings(ctx.configPath), desk: readDeskRouting(ctx.configPath) } })
       return true
     }
 
