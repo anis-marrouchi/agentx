@@ -129,6 +129,12 @@ const agentHandler: NodeHandler = async (ctx) => {
       }
       // A stop signal (#870): the run pauses at this step, it does not fail.
       // A resume signal re-enters the step with the agent's plan.
+      // The daemon stopped before the turn started (#2436): nothing ran, so
+      // the run pauses here and the next daemon runs the step again.
+      if (resp.error && resp.queueClosed) {
+        ctx.log(`[node:${ctx.node.id}] agent "${agentId}" not started: the daemon is restarting; run paused at this step until the next start`)
+        return { paused: true, pausedAt: { kind: "queueClosed", nodeId: ctx.node.id, agentId } }
+      }
       if (resp.error && resp.errorKind === "stopped") {
         ctx.log(`[node:${ctx.node.id}] agent "${agentId}" stopped by a signal; run paused at this step`)
         return {
