@@ -1,0 +1,94 @@
+{
+  "checkedAt": "2026-12-09T17:52:20.497Z",
+  "results": [
+    {
+      "name": "agents page drawn with … buttons",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "builder",
+          "cx",
+          "scout"
+        ]
+      }
+    },
+    {
+      "name": "repaint with the shell unchanged patches rows: folds kept, no unchanged row swapped",
+      "ok": true,
+      "detail": {
+        "rows": 3,
+        "kept": 3,
+        "swappedSame": 0
+      }
+    },
+    {
+      "name": "open menu on row A",
+      "ok": true,
+      "detail": {
+        "open": [
+          "builder"
+        ],
+        "menus": 1
+      }
+    },
+    {
+      "name": "repaint with menu open: patch path, menu stays open",
+      "ok": true,
+      "detail": {
+        "open": [
+          "builder"
+        ],
+        "menus": 1
+      }
+    },
+    {
+      "name": "Escape closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "menus": 0
+      }
+    },
+    {
+      "name": "… again closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "menus": 0
+      }
+    },
+    {
+      "name": "click outside closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "menus": 0
+      }
+    },
+    {
+      "name": "row A then row B: only B open, one #agm-menu",
+      "ok": true,
+      "detail": {
+        "open": [
+          "cx"
+        ],
+        "menus": 1
+      }
+    },
+    {
+      "name": "a changed row is redrawn alone: folds kept, it is swapped, no unchanged row swapped",
+      "ok": true,
+      "detail": {
+        "rows": 3,
+        "first": "a:builder",
+        "kept": 2,
+        "swappedSame": 1
+      }
+    },
+    {
+      "name": "no page errors",
+      "ok": true,
+      "detail": []
+    }
+  ]
+}

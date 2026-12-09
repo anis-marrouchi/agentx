@@ -1,0 +1,10 @@
+PASS agents page drawn with … buttons  {"rows":["builder","cx","scout"]}
+PASS repaint with the shell unchanged patches rows: folds kept, no unchanged row swapped  {"rows":3,"kept":3,"swappedSame":0}
+PASS open menu on row A  {"open":["builder"],"menus":1}
+PASS repaint with menu open: patch path, menu stays open  {"open":["builder"],"menus":1}
+PASS Escape closes it  {"open":[],"menus":0}
+PASS … again closes it  {"open":[],"menus":0}
+PASS click outside closes it  {"open":[],"menus":0}
+PASS row A then row B: only B open, one #agm-menu  {"open":["cx"],"menus":1}
+PASS a changed row is redrawn alone: folds kept, it is swapped, no unchanged row swapped  {"rows":3,"first":"a:builder","kept":2,"swappedSame":1}
+PASS no page errors  []
