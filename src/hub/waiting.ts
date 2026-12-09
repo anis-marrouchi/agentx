@@ -41,6 +41,8 @@ export interface WaitingItem {
 
 export interface WaitingReply {
   desk?: { count?: number; later?: number; oldest?: string; items?: WaitingItem[]; errors?: string[] }
+  /** Today's decision-helper plans, in shadow (helper-plans.ts, #2499 part 4). */
+  helper?: unknown
 }
 
 export interface WaitingList { items: WaitingItem[]; later: number; errors: string[] }

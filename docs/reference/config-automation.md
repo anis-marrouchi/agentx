@@ -469,6 +469,11 @@ The Approvals inbox. See [Approvals](/dashboard/approvals#settings).
 | `approvals.checkin.dueWithinHours` | number | `24` | A normal check-in takes reminders due within this many hours, or overdue. |
 | `approvals.checkin.maxAsksPerPass` | number (1 to 20) | `5` | Most agents one check-in asks to write a card, whatever they answer. |
 | `approvals.checkin.composeTimeoutSeconds` | number (30 to 3600) | `300` | How long an agent may take to write one card, counted from the start of its turn. The turn is stopped at the limit. |
+| `approvals.checkin.helper.enabled` | boolean | `false` | The decision helper's step in each check-in (#2499). Shadow only: it writes what it would decide, park or drop to `.agentx/approvals/helper.jsonl` and changes no card. |
+| `approvals.checkin.helper.staleHours` | number | `24` | A card waiting longer than this, or expiring within it, is looked at. |
+| `approvals.checkin.helper.minMatches` | number (2 to 20) | `2` | Earlier owner answers of the same kind, all the same, needed before it would answer. |
+| `approvals.checkin.helper.minConfidence` | number (0.5 to 1) | `0.9` | Least probability of the `desk-triage` seat for the card's class. |
+| `approvals.checkin.helper.maxPerPass` | number (1 to 200) | `20` | Most cards one check-in looks at. |
 
 ## `quality`
 

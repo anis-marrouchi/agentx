@@ -187,6 +187,8 @@ If writing the card fails, the next check-in tries once more. After a second fai
 
 Each check-in asks at most five agents (`checkin.maxAsksPerPass`), whatever they answer, so a long list of reminders is spread over several check-ins. Reminders that the [reminders poller](../automations/reminders.md) has already handed to an agent are left to that agent.
 
+**The decision helper (shadow).** With `checkin.helper.enabled`, each check-in also looks at every card that has waited more than a day, or expires within a day, and works out what it would do: answer it the way you answered at least two earlier cards of the same kind, park a small idea, drop one that would be dropped on expiry anyway, or leave it for you. It never answers a card about a client, money, something live or something public, nor a card that takes a yes only in the Mac popup. For now it only writes what it would do to `.agentx/approvals/helper.jsonl` and changes nothing. It needs the `desk-triage` [decision seat](../architecture/jev.md) in `shadow`; without it, every card is left for you.
+
 The default times are 09:00 for the daily check-in, then 11:00, 14:00 and 17:00. If the Mac was asleep or the daemon was off, a missed time is not replayed: the next one runs as usual, and the daily check-in runs once the Mac is back.
 
 To switch check-ins on:
@@ -275,6 +277,11 @@ These live under `approvals` in `agentx.json`. Every value shown is the default:
 | `checkin.dueWithinHours` | A normal check-in takes reminders due within this many hours | — |
 | `checkin.maxAsksPerPass` | Most agents one check-in asks to write a card, whatever they answer | — |
 | `checkin.composeTimeoutSeconds` | How long an agent may take to write one card, counted from the start of its turn. The turn is stopped at the limit | — |
+| `checkin.helper.enabled` | The decision helper's step in each check-in, shadow only: it records what it would do and changes nothing | — |
+| `checkin.helper.staleHours` | A card waiting longer than this, or expiring within it, is looked at (24) | — |
+| `checkin.helper.minMatches` | Earlier answers of yours on cards of the same kind, all the same, before it would answer (2) | — |
+| `checkin.helper.minConfidence` | How sure the `desk-triage` seat must be of what the card is about (0.9) | — |
+| `checkin.helper.maxPerPass` | Most cards one check-in looks at (20) | — |
 
 ## For agents: raise a card
 
