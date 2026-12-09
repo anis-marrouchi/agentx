@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.410.2](https://github.com/anis-marrouchi/agentx/compare/v0.410.1...v0.410.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **hub:** steady toasts on hover, clearer close button ([#3225](https://github.com/anis-marrouchi/agentx/issues/3225)) ([#3226](https://github.com/anis-marrouchi/agentx/issues/3226)) ([916c53e](https://github.com/anis-marrouchi/agentx/commit/916c53e51c68eacf3d3431b262a51cba4c0e9fe9))
+
 ## [0.410.1](https://github.com/anis-marrouchi/agentx/compare/v0.410.0...v0.410.1) (2026-12-09)
 
 
