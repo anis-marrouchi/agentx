@@ -60,7 +60,7 @@ describe("a message said in the live talk", () => {
 
   it("is taken by the open talk with who sent it and what it says", () => {
     const { t, relayed } = talk()
-    expect(announceInTalk({ from: "artist-agent", title: "Courtyard picture", text: "It is ready." }, deps([t]))).toBe("pm-agent")
+    expect(announceInTalk({ from: "artist-agent", title: "Courtyard picture", text: "It is ready." }, deps([t]))).toEqual({ agentId: "pm-agent", alsoSend: false })
     expect(relayed[0].message).toContain("[Message during this talk] Artist sent the owner a message")
     expect(relayed[0].message).toContain("Courtyard picture\nIt is ready.")
     expect(relayed[0].message).toContain("When there is room")
@@ -87,7 +87,25 @@ describe("a message said in the live talk", () => {
   })
 
   it("is cut to a few sentences for the voice", () => {
-    expect(announcePrompt({ from: "a", title: "t", text: "x".repeat(2000) }, "A").length).toBeLessThan(900)
+    expect(announcePrompt({ from: "a", title: "t", text: "x".repeat(2000) }, "A").length).toBeLessThan(1100)
+  })
+
+  it("is not taken from the talking agent itself (Hakim's review on #3185)", () => {
+    const { t, relayed } = talk()
+    expect(announceInTalk({ from: "pm-agent", title: "The link", text: "as asked" }, deps([t]))).toBeNull()
+    expect(relayed).toHaveLength(0)
+  })
+
+  it("clipped or with a link: said, and the full text is sent too; never sent on a second time", () => {
+    const sendOn = vi.fn(async () => {})
+    for (const text of ["x".repeat(2000), "Preview at https://example.test/p/1"]) {
+      const { t, relayed } = talk()
+      expect(announceInTalk({ from: "artist-agent", title: "t", text, where: "telegram" }, deps([t], { sendOn }))).toEqual({ agentId: "pm-agent", alsoSend: true })
+      expect(relayed[0].message).toContain("The full text is on telegram")
+      expect(relayed[0].message).toContain("Do not read links aloud")
+      relayed[0].done(false)
+    }
+    expect(sendOn).not.toHaveBeenCalled()
   })
 })
 
@@ -169,6 +187,29 @@ describe("the router during a live talk", () => {
     expect(open.relayed).toHaveLength(0)
     expect(send).toHaveBeenCalledTimes(1)
   })
+
+  it("sends the talking agent's own text to Telegram as usual", async () => {
+    const { r, send, relayed } = setup(true)
+    await expect(r.sendOutbound({ channel: "telegram", chatId: "42", text: "The link\nhttps://example.test/x", agentId: "pm-agent" })).resolves.toBe("tg-1")
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(relayed).toHaveLength(0)
+  })
+
+  for (const [what, text] of [["clipped", "Long report\n" + "word ".repeat(200)], ["with a link", "Preview\nhttps://example.test/p/1"]] as const) {
+    it(`says a ${what} message at the pause and sends the full text, marked seen once said`, async () => {
+      const { r, send, relayed } = setup(true)
+      await expect(r.sendOutbound({ channel: "telegram", chatId: "42", text, agentId: "artist-agent" })).resolves.toBe("tg-1")
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send.mock.calls[0][0]).toMatchObject({ chatId: "42", text })
+      expect(relayed).toHaveLength(1)
+      const rows = ledger.since(0, 5)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].seenAt).toBeNull()
+      relayed[0].done(true)
+      expect(ledger.get(rows[0].id)).toMatchObject({ seenVia: "voice" })
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+  }
 
   it("tells the sending agent where the message went and the main channel", () => {
     expect(sendResultText(true, { messageId: "talk:pm-agent", mainChannel: "Main channel: a live voice talk with Hakim." }))

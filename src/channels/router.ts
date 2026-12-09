@@ -730,12 +730,15 @@ export class MessageRouter {
       const original = msg
       const rowId = toldRow ?? msg.told?.rowId
       const { title, body } = splitTitle(msg.text)
-      const talkAgent = this.talkAnnouncer({ from: msg.agentId, title, text: body, rowId }, async () => {
+      const taken = this.talkAnnouncer({ from: msg.agentId, title, text: body, rowId, where: msg.channel }, async () => {
         await this.sendOutbound({ ...original, told: { ...original.told, passed: true, announced: true } }, { ...opts, idempotencyKey: undefined })
       })
-      if (talkAgent) {
-        this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: waits for a pause in the live voice talk with ${talkAgent}: ${title.slice(0, 80)}`)
-        return `${TALK_MESSAGE_PREFIX}${talkAgent}`
+      // Too long to say, or a link: said at the pause and sent as usual.
+      if (taken?.alsoSend) {
+        this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: said in the live voice talk with ${taken.agentId} at a pause, full text sent too: ${title.slice(0, 80)}`)
+      } else if (taken) {
+        this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: waits for a pause in the live voice talk with ${taken.agentId}: ${title.slice(0, 80)}`)
+        return `${TALK_MESSAGE_PREFIX}${taken.agentId}`
       }
     }
     const { told: toldMeta, ...wire } = msg

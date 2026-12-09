@@ -12,6 +12,11 @@
 // was, and stays unseen until he opens it.
 //
 // A message with a file, buttons or a poll is not taken: it needs a screen.
+// The talking agent's own messages are not taken either: "send me that
+// link on Telegram" must reach Telegram, not its own talk.
+// A message too long to say, or with a link, is said AND sent to its
+// address as usual: a clipped body or a URL read aloud is lost otherwise.
+// Said, its told row is marked seen.
 
 export interface AnnounceTalk {
   agentId: string
@@ -23,13 +28,22 @@ export interface Announcement {
   from: string
   title: string
   text: string
+  /** The channel it was addressed to ("telegram"): named when it is sent too. */
+  where?: string
+}
+
+/** A talk took the message: its agent, and whether the full text is sent too. */
+export interface Taken {
+  agentId: string
+  alsoSend: boolean
 }
 
 /** The message id the router answers for a message a talk took: "talk:<agent>". */
 export const TALK_MESSAGE_PREFIX = "talk:"
 
-/** The router's hook: the talking agent's id when a talk took the message, else null. */
-export type TalkAnnouncer = (a: Announcement & { rowId?: number }, sendOn: () => Promise<void>) => string | null
+/** The router's hook: what a talk took, else null (send as usual). With
+ *  alsoSend the router sends it as usual too. */
+export type TalkAnnouncer = (a: Announcement & { rowId?: number }, sendOn: () => Promise<void>) => Taken | null
 
 export interface AnnounceDeps {
   talks: () => AnnounceTalk[]
@@ -41,11 +55,24 @@ export interface AnnounceDeps {
   log: (msg: string) => void
 }
 
-/** Longest message text handed to the voice; the rest waits in the chat. */
+/** Longest message text handed to the voice; a longer one is sent too. */
 export const ANNOUNCE_MAX_CHARS = 600
 
-function firstTalk(deps: Pick<AnnounceDeps, "talks" | "log">): AnnounceTalk | undefined {
-  try { return deps.talks()[0] } catch (e: any) {
+const LINK = /\bhttps?:\/\/|\bwww\./i
+
+function bodyOf(a: Announcement): string {
+  return [a.title, a.text].map((s) => s.trim()).filter(Boolean).join("\n")
+}
+
+/** True when saying the message is not enough: it is clipped, or has a link. */
+export function needsText(a: Announcement): boolean {
+  const body = bodyOf(a)
+  return body.length > ANNOUNCE_MAX_CHARS || LINK.test(body)
+}
+
+/** An open talk with another agent than the sender. */
+function otherTalk(deps: Pick<AnnounceDeps, "talks" | "log">, from: string): AnnounceTalk | undefined {
+  try { return deps.talks().find((t) => t.agentId !== from) } catch (e: any) {
     deps.log(`[announce] the open talks could not be read: ${e?.message ?? e}`)
     return undefined
   }
@@ -53,21 +80,30 @@ function firstTalk(deps: Pick<AnnounceDeps, "talks" | "log">): AnnounceTalk | un
 
 /** What the talking agent is given to say at the next pause. */
 export function announcePrompt(a: Announcement, senderName: string): string {
-  const body = [a.title, a.text].map((s) => s.trim()).filter(Boolean).join("\n")
+  const body = bodyOf(a)
   const clipped = body.length > ANNOUNCE_MAX_CHARS ? body.slice(0, ANNOUNCE_MAX_CHARS - 1) + "…" : body
+  if (needsText(a)) {
+    return `[Message during this talk] ${senderName} sent the owner a message while they are talking with you. ` +
+      `The full text is on ${a.where || "their phone"}:\n` + clipped + "\n" +
+      `When there is room, tell them in a sentence or two who sent it and what it is about, and that the full text` +
+      `${LINK.test(body) ? " and the link are" : " is"} on ${a.where || "their phone"}. Do not read links aloud. ` +
+      `Then go back to what you were talking about.`
+  }
   return `[Message during this talk] ${senderName} sent the owner a message while they are talking with you, ` +
     "so it was not sent to their phone:\n" + clipped + "\n" +
     `When there is room, tell them in a sentence or two who sent it and what it says, then go back to what you were talking about.`
 }
 
 /**
- * Hands the message to the owner's open live talk. The talking agent's id
- * when a talk took it: the caller sends nothing now. Null when no talk is
- * open or the one open refused it (closing): the caller sends as usual.
+ * Hands the message to the owner's open live talk with another agent than
+ * the sender. Taken: the caller sends nothing now, unless alsoSend (too long
+ * to say, or a link): then it sends as usual and the talk only says it.
+ * Null when no such talk is open or it refused (closing): send as usual.
  */
-export function announceInTalk(a: Announcement, deps: AnnounceDeps): string | null {
-  const talk = firstTalk(deps)
+export function announceInTalk(a: Announcement, deps: AnnounceDeps): Taken | null {
+  const talk = otherTalk(deps, a.from)
   if (!talk) return null
+  const alsoSend = needsText(a)
   const sender = deps.agentName(a.from)
   let settled = false
   const done = (said: boolean): void => {
@@ -78,6 +114,7 @@ export function announceInTalk(a: Announcement, deps: AnnounceDeps): string | nu
       try { deps.heard() } catch (e: any) { deps.log(`[announce] seen mark not written: ${e?.message ?? e}`) }
       return
     }
+    if (alsoSend) return
     deps.log(`[announce] the talk with ${talk.agentId} ended before ${a.from}'s message was said; sent on: ${a.title.slice(0, 80)}`)
     deps.sendOn().catch((e: any) => deps.log(`[announce] ${a.from}'s message could not be sent on: ${e?.message ?? e}`))
   }
@@ -86,6 +123,6 @@ export function announceInTalk(a: Announcement, deps: AnnounceDeps): string | nu
     deps.log(`[announce] the live talk did not take ${a.from}'s message: ${e?.message ?? e}`)
   }
   if (!taken) return null
-  deps.log(`[announce] ${a.from}'s message waits for a pause in the live talk with ${talk.agentId}`)
-  return talk.agentId
+  deps.log(`[announce] ${a.from}'s message waits for a pause in the live talk with ${talk.agentId}${alsoSend ? "; the full text is sent too" : ""}`)
+  return { agentId: talk.agentId, alsoSend }
 }
