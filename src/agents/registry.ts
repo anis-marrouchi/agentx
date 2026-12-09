@@ -38,6 +38,7 @@ import { AgentMemory, agentMemoryStartBlock } from "./agent-memory"
 import { extractMemories } from "./memory-extract"
 import { redactSecrets } from "./memory-trust"
 import { serializeOrigin, type RunOrigin } from "./resume/origin"
+import { parkableOrigin, parkedRow } from "@/admission/park"
 import { outStamp, outStampTrim, type OutStamp } from "./output-stamps"
 import { buildTimeLimitNote, DEFAULT_TIME_LIMIT_SETTINGS, handedOffTimeLimitError, planTimeLimit, reportedTimeLimitError } from "./resume/time-limit"
 import { describeJobState, JOB_STATE_ASK, JOB_STATE_RULE, jobStateInText, needsJobState, stalledLine, stateOnAnswer, withoutStateLines, type JobState } from "./run-state"
@@ -1048,6 +1049,7 @@ export class AgentRegistry {
   private planHoldHook?: (hold: QuotaGateAbort, account: string) => void
   /** See setWaitingStepHook. retro:01M8AG6YTMQG790EQXF01DFG00 */
   private waitingStepHook?: (run: import("@/requests/waiting-step").WaitingStepRun) => unknown
+  private parkHook?: (run: import("@/storage/parked-runs").ParkedRun) => boolean
   /** Workflow auto-runner — invoked when workflow matching is in `mode: "auto"`
    *  and a candidate workflow's confidence ≥ autoRunThreshold. Wired by the
    *  daemon after the workflow dispatcher is constructed. Returns the runId of
@@ -1345,6 +1347,24 @@ export class AgentRegistry {
    *  check. */
   setWaitingStepHook(fn: AgentRegistry["waitingStepHook"]): void {
     this.waitingStepHook = fn
+  }
+
+  /** Wire where a run still queued at a restart is stored for the next
+   *  daemon (#2436, storage/parked-runs.ts); true when stored. Unset: no
+   *  run is parked, each is answered "restarting" as before. */
+  setParkHook(fn: AgentRegistry["parkHook"]): void {
+    this.parkHook = fn
+  }
+
+  /** How to re-enter the run (agents/resume): its own origin, else a
+   *  direct run with its context. */
+  private originOf(task: AgentTask): RunOrigin {
+    return task.origin ?? {
+      kind: "direct",
+      context: task.context as Record<string, unknown> | undefined,
+      model: task.model,
+      autonomy: task.autonomy,
+    }
   }
 
   /** Wire what hears each cold run the plan quota gate holds (#2712): the
@@ -3255,6 +3275,13 @@ export class AgentRegistry {
     if (admissionSettings.tiers.includes(state.def.tier)) {
       const person = personOfTurn(this.config.people, task.context as any)
       const voiceKey = qChannel === "voice" ? `${task.agentId}\u0000${qChatId}` : null
+      const delegated = isInsideDelegation(task.context as any) && !(task.context as any)?.delegation
+      const keepOnClose = task.origin?.kind === "router"
+      // Still queued at a restart (#2436): an agent-to-agent or mesh run is
+      // stored, and the next daemon starts it (admission/park.ts).
+      const parkOrigin = this.parkHook ? parkableOrigin(this.originOf(task), { delegated, keepOnClose }) : null
+      const queuedAt = Date.now()
+      let parked = false
       const outcome = await this.admission.admit({
         agentId: task.agentId,
         channel: qChannel,
@@ -3268,9 +3295,21 @@ export class AgentRegistry {
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
         // A hop whose caller waits on it; a callback turn has no waiting parent.
-        delegated: isInsideDelegation(task.context as any) && !(task.context as any)?.delegation,
+        delegated,
         // A chat message still waiting at shutdown is replayed by the router.
-        keepOnClose: task.origin?.kind === "router",
+        keepOnClose,
+        ...(parkOrigin ? {
+          park: () => {
+            const row = parkedRow({
+              id: `park-${queuedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+              agentId: task.agentId, channel: qChannel, chatId: qChatId,
+              enqueuedAt: queuedAt, now: Date.now(), maxWaitMinutes: admissionSettings.maxWaitMinutes,
+              message: task.message, origin: parkOrigin,
+            })
+            parked = !!row && !!this.parkHook?.(row)
+            return parked
+          },
+        } : {}),
         // One written line to the person once the run has waited a while
         // (admission.waitNotice); the router decides which channels ask.
         // A workflow step (#2334) sets its own time.
@@ -3293,7 +3332,15 @@ export class AgentRegistry {
       if (!outcome.ok) {
         if (outcome.reason === "caller-gone") return this.callerGone(task, "node queue")
         if (outcome.reason === "closed") {
-          return { content: "", error: `Agent "${task.agentId}" not started: the daemon is restarting`, errorKind: "interrupted" }
+          // Never started (#2436): a workflow step pauses, a schedule gives
+          // its slot back, a parked run starts on the next daemon.
+          return {
+            content: "",
+            error: `Agent "${task.agentId}" not started: the daemon is restarting${parked ? "; it starts on the new daemon" : ""}`,
+            errorKind: "interrupted",
+            queueClosed: true,
+            ...(parked ? { parked: true } : {}),
+          }
         }
         // Plain words only: this text can reach a thread everyone reads.
         // The queue has already logged the full reason with its numbers.
@@ -3915,12 +3962,7 @@ export class AgentRegistry {
       at: new Date(taskStartedAt).toISOString(),
       taskId: traceTaskId,
       ...(task.workflowId ? { workflowId: task.workflowId } : {}),
-      resumeOrigin: serializeOrigin(task.origin ?? {
-        kind: "direct",
-        context: task.context as Record<string, unknown> | undefined,
-        model: task.model,
-        autonomy: task.autonomy,
-      }),
+      resumeOrigin: serializeOrigin(this.originOf(task)),
       resumeAttempt: task.resumeAttempt ?? 0,
       resumedFrom: task.resumedFrom,
       ...(task.jobStateAsk ? { jobStateAsk: true } : {}),

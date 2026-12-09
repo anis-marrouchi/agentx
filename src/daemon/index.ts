@@ -132,7 +132,9 @@ import { StoppedTaskStore } from "@/agents/signals/store"
 import { setSignalService } from "@/agents/signals/instance"
 import { handleSignalsHttp, isSignalsPath, peerOfToken, signalSender, WIND_DOWN_CHANNEL } from "@/daemon/signals-api"
 import { traceToolCalls } from "@/storage/traces"
-import { RESUME_DELIVERY_FLAG, callerAgentOf } from "@/agents/resume/origin"
+import { RESUME_DELIVERY_FLAG, callerAgentOf, parseOrigin } from "@/agents/resume/origin"
+import { parkRun, takeParkedRuns, type ParkedRun } from "@/storage/parked-runs"
+import { PARKED_NOTE, parkedAsRun } from "@/admission/park"
 import { resumedAnswerText } from "@/agents/resume/note"
 import { createMeshResumer, forwardedTaskAnswer, meshOriginFromTask } from "@/agents/resume/mesh-resumer"
 import { closeForwardedCard, handleApprovalsApi, POPUP_ONLY_NEEDS_STEP } from "@/approvals/daemon-api"
@@ -965,6 +967,20 @@ export class AgentXDaemon {
         // The line behind each agent lived in the old daemon's memory, so
         // its mirror on disk says nothing true now (#443).
         try { clearQueuedMessages(db) } catch { /* the table is made on open */ }
+        // Runs the last daemon parked at its queue's close (#2436), taken
+        // before anything can park a new one; started once startup is done.
+        try {
+          const taken = takeParkedRuns(db)
+          this.parkedRuns = taken.start
+          for (const r of taken.expired) this.log(`  Parked run expired, not started: ${r.agentId} ${r.channel}${r.chatId ? `:${r.chatId}` : ""} (${parseOrigin(r.origin)?.kind ?? "?"}), queued ${new Date(r.enqueuedAt).toISOString()}`)
+          if (taken.start.length) this.log(`  Parked: ${taken.start.length} run(s) the last daemon kept from its queue`)
+        } catch (e: any) { this.log(`  Parked runs: couldn't read them (${e?.message ?? e})`) }
+        this.registry.setParkHook((row) => {
+          try { parkRun(db, row); return true } catch (e: any) {
+            this.log(`  Could not park ${row.agentId} ${row.channel} for the next daemon: ${e?.message ?? e}`)
+            return false
+          }
+        })
         attachSqliteSubscribers(db)
         // Open requests (#356). Attached whatever the setting says, so
         // turning it on needs no restart; the tracker itself reads
@@ -1783,6 +1799,9 @@ export class AgentXDaemon {
     // Tasks a stop-all order stopped before this restart (#1271): each
     // resumes from its plan, and the owner gets one report.
     setTimeout(() => { void this.resumeStopAll() }, 5_000).unref?.()
+    if (this.parkedRuns.length > 0) {
+      setTimeout(() => { void this.startParkedRuns() }, 5_000).unref?.()
+    }
     this.log("")
 
     // Write PID file
@@ -1923,6 +1942,7 @@ export class AgentXDaemon {
 
     // Nothing waiting for a place on the node starts now (#1521). Chat
     // messages still waiting are replayed from the inflight log on boot;
+    // agent-to-agent and mesh runs are parked for the next daemon (#2436);
     // other waiting runs are answered as interrupted.
     this.nodeEnv.stop()
     const heldForUpgrade = this.registry.admission.startHold !== null
@@ -1934,7 +1954,7 @@ export class AgentXDaemon {
         this.log(`  Could not record the queue at close for the upgrade: ${(err as Error).message}`)
       }
     }
-    if (left.kept || left.refused) this.log(`  Admission queue closed — ${left.kept} chat message(s) kept for replay on boot, ${left.refused} other run(s) answered as interrupted`)
+    if (left.kept || left.refused || left.parked) this.log(`  Admission queue closed — ${left.kept} chat message(s) kept for replay on boot, ${left.parked} run(s) parked for the next daemon, ${left.refused} other run(s) answered as interrupted`)
 
     // Drain active agent tasks before exit. Channels are already stopped, so
     // the active count can only shrink. This is what lets `systemctl restart`
@@ -2353,6 +2373,8 @@ export class AgentXDaemon {
   private shutdownRequest: ShutdownRequest | null = null
   /** Runs the previous daemon left in flight (agents/resume). */
   private interruptedRuns: InterruptedRun[] = []
+  /** Runs the previous daemon parked at its queue's close (#2436). */
+  private parkedRuns: ParkedRun[] = []
   private bootTimes: number[] = []
   /** Every start on record with who stopped the one before (boot-record.ts). */
   private bootLog: BootEntry[] = []
@@ -2558,6 +2580,29 @@ export class AgentXDaemon {
     } catch (e: any) {
       this.log(`[signals] stop-all resume failed: ${e?.message ?? e}`)
     }
+  }
+
+  /** Start each run the last daemon parked at its queue's close (#2436),
+   *  oldest first, through the resumer of its origin: an agent-to-agent
+   *  answer goes to the calling agent, a mesh one back through its node.
+   *  Each run is taken from the table once, so nothing runs twice. Never
+   *  throws. */
+  private async startParkedRuns(): Promise<void> {
+    const runs = this.parkedRuns
+    this.parkedRuns = []
+    let started = 0
+    for (const p of runs) {
+      try {
+        const origin = parseOrigin(p.origin)
+        if (!origin) throw new Error("no record of how to start it")
+        await this.resumeCoordinator().resumeOne({ origin, run: parkedAsRun(p), note: PARKED_NOTE })
+        started++
+        this.log(`[parked] ${p.agentId} ${p.channel}${p.chatId ? `:${p.chatId}` : ""}: started (queued ${new Date(p.enqueuedAt).toISOString()})`)
+      } catch (e: any) {
+        this.log(`[parked] ${p.agentId} ${p.channel}: not started — ${e?.message ?? e}`)
+      }
+    }
+    this.log(`  Parked: ${started}/${runs.length} run(s) started`)
   }
 
   /** Resume, report or skip each run the last restart cut off. Never throws. */

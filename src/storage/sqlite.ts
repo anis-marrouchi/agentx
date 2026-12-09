@@ -5,6 +5,7 @@ import { dirname, resolve } from "path"
 import { ensureQueuedMessagesTable } from "./queued-messages"
 import { ensureForgeCommentsTable } from "./forge-comments"
 import { ensureVoiceSwitchesTable } from "./voice-switches"
+import { ensureParkedRunsTable } from "./parked-runs"
 
 // --- SQLite storage layer ---
 //
@@ -434,6 +435,9 @@ function runMigrations(db: Database.Database): void {
   ensureColumns(db, "task_traces", SENDER_COLUMNS)
   ensureColumns(db, "task_traces", START_COLUMNS)
   ensureColumns(db, "task_traces", WAKE_COLUMNS)
+  // Queued runs kept across a restart (#2436). By name, not by version
+  // number, for the reason above.
+  ensureParkedRunsTable(db)
   // A person's latest turns, read by the member page every 30 s (#448).
   // Without it that read walks every run on record. Partial: most runs
   // carry no person, and those rows stay out of the index.

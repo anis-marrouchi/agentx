@@ -579,6 +579,11 @@ export class WorkflowDispatcher {
     let held = 0
     for (const run of stale) {
       try {
+        // A step the last daemon never started (#2436): safe to run again.
+        if (run.status === "paused" && run.pausedAt?.kind === "queueClosed") {
+          if (await this.rerunQueueClosed(run.id, "start-up recovery")) walked++
+          continue
+        }
         if (run.status !== "running" || run.pending.length === 0 || run.pausedAt) continue
         if (this.walking.has(run.id)) continue
         const wf = this.store.list().find((w) => w.id === run.workflowId)
@@ -617,6 +622,41 @@ export class WorkflowDispatcher {
     }
     if (walked || parents || held) this.log(`[workflows] start-up recovery: ${walked} run(s) walked again, ${parents} parent(s) moved on from a completed child, ${held} run(s) held for the owner`)
     return { walked, parents, held }
+  }
+
+  /** Runs again the agent step a restart refused before its turn started
+   *  (#2436, pausedAt queueClosed). Nothing ran, so the step runs once
+   *  more; false when the run is no longer paused there. */
+  private async rerunQueueClosed(runId: string, by: string): Promise<boolean> {
+    const run0 = this.runs.get(runId)
+    const wf = run0 && this.store.list().find((w) => w.id === run0.workflowId)
+    if (!wf) {
+      this.log(`[workflows] run ${runId} waits at a step the restart did not start, but workflow "${run0?.workflowId ?? "?"}" is not loaded — left as it is`)
+      return false
+    }
+    let nodeId = ""
+    await this.commit(runId, () => {
+      const fresh = this.runs.get(runId)
+      const p = fresh?.pausedAt
+      if (!fresh || fresh.status !== "paused" || p?.kind !== "queueClosed" || this.walking.has(fresh.id)) return
+      nodeId = p.nodeId
+      this.runs.recordExecution({
+        runId: fresh.id,
+        entry: {
+          at: new Date().toISOString(), nodeId, inputKeys: [], status: "resumed",
+          idempotencyKey: idempotencyKey(fresh.id, nodeId, `queue-closed:${this.bootAt}`),
+          note: `not started before the restart; run again by ${by}`.slice(0, 200),
+        },
+        nextPending: [nodeId, ...fresh.pending.filter((x) => x !== nodeId)],
+        status: "running",
+        pausedAt: null,
+      })
+    })
+    if (!nodeId) return false
+    this.log(`[workflow:${wf.id}] run ${runId}: "${nodeId}" had not started when AgentX restarted; runs again (${by})`)
+    void this.walk(wf, runId, `queue-closed:${this.bootAt}`)
+      .catch((e: any) => this.log(`[workflow:${wf.id}] walk after restart failed: ${e?.message ?? e}`))
+    return true
   }
 
   /** A parent still waiting on a subProcess child that has ended. A
@@ -698,6 +738,11 @@ export class WorkflowDispatcher {
       return { ok: true, action: `"${p.nodeId}" runs again with a new child (${why})` }
     }
 
+    if (run.status === "paused" && p?.kind === "queueClosed") {
+      return await this.rerunQueueClosed(run.id, "the owner")
+        ? { ok: true, action: `"${p.nodeId}" runs again (it had not started when AgentX restarted)` }
+        : { ok: false, action: `run ${runId} changed while resuming; try again` }
+    }
     if (run.status === "paused" && p) {
       const hint = p.kind === "agentStop" ? ` Resume it with: agentx signal resume ${p.taskId ?? "<taskId>"}` : ""
       return { ok: false, action: `run ${runId} waits on ${p.kind} at "${p.nodeId}"; it moves on when that comes.${hint}` }

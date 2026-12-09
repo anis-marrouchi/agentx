@@ -223,7 +223,7 @@ describe("admission gate (#1521)", () => {
     let cron: any
     void q.admit({ agentId: "cron", channel: "cron" }).then((o) => { cron = o })
     await tick(); await tick()
-    expect(q.close()).toEqual({ kept: 1, refused: 1 })
+    expect(q.close()).toEqual({ kept: 1, refused: 1, parked: 0 })
     await tick()
     expect(cron).toMatchObject({ ok: false, reason: "closed" })
     a.ticket!.release()
@@ -710,17 +710,55 @@ describe("start hold for a daemon upgrade (#2360)", () => {
     expect(q.waitingCount).toBe(3)
   })
 
-  it("does not hold a run the switch would drop: agent-to-agent, schedule, workflow step", async () => {
+  it("holds agent-to-agent, schedule, workflow and plan-step starts too (#2436)", async () => {
     const { q } = setup()
     q.holdStarts("agentx daemon upgrade", 1_000_000 + 3_600_000)
-    const a2a = ask(q, "a2a", { channel: "a2a" }), sched = ask(q, "sched", { channel: "schedule" })
+    const a2a = ask(q, "a2a", { channel: "a2a" }), sched = ask(q, "sched", { channel: "cron" })
+    const wf = ask(q, "wf", { channel: "workflow" }), step = ask(q, "step", { channel: "requests" })
     const chat = ask(q, "chat", { keepOnClose: true })
     await tick(); await tick()
-    expect(a2a.ticket).toBeTruthy()
-    expect(sched.ticket).toBeTruthy()
+    expect([a2a.ticket, sched.ticket, wf.ticket, step.ticket, chat.ticket]).toEqual([undefined, undefined, undefined, undefined, undefined])
+    expect(q.snapshot().waiting.map((w) => w.blockedBy[0])).toEqual(Array(5).fill("start hold: agentx daemon upgrade"))
+  })
+
+  it("at the switch parks what its caller can park, oldest first, keeps chat and refuses the rest (#2436)", async () => {
+    const { q } = setup()
+    q.holdStarts("agentx daemon upgrade", 1_000_000 + 3_600_000)
+    const order: string[] = []
+    const outs: Record<string, any> = {}
+    const add = (agentId: string, extra: Record<string, unknown>) => {
+      void q.admit({ agentId, channel: "a2a", ...extra }).then((o) => { outs[agentId] = o })
+    }
+    add("first", { park: () => { order.push("first"); return true } })
+    add("cron", { channel: "cron" })
+    add("second", { park: () => { order.push("second"); return true } })
+    add("failing", { park: () => { throw new Error("disk full") } })
+    const chat = ask(q, "chat", { keepOnClose: true })
+    await tick(); await tick()
+    expect(q.close()).toEqual({ kept: 1, refused: 2, parked: 2 })
+    await tick()
+    expect(order).toEqual(["first", "second"])
+    for (const id of ["first", "second", "cron", "failing"]) expect(outs[id]).toMatchObject({ ok: false, reason: "closed" })
     expect(chat.ticket).toBeUndefined()
-    // At the switch only the chat message is waiting, and it is kept for replay.
-    expect(q.close()).toEqual({ kept: 1, refused: 0 })
+  })
+
+  it("a node with an agent-to-agent chain reaches 0 running inside the hold (#2436)", async () => {
+    const { q } = setup()
+    const parent = ask(q, "parent", { channel: "a2a" })
+    await tick(); await tick()
+    expect(parent.ticket).toBeTruthy()
+    q.holdStarts("agentx daemon upgrade", 1_000_000 + 3_600_000)
+    // The running parent delegates: its helper starts, a new hop does not.
+    const helper = ask(q, "helper", { channel: "a2a", delegated: true })
+    const hop = ask(q, "hop", { channel: "a2a" })
+    await tick(); await tick()
+    expect(helper.ticket).toBeTruthy()
+    expect(hop.ticket).toBeUndefined()
+    helper.ticket!.release()
+    parent.ticket!.release()
+    await tick(); await tick()
+    expect(q.snapshot().running).toHaveLength(0)
+    expect(q.waitingCount).toBe(1)
   })
 
   it("still starts a delegated helper, whose parent waits on it", async () => {
@@ -833,12 +871,12 @@ describe("start hold for a daemon upgrade (#2360)", () => {
   })
 
   it("keeps the wait clock of a run the hold did not hold", async () => {
-    const { q, advance } = setup({ maxSessions: 1, ownerExtraSessions: 0, maxWaitMinutes: 1 })
+    const { q, advance } = setup({ maxSessions: 1, ownerExtraSessions: 0, delegationHeadroom: 0, maxWaitMinutes: 1 })
     const a = ask(q, "a")
     await tick(); await tick()
     let out: any
-    // An agent-to-agent run is not held; it waits on the session cap.
-    void q.admit({ agentId: "b", channel: "a2a" }).then((o) => { out = o })
+    // A delegated helper is not held (#2436); it waits on the session cap.
+    void q.admit({ agentId: "b", channel: "a2a", delegated: true }).then((o) => { out = o })
     await tick(); await tick()
     advance(30_000)
     await q.pump()

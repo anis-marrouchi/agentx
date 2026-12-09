@@ -575,6 +575,14 @@ export const pausedAtSchema = z.discriminatedUnion("kind", [
     /** The stopped turn's running-task id: the stopped-task record. */
     taskId: z.string().optional(),
   }),
+  // An agent step still in the node queue when the daemon stopped (#2436):
+  // its turn never started, so the next daemon's start-up recovery (or the
+  // owner's resume) runs the step again.
+  z.object({
+    kind: z.literal("queueClosed"),
+    nodeId: z.string(),
+    agentId: z.string(),
+  }),
 ])
 export type PausedAt = z.infer<typeof pausedAtSchema>
 

@@ -114,7 +114,9 @@ export function meshOriginFromTask(body: Record<string, unknown>, agentId: strin
  *  accepted (the queued marker, mode "resuming") instead of an error: its
  *  router then posts no ❌ and no "Nothing is retrying" notice, which would
  *  be false and invite a second run. Anything else passes through. */
-export function forwardedTaskAnswer<R extends { error?: string; errorKind?: string }>(response: R, origin: MeshOrigin | undefined): R {
+export function forwardedTaskAnswer<R extends { error?: string; errorKind?: string; queueClosed?: boolean; parked?: boolean }>(response: R, origin: MeshOrigin | undefined): R {
   if (!origin || response.errorKind !== "interrupted") return response
+  // Refused at the queue's close and not parked (#2436): nothing resumes it.
+  if (response.queueClosed && !response.parked) return response
   return { ...response, error: queuedMarker("resuming", 1) }
 }
