@@ -233,7 +233,9 @@ export class SlackAdapter implements ChannelAdapter {
       return
     }
     // Ack first: Slack retries anything not acked within 3 s.
-    if (frame.envelope_id) this.socket?.send(JSON.stringify({ envelope_id: frame.envelope_id }))
+    // A protocol ack on the socket, not a chat message (situation-send-list).
+    const ws = this.socket
+    if (frame.envelope_id && ws) ws.send(JSON.stringify({ envelope_id: frame.envelope_id }))
     if (frame.type !== "events_api") return
     const eventId: string | undefined = frame.payload?.event_id
     if (eventId) {
