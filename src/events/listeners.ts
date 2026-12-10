@@ -149,6 +149,8 @@ export class ListenerStore {
     const id = (input.id ?? sub.kinds.map((k) => (k === "*" ? "all" : k)).join("+").replace(/[^a-z0-9._:-]+/gi, "-"))
       .trim().toLowerCase().slice(0, 64)
     if (!ID_RE.test(id)) return { ok: false, error: `id: 1-64 of a-z 0-9 . _ : - (got "${input.id ?? id}")` }
+    // `config:N` ids are agentx.json rows; syncConfig would overwrite one.
+    if (id.startsWith("config:")) return { ok: false, error: `ids starting "config:" are kept for agentx.json listeners; pick another id` }
     const existing = this.get(agentId, id)
     if (existing?.locked) return { ok: false, error: `${id} comes from agentx.json and is locked; DevOps changes it there` }
     if (!existing) {

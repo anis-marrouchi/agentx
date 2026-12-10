@@ -104,6 +104,11 @@ export class JobListeners {
     const WAITING = `SELECT id, agent_id, waiting_on FROM requests
       WHERE job_state = 'waiting' AND state NOT IN ('done', 'declined', 'dropped') AND peer IS NULL`
     const data = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>
+    // Jobs whose waiter text names `ref` as a whole ref: `#12` is not
+    // `#123` (#3307 review). SQL finds candidates, JS checks the edges.
+    const named = (ref: string) =>
+      (db.prepare(`${WAITING} AND instr(lower(COALESCE(waiting_on, '')), ?) > 0 LIMIT ${WAKE_MAX * 4}`).all(ref) as any[])
+        .filter((r) => namesRef(r.waiting_on, ref))
 
     if (e.type === "handoff.answered" && e.ref) {
       const h = db.prepare("SELECT request_id, way_home FROM handoffs WHERE id = ?").get(e.ref) as
@@ -111,16 +116,14 @@ export class JobListeners {
       // A delivered answer starts the caller's run itself: no second one.
       if (h && h.way_home === "none") {
         if (h.request_id) add(db.prepare(`${WAITING} AND id = ?`).all(h.request_id) as any[], `its hand-off ${e.ref} was answered`)
-        add(db.prepare(`${WAITING} AND instr(lower(COALESCE(waiting_on, '')), ?) > 0 LIMIT ${WAKE_MAX}`).all(normalizeRef(e.ref)) as any[],
-          `hand-off ${e.ref} it waits on was answered`)
+        add(named(normalizeRef(e.ref)), `hand-off ${e.ref} it waits on was answered`)
       }
     }
     if (e.type === "job.state" && typeof data.jobId === "string" && CHILD_ENDS.has(String(data.to))) {
       add(db.prepare(`${WAITING} AND id = (SELECT parent_id FROM requests WHERE id = ?)`).all(data.jobId) as any[],
         `its child job ${data.jobId} is ${data.to}`)
       if (data.jobId.length >= REF_MIN) {
-        add(db.prepare(`${WAITING} AND instr(lower(COALESCE(waiting_on, '')), lower(?)) > 0 LIMIT ${WAKE_MAX}`).all(data.jobId) as any[],
-          `job ${data.jobId} it waits on is ${data.to}`)
+        add(named(data.jobId.toLowerCase()), `job ${data.jobId} it waits on is ${data.to}`)
       }
     }
     if (/^(issue|mr)\./.test(e.type) && e.ref && !data.byAgentx && !data.selfMarked) {
@@ -135,8 +138,7 @@ export class JobListeners {
     // for a job move (its ref is the job's home, which many jobs share),
     // nor for a hand-off (read above: only an answer not delivered).
     if (e.type !== "job.state" && !e.type.startsWith("handoff.") && e.ref && e.ref.length >= REF_MIN && e.ref !== "*") {
-      add(db.prepare(`${WAITING} AND instr(lower(COALESCE(waiting_on, '')), ?) > 0 LIMIT ${WAKE_MAX}`).all(normalizeRef(e.ref)) as any[],
-        `its waiter names ${e.ref}`)
+      add(named(normalizeRef(e.ref)), `its waiter names ${e.ref}`)
     }
     return found
   }
@@ -156,5 +158,18 @@ export function homeSuffixes(ref: string): string[] {
   const [, path, sep, n] = m
   return sep === "!"
     ? [`/${path}/-/merge_requests/${n}`, `/${path}/merge_requests/${n}`, `/${path}/pull/${n}`, normalizeRef(ref)]
-    : [`/${path}/-/issues/${n}`, `/${path}/issues/${n}`, normalizeRef(ref)]
+    : [`/${path}/-/issues/${n}`, `/${path}/-/work_items/${n}`, `/${path}/issues/${n}`, normalizeRef(ref)]
+}
+
+/** True when `text` names `ref` (lower case) as a whole ref: the character
+ *  before and after each match is not a letter or digit, so `#12` does not
+ *  match `#123` and `dlg-ab` does not match `dlg-abc`. */
+export function namesRef(text: string | null, ref: string): boolean {
+  if (!ref) return false
+  const t = (text ?? "").toLowerCase()
+  const edge = (c: string | undefined) => c === undefined || !/[a-z0-9]/.test(c)
+  for (let i = t.indexOf(ref); i >= 0; i = t.indexOf(ref, i + 1)) {
+    if (edge(t[i - 1]) && edge(t[i + ref.length])) return true
+  }
+  return false
 }

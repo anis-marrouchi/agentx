@@ -8,7 +8,7 @@ import { PlanStore } from "../src/requests/plan-store"
 import { JobStore } from "../src/jobs/store"
 import { ensureHandoffTable } from "../src/a2a/handoff-store"
 import { ListenerStore, AGENT_LISTENER_MAX } from "../src/events/listeners"
-import { JobListeners, homeSuffixes } from "../src/events/job-listeners"
+import { JobListeners, homeSuffixes, namesRef } from "../src/events/job-listeners"
 import { WakeJournal } from "../src/events/wake-journal"
 import { WakeLog } from "../src/events/wake-log"
 import { EventWaker } from "../src/events/wake"
@@ -97,6 +97,8 @@ describe("listeners table (#3194 B3)", () => {
   it("refuses a wake on every event, and more than the cap", () => {
     const store = new ListenerStore(db, () => T0)
     expect(store.add("coder", { kinds: ["*"] })).toMatchObject({ ok: false })
+    // `config:` ids are kept for agentx.json rows (#3307 review nit).
+    expect(store.add("coder", { id: "config:0", kinds: ["x"] })).toMatchObject({ ok: false })
     expect(store.add("coder", { kinds: ["*"], refs: ["noqta/agentx#1"] }).ok).toBe(true)
     for (let i = 1; i < AGENT_LISTENER_MAX; i++) expect(store.add("coder", { id: `l${i}`, kinds: ["x"] }).ok).toBe(true)
     expect(store.add("coder", { id: "one-more", kinds: ["x"] })).toMatchObject({ ok: false })
@@ -208,6 +210,29 @@ describe("listeners read from waiting jobs (#3194 PR 3)", () => {
     expect(homeSuffixes("noqta/agentx!3")).toContain("/noqta/agentx/-/merge_requests/3")
     expect(homeSuffixes("anis-marrouchi/agentx#3194")).toContain("/anis-marrouchi/agentx/issues/3194")
     expect(homeSuffixes("dlg-abc")).toEqual([])
+    expect(homeSuffixes("noqta/agentx#3173")).toContain("/noqta/agentx/-/work_items/3173")
+  })
+
+  it("wakes a job whose home is a GitLab work item (#3307 review B1)", () => {
+    open("job-w", { assignee: "coder", home: "https://gitlab.noqta.tn/noqta/agentx/-/work_items/77" })
+    wait("job-w", "Hakim's review")
+    const l = waker()
+    expect(l.handle(ev({ type: "issue.commented", ref: "noqta/agentx#7" }), {})).toEqual([])
+    expect(l.handle(ev({ type: "issue.commented", ref: "noqta/agentx#77" }), {})).toEqual([{ jobId: "job-w", agentId: "coder", woke: true }])
+  })
+
+  it("does not wake a job waiting on #123 for an event on #12 (#3307 review B2)", () => {
+    open("job-x", { assignee: "pm" })
+    wait("job-x", "Hakim on noqta/agentx#123")
+    open("job-y", { assignee: "pm" })
+    wait("job-y", "Hakim on noqta/agentx#12.")
+    const l = waker()
+    expect(l.handle(ev({ type: "issue.commented", ref: "noqta/agentx#12" }), {})).toEqual([{ jobId: "job-y", agentId: "pm", woke: true }])
+    expect(stateOf("job-x")).toBe("waiting")
+    expect(namesRef("waiting on dlg-abc123", "dlg-abc12")).toBe(false)
+    expect(namesRef("waiting on xdlg-abc123", "dlg-abc123")).toBe(false)
+    expect(namesRef("(dlg-abc12) then dlg-abc123", "dlg-abc123")).toBe(true)
+    expect(namesRef(null, "dlg-abc123")).toBe(false)
   })
 })
 
