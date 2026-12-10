@@ -77,6 +77,26 @@ const PREFER: Record<MainChannelName, string[]> = {
 }
 const TEXT_ONLY = new Set(["push", "ntfy"])
 
+/** The owner addresses a message "to the owner" may take, in order: the
+ *  ladder (or the told channels and addresses), then the owner's own chats
+ *  with agents (told.record). On the live Mac only told.record is set, so
+ *  without it the owner had push and ntfy only. A "<channel>:default" stop
+ *  is a real address only where the channel has no chats (push, ntfy);
+ *  elsewhere ("telegram:default") it takes that channel's first real chat
+ *  from the list, or is dropped: Telegram has no chat "default". */
+export function ownerStops(ladder: string[], record: string[]): string[] {
+  const all = [...ladder, ...record]
+  const out: string[] = []
+  for (const s of all) {
+    const ch = stopChannel(s)
+    const stop = stopChat(s) !== "default" || TEXT_ONLY.has(ch)
+      ? s
+      : all.find((r) => stopChannel(r) === ch && stopChat(r) !== "default")
+    if (stop && !out.includes(stop)) out.push(stop)
+  }
+  return out
+}
+
 export function ownerAddress(input: {
   main: MainChannel
   /** The owner addresses, "channel:chatId", in ladder order. */

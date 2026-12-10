@@ -4,8 +4,9 @@ import { tmpdir } from "os"
 import path from "path"
 import Database from "better-sqlite3"
 import { DEFAULT_TELL_SETTINGS, OwnerGate, ToldLedger, type TellSettings } from "../src/notify/told"
-import { ReachMarks } from "../src/notify/reach"
-import { MAIN_FRESH_MS, mainChannel, mainChannelLine, ownerAddress } from "../src/notify/main-channel"
+import { DEFAULT_REACH_SETTINGS, ReachMarks } from "../src/notify/reach"
+import { MAIN_FRESH_MS, mainChannel, mainChannelLine, ownerAddress, ownerStops } from "../src/notify/main-channel"
+import { attachReach } from "../src/notify/reach-attach"
 import { localMediaPath } from "../src/channels/telegram"
 import { announceInTalk, announcePrompt, type AnnounceTalk } from "../src/notify/talk-announce"
 import { MessageRouter } from "../src/channels/router"
@@ -268,18 +269,18 @@ describe("the live talk announces at a pause", () => {
 })
 
 describe("owner address (#3181 PR 2)", () => {
-  const stops = ["push:default", "telegram:default", "ntfy:default"]
+  const stops = ["push:default", "telegram:42", "ntfy:default"]
   const up = () => true
 
   it("sends voice, desktop and Telegram to Telegram, the phone app to the push", () => {
-    expect(ownerAddress({ main: { channel: "voice", agentId: "pm-agent" }, stops, up })).toEqual({ channel: "telegram", chatId: "default" })
-    expect(ownerAddress({ main: { channel: "desktop", seenAt: NOW }, stops, up })).toEqual({ channel: "telegram", chatId: "default" })
-    expect(ownerAddress({ main: { channel: "telegram" }, stops, up })).toEqual({ channel: "telegram", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "voice", agentId: "pm-agent" }, stops, up })).toEqual({ channel: "telegram", chatId: "42" })
+    expect(ownerAddress({ main: { channel: "desktop", seenAt: NOW }, stops, up })).toEqual({ channel: "telegram", chatId: "42" })
+    expect(ownerAddress({ main: { channel: "telegram" }, stops, up })).toEqual({ channel: "telegram", chatId: "42" })
     expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops, up })).toEqual({ channel: "push", chatId: "default" })
   })
 
   it("never sends a file to the push", () => {
-    expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops, up, media: true })).toEqual({ channel: "telegram", chatId: "default" })
+    expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops, up, media: true })).toEqual({ channel: "telegram", chatId: "42" })
     expect(ownerAddress({ main: { channel: "phone", seenAt: NOW }, stops: ["push:default", "ntfy:default"], up, media: true })).toBeNull()
   })
 
@@ -290,9 +291,49 @@ describe("owner address (#3181 PR 2)", () => {
     expect(ownerAddress({ main: { channel: "telegram" }, stops: [], up })).toBeNull()
   })
 
+  it("takes the owner's own chats after the ladder, and never a Telegram chat named default", () => {
+    // told.channels ["telegram"] gives "telegram:default": it takes the real chat.
+    expect(ownerStops(["push:default", "telegram:default"], ["telegram:42", "whatsapp:9@s.whatsapp.net"]))
+      .toEqual(["push:default", "telegram:42", "whatsapp:9@s.whatsapp.net"])
+    // No real Telegram chat known: dropped, never sent to chat "default".
+    expect(ownerStops(["telegram:default", "ntfy:default"], [])).toEqual(["ntfy:default"])
+  })
+
   it("says where it went in the agent's answer", () => {
     expect(sendResultText(true, { messageId: "7", sentTo: "telegram, picked for the owner's main channel (voice)" }))
       .toBe("Message sent. ID: 7\nSent to telegram, picked for the owner's main channel (voice).")
+  })
+})
+
+describe("owner address with the live Mac's config (#3181 PR 2 review)", () => {
+  // agentx.json on the Mac sets only notifications.told.record: no told
+  // channels or addresses, no reach ladder. The defaults give push and ntfy.
+  const live: TellSettings = { ...DEFAULT_TELL_SETTINGS, record: ["telegram:42", "whatsapp:9@s.whatsapp.net"] }
+  let tmp: string
+  let db: Database.Database
+  let talks: string[]
+  const attach = () => attachReach({
+    db, ledger: new ToldLedger(db),
+    settings: () => DEFAULT_REACH_SETTINGS,
+    told: () => live,
+    channels: { has: () => true, health: () => ({ up: true }), all: () => ({}) },
+    send: async () => {}, notice: () => {}, isOwnerTurn: () => false, request: () => null, cardDecidedAt: () => null,
+    talks: () => talks, log: () => {}, now: () => NOW,
+  })
+  beforeEach(() => {
+    tmp = mkdtempSync(path.join(tmpdir(), "owner-addr-"))
+    db = new Database(path.join(tmp, "db.sqlite"))
+    talks = []
+  })
+  afterEach(() => { db.close(); rmSync(tmp, { recursive: true, force: true }) })
+
+  it("sends an image to Anis's Telegram chat, in a voice talk or not", () => {
+    const reach = attach()
+    expect(reach.ownerAddress({ media: true })).toMatchObject({ channel: "telegram", chatId: "42" })
+    talks = ["pm-agent"]
+    expect(reach.ownerAddress({ media: true })).toMatchObject({ channel: "telegram", chatId: "42", main: { channel: "voice" } })
+    expect(reach.ownerAddress()).toMatchObject({ channel: "telegram", chatId: "42" })
+    reach.detach()
   })
 })
 

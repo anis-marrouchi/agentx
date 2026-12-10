@@ -75,7 +75,7 @@ import { cardConsent } from "@/situations/sources/consent"
 import { SourceReadLog } from "@/situations/sources/read-log"
 import { sourcesAsk, sourcesRead, sourcesReads, sourcesTurnFrom } from "@/situations/sources/request-api"
 import { getMessageRouter, setMessageRouter } from "@/channels/router-instance"
-import { TelegramAdapter, TELEGRAM_ALLOW_EVERYONE } from "@/channels/telegram"
+import { localMediaPath, TelegramAdapter, TELEGRAM_ALLOW_EVERYONE } from "@/channels/telegram"
 import { WhatsAppAdapter } from "@/channels/whatsapp"
 import { GitLabAdapter, gitlabErrorDetail } from "@/channels/gitlab"
 import { sendAnswer, type PostingIdentity } from "./send-answer"
@@ -10295,6 +10295,16 @@ export class AgentXDaemon {
           if (!body.channel || !body.chatId || !body.text) {
             this.json(res, 400, { error: "Required: channel, chatId, text" })
             return
+          }
+          // A file from this Mac goes only to the owner's own chats (#3181):
+          // never to a client or a group by a wrong chatId.
+          const media = body.media as { url?: unknown } | undefined
+          if (media && localMediaPath(String(media.url ?? ""))) {
+            const ch = String(body.channel), chat = String(body.chatId)
+            if (!pickedFor && !this.ownerGate?.isOwnerAddress(ch, chat) && !this.ownerGate?.isRecordAddress(ch, chat)) {
+              this.json(res, 403, { error: "A file from this machine goes only to the owner's own chats. Use channel \"owner\", or an https url." })
+              return
+            }
           }
           // #1251 — a2a has no outbound adapter: a message to an a2a chat
           // goes to the other agent in it, the way /send/agent sends it.

@@ -5,7 +5,7 @@ import {
   ChannelWatch, escalateUnseen, firstStop, ladderStops, PresenceStore, ReachMarks, stopChannel, stopChat, turnSurface,
   type ChannelHealth, type ReachSettings,
 } from "./reach"
-import { mainChannel, ownerAddress, type MainChannel } from "./main-channel"
+import { mainChannel, ownerAddress, ownerStops, type MainChannel } from "./main-channel"
 
 // --- Reach, as the daemon runs it (#1138 step B) ---
 //
@@ -163,7 +163,8 @@ export function attachReach(deps: ReachDeps): AttachedReach {
     mainChannel: main,
     ownerAddress(opts) {
       const m = main()
-      const to = ownerAddress({ main: m, stops: stops(), up, media: opts?.media })
+      const record = (deps.told().record ?? []).filter((s) => deps.channels.has(stopChannel(s)))
+      const to = ownerAddress({ main: m, stops: ownerStops(stops(), record), up, media: opts?.media })
       return to ? { ...to, main: m } : null
     },
     async view() {
