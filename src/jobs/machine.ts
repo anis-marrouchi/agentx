@@ -8,7 +8,7 @@ import { JOB_STATES, type JobState } from "./columns"
 // before any run declared) may move to any state.
 //
 // In this first step the table is a guard in shadow: every move is still
-// written, and each one is logged in `job_events` with whether the table
+// written, and each one is logged in `event_log` with whether the table
 // allows it (src/jobs/outbox.ts). The moves the table would refuse are
 // the input for the next step, where one `transition()` enforces it.
 

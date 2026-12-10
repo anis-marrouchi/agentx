@@ -75,7 +75,7 @@ describe("incident ledger", () => {
     return l
   }
   const emit = (name: string, summary = name, agentId?: string, ref?: string) =>
-    publishNamedEvent(bus, { name, summary, ...(ref ? { ref } : {}) }, new Set(), agentId ? { agentId } : null)
+    publishNamedEvent(bus, { name, summary, ...(ref ? { ref } : {}) }, new Set(), agentId ? { agentId } : null, Date.now(), { system: !agentId })
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "incidents-test-"))

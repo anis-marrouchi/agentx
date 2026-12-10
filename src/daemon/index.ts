@@ -162,6 +162,7 @@ import type { OwnerPort } from "@/workflows/nodes/types"
 import { StepProofs, stepProofMinter, provenStep } from "@/workflows/step-proof"
 import type { WorkflowRun } from "@/workflows/types"
 import { parseWorkActivity, type WorkActivity } from "@/workflows/wake"
+import { signalFact, workFact } from "@/workflows/facts"
 import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePeerForNode, type ForwardDeps, type ForwardPeer } from "@/approvals/forward"
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
 import { threadHandoffEnd } from "@/requests/thread-store"
@@ -2167,7 +2168,7 @@ export class AgentXDaemon {
       github: createMergePolicyGitHub((repo) => github.getTokenForRepo(repo)),
       isAgentLogin: (login) => github.isAgentLogin(login),
       publish: (cue) => {
-        const r = publishNamedEvent(getAgentEventBus(), { name: cue.name, summary: cue.summary, ...(cue.ref ? { ref: cue.ref } : {}) }, new Set())
+        const r = publishNamedEvent(getAgentEventBus(), { name: cue.name, summary: cue.summary, ...(cue.ref ? { ref: cue.ref } : {}) }, new Set(), null, Date.now(), { system: true })
         if (!r.ok) this.log(`[merge-ready] event not published: ${r.error}`)
       },
       journal: new FileMergeReadyJournal(mergeReadyJournalPath(process.cwd()), (m) => this.log(`[merge-ready] ${m}`)),
@@ -4684,7 +4685,7 @@ export class AgentXDaemon {
           channels,
         }
       },
-      emit: (e) => { publishNamedEvent(bus, { name: e.name, summary: e.summary, ...(e.urgent ? { urgent: true } : {}) }, new Set()) },
+      emit: (e) => { publishNamedEvent(bus, { name: e.name, summary: e.summary, ...(e.urgent ? { urgent: true } : {}) }, new Set(), null, Date.now(), { system: true }) },
       openAtStart: () => ledger.view().open,
       log: this.log,
     })
@@ -5002,7 +5003,12 @@ export class AgentXDaemon {
       const readyFlow = this.buildMrReadyFlow()
       gitlab.onMergeRequestEvent((event) => readyFlow.onMergeRequest(event))
       gitlab.onMergeRequestNote((note) => readyFlow.onNote(note))
-      gitlab.onWorkActivity((a) => { void this.wakeWorkflows(a) })
+      gitlab.onWorkActivity((a) => {
+        // In the event log first (#3194), on this node only: a peer that
+        // is told below wakes its runs and logs nothing.
+        this.requests?.jobEvents.record(workFact(a))
+        void this.wakeWorkflows(a)
+      })
       this.router.addChannel(gitlab)
       this.log(`  GitLab: enabled (${this.config.channels.gitlab.routes.length} project routes, webhook :${this.config.channels.gitlab.webhookPort})`)
     }
@@ -5448,6 +5454,7 @@ export class AgentXDaemon {
       forwarder,
       timers: timerService,
       events: this.events,
+      onSignal: (s) => this.requests?.jobEvents.record(signalFact(s)),
       log: (m) => this.log(m),
       owner,
       followUp: () => this.config.workflows.followUp,

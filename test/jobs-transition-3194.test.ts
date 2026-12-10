@@ -88,7 +88,7 @@ describe("the backfill of today's rows (B11)", () => {
     oldRow("r-own", "waiting_owner")
     oldRow("r-att", "needs_attention", { attention: "No activity for 24 h" })
     rerun()
-    const logged = db.prepare("SELECT by, published_at FROM job_events WHERE job_id IN ('r-own', 'r-att') AND to_state IS NOT NULL").all() as any[]
+    const logged = db.prepare("SELECT by, published_at FROM event_log WHERE job_id IN ('r-own', 'r-att') AND to_state IS NOT NULL").all() as any[]
     expect(logged.length).toBe(2)
     expect(logged.every((e) => e.by === BACKFILL_3194 && e.published_at === T0 + 5)).toBe(true)
     const bus = new TypedEventBus()
@@ -228,7 +228,7 @@ describe("the job store writers go through transition() (PR 1c)", () => {
     jobs.declare("j1", { state: "blocked", why: "no access" }, { now: T0 + 7 })
     jobs.working("j1", T0 + 8)
     jobs.declare("j1", { state: "done", proof: "https://example.com/pull/2" }, { now: T0 + 9 })
-    const moves = db.prepare("SELECT from_state, to_state FROM job_events WHERE job_id = 'j1' ORDER BY seq").all() as any[]
+    const moves = db.prepare("SELECT from_state, to_state FROM event_log WHERE job_id = 'j1' ORDER BY seq").all() as any[]
     expect(moves.map((m) => m.to_state)).toEqual(["working", "continue", "working", "waiting", "stalled", "working", "continue", "working", "blocked", "working", "done"])
     expect(refusedMoves(db)).toBe(before)
     // A job row keeps its own state.
@@ -267,7 +267,7 @@ describe("the job store writers go through transition() (PR 1c)", () => {
     expect(jobs.dropSystemJobs((t) => t.startsWith("[notice]"), T0 + 1)).toBe(1)
     expect(row("j-sys").job_state).toBe("dropped")
     expect(row("j-real").job_state).toBe("working")
-    expect(db.prepare("SELECT to_state FROM job_events WHERE job_id = 'j-sys' ORDER BY seq DESC LIMIT 1").get()).toEqual({ to_state: "dropped" })
+    expect(db.prepare("SELECT to_state FROM event_log WHERE job_id = 'j-sys' ORDER BY seq DESC LIMIT 1").get()).toEqual({ to_state: "dropped" })
   })
 })
 

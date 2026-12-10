@@ -7,7 +7,7 @@ import { RunStore, idempotencyKey } from "./run-store"
 import { stripSecrets } from "./strip-secrets"
 import type { WorkflowStore } from "./store"
 import { TimerService, type TimerRecord } from "./timers"
-import { SignalBus, matchesSignal, type SignalEmission } from "./signals"
+import { matchesSignal, type SignalEmission } from "./signals"
 import { consumeSelfLabels, wakeMatches, wakeTarget, type WakeResult, type WorkActivity } from "./wake"
 import type { EventBus } from "../daemon/event-bus"
 import { FOLLOW_UP_PORTS, type EntityRef, type NodeExecutionEntry, type PausedAt, type RunMeta, type Workflow, type WorkflowNode, type WorkflowRun } from "./types"
@@ -89,8 +89,8 @@ export interface DispatcherOptions {
    *  constructed but its loop is NOT started — callers can start it via
    *  `dispatcher.timers.start()` once (typically at daemon boot). */
   timers?: TimerService
-  /** Optional signal bus. Workflow-scoped default if omitted. */
-  signals?: SignalBus
+  /** Told of every signal emitted here; the daemon logs it (#3194). */
+  onSignal?: (emission: SignalEmission) => void
   /** Optional observability bus. When present, the dispatcher emits
    *  run-phase events (created / ok / failed / paused / resumed /
    *  completed) so operators can watch live via SSE or CLI. No-op when
@@ -168,7 +168,7 @@ export class WorkflowDispatcher {
   private readonly agents: { execute(req: AgentExecuteRequest): Promise<AgentExecuteResponse> }
   private readonly log: (msg: string) => void
   readonly timers: TimerService
-  readonly signals: SignalBus
+  private readonly onSignal?: (emission: SignalEmission) => void
   readonly events?: EventBus
   owner?: OwnerPort
   private readonly followUpDefaults: () => FollowUpDefaults
@@ -224,7 +224,7 @@ export class WorkflowDispatcher {
     this.agents = opts.agents
     this.log = opts.log ?? (() => {})
     this.timers = opts.timers ?? new TimerService({ log: (m) => this.log(m) })
-    this.signals = opts.signals ?? new SignalBus()
+    this.onSignal = opts.onSignal
     this.events = opts.events
     this.owner = opts.owner
     this.followUpDefaults = opts.followUp ?? (() => DEFAULT_FOLLOW_UP)
@@ -250,10 +250,6 @@ export class WorkflowDispatcher {
       }
       return this.recoverOverdueTimers()
     })
-    // Resume any paused signalWait runs whose filter matches a published
-    // signal. Running a full scan of paused runs per emission is cheap in
-    // v1 (runs are fs-backed and typically numbered in the hundreds).
-    this.signals.subscribe((emission) => this.resumeFromSignal(emission))
   }
 
   /** Publish a run-phase event if an EventBus is configured. No-op
@@ -327,7 +323,11 @@ export class WorkflowDispatcher {
       payload: args.payload ?? {},
       emittedAt: new Date().toISOString(),
     }
-    this.signals.emit(emission)
+    try { this.onSignal?.(emission) } catch (e: any) { this.log(`[workflows] signal "${emission.name}" not logged: ${e?.message ?? e}`) }
+    // Resume the paused signalWait runs it matches. A full scan of the
+    // active runs per emission is cheap (hundreds at most).
+    void this.resumeFromSignal(emission)
+      .catch((e: any) => this.log(`[workflows] resume from signal "${emission.name}" failed: ${e?.message ?? e}`))
     if (this.events) {
       try {
         this.events.publish({
