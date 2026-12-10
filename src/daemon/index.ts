@@ -28,7 +28,7 @@ import { loadDaemonConfig, validateWorkspaces, type DaemonConfig } from "./confi
 import { AgentRegistry, DEFAULT_SLOT_WAIT_MS, setGlobalRegistry } from "@/agents/registry"
 import { normalizeResponseFormat } from "@/agents/structured-output"
 import { describeJobState, jobStateFrom, needsJobState } from "@/agents/run-state"
-import { recordRunState } from "@/jobs/run-state-ledger"
+import { DEFAULT_STATE_WAIT_MS, recordRunState } from "@/jobs/run-state-ledger"
 import { closeOnStatedDone } from "@/requests/stated-done"
 import { setAgentRegistry } from "@/agents/registry-instance"
 import { parseQueued, queuedText } from "@/agents/queued"
@@ -9930,20 +9930,25 @@ export class AgentXDaemon {
           }
           const turn = resolveCallerTurn(callerHintFrom(req, body), this.registry)
           if (!turn?.taskId) { this.json(res, 403, { error: "no running turn matches this call: use the agentx_job_state tool from inside your run" }); break }
+          // A wait with no time it can read is looked at again in an hour
+          // (#3258): say so, while the run can still give the time.
+          const noUntil = state.state === "waiting" && !dueAt
+            ? ` No until it can read${state.until ? ` in "${state.until}"` : ""}: the job is looked at again in ${DEFAULT_STATE_WAIT_MS / 60_000} minutes. If it waits longer, call again with until as an ISO time.`
+            : ""
           // Another job a batched wake listed (#2891): written on that job,
           // not on this run's.
           const listedId = typeof body.jobId === "string" ? body.jobId.trim() : ""
           if (listedId) {
             const why = this.jobWake ? this.jobWake.stateListed(listedId, turn.agentId, state, turn.taskId) : "jobs are off on this node"
             if (why) { this.json(res, 400, { error: why }); break }
-            this.json(res, 200, { ok: true, state, note: `Recorded: ${listedId} is ${describeJobState(state)}. State this run's own job too, without a jobId.` })
+            this.json(res, 200, { ok: true, state, note: `Recorded: ${listedId} is ${describeJobState(state)}.${noUntil} State this run's own job too, without a jobId.` })
             break
           }
           this.registry.recordJobState(turn.taskId, state)
           if (state.state === "waiting") {
             this.delegations.markWaiting(turn.taskId, { on: state.on, ...(dueAt ? { dueAt } : {}) })
           }
-          this.json(res, 200, { ok: true, state, note: `Recorded: this run ends with the job ${describeJobState(state)}. Whoever asked hears it with your answer.` })
+          this.json(res, 200, { ok: true, state, note: `Recorded: this run ends with the job ${describeJobState(state)}.${noUntil} Whoever asked hears it with your answer.` })
           break
         }
 

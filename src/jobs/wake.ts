@@ -393,8 +393,10 @@ export class JobWake {
    *  on it. Null when it is written; else why not, in plain words. */
   stateListed(jobId: string, agentId: string, state: RunJobState, runId: string): string | null {
     const { jobs } = this.deps
-    const job = jobs.get(jobId)
+    // A hand-off's job by its dlg- id too, as its notices name it (#3258).
+    const job = jobs.get(jobId) ?? (jobId.startsWith("dlg-") ? jobs.get(`job-${jobId}`) : null)
     if (!job) return `no job "${jobId}"`
+    jobId = job.id
     if (job.assignee !== agentId) return `${jobId} is ${job.assignee}'s job, not yours`
     if (job.ownerRequest) return `${jobId} is the owner's request: report it with agentx_request`
     if (this.startedAt.has(job.id) || this.factsOf(job).liveRun) return `${jobId} has a run on it: that run states it`
