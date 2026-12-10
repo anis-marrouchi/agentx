@@ -1,10 +1,14 @@
 import { describe, it, expect } from "vitest"
-import { INFER_MODEL, inferJobState, INFERRED_MARK } from "../src/agents/infer-job-state"
+import { INFER_MODEL, INFER_OPTIONS, inferJobState, INFERRED_MARK } from "../src/agents/infer-job-state"
 import { inferredDeclaration, recordRunState } from "../src/jobs/run-state-ledger"
 
 describe("a job's state read from the run's own answer (#3264)", () => {
   it("is a small model", () => {
     expect(INFER_MODEL).toMatch(/haiku/)
+  })
+
+  it("calls the model bare and without thinking, like the other one-line judgments", () => {
+    expect(INFER_OPTIONS).toMatchObject({ model: INFER_MODEL, maxTokens: 200, bare: true, noThinking: true })
   })
 
   it("sends only the answer and the tools, and reads the one line back", async () => {

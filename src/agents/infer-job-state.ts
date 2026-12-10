@@ -32,6 +32,10 @@ Rules:
 
 export type Generate = (system: string, user: string) => Promise<string>
 
+/** Bare, no thinking: a one-line judgment, like the other Haiku calls in
+ *  the daemon. Non-bare took ~9 s and often gave no State: line (#3283 review). */
+export const INFER_OPTIONS = { model: INFER_MODEL, maxTokens: 200, bare: true, noThinking: true } as const
+
 async function haikuGenerate(system: string, user: string): Promise<string> {
   const { createProvider } = await import("@/agent/providers")
   const ac = new AbortController()
@@ -39,7 +43,7 @@ async function haikuGenerate(system: string, user: string): Promise<string> {
   try {
     const result = await createProvider("claude").generate(
       [{ role: "system", content: system }, { role: "user", content: user }],
-      { model: INFER_MODEL, maxTokens: 200, abortSignal: ac.signal },
+      { ...INFER_OPTIONS, abortSignal: ac.signal },
     )
     return result.content
   } finally {
