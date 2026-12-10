@@ -281,7 +281,7 @@ Each row has these fields:
 
 | Field | What it means |
 |---|---|
-| `job` | The cron id, the workflow id, or `wake:<kind>`. A chat cannot be named. |
+| `job` | The cron id, the workflow id, or `wake:<kind>`. A single chat cannot be named. `*` matches every run on the row's channel that no other row names, chat runs included (for example all `a2a` runs of an agent), except runs started by the owner's own words (`wake:owner-words`). |
 | `channel` | The channel the job runs on, for example `cron`. |
 | `model` | The model its runs use. A model that does not fit the agent's engine is ignored. |
 | `agent` | Optional. Leave it out to match every agent. A row that names the agent wins over one that does not, whatever their order. |
@@ -289,6 +289,8 @@ Each row has these fields:
 | `off` | Optional. Set it, with the reason and date, to stop using the row without deleting it. |
 
 When a run starts, a model named on the task wins, then a row, then the triage rule, then the `task-tier` and `task-edge` seats. A row is not used on the `voice`, `desktop` or `opencode` channels, or for a follow-up while the conversation is still warm: that run keeps the conversation's model.
+
+When several rows fit one run, the first of these wins: an exact row for the agent, an exact row for all agents, a `*` row for the agent, a `*` row for all agents. `agentx routing check` counts a `*` row's runs the same way.
 
 To add a row:
 
