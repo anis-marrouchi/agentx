@@ -12,6 +12,8 @@ import { ensureColumns } from "@/storage/sqlite"
 //   handoff  `handoff.sent` / `handoff.answered` (triggers on `handoffs`)
 //   work     `issue.commented` / `issue.labeled` / `mr.*` (the daemon)
 //   signal   `signal.<name>`, a workflow signal (the daemon)
+//   machine  `machine.on_battery` / `battery_low` / `battery_ok` (the
+//            battery sensor)
 //
 // Run telemetry stays out: it is high volume and nothing waits on it.
 //
@@ -171,7 +173,7 @@ export function ensureJobEvents(db: Database.Database): void {
   ensureHandoffEvents(db)
 }
 
-export type EventFamily = "job" | "handoff" | "work" | "signal"
+export type EventFamily = "job" | "handoff" | "work" | "signal" | "machine"
 
 /** A fact the daemon writes itself (job and hand-off rows come from the
  *  triggers). */

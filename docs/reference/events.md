@@ -92,6 +92,7 @@ Some events are facts that work can wait for. The daemon writes each one to the 
 | `handoff.answered` | the hand-off ends: answered, waiting, failed or lost |
 | `issue.commented`, `issue.labeled`, `mr.commented`, `mr.labeled` | a note or label change reaches this machine's GitLab webhook (GitHub isn't covered yet) |
 | `signal.<name>` | a workflow signal is emitted |
+| `machine.on_battery`, `machine.battery_low`, `machine.battery_ok` | the [battery sensor](./config-automation.md#battery-events) sees the machine go on battery, run low or get power back. These arrive with `kind` `custom`, like the other `machine.*` events |
 
 Job rows are kept for 90 days and other rows for 30. Run events (`task:started` and the like) are not written there.
 

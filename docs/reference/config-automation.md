@@ -209,6 +209,24 @@ Readers the daemon checks on a timer, with no model: `sensors.<id>`. The only bu
 
 A failed push is tried again at the next reading and the result is logged. Each wake is a row in the run history with `kind: "sensor"`. Settings › Schedules shows each sensor with its last reading and wakes.
 
+### Battery events
+
+A battery sensor also says what happened as events, so any agent can [follow them](/automations/event-subscriptions) without being a level's `target`. Each one has the sensor's id as its `ref`.
+
+| Event | Sent when |
+|---|---|
+| `machine.on_battery` | the machine starts running on battery |
+| `machine.battery_low` | the charge goes under a level's `below` line: once per line, going down. When the first reading is already under several lines, once for the lowest |
+| `machine.battery_ok` | the machine is back on power |
+
+To wake an agent when the battery runs low, add this to the agent in `agentx.json`:
+
+```json
+"subscriptions": [{ "kinds": ["machine.battery_low"], "delivery": "wake" }]
+```
+
+The levels still wake their targets and send their pushes as before. The lines a sensor puts on the Hub under the name `sensor.<id>` also stay for this release; use the `machine.*` names for anything new.
+
 ```json
 "sensors": {
   "battery": {
