@@ -61,6 +61,20 @@ export function ensureJobEvents(db: Database.Database): void {
       CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id, seq);
       CREATE INDEX IF NOT EXISTS idx_job_events_unpublished ON job_events(seq) WHERE published_at IS NULL;
 
+      -- Moves the state table refused (#3194 PR 1c): kept through restarts
+      -- and not pruned with job_events, so the enforcement decision reads
+      -- a count over the whole shadow week (src/jobs/transition.ts).
+      CREATE TABLE IF NOT EXISTS job_refused_moves (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL,
+        from_state TEXT,
+        to_state TEXT,
+        by TEXT NOT NULL,
+        why TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_job_refused_moves_at ON job_refused_moves(at);
+
       DROP TRIGGER IF EXISTS trg_job_state_outbox;
       CREATE TRIGGER trg_job_state_outbox AFTER UPDATE OF job_state ON requests
       WHEN OLD.job_state IS NOT NEW.job_state

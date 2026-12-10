@@ -163,6 +163,7 @@ describe("job state table", () => {
   it("names every state, and final states only reopen", () => {
     expect(Object.keys(JOB_MOVES).sort()).toEqual([...JOB_STATES].sort())
     // #3194 PR 1b: a reopen, the owner asked on close, the owner check failed.
+    expect(JOB_MOVES.blocked).toContain("continue")
     expect(JOB_MOVES.done).toEqual(["working", "waiting", "blocked"])
     expect(JOB_MOVES.dropped).toEqual(["working", "waiting", "blocked"])
   })

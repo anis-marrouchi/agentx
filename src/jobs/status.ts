@@ -72,6 +72,8 @@ export function statusLine(job: JobRecord, facts: JobFacts, now: number): string
     const there = job.peer && job.note?.startsWith("there: ") ? ` (${job.note})` : ""
     return `waiting on ${job.waitingOn}${job.until !== null ? ` until ${clock(job.until, now)}` : ""}${there}`
   }
+  // A request waiting on someone else, checked at its due time (#3194 PR 1c).
+  if (job.state === "waiting" && job.wakeAt !== null) return `waiting, checked at ${clock(job.wakeAt, now)}`
   // Open, and nothing holds it: what the minute check marks as stalled.
   return `nobody on it, ${stallReason(job, facts, now)}`
 }
