@@ -211,6 +211,8 @@ import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
 import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { fullRunHandOver, requestHandOver } from "@/jobs/lean-wake"
+import { toDeclaration } from "@/jobs/run-state-ledger"
 import { MAX_NOTICES } from "@/agents/notices"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
@@ -1016,11 +1018,22 @@ export class AgentXDaemon {
               // A job wake is the agent's wake run too: request wakes due
               // in the window after it are held for its next run (#2891).
               this.requestGate().noteWake(job.assignee)
+              const context = job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job)
               return this.registry.execute({
                 agentId: job.assignee, message: text,
                 // A job a lean wake handed over runs as `job-full` (#2891 cut 2).
-                context: markWakeKind(job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job), jobWakeKind(job)),
-              }).then((res) => ({ error: res.error }))
+                context: markWakeKind(context, jobWakeKind(job)),
+              }).then((res) => {
+                // A chat whose state the registry does not check (an owner's
+                // request runs in its pick-up chat) still hands over: the
+                // daemon writes the run's [full run] on the job (cut 2b).
+                const handOver = needsJobState(this.config.jobState, context.channel) ? null : fullRunHandOver(res)
+                if (handOver) {
+                  const now = Date.now()
+                  if (requests.jobs.declare(job.id, toDeclaration(handOver, now), { now })) this.log(`[jobs] ${job.id}: lean wake handed it over for a full run`)
+                }
+                return { error: res.error }
+              })
             },
             hasAgent: (id) => !!this.registry.getAgent(id),
             // Its other chats' latest notes (#2467 item 10); the chat the
@@ -4300,6 +4313,14 @@ export class AgentXDaemon {
       context: markWakeKind(pickupContext(r.id), kind),
     }).then((res) => {
       if (pickupEnded(requests.store, r, res, Date.now(), agentId)) this.log(`[requests] ${r.id}: could not hand it back to ${agentId}: ${res.error}`)
+      // A lean request wake handed the work over (#2891 cut 2b): the same
+      // wake again at once, as `<kind>-full`, which no row moves.
+      const full = requestHandOver(kind, text, res)
+      if (!full) return
+      const open = requests.store.get(r.id)
+      if (!open || !OPEN_STATES.includes(open.state as OpenState)) return
+      this.log(`[requests] ${r.id}: lean ${kind} wake of ${agentId} handed it over for a full run`)
+      this.tellRequestAgent(requests, agentId, full.text, open, full.kind)
     }).catch((e: any) => {
       pickupEnded(requests.store, r, { error: e?.message ?? String(e) }, Date.now(), agentId)
       this.log(`[requests] ${r.id}: turn on ${agentId} failed: ${e?.message ?? e}`)

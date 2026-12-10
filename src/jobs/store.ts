@@ -454,6 +454,13 @@ export class JobStore {
     ).run(now, id, dueBy).changes > 0
   }
 
+  /** Sets the job's note and nothing else. A full run takes its
+   *  `[full run]` mark off as it starts (#2891 cut 2b, jobs/lean-wake.ts). */
+  setNote(id: string, note: string | null): boolean {
+    return this.db.prepare(`UPDATE requests SET job_note = ? WHERE id = ? AND ${OPEN_ROW}`)
+      .run(note === null ? null : clip(note, JOB_NOTE_MAX), id).changes > 0
+  }
+
   /** The agent's last batched wake (#2891): when, and the job it ran in. */
   lastBatch(agentId: string): { at: number; leadId: string } | null {
     const r = this.db.prepare("SELECT at, lead_id FROM job_wake_batches WHERE agent_id = ?").get(agentId) as { at: number; lead_id: string } | undefined

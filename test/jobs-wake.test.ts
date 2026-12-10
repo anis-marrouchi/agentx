@@ -922,6 +922,31 @@ describe("batched wakes, one run per agent per window (#2891)", () => {
     expect(jobs.get("job-2")!.wakeAt).toBe(clock - 5 * MIN + HOUR)
   })
 
+  it("a full run takes the mark off the job's note as it starts, so it is not woken as a full run again (#2891 cut 2b)", async () => {
+    due("job-1", {}, "write the fix [full run]")
+    expect(wake.tick().woken).toBe(1)
+    await flush()
+    // The run read the note as it was: the hand-over line, and job-full.
+    expect(started[0].text).toContain("handed it over for a full run")
+    expect(started[0].text).toContain("Why you are woken now: write the fix [full run]")
+    // The stored note lost the mark; the next wake is a lean `job` one.
+    expect(jobs.get("job-1")!.note).toBe("write the fix")
+    expect(jobWakeKind(jobs.get("job-1")!)).toBe("job")
+    // A job with no other words than the mark keeps no note.
+    due("job-2", {}, "[full run]")
+    clock += HOUR
+    wake.tick(); await flush()
+    expect(jobs.get("job-2")!.note).toBeNull()
+  })
+
+  it("a full run that could not start is armed again with its mark (#2891 cut 2b)", async () => {
+    startError = "the agent's limit holds"
+    due("job-1", {}, "write the fix [full run]")
+    wake.tick(); await flush()
+    expect(jobs.get("job-1")).toMatchObject({ state: "continue", note: "write the fix [full run]" })
+    expect(jobWakeKind(jobs.get("job-1")!)).toBe("job-full")
+  })
+
   it("waits while the last batched run is still on, even past its window", async () => {
     let finish!: () => void
     wake = new JobWake({

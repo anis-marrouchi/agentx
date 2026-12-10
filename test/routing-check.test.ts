@@ -67,6 +67,20 @@ describe("routing check (#2891)", () => {
     expect(c.verdict).toBe("keep")
   })
 
+  it("counts a lean request wake's <kind>-full hand-over the same way (#2891 cut 2b)", () => {
+    const row: CheckRow = { ...ROW, job: "wake:plan-nudge" }
+    for (let i = 0; i < 10; i++) {
+      run({ at: S + i * H, model: "claude-sonnet-5-5", chat: `req-${i}`, wake: "plan-nudge" })
+      if (i < 2) run({ at: S + i * H + 60_000, model: "claude-opus-5-5", chat: `req-${i}`, wake: "plan-nudge-full" })
+    }
+    // A real redo still counts: another wake on the agent's model.
+    run({ at: S + 9 * H + 60_000, model: "claude-opus-5-5", chat: "req-9", wake: "owner-words" })
+    const c = checkRow(db, row, NOW)
+    expect(c.handOvers).toBe(2)
+    expect(c.redos).toBe(1)
+    expect(c.redoKinds).toEqual({ "owner-words on claude-opus-5-5": 1 })
+  })
+
   it("says not applied when fresh runs stay on the old model; warm follow-ups do not count", () => {
     for (let i = 0; i < 10; i++) run({ at: S + i * H, model: "claude-sonnet-5-5" })
     for (let i = 0; i < 10; i++) run({ at: S + i * H + 1, model: "claude-opus-5-5" })

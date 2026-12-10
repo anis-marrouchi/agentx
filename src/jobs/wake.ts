@@ -1,7 +1,7 @@
 import { isQueued } from "@/agents/queued"
 import type { JobState as RunJobState } from "@/agents/run-state"
 import { ledgerFacts } from "./api"
-import { wantsFullRun } from "./lean-wake"
+import { wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
 import { toDeclaration } from "./run-state-ledger"
 import { isOwned, stallReason, type JobFacts } from "./status"
 import type { JobRecord, JobRun, JobStore } from "./store"
@@ -90,8 +90,11 @@ export function wokenJobId(ctx: object | undefined | null): string | undefined {
  *  task_traces.wake_kind, so each kind of wake is a job type of its own
  *  with its own numbers, instead of one lump of chat runs. */
 export type WakeKind =
-  | "job" | "job-full" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
+  | "job" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
   | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
+  /** A full run a lean wake handed over to (#2891 cut 2, cut 2b): job-full,
+   *  plan-nudge-full, pr-due-full, overdue-full, no-due-full. */
+  | FullRunKind
   /** The run that delivers request wakes held for the agent (#2891). */
   | "request-batch"
 
@@ -385,6 +388,10 @@ export class JobWake {
   private startWake(job: JobRecord, others: JobRecord[], settings: JobWakeSettings, result: WakeTickResult, now: number, taken = false): boolean {
     const { jobs, log } = this.deps
     if (!taken && !jobs.takeWake(job.id, now)) return false
+    // A full run takes the mark off the job's note as it starts (#2891
+    // cut 2b): if it ends with no new state, its next wake is not a full
+    // run again. The run reads the note as it was (`job`, below).
+    if (wantsFullRun(job.note)) jobs.setNote(job.id, withoutFullRun(job.note))
     this.startedAt.set(job.id, now)
     const runsBefore = jobs.runCount(job.id)
     result.woken++
