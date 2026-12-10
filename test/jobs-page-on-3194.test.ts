@@ -130,6 +130,17 @@ describe("the job ledger reply (#3194 S7)", () => {
     expect(one.job.on).toEqual([{ kind: "home", ref: "acme/shop#42" }])
   })
 
+  it("still sends the list when the wait lines cannot be read", () => {
+    db.exec("DROP TABLE handoffs; CREATE TABLE handoffs (id TEXT PRIMARY KEY)")
+    open("job-a")
+    wait("job-a", "a review")
+    const reply = jobsHubReply(db, JOBS_HUB_PATH, new URLSearchParams(), T0 + HOUR)
+    expect(reply.status).toBe(200)
+    const a = (reply.body as any).jobs.find((j: any) => j.id === "job-a")
+    expect(a).toBeTruthy()
+    expect(a.on).toBeUndefined()
+  })
+
   it("records an event wake as the last move", () => {
     open("job-a", { home: "https://gitlab.example.test/acme/shop/-/issues/42" })
     wait("job-a", "a review")
@@ -148,6 +159,11 @@ describe("the row's words (#3194 S7)", () => {
   it("says what wakes a waiting job, else its check time", () => {
     const s = jlMoves({ ...w, on: [{ kind: "handoff", ref: "dlg-1", who: "devops-agent" }, { kind: "job", ref: "job-k", who: "designer" }, { kind: "home", ref: "acme/shop#42" }] }, names, T0)
     expect(s).toMatch(/^Wakes when DevOps answers, or Designer's part ends, or a person comments on or labels acme\/shop#42; else it looks again at .+\.$/)
+  })
+
+  it("says any event on a ref its waiter names wakes it, not only a comment", () => {
+    const s = jlMoves({ ...w, on: [{ kind: "home", ref: "acme/shop#42" }, { kind: "ref", ref: "acme/shop!7" }] }, names, T0)
+    expect(s).toMatch(/^Wakes when a person comments on or labels acme\/shop#42, or something happens on acme\/shop!7; else it looks again at .+\.$/)
   })
 
   it("says plainly when no event wakes it", () => {
