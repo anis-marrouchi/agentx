@@ -397,6 +397,7 @@ import { EventWaker, noticeText, wakeMessage } from "@/events/wake"
 import { ListenerStore, listenerLine } from "@/events/listeners"
 import { WakeLog } from "@/events/wake-log"
 import { JobListeners } from "@/events/job-listeners"
+import { JobResume } from "@/events/job-resume"
 import { clampLimit, eventsForAgent } from "@/events/subscriptions"
 import { recentFeed, streamEnvelopes } from "@/events/feed-http"
 import { MeshFeedFollower } from "@/events/peer-feed"
@@ -1058,6 +1059,7 @@ export class AgentXDaemon {
             // agent's next run, no run of its own. Left for the next pass
             // while the agent's notices are full, so none pushes another out.
             tell: (agentId, text) => tellJobNotice(agentId, text),
+            resumeNow: () => this.config.events.jobResume !== false,
             log: this.log,
           })
           this.jobWake = jobWake
@@ -1279,7 +1281,7 @@ export class AgentXDaemon {
         this.registry.setJobStateListener((runIds, ev) => {
           const requests = this.requests
           if (!requests) return
-          recordRunState(requests.jobs, runIds, ev, Date.now())
+          recordRunState(requests.jobs, runIds, ev, Date.now(), { resumeNow: this.config.events.jobResume !== false })
           // A done also closes the run's own open request (#2081).
           if (ev.kind !== "stated" || ev.state.state !== "done") return
           const out = closeOnStatedDone(requests.store, runIds, ev.state.proof, Date.now(), {
@@ -3227,8 +3229,16 @@ export class AgentXDaemon {
         enabled: () => this.config.events.jobListeners !== false,
       })
       const stopJobs = jobs.attach(getAgentEventBus())
-      this.stopListeners = () => { stopJobs(); stopLog() }
-      this.log(`  Listeners: ${n} from agentx.json, waiting jobs ${this.config.events.jobListeners !== false ? "on" : "off"}, wake_log on`)
+      // A job that moved to continue is picked up by that event (PR 4),
+      // not by the next minute's check.
+      const stopResume = new JobResume({
+        wake: () => { this.jobWake?.wakeNow() },
+        isLocal: (e) => getAgentEventBus().isLocal(e),
+        enabled: () => this.config.events.jobResume !== false,
+        log: (msg) => this.log(msg),
+      }).attach(getAgentEventBus())
+      this.stopListeners = () => { stopResume(); stopJobs(); stopLog() }
+      this.log(`  Listeners: ${n} from agentx.json, waiting jobs ${this.config.events.jobListeners !== false ? "on" : "off"}, job resume ${this.config.events.jobResume !== false ? "on" : "off"}, wake_log on`)
     } catch (e: any) {
       this.log(`  Listeners: not available (${e?.message ?? e})`)
     }

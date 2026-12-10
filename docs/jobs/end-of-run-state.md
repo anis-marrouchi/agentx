@@ -65,7 +65,7 @@ The question for a state is a turn of its own. It does not change the result rec
 When the run belongs to a job in the jobs ledger, the state is written on that job:
 
 - `done` closes the job with its proof.
-- `continue` stores what is left and when to wake it. A time that is not an ISO date (such as "tonight") is kept in the note, and the job is looked at again after one hour.
+- `continue` stores what is left and when to wake it. With no time, or `now`, it is due at once, and the next run starts within seconds, unless the agent's [hourly batch](../automations/event-subscriptions.md) holds it. Any other time that is not an ISO date (such as "tonight") is kept in the note, and the job is looked at again after one hour. With `"events": { "jobResume": false }`, a `continue` with no time also waits one hour.
 - `waiting` stores who it waits on and until when. With no readable time, it is due after one hour.
 - `blocked` stores why.
 - A stalled job is marked `stalled`, and its requester counts as told: the answer they received says so.

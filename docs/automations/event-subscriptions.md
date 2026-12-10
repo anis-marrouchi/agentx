@@ -145,7 +145,9 @@ An agent can add its own standing listeners with the `agentx_listen` tool, witho
 - a person's note or label on its home issue or merge request (not AgentX's own);
 - any event whose `ref` the waiter names, for example `waiting on DevOps (dlg-mxhf7p06)`.
 
-The job moves to `continue`, and the job wake starts its run in the job's own chat within a minute, under the job's limits on wakes and cost. Its check time stays the backup. Turn this off with `"events": { "jobListeners": false }`.
+The job moves to `continue`, and that move starts its run in the job's own chat within seconds, under the job's limits on wakes and cost. Its check time stays the backup. Turn this off with `"events": { "jobListeners": false }`.
+
+**A job with more to do and nothing to wait for does not wait for a clock.** When a run ends its job as `continue` and names no time, the move itself (the `job.state` event) starts the next run. The hourly batch still applies: an agent that had a batched job wake in the last hour gets this one with its next batch. A `continue` that names a time sleeps until then. With `"events": { "jobResume": false }`, a `continue` with no time is looked at after one hour, and due wakes start at the daemon's check, once a minute.
 
 Every wake, from a subscription, a listener or a waiting job, is also written to the `wake_log` table (kept 30 days), with the listener that took it.
 

@@ -3196,6 +3196,10 @@ export const daemonConfigSchema = z.object({
      *  answer, its child job's end, a person on its home issue (#3194 PR 3,
      *  events/job-listeners.ts). Off: only its check time wakes it. */
     jobListeners: z.boolean().default(true),
+    /** A job whose run ends `continue` with no time is resumed by that
+     *  move's own job.state event (#3194 PR 4, events/job-resume.ts). Off:
+     *  it waits an hour, as before. A time it names is kept either way. */
+    jobResume: z.boolean().default(true),
   }).default({}),
   screen: screenSchema,
   mesh: meshConfigSchema.default({}),
