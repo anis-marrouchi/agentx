@@ -1690,6 +1690,16 @@ export const callsSchema = z.object({
      *  talk ended (2026-12-05). */
     pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
+  /** Quiet hours (#3256, Anis 2026-12-10): a call an agent places inside
+   *  this window (call request, call-back) does not ring. It is held and
+   *  rings at `end`. Only priority critical with a reason rings through,
+   *  and that is logged. A call the owner places is not held. */
+  quietHours: z.object({
+    enabled: z.boolean().default(true),
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("23:00"),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("07:00"),
+    timeZone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true } catch { return false } }, "unknown time zone").default("Africa/Tunis"),
+  }).default({}),
 }).default({})
 
 export type CallsConfig = z.infer<typeof callsSchema>

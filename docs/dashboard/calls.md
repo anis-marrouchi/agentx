@@ -206,12 +206,13 @@ To turn call-backs off: `agentx config set calls.callback.enabled false`.
 
 ## How an agent places a call
 
-Agents call through the `agentx_call_owner` tool, which AgentX gives them. Inside an agent's run, `agentx call request --reason "…"` does the same (add `--urgent` for something that can't wait).
+Agents call through the `agentx_call_owner` tool, which AgentX gives them. Inside an agent's run, `agentx call request --reason "…"` does the same (add `--urgent` for something that can't wait, or `--critical "<why>"` to ring in quiet hours).
 
 A call counts only when it comes from a turn of that agent that is running now. AgentX checks this against the runs it started, so an agent can't simply type another agent's name to get through your allowlist. This stops an agent from naming another by mistake. It isn't a security boundary between agents on the same Mac: every local agent runs as your user and can also edit `calls.allow`. It also means you can't place a call from your own terminal. To try it out, ask an agent to call you, as below.
 
 ## Focus, missed calls and limits
 
+- **Quiet hours (23:00 to 07:00 Tunis by default):** no agent call rings while you sleep, call-backs included. The call is held, `agentx call list` shows it as `later (held: quiet hours)`, the agent is told "held until 07:00, quiet hours", and it rings by itself at 07:00. Call-backs from the same agent in the night join it, so you get one call. `--urgent` does not ring through. Only a critical call with a reason (`--critical "<why>"`, or a call-back for a critical request) rings, and the daemon log records it. A call you place yourself is never held. Change the hours with `calls.quietHours`.
 - **Focus (Do Not Disturb), or the widget's hold switch:** a call that isn't urgent doesn't ring. It is recorded as a missed call, and you get a notice once Focus ends. Urgent calls ring anyway, the same way `agentx notify --urgent` does.
 - **AgentX Voice isn't running:** the call rings your phone. If you open AgentX Voice while the call is still ringing, the pill rings too.
 - **You are busy:** see [When you are already in a call](#when-you-are-already-in-a-call).
@@ -243,6 +244,9 @@ All settings are under `calls` in `agentx.json`:
 | `calls.callback.enabled` | `true` | The agent calls you back when a long request you asked for waits on you or needs you (done only when you said "call me when it's done"). See [When an agent calls you back](#when-an-agent-calls-you-back). |
 | `calls.callback.afterMinutes` | `3` | Requests shorter than this don't call back, unless you said "call me when it's done". |
 | `calls.callback.quietWhenFocus` | `true` | In Focus, a call-back doesn't ring: it is kept as missed and you are told when Focus ends. |
+| `calls.quietHours.enabled` | `true` | Hold agent calls in quiet hours; they ring when quiet hours end. |
+| `calls.quietHours.start` / `end` | `"23:00"` / `"07:00"` | The quiet window, `HH:MM` in `timeZone`. It may cross midnight. |
+| `calls.quietHours.timeZone` | `"Africa/Tunis"` | Time zone of `start` and `end`. |
 | `calls.callback.pauseAfterHangupSeconds` | `600` | After you hang up a call or end a live talk, a call-back waits this long before it rings; others join it. A critical request rings at once. `0` rings at once. |
 
 For example:

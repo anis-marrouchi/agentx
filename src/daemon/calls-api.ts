@@ -1,6 +1,7 @@
 // Calls an agent places to the owner, over HTTP (src/calls, #321).
 //
-//   POST /calls                 {agentId, reason, urgency?: "urgent",
+//   POST /calls                 {agentId, reason, urgency?: "urgent"|"critical",
+//                               criticalReason? (needed with critical),
 //                               kind?: "camera"}
 //                               with X-AgentX-Task, or X-AgentX-Channel +
 //                               X-AgentX-Chat: a running turn of agentId
@@ -11,7 +12,9 @@
 //                               agent); rang "in-talk": said in the open
 //                               live talk with the same agent, no ring;
 //                               202 held as a missed call (Focus)
-//                               {call, rang: false};
+//                               {call, rang: false}, or held until quiet
+//                               hours end (call.status "later", note
+//                               "held: quiet hours", #3256);
 //                               403 no such running turn, or not in
 //                               calls.allow; 409 one already in
 //                               progress; 429 over calls.maxPerHour
