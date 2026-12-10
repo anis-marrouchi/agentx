@@ -6,8 +6,9 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { JobStore, type JobRecord } from "../src/jobs/store"
 import { JobDoors } from "../src/jobs/doors"
-import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
+import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
 import type { JobFacts } from "../src/jobs/status"
+import { toDeclaration } from "../src/jobs/run-state-ledger"
 import { requestsConfigSchema } from "../src/daemon/config"
 
 const MIN = 60_000
@@ -901,6 +902,23 @@ describe("batched wakes, one run per agent per window (#2891)", () => {
     await flush()
     expect(started.map((s) => s.id)).toEqual(["job-1", "job-2"])
     expect(started[1].text).toContain("- job-3")
+  })
+
+  it("a job a lean wake handed over for a full run is woken at once, outside the window, as job-full (#2891 cut 2)", async () => {
+    due("job-1")
+    wake.tick(); await flush()
+    clock += 5 * MIN
+    // The lean run's hand-over: a continue state with the mark.
+    jobs.declare("job-1", toDeclaration({ state: "continue", left: "write the fix [full run]" }, clock), { now: clock })
+    due("job-2")
+    expect(wake.tick().woken).toBe(1)
+    await flush()
+    expect(started.map((s) => s.id)).toEqual(["job-1", "job-1"])
+    expect(started[1].text).toContain("handed it over for a full run")
+    expect(jobWakeKind(jobs.get("job-2")!)).toBe("job")
+    expect(jobWakeKind({ note: "write the fix [full run]" })).toBe("job-full")
+    // The other job still waits for the agent's next window.
+    expect(jobs.get("job-2")!.wakeAt).toBe(clock - 5 * MIN + HOUR)
   })
 
   it("waits while the last batched run is still on, even past its window", async () => {

@@ -210,7 +210,7 @@ import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
 import { dbFacts } from "@/jobs/facts"
-import { DEFAULT_WAKE_SETTINGS, JobWake, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
 import { MAX_NOTICES } from "@/agents/notices"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
@@ -1017,7 +1017,9 @@ export class AgentXDaemon {
               // in the window after it are held for its next run (#2891).
               this.requestGate().noteWake(job.assignee)
               return this.registry.execute({
-                agentId: job.assignee, message: text, context: job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job),
+                agentId: job.assignee, message: text,
+                // A job a lean wake handed over runs as `job-full` (#2891 cut 2).
+                context: markWakeKind(job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job), jobWakeKind(job)),
               }).then((res) => ({ error: res.error }))
             },
             hasAgent: (id) => !!this.registry.getAgent(id),

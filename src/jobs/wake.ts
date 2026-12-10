@@ -1,6 +1,7 @@
 import { isQueued } from "@/agents/queued"
 import type { JobState as RunJobState } from "@/agents/run-state"
 import { ledgerFacts } from "./api"
+import { wantsFullRun } from "./lean-wake"
 import { toDeclaration } from "./run-state-ledger"
 import { isOwned, stallReason, type JobFacts } from "./status"
 import type { JobRecord, JobRun, JobStore } from "./store"
@@ -70,6 +71,14 @@ export function markWake<T extends object>(ctx: T, jobId: string): T {
   return markWakeKind(Object.assign(ctx, { [WAKE_MARK]: jobId }), "job")
 }
 
+/** The wake kind of a job's wake run (#2891 cut 2): `job-full` when a
+ *  lean wake handed the job over for a full run (lean-wake.ts). No
+ *  job → model row names `wake:job-full`, so that run is on the agent's
+ *  own model. */
+export function jobWakeKind(job: Pick<JobRecord, "note">): WakeKind {
+  return wantsFullRun(job.note) ? "job-full" : "job"
+}
+
 /** The job this run was started to wake, when the daemon started it. */
 export function wokenJobId(ctx: object | undefined | null): string | undefined {
   const id = ctx ? (ctx as Record<symbol, unknown>)[WAKE_MARK] : undefined
@@ -80,7 +89,7 @@ export function wokenJobId(ctx: object | undefined | null): string | undefined {
  *  task_traces.wake_kind, so each kind of wake is a job type of its own
  *  with its own numbers, instead of one lump of chat runs. */
 export type WakeKind =
-  | "job" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
+  | "job" | "job-full" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
   | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
   /** The run that delivers request wakes held for the agent (#2891). */
   | "request-batch"
@@ -131,6 +140,7 @@ export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWak
   ]
   if (job.home) lines.push("", `Where the work lives: ${job.home.link}`)
   if (job.note) lines.push("", `Why you are woken now: ${job.note}`)
+  if (wantsFullRun(job.note)) lines.push("", "A lean check of this job handed it over for a full run: do the work now.")
   // What was said about it in its other chats (#2467 item 10).
   if (notes) lines.push("", notes)
   if (batch) lines.push("", batch)
@@ -287,7 +297,8 @@ export class JobWake {
     const byAgent = new Map<string, JobRecord[]>()
     for (const job of this.wakeable(settings, result, now)) {
       // An owner's request is never held for a batch.
-      if (!window || job.ownerRequest) { this.startWake(job, [], settings, result, now); continue }
+      // Nor is a job a lean wake handed over for a full run (#2891 cut 2).
+      if (!window || job.ownerRequest || wantsFullRun(job.note)) { this.startWake(job, [], settings, result, now); continue }
       byAgent.set(job.assignee, [...(byAgent.get(job.assignee) ?? []), job])
     }
     // One wake run per agent per window (#2891): it lists the agent's other
