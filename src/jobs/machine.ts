@@ -1,4 +1,4 @@
-import { JOB_STATES, type JobState } from "./store"
+import { JOB_STATES, type JobState } from "./columns"
 
 // --- The job state machine (#3194 section 10) ---
 //
@@ -44,3 +44,9 @@ export function checkMove(from: string | null, to: string | null): MoveCheck {
 export function isJobState(s: string): s is JobState {
   return (JOB_STATES as readonly string[]).includes(s)
 }
+
+
+// The request state as a projection of the job state (#3194 v2.1/v2.2):
+// the one SQL source lives in ./request-label, which imports nothing, so
+// the request store can use it without an import cycle.
+export { REQUEST_KINDS, requestLabelSql, requestKindSql, type RequestKind } from "./request-label"

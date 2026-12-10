@@ -233,7 +233,8 @@ describe("the owner's turn", () => {
     expect(jobs.byRun("w1")!.id).toBe("req-o1")
     // Back to its request's own state: no wake left that nobody holds.
     expect(jobs.get("req-o1")).toMatchObject({ state: "working", wakeAt: null, note: null })
-    expect(db.prepare("SELECT job_state FROM requests WHERE id = 'req-o1'").pluck().get()).toBeNull()
+    // Never NULL on a request row (#3194): the job state its own state reads as.
+    expect(db.prepare("SELECT job_state FROM requests WHERE id = 'req-o1'").pluck().get()).toBe("working")
     end("w1", wakeRun)
     // The agent gave a new due time: it gets its own wake.
     expect(requests.armDueWake("req-o1", clock + 2 * HOUR, "It is due now", clock)).toBe(true)

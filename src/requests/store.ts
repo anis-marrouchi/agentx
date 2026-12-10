@@ -10,6 +10,8 @@ import type { QaFilter, QaRecord, QaVerdict } from "./qa"
 import type { GoalRequest, GoalSummary, RequestGoal } from "./goals"
 import { readStanding, type StandingOrder } from "./standing"
 import { projectOf } from "./project"
+import { ensureRequestProjection } from "./projection"
+import { transition } from "@/jobs/transition"
 import { logger } from "@/utils/logger"
 
 // --- Open requests: what a person asked for that is not finished (#356) ---
@@ -390,6 +392,8 @@ export function ensureRequestTables(db: Database.Database): void {
   // time on the row, unless that one is later than the push (a push is never
   // ahead of its due time), which is a due time set since by older code.
   db.exec("UPDATE requests SET due_pushed_for = due_at WHERE due_pushed_at IS NOT NULL AND due_pushed_for IS NULL AND due_at IS NOT NULL AND due_at <= due_pushed_at")
+  // The request state as a projection of the job state, in shadow (#3194).
+  ensureRequestProjection(db)
 }
 
 /** For readers: a database without the table has no requests, and reading
@@ -402,7 +406,9 @@ function toRecord(r: any): RequestRecord {
   return {
     id: r.id, state: r.state, channel: r.channel, chatId: r.chat_id, sender: r.sender ?? null, person: r.person ?? null,
     agentId: r.agent_id, text: r.text, createdAt: r.created_at, updatedAt: r.updated_at, stateChangedAt: r.state_changed_at ?? null,
-    attentionReason: r.attention_reason ?? null, notifiedAt: r.notified_at ?? null,
+    // The due line of a request waiting on the owner (#3194 S10) is shown
+    // where it always was; it no longer makes the row "needs attention".
+    attentionReason: r.attention_reason ?? (r.state === "waiting_owner" ? r.due_line ?? null : null), notifiedAt: r.notified_at ?? null,
     question: r.question ?? null, closedAt: r.closed_at ?? null,
     evidence: r.evidence ?? null, closeReason: r.close_reason ?? null, closedBy: r.closed_by ?? null,
     ownerCheck: r.owner_check ?? null, ownerCheckNote: r.owner_check_note ?? null, ownerNote: r.owner_note ?? null, noteSaid: !!r.note_said,
@@ -498,6 +504,40 @@ const STATE_CHANGED = "state_changed_at = CASE WHEN state IS ? THEN state_change
  *  request moves on: their reply, their chat, a new question. */
 const ASK_ENDS = `owner_check = CASE WHEN owner_check = '${OWNER_ASKED}' THEN '${OWNER_ANSWERED}' ELSE owner_check END`
 
+// --- Each request move writes its job state in the same UPDATE (#3194 v2.2) ---
+// `state` is read from the job state (src/jobs/request-label.ts); until it
+// is read-only, every writer here keeps the two in step, and the drift
+// trigger (projection.ts) counts any write that does not.
+/** In progress: a run's working or continue stays, anything else is working. */
+/** The owner picked it up or handed it on: the note of a block or a stall
+ *  a run's job state put on it goes with the hold (it was liftJobHold,
+ *  which set the job state to NULL; a request row never has none now). */
+const LIFT_HOLD_NOTE = "job_note = CASE WHEN job_state IN ('blocked', 'stalled') THEN NULL ELSE job_note END"
+/** The daemon's own resend (#1542) is not the owner's word: a block or a
+ *  stall a run declared stands (the drift table counts that row until
+ *  PR 1c writes the label from the job store's moves). */
+const RESEND_KEEPS_HOLD = `job_state = CASE
+  WHEN declared_at IS NOT NULL AND job_state IN ('blocked', 'stalled') THEN job_state
+  WHEN job_state IN ('working', 'continue') THEN job_state
+  ELSE 'working' END`
+const JOB_IN_PROGRESS = `job_state = CASE WHEN job_state IN ('working', 'continue') THEN job_state ELSE 'working' END,
+  waiting_on = NULL, stalled_at = NULL, requester_told_at = NULL`
+/** Waiting on the owner. A wake set for the work is spent: the owner's
+ *  answer moves it on, and the request's own due checks hold it. */
+const JOB_WAITING_OWNER = "job_state = 'waiting', waiting_on = 'owner', wake_at = NULL, stalled_at = NULL, due_line = NULL"
+/** Waiting on someone else: who it is stays as the run named it. */
+const JOB_WAITING_OTHER = "job_state = 'waiting', waiting_on = CASE WHEN waiting_on = 'owner' THEN NULL ELSE waiting_on END, stalled_at = NULL"
+/** Needs attention: a flag. A state a run declared stays; a request move's
+ *  own working or continue becomes blocked: what JOB_STATE_SQL read it as
+ *  before (#3194), so the job readers see no change. */
+const JOB_ATTENTION = `job_state = CASE
+  WHEN declared_at IS NOT NULL AND job_state IN ('working', 'continue', 'waiting', 'blocked', 'stalled') THEN job_state
+  WHEN job_state IN ('waiting', 'blocked', 'stalled') THEN job_state
+  ELSE 'blocked' END`
+/** Closed. `declined` tells a decline from a drop (both are dropped). */
+const jobClosed = (state: ClosedState) =>
+  `job_state = '${state === "done" ? "done" : "dropped"}', declined = ${state === "declined" ? 1 : 0}, wake_at = NULL, due_line = NULL`
+
 export class RequestStore {
   /** Seen once: the job store's columns are on the table (`armDueWake`). */
   private jobColumns = false
@@ -515,8 +555,8 @@ export class RequestStore {
     // Owed to whoever asked: the known person, else the sender (#1039).
     const owedTo = input.person ?? input.sender ?? null
     this.db.prepare(
-      `INSERT OR IGNORE INTO requests (id, state, channel, chat_id, sender, person, agent_id, text, created_at, updated_at, state_changed_at, owed_to, project)
-       VALUES (?, 'candidate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO requests (id, state, kind, channel, chat_id, sender, person, agent_id, text, created_at, updated_at, state_changed_at, owed_to, project)
+       VALUES (?, 'candidate', 'candidate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(input.id, input.channel, input.chatId, input.sender ?? null, input.person ?? null, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, owedTo, projectOf(input))
     this.link(input.id, "run", input.runId, input.now)
   }
@@ -528,8 +568,8 @@ export class RequestStore {
     owedBy?: string | null; dueAt?: number | null; closeWhen?: CloseWhen | null; home?: RequestHome | null; now: number
   }): void {
     this.db.prepare(
-      `INSERT INTO requests (id, state, channel, chat_id, agent_id, text, created_at, updated_at, state_changed_at, owed_to, owed_by, promise, due_at, close_when, home_kind, home_link, project)
-       VALUES (?, 'in_progress', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+      `INSERT INTO requests (id, state, kind, job_state, channel, chat_id, agent_id, text, created_at, updated_at, state_changed_at, owed_to, owed_by, promise, due_at, close_when, home_kind, home_link, project)
+       VALUES (?, 'in_progress', 'request', 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
     ).run(
       input.id, input.channel, input.chatId, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, input.owedTo,
       input.owedBy ?? null, input.dueAt ?? null, input.closeWhen ? JSON.stringify(input.closeWhen) : null,
@@ -545,8 +585,8 @@ export class RequestStore {
    *  requests check gives it to the agent as a new turn. */
   addWallPost(input: { id: string; agentId: string; text: string; now: number }): void {
     this.db.prepare(
-      `INSERT INTO requests (id, state, channel, chat_id, sender, agent_id, text, created_at, updated_at, state_changed_at, owed_to, pickup_at, project)
-       VALUES (?, 'in_progress', ?, 'owner', 'owner', ?, ?, ?, ?, ?, 'owner', ?, ?)`,
+      `INSERT INTO requests (id, state, kind, job_state, channel, chat_id, sender, agent_id, text, created_at, updated_at, state_changed_at, owed_to, pickup_at, project)
+       VALUES (?, 'in_progress', 'request', 'working', ?, 'owner', 'owner', ?, ?, ?, ?, ?, 'owner', ?, ?)`,
     ).run(input.id, WALL_CHANNEL, input.agentId, input.text.slice(0, TEXT_MAX), input.now, input.now, input.now, input.now,
       projectOf({ channel: WALL_CHANNEL, chatId: "owner", text: input.text }))
   }
@@ -719,8 +759,14 @@ export class RequestStore {
     // The job columns come with the job store; without it there is no wake.
     if (!this.hasJobColumns()) return false
     return this.db.prepare(
+      // A request's own move writes `waiting` on a wait on someone else
+      // now (#3194): one no run declared is armed as before. Its state
+      // stays waiting_other, so the label reads it as in progress until
+      // the job store's moves write the label too (PR 1c): the drift
+      // table counts it meanwhile.
       `UPDATE requests SET job_state = 'continue', wake_at = ?, job_note = ?, updated_at = ?
-       WHERE id = ? AND state IN ('in_progress', 'waiting_other') AND COALESCE(job_state, 'working') = 'working' AND wake_at IS NULL`,
+       WHERE id = ? AND kind = 'request' AND ((state = 'in_progress' AND COALESCE(job_state, 'working') = 'working')
+         OR (state = 'waiting_other' AND COALESCE(job_state, 'waiting') IN ('working', 'waiting') AND declared_at IS NULL)) AND wake_at IS NULL`,
     ).run(at, note.slice(0, 1000), now, id).changes > 0
   }
 
@@ -746,7 +792,7 @@ export class RequestStore {
       `UPDATE requests SET
          due_pushed_at = CASE WHEN due_at IS ? THEN due_pushed_at ELSE NULL END,
          due_pushed_for = CASE WHEN due_at IS ? THEN due_pushed_for ELSE NULL END,
-         attention_reason = CASE WHEN state = 'waiting_owner' AND due_at IS NOT ? THEN NULL ELSE attention_reason END,
+         due_line = CASE WHEN due_at IS NOT ? THEN NULL ELSE due_line END,
          due_at = ?, updated_at = ? WHERE id = ?`,
     ).run(loop.dueAt, loop.dueAt, loop.dueAt, loop.dueAt, now, id)
     if (loop.closeWhen !== undefined) {
@@ -790,7 +836,7 @@ export class RequestStore {
     // Open jobs from other doors too (#2555), when asked: only the recent
     // ones, so a backlog never turns into a long run of model calls.
     const jobs = jobsSince === undefined ? ""
-      : ` OR (state = 'job' AND job_state IN ('working', 'continue', 'waiting', 'blocked', 'stalled') AND created_at >= ?)`
+      : ` OR (kind = 'job' AND job_state IN ('working', 'continue', 'waiting', 'blocked', 'stalled') AND created_at >= ?)`
     const tried = retry
       ? `(headline_tried_at IS NULL OR (headline_tried_at <= ? AND COALESCE(headline_tries, 1) < ?))`
       : "headline_tried_at IS NULL"
@@ -821,7 +867,7 @@ export class RequestStore {
   /** Moves a request to a project, or to "No project" with null (#2587).
    *  Open or closed alike; not a touch. False: no such request. */
   setProject(id: string, project: string | null): boolean {
-    return this.db.prepare("UPDATE requests SET project = ? WHERE id = ? AND state NOT IN ('candidate', 'job')").run(project, id).changes > 0
+    return this.db.prepare("UPDATE requests SET project = ? WHERE id = ? AND kind = 'request'").run(project, id).changes > 0
   }
 
   /** How many requests in these states each project has (#2587), most
@@ -943,10 +989,10 @@ export class RequestStore {
     const text = evidence.trim().slice(0, CHECK_EVIDENCE_MAX) || "the check was met"
     const proof: Proof = { kind: "check", value: text, ranAt: now }
     const closed = this.db.prepare(
-      `UPDATE requests SET state = 'done', closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = NULL,
+      `UPDATE requests SET state = 'done', ${jobClosed("done")}, closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = NULL,
          checked_at = ?, verified_at = ?, verify_state = 'verified', verify_detail = ?, proof = ?,
          closed_by = 'check', owner_check = 'pending', owner_check_at = NULL, owner_check_note = NULL
-       WHERE id = ? AND state != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)}) AND ${NOT_STANDING}`,
+       WHERE id = ? AND kind != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)}) AND ${NOT_STANDING}`,
     ).run(now, now, now, text, now, now, text, JSON.stringify(proof), id, ...CLOSED_STATES).changes > 0
     if (closed) {
       this.typeIfMissing(id)
@@ -1086,7 +1132,7 @@ export class RequestStore {
     const { id, dueAt, agentId } = request
     if (dueAt === null) return false
     const { changes } = this.db.prepare(
-      `UPDATE requests SET attention_reason = ?, due_pushed_at = ?, due_pushed_for = due_at
+      `UPDATE requests SET due_line = ?, due_pushed_at = ?, due_pushed_for = due_at
        WHERE id = ? AND state = 'waiting_owner' AND due_at = ?
          AND (due_pushed_for IS NULL OR due_pushed_for != due_at)`,
     ).run(line.slice(0, TEXT_MAX), now, id, dueAt)
@@ -1101,14 +1147,14 @@ export class RequestStore {
   /** A row that is only a job (state 'job', #1861) is not a request: the
    *  job store reads those. */
   get(id: string): RequestRecord | null {
-    const row = this.db.prepare("SELECT * FROM requests WHERE id = ? AND state != 'job'").get(id)
+    const row = this.db.prepare("SELECT * FROM requests WHERE id = ? AND kind != 'job'").get(id)
     return row ? toRecord(row) : null
   }
 
   /** The request a run, delegation or card belongs to. Never a job row. */
   byLink(kind: LinkKind, ref: string): RequestRecord | null {
     const row = this.db.prepare(
-      "SELECT r.* FROM requests r JOIN request_links l ON l.request_id = r.id WHERE l.kind = ? AND l.ref = ? AND r.state != 'job'",
+      "SELECT r.* FROM requests r JOIN request_links l ON l.request_id = r.id WHERE l.kind = ? AND l.ref = ? AND r.kind != 'job'",
     ).get(kind, ref)
     return row ? toRecord(row) : null
   }
@@ -1347,7 +1393,7 @@ export class RequestStore {
     const state = verify?.state ?? "unverified"
     const text = verify?.detail ? `${detail} ${verify.detail}` : detail
     const settled = this.db.prepare(
-      `UPDATE requests SET state = 'done', closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = NULL,
+      `UPDATE requests SET state = 'done', ${jobClosed("done")}, closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = NULL,
          verified_at = COALESCE(?, verified_at), verify_state = ?, verify_detail = ?, closed_by = 'settle', owner_check = 'pending', owner_check_at = NULL, owner_check_note = NULL
        WHERE id = ? AND (state = 'in_progress' OR (state = 'needs_attention' AND ${settleableAttention("attention_reason")})) AND ${NOT_STANDING}`,
     ).run(now, now, now, evidence, state === "verified" ? now : null, state, text.slice(0, REASON_MAX), id).changes > 0
@@ -1400,11 +1446,12 @@ export class RequestStore {
    *  attention" so a later failure is raised again. Closed stays closed. */
   progress(id: string, now: number, state: "in_progress" | "waiting_other" = "in_progress"): void {
     // A need written for the owner's answer is met once work goes on (#1126).
-    this.db.prepare(
-      `UPDATE requests SET ${STATE_CHANGED}, state = ?, updated_at = ?, attention_reason = NULL, notified_at = NULL, question = NULL,
+    this.move(id, "request:progress",
+      `UPDATE requests SET ${STATE_CHANGED}, state = ?, kind = 'request', ${state === "in_progress" ? JOB_IN_PROGRESS : JOB_WAITING_OTHER},
+         updated_at = ?, attention_reason = NULL, notified_at = NULL, question = NULL, due_line = NULL,
          need = CASE WHEN state IN ('waiting_owner', 'needs_attention') THEN NULL ELSE need END, ${ASK_ENDS}
-       WHERE id = ? AND state != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})`,
-    ).run(state, now, state, now, id, ...CLOSED_STATES)
+       WHERE id = ? AND kind != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})`,
+      [state, now, state, now, id, ...CLOSED_STATES])
   }
 
   /** The next step is the owner's answer. What it needs from the owner is
@@ -1412,19 +1459,18 @@ export class RequestStore {
    *  unless the agent gives a new one (#1126). */
   waitOnOwner(id: string, question: string, now: number, need: string | null = null): void {
     const before = this.needsOwnerHooks.size ? this.get(id)?.state : undefined
-    this.db.prepare(
-      `UPDATE requests SET ${STATE_CHANGED}, state = 'waiting_owner', updated_at = ?, question = ?, need = ?, attention_reason = NULL, notified_at = NULL, ${ASK_ENDS}
-       WHERE id = ? AND state != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})`,
-    ).run("waiting_owner", now, now, question.slice(0, TEXT_MAX), need, id, ...CLOSED_STATES)
-    if (this.hasJobColumns()) {
-      this.db.prepare(
-        `UPDATE requests SET waiting_on = 'owner',
-           wake_at = CASE WHEN job_state = 'continue' THEN NULL ELSE wake_at END,
-           job_state = CASE WHEN job_state = 'continue' THEN 'working' ELSE job_state END
-         WHERE id = ? AND state = 'waiting_owner'`,
-      ).run(id)
-    }
+    this.move(id, "request:waitOnOwner",
+      `UPDATE requests SET ${STATE_CHANGED}, state = 'waiting_owner', kind = 'request', ${JOB_WAITING_OWNER},
+         updated_at = ?, question = ?, need = ?, attention_reason = NULL, notified_at = NULL, ${ASK_ENDS}
+       WHERE id = ? AND kind != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})`,
+      ["waiting_owner", now, now, question.slice(0, TEXT_MAX), need, id, ...CLOSED_STATES])
     if (before !== undefined && before !== "waiting_owner") this.needsOwner(id, "waiting_owner")
+  }
+
+  /** One move of a request row: its job state and its label in one
+   *  UPDATE, checked by transition() (#3194). True when the row changed. */
+  private move(id: string, by: string, sql: string, params: unknown[]): boolean {
+    return transition(this.db, { id, by, sql, params }).changed
   }
 
   private needsOwnerHooks = new Set<(r: RequestRecord, state: "waiting_owner" | "needs_attention") => void>()
@@ -1448,8 +1494,9 @@ export class RequestStore {
    *  raised a second time. */
   needsAttention(id: string, reason: string, now: number): boolean {
     const res = this.db.prepare(
-      `UPDATE requests SET state = 'needs_attention', updated_at = ?, state_changed_at = ?, attention_reason = ?, notified_at = NULL
-       WHERE id = ? AND state NOT IN ('needs_attention', 'job', ${placeholders(CLOSED_STATES.length)})`,
+      `UPDATE requests SET state = 'needs_attention', kind = 'request', ${JOB_ATTENTION}, updated_at = ?, state_changed_at = ?, attention_reason = ?, notified_at = NULL,
+         due_line = NULL
+       WHERE id = ? AND kind != 'job' AND state NOT IN ('needs_attention', 'job', ${placeholders(CLOSED_STATES.length)})`,
     ).run(now, now, reason.replace(/\s+/g, " ").trim().slice(0, REASON_MAX), id, ...CLOSED_STATES)
     if (res.changes > 0) {
       this.signal("request_stalled", id, reason, now)
@@ -1519,7 +1566,7 @@ export class RequestStore {
    *  closes it. Open requests only. Not a touch. */
   setStanding(id: string, order: StandingOrder): boolean {
     return this.db.prepare(
-      `UPDATE requests SET standing = ? WHERE id = ? AND state NOT IN ('candidate', 'job', ${placeholders(CLOSED_STATES.length)})`,
+      `UPDATE requests SET standing = ? WHERE id = ? AND kind = 'request' AND state NOT IN (${placeholders(CLOSED_STATES.length)})`,
     ).run(JSON.stringify(order), id, ...CLOSED_STATES).changes > 0
   }
 
@@ -1541,13 +1588,14 @@ export class RequestStore {
     // A close not made by the owner waits for the owner-words check.
     const check = by && by !== OWNER_BY ? "pending" : null
     // A standing order (noqta#807) is ended by the owner alone.
-    const res = this.db.prepare(
-      `UPDATE requests SET state = ?, closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = ?, proof = ?, close_kind = ?,
+    // A decline is the job state dropped with `declined` set, in the same
+    // UPDATE (#3194 S13), so it never reads as a drop.
+    const closed = this.move(id, `request:close:${state}`,
+      `UPDATE requests SET state = ?, kind = 'request', ${jobClosed(state)}, closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = ?, proof = ?, close_kind = ?,
          closed_by = ?, owner_check = ?, owner_check_at = NULL, owner_check_note = NULL
-       WHERE id = ? AND state != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})${by === OWNER_BY ? "" : ` AND ${NOT_STANDING}`}`,
-    ).run(state, now, now, now, state === "done" ? text.slice(0, REASON_MAX) : null, state === "done" ? null : text.slice(0, REASON_MAX), kept, kind,
-      by, check, id, ...CLOSED_STATES)
-    const closed = res.changes > 0
+       WHERE id = ? AND kind != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)})${by === OWNER_BY ? "" : ` AND ${NOT_STANDING}`}`,
+      [state, now, now, now, state === "done" ? text.slice(0, REASON_MAX) : null, state === "done" ? null : text.slice(0, REASON_MAX), kept, kind,
+        by, check, id, ...CLOSED_STATES])
     if (closed && state === "done") {
       // What opening its proof links found (#2122), before the done hooks
       // read it: a promise's fact says who checked it.
@@ -1590,7 +1638,7 @@ export class RequestStore {
   reopenForOwnerCheck(id: string, reason: string, now: number): boolean {
     const why = reason.replace(/\s+/g, " ").trim().slice(0, REASON_MAX)
     const reopened = this.db.prepare(
-      `UPDATE requests SET ${STATE_CHANGED}, state = 'needs_attention', closed_at = NULL, updated_at = ?, attention_reason = ?, notified_at = NULL,
+      `UPDATE requests SET ${STATE_CHANGED}, state = 'needs_attention', job_state = 'blocked', declined = 0, closed_at = NULL, updated_at = ?, attention_reason = ?, notified_at = NULL,
          owner_check = 'mismatch', owner_check_at = ?, owner_check_note = ?, deliverable_proofs = NULL, proof_asked_at = NULL,
          owner_reopens = COALESCE(owner_reopens, 0) + 1
        WHERE id = ? AND owner_check = 'pending' AND state IN (${placeholders(CLOSED_STATES.length)})`,
@@ -1627,7 +1675,7 @@ export class RequestStore {
   askOwnerOnClose(id: string, question: string, need: string, now: number): boolean {
     const q = question.replace(/\s+/g, " ").trim().slice(0, REASON_MAX)
     const asked = this.db.prepare(
-      `UPDATE requests SET ${STATE_CHANGED}, state = 'waiting_owner', closed_at = NULL, updated_at = ?, question = ?, need = ?,
+      `UPDATE requests SET ${STATE_CHANGED}, state = 'waiting_owner', ${JOB_WAITING_OWNER}, declined = 0, closed_at = NULL, updated_at = ?, question = ?, need = ?,
          attention_reason = NULL, notified_at = NULL, owner_check = '${OWNER_ASKED}', owner_check_at = ?, owner_check_note = ?
        WHERE id = ? AND owner_check = 'pending' AND state IN (${placeholders(CLOSED_STATES.length)})`,
     ).run("waiting_owner", now, now, q, need.slice(0, REASON_MAX), now, q, id, ...CLOSED_STATES).changes > 0
@@ -1650,7 +1698,7 @@ export class RequestStore {
 
   /** A candidate whose turn ended with nothing left to follow. */
   discardCandidate(id: string): boolean {
-    return this.db.prepare("DELETE FROM requests WHERE id = ? AND state = 'candidate'").run(id).changes > 0
+    return this.db.prepare("DELETE FROM requests WHERE id = ? AND kind = 'candidate'").run(id).changes > 0
   }
 
   /** Open requests, oldest first. */
@@ -1737,28 +1785,14 @@ export class RequestStore {
    *  it back on its own (#1542), only if it never did before, and marks it. */
   requestPickup(id: string, now: number, opts: { resend?: boolean } = {}): boolean {
     return this.db.transaction(() => {
-      const moved = this.db.prepare(
-        `UPDATE requests SET state = 'in_progress', updated_at = ?, state_changed_at = ?, attention_reason = NULL, notified_at = NULL, pickup_at = ?, need = NULL
-           ${opts.resend ? ", resent_at = ?" : ""}
+      const moved = this.move(id, opts.resend ? "request:resend" : "request:pickup",
+        `UPDATE requests SET state = 'in_progress', ${opts.resend ? RESEND_KEEPS_HOLD : `${LIFT_HOLD_NOTE}, ${JOB_IN_PROGRESS}`}, updated_at = ?, state_changed_at = ?, attention_reason = NULL, notified_at = NULL,
+           pickup_at = ?, need = NULL ${opts.resend ? ", resent_at = ?" : ""}
          WHERE id = ? AND state = 'needs_attention'${opts.resend ? " AND resent_at IS NULL" : ""}`,
-      ).run(now, now, now, ...(opts.resend ? [now] : []), id).changes > 0
+        [now, now, now, ...(opts.resend ? [now] : []), id])
       if (moved) this.supersedeHandBacks(id)
-      // Only the owner's word lifts a hold a run declared, not the resend.
-      if (moved && !opts.resend) this.liftJobHold(id)
       return moved
     })()
-  }
-
-  /** The owner picked the request up again or handed it on: a block or a
-   *  stall a run's job state put on it is lifted, so its job reads the
-   *  request's own state and the job's wake takes the pick-up (#1861),
-   *  under the job's caps, instead of a turn outside them. */
-  private liftJobHold(id: string): void {
-    if (!this.hasJobColumns()) return
-    this.db.prepare(
-      `UPDATE requests SET job_state = NULL, job_note = NULL, stalled_at = NULL, requester_told_at = NULL
-       WHERE id = ? AND state != 'job' AND job_state IN ('blocked', 'stalled')`,
-    ).run(id)
   }
 
   /** Takes back a pick-up mark another path took over (the job's wake,
@@ -1776,12 +1810,12 @@ export class RequestStore {
       // Asked whether an agent's close as superseded stands (#2082): a
       // reply is the owner's no, so the closed work goes back (#2126).
       const asked = (this.db.prepare("SELECT owner_check FROM requests WHERE id = ?").get(id) as { owner_check?: string | null } | undefined)?.owner_check === OWNER_ASKED
-      const moved = this.db.prepare(
-        `UPDATE requests SET ${STATE_CHANGED}, agent_id = ?, state = 'in_progress', updated_at = ?, attention_reason = NULL, notified_at = NULL,
-           question = NULL, need = NULL, pickup_at = ?, owner_note = ?, note_said = NULL, asked_agent = COALESCE(asked_agent, agent_id), ${PROOF_RESET}, ${ASK_ENDS}
+      const moved = this.move(id, "request:handOff",
+        `UPDATE requests SET ${STATE_CHANGED}, agent_id = ?, state = 'in_progress', ${LIFT_HOLD_NOTE}, ${JOB_IN_PROGRESS}, updated_at = ?, attention_reason = NULL, notified_at = NULL,
+           due_line = NULL, question = NULL, need = NULL, pickup_at = ?, owner_note = ?, note_said = NULL, asked_agent = COALESCE(asked_agent, agent_id), ${PROOF_RESET}, ${ASK_ENDS}
          WHERE id = ? AND state IN (${placeholders(OPEN_STATES.length)})`,
-      ).run("in_progress", now, agentId, now, now, note.trim().slice(0, max) || null, id, ...OPEN_STATES).changes > 0
-      if (moved) { this.supersedeHandBacks(id); this.liftJobHold(id) }
+        ["in_progress", now, agentId, now, now, note.trim().slice(0, max) || null, id, ...OPEN_STATES])
+      if (moved) this.supersedeHandBacks(id)
       if (moved && asked) this.ownerSentBack(id, note, now, max)
       return moved
     })()
@@ -1799,7 +1833,8 @@ export class RequestStore {
    *  up at the next check. How it was closed is kept until it closes again. */
   reopen(id: string, note: string, now: number, max = TEXT_MAX): boolean {
     const reopened = this.db.prepare(
-      `UPDATE requests SET ${STATE_CHANGED}, state = 'in_progress', closed_at = NULL, updated_at = ?, attention_reason = NULL, notified_at = NULL,
+      `UPDATE requests SET ${STATE_CHANGED}, state = 'in_progress', job_state = 'working', declined = 0, waiting_on = NULL, closed_at = NULL, updated_at = ?,
+         attention_reason = NULL, notified_at = NULL, due_line = NULL,
          question = NULL, need = NULL, pickup_at = ?, owner_note = ?, note_said = NULL, ${PROOF_RESET}
        WHERE id = ? AND state IN (${placeholders(CLOSED_STATES.length)})`,
     ).run("in_progress", now, now, now, note.trim().slice(0, max) || null, id, ...CLOSED_STATES).changes > 0
@@ -1830,7 +1865,7 @@ export class RequestStore {
   flowRows(since: number): Array<{ state: RequestState; createdAt: number; closeReason: string | null; resentAt: number | null }> {
     return this.db.prepare(
       `SELECT state, created_at AS createdAt, close_reason AS closeReason, resent_at AS resentAt
-       FROM requests WHERE created_at >= ? AND state NOT IN ('candidate', 'job') ORDER BY created_at, rowid`,
+       FROM requests WHERE created_at >= ? AND kind = 'request' ORDER BY created_at, rowid`,
     ).all(since) as any
   }
 

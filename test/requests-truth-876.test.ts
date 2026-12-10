@@ -348,7 +348,8 @@ describe("#2085: the due time of a request waiting on the owner", () => {
     db.prepare("UPDATE requests SET job_state = 'continue', wake_at = ? WHERE id = ?").run(due, ID)
     withJobs.waitOnOwner(ID, "Can I proceed?", 7_000)
     expect(db.prepare("SELECT waiting_on, job_state, wake_at FROM requests WHERE id = ?").get(ID))
-      .toEqual({ waiting_on: "owner", job_state: "working", wake_at: null })
+      // Waiting on the owner is the job state `waiting` now (#3194 v2.2), not working.
+      .toEqual({ waiting_on: "owner", job_state: "waiting", wake_at: null })
     expect(jobs.unheldCandidates().map((j) => j.id)).not.toContain(ID)
   })
 })
