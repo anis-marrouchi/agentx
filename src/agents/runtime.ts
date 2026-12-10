@@ -38,7 +38,7 @@ import type { AgentDef } from "@/daemon/config"
 import { noteCallUsage, type CallUsage } from "@/daemon/token-tracker"
 import type { SeededMessage } from "@/channels/types"
 import { getProcessRegistry } from "./process-registry-instance"
-import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, type ClaudeEffort, type ProcessHandle, type ProcessKey } from "./process-registry"
+import { RegistryCapExceeded, SUBAGENT_MODEL_ENV, withAutoCompactWindow,type ClaudeEffort, type ProcessHandle, type ProcessKey } from "./process-registry"
 import { TurnDeadlineExceeded, TurnInterrupted } from "./claude-process-factory"
 import { effectiveMcpConfig } from "./codegraph-bootstrap"
 import { resolveHttpHeaders, type McpPolicyFields } from "@/agent/mcp-policy"
@@ -1098,6 +1098,7 @@ export async function executeClaudeCode(
       // there (findBinary), so the run must too (#2143). Codex and OpenCode
       // get the same folders from buildRuntimeEnv.
       const childEnv = withToolPath(withOwnClaudeMd(claudeBillingEnv(withIsolationEnv(withCallerEnv(buildAgentEnv(agent.workspace), task), task), agent.billing), task.ownClaudeMd))
+      withAutoCompactWindow(childEnv, agent.autoCompactWindow)
       let killed = false
       const proc = execFile("claude", args, {
         cwd: task.cwd ?? agent.workspace,
@@ -1266,6 +1267,7 @@ export async function executeClaudeCodeStreaming(
     const streamTimeoutMs = Math.max(60_000, (agent.maxExecutionMinutes ?? 20) * 60_000)
     // withToolPath: `claude` in ~/.local/bin, as in the spawn path (#2143).
     const spawnEnv = withToolPath(withOwnClaudeMd(claudeBillingEnv(withIsolationEnv(withCallerEnv(buildAgentEnv(agent.workspace), task), task), agent.billing), task.ownClaudeMd))
+    withAutoCompactWindow(spawnEnv, agent.autoCompactWindow)
     const proc = execa("claude", args, {
       cwd: task.cwd ?? agent.workspace,
       timeout: streamTimeoutMs,
@@ -2439,6 +2441,7 @@ async function executeClaudeCodePersistent(
       extraArgs: task.claudeArgs,
       ownClaudeMd: task.ownClaudeMd,
       subagentModel: task.subagentModel,
+      autoCompactWindow: agent.autoCompactWindow,
     })
     wasFreshSpawn = registry.list().length > before
   } catch (e: any) {

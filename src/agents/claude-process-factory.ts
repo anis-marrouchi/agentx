@@ -15,6 +15,7 @@ import {
   type SpawnOptions,
   type TurnEvent,
   type TurnInput,
+  withAutoCompactWindow,
 } from "./process-registry"
 import { BackgroundTasks } from "./background-tasks"
 import { readManagedHash } from "./workspace-setup"
@@ -183,6 +184,7 @@ class ClaudeProcessHandle implements ProcessHandle {
     const log = this.log = factoryOpts.log ?? (() => {})
 
     const env = withOwnClaudeMd(claudeBillingEnv(withSubagentModel(persistentCallerEnv(withWorkspaceCliAccountEnv({ ...process.env }, opts.workspace), key), opts.subagentModel), opts.billing), opts.ownClaudeMd)
+    withAutoCompactWindow(env, opts.autoCompactWindow)
     this.child = spawn(binary, args, {
       cwd: opts.workspace,
       env,
