@@ -150,7 +150,9 @@ export function recordRun(
   const dir = tidyDir(store)
   mkdirSync(dir, { recursive: true })
   writeFileSync(resolve(dir, `${runId}.json`), JSON.stringify(run, null, 2) + "\n")
-  trimRuns(store, agent, opts.now ?? Date.now())
+  // Trim on the run's own clock: a log written at `at` must not be aged out
+  // by the wall clock in the same call (tests pin `at`; #3279 broke at NOW+14d).
+  trimRuns(store, agent, opts.now ?? Date.parse(at))
   return run
 }
 
