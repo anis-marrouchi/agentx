@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.414.3](https://github.com/anis-marrouchi/agentx/compare/v0.414.2...v0.414.3) (2026-12-10)
+
+
+### Performance Improvements
+
+* **requests:** lean plan-nudge, pr-due, overdue and no-due wakes hand over to a full run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) cut 2b) ([#3274](https://github.com/anis-marrouchi/agentx/issues/3274)) ([028e91e](https://github.com/anis-marrouchi/agentx/commit/028e91eb7acfc1ec33d6e89cf9e692ff73a4d42e))
+
 ## [0.414.2](https://github.com/anis-marrouchi/agentx/compare/v0.414.1...v0.414.2) (2026-12-10)
 
 
