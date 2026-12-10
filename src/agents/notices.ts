@@ -28,9 +28,29 @@ export const NOTICE_MAX_AGE_MS = 24 * 60 * 60_000
 /** Notices kept per agent; the oldest go first when it is full. */
 export const MAX_NOTICES = 20
 const NOTICE_CLIP = 1000
+const NOTICE_CLIP_MAX = 3000
 export const NOTICE_MARKER = "[agentx:notices"
 
-export interface Notice { id: string; from: string; text: string; at: number }
+export interface Notice {
+  id: string; from: string; text: string; at: number
+  /** One piece of work (#2891): a notice added with the same key replaces
+   *  this one and keeps its time, so a repeat does not stack or reset the
+   *  hold. */
+  key?: string
+  /** Work held for the next run rather than news (#2891): listed first,
+   *  under its own heading, and never pushed out by plain notices. */
+  act?: boolean
+  /** Listed first among the held work: a failed or blocked answer. */
+  first?: boolean
+}
+
+export interface AddOptions {
+  key?: string
+  act?: boolean
+  first?: boolean
+  /** Characters kept; default 1000, at most 3000. */
+  max?: number
+}
 
 export interface AgentNoticesOptions {
   now?: () => number
@@ -43,6 +63,9 @@ export interface AgentNoticesOptions {
 
 export class AgentNotices {
   private byAgent = new Map<string, Notice[]>()
+  /** Is this notice out of date at delivery (#2891)? Out of date ones are
+   *  dropped by take(). */
+  private stale: ((agentId: string, n: Notice) => boolean) | null = null
 
   constructor(private readonly opts: AgentNoticesOptions = {}) {
     if (opts.file) this.load(opts.file)
@@ -51,14 +74,37 @@ export class AgentNotices {
   private now(): number { return this.opts.now?.() ?? Date.now() }
   private log(msg: string): void { this.opts.log?.(msg) }
 
-  add(agentId: string, from: string, text: string): number {
+  add(agentId: string, from: string, text: string, opts: AddOptions = {}): number {
     const list = this.byAgent.get(agentId) ?? []
-    const id = randomBytes(6).toString("hex")
-    list.push({ id, from, text: text.length > NOTICE_CLIP ? text.slice(0, NOTICE_CLIP - 1) + "…" : text, at: this.now() })
-    while (list.length > MAX_NOTICES) list.shift()
+    const max = Math.min(Math.max(opts.max ?? NOTICE_CLIP, 100), NOTICE_CLIP_MAX)
+    const body = text.length > max ? text.slice(0, max - 1) + "…" : text
+    const same = opts.key ? list.findIndex((n) => n.key === opts.key) : -1
+    const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.act ? { act: true } : {}), ...(opts.first ? { first: true } : {}) }
+    if (same >= 0) list[same] = { ...list[same], from, text: body, ...extra }
+    else list.push({ id: randomBytes(6).toString("hex"), from, text: body, at: this.now(), ...extra })
+    // Full: the oldest plain notice goes first; held work only when all is work.
+    while (list.length > MAX_NOTICES) {
+      const plain = list.findIndex((n) => !n.act)
+      list.splice(plain >= 0 ? plain : 0, 1)
+    }
     this.byAgent.set(agentId, list)
     this.save()
     return list.length
+  }
+
+  /** Set the check that drops a notice out of date at delivery (#2891). */
+  setStale(fn: ((agentId: string, n: Notice) => boolean) | null): void {
+    this.stale = fn
+  }
+
+  /** Is a notice under `key` waiting for the agent? */
+  has(agentId: string, key: string): boolean {
+    return !!this.byAgent.get(agentId)?.some((n) => n.key === key)
+  }
+
+  /** Is held work (an act notice) waiting for the agent? */
+  hasWork(agentId: string): boolean {
+    return !!this.byAgent.get(agentId)?.some((n) => n.act)
   }
 
   count(agentId: string): number {
@@ -74,11 +120,23 @@ export class AgentNotices {
   /** Remove and return the agent's notices, as the text to put before a
    *  run's message, or "" when there are none. Saved before it returns. */
   take(agentId: string): string {
-    const list = this.byAgent.get(agentId)
-    if (!list?.length) return ""
+    const all = this.byAgent.get(agentId)
+    if (!all?.length) return ""
     this.byAgent.delete(agentId)
     this.save()
-    return formatNotices(list, this.now())
+    const list = all.filter((n) => !this.isStale(agentId, n))
+    if (list.length < all.length) this.log(`[notices] ${agentId}: dropped ${all.length - list.length} notice(s) out of date`)
+    return list.length ? formatNotices(list, this.now()) : ""
+  }
+
+  private isStale(agentId: string, n: Notice): boolean {
+    if (!this.stale) return false
+    try {
+      return this.stale(agentId, n)
+    } catch (e: any) {
+      this.log(`[notices] staleness check failed (${e?.message ?? e}); kept`)
+      return false
+    }
   }
 
   /** Drop what waits for an agent no longer in the config; the count dropped. */
@@ -120,7 +178,7 @@ export class AgentNotices {
         if (seen.has(n.id)) { bad++; continue }
         seen.add(n.id)
         if (this.now() - n.at > maxAge) { stale++; continue }
-        ok.push({ id: n.id, from: n.from, text: n.text, at: n.at })
+        ok.push({ id: n.id, from: n.from, text: n.text, at: n.at, ...(typeof n.key === "string" ? { key: n.key } : {}), ...(n.act === true ? { act: true } : {}), ...(n.first === true ? { first: true } : {}) })
       }
       ok.sort((a, b) => a.at - b.at)
       while (ok.length > MAX_NOTICES) ok.shift()
@@ -149,15 +207,24 @@ export class AgentNotices {
 }
 
 export function formatNotices(list: Notice[], now: number): string {
-  const lines = list.map((n) => {
+  const line = (n: Notice) => {
     const mins = Math.max(0, Math.round((now - n.at) / 60_000))
     return `- ${mins === 0 ? "just now" : `${mins} min ago`}, from ${n.from}: ${n.text.replace(/\s*\n\s*/g, " ")}`
-  })
-  return [
-    `${NOTICE_MARKER} count=${list.length}]`,
-    "For your information; these did not need a run of their own. Act on one only if it changes your work.",
-    ...lines,
-    "",
-    "",
-  ].join("\n")
+  }
+  const work = [...list.filter((n) => n.act && n.first), ...list.filter((n) => n.act && !n.first)]
+  const news = list.filter((n) => !n.act)
+  const out = [`${NOTICE_MARKER} count=${list.length}]`]
+  // Held work (#2891): it was batched into this run instead of a run each.
+  if (work.length) {
+    out.push(
+      `Work held for this run (${work.length}), instead of a run each. Handle each one now: check its request first, as it may have moved, then report it with agentx_request or agentx_job_state.`,
+      ...work.map(line),
+    )
+  }
+  if (news.length) {
+    if (work.length) out.push("")
+    out.push("For your information; these did not need a run of their own. Act on one only if it changes your work.", ...news.map(line))
+  }
+  out.push("", "")
+  return out.join("\n")
 }

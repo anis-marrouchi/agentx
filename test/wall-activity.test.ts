@@ -379,13 +379,13 @@ describe("Wall nav and phone bar, design #1451 frame 0", () => {
 describe("Wall build line, design #1451 frame 0 (#1444)", () => {
   const BUILD = { version: "0.182.0", commit: "4f2c9a1", startedAt: "2026-10-27T08:14:00Z", diskNewer: false, node: "node-a" }
 
-  it("shows the version, commit and since on the title row", async () => {
+  it("shows only the version on the title row; commit and since are in its hover (#2890 W6)", async () => {
     const w = openWall({ hash: "#page=activity", build: BUILD })
     await w.settle()
     const b = w.el("wall-build")
-    expect(b.innerHTML).toContain('<span class="wbl__v">0.182.0 · 4f2c9a1</span><span class="wbl__since">since ')
-    expect(b.innerHTML).not.toContain("Restart pending")
-    expect(b.title).toBe("The build the daemon is running, and when it started. Node: node-a")
+    expect(b.innerHTML).toBe('<span class="wbl__v">0.182.0</span>')
+    expect(b.innerHTML).not.toContain("4f2c9a1")
+    expect(b.title).toMatch(/^v0\.182\.0 · 4f2c9a1 · since .+\. The build the daemon is running, and when it started\. Node: node-a$/)
     expect(w.calls.filter((c) => c.url === "/api/node/build")).toHaveLength(1)
   })
 
@@ -394,7 +394,7 @@ describe("Wall build line, design #1451 frame 0 (#1444)", () => {
     await w.settle()
     const b = w.el("wall-build")
     expect(b.innerHTML).toContain('<span class="ax-badge ax-badge--warn wbl__stale" role="status">Restart pending</span>')
-    expect(b.title).toBe("The code on disk is newer than the running daemon. Restart the daemon to load it. Node: node-a")
+    expect(b.title).toMatch(/\. The code on disk is newer than the running daemon\. Restart the daemon to load it\. Node: node-a$/)
     expect(b.attrs.href).toBe("#page=live")
   })
 
@@ -411,7 +411,8 @@ describe("Wall build line, design #1451 frame 0 (#1444)", () => {
     await w.settle()
     ;(w.opts as any).build = null
     await w.tick()
-    expect(w.el("wall-build").innerHTML).toContain("0.182.0 · 4f2c9a1")
+    expect(w.el("wall-build").innerHTML).toContain('<span class="wbl__v">0.182.0</span>')
+    expect(w.el("wall-build").title).toContain("4f2c9a1")
     expect(w.el("wall-build").innerHTML).toContain('wbl__asof">as of ')
   })
 

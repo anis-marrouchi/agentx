@@ -2,7 +2,7 @@ import { Command } from "commander"
 import chalk from "chalk"
 import { mutateAgentxConfig } from "@/daemon/config-mutate"
 import type { Call } from "@/calls/store"
-import { busyText, callerHeaders } from "@/calls/service"
+import { busyText, callerHeaders, QUIET_NOTE } from "@/calls/service"
 
 // --- `agentx call` — an agent rings the owner (#321) ---
 //
@@ -60,14 +60,17 @@ async function run(fn: () => Promise<void> | void): Promise<void> {
 const request = new Command("request")
   .description("ask the owner for a live voice call (rings AgentX Voice); runs inside an agent's turn")
   .requiredOption("--reason <text>", "why, in one line: said aloud when they answer")
-  .option("--urgent", "ring even during Focus")
+  .option("--urgent", "ring even during Focus (not in quiet hours)")
+  .option("--critical <why>", "ring even in quiet hours (calls.quietHours); the reason is logged")
   .option("--json", "print the call as JSON")
   .action((opts) => run(async () => {
     const agentId = process.env.AGENTX_AGENT_ID
     if (!agentId) throw new Error("no agent: calls are placed from inside an agent's run, which sets AGENTX_AGENT_ID")
-    const r = await daemon("POST", "/calls", { agentId, reason: opts.reason, urgency: opts.urgent ? "urgent" : "normal" }, callerHeaders())
+    const urgency = opts.critical ? "critical" : opts.urgent ? "urgent" : "normal"
+    const r = await daemon("POST", "/calls", { agentId, reason: opts.reason, urgency, ...(opts.critical ? { criticalReason: opts.critical } : {}) }, callerHeaders())
     if (opts.json) { console.log(JSON.stringify(r, null, 2)); return }
-    const how = r.rang === "widget" && r.call.ringOn === "phone" ? "the owner is away from the Mac; ringing on the phone (and the orb)"
+    const how = r.call.note === QUIET_NOTE ? `${r.call.ringWhy}: it rings then. To withdraw it: agentx call cancel`
+      : r.rang === "widget" && r.call.ringOn === "phone" ? "the owner is away from the Mac; ringing on the phone (and the orb)"
       : r.rang === "widget" ? (r.call.ringOn === "orb" ? "ringing on the desktop orb" : "ringing on AgentX Voice")
       : r.rang === "notify" ? "AgentX Voice is not running; ringing on the phone instead"
       : r.rang === "waiting" && r.busy ? `waiting. ${busyText(r.busy)} To withdraw it: agentx call cancel`

@@ -11,7 +11,7 @@ import { hubAgentRows } from "../src/daemon/ui/pages/hub-agents"
 import { liveWorkCount, ltPlain, ltTitle, type LtNode, type LtTask } from "../src/daemon/ui/pages/wall-tree"
 import { resolveHubLayout } from "../src/hub/layout"
 import { SideMenu } from "../src/hub/shell/SideMenu"
-import { WORKER_CAP, workerHref, workerWho, type HaModel, type HaWorker } from "../src/hub/shell/menu"
+import { WORKER_CAP, moreRuns, workerHref, workerWho, type HaModel, type HaWorker } from "../src/hub/shell/menu"
 import { TooltipProvider } from "../src/hub/ui"
 
 const NOW = Date.parse("2026-11-30T21:40:00Z")
@@ -66,7 +66,8 @@ describe("a worker's link and words", () => {
   })
   it("else its workflow, else its agent's chat", () => {
     expect(workerHref(w({ workflowId: "notes" }), "")).toBe("#page=workflows&w-open=notes")
-    expect(workerHref(w({ agentId: "dev" }), "")).toBe("#page=chat&agent=dev")
+    // The shell's chat, never #page=chat: from a React page that hash left the centre blank (#3118).
+    expect(workerHref(w({ agentId: "dev" }), "")).toBe("#page=home&agent=dev")
   })
   it("names its agent and the other machine it runs on", () => {
     expect(workerWho(w({ agentName: "Atlas", where: "Clawd" }))).toBe("Atlas on Clawd")
@@ -95,6 +96,21 @@ describe("the side menu draws them under the working row", () => {
     const out = html(m)
     expect(out.match(/data-slot="menu-worker"/g)).toHaveLength(WORKER_CAP)
     expect(out).toContain(">2 more in Sessions</a>")
+  })
+  it("lists each other run of a working agent on its own line, opening that run (#3118)", () => {
+    const m = rows()
+    const pm = m.rows.find((r) => r.id === "pm")!
+    pm.more = [{ taskId: "run-2", channel: "Agent to agent", line: "Review PR 12" }, { taskId: "run-3", channel: "Voice", line: "Call" }]
+    const out = html(m)
+    expect(out).toContain('aria-label="Other runs of Planner"')
+    expect(out.match(/data-slot="menu-run"/g)).toHaveLength(2)
+    expect(out).toMatch(/data-slot="menu-run"[^>]*><a href="#page=task&amp;task=run-2&amp;agent=pm&amp;node=http%3A%2F%2Fmac"/)
+    expect(out).toContain("Review PR 12")
+    expect(moreRuns({ id: "pm", nodeUrl: "", more: [{ taskId: "", channel: "", line: "" }] })).toEqual([])
+    pm.more = Array.from({ length: WORKER_CAP + 2 }, (_, i) => ({ taskId: "run-x" + i, channel: "Voice", line: "Call " + i }))
+    const capped = html(m)
+    expect(capped.match(/data-slot="menu-run"/g)).toHaveLength(WORKER_CAP)
+    expect(capped).toContain(">2 more runs in Sessions</a>")
   })
   it("draws nothing extra for a row without workers", () => {
     const m = rows()

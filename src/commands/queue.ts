@@ -3,6 +3,7 @@ import chalk from "chalk"
 import { loadDaemonConfig } from "@/daemon/config"
 import { formatQueue } from "@/admission/format"
 import type { AdmissionSnapshot } from "@/admission/queue"
+import { incidentsTail } from "@/commands/incidents"
 
 // --- agentx queue — what runs on this node, what waits, and why (#1521) ---
 //
@@ -42,5 +43,9 @@ export const queue = new Command()
       console.log(chalk.red(`  could not reach daemon at ${baseUrl}: ${e?.message || e}`))
       process.exit(1)
     }
-    console.log(opts.json ? JSON.stringify(snap, null, 2) : formatQueue(snap))
+    if (opts.json) { console.log(JSON.stringify(snap, null, 2)); return }
+    console.log(formatQueue(snap))
+    // What the sensors raised and nobody has, under the queue (src/incidents).
+    const tail = await incidentsTail(opts)
+    if (tail) console.log(`\n${tail}`)
   })

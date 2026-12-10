@@ -52,6 +52,17 @@ export function channelCosts(tracker: Pick<TokenTracker, "getDate" | "cost">, fr
   return report
 }
 
+/**
+ * Why a range came back empty, or null when it did not, so "no data" is not
+ * read as "no usage" (agentx#2891). The folder comes from usageDir(), the
+ * daemon's folder from anywhere (agentx#3234).
+ */
+export function emptyRangeReason(report: Pick<ChannelCostReport, "days">, dir: string, dirExists: boolean): string | null {
+  if (!dirExists) return `No usage folder at ${dir}. Start the daemon once, or set AGENTX_ROOT to the AgentX folder (the one that holds .agentx/).`
+  if (report.days === 0) return `No usage file in ${dir} for these days. Check the dates.`
+  return null
+}
+
 /** Cost of one task on a channel, the figure that survives a busy or a quiet day. */
 export function costPerTask(t: ChannelTotals | undefined): number | null {
   return t && t.tasks > 0 ? t.cost / t.tasks : null

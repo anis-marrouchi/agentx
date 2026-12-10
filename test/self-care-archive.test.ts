@@ -134,7 +134,7 @@ describe("testDestination and remotePath", () => {
   })
 })
 
-describe("self-care tick", () => {
+describe("self-care fixDisk (asked by the owner of machine.disk_low)", () => {
   const deps = (lines: string[]): SelfCareDeps => ({
     sample: async () => ({ at: 0, memTotalMB: 16384, memAvailableMB: 6000, swapTotalMB: 0, swapUsedMB: 0, swapGrows: true, diskFreeMB: 1000, load1: 1, cpuCount: 8 }),
     ps: async () => "", isAgentx: async () => true, kill: () => {}, takeWorstStallMs: () => 0,
@@ -148,21 +148,21 @@ describe("self-care tick", () => {
     writeFileSync(join(dataDir, "archive", "staging"), "")
     const low = deps([])
     low.sample = async () => ({ ...(await deps([]).sample()), diskFreeMB: 1 })
-    const freed = await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings() }), paths(), low).tick()
+    const freed = await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings() }), paths(), low).fixDisk().then((r) => r.freed)
     expect(freed.find((f) => f.action === "sessions archived")?.freedMB).toBe(3)
     expect(existsSync(join(home, ".claude/projects/-w-a/old-big.jsonl"))).toBe(false)
   })
 
   it("auto mode archives when disk stays low", async () => {
     const lines: string[] = []
-    const freed = await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings() }), paths(), deps(lines)).tick()
+    const freed = await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings() }), paths(), deps(lines)).fixDisk().then((r) => r.freed)
     expect(freed.map((f) => f.action)).toContain("sessions archived")
     expect(lines.some((l) => l.startsWith("[self-care] sessions archived:"))).toBe(true)
   })
 
   it("card mode only suggests, and says when no destination is set", async () => {
     const lines: string[] = []
-    await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings({ mode: "card", destination: undefined }) }), paths(), deps(lines)).tick()
+    await new SelfCare(() => ({ enabled: true, intervalMinutes: 5, lowDiskMB: 5120, archive: settings({ mode: "card", destination: undefined }) }), paths(), deps(lines)).fixDisk()
     expect(lines.find((l) => l.includes("suggest: archive 3 conversation files"))).toMatch(/no destination set/)
     expect(existsSync(join(home, ".claude/projects/-w-a/old-1.jsonl"))).toBe(true)
   })

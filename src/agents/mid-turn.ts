@@ -19,6 +19,9 @@
 
 export const MID_TURN_MARKER = "[agentx:mid-turn"
 export const DELIVERED_TEXT = "Delivered into the run that was already working in this chat: it read this before it finished, and its answer covers it."
+/** A message on an owner's request handed to the agent's run already on
+ *  that request, in another chat (same-work queue, #2891). */
+export const SAME_WORK_DELIVERED_TEXT = "Delivered into the run of this agent that was already working on the same request: it read this before it finished and handles it there. No separate run was started."
 /** The same, to be spoken (AgentX Voice, a spoken question in the app). */
 export const DELIVERED_SPOKEN = "Got it, I passed that on to the work in progress."
 /** How long a taken message is remembered for the caller still waiting on it. */
@@ -89,6 +92,19 @@ export class MidTurnInbox {
 
   isTaken(id: string | undefined): boolean {
     return !!id && this.taken.has(id)
+  }
+
+  /** Take back an offer nobody read (#2891). True when it was already
+   *  taken: the reader has it, so the caller must not run it again. */
+  withdraw(id: string): boolean {
+    if (this.taken.has(id)) return true
+    for (const [key, list] of this.byKey) {
+      const left = list.filter((e) => e.id !== id)
+      if (left.length === list.length) continue
+      if (left.length) this.byKey.set(key, left)
+      else this.byKey.delete(key)
+    }
+    return false
   }
 
   /** The run ended: what it never took goes on its usual way. */

@@ -15,6 +15,8 @@ type Notice = { title: string; message: string; urgent: boolean; from: string; r
 const MIN = 60_000
 let now: number
 let cfg: CallsConfig
+/** The clock here sits inside quiet hours (#3256), which have their own tests. */
+const awake = (c: CallsConfig): CallsConfig => ({ ...c, quietHours: { ...c.quietHours, enabled: false } })
 let notices: Notice[]
 let inFocus: boolean
 let logs: string[]
@@ -33,7 +35,7 @@ beforeEach(() => {
   requests = new RequestStore(db)
   const deps: CallDeps = {
     store: callStore,
-    config: () => cfg,
+    config: () => awake(cfg),
     agentName: (id) => ({ coder: "Coder", ops: "Ops" } as Record<string, string>)[id] ?? null,
     isRunningTurn: () => false,
     alert: async (n) => { notices.push(n) },
@@ -47,7 +49,7 @@ beforeEach(() => {
     log: (m) => logs.push(m),
   }
   calls = new CallService(deps)
-  attachCallbacks(requests, { calls: () => calls, config: () => cfg, now: () => now, log: (m) => logs.push(m) })
+  attachCallbacks(requests, { calls: () => calls, config: () => awake(cfg), now: () => now, log: (m) => logs.push(m) })
 })
 
 let seq = 0
@@ -415,7 +417,7 @@ describe("Focus (C2)", () => {
     inFocus = true
     cfg = callsSchema.parse({ allow: ["*"], callback: { quietWhenFocus: false } })
     const agentCalls = new CallService({
-      store: callStore, config: () => cfg, agentName: () => "Coder", isRunningTurn: () => true,
+      store: callStore, config: () => awake(cfg), agentName: () => "Coder", isRunningTurn: () => true,
       alert: async (n) => { notices.push(n) }, focus: () => ({ active: true, mode: null, reason: "on" }), now: () => now,
     })
     const r = await agentCalls.request({ agentId: "coder", reason: "Need you" }, { taskId: "t" })
@@ -446,7 +448,7 @@ describe("never lost (C5)", () => {
   // #2883: held call-backs never reached the owner, so they do not fill
   // calls.maxPerHour; the ones that rang still do.
   const ownCalls = () => new CallService({
-    store: callStore, config: () => cfg, agentName: () => "Coder", isRunningTurn: () => true,
+    store: callStore, config: () => awake(cfg), agentName: () => "Coder", isRunningTurn: () => true,
     alert: async (n) => { notices.push(n) }, focus: () => ({ active: false, mode: null, reason: "off" }), now: () => now,
   })
   async function doneRingsOut(): Promise<void> {
@@ -599,7 +601,7 @@ describe("only while it needs him, and not right after a talk (#3079)", () => {
     talkEnded = null
     critical = new Set()
     calls = new CallService({
-      store: callStore, config: () => cfg,
+      store: callStore, config: () => awake(cfg),
       agentName: (id) => ({ coder: "Coder" } as Record<string, string>)[id] ?? null,
       isRunningTurn: () => false, alert: async (n) => { notices.push(n) },
       focus: () => ({ active: false, mode: null, reason: "off" }),

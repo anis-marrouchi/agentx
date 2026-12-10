@@ -79,6 +79,8 @@ import { TelegramAdapter, TELEGRAM_ALLOW_EVERYONE } from "@/channels/telegram"
 import { WhatsAppAdapter } from "@/channels/whatsapp"
 import { GitLabAdapter, gitlabErrorDetail } from "@/channels/gitlab"
 import { sendAnswer, type PostingIdentity } from "./send-answer"
+import { announceInTalk } from "@/notify/talk-announce"
+import { mainChannelLine } from "@/notify/main-channel"
 import { GitHubAdapter, parseWebhookBody } from "@/channels/github"
 import { issueHomeLinks, type CiStillRed } from "@/channels/ci-fix"
 import { recordCiStillRedStep } from "@/channels/ci-still-red"
@@ -160,6 +162,7 @@ import type { WorkflowRun } from "@/workflows/types"
 import { parseWorkActivity, type WorkActivity } from "@/workflows/wake"
 import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePeerForNode, type ForwardDeps, type ForwardPeer } from "@/approvals/forward"
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
+import { threadHandoffEnd } from "@/requests/thread-store"
 import { contextWithTaskType, taskTypeOf } from "@/agents/task-context"
 import { contextWithAdmissionPriority, requestedPriorityOf, type StartHold } from "@/admission/queue"
 import { pickupEnded, runRequestsSweep } from "@/requests/sweep"
@@ -208,8 +211,11 @@ import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
 import { dbFacts } from "@/jobs/facts"
-import { DEFAULT_WAKE_SETTINGS, JobWake, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { fullRunHandOver, requestHandOver } from "@/jobs/lean-wake"
+import { toDeclaration } from "@/jobs/run-state-ledger"
 import { MAX_NOTICES } from "@/agents/notices"
+import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
 import { forgeCommitReader, forgeReader } from "@/requests/checkers/issue"
 import { proofChecker, type ProofChecker } from "@/requests/proof-check"
@@ -424,6 +430,9 @@ import { channelPushKind, channelRing, isPushHeldBySetting } from "@/channels/pu
 import { startLoopWatch, type LoopWatch } from "@/daemon/loop-watch"
 import { defaultPaths, realDeps, startSelfCare, type SelfCareLoop } from "@/daemon/self-care"
 import { ResourceSampler } from "@/native/resources"
+import { IncidentLedger } from "@/incidents/ledger"
+import { SensorLoop } from "@/incidents/loop"
+import { DEFAULT_LINES, incidentWakeAdmission, isIncidentName } from "@/incidents/sensors"
 import { liveTaskRecord } from "@/daemon/live-task-record"
 
 // --- AgentX Daemon: the thin orchestration layer ---
@@ -807,10 +816,16 @@ export class AgentXDaemon {
       agents: () => this.config.agents,
       journal: this.wakeJournal,
       dispatch: async (agentId, e, sub, { deadline }) => {
+        const local = getAgentEventBus().isLocal(e)
         const response = await withRoot({ rootId: e.rootId, parentId: e.id }, () => this.registry.execute({
           message: wakeMessage(e, sub.prompt, deadline),
           agentId,
-          context: { channel: "events", chatId: agentId },
+          // An incident's owner runs critical, past the shortage it reports (#3177).
+          context: { channel: "events", chatId: agentId, ...incidentWakeAdmission(e.type, local) } as any,
+          // ...and past its own busy run: a local incident wake takes one
+          // slot over maxConcurrent instead of waiting up to 25 min behind
+          // the owner's current turn (AgentTask.extraSlot).
+          ...(local && isIncidentName(e.type) ? { extraSlot: true } : {}),
           ...(deadline !== undefined ? { slotWaitMs: Math.max(1_000, Math.min(DEFAULT_SLOT_WAIT_MS, deadline - Date.now())) } : {}),
         }))
         return response.errorKind === "dispatch_hold" || response.errorKind === "agent_busy"
@@ -1000,9 +1015,27 @@ export class AgentXDaemon {
             // so the tracker links the run; a job in the chat it runs in.
             // Both carry the wake mark: the run waits for a slot, never
             // in a chat's queue.
-            start: (job, text) => this.registry.execute({
-              agentId: job.assignee, message: text, context: job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job),
-            }).then((res) => ({ error: res.error })),
+            start: (job, text) => {
+              // A job wake is the agent's wake run too: request wakes due
+              // in the window after it are held for its next run (#2891).
+              this.requestGate().noteWake(job.assignee)
+              const context = job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job)
+              return this.registry.execute({
+                agentId: job.assignee, message: text,
+                // A job a lean wake handed over runs as `job-full` (#2891 cut 2).
+                context: markWakeKind(context, jobWakeKind(job)),
+              }).then((res) => {
+                // A chat whose state the registry does not check (an owner's
+                // request runs in its pick-up chat) still hands over: the
+                // daemon writes the run's [full run] on the job (cut 2b).
+                const handOver = needsJobState(this.config.jobState, context.channel) ? null : fullRunHandOver(res)
+                if (handOver) {
+                  const now = Date.now()
+                  if (requests.jobs.declare(job.id, toDeclaration(handOver, now), { now })) this.log(`[jobs] ${job.id}: lean wake handed it over for a full run`)
+                }
+                return { error: res.error }
+              })
+            },
             hasAgent: (id) => !!this.registry.getAgent(id),
             // Its other chats' latest notes (#2467 item 10); the chat the
             // wake runs in is left out, its run has that history.
@@ -1349,9 +1382,19 @@ export class AgentXDaemon {
       onDone: (rec, result) => {
         this.requests?.tracker.delegationDone(rec, result.status, result.text, result.waiting?.dueAt)
         this.requests?.doors.delegationDone(rec, result.status, result.text, result.waiting?.dueAt)
+        // The answer on its request's thread (#2150), once per hand-off.
+        if (this.requests) {
+          try { threadHandoffEnd(this.requests.thread, rec, result, Date.now()) } catch (e: any) {
+            this.log(`[requests] ${rec.id}: the answer was not put on ${rec.requestId}'s thread (${e?.message ?? e})`)
+          }
+        }
       },
       callbackNote: (rec) => this.config.requests.enabled ? this.requests?.tracker.closingNote(rec.id) : undefined,
       onRelayFailed: (rec, result, reason) => this.requests?.tracker.relayFailed(rec, result.text, reason),
+      // The answer to an agent's own send joins its next run when it had a
+      // wake run in the window (#2891 C).
+      holdResult: (rec, text, failed) => this.requestGate().holdResult(rec.caller, `dlg:${rec.id}`,
+        `[answer to your send ${rec.id} from ${rec.callee}; if it is cut short, read it with agentx_lookup handoff=${rec.id}] ${text}`, failed),
     })
     // Delegation links without their agent (#1520): from the table, which
     // now holds the old log too.
@@ -2054,6 +2097,8 @@ export class AgentXDaemon {
     if (this.qualityTimer) clearInterval(this.qualityTimer)
     this.loopWatch?.stop()
     this.selfCare?.stop()
+    this.sensorLoop?.stop()
+    this.stopIncidentFeed?.()
     if (this.pushRosterTimer) clearInterval(this.pushRosterTimer)
     this.stopReminders?.()
     this.waTriage?.stop()
@@ -3235,6 +3280,8 @@ export class AgentXDaemon {
   private requestsSweeping = false
   /** The daemon-owned wake of jobs (src/jobs/wake.ts, #1861). */
   private jobWake: JobWake | null = null
+  /** One request wake run per agent per window (src/requests/wake-gate.ts, #2891). */
+  private wakeGate: RequestWakeGate | null = null
   /** Jobs handed to other nodes, read from those nodes (src/jobs/mesh.ts). */
   private jobMesh: JobMesh | null = null
   /** Status drift (#1138 step F): its last check, and one at a time. */
@@ -3263,6 +3310,10 @@ export class AgentXDaemon {
   }
   private loopWatch?: LoopWatch
   private selfCare?: SelfCareLoop
+  /** Incidents the sensors raised and who has them (src/incidents). */
+  private incidents?: IncidentLedger
+  private sensorLoop?: SensorLoop
+  private stopIncidentFeed?: () => void
   private qualityTimer?: ReturnType<typeof setInterval>
   private qualityPosting = false
 
@@ -3736,7 +3787,9 @@ export class AgentXDaemon {
   /** A turn on a plan step, in the request's own chat. Fire and forget,
    *  like a pick-up. A turn that could not start comes back as { error }:
    *  the step is blocked and the owner told. */
-  private async planTurn(requests: AttachedRequests, agentId: string, text: string, r: RequestRecord, step: PlanStep, kind: WakeKind): Promise<void> {
+  private async planTurn(requests: AttachedRequests, agentId: string, text: string, r: RequestRecord, step: PlanStep, kind: WakeKind): Promise<void | "held" | "merged"> {
+    const gate = this.requestGate().decide(agentId, kind, r.id, text, step.idx)
+    if (!gate.run) return gate.merged ? "merged" : "held"
     const fail = (error: string) => {
       const cur = requests.plans.step(step.requestId, step.idx)
       if (cur?.state === "active") blockStep(requests.store, requests.plans, cur, `could not hand it to ${agentId}: ${error}`, Date.now())
@@ -3869,6 +3922,7 @@ export class AgentXDaemon {
         // failure blocks no step.
         tellNotice: async (agentId, text, r) => {
           if (!this.registry.getAgent(agentId)) return
+          if (!this.requestGate().decide(agentId, "plan-reassign", r.id, text).run) return
           void this.registry.execute({ agentId, message: text, context: markWakeKind(pickupContext(r.id), "plan-reassign") })
             .then((res) => { if (res?.error && !isQueued(res.error)) this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${res.error}`) })
             .catch((e: any) => this.log(`[plans] ${r.id}: reassign notice to ${agentId} failed: ${e?.message ?? e}`))
@@ -3893,6 +3947,7 @@ export class AgentXDaemon {
         },
         readCard: (id) => readCard(process.cwd(), id),
         hasAgent: (id) => !!this.registry.getAgent(id),
+        runActivity: (agentId, requestId) => this.registry.requestRunActivity(agentId, requestId),
         log: this.log,
       })
     } finally {
@@ -4250,6 +4305,7 @@ export class AgentXDaemon {
    *  pick-up chat, so the run is linked to it and a failure brings it
    *  back. Fire and forget: the check never waits on a model. */
   private tellRequestAgent(requests: AttachedRequests, agentId: string, text: string, r: RequestRecord, kind: WakeKind = "pickup"): void {
+    if (!this.requestGate().decide(agentId, kind, r.id, text).run) return
     // execute() does not reject: a turn that could not start comes
     // back as { error } with no run events, so it is read here.
     void this.registry.execute({
@@ -4258,10 +4314,48 @@ export class AgentXDaemon {
       context: markWakeKind(pickupContext(r.id), kind),
     }).then((res) => {
       if (pickupEnded(requests.store, r, res, Date.now(), agentId)) this.log(`[requests] ${r.id}: could not hand it back to ${agentId}: ${res.error}`)
+      // A lean request wake handed the work over (#2891 cut 2b): the same
+      // wake again at once, as `<kind>-full`, which no row moves.
+      const full = requestHandOver(kind, text, res)
+      if (!full) return
+      const open = requests.store.get(r.id)
+      if (!open || !OPEN_STATES.includes(open.state as OpenState)) return
+      this.log(`[requests] ${r.id}: lean ${kind} wake of ${agentId} handed it over for a full run`)
+      this.tellRequestAgent(requests, agentId, full.text, open, full.kind)
     }).catch((e: any) => {
       pickupEnded(requests.store, r, { error: e?.message ?? String(e) }, Date.now(), agentId)
       this.log(`[requests] ${r.id}: turn on ${agentId} failed: ${e?.message ?? e}`)
     })
+  }
+
+  /** The request wake gate (#2891), made once. Held lines are notices of
+   *  the agent, keyed by request step; one whose request closed, or whose
+   *  step finished or moved to another agent, is dropped at delivery. */
+  private requestGate(): RequestWakeGate {
+    if (this.wakeGate) return this.wakeGate
+    const notices = this.registry.notices
+    this.wakeGate = new RequestWakeGate({
+      batchMinutes: () => this.config.requests?.jobs?.wake?.batchMinutes ?? DEFAULT_WAKE_SETTINGS.batchMinutes,
+      busyOn: (agentId, requestId) => this.registry.isChatBusy(agentId, PICKUP_CHANNEL, requestId) || this.registry.requestRunLive(agentId, requestId),
+      hold: (agentId, key, text, first) => {
+        if (!this.registry.getAgent(agentId)) return false
+        const had = notices.has(agentId, key)
+        notices.add(agentId, key.startsWith("dlg:") ? "a hand-off" : "the requests check", text, { key, act: true, max: 2500, ...(first ? { first: true } : {}) })
+        return had ? "replaced" : "new"
+      },
+      log: this.log,
+    })
+    notices.setStale((agentId, n) => {
+      const held = parseHeldKey(n.key)
+      const requests = this.requests
+      if (!held || !requests) return false
+      const r = requests.store.get(held.requestId)
+      if (!r || !OPEN_STATES.includes(r.state as OpenState)) return true
+      if (held.step === null) return false
+      const step = requests.plans.step(held.requestId, held.step)
+      return !step || FINISHED_STEP_STATES.includes(step.state) || step.agentId !== agentId
+    })
+    return this.wakeGate
   }
 
   /** Reach (#1138 step B): presence, seen/answered marks, the urgent
@@ -4317,8 +4411,18 @@ export class AgentXDaemon {
       idleSeconds: this.native.idle ? () => this.native.idle!.seconds() : undefined,
       focus: async () => (await this.native.focus?.active()) ?? null,
       inCall: () => this.calls?.inCall() ?? null,
+      talks: () => (this.voiceLive?.talks() ?? []).map((t) => t.agentId),
       log: this.log,
     })
+    // An agent's message to the owner while he talks live waits for a
+    // pause in that talk (#3181); said, its told row is seen via voice.
+    this.router.setTalkAnnouncer((a, sendOn) => announceInTalk(a, {
+      talks: () => this.voiceLive?.talks() ?? [],
+      agentName: (id) => this.config.agents[id]?.name || id,
+      heard: () => { if (a.rowId !== undefined) reach.marks.seen([a.rowId], "voice") },
+      sendOn,
+      log: this.log,
+    }))
     this.reachTimer = setInterval(() => { void reach.tick() }, 60_000)
     this.reachTimer.unref?.()
     return reach
@@ -4524,6 +4628,55 @@ export class AgentXDaemon {
       defaultPaths(process.cwd(), liveRelease),
       realDeps({ sample: () => sampler.read(), takeWorstStallMs: () => this.loopWatch?.takeWorstMs() ?? 0, log: this.log }),
     )
+    this.startIncidentSensors(sampler)
+  }
+
+  /** Sensors only emit; the agent subscribed to the event acts; the ledger
+   *  keeps every incident in view until it recovers (src/incidents, Anis
+   *  2026-12-09). */
+  private startIncidentSensors(sampler: ResourceSampler): void {
+    const bus = getAgentEventBus()
+    const ledger = new IncidentLedger({
+      file: resolve(process.cwd(), ".agentx", "state", "incidents.json"),
+      agents: () => this.config.agents ?? {},
+      journal: () => this.wakeJournal.list(),
+      isLocal: (e) => bus.isLocal(e),
+      log: this.log,
+    })
+    this.incidents = ledger
+    const stopFeed = bus.subscribe((e) => ledger.onEvent(e))
+    // Keep the owner's run on the incident: the journal forgets it on restart (#3177).
+    const stopRuns = this.wakeJournal.onChange((r) => ledger.noteRun(r))
+    this.stopIncidentFeed = () => { stopFeed(); stopRuns() }
+    this.sensorLoop = new SensorLoop({
+      lines: () => ({ ...DEFAULT_LINES, ...(this.config.incidentSensors ?? { everySeconds: 60 }), enabled: (this.config.incidentSensors?.enabled ?? true) && process.env.AGENTX_SENSORS !== "off" }),
+      read: async () => {
+        const r = await sampler.read().catch(() => null)
+        const plan = planUsageReader.freshReading()
+        const five = plan?.windows.find((w) => w.window === "five_hour")
+        let queue: { waiting: number; oldestSeconds: number; label?: string; blockedBy?: string[] } | null = null
+        try {
+          const snap = this.registry.admission.snapshot()
+          const oldest = [...snap.waiting].sort((a, b) => b.waitingSeconds - a.waitingSeconds)[0]
+          queue = { waiting: snap.waiting.length, oldestSeconds: oldest?.waitingSeconds ?? 0, ...(oldest ? { label: `${oldest.agentId}: ${oldest.label}`, blockedBy: oldest.blockedBy } : {}) }
+        } catch { /* no admission queue: line left as it was */ }
+        let channels: Record<string, { up: boolean; reason?: string }> | null = null
+        try { channels = this.router.channelsHealth() } catch { /* unreadable: line left as it was */ }
+        return {
+          diskFreeMB: r?.diskFreeMB ?? null,
+          memAvailableMB: r?.memAvailableMB ?? null,
+          // A machine with no swap has no swap line.
+          swapUsedMB: r && (r.swapTotalMB > 0 || r.swapGrows) ? r.swapUsedMB : null,
+          sessionShare: five ? five.utilization : null,
+          queue,
+          channels,
+        }
+      },
+      emit: (e) => { publishNamedEvent(bus, { name: e.name, summary: e.summary, ...(e.urgent ? { urgent: true } : {}) }, new Set()) },
+      openAtStart: () => ledger.view().open,
+      log: this.log,
+    })
+    this.sensorLoop.start()
   }
 
   /** Hand due Apple Reminders back to the agent that created them (src/reminders). */
@@ -4617,6 +4770,36 @@ export class AgentXDaemon {
             `  Telegram: public — anyone can message ${openAccts.join(", ")} (allowFrom contains "${TELEGRAM_ALLOW_EVERYONE}")`,
           )
         }
+      }
+    }
+
+    // Slack (#2118)
+    const slack = this.config.channels.slack
+    if (slack?.enabled) {
+      if (!slack.botToken || !slack.appToken) {
+        this.log("  Slack: enabled but SLACK_BOT_TOKEN or SLACK_APP_TOKEN is empty in .env; not started")
+      } else {
+        const { SlackAdapter } = await import("@/channels/slack")
+        const adapter = new SlackAdapter({
+          botToken: slack.botToken,
+          appToken: slack.appToken,
+          agentBinding: slack.agentBinding,
+          allowFrom: slack.allowFrom,
+          channels: slack.channels,
+          threadFollowUps: slack.threadFollowUps,
+        }, this.log, {
+          onDown: (reason) => {
+            void this.notifyOwner("Slack stopped", reason, "slack", 4, { kind: "nag", key: "channel-down:slack" })
+              .catch((e: any) => this.log(`[slack] down notice failed: ${e?.message ?? e}`))
+          },
+        })
+        this.router.addChannel(adapter)
+        await adapter.start()
+        const allow = slack.allowFrom ?? []
+        const who = allow.length === 0
+          ? "WARNING: no allowFrom, all incoming messages are DROPPED"
+          : allow.some((e) => e.trim() === "*") ? "anyone in the workspace may write" : `allowFrom entries: ${allow.length}`
+        this.log(`  Slack: enabled → ${slack.agentBinding || "no agentBinding (only @agent messages are answered)"}; ${who}`)
       }
     }
 
@@ -5597,6 +5780,9 @@ export class AgentXDaemon {
 
     this.startSensors()
 
+    // Made now, so held request lines kept across a restart are checked
+    // for staleness before any run takes them (#2891).
+    this.requestGate()
     // Notices nobody's run picked up within the hour go as one run, so a
     // quiet agent still gets them (agents/notices.ts).
     this.noticeSweep = setInterval(() => {
@@ -5610,12 +5796,18 @@ export class AgentXDaemon {
         // Taken now, not when the run gets its slot: a run that ends before
         // that (an attached session, a paused agent) would leave them here
         // and this sweep would start another run every minute (#2121).
+        const work = this.registry.notices.hasWork(agentId)
         const notes = this.registry.notices.take(agentId)
+        // Every one was out of date (held request work that moved, #2891).
+        if (!notes) continue
+        // This run is the agent's batched wake: request wakes due in the
+        // next window join its notices (#2891).
+        this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
           message: "Notices that waited for your next run are above.",
           notices: notes,
-          context: { channel: "a2a", sender: "agent", chatId: "notices" },
+          context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,
         }).catch((e: any) => this.log(`[notices] ${agentId}: ${e?.message ?? e}`))
       }
@@ -5693,6 +5885,7 @@ export class AgentXDaemon {
         return { kept: { told: d.verdict, key: d.key } }
       }
       told.passed = true
+      told.rowId = d.rowId
       row = d.rowId
     }
     return { told, failed: () => { if (row !== undefined) gate?.outcome(row, "failed") } }
@@ -6021,7 +6214,7 @@ export class AgentXDaemon {
     }
     const maxMinutes = this.registry.getAgent(target.callee)?.maxExecutionMinutes
     const { taskId, duplicate, carried } = this.delegations.start({
-      caller: { agentId: callerName, ...(turn?.taskId ? { taskId: turn.taskId } : {}), context },
+      caller: { agentId: callerName, ...(turn?.taskId ? { taskId: turn.taskId } : {}), ...(turn?.requestId ? { requestId: turn.requestId } : {}), context },
       callee: target.callee,
       peer,
       message: target.message,
@@ -7069,6 +7262,7 @@ export class AgentXDaemon {
           runningTurn: (id, p) => this.provenTurn(id, p),
           ownerPeople: () => (this.config.people ?? []).filter((x) => x.role === "owner").map((x) => x.id),
           plans: requests.plans,
+          thread: requests.thread,
           goals: requests.goals,
           planSettings: this.config.requests.plans,
           onPlanChange: () => this.kickPlans(),
@@ -8937,6 +9131,30 @@ export class AgentXDaemon {
         return
       }
 
+      // Incidents the sensors raised (src/incidents): open ones, unhandled
+      // first, and the last closed. `agentx incidents` prints it.
+      if (req.method === "GET" && path === "/api/incidents") {
+        this.json(res, 200, this.incidents?.view() ?? { open: [], closed: [], unhandled: 0 })
+        return
+      }
+      const incidentClose = req.method === "POST" && path.match(/^\/api\/incidents\/([^/]+)\/close$/)
+      if (incidentClose) {
+        const body = await readJsonBody(req).catch(() => ({})) as { text?: unknown }
+        const closed = this.incidents?.close(decodeURIComponent(incidentClose[1]), typeof body.text === "string" ? body.text.slice(0, 280) : "")
+        if (!closed) { this.json(res, 404, { error: "no open incident by that name or id" }); return }
+        this.json(res, 200, { ok: true, incident: closed })
+        return
+      }
+      // The disk fixes self-care no longer runs on its own: the owner of
+      // machine.disk_low asks for them (`agentx self-care fix disk`).
+      if (req.method === "POST" && path === "/api/self-care/fix") {
+        const body = await readJsonBody(req).catch(() => ({})) as { what?: unknown }
+        if (body.what !== "disk") { this.json(res, 400, { error: "send { what: \"disk\" }" }); return }
+        if (!this.selfCare) { this.json(res, 409, { error: "self-care is not running on this daemon" }); return }
+        this.json(res, 200, await this.selfCare.instance.fixDisk())
+        return
+      }
+
       // Admission queue (#1521): resources, gate, caps, running, waiting in
       // order and next in line. Read-only; `agentx queue` prints it.
       if (req.method === "GET" && path === "/api/queue") {
@@ -9746,6 +9964,15 @@ export class AgentXDaemon {
           }
           const turn = resolveCallerTurn(callerHintFrom(req, body), this.registry)
           if (!turn?.taskId) { this.json(res, 403, { error: "no running turn matches this call: use the agentx_job_state tool from inside your run" }); break }
+          // Another job a batched wake listed (#2891): written on that job,
+          // not on this run's.
+          const listedId = typeof body.jobId === "string" ? body.jobId.trim() : ""
+          if (listedId) {
+            const why = this.jobWake ? this.jobWake.stateListed(listedId, turn.agentId, state, turn.taskId) : "jobs are off on this node"
+            if (why) { this.json(res, 400, { error: why }); break }
+            this.json(res, 200, { ok: true, state, note: `Recorded: ${listedId} is ${describeJobState(state)}. State this run's own job too, without a jobId.` })
+            break
+          }
           this.registry.recordJobState(turn.taskId, state)
           if (state.state === "waiting") {
             this.delegations.markWaiting(turn.taskId, { on: state.on, ...(dueAt ? { dueAt } : {}) })
@@ -10083,6 +10310,10 @@ export class AgentXDaemon {
               throw e
             })
             const answer = sendAnswer(messageId, { channel: body.channel as string, agentId: body.agentId as string | undefined, identity: this.postingIdentity(body.channel as string, body.agentId as string | undefined) })
+            // To the owner: say which channel he is on now (#3181).
+            if (this.reach && this.ownerGate?.isOwnerAddress(String(body.channel), String(body.chatId))) {
+              answer.body.mainChannel = mainChannelLine(this.reach.mainChannel(), (id) => this.config.agents[id]?.name || id)
+            }
             this.json(res, answer.status, answer.body)
           } catch (e: any) {
             // A down channel is refused with its reason (#1138 step B).

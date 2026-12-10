@@ -45,7 +45,7 @@ import {
   type CloseKind, type LiveSnapshot, type TaskAddress, type TaskLink, type TaskRead, type TaskTab,
 } from "./task-data"
 import {
-  addressRun, followupNote, isRunning, pauseState, pauseUrl, requestRuns, runActionUrl, runNodeUrl, runView, runningTaskIds, stopNote, stoppedOf,
+  addressRun, followupNote, isRunning, liveRunHead, pauseState, pauseUrl, requestRuns, runActionUrl, runNodeUrl, runView, runningTaskIds, stopNote, stoppedOf,
   type RequestRun,
 } from "./runs"
 
@@ -278,7 +278,11 @@ function RunAlone({ addr, live, now }: { addr: TaskAddress; live: LiveSnapshot |
   const wide = usePanelWide()
   const [sheet, setSheet] = useState(false)
   const [watched, setWatched] = useState<string | null>(null)
-  useEffect(() => { document.title = "Run · " + HUB_NAME }, [])
+  // Its title and who asked, from the live snapshot while it goes (#3118);
+  // kept when it ends, so the head does not fall back mid-read.
+  const [head, setHead] = useState<ReturnType<typeof liveRunHead>>(null)
+  useEffect(() => { const h = liveRunHead(live, run.taskId); if (h) setHead(h) }, [live, run.taskId])
+  useEffect(() => { document.title = (head?.title || "Run") + " · " + HUB_NAME }, [head?.title])
   const side = (
     <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-24 w-full rounded-xl" />}>
       <RunSide runs={runs} taskNode={taskNode} live={live} run={run.taskId} now={now} nameOf={nameOf} watched={watched} onWatch={setWatched} past={false} />
@@ -304,7 +308,13 @@ function RunAlone({ addr, live, now }: { addr: TaskAddress; live: LiveSnapshot |
               </Button>
             )}
           </div>
-          <h1 className="text-2xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-xl">A run of {nameOf(run.agentId)}</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-[-0.01em] max-sm:text-xl">{head?.title || "A run of " + nameOf(run.agentId)}</h1>
+          {head?.askedBy ? (
+            <p data-slot="task-asked-by" className="text-sm leading-6 text-(--ax-text-2)">
+              Asked by <span className="font-medium text-foreground">{nameOf(head.askedBy)}</span>
+              {head.channel ? <span className="text-muted-foreground"> · {head.channel}</span> : null}
+            </p>
+          ) : null}
           <p className="text-sm leading-6 text-muted-foreground">No request tracks this run, so it shows on its own.</p>
         </header>
         <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-40 w-full rounded-xl" />}>

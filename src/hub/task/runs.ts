@@ -21,6 +21,8 @@
 // Pure: no DOM, no React, so test/hub-task-runs.test.ts runs it in Node.
 import { outStamp, type OutStamp } from "../../agents/output-stamps"
 import type { LiveSnapshot, LiveStopped, TaskEvent, TaskNode } from "./task-data"
+import { ltTitle, type LtTask } from "../../daemon/ui/pages/wall-tree"
+import { haChannelLabel } from "../../daemon/ui/pages/hub-agents"
 
 /** One run of a request. */
 export interface RequestRun {
@@ -131,6 +133,21 @@ export function liveRunNode(live: LiveSnapshot | null | undefined, taskId: strin
     if (t && (t.id === taskId || t.traceId === taskId)) return n.url ?? ""
   }
   return ""
+}
+
+/** What a run no request tracks is, by its live snapshot entry (#3118): its
+ *  title, the agent that asked it (a hand-off's sender, else its a2a chat's
+ *  first agent) and its channel in words. Null when it is not listed as going. */
+export function liveRunHead(live: LiveSnapshot | null | undefined, taskId: string): { title: string; askedBy: string; channel: string } | null {
+  for (const n of live?.nodes ?? []) for (const a of n.agents ?? []) for (const raw of a.runningTasks ?? []) {
+    const t = raw as LtTask
+    if (!t || (t.id !== taskId && t.traceId !== taskId)) continue
+    const sender = String(t.sender || "")
+    const a2a = /^a2a:([^:]+):/.exec(String(t.chatId || ""))
+    const askedBy = sender.startsWith("agent:") ? sender.slice(6) : a2a ? a2a[1] : ""
+    return { title: ltTitle(t, null), askedBy, channel: haChannelLabel(t.channel) }
+  }
+  return null
 }
 
 /** A run's state from the one state set (orca-design recipes §9): the

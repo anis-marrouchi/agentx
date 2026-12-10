@@ -176,6 +176,11 @@ export interface AdmissionRequest {
   atLeast?: AdmissionPriority
   /** Set by the caller to override the class computed from config. */
   class?: string
+  /** Gate reasons ("memory:", "disk:", "swap:") this run is about: the
+   *  owner's wake for a machine.* incident (src/incidents). It is not held
+   *  by the shortage it reports, except a disk under LIVE_MIN_DISK_FREE_MB
+   *  (see reportsThrough). */
+  reports?: string[]
   /** Short text for the queue view (never the full message). */
   label?: string
   /** The caller's own condition, e.g. "the agent has a free slot". When
@@ -367,6 +372,18 @@ export function holdsPriority(reason: string, priority: AdmissionPriority, r: Pi
   return true
 }
 
+/** True when a run that reports this shortage goes past its gate reason:
+ *  the owner woken by machine.memory_low must not wait for the memory it
+ *  is woken to free (#3177). Disk still holds under LIVE_MIN_DISK_FREE_MB,
+ *  where the session itself has nowhere to write. */
+export function reportsThrough(reason: string, reports: string[] | undefined, r: Pick<ResourceSample, "diskFreeMB">): boolean {
+  if (!reports?.length) return false
+  const p = reports.find((x) => reason.startsWith(x))
+  if (!p) return false
+  if (p === "disk:") return r.diskFreeMB === null || r.diskFreeMB >= LIVE_MIN_DISK_FREE_MB
+  return true
+}
+
 /** A disk reason as it holds a run under the voice floor: names the
  *  LIVE_MIN_DISK_FREE_MB it needs, not minDiskFreeMB. */
 export function atDiskFloor(reason: string): string {
@@ -385,6 +402,14 @@ export function heldNoticeMsOf(task: { heldNoticeMs?: number }, s: Pick<Admissio
  *  or claim owner. */
 export function requestedPriorityOf(v: unknown): "critical" | undefined {
   return v === "critical" ? "critical" : undefined
+}
+
+/** The gate reasons a task may say it reports (context.admissionReports):
+ *  only the three machine shortages; anything else is dropped. */
+export function reportsOf(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out = v.filter((x): x is string => x === "memory:" || x === "disk:" || x === "swap:")
+  return out.length ? out : undefined
 }
 
 /** A /task body whose top-level `priority` (a mesh peer's /send/agent)
@@ -636,6 +661,9 @@ export class AdmissionQueue {
     // only reasons a critical run is not held by held it: swap, load
     // (#1807), disk above LIVE_MIN_DISK_FREE_MB (#3009).
     let holdAll = "none" as "none" | "soft" | "all"
+    // The holds that made it "all": a run that reports one of them (an
+    // incident owner's wake) is not held behind it (#3177).
+    const hardHolds: string[] = []
     let heldByResources = false
     const hold = this.holding(now) ? this.hold : null
     for (const e of this.ordered()) {
@@ -665,13 +693,15 @@ export class AdmissionQueue {
       // with more headroom (owner, delegated helper) may still fit.
       const node: string[] = []
       const skipsSoft = skipsSoftHolds(e.priority)
-      if (!e.req.live && (holdAll === "all" || (holdAll === "soft" && !skipsSoft))) node.push("behind earlier work")
+      const reports = e.req.reports
+      const behindHard = holdAll === "all" && (!reports?.length || hardHolds.some((h) => holdsPriority(h, e.priority, sample) && !reportsThrough(h, reports, sample)))
+      if (!e.req.live && (behindHard || (holdAll === "soft" && !skipsSoft))) node.push("behind earlier work")
       const extra = e.priority === "owner" ? s.ownerExtraSessions : 0
       const sessionCap = cap + Math.max(extra, e.delegated ? s.delegationHeadroom : 0)
       const sessions = this.sessionCount()
       if (!e.req.live && !e.reserve && sessions >= sessionCap) node.push(`session cap: ${sessions}/${sessionCap} running`)
       const holds: string[] = []
-      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority, sample))
+      const mine = e.req.live ? liveHolds(reasons, sample) : reasons.filter((r) => holdsPriority(r, e.priority, sample) && !reportsThrough(r, reports, sample))
       // Heavy work never starts past the gate when idle: it must fit.
       const idlePass = s.allowOneWhenIdle && sessions === 0 && !e.reserve
       if (mine.length && !idlePass) {
@@ -704,6 +734,7 @@ export class AdmissionQueue {
         if (holds.length && !e.reserve) {
           const soft = holds.every((h) => !holdsPriority(h, "critical", sample))
           holdAll = soft && holdAll !== "all" ? "soft" : "all"
+          if (!soft) hardHolds.push(...holds.filter((h) => holdsPriority(h, "critical", sample)))
         }
         this.noticeLongWait(e, waitedMs)
         this.tellHeld(e, waitedMs)

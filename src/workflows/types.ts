@@ -289,7 +289,8 @@ export const FOLLOW_UP_PORTS: Record<string, { main: string; other: string[] }> 
 //   - no cycles unless every cycle has an agent or checkpoint on it (those
 //     are the nodes that can pause or consume external events; cycles
 //     without either would infinite-loop the walker)
-//   - every branch node's edge.fromPort matches a case in its config
+//   - every branch node's edge.fromPort matches a case in its config, and
+//     every declared port has an edge
 //   - at least one `end` or `checkpoint` is reachable (runs must terminate)
 
 export function lintWorkflow(wf: Workflow): string[] {
@@ -348,6 +349,15 @@ export function lintWorkflow(wf: Workflow): string[] {
       const port = edge.fromPort ?? ""
       if (!declared.has(port)) {
         issues.push(`${n.type} "${n.id}" has outgoing edge with port "${port}" not declared in cases or default`)
+      }
+    }
+    // Every declared port needs an edge (#3203): a port with none would
+    // leave the run with nowhere to go. An edge to an `end` node stops the
+    // run on purpose.
+    const wired = new Set(outgoing.map((e) => e.fromPort ?? ""))
+    for (const port of declared) {
+      if (!wired.has(port)) {
+        issues.push(`${n.type} "${n.id}" port "${port}" has no edge; add an edge to an end node if the run should stop here`)
       }
     }
   }

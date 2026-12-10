@@ -36,6 +36,66 @@ describe("AgentNotices", () => {
   })
 })
 
+describe("held work in notices (#2891)", () => {
+  it("lists held work first, under its own heading, and news after", () => {
+    const n = new AgentNotices()
+    n.add("pm", "devops", "Disk is fine.")
+    n.add("pm", "the requests check", "step 2 is yours", { key: "req:req-1:step:2", act: true })
+    const text = n.take("pm")
+    expect(text).toContain("Work held for this run (1)")
+    expect(text.indexOf("step 2 is yours")).toBeLessThan(text.indexOf("For your information"))
+    expect(text.indexOf("For your information")).toBeLessThan(text.indexOf("Disk is fine."))
+  })
+
+  it("leaves out the news heading when there is only held work", () => {
+    const n = new AgentNotices()
+    n.add("pm", "x", "work", { key: "k", act: true })
+    expect(n.take("pm")).not.toContain("For your information")
+  })
+
+  it("pushes plain notices out before held work when full", () => {
+    const n = new AgentNotices()
+    n.add("pm", "x", "held-0", { key: "k0", act: true })
+    for (let i = 0; i < MAX_NOTICES; i++) n.add("pm", "x", `plain-${i}`)
+    expect(n.count("pm")).toBe(MAX_NOTICES)
+    const text = n.take("pm")
+    expect(text).toContain("held-0")
+    expect(text).not.toMatch(/plain-0\n/)
+    expect(text).toMatch(/plain-1\n/)
+  })
+
+  it("drops what the stale check says is out of date, and gives nothing when all is", () => {
+    const n = new AgentNotices()
+    n.setStale((_agent, x) => x.key === "gone")
+    n.add("pm", "x", "old step", { key: "gone", act: true })
+    n.add("pm", "x", "live step", { key: "live", act: true })
+    const text = n.take("pm")
+    expect(text).toContain("live step")
+    expect(text).not.toContain("old step")
+    n.add("pm", "x", "old again", { key: "gone", act: true })
+    expect(n.take("pm")).toBe("")
+  })
+
+  it("keeps a longer text when asked, up to 3000 characters", () => {
+    const n = new AgentNotices()
+    n.add("pm", "x", "a".repeat(5000), { max: 9000 })
+    expect(n.take("pm")).toContain("a".repeat(2999) + "…")
+  })
+
+  it("keeps the key and flags across a restart", () => {
+    const dir = mkdtempSync(join(tmpdir(), "notices-key-"))
+    try {
+      const file = join(dir, "notices.json")
+      new AgentNotices({ file }).add("pm", "x", "held", { key: "req:r:step:1", act: true, first: true })
+      const back = new AgentNotices({ file })
+      expect(back.has("pm", "req:r:step:1")).toBe(true)
+      expect(back.hasWork("pm")).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("AgentNotices on a file (#2121)", () => {
   let dir: string
   let file: string

@@ -1,5 +1,8 @@
 import { isQueued } from "@/agents/queued"
+import type { JobState as RunJobState } from "@/agents/run-state"
 import { ledgerFacts } from "./api"
+import { wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
+import { toDeclaration } from "./run-state-ledger"
 import { isOwned, stallReason, type JobFacts } from "./status"
 import type { JobRecord, JobRun, JobStore } from "./store"
 
@@ -30,9 +33,15 @@ export interface JobWakeSettings {
   graceMinutes: number
   /** Minutes a job waits on background work its run left before it stalls. */
   maxBackgroundMinutes: number
+  /** Minutes between two wake runs of one agent (#2891). The jobs of an
+   *  agent that come due together go in one run, which lists them all;
+   *  one that comes due sooner after that run waits for the next. 0: one
+   *  run per job, at once, as before. An owner's request is never held:
+   *  the agent's owner requests due within a few minutes share one run. */
+  batchMinutes: number
 }
 
-export const DEFAULT_WAKE_SETTINGS: JobWakeSettings = { enabled: true, maxWakes: 5, maxCostUsd: 10, graceMinutes: 10, maxBackgroundMinutes: 180 }
+export const DEFAULT_WAKE_SETTINGS: JobWakeSettings = { enabled: true, maxWakes: 5, maxCostUsd: 10, graceMinutes: 10, maxBackgroundMinutes: 180, batchMinutes: 60 }
 
 /** Who a job waiting on its own background work names as its waiter. */
 export const BACKGROUND_WAITER = "its background work"
@@ -63,6 +72,14 @@ export function markWake<T extends object>(ctx: T, jobId: string): T {
   return markWakeKind(Object.assign(ctx, { [WAKE_MARK]: jobId }), "job")
 }
 
+/** The wake kind of a job's wake run (#2891 cut 2): `job-full` when a
+ *  lean wake handed the job over for a full run (lean-wake.ts). No
+ *  job → model row names `wake:job-full`, so that run is on the agent's
+ *  own model. */
+export function jobWakeKind(job: Pick<JobRecord, "note">): WakeKind {
+  return wantsFullRun(job.note) ? "job-full" : "job"
+}
+
 /** The job this run was started to wake, when the daemon started it. */
 export function wokenJobId(ctx: object | undefined | null): string | undefined {
   const id = ctx ? (ctx as Record<symbol, unknown>)[WAKE_MARK] : undefined
@@ -75,6 +92,11 @@ export function wokenJobId(ctx: object | undefined | null): string | undefined {
 export type WakeKind =
   | "job" | "pickup" | "overdue" | "no-due" | "no-proof" | "proof-block" | "pr-due" | "pr-lead"
   | "plan-dispatch" | "plan-nudge" | "plan-continue" | "plan-reassign" | "owner-words"
+  /** A full run a lean wake handed over to (#2891 cut 2, cut 2b): job-full,
+   *  plan-nudge-full, pr-due-full, overdue-full, no-due-full. */
+  | FullRunKind
+  /** The run that delivers request wakes held for the agent (#2891). */
+  | "request-batch"
 
 const WAKE_KIND = Symbol("runs.wakeKind")
 
@@ -92,8 +114,32 @@ export function wakeKindOf(ctx: object | undefined | null): WakeKind | undefined
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
+/** Other due jobs a batched wake run lists, at most. */
+const BATCH_MAX = 10
+/** An owner's request due this soon after another of the agent's goes in
+ *  that one's run (#3265). */
+const OWNER_AHEAD_MS = 5 * MIN
+const LISTED_ASK_MAX = 300
+
+/** The block a batched wake run gets for the agent's other due jobs
+ *  (#2891): one line each, and how to state them. "" when there are none. */
+export function batchText(others: JobRecord[], batchMinutes: number): string {
+  if (!others.length) return ""
+  const lines = [`Your other jobs that are due now (${others.length}). Handle them in this run too:`]
+  for (const job of others) {
+    const by = job.ownerRequest ? " (the owner's request: report it with agentx_request)" : job.requester ? ` (asked by ${job.requester})` : ""
+    lines.push(`- ${job.id}${by}: ${clip(job.text.replace(/\s+/g, " ").trim(), LISTED_ASK_MAX)}`)
+    if (job.home) lines.push(`  Where the work lives: ${job.home.link}`)
+    if (job.note) lines.push(`  Why it is due: ${clip(job.note.replace(/\s+/g, " "), LISTED_ASK_MAX)}`)
+  }
+  lines.push(
+    `State each of them with agentx_job_state and its jobId. A job you do not state is woken again in about ${batchMinutes} minutes.`,
+  )
+  return lines.join("\n")
+}
+
 /** What the woken run is told. */
-export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWakes">, notes = ""): string {
+export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWakes">, notes = "", batch = ""): string {
   const lines = [
     `[agentx:job-wake id=${job.id}] The daemon started this run to continue a job you left open (wake ${job.wakeCount + 1} of at most ${settings.maxWakes}).`,
     "",
@@ -102,8 +148,10 @@ export function wakeText(job: JobRecord, settings: Pick<JobWakeSettings, "maxWak
   ]
   if (job.home) lines.push("", `Where the work lives: ${job.home.link}`)
   if (job.note) lines.push("", `Why you are woken now: ${job.note}`)
+  if (wantsFullRun(job.note)) lines.push("", "A lean check of this job handed it over for a full run: do the work now.")
   // What was said about it in its other chats (#2467 item 10).
   if (notes) lines.push("", notes)
+  if (batch) lines.push("", batch)
   lines.push(
     "",
     "Continue the work now. Do not repeat an outside action you already took (a message sent, a comment posted, a deploy): check first.",
@@ -249,8 +297,58 @@ export class JobWake {
   }
 
   private wakeDue(settings: JobWakeSettings, result: WakeTickResult): void {
-    const { jobs, log } = this.deps
+    const { jobs } = this.deps
     const now = this.now()
+    const window = settings.batchMinutes * MIN
+    const byAgent = new Map<string, JobRecord[]>()
+    const ownerByAgent = new Map<string, JobRecord[]>()
+    for (const job of this.wakeable(settings, result, now)) {
+      // A job a lean wake handed over for a full run is never held (#2891 cut 2).
+      if (!window || wantsFullRun(job.note)) { this.startWake(job, [], settings, result, now); continue }
+      const group = job.ownerRequest ? ownerByAgent : byAgent
+      group.set(job.assignee, [...(group.get(job.assignee) ?? []), job])
+    }
+    // An owner's request is never held for a batch. The agent's owner
+    // requests due now, or within the next few minutes, go in one run
+    // (#3265): none waits, and none gets a run of its own a minute apart.
+    for (const [agentId, due] of ownerByAgent) {
+      const [lead, ...rest] = due
+      const soon = this.ownerDueSoon(agentId, now, new Set(due.map((j) => j.id)))
+      const others = [...rest, ...soon].slice(0, BATCH_MAX)
+      if (!jobs.takeWake(lead.id, now)) continue
+      const taken = others.filter((o) => jobs.takeWake(o.id, now, now + OWNER_AHEAD_MS))
+      this.startWake(lead, taken, settings, result, now, true)
+    }
+    // One wake run per agent per window (#2891): it lists the agent's other
+    // due jobs. A job due while the last run is in its window, or still on,
+    // waits for the next one. The last batch is kept through restarts (#3265).
+    for (const [agentId, due] of byAgent) {
+      const last = jobs.lastBatch(agentId)
+      const next = last ? Math.max(last.at + window, this.startedAt.has(last.leadId) ? now + 5 * MIN : 0) : 0
+      if (next > now) {
+        for (const job of due) jobs.deferWake(job.id, next)
+        continue
+      }
+      const [lead, ...rest] = due
+      if (!this.startWake(lead, rest.slice(0, BATCH_MAX), settings, result, now)) continue
+      jobs.setLastBatch(agentId, now, lead.id)
+      for (const job of rest) jobs.deferWake(job.id, now + window)
+    }
+  }
+
+  /** The agent's owner requests whose wake falls due in the next few
+   *  minutes, with nothing on them now (#3265). */
+  private ownerDueSoon(agentId: string, now: number, skip: Set<string>): JobRecord[] {
+    return this.deps.jobs.dueWakes(now + OWNER_AHEAD_MS, 50).filter((j) =>
+      j.ownerRequest && j.assignee === agentId && !skip.has(j.id) && (j.wakeAt ?? 0) > now &&
+      !this.startedAt.has(j.id) && !this.factsOf(j).liveRun && !this.deps.held?.(j))
+  }
+
+  /** The due jobs that may be woken now. Marks what cannot be woken
+   *  (stalled at a cap, an agent not here) on the way. */
+  private wakeable(settings: JobWakeSettings, result: WakeTickResult, now: number): JobRecord[] {
+    const { jobs, log } = this.deps
+    const ready: JobRecord[] = []
     for (const job of jobs.dueWakes(now)) {
       if (!this.deps.hasAgent(job.assignee)) {
         if (jobs.markStalled(job.id, `its agent ${job.assignee} is not on this node, so it cannot be woken`, now)) result.stalled++
@@ -280,38 +378,70 @@ export class JobWake {
         }
         continue
       }
-      if (!jobs.takeWake(job.id, now)) continue
-      this.startedAt.set(job.id, now)
-      const runsBefore = jobs.runCount(job.id)
-      result.woken++
-      log(`[jobs] waking ${job.id} for ${job.assignee} (wake ${job.wakeCount + 1})`)
-      void Promise.resolve()
-        .then(() => this.deps.start(job, wakeText(job, settings, this.notesOf(job))))
-        .then((res) => {
-          const error = res && typeof res === "object" ? res.error : undefined
-          // Queued behind a busy agent: the run will start, nothing to arm.
-          // The job stays held until the wait below runs out.
-          if (error && isQueued(error)) return
-          if (this.startedAt.get(job.id) === now) this.startedAt.delete(job.id)
-          if (!error) return
-          // A run began on the job since the wake was taken (the doors link
-          // it as it starts). It ran and failed: a time limit, the model, a
-          // restart. Its end already put a state on the job (blocked, or
-          // what the run declared), and that state stands.
-          if (jobs.runCount(job.id) > runsBefore) {
-            log(`[jobs] ${job.id}: its wake run ended with an error (${clip(error, 120)}), not armed again`)
-            return
-          }
-          // No run began (the agent stayed busy, a limit holds): try again
-          // in a few minutes. Each try counts toward the cap.
-          const at = this.now()
-          if (jobs.rearmWake(job.id, at + 5 * MIN, job.note ?? "the wake could not start", at)) log(`[jobs] ${job.id}: wake could not start (${clip(error, 120)}), armed again`)
-        })
-        .catch((e: any) => {
-          if (this.startedAt.get(job.id) === now) this.startedAt.delete(job.id)
-          log(`[jobs] ${job.id}: wake failed: ${e?.message ?? e}`)
-        })
+      ready.push(job)
     }
+    return ready
+  }
+
+  /** Take the job's wake and start its run, with `others` listed in it.
+   *  False when another caller took the wake first. */
+  private startWake(job: JobRecord, others: JobRecord[], settings: JobWakeSettings, result: WakeTickResult, now: number, taken = false): boolean {
+    const { jobs, log } = this.deps
+    if (!taken && !jobs.takeWake(job.id, now)) return false
+    // A full run takes the mark off the job's note as it starts (#2891
+    // cut 2b): if it ends with no new state, its next wake is not a full
+    // run again. The run reads the note as it was (`job`, below).
+    if (wantsFullRun(job.note)) jobs.setNote(job.id, withoutFullRun(job.note))
+    this.startedAt.set(job.id, now)
+    const runsBefore = jobs.runCount(job.id)
+    result.woken++
+    log(`[jobs] waking ${job.id} for ${job.assignee} (wake ${job.wakeCount + 1})${others.length ? ` with ${others.length} more due: ${others.map((o) => o.id).join(", ")}` : ""}`)
+    void Promise.resolve()
+      .then(() => this.deps.start(job, wakeText(job, settings, this.notesOf(job), batchText(others, settings.batchMinutes))))
+      .then((res) => {
+        const error = res && typeof res === "object" ? res.error : undefined
+        // Queued behind a busy agent: the run will start, nothing to arm.
+        // The job stays held until the wait below runs out.
+        if (error && isQueued(error)) return
+        if (this.startedAt.get(job.id) === now) this.startedAt.delete(job.id)
+        if (!error) return
+        // A run began on the job since the wake was taken (the doors link
+        // it as it starts). It ran and failed: a time limit, the model, a
+        // restart. Its end already put a state on the job (blocked, or
+        // what the run declared), and that state stands.
+        if (jobs.runCount(job.id) > runsBefore) {
+          log(`[jobs] ${job.id}: its wake run ended with an error (${clip(error, 120)}), not armed again`)
+          return
+        }
+        // No run began (the agent stayed busy, a limit holds): try again
+        // in a few minutes. Each try counts toward the cap. No run means no
+        // batch either: the agent's window is not spent.
+        jobs.clearLastBatch(job.assignee, now, job.id)
+        const at = this.now()
+        if (jobs.rearmWake(job.id, at + 5 * MIN, job.note ?? "the wake could not start", at)) log(`[jobs] ${job.id}: wake could not start (${clip(error, 120)}), armed again`)
+        // Owner requests listed in it were taken with it (#3265): armed again too.
+        for (const o of others) if (o.ownerRequest) jobs.rearmWake(o.id, at + 5 * MIN, o.note ?? "the wake could not start", at)
+      })
+      .catch((e: any) => {
+        if (this.startedAt.get(job.id) === now) this.startedAt.delete(job.id)
+        log(`[jobs] ${job.id}: wake failed: ${e?.message ?? e}`)
+      })
+    return true
+  }
+
+  /** A batched wake run states one of the other jobs it listed (#2891):
+   *  `agentx_job_state` with a jobId. Only a job of the same agent, open,
+   *  not an owner's request (agentx_request closes those) and with no run
+   *  on it. Null when it is written; else why not, in plain words. */
+  stateListed(jobId: string, agentId: string, state: RunJobState, runId: string): string | null {
+    const { jobs } = this.deps
+    const job = jobs.get(jobId)
+    if (!job) return `no job "${jobId}"`
+    if (job.assignee !== agentId) return `${jobId} is ${job.assignee}'s job, not yours`
+    if (job.ownerRequest) return `${jobId} is the owner's request: report it with agentx_request`
+    if (this.startedAt.has(job.id) || this.factsOf(job).liveRun) return `${jobId} has a run on it: that run states it`
+    const now = this.now()
+    return jobs.declare(job.id, toDeclaration(state, now), { runId, now }) ? null : `${jobId} is closed`
   }
 
   private checkOwned(settings: JobWakeSettings, result: WakeTickResult): void {

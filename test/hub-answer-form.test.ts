@@ -84,3 +84,12 @@ describe("sendGate", () => {
     expect(calls).toBe(3)
   })
 })
+
+describe("Card buttons (#3081 step 2)", () => {
+  const card = 'root = Stack([k])\nk = Cards([{title: "Hotel Lune", button: "Book"}])'
+  it("draws a live button where the chat gives a send, and none locked while streaming", () => {
+    expect(tag(draw(card, async () => true), "button")).not.toContain('disabled=""')
+    expect(tag(draw(card, async () => true, true), "button")).toContain('disabled=""')
+    expect(tag(draw(card, null), "button")).toContain('disabled=""')
+  })
+})

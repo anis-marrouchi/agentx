@@ -8,7 +8,7 @@ import { createLibrary, defineComponent, steps, useIsStreaming, z } from "./open
 import { AnswerSendContext, askedBy, formMessage, sendGate } from "./answer-send"
 import { cn } from "../ui/cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
-import { DataView, UsageMeter, type UsageWindowPart } from "../ui/views"
+import { DataTable, DataView, UsageMeter, type UsageWindowPart } from "../ui/views"
 import type { FC, FormEvent, ReactNode } from "react"
 import type { Schema } from "./openui"
 
@@ -168,7 +168,69 @@ const Chart = part<{ title: string; kind: "bar" | "line"; labels: string[]; seri
   },
 })
 
-const Cards = part<{ items: { title: string; body?: string; meta?: string }[] }>({
+const Table = part<{ title: string; columns: string[]; rows: (string | number)[][]; summary?: string }>({
+  name: "Table",
+  description: "Rows to compare across a few columns, e.g. options side by side or figures by period",
+  props: z.object({
+    title: z.string(),
+    columns: z.array(z.string()).min(1),
+    rows: z.array(z.array(z.union([z.string(), z.number()]))).min(1),
+    summary: z.string().optional().describe("One line that answers the question the table is for"),
+  }),
+  component: ({ props }) => (
+    <section data-slot="answer-table" aria-label={props.title} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card/50 p-4 shadow-xs">
+      <header className="flex flex-col gap-0.5">
+        <h3 className="text-[13px] font-medium">{props.title}</h3>
+        {props.summary && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{props.summary}</p>}
+      </header>
+      <DataTable table={{ columns: props.columns, rows: props.rows.map((r, i) => ({ key: String(i), cells: r.map((c) => (typeof c === "number" ? num(c) : c)) })) }} />
+    </section>
+  ),
+})
+
+type Card = { title: string; body?: string; meta?: string; image?: string; button?: string }
+
+/** Only a plain https address is drawn as a card's picture. */
+const safeImage = (src: string | undefined) => (src && /^https:\/\/[^\s"'<>]+$/.test(src) ? src : undefined)
+
+const CARD_NOTE = { idle: "", sending: "Sending…", sent: "Sent to the chat.", failed: "Not sent. Try again." }
+
+/** A card's button sends "<button>: <title>" as the next message of the
+ *  chat, once (#3081 step 2), through the same gate as a form. */
+function AnswerCard({ card }: { card: Card }) {
+  const send = useContext(AnswerSendContext)
+  const streaming = useIsStreaming()
+  const gate = useRef(sendGate()).current
+  const [note, setNote] = useState<keyof typeof CARD_NOTE>("idle")
+  const [broken, setBroken] = useState(false)
+  const image = broken ? undefined : safeImage(card.image)
+  const locked = !send || streaming || note === "sending" || note === "sent"
+  const onClick = () => {
+    if (!send || gate.state !== "idle") return
+    setNote("sending")
+    void gate.run(() => send(card.button + ": " + card.title)).then((ok) => setNote(ok ? "sent" : "failed"))
+  }
+  return (
+    <li data-slot="answer-card" className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border shadow-xs">
+      {image && <img data-slot="answer-card-image" src={image} alt={card.title} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="aspect-video w-full bg-muted object-cover" />}
+      <div className="flex min-w-0 flex-col gap-1 p-3">
+        <span className="text-[13px] font-medium [overflow-wrap:anywhere]">{card.title}</span>
+        {card.body && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{card.body}</span>}
+        {card.meta && <span className="text-[11px] tabular-nums text-muted-foreground">{card.meta}</span>}
+        {card.button && (
+          <div className="mt-1 flex items-center gap-2">
+            <button type="button" disabled={locked} onClick={onClick} className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium shadow-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50">
+              {card.button}
+            </button>
+            <span role="status" className="text-[11px] text-muted-foreground empty:hidden">{CARD_NOTE[note]}</span>
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+const Cards = part<{ items: Card[] }>({
   name: "Cards",
   description: "A few options or items to compare, one short card each",
   props: z.object({
@@ -176,17 +238,13 @@ const Cards = part<{ items: { title: string; body?: string; meta?: string }[] }>
       title: z.string(),
       body: z.string().optional(),
       meta: z.string().optional().describe("A short fact line, e.g. price or rating"),
+      image: z.string().optional().describe("An https picture address you were given; leave out if you have none"),
+      button: z.string().optional().describe("A short button, e.g. Book; a tap sends it with the card's title as the user's next message"),
     })).min(1),
   }),
   component: ({ props }) => (
     <ul data-slot="answer-cards" className="grid gap-2 sm:grid-cols-2">
-      {props.items.map((c, i) => (
-        <li key={i} data-slot="answer-card" className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3 shadow-xs">
-          <span className="text-[13px] font-medium [overflow-wrap:anywhere]">{c.title}</span>
-          {c.body && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{c.body}</span>}
-          {c.meta && <span className="text-[11px] tabular-nums text-muted-foreground">{c.meta}</span>}
-        </li>
-      ))}
+      {props.items.map((c, i) => <AnswerCard key={i} card={c} />)}
     </ul>
   ),
 })
@@ -257,17 +315,25 @@ const Form = part<FormProps>({
   component: ({ props }) => <AnswerForm props={props} />,
 })
 
-const PARTS = [Text, Usage, MetricsRow, Chart, Cards, Form]
+const PARTS = [Text, Usage, MetricsRow, Chart, Table, Cards, Form]
+
+/** Parts two to a line on a wide screen, one under the other on a phone. */
+const Row = defineComponent<{ children: unknown[] }>({
+  name: "Row",
+  description: "Parts side by side, two to a line on a wide screen, e.g. a chart next to a table in a dashboard",
+  props: z.object({ children: z.array(z.union(PARTS.map((p) => p.ref))) }),
+  component: ({ props, renderNode }) => createElement("div", { "data-slot": "answer-row", className: "grid min-w-0 gap-3 sm:grid-cols-2 [&>*]:min-w-0" }, renderNode(props.children)),
+})
 
 const Stack = defineComponent<{ children: unknown[] }>({
   name: "Stack",
   description: "Parts one under the other",
-  props: z.object({ children: z.array(z.union(PARTS.map((p) => p.ref))) }),
+  props: z.object({ children: z.array(z.union([...PARTS, Row].map((p) => p.ref))) }),
   component: ({ props, renderNode }) => createElement("div", { className: "flex flex-col gap-3" }, renderNode(props.children)),
 })
 
 /** The only parts an answer may use. */
-export const answerLibrary = createLibrary({ components: [Stack, ...PARTS], root: "Stack" })
+export const answerLibrary = createLibrary({ components: [Stack, Row, ...PARTS], root: "Stack" })
 
 /** Builds the system-prompt rule block from answerLibrary.prompt() (local,
  *  no cloud: true). Checked in via `pnpm gen:openui-prompt` so the daemon
@@ -276,12 +342,13 @@ export function buildHubUiPrompt(): string {
   return answerLibrary.prompt({
     preamble: [
       "[Hub UI replies]",
-      "Markdown is the default on the Hub. Include a fenced ```openui block only when the answer is data-shaped (key numbers, comparisons, charts, dashboards, or a form to fill in); otherwise reply in plain markdown. You may write normal markdown before and after the block. Put a dashboard in one ```openui block (for example MetricsRow, Chart and Cards under one Stack), not separate blocks.",
+      "On the Hub, a data-shaped answer is drawn, not written: when the answer has key numbers, a comparison, a chart, a dashboard, a list of options to pick from, or a form to fill in, put it in a fenced ```openui block. Prose, explanations, code and short replies stay plain markdown. You may write normal markdown before and after the block. Put a dashboard in one ```openui block (for example MetricsRow, then a Row of Chart and Table, under one Stack), not separate blocks.",
     ].join("\n"),
     additionalRules: [
       "Wrap every OpenUI program in a ```openui ... ``` fenced block (never ```openui-lang or bare code).",
-      "Use UI only for data-shaped answers (numbers, comparisons, charts, dashboards, forms); use plain markdown for prose, explanations, code, and short replies.",
-      "Never invent data: only draw numbers, labels or options from the conversation, tools or user request.",
+      "Use UI by default for data-shaped answers (numbers, comparisons, charts, dashboards, options, forms); use plain markdown for prose, explanations, code, and short replies.",
+      "Draw only data from the conversation, tools or user request. When the user asks for an example, a demo or a mock-up, you may make up the numbers, but say in the answer that they are made up. Never present made-up data as real.",
+      "A card picture must be an https address you were given or found with a tool; never guess one.",
     ],
   })
 }

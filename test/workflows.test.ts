@@ -1688,14 +1688,13 @@ describe("BPM Phase 4: DMN rule node", () => {
       })
       await new Promise((r) => setTimeout(r, 30))
     }
+    // Exactly one message per run: the one for the row that matched (#3203).
     await run({ tier: "gold",   amount: "500" }, "e1")
+    expect(sends.map((s) => s.text)).toEqual(["VIP vip"])
     await run({ tier: "silver", amount: "75" },  "e2")
+    expect(sends.map((s) => s.text)).toEqual(["VIP vip", "HIGH high"])
     await run({ tier: "bronze", amount: "5" },   "e3")
-
-    const texts = sends.map((s) => s.text)
-    expect(texts).toContain("VIP vip")
-    expect(texts).toContain("HIGH high")
-    expect(texts).toContain("LOW low")
+    expect(sends.map((s) => s.text)).toEqual(["VIP vip", "HIGH high", "LOW low"])
   })
 
   it("lintWorkflow flags rule nodes with unknown outgoing ports", () => {

@@ -28,6 +28,8 @@ import { FilesPanel } from "../shell/FilesPanel"
 import { AgentQuestions, rowsWithout, useAgentQuestions } from "../shell/AgentQuestions"
 import { AnswerSendContext } from "../shell/answer-send"
 import { liveAnswer, storedAnswer, useTaskStream } from "../shell/chat-stream"
+import { AgentTurn, type TurnWork } from "../shell/AgentTurn"
+import { cfParseLive, type CfLive, type CfStep } from "@/daemon/ui/pages/wall-chat-fold"
 import { answerMarker } from "../ask"
 import { hubAgentsUrl, idleModel, readMenuRail, saveMenuRail, shellShortcut, type HaAsk, type HaModel, type HaRow } from "../shell/menu"
 import { LatestConversation } from "../shell/LatestConversation"
@@ -52,7 +54,9 @@ import { WikiPane } from "./ShellWiki"
 import { SessionsPane } from "./ShellSessions"
 import { UsagePane } from "./ShellUsage"
 import { IdeasPane } from "./ShellIdeas"
+import { QueuePane } from "./ShellQueue"
 import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas"
+import { useOpenIncidents } from "../IncidentToasts"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
@@ -78,9 +82,18 @@ export function shellAgents(reply: RawAgent[] | AgentsReply | null | undefined):
 // --- Chat ---
 
 /** `recap`: a question's one-line recap, made once by the daemon (#2724). */
-interface ChatMessage { seq: number; role: "user" | "assistant"; content: string; status: "pending" | "done" | "error"; taskId?: string | null; recap?: string }
-/** `node`: the daemon that holds the thread, added by the dashboard. */
-interface ChatThread { node?: string; thread?: { id: string; agentId: string; node: string | null }; messages?: ChatMessage[] }
+interface ChatMessage { seq: number; role: "user" | "assistant"; content: string; status: "pending" | "done" | "error"; taskId?: string | null; recap?: string; createdAt?: number }
+/** `node`: the daemon that holds the thread, added by the dashboard.
+ *  `runs`: each answer's run time and tool steps, by task id (assistant-runs.ts). */
+interface ChatThread { node?: string; thread?: { id: string; agentId: string; node: string | null }; messages?: ChatMessage[]; runs?: Record<string, { ms: number | null; steps: CfStep[] }> }
+
+/** What a turn did: the live run while it goes, its stored run once done. */
+export function turnWork(m: ChatMessage, live: CfLive | null, runs?: ChatThread["runs"]): TurnWork | undefined {
+  if (m.role !== "assistant") return undefined
+  if (m.status === "pending") return { steps: live?.steps ?? [], thoughts: live?.thoughts, thinking: live?.thinking, live: true, since: m.createdAt }
+  const run = m.taskId ? runs?.[m.taskId] : undefined
+  return run?.steps?.length ? { steps: run.steps, ms: run.ms } : undefined
+}
 
 const pending = (t?: ChatThread) => !!t?.messages?.some((m) => m.status === "pending")
 
@@ -96,18 +109,13 @@ export function ChatAnswer({ md, streaming }: { md: string; streaming: boolean }
   )
 }
 
-/** A pending answer: the shimmering "Working…" line (A15), then the words
- *  so far from the run's live output, read as the old panel reads it,
- *  without any {"answer":"…"} wrapper. Still words under reduced motion. */
-function PendingAnswer({ text }: { text: string }) {
+/** A pending answer: the agent turn's live line (A15: "Working…", then its
+ *  clock, steps and thinking), then the words so far from the run's live
+ *  output, without any {"answer":"…"} wrapper. */
+function PendingAnswer({ text, work }: { text: string; work: TurnWork }) {
   return (
     <div className="flex flex-col gap-2" data-shell="live" aria-busy="true">
-      <span
-        role="status"
-        className="w-fit bg-[linear-gradient(90deg,var(--color-muted-foreground)_40%,var(--color-foreground)_50%,var(--color-muted-foreground)_60%)] bg-[length:200%_100%] bg-clip-text text-sm text-transparent motion-safe:animate-ax-shimmer reduce-effects:bg-none reduce-effects:text-muted-foreground"
-      >
-        Working…
-      </span>
+      <AgentTurn work={work} />
       {text ? <ChatAnswer md={text} streaming /> : null}
     </div>
   )
@@ -185,8 +193,10 @@ function WhatIAsked({ asked }: { asked: Pick<ChatMessage, "content" | "recap"> }
 /** One turn of the chat. A failed answer shows its error with Try again,
  *  which sends the question before it again (P10). `who`: the answering
  *  agent's label, above every answer (#2721). */
-export function ChatTurn({ m, live = "", last = false, onRetry, who, asked, marker }: {
+export function ChatTurn({ m, live = "", work, last = false, onRetry, who, asked, marker }: {
   m: ChatMessage; live?: string; last?: boolean; onRetry?: () => void; who?: ReactNode
+  /** What the turn did (Hub review batch 7): its steps and thinking. */
+  work?: TurnWork
   /** The question this answer replies to, for "What I asked" (#2724). */
   asked?: Pick<ChatMessage, "content" | "recap"> | null
   /** Ask the agent (#2499 part 1): what to draw for the answer its last
@@ -200,15 +210,17 @@ export function ChatTurn({ m, live = "", last = false, onRetry, who, asked, mark
   return (
     <div data-role={m.role} className={cn("text-sm", m.role === "user" ? "self-end max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2" : "min-w-0")}>
       {who && m.role === "assistant" ? <div className="mb-1.5 flex min-w-0" data-shell="answered-by">{who}</div> : null}
-      {m.status === "pending" ? <PendingAnswer text={answerMarker(live).text} />
+      {m.status === "pending" ? <PendingAnswer text={answerMarker(live).text} work={work ?? { steps: [], live: true }} />
         : m.status === "error" ? (
           <div className="flex flex-col items-start gap-2" data-shell="turn-error">
+            {work ? <AgentTurn work={work} /> : null}
             <span className="whitespace-pre-wrap text-err-ink">{m.content || "The run ended with an error."}</span>
             {onRetry ? <Button variant="outline" size="sm" onClick={onRetry}><Icon name="rotate-ccw" />Try again</Button> : null}
           </div>
         )
         : m.role === "assistant" ? (
           <>
+            {work ? <div className="mb-2"><AgentTurn work={work} /></div> : null}
             <ChatAnswer md={said?.text ?? storedAnswer(m.content)} streaming={false} />
             {marker && said?.answer ? marker(said.answer) : null}
             {last || asked ? (
@@ -291,6 +303,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
   const settle = useCallback(() => { void client.invalidateQueries({ queryKey: ["assistant-thread", threadId] }) }, [client, threadId])
   const raw = useTaskStream({ node: thread.data?.node, agentId: thread.data?.thread?.agentId, taskId: waiting?.taskId }, settle)
   const live = liveAnswer(raw)
+  const liveRun = useMemo(() => (raw ? cfParseLive(raw) : null), [raw])
 
   // A message sent by voice: its answer is said back in the agent's voice.
   const spoken = useRef<string | null>(null)
@@ -390,6 +403,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
               ) : messages.map((m, i) => (
                 <ChatTurn
                   key={m.seq} m={m} live={m === waiting ? live : ""} last={m.seq === lastSeq && m.role === "assistant"}
+                  work={turnWork(m, m === waiting ? liveRun : null, thread.data?.runs)}
                   onRetry={m.status === "error" ? retry(i) : undefined} who={who}
                   asked={m.role === "assistant" ? askedBefore(messages, i) : null}
                   marker={m.seq === lastSeq ? marker : undefined}
@@ -438,6 +452,8 @@ export interface SimpleShellProps extends SideMenuProps {
   openTask?: string | null
   /** The project picked in Tasks (`project=` in the hash). */
   project?: string | null
+  /** The agent picked in Tasks or Waiting (`by=` in the hash, #3189). */
+  by?: string | null
   /** Switch the chat to this agent from an answer's label (#2721): always
    *  the chat with it, on the same page, never its live run. */
   onSwitch?: (id: string) => void
@@ -449,9 +465,9 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
   const row = props.model?.rows.find((r) => r.id === props.agent)
   const current = props.agents?.find((a) => a.id === props.agent) ?? (row ? { id: row.id, name: row.name } : undefined)
   switch (props.pane) {
-    case "tasks": return <TasksPane view={props.tasksView ?? "list"} onView={(v) => props.onTasksView?.(v)} open={props.openTask ?? null} project={props.project ?? null} phoneBar={bar} />
+    case "tasks": return <TasksPane view={props.tasksView ?? "list"} onView={(v) => props.onTasksView?.(v)} open={props.openTask ?? null} project={props.project ?? null} by={props.by ?? null} phoneBar={bar} />
     case "automations": return <AutomationsPane phoneBar={bar} />
-    case "waiting": return <WaitingPane open={props.openTask ?? null} phoneBar={bar} />
+    case "waiting": return <WaitingPane open={props.openTask ?? null} by={props.by ?? null} phoneBar={bar} />
     case "projects": return <ProjectsPane owner={props.owner} phoneBar={bar} />
     case "activity": return <ActivityPane phoneBar={bar} />
     case "mobile": return <MobilePane phoneBar={bar} />
@@ -461,6 +477,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "sessions": return <SessionsPane phoneBar={bar} />
     case "usage": return <UsagePane agents={props.agents} phoneBar={bar} />
     case "ideas": return <IdeasPane open={props.openTask ?? null} phoneBar={bar} />
+    case "queue": return <QueuePane phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane
@@ -686,7 +703,7 @@ export default function ShellPage({ params }: HubPageProps) {
   const [agent, setAgent] = useState<string | undefined>(asked)
   useEffect(() => { if (asked) setAgent(asked) }, [asked])
   useEffect(() => { if (!agent && list?.length) setAgent(list[0].id) }, [agent, list])
-  const { pane, open, project } = shellPane(params)
+  const { pane, open, project, by } = shellPane(params)
   const [tasksView, setTasksView] = useState<TasksView>(() => readTasksView())
   const onTasksView = (v: TasksView) => { setTasksView(v); saveTasksView(v) }
   // Picking an agent while another pane is open goes back to the chat with it.
@@ -709,6 +726,8 @@ export default function ShellPage({ params }: HubPageProps) {
   // pane (ShellIdeas.tsx). The owner's inbox, so only the owner reads it.
   const ideaList = useQuery({ queryKey: IDEAS_QUERY_KEY, queryFn: () => apiGet<IdeasReply>(IDEAS_URL), enabled: boot.owner, refetchInterval: 60_000 })
   const ideas = openIdeas(ideaList.data)
+  // The open incidents, the Queue item's count (#3177). The owner's, as the page.
+  const incidents = useOpenIncidents(boot.owner)
   // The Hub's menu (#2149): the owner's, so only the owner reads it (the
   // route is the owner's too). Until it is saved, or while the request
   // fails, the side menu is the default list. A saved menu.json that can't
@@ -720,8 +739,8 @@ export default function ShellPage({ params }: HubPageProps) {
   const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
-      pane={pane} openTask={open} project={project} tasksView={tasksView} onTasksView={onTasksView}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} incidents={incidents} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
+      pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
     />
   )
 }

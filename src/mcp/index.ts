@@ -12,7 +12,7 @@ import { describeScreen, type ScreenView } from "@/daemon/screen-api"
 import { describeComputer } from "@/daemon/computer-api"
 import type { QueueView } from "@/voice/speaking-queue"
 import { resolve } from "path"
-import { busyText, callerHeaders } from "@/calls/service"
+import { busyText, callerHeaders, QUIET_NOTE } from "@/calls/service"
 import { SITUATION_TOOL, SITUATION_TOOL_DESCRIPTION, SITUATION_TOOL_ENV, SITUATION_TOOL_SCHEMA } from "@/situations/tool"
 import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_SCHEMA } from "@/situations/sources-tool"
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
@@ -731,6 +731,7 @@ const TOOLS = [
         on: { type: "string", description: "waiting: on whom or what." },
         until: { type: "string", description: "waiting: until when (an ISO time if you know it). Past it, the one who asked is told." },
         why: { type: "string", description: "blocked: why." },
+        jobId: { type: "string", description: "Only for another job a wake run listed as due too: that job's id. Leave out for this run's own job." },
       },
       required: ["state"],
     },
@@ -902,7 +903,8 @@ const TOOLS = [
       type: "object" as const,
       properties: {
         reason: { type: "string", description: "Why you are calling, in one line (at most 200 characters)." },
-        urgency: { type: "string", enum: ["normal", "urgent"], description: "Default normal: held as a missed call during Focus." },
+        urgency: { type: "string", enum: ["normal", "urgent", "critical"], description: "Default normal: held as a missed call during Focus. In quiet hours (the owner asleep, default 23:00–07:00 Tunis) every call is held until they end, urgent too; only critical rings, and needs criticalReason." },
+        criticalReason: { type: "string", description: "With urgency critical: why this cannot wait until the owner is awake. Logged." },
         cancel: { type: "boolean", description: "true: withdraw your call that is still waiting or ringing. No reason needed." },
       },
     },
@@ -1214,7 +1216,8 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["accept", "wait", "done", "decline", "step", "promise", "describe", "qa", "list", "goals", "goal", "flow", "standing", "project"], description: "list (default), accept, wait, done, decline, step, promise, describe, qa, goals, goal (one goal record: see goalAction), flow (the daily flow rate: requests closed out of those asked, per day), standing (mark a recurring order: see number) or project (move a request to a project: see project)." },
+        action: { type: "string", enum: ["accept", "wait", "done", "decline", "step", "promise", "describe", "qa", "list", "goals", "goal", "flow", "standing", "project", "read"], description: "list (default), accept, wait, done, decline, step, promise, describe, qa, goals, goal (one goal record: see goalAction), flow (the daily flow rate: requests closed out of those asked, per day), standing (mark a recurring order: see number), project (move a request to a project: see project) or read (a request's thread: hand-off answers, plan events, messages; give id, and after: the last id you read)." },
+        after: { type: "number", description: "read, optional: the last thread id you read; only newer rows come back (at most 50). Default 0, the start." },
         project: { type: "string", description: "project: the project the request belongs to, as its key (such as group/project), or \"none\" for No project. Any agent may move any request, open or closed; pass id for one that is not this turn's." },
         number: { type: "string", description: "standing: the id of the tracked number (agentx_numbers) that proves each period. Its rhythm is the order's." },
         cron: { type: "string", description: "standing, optional: the id of the cron that runs the work." },
@@ -2030,11 +2033,12 @@ async function handleToolCall(
       const res = await daemonFetch(`${daemonUrl()}/calls`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...callerHeaders() },
-        body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency }),
+        body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency, criticalReason: args.criticalReason }),
       })
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Call not placed: ${data?.error || `HTTP ${res.status}`}` }] }
-      const how = data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
+      const how = data.call?.note === QUIET_NOTE ? `It did not ring: ${data.call.ringWhy}. It rings by itself then; do not call again. If a message will do, withdraw it (cancel: true) and send the message.`
+        : data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
         : data.rang === "widget" ? `It is ringing on the owner's ${data.call?.ringOn === "orb" ? "desktop orb" : "desktop widget"}. When they answer you will be asked to open the conversation.`
         : data.rang === "notify" ? "The desktop widget is not running, so it is ringing on the owner's phone instead."
         : data.rang === "waiting" && data.busy ? `${busyText(data.busy)} If a message will do, withdraw the call (cancel: true) and send the message.`

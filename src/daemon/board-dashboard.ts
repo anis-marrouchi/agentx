@@ -289,6 +289,9 @@ export const RETIRED_PAGES: Record<string, string> = {
   "/places": HUB_PATH,
 }
 
+/** Daemon GET routes the Hub reads on its own origin, passed on as they are. */
+export const DAEMON_READS: ReadonlySet<string> = new Set(["/api/incidents", "/api/queue"])
+
 export interface Ctx {
   boards: BoardConfig[]
   sources: Map<string, WorkSource>
@@ -642,6 +645,24 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
       const r = await fetch(`${daemonUrl}${guestsPath.replace(/^\/api\/guests/, "/mesh/guests")}`, {
         method, headers, ...(body !== undefined ? { body: JSON.stringify(body ?? {}) } : {}),
       })
+      sendJson(res, r.status, await r.json().catch(() => ({ error: `HTTP ${r.status}` })))
+    } catch (e: any) {
+      sendJson(res, 502, { error: "daemon unreachable", message: e.message || String(e) })
+    }
+    return
+  }
+  // Daemon reads the Hub makes on its own origin: the incident toasts
+  // (IncidentToasts.tsx) and the Queue page (ShellQueue.tsx, #3192) read
+  // the daemon's open incidents and its run queue. Owner only; the
+  // dashboard's token goes on. A daemon route the Hub reads that is not
+  // passed on here is a 404 in the desktop app (#3192 review).
+  if (method === "GET" && DAEMON_READS.has(path)) {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    try {
+      const headers: Record<string, string> = {}
+      if (ctx.config.dashboard.token) headers["Authorization"] = `Bearer ${ctx.config.dashboard.token}`
+      const daemonUrl = ctx.config.dashboard.daemonUrl.replace(/\/+$/, "")
+      const r = await fetch(`${daemonUrl}${path}`, { headers, signal: AbortSignal.timeout(5_000) })
       sendJson(res, r.status, await r.json().catch(() => ({ error: `HTTP ${r.status}` })))
     } catch (e: any) {
       sendJson(res, 502, { error: "daemon unreachable", message: e.message || String(e) })
@@ -2755,6 +2776,17 @@ const NODE_TIMEOUT_MS = 6_000
 /** How long a node's last good data is shown (marked stale) after it fails. */
 const STALE_NODE_TTL_MS = 5 * 60_000
 const lastGoodNode = new Map<string, { node: NodeLive; at: number }>()
+/** A slow node's last good runs count as running this long (#3201). Past it
+ *  its agents stay listed but none reads as working: during a daemon stall a
+ *  5-minute-old run list showed the Hub one agent at work while others ran. */
+const STALE_RUNS_MS = 30_000
+
+/** The agents of a last good answer seen at `at`: their runs and `active`
+ *  count dropped once older than STALE_RUNS_MS (#3201). */
+function lastGoodAgents(node: NodeLive, at: number, now: number): NodeLive["agents"] {
+  if (now - at <= STALE_RUNS_MS) return node.agents
+  return node.agents.map((a) => ({ ...a, active: 0, runningTasks: [] }))
+}
 const inflightSnapshots = new Map<string, Promise<LiveSnapshot>>()
 /** A whole live snapshot is reused this long: every open tab and the SSE
  *  tick read the same one instead of each asking every node again. One
@@ -2808,9 +2840,9 @@ function buildLiveSnapshot(
 
 /** A node a quick snapshot is still waiting on: its last good data marked
  *  checking, or an empty row by the name it was listed under. */
-function stillChecking(d: NodeTarget, now: number = Date.now()): NodeLive {
+export function stillChecking(d: NodeTarget, now: number = Date.now()): NodeLive {
   const good = lastGoodNode.get(d.url)
-  if (good && now - good.at <= STALE_NODE_TTL_MS) return { ...good.node, stale: true, staleSince: new Date(good.at).toISOString(), checking: true }
+  if (good && now - good.at <= STALE_NODE_TTL_MS) return { ...good.node, agents: lastGoodAgents(good.node, good.at, now), stale: true, staleSince: new Date(good.at).toISOString(), checking: true }
   return { id: d.url, name: d.name, url: d.url, reachable: false, agents: [], checking: true }
 }
 
@@ -2821,7 +2853,7 @@ export function withLastGood(url: string, node: NodeLive, now: number = Date.now
   }
   const good = lastGoodNode.get(url)
   if (!good || now - good.at > STALE_NODE_TTL_MS) return node
-  return { ...good.node, stale: true, staleSince: new Date(good.at).toISOString(), error: node.error, ...(node.checking ? { checking: true } : {}) }
+  return { ...good.node, agents: lastGoodAgents(good.node, good.at, now), stale: true, staleSince: new Date(good.at).toISOString(), error: node.error, ...(node.checking ? { checking: true } : {}) }
 }
 
 /** A day snapshot (/api/mesh) of a node that did not answer in time: its own
@@ -2841,7 +2873,7 @@ export function dayWithLastGood(url: string, node: NodeLive, now: number = Date.
   const live = lastGoodNode.get(url), dayGood = lastGoodDayAgents.get(url)
   const good = !live ? dayGood : !dayGood ? live : live.at >= dayGood.at ? live : dayGood
   if (!good || now - good.at > STALE_NODE_TTL_MS) return node
-  return { ...node, id: good.node.id, name: good.node.name, reachable: true, agents: good.node.agents, stale: true, staleSince: new Date(good.at).toISOString(), checking: true }
+  return { ...node, id: good.node.id, name: good.node.name, reachable: true, agents: lastGoodAgents(good.node, good.at, now), stale: true, staleSince: new Date(good.at).toISOString(), checking: true }
 }
 /** The day view's last good answer per node; only its agents are reused. */
 const lastGoodDayAgents = new Map<string, { node: NodeLive; at: number }>()

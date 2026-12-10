@@ -34,8 +34,8 @@ describe("a page that answers non-2xx (review C1)", () => {
     })
   }
 
-  it("a ref not found on the page fails, but not firmly (review C2)", async () => {
-    const r = await checkProofLink("https://docs.example.com/x", "shipped #42", { fetch: page(200, "nothing here") })
+  it("a commit not found on a version endpoint fails, but not firmly (review C2, #3173)", async () => {
+    const r = await checkProofLink("https://docs.example.com/health", "shipped abc1234f", { fetch: page(200, "nothing here") })
     expect(r.state).toBe("failed")
     expect(r.firm).toBeUndefined()
   })
@@ -124,8 +124,8 @@ describe("the claimed state comes only from the closer's words (review C5)", () 
     expect(await checkProofLink(link, { said: "merged it", about }, { forge })).toMatchObject({ state: "failed", firm: true })
   })
 
-  it("the headline may still name the ref a plain page should hold", async () => {
-    const r = await checkProofLink("https://docs.example.com/x", { said: "done", about: "Publish #42" }, { fetch: page(200, "nothing here") })
+  it("the headline may still name the commit a version endpoint should hold", async () => {
+    const r = await checkProofLink("https://docs.example.com/version", { said: "done", about: "Deploy abc1234f" }, { fetch: page(200, "nothing here") })
     expect(r.state).toBe("failed")
     expect(r.firm).toBeUndefined()
   })

@@ -14,6 +14,7 @@ import type { Menu, MenuPresetId } from "../../../../../src/daemon/hub-menu"
 import { hideConfigSecrets } from "../../../../../src/daemon/config-hidden"
 import type { BudgetView } from "../../../../../src/agents/agent-budget"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "../../../../../src/hub/layout"
+import { parseSlackIds } from "../../../../../src/channels/slack-allow"
 import type { ApprovalSettings, RequestSettings } from "../../../../../src/hub/settings/work-data"
 import type { Token } from "../../../../../src/hub/settings/system-data"
 import type { Grant } from "../../../../../src/hub/settings/GuestsPane"
@@ -297,6 +298,19 @@ export const settingsWrite: SeedWrite = (method, path, body, ctx) => {
   if (method === "POST" && rest === "agents/access" && agent) { agent.access = b.access === "public" ? "public" : "private"; return { summary: `agent "${b.id}" is now ${agent.access}` } }
   // Agent › Test drive (admin-panel.ts testDriveAgent).
   if (rest === "agents/test") return { response: { content: "Hello. I'm here and I can see the shop's orders. What do you need?" } }
+  // Channels › Slack (admin-panel.ts configureSlack, toggleSlack; #2118).
+  if (method === "POST" && rest === "channels/slack") {
+    const allow = b.allowFrom === undefined ? null : parseSlackIds(b.allowFrom, "people")
+    const only = b.channels === undefined ? null : parseSlackIds(b.channels, "channels")
+    const bad = allow?.error ?? only?.error
+    if (bad) throw new Error(bad)
+    const sl = cfg.channels.slack = { ...(cfg.channels.slack || {}), enabled: true, botToken: "${" + b.botTokenEnv + "}", appToken: "${" + b.appTokenEnv + "}" }
+    if (b.agentBinding) sl.agentBinding = String(b.agentBinding)
+    if (allow) sl.allowFrom = allow.ids
+    if (only) sl.channels = only.ids
+    return { summary: "configured slack connector" }
+  }
+  if (method === "POST" && rest === "channels/slack/toggle") { cfg.channels.slack = { ...(cfg.channels.slack || {}), enabled: !!b.enabled }; return { summary: `slack ${b.enabled ? "enabled" : "disabled"}` } }
   // Settings › Layout (admin-panel.ts updateHubLayout).
   if (rest === "hub-layout") {
     const summary = applyHubLayoutPatch(cfg, parseHubLayoutPatch(b))

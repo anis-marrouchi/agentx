@@ -10,13 +10,14 @@ import { parseCommitLink } from "./commit-proof"
 // kept) was stored with the link as text: nobody opened it. This opens
 // it, once, with the checkers that already exist:
 //
-// - a GitHub or GitLab issue, pull or merge request, or commit link is
-//   read through the forge API with the connector's own token, not by
-//   scraping its page: it exists, and is merged or closed when the claim
-//   says so;
+// - a GitHub or GitLab issue (GitLab /-/work_items/ too), pull or merge
+//   request, or commit link is read through the forge API with the
+//   connector's own token, not by scraping its page: it exists, and a pull
+//   or merge request is merged or closed when the claim says so (an issue
+//   is held to no state, #3173);
 // - any other http(s) link goes through the URL check (behind its fetch
-//   guard): it answers 2xx, and holds the ref the claim names (a sha, an
-//   issue or merge request number) when it names one.
+//   guard): it answers 2xx. A version endpoint must also hold the commit
+//   the claim names, unless the link names it (#3173).
 //
 // verified: the link shows it. failed: it does not (a 404 page, an MR not
 // merged when the claim says merged). unverifiable: it could not be told
@@ -75,26 +76,46 @@ export function forgeLinkOf(u: URL, gitlabUrl?: string | null): ForgeLink | null
   if (!gitlabHost || u.host.toLowerCase() !== gitlabHost) return null
   const commit = path.match(/^\/(.+?)\/-\/commit\/([0-9a-f]{7,40})$/i)
   if (commit) return { kind: "commit", provider: "gitlab", project: commit[1], sha: commit[2] }
-  const item = path.match(/^\/(.+?)\/-\/(issues|merge_requests)\/(\d+)(?:\/[\w-]+)?$/)
+  // GitLab now gives issues as /-/work_items/N (#3173): the same issue.
+  const item = path.match(/^\/(.+?)\/-\/(issues|work_items|merge_requests)\/(\d+)(?:\/[\w-]+)?$/)
   if (item) return { kind: "item", provider: "gitlab", ref: `${item[1]}${item[2] === "merge_requests" ? "!" : "#"}${item[3]}`, mr: item[2] === "merge_requests" }
   return null
 }
 
-/** The state a claim says the item is in: merged, closed, or none. */
+/** The state a claim says a pull or merge request is in: merged, closed,
+ *  or none. An issue gets none (#3173): an issue often stays open until
+ *  review or deploy, and the closer's "fixed" or "!249 merged" is about
+ *  the work, so an open issue given as proof is not a false claim. */
 export function claimedState(claim: string, mr: boolean): IssueState | null {
-  if (mr && /\bmerged\b/i.test(claim)) return "merged"
-  if (/\b(merged|closed|fixed|resolved)\b/i.test(claim)) return "closed"
+  if (!mr) return null
+  if (/\bmerged\b/i.test(claim)) return "merged"
+  if (/\b(closed|fixed|resolved)\b/i.test(claim)) return "closed"
   return null
 }
 
-/** The ref a claim names, for a plain page to hold: a commit sha (with
- *  a letter in it, so a long number is not taken for one), else an issue
- *  ("#12") or merge request ("!12") number. Null when it names none. */
+/** The ref a claim names: a commit sha (lowercase, with a letter and a
+ *  digit in it, and a word of its own, so neither a long number, the end
+ *  of an id such as "dlg-mx1yx9zy-aac080fd" nor a message id in capitals
+ *  is taken for one, #3173), else an issue ("#12") or merge request
+ *  ("!12") number. Null when it names none. */
 export function claimedRef(claim: string): string | null {
-  const sha = claim.match(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/i)
+  const sha = claim.match(/(?<![\w-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w-])/)
   if (sha) return sha[0]
   const ref = claim.match(/(?:^|[^\w&])([#!]\d+)\b/)
   return ref ? ref[1] : null
+}
+
+/** A page that shows the running version (#3173). */
+const VERSION_PATH = /\/(?:health|version|status)(?:\.json|\.txt)?$/i
+
+/** The commit a plain page must hold, or null (#3173). Only a version
+ *  endpoint is asked: release pages, downloads, images, pipelines, docs
+ *  and searches never print the commit or issue number. Only a sha, and
+ *  not when the link itself names it. */
+export function pageMustHold(u: URL, ref: string | null): string | null {
+  if (!ref || /^[#!]/.test(ref)) return null
+  if (!VERSION_PATH.test(u.pathname.replace(/\/+$/, ""))) return null
+  return u.href.toLowerCase().includes(ref.toLowerCase()) ? null : ref
 }
 
 /** HTTP answers that mean the page is gone: the claim is false. Any
@@ -157,7 +178,7 @@ export async function checkProofLink(link: string, claim: string | ProofClaim, c
       if ("error" in item) return { state: "unverifiable", detail: `${forge.ref}: ${item.error}` }
       return { state: "verified", detail: `${item.url} is ${item.state}` }
     }
-    const contains = claimedRef(said) ?? claimedRef(about)
+    const contains = pageMustHold(u, claimedRef(said) ?? claimedRef(about))
     // The status the page answered, seen through the URL check's own fetch.
     let status: number | null = null
     const base = ctx.fetch ?? safeFetch

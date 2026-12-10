@@ -8,8 +8,10 @@
 // list (GET /api/app/agents) for the node the Chat sends to.
 //
 // Needs haListHtml and its helpers and agTapOpens through injectFns, and
-// the lucide icons as HA_IC (app.ts). No filter chips, as in the Hub's
-// side menu. No runHref: the tap is handled here, so no row links a run.
+// the lucide icons as HA_IC (app.ts). Working lists every run of every
+// machine with All / Phone / Desktop / Mesh chips (#3119, haLiveRunsHtml);
+// the Hub's side menu has none. No runHref: the tap is handled here, so no
+// row links a run.
 // This string lives inside a TypeScript template literal: no backslashes,
 // no dollar-brace and no backticks in it, or the inlined script breaks.
 
@@ -28,7 +30,8 @@ export const APP_AGENTS_SCRIPT = `
   panel.insertBefore(head, box);
   box.innerHTML = '<p class="ha__empty">Loading the agents…</p>';
   // open: the folds the reader opened (haListHtml's HaOpen); Working starts open, the rest folded.
-  var S = { model: null, open: { needs: false, working: false, idle: false, work: true, done: false, needsAll: false }, loading: false };
+  // from: the Working chip picked (#3119), All until the reader picks another.
+  var S = { model: null, open: { needs: false, working: false, idle: false, work: true, done: false, needsAll: false }, loading: false, from: 'all' };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -49,7 +52,15 @@ export const APP_AGENTS_SCRIPT = `
     // Needs you shows the desktop's number (#2651): the server's waiting count.
     var draw = manage ? { ic: HA_IC, acts: 'menu' } : { ic: HA_IC };
     if (typeof S.model.waiting === 'number') draw.needs = S.model.waiting;
-    box.innerHTML = haListHtml(S.model, cur || '', S.open, esc, age, draw);
+    var m = S.model, runs = m.runs || [];
+    if (!m.rows.length && !runs.length) { box.innerHTML = haListHtml(m, cur || '', S.open, esc, age, draw); return; }
+    // Working lists runs, not agents (#3119): every run on every machine,
+    // between Needs you and the rest, under the All / Phone / Desktop / Mesh chips.
+    function part(states) {
+      var rows = m.rows.filter(function (r) { return states.indexOf(r.state) >= 0; });
+      return rows.length ? haListHtml({ rows: rows, counts: m.counts }, cur || '', S.open, esc, age, draw) : '';
+    }
+    box.innerHTML = part(['needs', 'failed']) + haLiveRunsHtml(runs, S.from, S.open, m.down || [], esc, age, HA_IC) + part(['done', 'idle']);
   }
   function refresh() {
     if (panel.hidden || S.loading || document.visibilityState !== 'visible') return;
@@ -122,12 +133,17 @@ export const APP_AGENTS_SCRIPT = `
     var dots = ev.target.closest('[data-ha-menu]');
     if (dots) { ev.preventDefault(); ev.stopPropagation(); if (window.AXAgm) window.AXAgm.menu(dots.getAttribute('data-ha-menu'), dots); return; }
     if (ev.target.closest('#agm-menu')) return;
+    var chip = ev.target.closest('[data-ag-from]');
+    if (chip) { S.from = chip.getAttribute('data-ag-from'); S.open.working = false; paint(); return; }
     var more = ev.target.closest('[data-ha-more]');
     if (more) { var mk = more.getAttribute('data-ha-more') === 'needs' ? 'needsAll' : 'working'; S.open[mk] = !S.open[mk]; paint(); return; }
     var a = ev.target.closest('[data-ha-agent]');
     if (!a || !S.model) return;
     ev.preventDefault();
     var id = a.getAttribute('data-ha-agent');
+    // A run row (#3119) opens that run, on the machine it runs on.
+    var run = (S.model.runs || []).filter(function (r) { return haRunKey(r) === id; })[0];
+    if (run) return openTapped({ id: run.agentId, name: run.agentName, node: run.node, state: 'working', taskId: run.taskId, chatId: run.chatId, channel: run.channel, line: run.line });
     var row = S.model.rows.filter(function (r) { return r.id === id; })[0];
     if (row) openTapped(row);
   });
@@ -154,5 +170,9 @@ export const APP_AGENTS_CSS = `
    so the Fleet tab's "›" on every summary (app-fleet.css.ts) stays off here. */
 .ag .ha__h::before { content: none; display: none; }
 .ag .ha__fold { margin-top: 0; }
+.ag-chips { display: flex; gap: 6px; margin: 2px 0 6px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+.ag-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border: 1px solid var(--ax-border); border-radius: var(--ax-radius-sm); background: var(--ax-surface); color: var(--ax-text-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.ag-chip[aria-pressed=true] { border-color: var(--ax-text); color: var(--ax-text); font-weight: 500; }
+.ag-chip:focus-visible { outline: 2px solid var(--ax-ring); outline-offset: 1px; }
 .ag-note { margin: 0 0 8px; font-size: var(--ax-fs-sm); color: var(--ax-text-2); }
 `

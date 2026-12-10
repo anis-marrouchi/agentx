@@ -300,7 +300,7 @@ export const eventSubscriptionSchema = z.object({
 })
 
 
-const agentConfigSchema = z.object({
+export const agentConfigSchema = z.object({
   name: z.string(),
   workspace: z.string(),
   tier: z.enum(["claude-code", "codex-cli", "opencode", "antigravity-cli", "sdk", "orchestrator"]).default("claude-code"),
@@ -384,6 +384,13 @@ const agentConfigSchema = z.object({
    *  (buttons/polls/media) on chat channels. Default true — set false to make
    *  the render layer strip any directive and send plain text only. */
   richMessages: z.boolean().default(true),
+  /** noqta#981: the start prompt of a fresh Claude Code session. "full"
+   *  (default) sends every instruction file, the MEMORY.md tail and the wiki
+   *  catalog. "thin" sends each instruction section once, only the MEMORY.md
+   *  lines that match the message (at most 6) and a one-line wiki note,
+   *  without IDENTITY.md and USER.md (src/agents/thin-start.ts). Set per
+   *  agent for a measured trial; the files on disk are not changed. */
+  startPrompt: z.enum(["full", "thin"]).default("full"),
   /** Structured output format for JSON-only agents (`"json_object"`,
    *  `{ type: "json_object" }`, or `{ type: "json_schema", name, schema }`).
    *  When set, AgentX forwards `response_format` to OpenAI-compatible/DeepSeek
@@ -749,6 +756,21 @@ const channelsConfigSchema = z.object({
       /** Purge absorbed raw entries older than this many days. `0` = never. */
       retentionDays: z.number().int().min(0).default(0),
     }).default({}),
+  }).default({}),
+  /** Slack (#2118): one bot per machine over Socket Mode. Tokens only as
+   *  "${VAR}" with the value in .env (literalSecretProblems). */
+  slack: z.object({
+    enabled: z.boolean().default(false),
+    botToken: z.string().optional(),
+    appToken: z.string().optional(),
+    /** The agent that answers when no `@agent` is named. */
+    agentBinding: z.string().optional(),
+    /** Slack user ids (U…), team ids (T…) or "*". Empty: every message is dropped. */
+    allowFrom: z.array(z.string()).optional(),
+    /** Only these channel ids. Empty: every channel the bot was invited to. */
+    channels: z.array(z.string()).optional(),
+    /** Take replies in a thread the bot is in without a new mention. */
+    threadFollowUps: z.boolean().default(true),
   }).default({}),
   /** Email (#1287): IMAP in, SMTP out, one account per mailbox. */
   email: z.object({
@@ -1668,6 +1690,16 @@ export const callsSchema = z.object({
      *  talk ended (2026-12-05). */
     pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
+  /** Quiet hours (#3256, Anis 2026-12-10): a call an agent places inside
+   *  this window (call request, call-back) does not ring. It is held and
+   *  rings at `end`. Only priority critical with a reason rings through,
+   *  and that is logged. A call the owner places is not held. */
+  quietHours: z.object({
+    enabled: z.boolean().default(true),
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("23:00"),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("07:00"),
+    timeZone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true } catch { return false } }, "unknown time zone").default("Africa/Tunis"),
+  }).default({}),
 }).default({})
 
 export type CallsConfig = z.infer<typeof callsSchema>
@@ -2145,6 +2177,9 @@ export const requestsConfigSchema = z.object({
       graceMinutes: z.number().min(1).max(24 * 60).default(10),
       /** Minutes a job waits on background work its run left before it stalls. */
       maxBackgroundMinutes: z.number().min(1).max(24 * 60).default(180),
+      /** Minutes between two wake runs of one agent (#2891): the jobs due
+       *  together go in one run that lists them all. 0: one run per job. */
+      batchMinutes: z.number().min(0).max(24 * 60).default(60),
     }).default({}),
   }).default({}),
   /** Resend once (src/requests/resend.ts, #1542): a request that needs
@@ -2956,6 +2991,23 @@ export const daemonConfigSchema = z.object({
         z.object({ kind: z.literal("folder"), path: z.string().min(1) }),
       ]).optional(),
     }).default({}),
+  }).default({}),
+  /** Sensors only emit (src/incidents, Anis 2026-12-09): each line, when
+   *  crossed, sends its named event (machine.disk_low, machine.memory_low,
+   *  machine.swap_high, session.limit, queue.held, channel.down) and `<name>_ok` once it
+   *  is back. The agent that subscribes to the event acts; an event nobody
+   *  takes stays in `agentx incidents` and the queue view as unhandled. */
+  incidentSensors: z.object({
+    enabled: z.boolean().default(true),
+    everySeconds: z.number().int().min(20).default(60),
+    diskLowMB: z.number().int().min(0).default(5120),
+    memoryLowMB: z.number().int().min(0).default(1024),
+    swapHighMB: z.number().int().min(0).default(8192),
+    /** Share of the Claude 5-hour window, 0..1. */
+    sessionLimitShare: z.number().min(0).max(1).default(0.9),
+    queueHeldMinutes: z.number().int().min(1).default(15),
+    repeatMinutes: z.number().int().min(1).default(60),
+    margin: z.number().min(0).max(1).default(0.1),
   }).default({}),
   /** What the node reports about its own environment (src/node-env,
    *  #1531): GET /api/node, `agentx node` and the MCP tool `agentx_node`. */
@@ -3902,6 +3954,14 @@ export function literalSecretProblems(raw: any): string[] {
       if (p && typeof p === "object" && p.apiKey !== undefined && !isRef(p.apiKey)) {
         const env = VOICE_KEY_ENVS[id as VoiceProviderId] ?? `${id.toUpperCase()}_API_KEY`
         problems.push(`voice.providers.${id}.apiKey: put the value in .env and write "\${${env}}" here`)
+      }
+    }
+  }
+  const slack = raw?.channels?.slack
+  if (slack && typeof slack === "object") {
+    for (const [k, env] of [["botToken", "SLACK_BOT_TOKEN"], ["appToken", "SLACK_APP_TOKEN"]] as const) {
+      if (slack[k] !== undefined && !isRef(slack[k])) {
+        problems.push(`channels.slack.${k}: put the value in .env and write "\${${env}}" here`)
       }
     }
   }

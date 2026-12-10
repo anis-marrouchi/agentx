@@ -173,6 +173,12 @@ export interface AgentTask {
    *  Callers that dispatch without an HTTP stream (cron) read it back to
    *  link the run to the Task page. */
   runningTaskId?: string
+  /** The owner's request this run works on (#2150): set once by
+   *  registry.execute from the message as it arrived (or a plan turn's
+   *  pick-up chat), never on a run from a peer, and carried by every copy
+   *  of the task (asks, retries), so later notes on the message cannot
+   *  change it. A hand-off this run makes is recorded under it. */
+  workKey?: string
   /** Called with `runningTaskId` as soon as the run starts. Never fires for
    *  a message that was queued or dropped instead of run. */
   onStart?: (runningTaskId: string) => void

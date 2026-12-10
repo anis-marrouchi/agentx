@@ -1,6 +1,7 @@
 import type { EventSubscription } from "@/daemon/config"
 import type { EventEnvelope } from "./envelope"
 import { STANDARD_EVENTS } from "./standard"
+import { INCIDENT_EVENTS } from "@/incidents/sensors"
 
 // --- What the Events page lists besides the history (#3096) ---
 //
@@ -34,7 +35,7 @@ export const EVENT_CATALOG: readonly CatalogKind[] = [
   { kind: "status", level: "mesh", about: "daemon status" },
   { kind: "agent", level: "agent", about: "an agent's turn: queued, started, completed, session rotated" },
   { kind: "situation", level: "agent", about: "a situation an agent opened or moved" },
-  { kind: "custom", level: "agent", about: "a named event an agent or a script sent (agentx events emit)", names: STANDARD_EVENTS.map((e) => ({ ...e })) },
+  { kind: "custom", level: "agent", about: "a named event an agent or a script sent (agentx events emit)", names: [...STANDARD_EVENTS.map((e) => ({ ...e })), ...INCIDENT_EVENTS.flatMap((e) => [{ name: e.name, when: `sent by the node's sensors when ${e.when}` }, { name: e.ok, when: `sent by the node's sensors when ${e.name} is back to normal` }])] },
 ]
 
 export interface SeenType {

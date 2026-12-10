@@ -28,7 +28,7 @@ To stop the agent instead of correcting it, use **Stop** as before.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `session.midTurnMessages` | `true` | Messages that arrive while an agent works in the same conversation are read by that run after its next step. `false` keeps the old behaviour: they wait for the next turn. |
+| `session.midTurnMessages` | `true` | Messages that arrive while an agent works in the same conversation are read by that run after its next step. `false` keeps the old behaviour: they wait for the next turn. It also covers a message on an owner's request that another run of the same agent already works on, from another chat (see [One run per owner's request](/jobs/ask-another-agent)). |
 
 The agent reads the messages through a hook that AgentX adds to the agent's workspace (`.claude/settings.json`, a `PostToolUse` entry that calls `/runs/inbox` on this computer). It is added or updated each time AgentX starts.
 

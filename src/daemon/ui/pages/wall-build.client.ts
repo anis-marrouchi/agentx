@@ -18,13 +18,18 @@ export const WALL_BUILD_SCRIPT = String.raw`
   function buildWhen(d) {
     return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
-  /** The build line's HTML for one answer; asOf marks an old one. */
+  /** The build line's HTML for one answer; asOf marks an old one. Only the
+   *  version shows (a phone's title row, #2890 W6): the commit and since
+   *  when are in its hover (buildFacts). */
   function buildHtml(b, asOf) {
-    var d = b.startedAt ? new Date(b.startedAt) : null;
-    var since = d && !isNaN(d.getTime()) ? '<span class="wbl__since">since ' + esc(buildWhen(d)) + '</span>' : '';
-    return '<span class="wbl__v">' + esc(b.version) + (b.commit ? ' · ' + esc(b.commit) : '') + '</span>' + since +
+    return '<span class="wbl__v">' + esc(b.version) + '</span>' +
       (b.diskNewer ? '<span class="ax-badge ax-badge--warn wbl__stale" role="status">Restart pending</span>' : '') +
       (asOf ? '<span class="ax-badge wbl__asof">as of ' + esc(asOf.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '</span>' : '');
+  }
+  /** The build in words for the line's hover: version, commit, since when. */
+  function buildFacts(b) {
+    var d = b.startedAt ? new Date(b.startedAt) : null;
+    return 'v' + b.version + (b.commit ? ' · ' + b.commit : '') + (d && !isNaN(d.getTime()) ? ' · since ' + buildWhen(d) : '') + '. ';
   }
   function buildTitle(b) {
     return (b.diskNewer
@@ -42,7 +47,7 @@ export const WALL_BUILD_SCRIPT = String.raw`
     var el = $('wall-build');
     if (!el) return;
     el.innerHTML = buildHtml(buildLast, asOf);
-    el.title = buildTitle(buildLast);
+    el.title = buildFacts(buildLast) + buildTitle(buildLast);
     // Wall Live, where each machine's card has Restart when idle (#1439).
     el.setAttribute('href', '#page=live');
     el.classList.remove('is-wait');

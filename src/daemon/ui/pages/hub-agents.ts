@@ -460,6 +460,67 @@ export function haRunsHtml(r: HaRow, esc: (s: unknown) => string, runHref?: (r: 
   return '<div class="ha__runs" role="group" data-key="rr:' + esc(r.id) + '" aria-label="' + esc(r.name) + ' runs">' + shown + rest + "</div>"
 }
 
+/** A run going, as /api/app/hub/agents sends it (hub-agents-api.ts hubRunsFor). */
+export interface HaLiveRun {
+  taskId: string; agentId: string; agentName: string; node: string; nodeUrl: string
+  from: "phone" | "desktop" | "mesh"; channel: string; chatId: string; line: string; ageMs: number; at: number
+}
+
+/** A run's key in the list: its machine and run id, so two machines'
+ *  runs of one agent stay apart. */
+export function haRunKey(r: { nodeUrl: string; taskId: string }): string {
+  return "run:" + r.nodeUrl + "|" + r.taskId
+}
+
+/**
+ * The phone's Working fold (#3119): every run going on every machine, one
+ * row each, drawn by haRowHtml so it looks as the
+ * agent rows do, under chips All, Phone, Desktop and Mesh with their
+ * counts. Grouped by machine when there is more than one; the first 3,
+ * then "Show all (N)", as the Hub's Working. A machine that does not
+ * answer is named, never left as an empty list. "" when nothing runs and
+ * every machine answers. No closures over module scope: injectFns copies it.
+ */
+export function haLiveRunsHtml(runs: HaLiveRun[], filter: string, open: { work?: boolean; working?: boolean }, down: string[],
+  esc: (s: unknown) => string, age: (ms: number) => string, ic: Record<string, string>): string {
+  if (!runs.length && !down.length) return ""
+  const from: Array<[string, string]> = [["all", "All"], ["phone", "Phone"], ["desktop", "Desktop"], ["mesh", "Mesh"]]
+  const of = (k: string) => (k === "all" ? runs : runs.filter((r) => r.from === k))
+  const chips = '<div class="ag-chips" role="group" aria-label="Show runs from" data-key="chips">' + from.map((f) =>
+    '<button type="button" class="ag-chip" data-ag-from="' + f[0] + '" aria-pressed="' + (f[0] === filter) + '">' + f[1] +
+    ' <span class="ha__hn">' + of(f[0]).length + "</span></button>").join("") + "</div>"
+  const who = down.length === 1 ? down[0] : down.slice(0, -1).join(", ") + " and " + down[down.length - 1]
+  const gone = down.length && (filter === "all" || filter === "mesh")
+    ? '<p class="ha__down" data-key="down" role="status">' + (ic.unplug || "") + "<span>" + esc(who) + (down.length === 1 ? " is" : " are") +
+      " not reachable, so " + (down.length === 1 ? "its" : "their") + " runs are not listed.</span></p>"
+    : ""
+  const all = of(filter)
+  const capped = !open.working && all.length > 3
+  const shown = capped ? all.slice(0, 3) : all
+  const row = (r: HaLiveRun) => haRowHtml({
+    id: haRunKey(r), name: r.agentName, node: r.node, nodeUrl: r.nodeUrl, color: null,
+    face: haFace(r.agentName), state: "working", line: (r.channel === "Voice" ? "Voice · " : "") + r.line, ageMs: r.ageMs, at: r.at,
+    unread: 0, taskId: r.taskId, chatId: r.chatId, channel: r.channel, runs: 0, today: 0,
+  }, "", esc, age, { ic })
+  const nodes: string[] = []
+  for (const r of shown) if (nodes.indexOf(r.nodeUrl) < 0) nodes.push(r.nodeUrl)
+  const list = nodes.length > 1
+    ? nodes.map((n) => {
+        const mine = shown.filter((r) => r.nodeUrl === n)
+        return '<h4 class="ha__m" data-key="m:' + esc(n) + '">' + esc(mine[0].node || "?") + ' <span class="ha__hn">' + mine.length + "</span></h4>" + mine.map(row).join("")
+      }).join("")
+    : shown.map(row).join("")
+  const none: Record<string, string> = { all: "Nothing is running.", phone: "Nothing you started on the phone is running.", desktop: "Nothing is running on this computer.", mesh: "Nothing is running on the other machines." }
+  const empty = all.length ? "" : '<p class="ha__empty" data-key="none">' + none[filter] + "</p>"
+  const more = all.length > 3
+    ? '<button type="button" class="ha__more" data-key="more:working" data-ha-more="working" aria-expanded="' + !capped + '">' + (capped ? "Show all (" + all.length + ")" : "Show fewer") + "</button>"
+    : ""
+  return '<details class="ha__fold" data-key="g:working" data-ha-open="work"' + (open.work !== false ? " open" : "") + ">" +
+    '<summary class="ha__h">' + (ic["chevron-right"] ? '<span class="ha__chev" aria-hidden="true">' + ic["chevron-right"] + "</span>" : "") +
+    '<span class="ha__ht">Working</span><span class="ha__hn" data-n="' + runs.length + '">' + runs.length + "</span></summary>" +
+    chips + gone + list + empty + more + "</details>"
+}
+
 /** What the reader opened or folded in the side menu, kept per browser.
  *  Needs you and Working start open (the approved orca mock, #2101). */
 export interface HaOpen {

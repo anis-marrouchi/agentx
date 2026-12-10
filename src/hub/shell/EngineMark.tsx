@@ -18,7 +18,7 @@ import { haStateWord, type HaRow } from "../../daemon/ui/pages/hub-agents"
 import { shortAgo } from "../tasks"
 import { engineName, orgNode, type OrgReply } from "../settings/data"
 import { EngineLogo } from "../settings/parts"
-import { runHref } from "./latest"
+import { chatHref, runHref } from "./latest"
 import { pauseUrl } from "../task/runs"
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -31,7 +31,7 @@ export interface EngineAction { id: EngineActionId; label: string; tip: string; 
 /** The popover's quick actions for a row (R28f): Chat always, Open run and
  *  Stop run while it runs a task, Pause or Resume for the owner. */
 export function engineActions(r: Pick<HaRow, "id" | "state" | "taskId" | "nodeUrl">, owner: boolean, paused: boolean): EngineAction[] {
-  const out: EngineAction[] = [{ id: "chat", label: "Chat", tip: "Open its chat", href: "#page=chat&agent=" + encodeURIComponent(r.id) }]
+  const out: EngineAction[] = [{ id: "chat", label: "Chat", tip: "Open its chat", href: chatHref(r.id) }]
   const running = r.state === "working" && !!r.taskId
   if (running) out.push({ id: "run", label: "Open run", tip: "Open the run it is on", href: runHref(r) })
   if (owner) {

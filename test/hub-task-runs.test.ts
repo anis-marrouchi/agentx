@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
-  followupNote, isRunning, liveRunNode, recordOutput, requestRuns, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, sideRun,
+  followupNote, isRunning, liveRunHead, liveRunNode, recordOutput, requestRuns, runActionUrl, runHash, runNodeUrl, runRecordUrl, runState, runTook, runView, sideRun,
   addressRun, runningTaskIds, stopNote, type RequestRun,
 } from "../src/hub/task/runs"
 import type { TaskEvent } from "../src/hub/task/task-data"
@@ -68,6 +68,17 @@ describe("what runs now", () => {
     expect(runNodeUrl({ daemonUrl: "http://here" }, two, "ended")).toBe("http://here")
     expect(runNodeUrl({ daemonUrl: "http://here" }, two, null)).toBe("http://here")
     expect(liveRunNode(undefined, "r9")).toBe("")
+  })
+  it("heads a run no request tracks with its title and who asked it (#3118)", () => {
+    const live = { nodes: [{ name: "here", url: "http://here", agents: [{ id: "coder", runningTasks: [
+      { id: "r1", channel: "a2a", chatId: "a2a:pm-agent:coder:dlg-1", sender: "agent:pm-agent", messagePreview: "Build the Working menu fix" },
+      { id: "r2", channel: "a2a", chatId: "a2a:qa:coder:dlg-2", messagePreview: "Check it" },
+      { id: "r3", channel: "cron", chatId: "cron:nightly", messagePreview: "x" },
+    ] as never }] }] }
+    expect(liveRunHead(live, "r1")).toEqual({ title: "Build the Working menu fix", askedBy: "pm-agent", channel: "Agent to agent" })
+    expect(liveRunHead(live, "r2")?.askedBy).toBe("qa")
+    expect(liveRunHead(live, "r3")).toEqual({ title: "nightly", askedBy: "", channel: "Schedule" })
+    expect(liveRunHead(live, "gone")).toBeNull()
   })
   it("guards Stop and follows run= in the address (#2478 C2, C3)", () => {
     const page = readFileSync(join(__dirname, "../src/hub/task/TaskPage.tsx"), "utf8")

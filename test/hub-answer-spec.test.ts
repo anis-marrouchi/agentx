@@ -158,3 +158,59 @@ describe("ChatMarkdown", () => {
     expect(html).not.toContain("openui")
   })
 })
+
+// Step 2 parts (#3081): Table, Row, cards with pictures and a button. Invented data.
+const finance2 = [
+  'root = Stack([m, r])',
+  'm = MetricsRow([{label: "Revenue", value: "€48,000"}, {label: "Costs", value: "€31,500"}])',
+  'r = Row([c, t])',
+  'c = Chart("Revenue by month", "bar", ["Jan", "Feb", "Mar"], [{name: "Revenue", values: [41000, 44500, 48000]}])',
+  't = Table("Largest costs", ["Cost", "March", "Share"], [["Payroll", 19000, "60%"], ["Rent", 4500, "14%"]], "Payroll is most of it")',
+].join("\n")
+const hotels = [
+  'root = Stack([k])',
+  'k = Cards([{title: "Hotel Lune", meta: "€180 a night", image: "https://example.com/lune.jpg", button: "Book"}, {title: "Hotel Soleil", image: "javascript:alert(1)"}, {title: "Hotel Rive", image: "http://example.com/rive.jpg"}])',
+].join("\n")
+
+describe("Step 2 parts", () => {
+  it("parses a dashboard with a Row of a chart and a table, and cards with pictures", () => {
+    expect(parsesCleanly(finance2)).toBe(true)
+    expect(parsesCleanly(hotels)).toBe(true)
+    expect(parsesCleanly('root = Stack([t])\nt = Table("T", ["a"], "not rows")')).toBe(false)
+  })
+  it("draws the dashboard as one block: metrics, then chart and table side by side", async () => {
+    const { default: ChatMarkdown } = await import("../src/hub/shell/ChatMarkdown")
+    const md = "March:\n\n" + fence(finance2) + "\n\nCosts held."
+    expect(splitAnswer(md).filter((p) => p.kind === "ui")).toHaveLength(1)
+    const html = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(ChatMarkdown, { md, streaming: false })))
+    expect(html.match(/data-shell="answer-spec"/g)).toHaveLength(1)
+    const row = html.slice(html.indexOf('data-slot="answer-row"'))
+    expect(row).toContain('data-view-name="answer-chart"')
+    expect(row).toContain('data-slot="answer-table"')
+    expect(row).toContain("<th scope=\"col\" class=\"py-1.5 pr-4 font-normal\">Share</th>")
+    expect(row).toContain("19,000")
+    expect(row).toContain("Payroll is most of it")
+  })
+  it("draws only https pictures on cards, and a card button disabled where there is no send", () => {
+    const html = draw(hotels)
+    expect(html.match(/data-slot="answer-card-image"/g)).toHaveLength(1)
+    expect(html).toContain('src="https://example.com/lune.jpg"')
+    expect(html).toContain('alt="Hotel Lune"')
+    expect(html).not.toContain("javascript:")
+    expect(html).not.toContain("http://example.com")
+    expect(html).toMatch(/<button type="button" disabled=""[^>]*>Book<\/button>/)
+  })
+  it("never shows the new parts as code while they stream in", async () => {
+    const { default: ChatMarkdown } = await import("../src/hub/shell/ChatMarkdown")
+    const both = finance2.replace("root = Stack([m, r])", "root = Stack([m, r, k])") + "\n" + hotels.split("\n")[1]
+    expect(parsesCleanly(both)).toBe(true)
+    const md = "Here:\n\n" + fence(both) + "\n\nDone."
+    const start = md.indexOf("```")
+    for (let n = start; n <= md.length; n += 3) {
+      const html = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(ChatMarkdown, { md: md.slice(0, n), streaming: n < md.length })))
+      expect(html, `at ${n} chars`).not.toContain("```")
+      expect(html, `at ${n} chars`).not.toContain("root =")
+      expect(html, `at ${n} chars`).not.toContain("<pre")
+    }
+  })
+})

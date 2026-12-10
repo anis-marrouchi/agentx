@@ -21,6 +21,7 @@ import { MENU_SLOT, frameFocus, keepsSearch, type FrameFocus, type FrameState } 
 import { SHELL_PAGE, currentLayout, hubFeedHref, shellItemFor, shellNav } from "../shell"
 import { MENU_API, MENU_QUERY_KEY, type MenuReply } from "../settings/menu-model"
 import { WAITING_URL, waitingCount, type WaitingReply } from "../waiting"
+import { useOpenIncidents } from "../IncidentToasts"
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger } from "../ui"
 import { SideMenu, SideRail } from "./SideMenu"
 import { hubAgentsUrl, idleModel, type HaModel } from "./menu"
@@ -105,6 +106,7 @@ export function HubMenuFrame({ boot, hash }: { boot: HubBoot; hash: string }) {
   const rows = useQuery({ queryKey: ["hub-agents"], queryFn: () => apiGet<HaModel>(hubAgentsUrl()), refetchInterval: 5_000 })
   const waiting = useQuery({ queryKey: ["shell-waiting"], queryFn: () => apiGet<WaitingReply>(WAITING_URL), refetchInterval: 15_000 })
   const menu = useQuery({ queryKey: MENU_QUERY_KEY, queryFn: () => apiGet<MenuReply>(MENU_API), enabled: boot.owner })
+  const incidents = useOpenIncidents(boot.owner)
   if (!slot) return null
   const list = Array.isArray(agents.data) ? agents.data.filter((a) => a && (a.id || a.name)).map((a) => ({ id: String(a.id || a.name), name: String(a.name || a.id) })) : undefined
   const model = rows.data ?? (list ? idleModel(list) : undefined)
@@ -116,7 +118,7 @@ export function HubMenuFrame({ boot, hash }: { boot: HubBoot; hash: string }) {
     if (row && rowOpens(row) === "run") { location.hash = runHref(row); return }
     navigate({ page: SHELL_PAGE, agent: id })
   }
-  const props = { view, owner: boot.owner, model, needs: waitingCount(waiting.data), onAgent, menu: menu.data, hubHref, current }
+  const props = { view, owner: boot.owner, model, needs: waitingCount(waiting.data), incidents, onAgent, menu: menu.data, hubHref, current }
   const body = frame === "rail" ? (
     <SideRail
       {...props}

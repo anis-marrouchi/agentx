@@ -93,6 +93,15 @@ This applies to:
 
 Nothing is sent when no other chat has a line since the request began.
 
+## A request's thread
+
+Each request keeps one thread: what happened on it, oldest first.
+
+- **Answers to hand-offs.** When an agent working on a request hands work to another agent, here or on another machine, the answer goes on that request's thread. It goes there once, even if it is delivered again after a restart. A hand-off is put on a request's thread only when the run that sent it was working on that request. AgentX never guesses the request from the issue it is about. A run that came from another machine does not put its hand-offs on a thread here. Each row keeps up to 4,000 characters of the answer. Read the whole answer by its hand-off id.
+- **Plan events a reader needs**: a step started, sent, done, blocked, skipped or reassigned, a proof added, and the plan finished or closed. Reminders and other housekeeping stay out of the thread.
+
+An agent reads the thread with `agentx_request {action:"read", id:"req-…"}`. Each row has a number. To read only what is new, pass the last number you read: `{action:"read", id:"req-…", after:42}`. From a script: `GET /requests/<id>/thread?after=<last number>&limit=<1 to 50>`. It returns the rows and `next`, the number to pass next time.
+
 ## When a request needs attention
 
 You are told once. On a Mac with the [card popup](../dashboard/approvals.md) on, the request then shows as a card that stays on screen like a decision card, when no decision card is waiting: **Hand it back**, **Drop** or **Not now**. It shows once, and only for a request that came to need attention in the last day. After that it waits in the [Approvals inbox](../dashboard/approvals.md#requests-that-are-not-finished) as a **Request**, and counts in the daily digest:
@@ -217,10 +226,10 @@ When the mode is not `off`, your words go to the model before any close, not onl
 
 A link given as proof is kept as text unless `requests.proofCheck.mode` is set. With it set, AgentX opens the links of a close once, at the close: the link an agent gives with its done, its links for each thing you asked for, and the link a delegate's answer carried when the settle pass closes the request.
 
-- A GitHub or GitLab issue, pull or merge request, or commit link is read through the connector, not as a page: it exists, it is merged or closed when the close says so, and a commit link is that commit.
-- Any other `http` or `https` link must answer with success and, when the close names a commit or an issue number, hold it. Only public addresses are opened, as for the `url` check below.
+- A GitHub or GitLab issue (a GitLab `/-/work_items/` link too), pull or merge request, or commit link is read through the connector, not as a page: it exists, a pull or merge request is merged or closed when the close says so, and a commit link is that commit. An issue is not held to a state: it often stays open until review or deploy, so an open issue given as proof checks out.
+- Any other `http` or `https` link must answer with success. A version endpoint (`/health`, `/version`, `/status`, `version.json`) must also hold the commit the close names, unless the link names it. Release pages, downloads, images, pipelines and docs are not asked for a commit or an issue number: they do not print one. Only public addresses are opened, as for the `url` check below.
 - A page that answers 404 or 410 did not check out. A page that would not let AgentX read it (401, 403, 407, 429, or a server error) could not be checked; that never counts against the close.
-- Whether something is merged, closed, fixed or resolved is read only from the closer's own words: the agent's done evidence, or the delegate's answer. The request's headline is never read as that claim ("Review PR #5 before it is merged" does not claim #5 is merged); it may still name the commit or number a page should hold.
+- Whether something is merged, closed, fixed or resolved is read only from the closer's own words: the agent's done evidence, or the delegate's answer. The request's headline is never read as that claim ("Review PR #5 before it is merged" does not claim #5 is merged); it may still name the commit a version endpoint should hold.
 - A `commit:<sha>` link was checked in its repo when the agent gave it, so it counts as checked and nothing is opened.
 - At most `maxLinks` links are opened per close, all at once, with one time limit on all of them (`totalTimeoutMs`).
 - The settle pass opens the links of at most `perSweep` hand-backs per requests check (default 3); the rest wait for the next check.
@@ -229,7 +238,7 @@ A link given as proof is kept as text unless `requests.proofCheck.mode` is set. 
 |---|---|
 | `off` (default) | Nothing is opened. |
 | `warn` | The close goes through. The request records what the links showed (`verified` only when every link checked out), and the agent's done answer says it. A promise's wiki fact says `daemon-check` checked it only when its link checked out; otherwise its source says the link was not checked. |
-| `block` | As `warn`, and a close is refused when a link shows it is false: a wrong state or commit on GitHub or GitLab, or a 404 or 410 page. A link whose page does not hold the named commit or number is only recorded, because many pages build their text in the browser. A settle refused this way is left open, and its agent is told once. |
+| `block` | As `warn`, and a close is refused when a link shows it is false: a wrong state or commit on GitHub or GitLab, or a 404 or 410 page. A version endpoint that does not hold the named commit is only recorded, because many pages build their text in the browser. A settle refused this way is left open, and its agent is told once. |
 
 ```json
 "proofCheck": { "mode": "warn" }

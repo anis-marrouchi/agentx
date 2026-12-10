@@ -55,6 +55,9 @@ export interface CallerTurn {
   /** RunningTask id, when known. */
   taskId?: string
   context: Record<string, unknown>
+  /** The owner's request the turn works on (its RunningTask.workKey,
+   *  #2150): the hand-off is recorded under it. */
+  requestId?: string
 }
 
 /** Where the callback turn runs and the reply goes: the caller's own chat. */
@@ -95,6 +98,10 @@ export interface DelegationRecord {
   headline?: string
   /** What makes two sends the same work (#2007 piece 3, joinKey). */
   joinKey?: string
+  /** The owner's request the asking turn works on (#2150): the answer goes
+   *  on that request's thread. Absent: no thread. Written only by the node
+   *  that records the hand-off (the caller's). */
+  requestId?: string
   /** "deliver": a /mesh/task with async:true (#2007 S5). The raw answer,
    *  or one line on failure, goes to `origin` (the chat the request named)
    *  instead of a callback turn. "none" (#2007 piece 2): an agent caller
@@ -323,6 +330,10 @@ export interface DelegationDeps {
    *  too: the person got the short notice; note it on the open request.
    *  Errors thrown here are the listener's to handle. */
   onRelayFailed?(record: DelegationRecord, result: DelegationResult, reason: string): void
+  /** The answer to an agent's own send (kind "send", no person waits):
+   *  true when it was kept for the agent's next run instead of a callback
+   *  turn of its own (requests/wake-gate.ts, #2891 C). */
+  holdResult?(record: DelegationRecord, message: string, failed: boolean): boolean
   /** Default true: a callback turn a restart stopped before it answered
    *  (`registry-stop`, empty reply) runs once more after the next start. */
   requeueRelayOnRestart?: boolean
@@ -923,6 +934,7 @@ export class DelegationManager {
       ...(home ? { home } : {}),
       ...(opts.headline ? { headline: clip(opts.headline, 200) } : {}),
       ...(key ? { joinKey: key } : {}),
+      ...(opts.caller.requestId ? { requestId: opts.caller.requestId } : {}),
       ...(opts.wayHome ? { wayHome: opts.wayHome } : {}),
       // A local run this node starts itself can be sent again after a
       // restart (#2467): never a peer's, nor a call made by `run`.
@@ -1816,6 +1828,30 @@ export class DelegationManager {
     const last = items[items.length - 1].rec
     const tag = items.map((i) => i.rec.id).join(",")
     const { channel, chatId } = rec.origin
+    const messageOf = (): string => {
+      const parts = items.map(({ rec: r, result, reply, wrote }) => {
+        let note: string | undefined
+        try { note = this.deps.callbackNote?.(r, result) } catch { /* a listener never stops a callback */ }
+        const base = buildCallbackMessage(r, result, { reply, wrote })
+        return note ? `${base}\n\n${note}` : base
+      })
+      return items.length > 1
+        ? `${parts.join("\n\n---\n\n")}\n\n${items.length} pieces of work you handed out came back together. Answer them in one reply.`
+        : parts[0]
+    }
+    // An agent's own sends, no person waiting (#2891 C): held for its next
+    // run when it had a wake run in the window. Not a re-run after a restart.
+    if (attempt === 1 && this.deps.holdResult && items.every((i) => i.rec.kind === "send")) {
+      let held = false
+      const failed = items.some((i) => !i.reply && i.result.status !== "done" && i.result.status !== "waiting")
+      try { held = this.deps.holdResult(rec, messageOf(), failed) } catch (e: any) { this.deps.log(`[delegation ${tag}] could not hold the answer: ${e?.message ?? e}`) }
+      if (held) {
+        const ends = items.filter((i) => !i.reply).map((i) => i.rec.id)
+        if (ends.length) this.journal("clear the pending callback", (s) => s.clearPending(ends, this.now()), undefined)
+        this.deps.log(`[delegation ${tag}] answer held for ${rec.caller}'s next run`)
+        return
+      }
+    }
     await this.waitUntilFree(rec.caller, channel, chatId)
     const context: Record<string, unknown> = {
       ...rec.origin,
@@ -1836,15 +1872,7 @@ export class DelegationManager {
     if (ends.length) this.journal("clear the pending callback", (s) => s.clearPending(ends, this.now()), undefined)
     let resp: { content: string; error?: string }
     try {
-      const parts = items.map(({ rec: r, result, reply, wrote }) => {
-        let note: string | undefined
-        try { note = this.deps.callbackNote?.(r, result) } catch { /* a listener never stops a callback */ }
-        const base = buildCallbackMessage(r, result, { reply, wrote })
-        return note ? `${base}\n\n${note}` : base
-      })
-      const message = items.length > 1
-        ? `${parts.join("\n\n---\n\n")}\n\n${items.length} pieces of work you handed out came back together. Answer them in one reply.`
-        : parts[0]
+      const message = messageOf()
       resp = await this.deps.injectTurn({ agentId: rec.caller, message, context })
     } catch (e: any) {
       resp = { content: "", error: e?.message ?? String(e) }

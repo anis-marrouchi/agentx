@@ -1,5 +1,6 @@
 import { parseDue } from "@/requests/loops"
 import type { JobState as RunJobState } from "@/agents/run-state"
+import { wantsFullRun } from "./lean-wake"
 import type { JobDeclaration, JobStore } from "./store"
 
 // --- What a run said about its job, written on the job (#1861 phase 2) ---
@@ -28,7 +29,8 @@ export function toDeclaration(s: RunJobState, now: number): JobDeclaration {
   switch (s.state) {
     case "done": return { state: "done", proof: s.proof }
     case "blocked": return { state: "blocked", why: s.why }
-    case "continue": return { state: "continue", wakeAt: at(s.when), note: s.when && typeof parseDue(s.when, now) !== "number" ? `${s.left} (${s.when})` : s.left }
+    // A lean wake's hand-over (#2891 cut 2) is woken at once, whatever time it names.
+    case "continue": return { state: "continue", wakeAt: wantsFullRun(s.left) || wantsFullRun(s.when) ? now : at(s.when), note: s.when && typeof parseDue(s.when, now) !== "number" ? `${s.left} (${s.when})` : s.left }
     case "waiting": return { state: "waiting", on: s.on, until: at(s.until), ...(s.until && typeof parseDue(s.until, now) !== "number" ? { note: `until ${s.until}` } : {}) }
   }
 }

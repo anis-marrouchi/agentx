@@ -13,6 +13,7 @@ import { agent, channel, cron, mesh, skillCmd, references, hook, migrate, config
 import { db as dbCmd } from "@/commands/db"
 import { ledger as ledgerCmd } from "@/commands/ledger"
 import { decisions as decisionsCmd } from "@/commands/decisions"
+import { routing as routingCmd } from "@/commands/routing"
 import { trace as traceCmd } from "@/commands/trace"
 import { retro as retroCmd } from "@/commands/retro"
 import { guard as guardCmd } from "@/commands/guard"
@@ -33,6 +34,7 @@ import { process_ as processCmd } from "@/commands/process"
 import { signalCmd } from "@/commands/signal"
 import { situationCmd } from "@/commands/situation"
 import { queue } from "@/commands/queue"
+import { incidents, selfCareCmd } from "@/commands/incidents"
 import { heavy } from "@/commands/heavy"
 import { node as nodeCmd } from "@/commands/node"
 import { reviewGateCmd } from "@/commands/review-gate"
@@ -117,6 +119,7 @@ export async function buildProgram(): Promise<Command> {
     appCmd,                      // the phone app
     daemon, doctor,              // operate
     queue,                       // what runs on this node, what waits, why
+    incidents, selfCareCmd,      // what the sensors raised, who has it; the owner's fixes
     heavy,                       // heavy work: wait for room, run, clean up
     nodeCmd,                     // what the node knows about its machine and account
     agent, channel, schedule,    // configure the things that carry work
@@ -184,7 +187,7 @@ const ADVANCED = [
   // Tracked numbers and their readings
   numbers,
   // Observability + forensics
-  ledgerCmd, decisionsCmd, precedents, traceCmd, retroCmd, processCmd, signalCmd, situationCmd, reviewGateCmd, cloudSessionsCmd, watch, eventsCmd, dbCmd, quality,
+  ledgerCmd, decisionsCmd, routingCmd, precedents, traceCmd, retroCmd, processCmd, signalCmd, situationCmd, reviewGateCmd, cloudSessionsCmd, watch, eventsCmd, dbCmd, quality,
   // Fleet + extension
   mesh, a2a, skillCmd, pluginCmd, hook, actionsCmd, people,
   // Scheduling internals (`schedule` is the friendly front door)

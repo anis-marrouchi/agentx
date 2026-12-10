@@ -30,6 +30,17 @@ describe("MidTurnInbox", () => {
     expect(inbox.isTaken(a.id)).toBe(false)
   })
 
+  it("withdraws an unread offer, and says so when it was already taken (#2891)", () => {
+    const inbox = new MidTurnInbox()
+    const k = midTurnKey("coder", "a2a", "dlg-1")
+    const a = inbox.offer(k, "-", "first", "pm")
+    const b = inbox.offer(k, "-", "second", "pm")
+    expect(inbox.withdraw(a.id)).toBe(false)
+    expect(inbox.pending(k)).toBe(1)
+    expect(inbox.take(k).map((e) => e.text)).toEqual(["second"])
+    expect(inbox.withdraw(b.id)).toBe(true)
+  })
+
   it("never offers internal turns", () => {
     expect(midTurnChannel("app")).toBe(true)
     expect(midTurnChannel("telegram")).toBe(true)

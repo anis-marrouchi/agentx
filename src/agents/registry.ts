@@ -1,4 +1,4 @@
-import { DELIVERED_SPOKEN, DELIVERED_TEXT, MidTurnInbox, midTurnChat, midTurnKey, type MidTurnEntry } from "./mid-turn"
+import { DELIVERED_SPOKEN, DELIVERED_TEXT, SAME_WORK_DELIVERED_TEXT, MidTurnInbox, midTurnChat, midTurnKey, type MidTurnEntry } from "./mid-turn"
 import { redactSourcesRead } from "@/situations/sources/redact"
 import type { DaemonConfig, AgentDef } from "@/daemon/config"
 import { modelAfterSwitch } from "./engine-model"
@@ -73,6 +73,7 @@ import { decisionPagesFor, decisionsForBlock } from "@/wiki/decision-approvals"
 import { buildRulesBlock, parseRegistry, rulesForRun, rulesHash, wallProjectsOf, type RunFacts } from "./rules-registry"
 import { repoOfChat } from "@/daemon/wall-projects"
 import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, isHomeRefusal, leaseHomeOf, type HomeEntry } from "./work-lane"
+import { requestIdOfRun } from "./run-request"
 import { AgentNotices } from "./notices"
 import { getAttachRegistry } from "@/attach"
 import { isRestricted } from "@/guard/autonomy"
@@ -98,6 +99,7 @@ import { situationContextFor } from "@/situations/context"
 import { surfaceForTurn } from "@/situations/surfaces"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
+import { THIN_WIKI_LINE } from "./thin-start"
 import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, isSpokenChannel, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, SPOKEN_HISTORY_CAP, startTools } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { resolve } from "path"
@@ -116,6 +118,8 @@ import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
 import { isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
+import { leanWakeNoteFor } from "@/jobs/lean-wake"
+import { askOf } from "@/jobs/headline"
 import { homeOfForgeChat } from "@/jobs/doors"
 import { awaitsSlot } from "@/agents/await-slot"
 import { isOperatorTurn } from "@/requests/operator"
@@ -160,7 +164,7 @@ const STEP_BUDGET_MS: Record<string, number> = {
   "route-edge": 5_000,
 }
 import { appAttachHint } from "@/utils/artifact-sentinel"
-import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
+import { AdmissionQueue, DEFAULT_ADMISSION_SETTINGS, heldNoticeMsOf, reportsOf, requestedPriorityOf, type AdmissionSettings, type AdmissionTicket } from "@/admission/queue"
 import { waitRefusalText } from "@/admission/wait-notice"
 import { ResourceSampler } from "@/native/resources"
 import { prepareOutbox } from "@/utils/app-outbox"
@@ -225,6 +229,8 @@ export interface RunningTask {
    *  carries: what a request's run link holds. Absent until the trace
    *  is allocated. */
   traceId?: string
+  /** The owner's request this run works on (AgentTask.workKey, #2150). */
+  workKey?: string
   /** First 200 chars of the user message, for dense lists. */
   messagePreview: string
   /** The whole request. A task page shows what was actually asked, and the
@@ -590,9 +596,11 @@ function withOutbox(workspace: string | undefined, hint: string): string {
 /** A run's short preview for lists (the Hub's tree, Running now, a trace
  *  row): the sentence the person typed when the caller kept it apart from
  *  the prompt around it (requestText), so a Hub chat question reads as the
- *  question and not as the "You are answering…" wrapper (#2101 R14). */
+ *  question and not as the "You are answering…" wrapper (#2101 R14).
+ *  Else the ask without the daemon's lines before it (a notice digest, the
+ *  job-state rule): a hand-off's row read "For your information…" (#3118). */
 export function runPreview(task: { message?: string; requestText?: string }): string {
-  return (task.requestText?.trim() || task.message || "").slice(0, 200)
+  return (task.requestText?.trim() || askOf(task.message || "") || task.message || "").slice(0, 200)
 }
 
 /** A tool result or a thought on one line of the live output: the Hub chat
@@ -2307,11 +2315,16 @@ export class AgentRegistry {
     // One run at a time per agent and owner's request (work-lane.ts),
     // keyed on the message as sent, not on notices put before it.
     const key = workKeyOf(task.message, channel)
+    // The request a hand-off from this run is recorded under (#2150).
+    if (task.workKey === undefined) {
+      const requestId = requestIdOfRun(task.context, key)
+      if (requestId) task.workKey = requestId
+    }
     // One run at a time per agent and named home (#2084): admitted, then
     // the home's lane, then the request's lane (always in that order).
     const home = this.leaseHomeOfTask(task)
     if (home) return this.executeOnHome(home, key, task, onDelta, onThinking, onEvent)
-    return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent)
+    return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent, task.message)
   }
 
   private resolveTaskResponseFormat(task: AgentTask, def?: AgentDef): ResponseFormat | undefined {
@@ -2349,6 +2362,18 @@ export class AgentRegistry {
    *  text. Person chats never wait (the same-home note still tells them),
    *  a question to a finished run is part of that run, and an agent that
    *  does not run on this node holds nothing here. */
+  /** When a run of `agentId` on the owner's request was last at work
+   *  (work-lane.ts lastActivity), for the plan nudge check (#2891). */
+  requestRunActivity(agentId: string, requestId: string): number | null {
+    return this.workLanes.lastActivity(agentId, requestId)
+  }
+
+  /** A run of `agentId` on the owner's request holds its lane now, in any
+   *  chat (#2891): a wake for that request would run beside it. */
+  requestRunLive(agentId: string, requestId: string): boolean {
+    return this.workLanes.held(agentId, requestId)
+  }
+
   /** The lease a run of `agentId` on this named home will hold, or null:
    *  the lease is on, the agent runs here, and the home names its project.
    *  A hand-off with no lease keeps its own wait for the run ahead
@@ -2500,6 +2525,8 @@ export class AgentRegistry {
         onFollowUp: (p) => { followUp = p },
       })
       if (entry.note) run = { ...run, message: entry.note + run.message }
+      // No same-work offer from a home (#2891): a forge reply would post
+      // the delivered text as a stray comment.
       response = await this.executeInLane(key, run, onDelta, onThinking, onEvent)
       // The slot wait after the lane ran out: the lane wait used the budget
       // up, or another run took the slot in the gap (C1). Kept either way.
@@ -2592,14 +2619,41 @@ export class AgentRegistry {
     ;(t as any).unref?.()
   }
 
-  private async executeInLane(key: string | null, task: AgentTask, onDelta?: StreamCallback, onThinking?: ThinkingCallback, onEvent?: (event: any) => void): Promise<AgentResponse> {
+  /** The same-work queue (#2891): offer `message` to the run of `agentId`
+   *  that holds the request `key`, in that run's chat. Only a claude-code
+   *  run hears it (its workspace hook reads the inbox). Returns the offer's
+   *  id, or undefined when nothing was offered. */
+  private offerToLaneHolder(task: AgentTask, key: string, holder: { channel: string; chatId: string } | undefined, message: string): string | undefined {
+    const agentId = task.agentId
+    if (!holder || this.config.session?.midTurnMessages === false) return undefined
+    if (this.agents.get(agentId)?.def.tier !== "claude-code") return undefined
+    const ctx = (task.context ?? {}) as Record<string, any>
+    // A forge comment's answer is posted as a comment: never the delivered text.
+    if (ctx.channel === "gitlab" || ctx.channel === "github") return undefined
+    const sender = String(ctx.sender?.name ?? ctx.sender ?? "AgentX")
+    const from = `${sender} (on ${key}, from ${ctx.channel ?? "api"}:${ctx.chatId ?? "-"}; no other run will answer it)`
+    const e = this.midTurn.offer(midTurnKey(agentId, holder.channel, holder.chatId), "-", message, from)
+    this.log(`[${agentId}] ${key}: message offered to the run on it (${e.id}) chat=${holder.channel}:${holder.chatId}`)
+    return e.id
+  }
+
+  private async executeInLane(key: string | null, task: AgentTask, onDelta?: StreamCallback, onThinking?: ThinkingCallback, onEvent?: (event: any) => void, rawMessage?: string): Promise<AgentResponse> {
     if (!key) {
       const startedAt = Date.now()
       const response = await this.runWithRecovery(task, onDelta, onThinking, onEvent)
       this.queueRunSignals(task, response, startedAt)
       return response
     }
-    const entry = await this.workLanes.enter(task.agentId, key, currentRoot()?.rootId, task.callerSignal)
+    // Same-work queue (#2891): while this waits for the run on the request,
+    // that run is offered the message mid-turn. Read: this never runs.
+    let offered: string | undefined
+    const entry = await this.workLanes.enter(task.agentId, key, currentRoot()?.rootId, task.callerSignal, {
+      chat: warmProcessChat(task.context),
+      onHeld: (holder) => { if (rawMessage) offered = this.offerToLaneHolder(task, key, holder, rawMessage) },
+      delivered: () => this.midTurn.isTaken(offered),
+      withdraw: () => !!offered && this.midTurn.withdraw(offered),
+    })
+    if (entry.delivered) return { content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true }
     let response: AgentResponse = { content: "", error: "run did not end" }
     let run = task
     const startedAt = Date.now()
@@ -2767,8 +2821,12 @@ export class AgentRegistry {
     const channel = task.context?.channel as string | undefined
     const runId = task.runningTaskId
     if (!needsJobState(this.config.jobState, channel) || response.error || response.viaMesh || response.midTurnDelivered) {
+      // Not checked here, but a state the run gave with the tool still goes
+      // back with its answer: a lean wake in a request's pick-up chat hands
+      // over that way (#2891 cut 2b, jobs/lean-wake.ts).
+      const told = runId ? this.jobStates.get(runId) : undefined
       if (runId) this.jobStates.delete(runId)
-      return response
+      return told && !response.error && !response.jobState ? { ...response, jobState: told } : response
     }
     const where = `${task.agentId} ${channel ?? "-"} ${task.taskId ?? "-"}`
     // A state the answer does not already show goes on its last line, so
@@ -3267,6 +3325,9 @@ export class AgentRegistry {
         // A message its sender marked time-critical (an alert, #1807): not
         // held by swap or load. Never lowers an owner turn.
         ...(requestedPriorityOf((task.context as any)?.admissionPriority) ? { atLeast: "critical" as const } : {}),
+        // The owner's wake for a machine.* incident: not held by the
+        // shortage it was woken for (#3177, reportsThrough).
+        ...(reportsOf((task.context as any)?.admissionReports) ? { reports: reportsOf((task.context as any)?.admissionReports) } : {}),
         // A hop whose caller waits on it; a callback turn has no waiting parent.
         delegated: isInsideDelegation(task.context as any) && !(task.context as any)?.delegation,
         // A chat message still waiting at shutdown is replayed by the router.
@@ -3352,6 +3413,7 @@ export class AgentRegistry {
     // Track the running task for live visibility (/agents endpoint surfaces this).
     const runningTask: RunningTask = {
       ...(homes.length ? { homes } : {}),
+      ...(task.workKey ? { workKey: task.workKey } : {}),
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       messagePreview: runPreview(task),
       message: task.message || "",
@@ -3843,6 +3905,10 @@ export class AgentRegistry {
     // An isolated run (#990) gets none of the context below, pushed or on
     // demand: only its own message.
     const isolated = task.isolated === true
+    // noqta#981: an agent set to `startPrompt: "thin"` starts a Claude Code
+    // session with each instruction section once, the memory lines that
+    // match the message, and a one-line wiki note (thin-start.ts).
+    const thinStart = !isolated && runDef.tier === "claude-code" && state.def.startPrompt === "thin"
     const leanOnDemand = !isolated && sessionProfile === "lean" && lean.contextOnDemand
     // A spoken turn (#2902): no skill or intent step before it, and a fresh
     // lean start still gets the last lines of the talk.
@@ -4285,7 +4351,9 @@ export class AgentRegistry {
               }
             })()
           : Promise.resolve(undefined)
-      return { triage, routeResultPending, routedModelPending, edgeRoutePending }
+      // The table's own model, kept apart from triage: a job wake on it is lean (#2891 cut 2).
+      const jobRowModel = jobRow?.downgraded ? jobRow.model : undefined
+      return { triage, routeResultPending, routedModelPending, edgeRoutePending, jobRowModel }
     }
     let earlySeats: ReturnType<typeof startModelSeats> | undefined
 
@@ -4456,7 +4524,7 @@ export class AgentRegistry {
     // Fresh sessions only — `--resume` replays the transcript, so the
     // catalog injected on turn one is still there.
     const wikiContext = !resumeSessionId && !isCodexCli
-      ? buildWikiContext(agentWiki, task.agentId, {
+      ? thinStart ? THIN_WIKI_LINE : buildWikiContext(agentWiki, task.agentId, {
         notesInbox: wikiNotesHint(this.config),
         catalog: this.config.wiki?.startCatalog,
       })
@@ -4753,7 +4821,7 @@ export class AgentRegistry {
     // bootstrapContext so the `[Identity]` / `[Personality]` block is
     // suppressed in the rendered context (Claude sees them once, cached).
     const bootstrapFiles = loadBootstrapFiles(state.def.workspace, activeSoul)
-    const bootstrapContextText = buildBootstrapContext(bootstrapFiles)
+    const bootstrapContextText = buildBootstrapContext(bootstrapFiles, { thin: thinStart })
 
     // Compose the cacheable system-prompt preamble. Order matters for cache
     // stability: agent.systemPrompt is the most stable (config-defined),
@@ -5024,9 +5092,10 @@ export class AgentRegistry {
           triage: earlySeats.triage,
           routedModelPending: Promise.resolve(earlySeats.triage?.downgraded ? earlySeats.triage.model : undefined),
           edgeRoutePending: Promise.resolve(undefined),
+          jobRowModel: earlySeats.jobRowModel,
         }
       : earlySeats ?? startModelSeats(requestGate)
-    const { triage, routedModelPending, edgeRoutePending } = seats
+    const { triage, routedModelPending, edgeRoutePending, jobRowModel } = seats
     let routedModelSettled = false
     routedModelPending.then(() => { routedModelSettled = true })
     let edgeRouteSettled = false
@@ -5166,6 +5235,12 @@ export class AgentRegistry {
       this.log(`[${task.agentId}] ${edgeRouteLog(edgeRoute, routedModel)}`)
     }
 
+    // A job or request wake the job → model table moved to a smaller model
+    // checks and hands real work over to a full run (#2891 cut 2 and 2b,
+    // jobs/lean-wake.ts).
+    const leanNote = leanWakeNoteFor({ wakeKind: wakeKindOf(task.context), rowModel: jobRowModel, turnModel, same: sameModel })
+    if (leanNote) this.log(`[${task.agentId}] lean ${wakeKindOf(task.context)} wake on ${turnModel} for ${channel}:${chatId} (task ${traceTaskId})`)
+    const turnNote = [edgePlan.turnNote, leanNote].filter(Boolean).join("\n\n") || undefined
     const taskWithSystemPrompt: AgentTask = {
       ...task, systemPromptAppend,
       ...(effectiveResponseFormat ? { responseFormat: effectiveResponseFormat } : {}),
@@ -5176,7 +5251,7 @@ export class AgentRegistry {
       ...(ownClaudeMd ? { ownClaudeMd } : {}),
       ...(turnModel ? { model: turnModel } : {}),
       ...(edgePlan.subagentModel ? { subagentModel: edgePlan.subagentModel } : {}),
-      ...(edgePlan.turnNote ? { turnNote: edgePlan.turnNote } : {}),
+      ...(turnNote ? { turnNote } : {}),
     }
 
     let finalResponse: AgentResponse | undefined
@@ -5445,7 +5520,9 @@ export class AgentRegistry {
         if (local.refused) return { content: "", error: local.refused } as AgentResponse
         // Claude Code's auto-memory is cut from the top (#2891): it lists
         // its newest notes last; the cut line names the file to Read.
-        const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources, undefined, this.config.session.autoMemoryMaxChars)
+        const own = withClaudeMdFiles(local.task, local.def.workspace, claudeSources, undefined, this.config.session.autoMemoryMaxChars,
+          thinStart ? (task.requestText?.trim() || task.message) : undefined)
+        if (thinStart) this.log(`[${task.agentId}] thin start (noqta#981): instructions ${own.task.systemPromptAppend?.length ?? 0} chars, memory ${own.autoMemory.length} chars`)
         // The two memory indexes, volatile, go first in the task text and
         // only on a fresh start: a resumed session already has them.
         // Structured JSON-only tasks omit them so the user turn stays clean.
@@ -6262,7 +6339,7 @@ export class AgentRegistry {
   findRunningTurn(
     agentId: string,
     by: { taskId?: string; channel?: string; chatId?: string } = {},
-  ): { taskId: string; context: NonNullable<AgentTask["context"]>; autonomy?: AgentTask["autonomy"]; workflowRunId?: string } | null {
+  ): { taskId: string; context: NonNullable<AgentTask["context"]>; autonomy?: AgentTask["autonomy"]; workflowRunId?: string; requestId?: string } | null {
     const state = this.agents.get(agentId)
     if (!state) return null
     let run: RunningTask | undefined
@@ -6279,7 +6356,7 @@ export class AgentRegistry {
     }
     if (!run) return null
     const context = this.runningContexts.get(run.id)
-    return context ? { taskId: run.id, context, ...(run.autonomy ? { autonomy: run.autonomy } : {}), ...(run.workflow ? { workflowRunId: run.workflow.runId } : {}) } : null
+    return context ? { taskId: run.id, context, ...(run.autonomy ? { autonomy: run.autonomy } : {}), ...(run.workflow ? { workflowRunId: run.workflow.runId } : {}), ...(run.workKey ? { requestId: run.workKey } : {}) } : null
   }
 
   /** Whether a run is open on this chat on this node, for any agent
