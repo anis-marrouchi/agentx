@@ -5,12 +5,12 @@
 // known, what yes and no do and when it must be answered, in the same pane,
 // and answers it there (NeedsWizard.tsx AnswerBar). "Go through them" opens
 // the wizard: one at a time, most urgent first (#2499 part 2).
-import { skipToken, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { apiGet } from "../api"
 import { AgentName } from "../feed/parts"
 import { stamp } from "../feed/model"
-import { LIVE_KEY } from "../live"
+import { LIVE_KEY, LIVE_QUICK_URL } from "../live"
 import { countsBy, itemsBy, shortAgo } from "../tasks"
 import { AgentFilter } from "./AgentFilter"
 import { allAgents, type LiveSnapshot } from "../task/task-data"
@@ -27,11 +27,12 @@ import {
 } from "../ui"
 
 /** An agent's display name by its id, from the live snapshot the shell
- *  already keeps (read from the cache, so it opens no stream of its own and
- *  works where no LiveProvider is, such as the chat's questions block);
- *  the id itself when the agent is not known (#2557 W5). */
+ *  keeps under LIVE_KEY. It opens no stream of its own, so it works where
+ *  no LiveProvider is (the chat's questions block); when no page has filled
+ *  the cache yet (Tasks opened directly), it reads the snapshot once
+ *  (#3290). The id itself when the agent is not known (#2557 W5). */
 export function useAgentNameOf(): (id: string) => string {
-  const live = useQuery<LiveSnapshot>({ queryKey: LIVE_KEY, queryFn: skipToken, staleTime: Infinity })
+  const live = useQuery<LiveSnapshot>({ queryKey: LIVE_KEY, queryFn: () => apiGet<LiveSnapshot>(LIVE_QUICK_URL), staleTime: Infinity })
   const names = useMemo(() => Object.fromEntries(allAgents(live.data).map((a) => [a.id, a.name || a.id])), [live.data])
   return (id: string) => names[id] || id
 }
