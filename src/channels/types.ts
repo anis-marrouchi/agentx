@@ -112,6 +112,9 @@ export interface OutgoingMessage {
    *  went through the gate, so the router does not decide again. */
   told?: {
     key?: string; requestId?: string; kind?: "notice" | "nag"; urgent?: boolean; from?: string; passed?: boolean
+    /** The agent says it is news, though another agent told the owner
+     *  something like it (#3188). */
+    new?: boolean
     /** The told row the caller's gate wrote, when it passed. */
     rowId?: number
     /** It already waited in a live voice talk (#3181): send it, do not hand it to a talk again. */
