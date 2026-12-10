@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.424.0](https://github.com/anis-marrouchi/agentx/compare/v0.423.0...v0.424.0) (2026-12-10)
+
+
+### Features
+
+* **sensors:** the battery sensor publishes machine.* facts ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 5) ([#3319](https://github.com/anis-marrouchi/agentx/issues/3319)) ([ab79726](https://github.com/anis-marrouchi/agentx/commit/ab79726842ec58c68135a3597a21be4bc6b6558d))
+
 ## [0.423.0](https://github.com/anis-marrouchi/agentx/compare/v0.422.2...v0.423.0) (2026-12-10)
 
 
