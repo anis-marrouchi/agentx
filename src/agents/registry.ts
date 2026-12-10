@@ -3343,11 +3343,31 @@ export class AgentRegistry {
         // and held until this run marks the chat running.
         canStart: () => !this.slotFull(state, task)
           && !(voiceKey && voiceKey !== voiceClaim && (this.voiceClaims.has(voiceKey) || this.messageQueue.isBusy(task.agentId, qChannel, qChatId))),
-        onStart: () => {
-          state.activeTasks++
-          if (task.liveTalk) state.liveTalks++
-          if (voiceKey && !voiceClaim) { voiceClaim = voiceKey; this.voiceClaims.add(voiceKey) }
-        },
+        // Slot, then chat (#3288): each claim returns its undo, which the
+        // queue runs only if a later claim throws. The release after the
+        // run stays below, in this method's own finally blocks.
+        claims: [
+          {
+            kind: "slot",
+            claim: () => {
+              state.activeTasks++
+              if (task.liveTalk) state.liveTalks++
+              return () => {
+                state.activeTasks--
+                if (task.liveTalk) state.liveTalks--
+              }
+            },
+          },
+          {
+            kind: "chat",
+            claim: () => {
+              if (!voiceKey || voiceClaim) return () => {}
+              voiceClaim = voiceKey
+              this.voiceClaims.add(voiceKey)
+              return dropVoiceClaim
+            },
+          },
+        ],
         signal: task.callerSignal,
       })
       dropVoiceClaim()
@@ -3355,6 +3375,9 @@ export class AgentRegistry {
         if (outcome.reason === "caller-gone") return this.callerGone(task, "node queue")
         if (outcome.reason === "closed") {
           return { content: "", error: `Agent "${task.agentId}" not started: the daemon is restarting`, errorKind: "interrupted" }
+        }
+        if (outcome.reason === "start-failed") {
+          return { content: "", error: `Agent "${task.agentId}" not started: its start failed`, errorKind: "unknown" }
         }
         // Plain words only: this text can reach a thread everyone reads.
         // The queue has already logged the full reason with its numbers.

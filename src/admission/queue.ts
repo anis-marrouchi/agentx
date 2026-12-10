@@ -187,8 +187,14 @@ export interface AdmissionRequest {
    *  false the run keeps waiting, without holding up the runs behind it. */
   canStart?: () => boolean
   /** Called in the same step as admission, before anything else can run:
-   *  the place to take the agent's slot. */
+   *  the place to take the agent's slot. A throw stops the start, as a
+   *  throwing claim does. */
   onStart?: () => void
+  /** What the run takes when it starts (#3288), run in this order in the
+   *  same step as admission. Each claim is a plain memory write that
+   *  returns its undo. If one throws, the undos of the ones before it run
+   *  in reverse, the run does not start and the answer is "start-failed". */
+  claims?: AdmissionClaim[]
   /** On close, leave this run unanswered (a chat message the router
    *  replays on boot) instead of answering "closed". */
   keepOnClose?: boolean
@@ -228,6 +234,13 @@ export interface StartHold {
  *  stands in the queue (1 = next; #2334). */
 export interface HeldWait { waitedMs: number; blockedBy: string[]; position?: number; of?: number }
 
+/** One thing a run takes at admission (#3288): its agent's slot, its home,
+ *  its request lane, its chat. `claim` returns the undo. */
+export interface AdmissionClaim {
+  kind: string
+  claim: () => () => void
+}
+
 export interface AdmissionTicket {
   id: string
   /** Idempotent. */
@@ -236,7 +249,7 @@ export interface AdmissionTicket {
 
 export type AdmissionOutcome =
   | { ok: true; ticket: AdmissionTicket }
-  | { ok: false; reason: "caller-gone" | "closed" | "timeout"; waitedMs: number; blockedBy: string[] }
+  | { ok: false; reason: "caller-gone" | "closed" | "timeout" | "start-failed"; waitedMs: number; blockedBy: string[] }
 
 interface Entry {
   id: string
@@ -470,7 +483,8 @@ export class AdmissionQueue {
     }
     if (req.signal?.aborted) return Promise.resolve({ ok: false, reason: "caller-gone", waitedMs: 0, blockedBy: [] })
     if (!s.enabled) {
-      req.onStart?.()
+      const failed = this.claim(req, base.agentId)
+      if (failed) return Promise.resolve({ ok: false, reason: "start-failed", waitedMs: 0, blockedBy: [failed] })
       return Promise.resolve({ ok: true, ticket: this.start(base, 0) })
     }
     return new Promise((resolve) => {
@@ -798,11 +812,40 @@ export class AdmissionQueue {
     else this.log(`[admission] gate shut (${memory.join("; ")}): closed ${keys.length} idle session(s), ${this.waiting.length} waiting`)
   }
 
+  /** Takes what the run claims, in order (#3288). On a throw, undoes the
+   *  claims already taken, in reverse, and returns why; null when all
+   *  were taken. Nothing here awaits, so no other run can look in between. */
+  private claim(req: AdmissionRequest, agentId: string): string | null {
+    const steps: AdmissionClaim[] = [
+      ...(req.onStart ? [{ kind: "start", claim: () => { req.onStart!(); return () => {} } }] : []),
+      ...(req.claims ?? []),
+    ]
+    const undos: Array<() => void> = []
+    for (const c of steps) {
+      try {
+        undos.push(c.claim())
+      } catch (err) {
+        const why = `${c.kind} claim: ${(err as Error)?.message ?? err}`
+        this.log(`[admission] start of ${agentId} failed at ${why}`)
+        for (const undo of undos.reverse()) {
+          try { undo() } catch (e2) { this.log(`[admission] undo after a failed start of ${agentId} failed: ${(e2 as Error)?.message ?? e2}`) }
+        }
+        return why
+      }
+    }
+    return null
+  }
+
   private admitEntry(e: Entry, waitedMs: number, passed: string[] = []): void {
     this.drop(e)
     // Same step as the check: the agent's slot is taken before anything
-    // else can look at it.
-    try { e.req.onStart?.() } catch { /* the caller's bookkeeping must not stop the start */ }
+    // else can look at it. A claim that throws stops the start (#3288):
+    // a run with half its claims would leak a slot or a home.
+    const failed = this.claim(e.req, e.agentId)
+    if (failed) {
+      e.resolve({ ok: false, reason: "start-failed", waitedMs, blockedBy: [failed] })
+      return
+    }
     const ticket = this.start(e, waitedMs)
     if (passed.length) this.log(`[admission] started ${e.agentId} (${e.priority}) past the gate (${passed.join("; ")})${waitedMs >= 1000 ? ` after ${Math.round(waitedMs / 1000)}s in the queue` : ""}`)
     else if (waitedMs >= 1000) this.log(`[admission] started ${e.agentId} (${e.priority}) after ${Math.round(waitedMs / 1000)}s in the queue`)
