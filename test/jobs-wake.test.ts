@@ -6,7 +6,7 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { JobStore, type JobRecord } from "../src/jobs/store"
 import { JobDoors } from "../src/jobs/doors"
-import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
+import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
 import type { JobFacts } from "../src/jobs/status"
 import { toDeclaration } from "../src/jobs/run-state-ledger"
 import { requestsConfigSchema } from "../src/daemon/config"
@@ -937,6 +937,13 @@ describe("batched wakes, one run per agent per window (#2891)", () => {
     clock += HOUR
     wake.tick(); await flush()
     expect(jobs.get("job-2")!.note).toBeNull()
+  })
+
+  it("only a lean job wake hands over: a job-full run never does again (#2891)", () => {
+    const res = { content: "State: continue — write the fix [full run]" }
+    expect(jobHandOver({ note: "check the PR" }, res)).toMatchObject({ state: "continue" })
+    expect(jobHandOver({ note: null }, res)).toMatchObject({ state: "continue" })
+    expect(jobHandOver({ note: "write the fix [full run]" }, res)).toBeNull()
   })
 
   it("a full run that could not start is armed again with its mark (#2891 cut 2b)", async () => {

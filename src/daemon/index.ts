@@ -212,8 +212,8 @@ import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
 import { dbFacts } from "@/jobs/facts"
-import { DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
-import { fullRunHandOver, requestHandOver } from "@/jobs/lean-wake"
+import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
 import { MAX_NOTICES } from "@/agents/notices"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
@@ -1029,7 +1029,7 @@ export class AgentXDaemon {
                 // A chat whose state the registry does not check (an owner's
                 // request runs in its pick-up chat) still hands over: the
                 // daemon writes the run's [full run] on the job (cut 2b).
-                const handOver = needsJobState(this.config.jobState, context.channel) ? null : fullRunHandOver(res)
+                const handOver = needsJobState(this.config.jobState, context.channel) ? null : jobHandOver(job, res)
                 if (handOver) {
                   const now = Date.now()
                   if (requests.jobs.declare(job.id, toDeclaration(handOver, now), { now })) this.log(`[jobs] ${job.id}: lean wake handed it over for a full run`)
