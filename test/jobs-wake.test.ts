@@ -9,6 +9,7 @@ import { JobDoors } from "../src/jobs/doors"
 import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
 import type { JobFacts } from "../src/jobs/status"
 import { toDeclaration } from "../src/jobs/run-state-ledger"
+import { refusedMoves } from "../src/jobs/transition"
 import { requestsConfigSchema } from "../src/daemon/config"
 
 const MIN = 60_000
@@ -379,9 +380,12 @@ describe("the invariant, each minute", () => {
     // Once a run declared a state on the request, the invariant holds it too.
     jobs.declare("req-1", { state: "waiting", on: "devops", until: clock + MIN }, { now: clock })
     clock += HOUR
+    // The declared wait reads waiting_other on the request, and the stall
+    // needs_attention: a job move writes the label (#3194 PR 1c, v2.1 §3).
+    expect(requests.get("req-1")!.state).toBe("waiting_other")
     expect(wake.tick().stalled).toBe(1)
     expect(jobs.get("req-1")!.state).toBe("stalled")
-    expect(requests.get("req-1")!.state).toBe("in_progress")
+    expect(requests.get("req-1")!.state).toBe("needs_attention")
   })
 
   it("hands an owner's request whose wake fired and was never spent back to its own checks", async () => {
@@ -793,6 +797,8 @@ describe("a time-limit stop is continued by its job (#1861)", () => {
     timedOut()
     expect(wake.timeLimitStopped(["run-job-1", "running-1"], "your last run was stopped at its 30 min time limit")).toBe("job-1")
     expect(jobs.get("job-1")).toMatchObject({ state: "continue", wakeAt: clock })
+    // blocked → continue is in the state table: the hand-off is no refused move (#3194 PR 1c).
+    expect(refusedMoves(db)).toBe(0)
     wake.tick()
     await flush()
     expect(started).toHaveLength(1)

@@ -95,7 +95,16 @@ export function ensureRequestProjection(db: Database.Database): void {
       BEGIN
         UPDATE requests SET kind = ${requestKindSql("NEW.")} WHERE rowid = NEW.rowid;
       END;
-
+    `)
+  })()
+  // Rows from before the column, or written by an older release since,
+  // then the backfill: both before the drift triggers, so a first start
+  // logs no drift for rows the backfill was about to set (#3194 PR 1c;
+  // on the Mac's first start of 0.417.0 the kind fill logged 6,483 rows).
+  db.prepare(`UPDATE requests SET kind = ${requestKindSql()} WHERE kind IS NOT ${requestKindSql()}`).run()
+  backfillJobStates(db)
+  db.transaction(() => {
+    db.exec(`
       DROP TRIGGER IF EXISTS trg_request_label_drift;
       CREATE TRIGGER trg_request_label_drift AFTER UPDATE ON requests
       WHEN NEW.kind = 'request' AND (${LABEL_INPUT_CHANGED}) AND NEW.state IS NOT (${requestLabelSql("NEW.")})
@@ -112,10 +121,10 @@ export function ensureRequestProjection(db: Database.Database): void {
         VALUES (NEW.id, NEW.state, ${requestLabelSql("NEW.")}, NEW.job_state, ${NOW_MS});
       END;
     `)
+    // Drift logged before the backfill is that start's own noise, not a
+    // writer's: the store the backfill ran on had not been set yet.
+    db.prepare("DELETE FROM request_label_drift WHERE at < (SELECT at FROM request_backfills WHERE name = ?)").run(BACKFILL_3194)
   })()
-  // Rows from before the column, or written by an older release since.
-  db.prepare(`UPDATE requests SET kind = ${requestKindSql()} WHERE kind IS NOT ${requestKindSql()}`).run()
-  backfillJobStates(db)
 }
 
 /** The one-time backfill (B11). Logged: the outbox trigger writes one

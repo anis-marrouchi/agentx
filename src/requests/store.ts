@@ -761,12 +761,11 @@ export class RequestStore {
     // The job columns come with the job store; without it there is no wake.
     if (!this.hasJobColumns()) return false
     return this.move(id, "request:armDueWake",
-      // A request's own move writes `waiting` on a wait on someone else
-      // now (#3194): one no run declared is armed as before. Its state
-      // stays waiting_other, so the label reads it as in progress until
-      // the job store's moves write the label too (PR 1c): the drift
-      // table counts it meanwhile.
-      `UPDATE requests SET job_state = 'continue', wake_at = ?, job_note = ?, updated_at = ?
+      // A wait on someone else no run declared keeps waiting: the due
+      // time is its check time (#3194 PR 1c, v2.1 §3 "waiting_other:
+      // check_at"), so it still reads waiting_other and logs no drift.
+      // dueWakes takes a waiting row's wake as it takes a continue's.
+      `UPDATE requests SET job_state = CASE WHEN state = 'waiting_other' THEN 'waiting' ELSE 'continue' END, wake_at = ?, job_note = ?, updated_at = ?
        WHERE id = ? AND kind = 'request' AND ((state = 'in_progress' AND COALESCE(job_state, 'working') = 'working')
          OR (state = 'waiting_other' AND COALESCE(job_state, 'waiting') IN ('working', 'waiting') AND declared_at IS NULL)) AND wake_at IS NULL`,
       [at, note.slice(0, 1000), now, id])
@@ -779,7 +778,8 @@ export class RequestStore {
     if (!this.hasJobColumns()) return false
     return this.db.prepare(
       `UPDATE requests SET wake_at = ?, job_note = ?, updated_at = ?
-       WHERE id = ? AND state IN ('in_progress', 'waiting_other') AND job_state = 'continue' AND wake_at IS NOT NULL AND (wake_at = ? OR wake_at > ?)`,
+       WHERE id = ? AND ((state = 'in_progress' AND job_state = 'continue') OR (state = 'waiting_other' AND job_state IN ('continue', 'waiting')))
+         AND wake_at IS NOT NULL AND (wake_at = ? OR wake_at > ?)`,
     ).run(at, note.slice(0, 1000), now, id, oldDue ?? -1, at).changes > 0
   }
 

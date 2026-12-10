@@ -23,8 +23,11 @@ export const JOB_MOVES: Readonly<Record<JobState, readonly JobState[]>> = {
   // request's due time arms a wake on it (armDueWake), and the request's
   // attention flag blocks it.
   waiting: ["working", "continue", "blocked", "stalled", "done", "dropped"],
-  // Needs a decision: the requester answers, or drops it.
-  blocked: ["working", "stalled", "done", "dropped"],
+  // Needs a decision: the requester answers, or drops it. A run stopped at
+  // its time limit is marked blocked (timed out) by its own end, and the
+  // time-limit hand-off turns that block into a wake (wake.ts
+  // timeLimitStopped, #1861): blocked → continue (#3194 PR 1c).
+  blocked: ["working", "continue", "stalled", "done", "dropped"],
   // Found with no run, no wake, no waiter: resumed or closed.
   stalled: ["working", "done", "dropped"],
   // Final: only a reopen (requester or owner, with a reason): back to
@@ -55,4 +58,4 @@ export function isJobState(s: string): s is JobState {
 // The request state as a projection of the job state (#3194 v2.1/v2.2):
 // the one SQL source lives in ./request-label, which imports nothing, so
 // the request store can use it without an import cycle.
-export { REQUEST_KINDS, requestLabelSql, requestKindSql, type RequestKind } from "./request-label"
+export { REQUEST_KINDS, requestLabelSql, requestKindSql, followLabelSql, type RequestKind, type LabelInput } from "./request-label"
