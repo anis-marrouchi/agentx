@@ -40,11 +40,13 @@ export interface LoopLookups {
 const HOUR = 3_600_000
 const isOpen = (r: RequestRecord) => (OPEN_STATES as readonly string[]).includes(r.state)
 
-/** The agent of each request's active plan step, from the plan store. */
+/** The agents of each request's active plan steps, from the plan store.
+ *  Several steps may be active at once (#2150): "a, b". */
 export function activeStepAgentOf(plans: { get(id: string): { state: string } | null; steps(id: string): Array<{ state: string; agentId: string }> } | null | undefined) {
   return (requestId: string): string | null => {
     if (!plans || plans.get(requestId)?.state !== "active") return null
-    return plans.steps(requestId).find((s) => s.state === "active")?.agentId ?? null
+    const agents = plans.steps(requestId).filter((s) => s.state === "active").map((s) => s.agentId)
+    return [...new Set(agents)].join(", ") || null
   }
 }
 

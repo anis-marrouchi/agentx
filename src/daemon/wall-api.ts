@@ -632,7 +632,7 @@ export function wallPost(r: RequestRecord, deps: WallDeps, reads?: WallPostReads
       : stall ?? "waiting on another agent"
     // An owner wait keeps its due line and its question whole (#2085).
     blocked = { who: on.who, why: clean(why, r.state === "waiting_owner" ? 600 : 200), since: lastMoveAt }
-    blockedBy = blockerOf({ owner: r.askedAgent ?? r.agentId, project: project.name, handedTo, stepAgent, waitsOn: look }, deps.projects)
+    blockedBy = blockerOf({ owner: r.askedAgent ?? r.agentId, project: project.name, handedTo, stepAgent: stepAgent?.split(", ")[0] ?? null, waitsOn: look }, deps.projects)
   }
   const last = [...runs].reverse().find((x) => x.agentId)
   const ended = [...runs].reverse().find((x) => x.status)
