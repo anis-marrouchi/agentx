@@ -36,7 +36,8 @@ export interface JobWakeSettings {
   /** Minutes between two wake runs of one agent (#2891). The jobs of an
    *  agent that come due together go in one run, which lists them all;
    *  one that comes due sooner after that run waits for the next. 0: one
-   *  run per job, at once, as before. An owner's request is never held. */
+   *  run per job, at once, as before. An owner's request is never held:
+   *  the agent's owner requests due within a few minutes share one run. */
   batchMinutes: number
 }
 
@@ -112,6 +113,9 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 /** Other due jobs a batched wake run lists, at most. */
 const BATCH_MAX = 10
+/** An owner's request due this soon after another of the agent's goes in
+ *  that one's run (#3265). */
+const OWNER_AHEAD_MS = 5 * MIN
 const LISTED_ASK_MAX = 300
 
 /** The block a batched wake run gets for the agent's other due jobs
@@ -120,7 +124,8 @@ export function batchText(others: JobRecord[], batchMinutes: number): string {
   if (!others.length) return ""
   const lines = [`Your other jobs that are due now (${others.length}). Handle them in this run too:`]
   for (const job of others) {
-    lines.push(`- ${job.id}${job.requester ? ` (asked by ${job.requester})` : ""}: ${clip(job.text.replace(/\s+/g, " ").trim(), LISTED_ASK_MAX)}`)
+    const by = job.ownerRequest ? " (the owner's request: report it with agentx_request)" : job.requester ? ` (asked by ${job.requester})` : ""
+    lines.push(`- ${job.id}${by}: ${clip(job.text.replace(/\s+/g, " ").trim(), LISTED_ASK_MAX)}`)
     if (job.home) lines.push(`  Where the work lives: ${job.home.link}`)
     if (job.note) lines.push(`  Why it is due: ${clip(job.note.replace(/\s+/g, " "), LISTED_ASK_MAX)}`)
   }
@@ -226,8 +231,6 @@ export class JobWake {
    *  the run may still be waiting for a slot. Removed when the start
    *  resolves, so it never outlives the run. */
   private startedAt = new Map<string, number>()
-  /** Each agent's last batched wake (#2891): when, and the job it ran in. */
-  private lastBatch = new Map<string, { at: number; leadId: string }>()
 
   constructor(private deps: JobWakeDeps) {
     this.now = deps.now ?? Date.now
@@ -295,17 +298,29 @@ export class JobWake {
     const now = this.now()
     const window = settings.batchMinutes * MIN
     const byAgent = new Map<string, JobRecord[]>()
+    const ownerByAgent = new Map<string, JobRecord[]>()
     for (const job of this.wakeable(settings, result, now)) {
-      // An owner's request is never held for a batch.
-      // Nor is a job a lean wake handed over for a full run (#2891 cut 2).
-      if (!window || job.ownerRequest || wantsFullRun(job.note)) { this.startWake(job, [], settings, result, now); continue }
-      byAgent.set(job.assignee, [...(byAgent.get(job.assignee) ?? []), job])
+      // A job a lean wake handed over for a full run is never held (#2891 cut 2).
+      if (!window || wantsFullRun(job.note)) { this.startWake(job, [], settings, result, now); continue }
+      const group = job.ownerRequest ? ownerByAgent : byAgent
+      group.set(job.assignee, [...(group.get(job.assignee) ?? []), job])
+    }
+    // An owner's request is never held for a batch. The agent's owner
+    // requests due now, or within the next few minutes, go in one run
+    // (#3265): none waits, and none gets a run of its own a minute apart.
+    for (const [agentId, due] of ownerByAgent) {
+      const [lead, ...rest] = due
+      const soon = this.ownerDueSoon(agentId, now, new Set(due.map((j) => j.id)))
+      const others = [...rest, ...soon].slice(0, BATCH_MAX)
+      if (!jobs.takeWake(lead.id, now)) continue
+      const taken = others.filter((o) => jobs.takeWake(o.id, now, now + OWNER_AHEAD_MS))
+      this.startWake(lead, taken, settings, result, now, true)
     }
     // One wake run per agent per window (#2891): it lists the agent's other
     // due jobs. A job due while the last run is in its window, or still on,
-    // waits for the next one.
+    // waits for the next one. The last batch is kept through restarts (#3265).
     for (const [agentId, due] of byAgent) {
-      const last = this.lastBatch.get(agentId)
+      const last = jobs.lastBatch(agentId)
       const next = last ? Math.max(last.at + window, this.startedAt.has(last.leadId) ? now + 5 * MIN : 0) : 0
       if (next > now) {
         for (const job of due) jobs.deferWake(job.id, next)
@@ -313,9 +328,17 @@ export class JobWake {
       }
       const [lead, ...rest] = due
       if (!this.startWake(lead, rest.slice(0, BATCH_MAX), settings, result, now)) continue
-      this.lastBatch.set(agentId, { at: now, leadId: lead.id })
+      jobs.setLastBatch(agentId, now, lead.id)
       for (const job of rest) jobs.deferWake(job.id, now + window)
     }
+  }
+
+  /** The agent's owner requests whose wake falls due in the next few
+   *  minutes, with nothing on them now (#3265). */
+  private ownerDueSoon(agentId: string, now: number, skip: Set<string>): JobRecord[] {
+    return this.deps.jobs.dueWakes(now + OWNER_AHEAD_MS, 50).filter((j) =>
+      j.ownerRequest && j.assignee === agentId && !skip.has(j.id) && (j.wakeAt ?? 0) > now &&
+      !this.startedAt.has(j.id) && !this.factsOf(j).liveRun && !this.deps.held?.(j))
   }
 
   /** The due jobs that may be woken now. Marks what cannot be woken
@@ -359,9 +382,9 @@ export class JobWake {
 
   /** Take the job's wake and start its run, with `others` listed in it.
    *  False when another caller took the wake first. */
-  private startWake(job: JobRecord, others: JobRecord[], settings: JobWakeSettings, result: WakeTickResult, now: number): boolean {
+  private startWake(job: JobRecord, others: JobRecord[], settings: JobWakeSettings, result: WakeTickResult, now: number, taken = false): boolean {
     const { jobs, log } = this.deps
-    if (!jobs.takeWake(job.id, now)) return false
+    if (!taken && !jobs.takeWake(job.id, now)) return false
     this.startedAt.set(job.id, now)
     const runsBefore = jobs.runCount(job.id)
     result.woken++
@@ -386,10 +409,11 @@ export class JobWake {
         // No run began (the agent stayed busy, a limit holds): try again
         // in a few minutes. Each try counts toward the cap. No run means no
         // batch either: the agent's window is not spent.
-        const last = this.lastBatch.get(job.assignee)
-        if (last?.leadId === job.id && last.at === now) this.lastBatch.delete(job.assignee)
+        jobs.clearLastBatch(job.assignee, now, job.id)
         const at = this.now()
         if (jobs.rearmWake(job.id, at + 5 * MIN, job.note ?? "the wake could not start", at)) log(`[jobs] ${job.id}: wake could not start (${clip(error, 120)}), armed again`)
+        // Owner requests listed in it were taken with it (#3265): armed again too.
+        for (const o of others) if (o.ownerRequest) jobs.rearmWake(o.id, at + 5 * MIN, o.note ?? "the wake could not start", at)
       })
       .catch((e: any) => {
         if (this.startedAt.get(job.id) === now) this.startedAt.delete(job.id)

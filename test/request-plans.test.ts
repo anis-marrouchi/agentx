@@ -363,6 +363,9 @@ describe("a plan nudge that waited (#2966)", () => {
   })
 })
 
+/** Past the longest nudge back-off (#3265): 240 minutes. */
+const BACKED_OFF = 241 * MIN
+
 describe("nudges", () => {
   beforeEach(() => {
     makePlan([{ name: "Build", done: "PR merged" }, { name: "Deploy", agent: "devops", done: "live" }])
@@ -439,9 +442,9 @@ describe("nudges", () => {
 
   it("blocks the step after the last nudge and tells the owner once, not twice", async () => {
     await sweep()
-    for (let i = 0; i < 3; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 3; i++) { clock += BACKED_OFF; await sweep() }
     expect(turns).toHaveLength(4)
-    clock += 31 * MIN
+    clock += BACKED_OFF
     const res = await sweep()
     expect(res.blocked).toBe(1)
     expect(plans.step("req-1", 2)).toMatchObject({ state: "blocked", note: "no progress after 3 nudges" })
@@ -510,23 +513,53 @@ describe("nudges", () => {
 
   it("starts the nudge count again when the owner agent reports new progress", async () => {
     await sweep()
-    for (let i = 0; i < 2; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 2; i++) { clock += BACKED_OFF; await sweep() }
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 2 })
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "29 open, now 13" })
-    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0, lastNudgeAt: null })
+    // A reply to the nudge: the count starts again, the back-off stays (#3265).
+    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0, backoff: 2 })
     expect(plans.events("req-1").filter((e) => e.kind === "progress").at(-1)?.detail)
       .toBe("devops: 29 open, now 13 (nudges reset from 2)")
     // Three more quiet spells: nudged three times again before it blocks.
-    for (let i = 0; i < 3; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 3; i++) { clock += BACKED_OFF; await sweep() }
     expect(plans.step("req-1", 2)).toMatchObject({ state: "active", nudges: 3 })
-    clock += 31 * MIN
+    clock += BACKED_OFF
     expect((await sweep()).blocked).toBe(1)
+  })
+
+  it("backs off: 60, 120, then at most 240 quiet minutes between nudges answered only by replies (#3265)", async () => {
+    await sweep()
+    clock += 31 * MIN
+    expect((await sweep()).nudged).toBe(1)
+    expect(plans.step("req-1", 2)).toMatchObject({ backoff: 1 })
+    const gaps = [60, 120, 240, 240]
+    for (const [i, gap] of gaps.entries()) {
+      // The agent replies to the nudge: the count resets, not the back-off.
+      clock += 2 * MIN
+      api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: `still waiting, reply ${i}` })
+      clock += (gap - 2) * MIN
+      expect((await sweep()).nudged, `before ${gap}`).toBe(0)
+      clock += 2 * MIN
+      expect((await sweep()).nudged, `after ${gap}`).toBe(1)
+    }
+    expect(plans.step("req-1", 2)).toMatchObject({ state: "active", nudges: 1, backoff: 5 })
+  })
+
+  it("progress reported without a nudge ends the back-off (#3265)", async () => {
+    await sweep()
+    for (let i = 0; i < 2; i++) { clock += BACKED_OFF; await sweep() }
+    expect(plans.step("req-1", 2)).toMatchObject({ backoff: 2 })
+    clock += 61 * MIN
+    api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "merged, deploying" })
+    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0, backoff: 0 })
+    clock += 31 * MIN
+    expect((await sweep()).nudged).toBe(1)
   })
 
   it("keeps the nudge count when a progress report only repeats the last one", async () => {
     await sweep()
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open" })
-    for (let i = 0; i < 2; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 2; i++) { clock += BACKED_OFF; await sweep() }
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 2 })
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: " 11  OPEN " })
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 2 })
@@ -537,7 +570,7 @@ describe("nudges", () => {
     await sweep()
     for (let i = 0; i < 1200; i++) plans.event("req-1", 1, "note", `old ${i}`, clock - 1)
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open" })
-    for (let i = 0; i < 2; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 2; i++) { clock += BACKED_OFF; await sweep() }
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 2 })
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open" })
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 2 })
@@ -545,10 +578,10 @@ describe("nudges", () => {
 
   it("keeps the count when a report repeats one that reset it, reset note and all", async () => {
     await sweep()
-    for (let i = 0; i < 2; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 2; i++) { clock += BACKED_OFF; await sweep() }
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open" })
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0 })
-    clock += 31 * MIN; await sweep()
+    clock += BACKED_OFF; await sweep()
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 1 })
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open" })
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 1 })
@@ -609,10 +642,10 @@ describe("nudges", () => {
   it("resets the nudges when a report names a wait, even in the same words (#1764)", async () => {
     await sweep()
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open" })
-    for (let i = 0; i < 2; i++) { clock += 31 * MIN; await sweep() }
+    for (let i = 0; i < 2; i++) { clock += BACKED_OFF; await sweep() }
     expect(plans.step("req-1", 2)).toMatchObject({ nudges: 2 })
     api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "progress", note: "11 open", waitUntil: new Date(clock + 60 * MIN).toISOString() })
-    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0, lastNudgeAt: null })
+    expect(plans.step("req-1", 2)).toMatchObject({ nudges: 0 })
   })
 
   it("refuses a wait in the past, more than 7 days out, malformed, or on done (#1764)", () => {

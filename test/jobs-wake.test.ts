@@ -385,13 +385,14 @@ describe("the invariant, each minute", () => {
   })
 
   it("hands an owner's request whose wake fired and was never spent back to its own checks", async () => {
-    const ownerRow = (id: string) => {
-      requests.addCandidate({ id, runId: `o-${id}`, channel: "telegram", chatId: "c1", sender: "owner", agentId: "coder", text: "ship it", now: clock })
+    // Each on its own agent: one agent's owner requests due together share a run (#3265).
+    const ownerRow = (id: string, agentId = "coder") => {
+      requests.addCandidate({ id, runId: `o-${id}`, channel: "telegram", chatId: "c1", sender: "owner", agentId, text: "ship it", now: clock })
       requests.progress(id, clock)
       expect(requests.armDueWake(id, clock, "It is due now", clock)).toBe(true)
     }
     ownerRow("req-1")
-    ownerRow("req-3")
+    ownerRow("req-3", "devops")
     // The wakes fire; req-3's run is on it now.
     expect(wake.tick().woken).toBe(2)
     await flush()
@@ -954,6 +955,55 @@ describe("batched wakes, one run per agent per window (#2891)", () => {
     const ids = started.map((s) => s.id)
     expect(ids).toContain("req-1")
     expect(ids).not.toContain("job-3")
+  })
+
+  it("an agent's owner requests due within a few minutes share one run, and none waits (#3265)", async () => {
+    const ownerDue = (id: string, at: number, agentId = "coder") => {
+      requests.addCandidate({ id, runId: `o-${id}`, channel: "telegram", chatId: "c1", sender: "owner", agentId, text: `ship ${id}`, now: clock })
+      requests.progress(id, clock)
+      expect(requests.armDueWake(id, at, "It is due now", clock)).toBe(true)
+    }
+    ownerDue("req-1", clock); ownerDue("req-2", clock); ownerDue("req-3", clock + 3 * MIN)
+    ownerDue("req-4", clock + 10 * MIN); ownerDue("req-5", clock, "devops")
+    expect(wake.tick().woken).toBe(2)
+    await flush()
+    expect(started.map((s) => s.id)).toEqual(["req-1", "req-5"])
+    expect(started[0].text).toContain("Your other jobs that are due now (2)")
+    expect(started[0].text).toContain("- req-2 (the owner's request: report it with agentx_request)")
+    expect(started[0].text).toContain("- req-3 (the owner's request")
+    expect(started[0].text).not.toContain("req-4")
+    // The listed ones are taken with it; the later one keeps its own wake.
+    expect(jobs.get("req-3")).toMatchObject({ wakeAt: null, wakeCount: 1 })
+    expect(jobs.get("req-4")!.wakeAt).toBe(clock + 10 * MIN)
+    clock += 3 * MIN
+    expect(wake.tick().woken).toBe(0)
+  })
+
+  it("an owner request listed in a run that could not start is armed again (#3265)", async () => {
+    startError = "agent busy"
+    for (const id of ["req-1", "req-2"]) {
+      requests.addCandidate({ id, runId: `o-${id}`, channel: "telegram", chatId: "c1", sender: "owner", agentId: "coder", text: "ship it", now: clock })
+      requests.progress(id, clock)
+      requests.armDueWake(id, clock, "It is due now", clock)
+    }
+    wake.tick(); await flush()
+    expect(jobs.get("req-2")!.wakeAt).toBe(clock + 5 * MIN)
+  })
+
+  it("keeps the agent's batch window through a restart (#3265)", async () => {
+    due("job-1")
+    wake.tick(); await flush()
+    // A new daemon: a new JobWake on the same database.
+    wake = new JobWake({
+      jobs: new JobStore(db), settings: () => settings, log: (m) => logs.push(m), now: () => clock,
+      facts: (): JobFacts => ({ lastRunEndedAt: clock - HOUR }),
+      start: async (job, text) => { started.push({ id: job.id, text }) },
+      hasAgent: () => true,
+    })
+    clock += 10 * MIN
+    due("job-2")
+    expect(wake.tick().woken).toBe(0)
+    expect(jobs.get("job-2")!.wakeAt).toBe(clock - 10 * MIN + HOUR)
   })
 
   it("a start that did not take does not spend the agent's window", async () => {
