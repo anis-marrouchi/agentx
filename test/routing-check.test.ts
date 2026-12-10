@@ -38,6 +38,7 @@ describe("routing check (#2891)", () => {
     expect(c.before).toEqual({ runs: 10, medianTokens: 2000, usdPerRun: 0.5 })
     expect(c.appliedShare).toBe(1)
     expect(c.redos).toBe(0)
+    expect(c.redoKinds).toEqual({})
   })
 
   it("flags a row to turn off when the chat gets another run on another model within an hour", () => {
@@ -49,6 +50,7 @@ describe("routing check (#2891)", () => {
     run({ at: S + 9 * H + 2 * H, model: "claude-opus-5-5", chat: "req-9", wake: "owner-words" })
     const c = checkRow(db, ROW, NOW)
     expect(c.redos).toBe(2)
+    expect(c.redoKinds).toEqual({ "owner-words on claude-opus-5-5": 2 })
     expect(c.redoRate).toBe(0.2)
     expect(c.verdict).toBe("turn off")
   })
