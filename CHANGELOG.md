@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.419.0](https://github.com/anis-marrouchi/agentx/compare/v0.418.0...v0.419.0) (2026-12-10)
+
+
+### Features
+
+* **jobs:** job store writers through transition(), refused moves kept, clean drift start ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 1c) ([#3304](https://github.com/anis-marrouchi/agentx/issues/3304)) ([9112710](https://github.com/anis-marrouchi/agentx/commit/9112710a50bae1c300963103b5c3d498f77e0fb8))
+
+
+### Performance Improvements
+
+* **agents:** per-agent autoCompactWindow so long runs compact sooner ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) cut 3) ([#3300](https://github.com/anis-marrouchi/agentx/issues/3300)) ([ba710b2](https://github.com/anis-marrouchi/agentx/commit/ba710b2f196ac4503ab67861470253fcdf01ed2a))
+
 ## [0.418.0](https://github.com/anis-marrouchi/agentx/compare/v0.417.1...v0.418.0) (2026-12-10)
 
 
