@@ -125,7 +125,7 @@ Use these names so the agent that sends and the agents that follow agree without
 | `job.blocked` | a job is stuck and needs someone (`ref`: its issue or request) |
 | `article.posted` | an article or post went live (`ref`: its link) |
 
-Any other name still works.
+Any other name still works, except the names only the daemon sends, such as `machine.disk_low` or `handoff.answered`. See [The event log](/reference/events#the-event-log).
 
 To wake an agent on another machine, list the sending machine in that agent's subscription: `"nodes": ["<machine name>"]`.
 
@@ -164,6 +164,7 @@ Anyone on the daemon's own machine can read any agent's list, just as they can r
 - **`config check` names a field under `subscriptions`:** a value is wrong, for example an unknown `delivery` or an empty `kinds` list. Compare it with the settings table above.
 - **The agent isn't woken by another machine's events:** add that machine's `node.name` to the subscription's `nodes`.
 - **The agent isn't woken:** look in `agentx daemon logs` for `wake skipped for <agent>`. The reason follows: `rate-limit` (raise `maxPerHour` or wait), `own-root` (the event came from the agent's own work), `node-root` (an event from another machine that came out of work on this machine) or `duplicate-root` (it was already woken for that `rootId`).
+- **`agentx events emit` says `"…" is a name only the daemon sends`:** the name is reserved, so that an agent waiting on it can trust it. Use another one; the list is in [The event log](/reference/events#the-event-log).
 - **`agentx events emit` says `name must be 1-64 letters…`:** use only letters, digits and `:` `.` `_` `-`, and start with a letter or a digit.
 - **The log says `wake of <agent> held`:** a dispatch limit or the plan window is holding new conversations, or every slot of the agent stayed busy (`slot wait timed out`). The daemon tries again on its own. To let it through sooner, raise the limit named in the reason, or the agent's `maxConcurrent`.
 - **The log says `wake of <agent> expired` or `wake skipped for <agent>: expired`:** the wake did not start before its deadline (the event's `--expires-in` or the subscription's `maxDelayMin`), so it was dropped on purpose. If the agent should still have reacted, give the event a longer expiry or raise `maxDelayMin`.

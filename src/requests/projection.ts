@@ -128,13 +128,13 @@ export function ensureRequestProjection(db: Database.Database): void {
 }
 
 /** The one-time backfill (B11). Logged: the outbox trigger writes one
- *  `job_events` row per changed job state, which are marked as the
+ *  `event_log` row per changed job state, which are marked as the
  *  backfill's and as published, so no `job.state` goes on the bus and no
  *  listener wakes. Returns the rows changed, or null when it already ran. */
 export function backfillJobStates(db: Database.Database, now = Date.now()): number | null {
   return db.transaction((): number | null => {
     if (db.prepare("SELECT 1 FROM request_backfills WHERE name = ?").get(BACKFILL_3194)) return null
-    const before = (db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM job_events").get() as { seq: number }).seq
+    const before = (db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM event_log").get() as { seq: number }).seq
     const { changes } = db.prepare(
       `UPDATE requests SET
          job_state = ${BACKFILL_JOB_STATE},
@@ -148,7 +148,7 @@ export function backfillJobStates(db: Database.Database, now = Date.now()): numb
          declined = CASE WHEN state = 'declined' THEN 1 ELSE 0 END
        WHERE kind = 'request' AND (job_state IS NULL OR state IS NOT (${requestLabelSql()}))`,
     ).run(now)
-    db.prepare("UPDATE job_events SET by = ?, published_at = ? WHERE seq > ? AND published_at IS NULL").run(BACKFILL_3194, now, before)
+    db.prepare("UPDATE event_log SET by = ?, published_at = ? WHERE seq > ? AND family = 'job' AND published_at IS NULL").run(BACKFILL_3194, now, before)
     db.prepare("INSERT INTO request_backfills (name, at, rows) VALUES (?, ?, ?)").run(BACKFILL_3194, now, changes)
     return changes
   }).immediate()

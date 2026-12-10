@@ -1,5 +1,6 @@
 import type { TypedEventBus } from "./bus"
 import { newEventId, type EventEnvelope } from "./envelope"
+import { isReservedEventName } from "./reserved"
 
 // --- Named events (#1284) ---
 //
@@ -22,7 +23,8 @@ import { newEventId, type EventEnvelope } from "./envelope"
 //
 // `urgent: true` (#2654) asks for a run now: a `notice` subscription,
 // which otherwise keeps the event for the agent's next run, wakes on it.
-// The shared names agents use are in standard.ts.
+// The shared names agents use are in standard.ts; the names only the
+// daemon may send are in reserved.ts.
 
 /** Event names: a letter or digit, then letters, digits and `:._-`. */
 export const EVENT_NAME_PATTERN = /^[a-z0-9][a-z0-9:._-]{0,63}$/i
@@ -85,11 +87,16 @@ export function publishNamedEvent(
   agentIds: ReadonlySet<string>,
   caller: EmitCaller | null = null,
   now: number = Date.now(),
+  /** The daemon's own sender: may use a reserved name. */
+  from: { system?: boolean } = {},
 ): EmitResult {
   const name = typeof body.name === "string" ? body.name.trim() : ""
   if (!name) return { ok: false, error: "name is required" }
   if (!EVENT_NAME_PATTERN.test(name)) {
     return { ok: false, error: "name must be 1-64 letters, digits or : . _ - and start with a letter or digit" }
+  }
+  if (!from.system && isReservedEventName(name)) {
+    return { ok: false, error: `"${name}" is a name only the daemon sends; pick another` }
   }
   const text = typeof body.summary === "string" ? body.summary.trim() : ""
   if (text.length > EMIT_SUMMARY_MAX_INPUT) return { ok: false, error: `summary is longer than ${EMIT_SUMMARY_MAX_INPUT} characters` }

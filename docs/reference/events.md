@@ -30,6 +30,8 @@ Everything the daemon does is published as an event on one in-process bus. Examp
 | `mesh` | `forward` (a task sent to a peer), `recovered`, `lost`, `skills-changed`, `added`, `removed`, and from the [mesh feed](#events-from-other-machines): `feed:down`, `feed:up`, `feed:gap` | — |
 | `announce` | `announce` (a note to the whole mesh, see [Announcements](#announcements)) | — |
 | `custom` | any name a script or agent sends, such as `render:ready` (see [Send your own named events](/automations/event-subscriptions#send-your-own-named-events)) | what the sender gave as `--ref` |
+| `job` | `job.state` (a job moved to another state) | the job's issue or merge request, else the job ID |
+| `fact` | `handoff.sent`, `handoff.answered`, `issue.commented`, `issue.labeled`, `mr.commented`, `mr.labeled`, `signal.<name>` (see [The event log](#the-event-log)) | the hand-off ID, the work item (`group/project#12`, `group/project!3`), or the workflow ID (`*` for a global signal) |
 | `reminder` | `reminder:due`, `reminder:dispatched`, `reminder:skipped` ([due reminders](/automations/reminders)) | Apple Reminders ID |
 | `channel` | `in`, `out` | channel message ID |
 | `status` | `status` | — |
@@ -78,6 +80,24 @@ When the mesh is on, each machine follows the events of every other machine it c
 - **Traces:** another machine's tasks are not recorded in this machine's traces. Use the event's `ref` on the machine named in `node`.
 
 Turn it off with `mesh.feed.enabled: false`. A change to `mesh.feed.skipTypes` applies the next time this machine reconnects to each peer.
+
+## The event log
+
+Some events are facts that work can wait for. The daemon writes each one to the `event_log` table in its database first, and puts it on the bus within a few seconds. One written just before a restart goes out after it.
+
+| Type | Written when |
+|---|---|
+| `job.state` | a job changes state |
+| `handoff.sent` | an agent hands work to another agent |
+| `handoff.answered` | the hand-off ends: answered, waiting, failed or lost |
+| `issue.commented`, `issue.labeled`, `mr.commented`, `mr.labeled` | a note or label change reaches this machine's GitLab webhook (GitHub isn't covered yet) |
+| `signal.<name>` | a workflow signal is emitted |
+
+Job rows are kept for 90 days and other rows for 30. Run events (`task:started` and the like) are not written there.
+
+Only the daemon can send these names. `agentx events emit`, `agentx_emit` and `POST /events` refuse them, along with `machine.*`, `sensor.*`, `feed:*`, `pr.merge_ready`, `session.limit`, `queue.held`, `channel.down` and their `_ok` names. `job.done` and `job.blocked` stay open to agents.
+
+Before this release the table was `job_events` and held job moves only. Its rows are moved to `event_log` on the first start. Going back to an older release works: it makes `job_events` again, and those rows are moved over at the next upgrade.
 
 ## Announcements
 

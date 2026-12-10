@@ -24,6 +24,7 @@ import type Database from "better-sqlite3"
 import { existsSync, readFileSync, renameSync, unlinkSync } from "fs"
 import { NONE_ORIGIN, type DelegationRecord, type DelegationResult, type DelegationStatus, type ResendSpec, type WayHome } from "./delegation"
 import { ensureColumns } from "@/storage/sqlite"
+import { ensureHandoffEvents } from "@/jobs/outbox"
 
 /** The suffix a delegation log gets once it is imported (#1961). */
 export const IMPORTED_SUFFIX = ".imported"
@@ -215,6 +216,8 @@ export function ensureHandoffTable(db: Database.Database): void {
   db.exec("CREATE INDEX IF NOT EXISTS idx_handoffs_join_newest ON handoffs(join_key, started_at) WHERE join_key IS NOT NULL")
   // A request's hand-offs, oldest first (#2150).
   db.exec("CREATE INDEX IF NOT EXISTS idx_handoffs_request ON handoffs(request_id, started_at) WHERE request_id IS NOT NULL")
+  // `handoff.sent` / `handoff.answered` in the event log (#3194).
+  ensureHandoffEvents(db)
 }
 
 /** The hand-off store for this node's database, or null with a loud

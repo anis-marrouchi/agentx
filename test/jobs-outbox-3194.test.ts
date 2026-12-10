@@ -39,7 +39,7 @@ function open(id = "job-1") {
 
 const moves = (id = "job-1") => log.forJob(id).map((r) => [r.version, r.from, r.to])
 
-describe("job_events outbox (#3194 B9)", () => {
+describe("event_log job moves (#3194 B9)", () => {
   it("logs the opening of a job and every move, with a version per move", () => {
     open()
     jobs.declare("job-1", { state: "waiting", on: "ci", until: T0 + 3_600_000 }, { runId: "run-job-1", now: T0 + 1 })
@@ -60,7 +60,7 @@ describe("job_events outbox (#3194 B9)", () => {
     open()
     jobs.declare("job-1", { state: "blocked", why: "needs a decision" }, { now: T0 + 1 })
     expect(moves().at(-1)).toEqual([2, "working", "blocked"])
-    const fks = db.prepare("PRAGMA foreign_key_list(job_events)").all()
+    const fks = db.prepare("PRAGMA foreign_key_list(event_log)").all()
     expect(fks).toEqual([])
   })
 

@@ -1,16 +1,17 @@
-// --- Signal bus (in-memory) ---
+// --- Workflow signals ---
 //
-// Process-to-process eventing for workflows. Any running daemon instance
-// has one bus; `signal.emit` nodes post, `signal.wait` pauses subscribe
-// via the dispatcher's resume-on-signal callback. Two scopes:
+// `signal.emit` nodes post, `signal.wait` pauses are resumed by the
+// dispatcher when a signal matches. Two scopes:
 //
 //   - workflow: a signal is only delivered to waiters in the same workflow
 //     definition (workflowId). Default.
 //   - global: delivered to every waiter matching name + match filter,
 //     regardless of workflow.
 //
-// The bus is intentionally in-memory: signals fire now or never. Cross-
-// node delivery (mesh) is Phase 3. Durable "signal log" is out of scope.
+// There is no bus of their own (#3194): the dispatcher resumes the waiting
+// runs itself and logs each signal in `event_log` as `signal.<name>`, from
+// where it goes on the one event bus. Cross-node delivery (mesh) is not
+// built.
 
 export interface SignalEmission {
   name: string
@@ -18,24 +19,6 @@ export interface SignalEmission {
   workflowId: string
   payload: Record<string, unknown>
   emittedAt: string
-}
-
-export type SignalHandler = (emission: SignalEmission) => void | Promise<void>
-
-export class SignalBus {
-  private handlers: Set<SignalHandler> = new Set()
-
-  subscribe(h: SignalHandler): () => void {
-    this.handlers.add(h)
-    return () => this.handlers.delete(h)
-  }
-
-  emit(emission: SignalEmission): void {
-    for (const h of this.handlers) {
-      try { void Promise.resolve(h(emission)).catch(() => {}) }
-      catch { /* swallow — listeners must be robust */ }
-    }
-  }
 }
 
 /** Does a signal emission match a waiter's filter?
