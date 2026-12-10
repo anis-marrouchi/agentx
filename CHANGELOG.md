@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.417.1](https://github.com/anis-marrouchi/agentx/compare/v0.417.0...v0.417.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **routing:** a "*" job row moves every run on a channel ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3293](https://github.com/anis-marrouchi/agentx/issues/3293)) ([f51358b](https://github.com/anis-marrouchi/agentx/commit/f51358be08c0a3a9f577050f92ec7d27e548037d))
+
 ## [0.417.0](https://github.com/anis-marrouchi/agentx/compare/v0.416.2...v0.417.0) (2026-12-10)
 
 
