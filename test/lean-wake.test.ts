@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { FULL_RUN_MARK, fullKindOf, fullRunHandOver, isFullRunKind, LEAN_REQUEST_KINDS, leanWakeNote, leanWakeNoteFor, requestHandOver, wantsFullRun, withoutFullRun } from "../src/jobs/lean-wake"
+import { FULL_RUN_MARK, fullKindOf, fullRunHandOver, isFullRunKind, jobHandOver, LEAN_REQUEST_KINDS, leanWakeNote, leanWakeNoteFor, requestHandOver, wantsFullRun, withoutFullRun } from "../src/jobs/lean-wake"
 import { toDeclaration } from "../src/jobs/run-state-ledger"
 import { jobStateInText } from "../src/agents/run-state"
 import { sameModel } from "../src/agents/session-model"
@@ -41,6 +41,15 @@ describe("lean job wakes (#2891 cut 2)", () => {
     expect(wantsFullRun((d as any).note)).toBe(true)
     expect(toDeclaration({ state: "continue", left: "fix [full run]", when: "2026-12-10T15:00:00Z" }, T0)).toMatchObject({ wakeAt: T0 })
     expect(toDeclaration({ state: "continue", left: "fix", when: "2026-12-10T15:00:00Z" }, T0)).toMatchObject({ wakeAt: Date.UTC(2026, 11, 10, 15, 0, 0) })
+  })
+})
+
+describe("job wake hand-over (#2891, after cut 2b)", () => {
+  it("only a lean job run hands over; a job-full run that echoes [full run] does not", () => {
+    const hand = { content: "State: continue — fix it [full run]" }
+    expect(jobHandOver("job", hand)).toMatchObject({ state: "continue" })
+    expect(jobHandOver("job-full", hand)).toBeNull()
+    expect(jobHandOver("job", { content: "State: continue — check again at 14:00Z" })).toBeNull()
   })
 })
 

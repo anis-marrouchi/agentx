@@ -98,6 +98,14 @@ export function fullRunHandOver(res: { error?: string; content?: string; jobStat
   return wantsFullRun(state.left) || wantsFullRun(state.when) ? state : null
 }
 
+/** The hand-over a job wake's end gives (#2891, after cut 2b): only a
+ *  lean `job` run hands over. A `job-full` run still shows [full run] in
+ *  why it was woken and may echo it; it never hands over again, so it
+ *  cannot loop on the full model. */
+export function jobHandOver(kind: string, res: Parameters<typeof fullRunHandOver>[0]): ReturnType<typeof fullRunHandOver> {
+  return kind === "job" ? fullRunHandOver(res) : null
+}
+
 /** The full run a lean request wake's end asks for (#2891 cut 2b): the
  *  same wake again as `<kind>-full`, with what the check left. Null for
  *  any other kind (a full run never hands over again) or no hand-over. */

@@ -213,7 +213,7 @@ import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
 import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
-import { fullRunHandOver, requestHandOver } from "@/jobs/lean-wake"
+import { jobHandOver, requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
 import { MAX_NOTICES } from "@/agents/notices"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
@@ -1021,15 +1021,17 @@ export class AgentXDaemon {
               // in the window after it are held for its next run (#2891).
               this.requestGate().noteWake(job.assignee)
               const context = job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job)
+              // A job a lean wake handed over runs as `job-full` (#2891 cut 2).
+              const kind = jobWakeKind(job)
               return this.registry.execute({
                 agentId: job.assignee, message: text,
-                // A job a lean wake handed over runs as `job-full` (#2891 cut 2).
-                context: markWakeKind(context, jobWakeKind(job)),
+                context: markWakeKind(context, kind),
               }).then((res) => {
                 // A chat whose state the registry does not check (an owner's
                 // request runs in its pick-up chat) still hands over: the
                 // daemon writes the run's [full run] on the job (cut 2b).
-                const handOver = needsJobState(this.config.jobState, context.channel) ? null : fullRunHandOver(res)
+                // Only a lean `job` run hands over; a `job-full` one never does.
+                const handOver = needsJobState(this.config.jobState, context.channel) ? null : jobHandOver(kind, res)
                 if (handOver) {
                   const now = Date.now()
                   if (requests.jobs.declare(job.id, toDeclaration(handOver, now), { now })) this.log(`[jobs] ${job.id}: lean wake handed it over for a full run`)
