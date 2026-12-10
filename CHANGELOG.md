@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.411.1](https://github.com/anis-marrouchi/agentx/compare/v0.411.0...v0.411.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** Working menu opens hand-off runs and lists every run ([#3118](https://github.com/anis-marrouchi/agentx/issues/3118)) ([#3245](https://github.com/anis-marrouchi/agentx/issues/3245)) ([98360ec](https://github.com/anis-marrouchi/agentx/commit/98360ec073f566a8aa565ef3fe16bb057b2cf58d))
+
 ## [0.411.0](https://github.com/anis-marrouchi/agentx/compare/v0.410.4...v0.411.0) (2026-12-09)
 
 
