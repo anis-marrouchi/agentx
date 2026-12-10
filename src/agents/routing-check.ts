@@ -14,9 +14,9 @@
 //   redos     a run on the row's model whose chat got another run of the
 //             same agent on a different model within an hour: the cheap
 //             answer was not enough
-//   hand-overs  a lean job wake that handed its job over to a full run
-//             (wake kind job-full, jobs/lean-wake.ts, #2891 cut 2): planned,
-//             so not a redo; counted apart
+//   hand-overs  a lean wake that handed its work over to a full run
+//             (wake kind job-full or <kind>-full, jobs/lean-wake.ts, #2891
+//             cut 2 and 2b): planned, so not a redo; counted apart
 //
 // Redos above REDO_LIMIT flag the row to turn off. Read only; it never
 // changes config.
@@ -61,7 +61,7 @@ export interface RowCheck {
    *  before setting `off`. */
   redoKinds: Record<string, number>
   redoRate: number | null
-  /** Runs on the row's model whose job a full run took over (job-full). */
+  /** Runs on the row's model whose work a full run took over (`*-full`). */
   handOvers: number
   handOverRate: number | null
   verdict: "keep" | "turn off" | "not applied" | "too few runs" | "off"
@@ -110,10 +110,10 @@ function readRuns(db: Database.Database, row: CheckRow, from: number, to: number
     SELECT r.model, r.status, r.resumed, (${totalSql("r.")}) AS t, r.cost_usd AS usd,
       (SELECT COALESCE(n.wake_kind, '-') || ' on ' || n.model FROM task_traces n WHERE n.agent_id = r.agent_id AND n.chat_id = r.chat_id
         AND n.started_at > r.started_at AND n.started_at <= r.started_at + ? AND n.model IS NOT NULL AND n.model <> r.model
-        AND COALESCE(n.wake_kind, '') <> 'job-full'
+        AND COALESCE(n.wake_kind, '') NOT LIKE '%-full'
         ORDER BY n.started_at LIMIT 1) AS redo,
       EXISTS (SELECT 1 FROM task_traces h WHERE h.agent_id = r.agent_id AND h.chat_id = r.chat_id
-        AND h.started_at > r.started_at AND h.started_at <= r.started_at + ? AND h.wake_kind = 'job-full') AS handover
+        AND h.started_at > r.started_at AND h.started_at <= r.started_at + ? AND h.wake_kind LIKE '%-full') AS handover
     FROM task_traces r WHERE ${w.sql} AND r.started_at >= ? AND r.started_at < ?
   `).all(REDO_WINDOW_MS, REDO_WINDOW_MS, ...w.args, from, to) as RunLine[]
 }

@@ -28,7 +28,7 @@ function print(c: RowCheck): void {
   console.log(chalk.dim(`  per run: ${usd(c.after.usdPerRun)}, median ${k(c.after.medianTokens)} tokens` + (b ? `; before: ${usd(b.usdPerRun)}, median ${k(b.medianTokens)} tokens (${b.runs} runs)` : "; no `since` on the row, so no before")))
   const kinds = Object.entries(c.redoKinds).sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ×${n}`)
   if (kinds.length) console.log(chalk.dim(`  redos were: ${kinds.join(", ")}`))
-  if (c.handOvers) console.log(chalk.dim(`  hand-overs to a full run (lean job wakes, not redos): ${c.handOvers} (${pct(c.handOverRate)})`))
+  if (c.handOvers) console.log(chalk.dim(`  hand-overs to a full run (lean wakes, not redos): ${c.handOvers} (${pct(c.handOverRate)})`))
   console.log(chalk.dim(`  ${c.why}`))
 }
 

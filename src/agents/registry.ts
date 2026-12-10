@@ -2821,8 +2821,12 @@ export class AgentRegistry {
     const channel = task.context?.channel as string | undefined
     const runId = task.runningTaskId
     if (!needsJobState(this.config.jobState, channel) || response.error || response.viaMesh || response.midTurnDelivered) {
+      // Not checked here, but a state the run gave with the tool still goes
+      // back with its answer: a lean wake in a request's pick-up chat hands
+      // over that way (#2891 cut 2b, jobs/lean-wake.ts).
+      const told = runId ? this.jobStates.get(runId) : undefined
       if (runId) this.jobStates.delete(runId)
-      return response
+      return told && !response.error && !response.jobState ? { ...response, jobState: told } : response
     }
     const where = `${task.agentId} ${channel ?? "-"} ${task.taskId ?? "-"}`
     // A state the answer does not already show goes on its last line, so
@@ -5231,10 +5235,11 @@ export class AgentRegistry {
       this.log(`[${task.agentId}] ${edgeRouteLog(edgeRoute, routedModel)}`)
     }
 
-    // A job wake the job → model table moved to a smaller model checks and
-    // hands real work over to a full run (#2891 cut 2, jobs/lean-wake.ts).
+    // A job or request wake the job → model table moved to a smaller model
+    // checks and hands real work over to a full run (#2891 cut 2 and 2b,
+    // jobs/lean-wake.ts).
     const leanNote = leanWakeNoteFor({ wakeKind: wakeKindOf(task.context), rowModel: jobRowModel, turnModel, same: sameModel })
-    if (leanNote) this.log(`[${task.agentId}] lean job wake on ${turnModel} for ${channel}:${chatId} (task ${traceTaskId})`)
+    if (leanNote) this.log(`[${task.agentId}] lean ${wakeKindOf(task.context)} wake on ${turnModel} for ${channel}:${chatId} (task ${traceTaskId})`)
     const turnNote = [edgePlan.turnNote, leanNote].filter(Boolean).join("\n\n") || undefined
     const taskWithSystemPrompt: AgentTask = {
       ...task, systemPromptAppend,
