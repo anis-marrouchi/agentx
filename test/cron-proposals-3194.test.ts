@@ -38,8 +38,9 @@ describe("promptRefs (#3194 PR 7)", () => {
     expect(r.bare).toBe(true)
   })
 
-  it("reads hand-off ids", () => {
-    expect(promptRefs("waiting on dlg-mxhtrwof").handoffs).toEqual(["dlg-mxhtrwof"])
+  it("reads whole hand-off ids only", () => {
+    expect(promptRefs("waiting on dlg-mxi53k37-fbfb7695.").handoffs).toEqual(["dlg-mxi53k37-fbfb7695"])
+    expect(promptRefs("waiting on dlg-mxi53k37").handoffs).toEqual([])
   })
 })
 
@@ -56,8 +57,9 @@ describe("proposeForCron (#3194 PR 7)", () => {
   })
 
   it("adds handoff.answered for a hand-off id", () => {
-    const p = proposeForCron(cron("c", "follow up dlg-abc12345"))
-    expect(p.listener).toMatchObject({ kinds: ["handoff.answered"], refs: ["dlg-abc12345"] })
+    const p = proposeForCron(cron("c", "follow up dlg-mxi53k37-fbfb7695"))
+    expect(p.listener).toMatchObject({ kinds: ["handoff.answered"], refs: ["dlg-mxi53k37-fbfb7695"] })
+    expect(p.reason).toContain("only once")
   })
 
   it("caps the refs and says how many were left out", () => {
@@ -120,6 +122,20 @@ describe("an adopted proposal (#3194 PR 7)", () => {
     } as EventEnvelope)
     expect(matchesFilters(row, ev("noqta/noqta#872"))).toBe(true)
     expect(matchesFilters(row, ev("noqta/noqta#8721"))).toBe(false)
+    db.close()
+  })
+
+  it("hears the answer of the hand-off it names", () => {
+    const db = new Database(":memory:")
+    const store = new ListenerStore(db, () => 1_000)
+    const p = proposeForCron(cron("handoff-check", "follow up dlg-mxi53k37-fbfb7695"))
+    expect(store.add("pm-agent", p.listener!).ok).toBe(true)
+    const row = store.list("pm-agent").find((r) => r.id === "cron:handoff-check")!
+    const answered = {
+      id: "event:2", kind: "fact", type: "handoff.answered", node: "mac", at: new Date(0).toISOString(),
+      summary: "answered", ref: "dlg-mxi53k37-fbfb7695",
+    } as EventEnvelope
+    expect(matchesFilters(row, answered)).toBe(true)
     db.close()
   })
 })

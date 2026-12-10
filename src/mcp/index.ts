@@ -2297,7 +2297,8 @@ async function handleToolCall(
           `- ${new Date(w.at).toISOString().slice(0, 16).replace("T", " ")} ${w.outcome}${w.reason ? ` (${w.reason})` : ""} by ${w.listenerId ?? "?"} for event ${w.eventId}`))
       }
       const taken = new Set(rows.map((r) => r.id))
-      const open = fitting.filter((p) => !taken.has(p.listener!.id)).length
+      // A paused schedule wakes nobody, so there is nothing to replace.
+      const open = fitting.filter((p) => p.enabled && !taken.has(p.listener!.id)).length
       if (open) lines.push("", `${open} of your schedules could be listeners instead: agentx_listen proposals.`)
       return { content: [{ type: "text", text: lines.join("\n") }] }
     }

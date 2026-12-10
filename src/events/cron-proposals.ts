@@ -39,7 +39,9 @@ export const PROPOSAL_REFS_MAX = 5
 const GITLAB_URL_RE = /https?:\/\/[^\s/]+\/((?:[\w.-]+\/)+[\w.-]+)\/-\/(issues|merge_requests)\/(\d+)/gi
 const GITHUB_URL_RE = /https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)/gi
 const REF_RE = /(?<![\w./-])((?:[a-z0-9][\w.-]*\/)+[\w.-]*[a-z0-9])([#!])(\d+)\b/gi
-const HANDOFF_RE = /\bdlg-[a-z0-9]{6,}\b/gi
+// The whole id, `dlg-<base36 time>-<8 hex>` (a2a/delegation.ts): refs match
+// exactly, so a shortened one would never be heard.
+const HANDOFF_RE = /\bdlg-[a-z0-9]{6,}-[0-9a-f]{8}\b/gi
 const BARE_RE = /(?<![\w/])#\d+\b/
 
 export interface PromptRefs {
@@ -112,7 +114,7 @@ export function proposeForCron(cron: CronLike, gitHubRepos: ReadonlySet<string> 
       delivery: "wake",
       why: `instead of the schedule ${cron.id} (${cron.schedule}): wake when ${kept.join(", ")} moves`,
     },
-    reason: `wakes on a comment or label on ${kept.join(", ")}${refs.handoffs.length ? " or the hand-off's answer" : ""}` +
+    reason: `wakes on a comment or label on ${kept.join(", ")}${refs.handoffs.length ? " or the hand-off's answer (it comes only once)" : ""}` +
       `${more > 0 ? `; ${more} more ref${more > 1 ? "s" : ""} left out` : ""}`,
   }
 }
