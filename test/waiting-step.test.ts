@@ -221,7 +221,8 @@ describe("nudges and a daemon-filed wait (#2320 review C1)", () => {
       expect(plans.events("req-1").at(-1)!.detail).not.toContain("nudges reset")
       // No nudge while it waits.
       expect((await sweepAt(t + 59 * MIN)).nudged).toBe(0)
-      t += (60 + 31) * MIN
+      // Past the wait and the nudge back-off (#3265, at most 240 min).
+      t += (60 + 241) * MIN
     }
     const res = await sweepAt(t)
     expect(res).toMatchObject({ nudged: 0, blocked: 1 })
@@ -236,7 +237,7 @@ describe("nudges and a daemon-filed wait (#2320 review C1)", () => {
     expect(reportStep(requests, plans, {
       requestId: "req-1", step: 3, status: "progress", agentId: "pm-agent", note: "PR sent to DevOps", waitUntil: MIDNIGHT,
     }, clock)).toBeNull()
-    expect(plans.step("req-1", 3)).toMatchObject({ nudges: 0, lastNudgeAt: null, waitUntil: MIDNIGHT })
+    expect(plans.step("req-1", 3)).toMatchObject({ nudges: 0, waitUntil: MIDNIGHT })
     expect(plans.events("req-1").at(-1)!.detail).toContain("(nudges reset from 1)")
   })
 
