@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.414.2](https://github.com/anis-marrouchi/agentx/compare/v0.414.1...v0.414.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **jobs:** fewer wake and nudge runs: owner wakes share a run, nudges back off, batch time kept ([#3265](https://github.com/anis-marrouchi/agentx/issues/3265)) ([#3272](https://github.com/anis-marrouchi/agentx/issues/3272)) ([d300067](https://github.com/anis-marrouchi/agentx/commit/d300067d89c2e8f9302890c2da66d810387c9834))
+
 ## [0.414.1](https://github.com/anis-marrouchi/agentx/compare/v0.414.0...v0.414.1) (2026-12-10)
 
 
