@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.422.1](https://github.com/anis-marrouchi/agentx/compare/v0.422.0...v0.422.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **voice:** a thinking pause no longer ends the owner's turn ([#3312](https://github.com/anis-marrouchi/agentx/issues/3312)) ([#3317](https://github.com/anis-marrouchi/agentx/issues/3317)) ([3351b1b](https://github.com/anis-marrouchi/agentx/commit/3351b1bcaed0512de66ca0ad3c9fb151a2cae78e))
+
 ## [0.422.0](https://github.com/anis-marrouchi/agentx/compare/v0.421.0...v0.422.0) (2026-12-10)
 
 
