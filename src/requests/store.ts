@@ -527,12 +527,14 @@ const JOB_IN_PROGRESS = `job_state = CASE WHEN job_state IN ('working', 'continu
 const JOB_WAITING_OWNER = "job_state = 'waiting', waiting_on = 'owner', wake_at = NULL, stalled_at = NULL, due_line = NULL"
 /** Waiting on someone else: who it is stays as the run named it. */
 const JOB_WAITING_OTHER = "job_state = 'waiting', waiting_on = CASE WHEN waiting_on = 'owner' THEN NULL ELSE waiting_on END, stalled_at = NULL"
-/** Needs attention: a flag. A state a run declared stays; a request move's
- *  own working or continue becomes blocked: what JOB_STATE_SQL read it as
- *  before (#3194), so the job readers see no change. */
+/** Needs attention: a flag. A state a run declared stays, and so does a
+ *  wake armed for the work (`continue`, armDueWake: an overdue promise
+ *  still wakes its agent). A request move's own `working` stands for the
+ *  NULL that JOB_STATE_SQL read as blocked before (#3194): it becomes
+ *  blocked, so the job readers see no change. */
 const JOB_ATTENTION = `job_state = CASE
   WHEN declared_at IS NOT NULL AND job_state IN ('working', 'continue', 'waiting', 'blocked', 'stalled') THEN job_state
-  WHEN job_state IN ('waiting', 'blocked', 'stalled') THEN job_state
+  WHEN job_state IN ('continue', 'waiting', 'blocked', 'stalled') THEN job_state
   ELSE 'blocked' END`
 /** Closed. `declined` tells a decline from a drop (both are dropped). */
 const jobClosed = (state: ClosedState) =>
