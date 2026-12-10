@@ -29,7 +29,7 @@ async function report(proofCheck: ProofChecker) {
   const reply = await handleRequestsCall(
     "POST", "/requests",
     { action: "step", id: "req-1", agentId: "coder", step: 1, status: "done", proof: { kind: "link", url: PR } },
-    { store, plans, proofCheck, hasAgent: () => true } as any,
+    { store, plans, proofCheck, enabled: true, hasAgent: () => true, runningTurn: () => ({ channel: "telegram", chatId: "c" }) } as any,
   )
   return { reply, step: plans.steps("req-1")[0] }
 }
