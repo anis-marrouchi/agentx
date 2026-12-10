@@ -75,7 +75,7 @@ import { cardConsent } from "@/situations/sources/consent"
 import { SourceReadLog } from "@/situations/sources/read-log"
 import { sourcesAsk, sourcesRead, sourcesReads, sourcesTurnFrom } from "@/situations/sources/request-api"
 import { getMessageRouter, setMessageRouter } from "@/channels/router-instance"
-import { TelegramAdapter, TELEGRAM_ALLOW_EVERYONE } from "@/channels/telegram"
+import { localMediaPath, TelegramAdapter, TELEGRAM_ALLOW_EVERYONE } from "@/channels/telegram"
 import { WhatsAppAdapter } from "@/channels/whatsapp"
 import { GitLabAdapter, gitlabErrorDetail } from "@/channels/gitlab"
 import { sendAnswer, type PostingIdentity } from "./send-answer"
@@ -10284,9 +10284,32 @@ export class AgentXDaemon {
 
         case "POST /send": {
           const body = await readBody(req)
+          // "To the owner" with no channel (#3181 PR 2): the address that
+          // reaches his main channel now (notify/main-channel.ts).
+          let pickedFor: string | undefined
+          if (body.channel === "owner") {
+            const to = this.reach?.ownerAddress({ media: !!body.media })
+            if (!to) {
+              this.json(res, 409, { error: "No owner address is up (notifications.told channels and addresses, or notifications.reach.ladder)." })
+              return
+            }
+            body.channel = to.channel
+            body.chatId = to.chatId
+            pickedFor = to.main.channel
+          }
           if (!body.channel || !body.chatId || !body.text) {
             this.json(res, 400, { error: "Required: channel, chatId, text" })
             return
+          }
+          // A file from this Mac goes only to the owner's own chats (#3181):
+          // never to a client or a group by a wrong chatId.
+          const media = body.media as { url?: unknown } | undefined
+          if (media && localMediaPath(String(media.url ?? ""))) {
+            const ch = String(body.channel), chat = String(body.chatId)
+            if (!pickedFor && !this.ownerGate?.isOwnerAddress(ch, chat) && !this.ownerGate?.isRecordAddress(ch, chat)) {
+              this.json(res, 403, { error: "A file from this machine goes only to the owner's own chats. Use channel \"owner\", or an https url." })
+              return
+            }
           }
           // #1251 — a2a has no outbound adapter: a message to an a2a chat
           // goes to the other agent in it, the way /send/agent sends it.
@@ -10327,6 +10350,7 @@ export class AgentXDaemon {
             if (this.reach && this.ownerGate?.isOwnerAddress(String(body.channel), String(body.chatId))) {
               answer.body.mainChannel = mainChannelLine(this.reach.mainChannel(), (id) => this.config.agents[id]?.name || id)
             }
+            if (pickedFor) answer.body.sentTo = `${body.channel}, picked for the owner's main channel (${pickedFor})`
             this.json(res, answer.status, answer.body)
           } catch (e: any) {
             // A down channel is refused with its reason (#1138 step B).

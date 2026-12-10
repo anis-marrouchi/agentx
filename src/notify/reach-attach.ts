@@ -5,7 +5,7 @@ import {
   ChannelWatch, escalateUnseen, firstStop, ladderStops, PresenceStore, ReachMarks, stopChannel, stopChat, turnSurface,
   type ChannelHealth, type ReachSettings,
 } from "./reach"
-import { mainChannel, type MainChannel } from "./main-channel"
+import { mainChannel, ownerAddress, ownerStops, type MainChannel } from "./main-channel"
 
 // --- Reach, as the daemon runs it (#1138 step B) ---
 //
@@ -58,6 +58,9 @@ export interface AttachedReach {
   tick(): Promise<void>
   /** The one channel the owner is on now (#3181): voice, desktop, phone, else telegram. */
   mainChannel(): MainChannel
+  /** The owner address for a message "to the owner" (#3181 PR 2), with the
+   *  main channel it was picked for; null when no owner address is up. */
+  ownerAddress(opts?: { media?: boolean }): { channel: string; chatId: string; main: MainChannel } | null
   view(): Promise<ReachView>
   detach(): void
 }
@@ -158,6 +161,12 @@ export function attachReach(deps: ReachDeps): AttachedReach {
       }))
     },
     mainChannel: main,
+    ownerAddress(opts) {
+      const m = main()
+      const record = (deps.told().record ?? []).filter((s) => deps.channels.has(stopChannel(s)))
+      const to = ownerAddress({ main: m, stops: ownerStops(stops(), record), up, media: opts?.media })
+      return to ? { ...to, main: m } : null
+    },
     async view() {
       const surfaces = presence.list()
       const s = deps.settings()
