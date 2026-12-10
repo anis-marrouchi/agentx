@@ -3463,6 +3463,11 @@ export class AgentXDaemon {
             const org = applyOrgProposal(card, { root: process.cwd() })
             if (org && org.status !== "pending") this.log(`[org] ${card.id}: ${org.status}: ${org.result}`)
           },
+          // A passed one-time schedule (#3275): its agent settles it.
+          tellPassed: async (agentId, text, key) => {
+            void this.registry.execute({ agentId, message: text, context: { channel: "approvals", chatId: key, sender: "operator" } })
+              .catch((e: any) => this.log(`[approvals] ${key}: turn on ${agentId} failed: ${e?.message ?? e}`))
+          },
           // A short turn on the agent that raised the card, so it can act on
           // the result. Fire and forget: the sweep never waits on a model.
           // An org proposal's message says what the daemon did with it (#1678).
