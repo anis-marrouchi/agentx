@@ -229,3 +229,11 @@ describe("wake_log (#3194 S4)", () => {
     expect(log.recent(10, "pm")).toHaveLength(1)
   })
 })
+
+describe("signal facts (#3306 review)", () => {
+  it("leave credential-named payload fields out of the log", async () => {
+    const { signalFact } = await import("../src/workflows/facts")
+    const fact = signalFact({ name: "deployed", scope: "global", payload: { url: "https://x", apiToken: "abc", nested: { password: "p", n: 1 } }, emittedAt: "x" } as any)
+    expect((fact.data as any).payload).toEqual({ url: "https://x", nested: { n: 1 } })
+  })
+})

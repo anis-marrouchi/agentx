@@ -28,6 +28,9 @@ import { FULL_RUN_MARK } from "@/jobs/lean-wake"
 // state itself: only a job still waiting is moved, so a second event for
 // the same wait does nothing. The own-event guard still applies: a job is
 // not woken by its own agent's event. Only events of this node count.
+// Nothing here keeps an `event_log` seq cursor: rows moved by a rollback
+// and upgrade get new seq numbers (#3306 review), so a replay is judged by
+// the job's state, never by seq.
 
 /** A child job's moves that end its parent's wait. */
 const CHILD_ENDS = new Set(["done", "blocked", "stalled", "dropped"])
