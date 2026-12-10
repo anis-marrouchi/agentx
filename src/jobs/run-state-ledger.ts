@@ -1,3 +1,4 @@
+import { INFERRED_MARK } from "@/agents/infer-job-state"
 import { parseDue } from "@/requests/loops"
 import type { JobState as RunJobState } from "@/agents/run-state"
 import { wantsFullRun } from "./lean-wake"
@@ -16,7 +17,7 @@ import type { JobDeclaration, JobStore } from "./store"
 export const DEFAULT_STATE_WAIT_MS = 60 * 60_000
 
 export type RunStateEvent =
-  | { kind: "stated"; state: RunJobState }
+  | { kind: "stated"; state: RunJobState; inferred?: boolean }
   | { kind: "asked" }
   | { kind: "stalled"; reason: string }
 
@@ -35,6 +36,18 @@ export function toDeclaration(s: RunJobState, now: number): JobDeclaration {
   }
 }
 
+/** A declaration read by the small model from the run's end (#3264): its
+ *  text carries the mark, so the job row shows it was not stated. */
+export function inferredDeclaration(d: JobDeclaration): JobDeclaration {
+  const tag = (v: string | undefined) => (v ? `${INFERRED_MARK} ${v}` : INFERRED_MARK)
+  switch (d.state) {
+    case "done": return { ...d, proof: tag(d.proof) }
+    case "continue": return { ...d, note: tag(d.note) }
+    case "waiting": return { ...d, note: tag(d.note) }
+    case "blocked": return { ...d, why: tag(d.why) }
+  }
+}
+
 /** Write the event on the job of the first of these runs that has one.
  *  Returns the job id, or null when none of the runs belongs to a job. */
 export function recordRunState(
@@ -47,7 +60,10 @@ export function recordRunState(
   const job = ids.map((id) => store.byRun(id)).find((j) => !!j)
   if (!job) return null
   if (ev.kind === "asked") store.markStateAsked(job.id, now)
-  else if (ev.kind === "stated") store.declare(job.id, toDeclaration(ev.state, now), { runId: ids[0], now })
+  else if (ev.kind === "stated") {
+    const d = toDeclaration(ev.state, now)
+    store.declare(job.id, ev.inferred ? inferredDeclaration(d) : d, { runId: ids[0], now })
+  }
   else if (store.markStalled(job.id, ev.reason, now)) {
     // The stalled line goes back in the run's own answer: that told them.
     store.markRequesterTold(job.id, now)
