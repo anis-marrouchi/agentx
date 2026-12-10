@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "fs"
 import { dirname, resolve } from "path"
 import { MemoryStore } from "@/agents/memory-store"
 import { approveSchedule, formatFireTime, humanizeCron, nextFireTime, rejectSchedule } from "@/crons/schedule-ops"
+import { jobBrief, jobCadence, jobGoal, jobPassed, jobWhen } from "@/crons/schedule-words"
 import { listProposals, readProposal, type PromotionProposal } from "@/wiki/proposals"
 import { approveProposal, rejectProposal } from "@/wiki/promote"
 import { FactLedger } from "@/wiki/facts/ledger"
@@ -96,6 +97,12 @@ export interface InboxItem {
   detail?: string
   /** The source's own command for the full record. */
   more?: string
+  /** The issue, project or link it is about, so the owner's list can put
+   *  items on one topic together (#3275). */
+  home?: string
+  /** A one-time schedule whose time has passed: not on the owner's list,
+   *  it stays with the agent that asked (#3275). */
+  passed?: boolean
   /** Cards: the ready-made answers on offer; yes must pick one. */
   choices?: string[]
   /** Cards: the suggested message, `{choice}` not yet filled in. Email
@@ -164,7 +171,7 @@ function cardItem(c: DecisionCard): InboxItem {
     // A schedule's goal card never expires (#863): no date, no default;
     // its context says the job stays held until answered.
     ...(c.origin?.kind === "cron-goal" ? {} : { if_silent: c.if_silent, expires: c.expires }),
-    ...(c.source ? { source: c.source } : {}),
+    ...(c.source ? { source: c.source, home: c.source } : {}),
     raised_by: c.raised_by,
     ...(c.node ? { node: c.node } : {}),
     created_at: c.created_at,
@@ -189,20 +196,25 @@ function scheduleItems(ctx: InboxContext): InboxItem[] {
     const when = job.schedule ? `${human.charAt(0).toLowerCase()}${human.slice(1)} (${job.schedule})` : "no schedule"
     const what = String(job.prompt ?? job.command ?? "")
     const creating = approval.action === "create"
+    // In words (#3275): what the job is for and when, not its id and cron.
+    const brief = jobBrief(what) || `"${id}"`
+    const goal = jobGoal(job)
+    const about = `${goal ? `Goal: ${goal} · ` : ""}`
     if (approval.action === "change") {
       // A time that fires more often than the approved one (#863).
       const next = typeof approval.schedule === "string" ? approval.schedule : ""
       out.push({
         key: `schedule:${id}`,
         kind: "schedule",
-        title: `Schedule "${id}" to run more often`,
-        ask: `Let ${job.agent ?? "the agent"} move "${id}" from ${when} to ${next ? `${humanizeCron(next).toLowerCase()} (${next})` : "a new time"}?`,
+        title: `Run more often: ${brief}`,
+        ask: `Move it from ${jobWhen(job)} to ${next ? jobWhen({ schedule: next, timezone: job.timezone }) : "a new time"}?`,
         yes: "use the new time",
         no: "keep the current time",
         raised_by: String(approval.requestedBy ?? "unknown"),
         created_at: String(approval.requestedAt ?? ""),
-        detail: clip(`${approval.reason ? `Why: ${approval.reason} · ` : ""}${what}`),
+        detail: clip(`${approval.reason ? `Why: ${approval.reason} · ` : ""}${about}${what} · ${id} (${when})`),
         more: "agentx schedule list",
+        ...(goal ? { home: goal } : {}),
       })
       continue
     }
@@ -210,21 +222,25 @@ function scheduleItems(ctx: InboxContext): InboxItem[] {
     // match: a passed date would read as a first run next year (#2075).
     const runAt = typeof job.runAt === "string" ? Date.parse(job.runAt) : NaN
     // Said first, so a long prompt cannot clip it away.
-    const passed = creating && runAt <= now.getTime()
+    const passed = creating && jobPassed(job, now.getTime())
       ? `Its time has passed (${formatFireTime(new Date(runAt), tz)}); enabling it runs it now, late · ` : ""
     const firstRun = !creating || !job.schedule || passed ? ""
       : ` · first run ${formatFireTime(Number.isNaN(runAt) ? nextFireTime(job.schedule, tz, now) : new Date(runAt), tz)}`
     out.push({
       key: `schedule:${id}`,
       kind: "schedule",
-      title: creating ? `New schedule "${id}" for ${job.agent ?? "an agent"}` : `Delete schedule "${id}"`,
-      ask: creating ? `Let ${job.agent ?? "the agent"} run this ${when}?` : `Remove the schedule "${id}" (${when})?`,
+      // The agent is named beside the title on every list: not in it.
+      title: `${creating ? jobCadence(job) : `Stop the ${jobCadence(job).toLowerCase()}`}: ${brief}`,
+      ask: creating ? `Start it? It runs ${jobWhen(job)}.` : `Remove it? It runs ${jobWhen(job)}.`,
       yes: creating ? "enable it" : "remove it",
       no: creating ? "drop the request" : "keep the schedule",
       raised_by: String(approval.requestedBy ?? "unknown"),
       created_at: String(approval.requestedAt ?? ""),
-      detail: clip(`${passed}${what}${firstRun}`),
+      detail: clip(`${passed}${about}${what}${firstRun} · ${id} (${when})`),
       more: "agentx schedule list",
+      ...(goal ? { home: goal } : {}),
+      // Its one time is gone, created or not: the asking agent's to settle.
+      ...(jobPassed(job, now.getTime()) ? { passed: true } : {}),
     })
   }
   return out
@@ -523,13 +539,15 @@ function requestItems(ctx: InboxContext): InboxItem[] {
     key: `request:${r.id}`,
     kind: "request" as const,
     title: cardWords(r, 120).headline,
-    ask: `Not finished. Ask ${r.agentId} to pick it up again?`,
+    // Why it waits on the owner, in its own words (#3275).
+    ask: `Stopped before it was done: ${clip(r.attentionReason ?? "it needs attention", 90).replace(/[.\s]+$/, "")}. Pick it up again, or close it?`,
     yes: `hand it back to ${r.agentId}`,
     no: "drop the request",
     raised_by: r.agentId,
     created_at: new Date(r.createdAt).toISOString(),
     detail: clip(`${r.attentionReason ?? "It needs attention"}. You said (${r.channel}): ${r.text}`),
     more: `agentx requests show ${r.id}`,
+    ...(r.home?.link || r.project ? { home: r.home?.link || r.project! } : {}),
   }))
 }
 

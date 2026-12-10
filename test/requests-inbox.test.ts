@@ -69,7 +69,8 @@ describe("requests in the Approvals inbox", () => {
       key: "request:req-t1", kind: "request", raised_by: "coder",
       // No headline yet: the owner's words, with no "Request not finished" prefix (#1126).
       title: "build the report and deploy it",
-      ask: "Not finished. Ask coder to pick it up again?",
+      // Why it waits on the owner, in its own words (#3275).
+      ask: "Stopped before it was done: coder timed out: Task timed out after 60 minutes. Pick it up again, or close it?",
       more: "agentx requests show req-t1",
     })
     expect(items[0].detail).toContain("coder timed out")
