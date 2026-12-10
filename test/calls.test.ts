@@ -16,6 +16,8 @@ const ON: FocusState = { active: true, mode: "com.apple.focus.work", reason: "on
 let now: number
 let focus: FocusState
 let cfg: CallsConfig
+/** The clock here sits inside quiet hours (#3256), which have their own tests. */
+const awake = (c: CallsConfig): CallsConfig => ({ ...c, quietHours: { ...c.quietHours, enabled: false } })
 let notices: Array<{ title: string; message: string; urgent: boolean; from: string }>
 let filed: Array<{ call: Call; summary: string }>
 let summaryText: string | null
@@ -54,7 +56,7 @@ beforeEach(() => {
   nativeIdle = null
   const deps: CallDeps = {
     store: new CallStore(new Database(":memory:")),
-    config: () => cfg,
+    config: () => awake(cfg),
     agentName: (id) => ({ writer: "Writer", ops: "Ops" } as Record<string, string>)[id] ?? null,
     // Each agent has one running turn: task `task-<id>`, or chat voice:<id>.
     isRunningTurn: (id, p) => p.taskId ? p.taskId === `task-${id}` : p.channel === "voice" && p.chatId === `voice:${id}`,

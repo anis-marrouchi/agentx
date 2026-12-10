@@ -12,7 +12,7 @@ import { describeScreen, type ScreenView } from "@/daemon/screen-api"
 import { describeComputer } from "@/daemon/computer-api"
 import type { QueueView } from "@/voice/speaking-queue"
 import { resolve } from "path"
-import { busyText, callerHeaders } from "@/calls/service"
+import { busyText, callerHeaders, QUIET_NOTE } from "@/calls/service"
 import { SITUATION_TOOL, SITUATION_TOOL_DESCRIPTION, SITUATION_TOOL_ENV, SITUATION_TOOL_SCHEMA } from "@/situations/tool"
 import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_SCHEMA } from "@/situations/sources-tool"
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
@@ -903,7 +903,8 @@ const TOOLS = [
       type: "object" as const,
       properties: {
         reason: { type: "string", description: "Why you are calling, in one line (at most 200 characters)." },
-        urgency: { type: "string", enum: ["normal", "urgent"], description: "Default normal: held as a missed call during Focus." },
+        urgency: { type: "string", enum: ["normal", "urgent", "critical"], description: "Default normal: held as a missed call during Focus. In quiet hours (the owner asleep, default 23:00–07:00 Tunis) every call is held until they end, urgent too; only critical rings, and needs criticalReason." },
+        criticalReason: { type: "string", description: "With urgency critical: why this cannot wait until the owner is awake. Logged." },
         cancel: { type: "boolean", description: "true: withdraw your call that is still waiting or ringing. No reason needed." },
       },
     },
@@ -2032,11 +2033,12 @@ async function handleToolCall(
       const res = await daemonFetch(`${daemonUrl()}/calls`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...callerHeaders() },
-        body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency }),
+        body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency, criticalReason: args.criticalReason }),
       })
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Call not placed: ${data?.error || `HTTP ${res.status}`}` }] }
-      const how = data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
+      const how = data.call?.note === QUIET_NOTE ? `It did not ring: ${data.call.ringWhy}. It rings by itself then; do not call again. If a message will do, withdraw it (cancel: true) and send the message.`
+        : data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
         : data.rang === "widget" ? `It is ringing on the owner's ${data.call?.ringOn === "orb" ? "desktop orb" : "desktop widget"}. When they answer you will be asked to open the conversation.`
         : data.rang === "notify" ? "The desktop widget is not running, so it is ringing on the owner's phone instead."
         : data.rang === "waiting" && data.busy ? `${busyText(data.busy)} If a message will do, withdraw the call (cancel: true) and send the message.`

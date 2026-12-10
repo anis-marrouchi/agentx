@@ -20,6 +20,10 @@
 //   4. Focus: a non-urgent call does not ring. It becomes a missed call,
 //      and its notice goes through notify, which holds it until Focus
 //      ends. Urgent calls ring through, as `notify --urgent` does.
+//   5. Quiet hours (#3256, calls.quietHours, default 23:00–07:00 Tunis):
+//      a call an agent places, call-backs too, waits until they end and
+//      rings then. Urgent does not pass; only critical with a reason
+//      does, logged. A call the owner places is not held.
 //
 // The phone rings too (#1605): a voice call an agent places goes to the
 // phone as a call push (`ring` on the notice), with the widget or, with
@@ -51,6 +55,7 @@ import { ownerFocus } from "@/situations/sources/owner-busy"
 import { callEndedSignal } from "@/situations/sources/calls"
 import { publishSignal } from "@/situations/sources/hub"
 import type { CallsConfig } from "@/daemon/config"
+import { quietText, quietUntil } from "./quiet-hours"
 import type { RingState } from "@/channels/types"
 import { LIVE, type Call, type CallbackRef, type CallKind, type CallStore, type CallUrgency, type RingOn, type Waiting } from "./store"
 
@@ -218,6 +223,8 @@ export const IN_TALK_WAIT_NOTE = "waits to be said in the open live talk"
 export const HANGUP_PAUSE_NOTE = "waits: the owner just hung up"
 /** The note on a call-back ended unrung: nothing it was about waits on the owner (#3079). */
 export const NOTHING_WAITS_NOTE = "not rung: nothing waits on the owner any more"
+/** A call held in quiet hours (#3256); it rings when they end. */
+export const QUIET_NOTE = "held: quiet hours"
 /** The note on an answered call the sweep ended. */
 const NO_HANGUP_NOTE = "no hang-up"
 /** If the talk never reports back, the call rings after this. */
@@ -259,7 +266,11 @@ export class CallService {
   async request(input: { agentId?: unknown; reason?: unknown; urgency?: unknown; kind?: unknown }, proof: CallerProof = {}): Promise<CallResult & { rang?: Rang; busy?: BusyInfo }> {
     const agentId = String(input.agentId ?? "").trim()
     const reason = String(input.reason ?? "").replace(/\s+/g, " ").trim()
-    const urgency: CallUrgency = input.urgency === "urgent" ? "urgent" : "normal"
+    const urgency: CallUrgency = input.urgency === "critical" ? "critical" : input.urgency === "urgent" ? "urgent" : "normal"
+    // Critical is the only call that rings in quiet hours, and only with a reason (#3256).
+    const criticalReason = String((input as { criticalReason?: unknown }).criticalReason ?? "").replace(/\s+/g, " ").trim()
+    if (urgency === "critical" && !criticalReason) return { ok: false, status: 400, error: "urgency critical needs criticalReason: why this cannot wait" }
+    if (criticalReason.length > REASON_MAX) return { ok: false, status: 413, error: `criticalReason is over ${REASON_MAX} characters` }
     const kind: CallKind = input.kind === "camera" ? "camera" : "voice"
     if (input.kind !== undefined && input.kind !== "voice" && input.kind !== "camera") return { ok: false, status: 400, error: "kind must be voice or camera" }
     if (!agentId || !reason) return { ok: false, status: 400, error: "Required: agentId and reason" }
@@ -275,8 +286,10 @@ export class CallService {
       return { ok: false, status: 403, error: `${agentId} ${verb}. Add it to calls.allow in agentx.json (or: agentx call allow ${agentId}).` }
     }
     await this.sweep()
-    if (this.deps.store.list({ status: LIVE, limit: 200 }).some((c) => c.agentId === agentId)) {
-      return { ok: false, status: 409, error: `${agentId} already has a call in progress` }
+    const inProgress = this.deps.store.list({ status: LIVE, limit: 200 }).find((c) => c.agentId === agentId)
+    if (inProgress) {
+      const quiet = inProgress.note === QUIET_NOTE ? ` (${inProgress.id}, ${quietText(cfg.quietHours)})` : ""
+      return { ok: false, status: 409, error: `${agentId} already has a call in progress${quiet}` }
     }
     const now = this.now()
     if (this.deps.store.countSince(agentId, now - 3_600_000) >= cfg.maxPerHour) {
@@ -288,12 +301,13 @@ export class CallService {
     const session: { channel?: string; chatId?: string } = kind === "camera" ? (this.deps.turnSession?.(agentId, proof) ?? proof) : {}
     const call: Call = {
       id: `call-${randomUUID().slice(0, 8)}`, agentId, kind, reason, urgency, status: "ringing", createdAt: now,
-      ringingSince: now, answeredAt: null, endedAt: null, ringAgainAt: null, note: null, summary: null,
+      ringingSince: now, answeredAt: null, endedAt: null, ringAgainAt: null,
+      note: urgency === "critical" ? `critical: ${criticalReason}`.slice(0, REASON_MAX) : null, summary: null,
       channel: session.channel && session.chatId ? session.channel : null,
       chatId: session.channel && session.chatId ? session.chatId : null,
     }
     this.deps.store.insert(call)
-    this.deps.log?.(`[calls] ${agentId} asks ${kind === "camera" ? "to see" : "for a call"} (${urgency}): ${reason}`)
+    this.deps.log?.(`[calls] ${agentId} asks ${kind === "camera" ? "to see" : "for a call"} (${urgency}${urgency === "critical" ? `: ${criticalReason}` : ""}): ${reason}`)
     const rang = await this.ring(call)
     const saved = this.deps.store.get(call.id)!
     if (rang !== "waiting") return { ok: true, call: saved, rang }
@@ -446,6 +460,28 @@ export class CallService {
     return { ok: true, call: ended }
   }
 
+  /** Quiet hours (#3256): a call an agent places inside calls.quietHours
+   *  waits as "later" until they end, then the sweep rings it. Call-backs
+   *  placed meanwhile join it. Only a critical call (with its reason) or a
+   *  call-back for a critical request rings through, and is logged. A call
+   *  the owner places is never held. Returns false when held. */
+  private quietGate(call: Call): boolean {
+    if (call.placedBy === "owner") return true
+    const q = this.deps.config().quietHours
+    const until = quietUntil(this.now(), q)
+    if (until === null) return true
+    const criticalRefs = (call.about ?? []).filter((r) => { try { return this.deps.callbackCritical?.(r) ?? false } catch { return false } })
+    if (call.urgency === "critical" || criticalRefs.length) {
+      const why = call.urgency === "critical" ? (call.note ?? "critical") : `critical request ${criticalRefs.map((r) => r.id).join(", ")}`
+      this.deps.log?.(`[calls] ${call.id} from ${call.agentId} rings in quiet hours: ${why}`)
+      return true
+    }
+    if (!this.deps.store.transition(call.id, "ringing", { status: "later", ringingSince: null, ringAgainAt: until, note: QUIET_NOTE })) return false
+    this.rangOn(call, "notice", quietText(q))
+    this.deps.log?.(`[calls] ${call.id} from ${call.agentId} held until ${new Date(until).toISOString()}: quiet hours`)
+    return false
+  }
+
   /** Ring now, wait for a busy widget, or hold as missed in Focus.
    *  Returns how it rang. */
   private async ring(call: Call): Promise<Rang> {
@@ -453,12 +489,13 @@ export class CallService {
       const gate = await this.callbackGate(call)
       if (gate === false) return false
     }
+    if (!this.quietGate(call)) return false
     const focus = (this.deps.focus ?? ownerFocus)()
     // A call-back has its own rule (#2265 C2): quiet in Focus unless
     // calls.callback.quietWhenFocus is off.
     const holds = call.origin === "callback"
       ? this.deps.config().callback.quietWhenFocus
-      : call.urgency !== "urgent" && call.placedBy !== "owner"
+      : call.urgency === "normal" && call.placedBy !== "owner"
     if (focus.active && holds) {
       if (!this.deps.store.transition(call.id, "ringing", { status: "missed", ringingSince: null, note: focusLabel(focus) })) return false
       this.rangOn(call, "notice", `held: ${focusLabel(focus)}`)
@@ -663,7 +700,7 @@ export class CallService {
     try {
       await this.deps.alert({
         title, message: extra ? `${call.reason}\n${extra}` : call.reason,
-        urgent: call.urgency === "urgent", from: call.agentId,
+        urgent: call.urgency !== "normal", from: call.agentId,
         ...(ring ? { ring } : {}),
       })
     } catch (e: any) {
@@ -859,7 +896,7 @@ export class CallService {
         this.deps.log?.(`[calls] ${call.id} from ${call.agentId} ended: no hang-up in ${this.deps.config().maxCallMinutes} min`)
       } else if (call.status === "later" && call.ringAgainAt !== null && now >= call.ringAgainAt) {
         const again = this.deps.store.transition(call.id, "later", {
-          status: "ringing", ringingSince: now, ringAgainAt: null, ...(call.note === HANGUP_PAUSE_NOTE ? { note: null } : {}),
+          status: "ringing", ringingSince: now, ringAgainAt: null, ...(call.note === HANGUP_PAUSE_NOTE || call.note === QUIET_NOTE ? { note: null } : {}),
         })
         if (!again) continue
         // A wait from before the snooze does not carry over.
