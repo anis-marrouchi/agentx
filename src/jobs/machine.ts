@@ -1,4 +1,4 @@
-import { JOB_STATES, type JobState } from "./store"
+import { JOB_STATES, type JobState } from "./columns"
 
 // --- The job state machine (#3194 section 10) ---
 //
@@ -15,17 +15,23 @@ import { JOB_STATES, type JobState } from "./store"
 export const JOB_MOVES: Readonly<Record<JobState, readonly JobState[]>> = {
   // A run is on it: it ends with a state, or the daemon finds it stalled.
   working: ["continue", "waiting", "blocked", "stalled", "done", "dropped"],
-  // Work left: the resume run moves it to working.
-  continue: ["working", "stalled", "done", "dropped"],
-  // On someone or a fact: the event or the check time brings a run.
-  waiting: ["working", "stalled", "done", "dropped"],
+  // Work left: the resume run moves it to working. A request's own move
+  // (#3194 PR 1b) can also put it on the owner (waitOnOwner) or flag it
+  // (needsAttention) before the wake fires.
+  continue: ["working", "waiting", "blocked", "stalled", "done", "dropped"],
+  // On someone or a fact: the event or the check time brings a run. A
+  // request's due time arms a wake on it (armDueWake), and the request's
+  // attention flag blocks it.
+  waiting: ["working", "continue", "blocked", "stalled", "done", "dropped"],
   // Needs a decision: the requester answers, or drops it.
   blocked: ["working", "stalled", "done", "dropped"],
   // Found with no run, no wake, no waiter: resumed or closed.
   stalled: ["working", "done", "dropped"],
-  // Final: only a reopen (requester or owner, with a reason).
-  done: ["working"],
-  dropped: ["working"],
+  // Final: only a reopen (requester or owner, with a reason): back to
+  // work, the owner asked on close (waiting), or the owner check failed
+  // (blocked, as needs_attention reads; #3194 v2.1 §2).
+  done: ["working", "waiting", "blocked"],
+  dropped: ["working", "waiting", "blocked"],
 }
 
 export type MoveCheck = { allowed: true } | { allowed: false; why: string }
@@ -44,3 +50,9 @@ export function checkMove(from: string | null, to: string | null): MoveCheck {
 export function isJobState(s: string): s is JobState {
   return (JOB_STATES as readonly string[]).includes(s)
 }
+
+
+// The request state as a projection of the job state (#3194 v2.1/v2.2):
+// the one SQL source lives in ./request-label, which imports nothing, so
+// the request store can use it without an import cycle.
+export { REQUEST_KINDS, requestLabelSql, requestKindSql, type RequestKind } from "./request-label"

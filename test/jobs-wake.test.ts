@@ -409,7 +409,8 @@ describe("the invariant, each minute", () => {
     clock += 11 * MIN
     wake.tick()
     // Back to the request's own state, its next due time can arm a wake.
-    expect(db.prepare("SELECT job_state FROM requests WHERE id = 'req-1'").pluck().get()).toBeNull()
+    // Never NULL on a request row (#3194): the job state its own state reads as.
+    expect(db.prepare("SELECT job_state FROM requests WHERE id = 'req-1'").pluck().get()).toBe("working")
     expect(jobs.get("req-1")).toMatchObject({ state: "working", note: null })
     expect(requests.armDueWake("req-1", clock + HOUR, "It is due now", clock)).toBe(true)
     // A wake whose run is still waiting for its slot, or a run on it: left.

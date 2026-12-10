@@ -88,6 +88,11 @@ const QUEUED = `r.state NOT IN ('candidate', 'done', 'declined', 'dropped', 'wai
   AND COALESCE(r.job_state, '') NOT IN ('done', 'dropped', 'waiting', 'blocked', 'stalled')
   AND COALESCE(r.owed_by, '') != 'owner'`
 
+/** A run is on the row: a job working, or a request a run declared
+ *  working. A request's own move writes `working` too since #3194, and
+ *  that is not a run. */
+const RUNNING = "(r.job_state = 'working' AND (r.kind = 'job' OR r.declared_at IS NOT NULL))"
+
 /** A requester hears that a due time moved at most once in this long. */
 export const TELL_WINDOW_MS = 60 * 60_000
 
@@ -228,7 +233,8 @@ export function readQueue(db: Database.Database, read: QueueRead): QueueItem[] {
   const rows = db.prepare(
     `SELECT r.id, r.agent_id, r.created_at, r.updated_at, r.estimate_minutes, r.due_at, r.state, r.job_state, r.wake_at, r.owed_to, r.sender, r.requester,
             COALESCE(r.headline, r.text) AS words, ${slotCols},
-            CASE WHEN r.job_state = 'working'
+            ${RUNNING} AS running,
+            CASE WHEN ${RUNNING}
               THEN (SELECT MAX(l.at) FROM request_links l WHERE l.request_id = r.id AND l.kind IN ('run', 'step_run')) END AS run_at
        FROM requests r ${slots ? "LEFT JOIN due_slots s ON s.request_id = r.id" : ""}
       WHERE ${QUEUED}
@@ -252,7 +258,7 @@ export function readQueue(db: Database.Database, read: QueueRead): QueueItem[] {
     // them: it is the agent's, and does not move on its own.
     source: r.source ?? (r.due_at ? "agent" : "none"),
     words: String(r.words ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
-    runningSince: r.job_state === "working" ? Math.min(read.now, r.run_at ?? r.updated_at) : null,
+    runningSince: r.running ? Math.min(read.now, r.run_at ?? r.updated_at) : null,
     notBefore: r.job_state === "continue" && r.wake_at != null && r.wake_at > read.now && r.wake_at !== r.due_at ? r.wake_at : null,
   }))
 }

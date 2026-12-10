@@ -454,9 +454,10 @@ describe("a queue that reads like the node's real work", () => {
   /** An open job row of the ledger, last touched `touched` ms ago. */
   function openJob(id: string, minutes: number, touched: number, extra: { jobState?: string; wakeAt?: number } = {}) {
     db.prepare(
-      `INSERT INTO requests (id, state, channel, chat_id, agent_id, text, created_at, updated_at, estimate_minutes, job_state, wake_at)
-       VALUES (?, 'in_progress', 'telegram', 'c', 'writer', 'old work', ?, ?, ?, ?, ?)`,
-    ).run(id, T0 - touched - HOUR, T0 - touched, minutes, extra.jobState ?? null, extra.wakeAt ?? null)
+      `INSERT INTO requests (id, state, channel, chat_id, agent_id, text, created_at, updated_at, estimate_minutes, job_state, wake_at, declared_at)
+       VALUES (?, 'in_progress', 'telegram', 'c', 'writer', 'old work', ?, ?, ?, ?, ?, ?)`,
+      // A run on it declared its state (#3194: a request's own working is not a run).
+    ).run(id, T0 - touched - HOUR, T0 - touched, minutes, extra.jobState ?? null, extra.wakeAt ?? null, extra.jobState ? T0 - touched : null)
   }
 
   it("100 rows nobody touched for days do not push a fresh 20-minute job hours out", () => {
