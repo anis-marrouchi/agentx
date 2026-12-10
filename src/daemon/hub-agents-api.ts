@@ -37,7 +37,7 @@ export function hubWaitingCount(owner: OwnerList): number {
 
 /** The rows, from a live snapshot's nodes (board-dashboard's buildLiveSnapshot, quick).
  *  `waiting` is Waiting on you's number, the one the desktop shows. */
-export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { at: string; waiting: number } {
+export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { runs: HaLiveRun[]; at: string; waiting: number } {
   const title = (t: LtTask) => ltTitle(t, null)
   const owner = readOwnerList({ root }, node)
   const model = hubAddWorkers(hubAgentRows(nodes || [], hubNeeds(root, node, owner), now, dayStart, title, ltPlain, liveWorkCount(nodes || [])), nodes || [], now, title)
