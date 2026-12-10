@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.416.1](https://github.com/anis-marrouchi/agentx/compare/v0.416.0...v0.416.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** agent names read the live snapshot when no page has ([#3290](https://github.com/anis-marrouchi/agentx/issues/3290)) ([#3291](https://github.com/anis-marrouchi/agentx/issues/3291)) ([a4b55f0](https://github.com/anis-marrouchi/agentx/commit/a4b55f0b4cd6203b9b7ea5aaea977ac9548418b5))
+
 ## [0.416.0](https://github.com/anis-marrouchi/agentx/compare/v0.415.1...v0.416.0) (2026-12-10)
 
 
