@@ -236,7 +236,8 @@ export function tableModelFor(opts: JobModelOptions): RouteResult {
   const job = jobIdOf(jt)
   // A row with job "*" covers every run on its channel that no row names,
   // chat runs included (#2891): it moves an agent's whole a2a or requests
-  // traffic. The owner's own words never take it; an exact row still can.
+  // traffic. Only the wake for owner's words that reopen a closed request
+  // (wake:owner-words) skips it; an exact row still can take that run.
   const ownerWords = jt.wakeKind === "owner-words"
   if (!job && !opts.rows.some((r) => !r.off && r.job === ANY_JOB && r.channel === jt.channel)) {
     return keep("a chat job type has no row")

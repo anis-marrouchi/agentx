@@ -281,7 +281,7 @@ Each row has these fields:
 
 | Field | What it means |
 |---|---|
-| `job` | The cron id, the workflow id, or `wake:<kind>`. A single chat cannot be named. `*` matches every run on the row's channel that no other row names, chat runs included (for example all `a2a` runs of an agent), except runs started by the owner's own words (`wake:owner-words`). |
+| `job` | The cron id, the workflow id, or `wake:<kind>`. A single chat cannot be named. `*` matches every run on the row's channel that no other row names, chat runs included (for example all `a2a` runs of an agent). The one run it skips is the wake sent when the owner's words reopen a closed request (`wake:owner-words`). Other runs the owner starts are not skipped: the owner's GitLab mentions and new request runs move to the row's model too. |
 | `channel` | The channel the job runs on, for example `cron`. |
 | `model` | The model its runs use. A model that does not fit the agent's engine is ignored. |
 | `agent` | Optional. Leave it out to match every agent. A row that names the agent wins over one that does not, whatever their order. |
@@ -290,7 +290,7 @@ Each row has these fields:
 
 When a run starts, a model named on the task wins, then a row, then the triage rule, then the `task-tier` and `task-edge` seats. A row is not used on the `voice`, `desktop` or `opencode` channels, or for a follow-up while the conversation is still warm: that run keeps the conversation's model.
 
-When several rows fit one run, the first of these wins: an exact row for the agent, an exact row for all agents, a `*` row for the agent, a `*` row for all agents. `agentx routing check` counts a `*` row's runs the same way.
+When several rows fit one run, the first of these wins: an exact row for the agent, an exact row for all agents, a `*` row for the agent, a `*` row for all agents. `agentx routing check` does not apply this order to a `*` row: it counts every run on the row's channel (and agent, if named) except `wake:owner-words`, so runs an exact row also names are counted under both rows. Add the rows' counts with that overlap in mind.
 
 To add a row:
 
