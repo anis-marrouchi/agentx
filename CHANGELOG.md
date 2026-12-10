@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.423.0](https://github.com/anis-marrouchi/agentx/compare/v0.422.2...v0.423.0) (2026-12-10)
+
+
+### Features
+
+* **jobs:** Jobs row shows what a waiting job listens for and its last move ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 6) ([#3323](https://github.com/anis-marrouchi/agentx/issues/3323)) ([c951769](https://github.com/anis-marrouchi/agentx/commit/c951769d82a75932733b7f5f40aa24d7dd892170))
+
 ## [0.422.2](https://github.com/anis-marrouchi/agentx/compare/v0.422.1...v0.422.2) (2026-12-10)
 
 
