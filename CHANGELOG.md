@@ -2,6 +2,21 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.415.0](https://github.com/anis-marrouchi/agentx/compare/v0.414.4...v0.415.0) (2026-12-10)
+
+
+### Features
+
+* **approvals:** cards say client or internal; internal ones use the standing approval ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3277](https://github.com/anis-marrouchi/agentx/issues/3277)) ([2364540](https://github.com/anis-marrouchi/agentx/commit/2364540ba0402aa34aa290db96d50f757764de84))
+* **reach:** send to the owner's main channel, agents no longer pick it ([#3181](https://github.com/anis-marrouchi/agentx/issues/3181)) ([#3196](https://github.com/anis-marrouchi/agentx/issues/3196)) ([c32a8e2](https://github.com/anis-marrouchi/agentx/commit/c32a8e29071cdc2a6264a4329a904847e77a894d))
+
+
+### Bug Fixes
+
+* **hub:** same title from two agents stays two rows; a passed schedule's agent is told once ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3282](https://github.com/anis-marrouchi/agentx/issues/3282)) ([1195e1e](https://github.com/anis-marrouchi/agentx/commit/1195e1e3dffe83373c20ab6b174818059fe4133d))
+* **improve:** trim tidy run logs on the run's own clock, not the wall clock ([#3281](https://github.com/anis-marrouchi/agentx/issues/3281)) ([2b4dc02](https://github.com/anis-marrouchi/agentx/commit/2b4dc027109cc8315f5f2233152600afa66d1de5))
+* **jobs:** a job-full run does not hand over again ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3284](https://github.com/anis-marrouchi/agentx/issues/3284)) ([f2391d5](https://github.com/anis-marrouchi/agentx/commit/f2391d5085363cd99cfc5fdd432212b9ed889712))
+
 ## [0.414.4](https://github.com/anis-marrouchi/agentx/compare/v0.414.3...v0.414.4) (2026-12-10)
 
 
