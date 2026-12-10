@@ -21,6 +21,7 @@ import { standardEventsLine } from "@/events/standard"
 import { listenerLine } from "@/events/listener-line"
 import { HUB_CHANNEL } from "@/attach/types"
 import { hubMessageText } from "@/attach/hub-talk"
+import { proposalLine, type CronProposal } from "@/events/cron-proposals"
 
 // --- MCP Server: expose agentx as a Model Context Protocol server ---
 // This allows Claude Code, Cursor, Windsurf, and any MCP client to use
@@ -708,11 +709,12 @@ const TOOLS = [
       "`list` shows them (agentx.json ones are locked) and your newest wakes. `add` one: kinds (event names such as `job.state`, `handoff.answered`, `issue.commented`, `pr.merge_ready`), " +
       "and narrow it with refs (exact: `group/project#12`, a hand-off id, a job id), agents or match. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
       "Say why, and the number that shows it is still useful. `remove`, `pause` or `resume` one by id. " +
-      "You do not need one for a job you declared waiting: that job is woken by the answer to its hand-off, its child job's end or a person on its home issue.",
+      "You do not need one for a job you declared waiting: that job is woken by the answer to its hand-off, its child job's end or a person on its home issue. " +
+      "`proposals` reads your schedules and proposes, for each one that only watches an issue, a merge request or a hand-off, the listener that would replace it; nothing is added or changed until you add it.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["list", "add", "remove", "pause", "resume"], description: "What to do. Default list." },
+        action: { type: "string", enum: ["list", "add", "remove", "pause", "resume", "proposals"], description: "What to do. Default list." },
         id: { type: "string", description: "add (optional, a short name), remove, pause, resume: the listener's id." },
         kinds: { type: "array", items: { type: "string" }, description: "add: event types or kinds, for example [\"handoff.answered\"]." },
         refs: { type: "array", items: { type: "string" }, description: "add, optional: only events with one of these refs." },
@@ -2266,8 +2268,9 @@ async function handleToolCall(
       const action = typeof args.action === "string" && args.action ? args.action : "list"
       const url = `${daemonUrl()}/agents/${encodeURIComponent(me)}/listeners`
       const fail = (e: any) => ({ ok: false, status: 0, json: async () => ({ error: e?.message ?? String(e) }) }) as any
-      const res = action === "list"
-        ? await daemonFetch(url, { headers: { ...callerHeaders() }, signal: AbortSignal.timeout(10_000) }).catch(fail)
+      const read = action === "list" || action === "proposals"
+      const res = read
+        ? await daemonFetch(`${url}?proposals=1`, { headers: { ...callerHeaders() }, signal: AbortSignal.timeout(10_000) }).catch(fail)
         : await daemonFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...callerHeaders() },
@@ -2276,7 +2279,16 @@ async function handleToolCall(
         }).catch(fail)
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Error: ${data.error || `HTTP ${res.status}`}` }] }
-      if (action !== "list") return { content: [{ type: "text", text: `Listener ${action}: ${listenerLine(data.listener)}` }] }
+      if (!read) return { content: [{ type: "text", text: `Listener ${action}: ${listenerLine(data.listener)}` }] }
+      const proposals = (data.proposals ?? []) as CronProposal[]
+      const fitting = proposals.filter((p) => p.listener)
+      if (action === "proposals") {
+        if (!proposals.length) return { content: [{ type: "text", text: "You have no schedules." }] }
+        return { content: [{ type: "text", text: [
+          `${fitting.length} of your ${proposals.length} schedules could wake you on an event instead. Nothing was added or changed: add the ones you want with agentx_listen add, then pause or end the schedule yourself.`,
+          ...proposals.map(proposalLine),
+        ].join("\n") }] }
+      }
       const rows = (data.listeners ?? []) as any[]
       const wakes = (data.wakes ?? []) as any[]
       const lines = [rows.length ? `Your listeners (${rows.length}):` : "You have no standing listeners.", ...rows.map(listenerLine)]
@@ -2284,6 +2296,9 @@ async function handleToolCall(
         lines.push("", "Newest wakes:", ...wakes.slice(0, 10).map((w) =>
           `- ${new Date(w.at).toISOString().slice(0, 16).replace("T", " ")} ${w.outcome}${w.reason ? ` (${w.reason})` : ""} by ${w.listenerId ?? "?"} for event ${w.eventId}`))
       }
+      const taken = new Set(rows.map((r) => r.id))
+      const open = fitting.filter((p) => !taken.has(p.listener!.id)).length
+      if (open) lines.push("", `${open} of your schedules could be listeners instead: agentx_listen proposals.`)
       return { content: [{ type: "text", text: lines.join("\n") }] }
     }
 

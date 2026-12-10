@@ -399,6 +399,7 @@ import { EventWaker, noticeText, wakeMessage } from "@/events/wake"
 import { ListenerStore, listenerLine } from "@/events/listeners"
 import { WakeLog } from "@/events/wake-log"
 import { JobListeners } from "@/events/job-listeners"
+import { cronProposals, gitHubReposOf } from "@/events/cron-proposals"
 import { JobResume } from "@/events/job-resume"
 import { clampLimit, eventsForAgent } from "@/events/subscriptions"
 import { recentFeed, streamEnvelopes } from "@/events/feed-http"
@@ -7985,7 +7986,12 @@ export class AgentXDaemon {
         const store = this.listenerStore
         if (!store) { this.json(res, 503, { error: "listeners are not available on this node" }); return }
         if (req.method === "GET") {
-          this.json(res, 200, { agentId, listeners: store.list(agentId), wakes: this.wakeLog?.recent(20, agentId) ?? [] })
+          // ?proposals=1: a proposed listener for each of the agent's crons
+          // (#3194 PR 7). Read only: no listener is added, no cron changed.
+          const proposals = url.searchParams.get("proposals") === "1"
+            ? cronProposals(this.cron.list(), agentId, gitHubReposOf(this.config.channels?.github?.routes))
+            : undefined
+          this.json(res, 200, { agentId, listeners: store.list(agentId), wakes: this.wakeLog?.recent(20, agentId) ?? [], ...(proposals ? { proposals } : {}) })
           return
         }
         const body = await readBody(req)
