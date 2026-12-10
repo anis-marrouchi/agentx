@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.412.0](https://github.com/anis-marrouchi/agentx/compare/v0.411.1...v0.412.0) (2026-12-10)
+
+
+### Features
+
+* **phone:** Working lists every run of every machine, with All / Phone / Desktop / Mesh chips ([#3119](https://github.com/anis-marrouchi/agentx/issues/3119)) ([#3246](https://github.com/anis-marrouchi/agentx/issues/3246)) ([25393ac](https://github.com/anis-marrouchi/agentx/commit/25393acf688e5470bae981857efadc6862fb3351))
+
 ## [0.411.1](https://github.com/anis-marrouchi/agentx/compare/v0.411.0...v0.411.1) (2026-12-10)
 
 
