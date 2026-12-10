@@ -116,6 +116,7 @@ import { PairCodeStore } from "./pair-codes"
 import { defaultNotifyChannel } from "@/notify/push-settings"
 import { pushToOwner } from "@/notify/owner-push"
 import { machineWords, memoryOnlyNotice } from "@/notify/machine-words"
+import { isDemoDaemon } from "@/notify/demo-daemon"
 import { SensorRunner } from "@/sensors/runner"
 import { localAlert, localSettings, notify, readHold, writeCallHold, NotificationQueue, type Sender } from "@/notify"
 import { PlanHoldAlerts } from "@/agents/plan-hold-alert"
@@ -1519,17 +1520,22 @@ export class AgentXDaemon {
     // Deliver anything Focus held, the moment Focus ends. Without a
     // watcher the hold queue is a hole rather than a delay — nothing else
     // ever takes a message back out of it.
-    attachFocusWatcher(
-      this.ownerSender(),
-      (m) => this.log(m),
-      // Read the settings per flush so a dashboard change applies without
-      // a restart.
-      { alert: (title, message) => localAlert(localSettings(this.config.notifications.local), { native: this.config.native })(title, message) },
-    )
+    // Not in a demo daemon: the queue is the real owner's (#3171).
+    if (!isDemoDaemon()) {
+      attachFocusWatcher(
+        this.ownerSender(),
+        (m) => this.log(m),
+        // Read the settings per flush so a dashboard change applies without
+        // a restart.
+        { alert: (title, message) => localAlert(localSettings(this.config.notifications.local), { native: this.config.native })(title, message) },
+      )
+    }
     // The call check (#394): while the owner is in a call, notify and the
     // popup hold like Focus. Written to a file so `agentx notify` in an
     // agent's process reads it too; renewed while the call lasts.
-    if (process.platform === "darwin") {
+    // A demo daemon is never in a call, so writing would clear the real
+    // daemon's hold (#3171).
+    if (process.platform === "darwin" && !isDemoDaemon()) {
       const callTimer = setInterval(() => {
         try { writeCallHold(this.calls?.inCall() ?? null, 60_000) } catch (e: any) { this.log(`[notify] call hold not written: ${e?.message ?? e}`) }
       }, 15_000)
@@ -4478,7 +4484,7 @@ export class AgentXDaemon {
     // A daemon of `agentx demo` is a made-up machine sharing ~/.agentx with
     // the real one: its notice must not reach the owner, nor wait in the
     // shared held queue that the real daemon sends after a call (#3171).
-    if (process.env.AGENTX_DEMO_SCRIPT) {
+    if (isDemoDaemon()) {
       this.log(`[told] demo machine, not sent to the owner: ${input.title.slice(0, 80)}`)
       return "held"
     }
@@ -5833,27 +5839,29 @@ export class AgentXDaemon {
         onStart: () => onStart(),
         callerSignal: signal,
       }).then((r) => ({ error: r.error })),
-      push: (sensor, level, text) => pushToOwner({
-        message: text,
-        todo: level.push.todo,
-        title: level.push.title,
-        from: level.push.from,
-        key: level.push.key ?? `sensor-${sensor}-${level.id}`,
-        priority: level.push.priority,
-        urgent: true,
-      }, {
-        post: async (body) => {
-          const g = this.ownerSendGate(body)
-          if ("kept" in g) return { sent: false, told: g.kept.told }
-          await this.router.sendOutbound({ channel: String(body.channel), chatId: String(body.chatId), text: String(body.text), told: g.told }).catch((e) => {
-            g.failed()
-            throw e
-          })
-          return { sent: true }
-        },
-        channel: defaultNotifyChannel(this.config),
-        alert: this.ownerAlert(),
-      }),
+      push: async (sensor, level, text) => isDemoDaemon()
+        ? { ok: false as const, why: "demo machine, not sent to the owner" }
+        : pushToOwner({
+          message: text,
+          todo: level.push.todo,
+          title: level.push.title,
+          from: level.push.from,
+          key: level.push.key ?? `sensor-${sensor}-${level.id}`,
+          priority: level.push.priority,
+          urgent: true,
+        }, {
+          post: async (body) => {
+            const g = this.ownerSendGate(body)
+            if ("kept" in g) return { sent: false, told: g.kept.told }
+            await this.router.sendOutbound({ channel: String(body.channel), chatId: String(body.chatId), text: String(body.text), told: g.told }).catch((e) => {
+              g.failed()
+              throw e
+            })
+            return { sent: true }
+          },
+          channel: defaultNotifyChannel(this.config),
+          alert: this.ownerAlert(),
+        }),
       wall: (sensor, text) => { getAgentEventBus().publish({ kind: "custom", type: `sensor.${sensor}`, summary: text }) },
       // Each wake as a run-history row with kind "sensor" (run-record.ts).
       record: (row) => writeSensorRun(resolve(process.cwd(), ".agentx/cron/runs"), row),

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "fs"
 import { join } from "path"
 import { computerName, machineWords, memoryOnlyNotice } from "../src/notify/machine-words"
+import { isDemoDaemon } from "../src/notify/demo-daemon"
 
 // #3171: a push named "laptop-paris" left the owner guessing which machine
 // it was and whether he had to act.
@@ -43,10 +44,23 @@ describe("demo daemons and the owner (#3171)", () => {
   const src = readFileSync(join(__dirname, "../src/daemon/index.ts"), "utf-8")
   it("tellOwner returns for a demo daemon before any send or queue", () => {
     const start = src.indexOf("private async tellOwner(")
-    const guard = src.indexOf("if (process.env.AGENTX_DEMO_SCRIPT)", start)
+    const guard = src.indexOf("if (isDemoDaemon())", start)
     const send = src.indexOf("await notify(", start)
     expect(start).toBeGreaterThan(0)
     expect(guard).toBeGreaterThan(start)
     expect(guard).toBeLessThan(send)
+  })
+  it("knows a demo daemon by its script", () => {
+    expect(isDemoDaemon({ AGENTX_DEMO_SCRIPT: "/tmp/demo-script.json" })).toBe(true)
+    expect(isDemoDaemon({})).toBe(false)
+  })
+  it("does not drain the shared held queue", () => {
+    expect(src).toMatch(/if \(!isDemoDaemon\(\)\) \{\s*attachFocusWatcher\(/)
+  })
+  it("does not write, and so cannot clear, the real call hold", () => {
+    expect(src).toMatch(/if \(process\.platform === "darwin" && !isDemoDaemon\(\)\) \{\s*const callTimer/)
+  })
+  it("sends no sensor push", () => {
+    expect(src).toMatch(/push: async \(sensor, level, text\) => isDemoDaemon\(\)/)
   })
 })
