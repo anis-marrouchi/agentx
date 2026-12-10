@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { execFileSync } from "child_process"
-import { existsSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import {
-  TASK_WORKTREE_DEFAULTS, badBranchName, changeSourceOf, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, remotePath,
+  TASK_WORKTREE_DEFAULTS, badBranchName, changeSourceOf, forgeOfRemote, githubPullOf, hasTargetWorktree, homeWorktreeTarget, pickCheckout, seedNodeModules, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, remotePath,
   worktreeBranch, worktreeHolding, worktreeInstructions, worktreeRoot, worktreeTarget,
 } from "../src/agents/task-worktrees"
 import { execProcess } from "../src/agents/spec-tests"
@@ -486,6 +486,66 @@ describe("pull and merge request worktrees (real git, #2102)", () => {
       expect(out.fresh).toBe(false)
       expect(existsSync(join(base, ".agentx-worktrees", "api", "mr-5"))).toBe(false)
       expect(lines.join("\n")).toContain("reusing")
+    })
+  })
+})
+
+// #3260: a hand-off's home as a worktree target, and the dependencies a
+// new worktree starts with.
+describe("hand-off homes and dependencies (#3260)", () => {
+  it("takes an issue or merge request home, nothing else", () => {
+    expect(homeWorktreeTarget("org/api#12")).toEqual({ source: "github", repo: "org/api", id: "12" })
+    expect(homeWorktreeTarget("group/sub/api!7")).toEqual({ source: "gitlab", repo: "group/sub/api", id: "7", kind: "change" })
+    expect(homeWorktreeTarget("#12")).toBeNull()
+    expect(homeWorktreeTarget("https://example.com/x")).toBeNull()
+    expect(homeWorktreeTarget(null)).toBeNull()
+  })
+
+  it("tells the forge from the checkout's origin", () => {
+    expect(forgeOfRemote("https://github.com/o/r.git")).toBe("github")
+    expect(forgeOfRemote("git@github.com:o/r.git")).toBe("github")
+    expect(forgeOfRemote("https://gitlab.example.com/g/r.git")).toBe("gitlab")
+    expect(forgeOfRemote("https://notgithub.com/o/r.git")).toBe("gitlab")
+  })
+
+  it("asks GitHub whether a #N home is a pull request", async () => {
+    const exec = (code: number, stdout: string, stderr = "") => async () => ({ code, stdout, stderr })
+    expect(await githubPullOf("o/r", "5", "/", exec(0, "feat o/r\n") as any)).toEqual({ sourceBranch: "feat", sourceFork: false })
+    expect(await githubPullOf("o/r", "5", "/", exec(0, "feat someone/r\n") as any)).toEqual({ sourceBranch: "feat", sourceFork: true })
+    expect(await githubPullOf("o/r", "5", "/", exec(1, "", "gh: Not Found (HTTP 404)") as any)).toBeNull()
+    expect(await githubPullOf("o/r", "5", "/", exec(1, "", "network down") as any)).toEqual({ error: expect.stringContaining("network down") })
+  })
+
+  describe("seedNodeModules (real cp)", () => {
+    let base: string
+    beforeEach(() => { base = mkdtempSync(join(tmpdir(), "agentx-wt-deps-")) })
+    afterEach(() => rmSync(base, { recursive: true, force: true }))
+    const tree = (name: string, lock: string, mods: boolean) => {
+      const d = join(base, name)
+      mkdirSync(join(d, mods ? "node_modules/pkg" : ""), { recursive: true })
+      writeFileSync(join(d, "pnpm-lock.yaml"), lock)
+      if (mods) writeFileSync(join(d, "node_modules/pkg/index.js"), "x")
+      return d
+    }
+
+    it("clones the checkout's node_modules when the lockfile is the same", async () => {
+      const checkout = tree("checkout", "v1", true)
+      const wt = tree("wt", "v1", false)
+      expect(await seedNodeModules(checkout, wt, { exec: execProcess })).toBeUndefined()
+      expect(existsSync(join(wt, "node_modules/pkg/index.js"))).toBe(true)
+    })
+
+    it("asks the agent to install when the lockfile differs, and copies nothing", async () => {
+      const checkout = tree("checkout", "v1", true)
+      const wt = tree("wt", "v2", false)
+      expect(await seedNodeModules(checkout, wt, { exec: execProcess })).toContain("install the dependencies")
+      expect(existsSync(join(wt, "node_modules"))).toBe(false)
+    })
+
+    it("does nothing without a lockfile", async () => {
+      const wt = join(base, "plain")
+      mkdirSync(wt)
+      expect(await seedNodeModules(base, wt, { exec: execProcess })).toBeUndefined()
     })
   })
 })

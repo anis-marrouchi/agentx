@@ -131,9 +131,9 @@ import { dueAtOf, taskTypeOf } from "@/agents/task-context"
 import { askerRefusal, personLimitsOf, nameMatches, operatorPerson, personOfTurn, refusedPerson } from "@/people/people"
 import { MemberStore } from "@/members/store"
 import { abortReason, untilAborted, withBudget, StepBudgetExceeded } from "./until-aborted"
-import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchCloudSession, launchCloudSession, parseGitHubChatId as parseCloudTarget, type CloudRoute } from "./cloud-sessions"
+import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchCloudSession, launchCloudSession, originRemoteOf, parseGitHubChatId as parseCloudTarget, type CloudRoute } from "./cloud-sessions"
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
-import { TASK_WORKTREE_DEFAULTS, hasTargetWorktree, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
+import { TASK_WORKTREE_DEFAULTS, forgeOfRemote, githubPullOf, hasTargetWorktree, homeWorktreeTarget, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, seedNodeModules, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
 import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
 import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
@@ -2139,15 +2139,37 @@ export class AgentRegistry {
     // repository or not at all: the workspace may be another project.
     const placed = (task.context as Record<string, unknown> | undefined)?.placed === true
     if (!settings.enabled && !placed) return { def, task }
-    const target = worktreeTarget(task.context?.channel, task.context?.chatId)
+    const chatTarget = worktreeTarget(task.context?.channel, task.context?.chatId)
+    // A hand-off names its home instead of being its thread (#3260). A
+    // person's chat keeps its folder.
+    const homeTarget = chatTarget || placed || isPersonChannel(task.context?.channel) ? null
+      : homeWorktreeTarget(task.leaseHome ?? leaseHomeOf(normalizeHome((task.context as Record<string, unknown> | undefined)?.home)))
+    let target = chatTarget ?? homeTarget
     if (!target) return { def, task }
+    const candidates = placed || homeTarget
+      ? [...(homeTarget ? [task.context?.runbookPath] : []), def.workspace, ...(this.checkoutDirs?.() ?? [])]
+      : [task.context?.runbookPath, def.workspace]
+    const picked = pickCheckout(target, candidates.filter((d): d is string => !!d))
+    let branch = task.context?.sourceBranch
+    let fork = task.context?.sourceFork
+    if (homeTarget && !("reason" in picked)) {
+      target = { ...homeTarget, source: forgeOfRemote(originRemoteOf(picked.dir)) }
+      if (target.source === "github" && settings.enabled) {
+        const pull = await this.githubPullOfHome(target.repo!, target.id, picked.dir)
+        if (pull && "error" in pull) {
+          this.log(`[worktrees] ${task.agentId} ${target.repo}#${target.id}: running in the workspace: ${pull.error}`)
+          return { def, task }
+        }
+        if (pull) {
+          target = { ...target, kind: "change" }
+          branch = pull.sourceBranch
+          fork = pull.sourceFork
+        }
+      }
+    }
     const label = target.kind === "change"
       ? `${target.repo}${target.source === "gitlab" ? "!" : " PR #"}${target.id}`
       : `${target.repo ? `${target.repo}#` : ""}${target.id}`
-    const candidates = placed
-      ? [def.workspace, ...(this.checkoutDirs?.() ?? [])]
-      : [task.context?.runbookPath, def.workspace]
-    const picked = pickCheckout(target, candidates.filter((d): d is string => !!d))
     if ("reason" in picked) {
       if (placed) {
         this.log(`[worktrees] ${task.agentId} ${label}: placed here, refused: ${picked.reason}`)
@@ -2157,12 +2179,12 @@ export class AgentRegistry {
       return { def, task }
     }
     if (!settings.enabled) return { def, task }
-    const branch = task.context?.sourceBranch
-    if (target.kind === "change" && (task.context?.sourceFork || !branch)) {
-      this.log(`[worktrees] ${task.agentId} ${label}: running in the workspace: ${task.context?.sourceFork ? `fork (${branch ?? "unknown branch"} is in another repository)` : "source branch unknown"}`)
+    if (target.kind === "change" && (fork || !branch)) {
+      this.log(`[worktrees] ${task.agentId} ${label}: running in the workspace: ${fork ? `fork (${branch ?? "unknown branch"} is in another repository)` : "source branch unknown"}`)
       return { def, task }
     }
     const openRequest = () => {
+      if (!target) return false
       if (target.kind === "change" || !target.repo || (target.source !== "github" && target.source !== "gitlab") || !/^\d+$/.test(target.id)) return false
       // A lookup that fails counts as in progress: the issue stays where it
       // is rather than starting again from the default branch.
@@ -2184,9 +2206,14 @@ export class AgentRegistry {
       pending = held.promise
     } else {
       const deps = { exec: execProcess, log: (l: string) => this.log(l) }
-      const prepare = () => target.kind === "change" && branch
-        ? prepareChangeWorktree(target, branch, picked.dir, settings, deps)
-        : prepareTaskWorktree(target, picked.dir, settings, deps)
+      const t = target
+      const made = () => t.kind === "change" && branch
+        ? prepareChangeWorktree(t, branch, picked.dir, settings, deps)
+        : prepareTaskWorktree(t, picked.dir, settings, deps)
+      // A new worktree gets the checkout's dependencies (#3260).
+      const prepare = () => made().then(async (wt) => "error" in wt || wt.reused
+        ? wt
+        : { ...wt, depsNote: await seedNodeModules(picked.dir, wt.dir, deps) })
       // Another target on the branch is being set up: after it, this one
       // finds the branch checked out and works there.
       pending = held ? held.promise.then(prepare, prepare) : prepare()
@@ -2226,6 +2253,17 @@ export class AgentRegistry {
       def: { ...def, persistentProcess: false },
       task: { ...task, cwd: wt.dir, systemPromptAppend: task.systemPromptAppend ? `${task.systemPromptAppend}\n\n${note}` : note },
     }
+  }
+
+  /** githubPullOf, kept per home: an issue never becomes a pull request.
+   *  An error is not kept, so the next run asks again. */
+  private homePulls = new Map<string, { sourceBranch: string; sourceFork: boolean } | null>()
+  private async githubPullOfHome(repo: string, n: string, cwd: string): ReturnType<typeof githubPullOf> {
+    const key = `${repo.toLowerCase()}#${n}`
+    if (this.homePulls.has(key)) return this.homePulls.get(key)!
+    const pull = await githubPullOf(repo, n, cwd, execProcess)
+    if (!(pull && "error" in pull)) this.homePulls.set(key, pull)
+    return pull
   }
 
   private specTestSettings() {

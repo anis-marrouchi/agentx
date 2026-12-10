@@ -107,3 +107,37 @@ describe("worktrees in a registry turn (#2102 review)", () => {
     expect(lines.join("\n")).toContain("in progress before worktrees (session)")
   })
 })
+
+// #3260: a hand-off from another agent names its home instead of being its
+// thread. It gets that issue's worktree, so two hand-offs at once never
+// edit the shared checkout or each other's files.
+describe("a hand-off's home gets its own worktree (#3260)", () => {
+  const handOff = (r: AgentRegistry, chatId: string, home?: string, channel = "a2a") =>
+    r.execute({ message: "please build it", agentId: "coder", context: { channel, chatId, sender: "agent:pm", ...(home ? { home } : {}) } } as any)
+
+  it("runs two hand-offs on two issues at once in two worktrees, checkout untouched", async () => {
+    const r = registry(true)
+    await Promise.all([handOff(r, "a2a:pm:coder:dlg-1", `${repo}#3`), handOff(r, "a2a:pm:coder:dlg-2", `${repo}#4`)])
+    const dirs = calls.map((c) => c.cwd).sort()
+    expect(dirs).toEqual([join(base, ".agentx-worktrees", "api", "issue-3"), join(base, ".agentx-worktrees", "api", "issue-4")])
+    expect(git(dirs[0]!, "rev-parse", "--abbrev-ref", "HEAD")).toBe("agentx/issue-3")
+    expect(git(dirs[1]!, "rev-parse", "--abbrev-ref", "HEAD")).toBe("agentx/issue-4")
+    expect(git(checkout, "status", "--porcelain")).toBe("")
+    expect(git(checkout, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main")
+    expect(calls[0].system).toContain("git worktree of your own")
+  })
+
+  it("leaves a hand-off with no home, and a person's chat, in the workspace", async () => {
+    const r = registry(true)
+    await handOff(r, "a2a:pm:coder:dlg-3")
+    await handOff(r, "999", `${repo}#5`, "telegram")
+    expect(calls.map((c) => c.cwd)).toEqual([undefined, undefined])
+    expect(existsSync(join(base, ".agentx-worktrees"))).toBe(false)
+  })
+
+  it("leaves a home in a repository with no checkout here in the workspace", async () => {
+    await handOff(registry(true), "a2a:pm:coder:dlg-4", "other-org/other#5")
+    expect(calls[0].cwd).toBeUndefined()
+    expect(lines.join("\n")).toContain("no checkout of other-org/other")
+  })
+})
