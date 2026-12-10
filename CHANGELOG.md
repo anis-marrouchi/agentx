@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.422.0](https://github.com/anis-marrouchi/agentx/compare/v0.421.0...v0.422.0) (2026-12-10)
+
+
+### Features
+
+* **events:** a continue job resumes on its own job.state event ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 4) ([#3315](https://github.com/anis-marrouchi/agentx/issues/3315)) ([061cb6e](https://github.com/anis-marrouchi/agentx/commit/061cb6e6abe96f0da160f3733b05d03c018f943c))
+
 ## [0.421.0](https://github.com/anis-marrouchi/agentx/compare/v0.420.0...v0.421.0) (2026-12-10)
 
 
