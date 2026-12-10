@@ -73,6 +73,8 @@ export interface DeskCard {
   /** A finished card: the result in a word, and the proof or the reason. */
   outcome?: string
   evidence?: string
+  /** The issue, project or link it is about: the owner's list groups by it (#3275). */
+  home?: string
   /** What the owner can do with it from the board. */
   can: { answer: boolean; later: boolean; reply: boolean }
 }
@@ -94,6 +96,7 @@ export interface DeskInboxItem {
   createdAt?: string
   /** Content drafts: the hash of the post in `ask` (inbox `text_hash`). */
   textHash?: string
+  home?: string
 }
 
 export interface DeskInbox {
@@ -184,6 +187,7 @@ function inboxCard(node: DeskInbox, item: DeskInboxItem, local: boolean): DeskCa
     ...(item.expires ? { expires: item.expires } : {}),
     ...(item.ifSilent ? { ifSilent: item.ifSilent } : {}),
     ...(item.createdAt ? { askedAt: item.createdAt } : {}),
+    ...(item.home ? { home: item.home } : {}),
     // A written reply goes through this node's requests; another node's are not read here.
     can: { answer: true, later: true, reply: local && kind === "request" },
   }
@@ -201,6 +205,7 @@ function requestCard(input: OwnerInput & Partial<Pick<DeskInput, "liveRuns" | "q
     nodeName: input.nodeName,
     title: words.headline,
     need: words.need,
+    ...(q.home?.link || q.project ? { home: q.home?.link || q.project! } : {}),
     // Without a headline the title already is the owner's words.
     ...(q.headline ? { said: clip(words.said, DESK_ASK_MAX) } : {}),
     agent: q.agentId,

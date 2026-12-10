@@ -17,6 +17,7 @@ import {
 } from "./schedule-ops"
 import { rootOfConfig } from "./goal-state"
 import { retiredRefusalAt } from "./retired"
+import { jobPassed } from "./schedule-words"
 import { changeAction, recommendAction, retireAction, verdictAction, type ChangeContext } from "./schedule-change"
 import type Database from "better-sqlite3"
 
@@ -112,8 +113,10 @@ function resolveNotify(args: Record<string, unknown>, caller: ScheduleCaller): N
 function describeJob(id: string, job: any, now: Date): string {
   const tz = job.timezone || "UTC"
   const next = job.enabled && !isPendingCreate(job) ? formatFireTime(nextFireTime(job.schedule, tz, now), tz) : "—"
+  // A one-time job whose time passed is not on the owner's list (#3275):
+  // the asking agent withdraws it or asks again with a new time.
   const state = job.approval
-    ? `pending ${job.approval.action} approval`
+    ? `pending ${job.approval.action} approval${jobPassed(job, now.getTime()) ? `, its time has passed: not shown to the owner, withdraw it or ask again with a new time` : ""}`
     : job.enabled ? "active" : "paused"
   const lines = [
     `- ${id} [${state}] ${job.schedule} — ${humanizeCron(job.schedule)} (${tz})`,

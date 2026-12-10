@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { apiPost } from "../api"
 import {
-  DECIDE_URL, answerWords, decideBody, oneByOne, sendsOutside, sentSummary, stepGone, waitingTaskId, wizardSteps,
+  DECIDE_URL, answerWords, decideBody, oneByOne, requestsSummary, sendsOutside, sentSummary, stepGone, waitingTaskId, wizardSteps,
   type SentAnswer, type WaitingItem, type WizardAction, type WizardStep,
 } from "../waiting"
 import { WaitingDetail, useAgentNameOf } from "./ShellWaiting"
@@ -24,11 +24,14 @@ import { Button, Icon, buttonVariants, cn } from "../ui"
 const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer did not answer")
 
 /** Send one answer; the answer in words, with the error when it was not sent. */
-async function send(item: WaitingItem, action: WizardAction, choice: number | null): Promise<SentAnswer> {
+async function send(item: WaitingItem, action: WizardAction, choice: number | null, copies: WaitingItem[] = []): Promise<SentAnswer> {
   const words = answerWords(item, action, choice)
   const base = { key: item.key, title: item.title, agent: item.agent, words }
   try {
     await apiPost(DECIDE_URL, decideBody(item.key, action, choice, item.textHash))
+    // The same item asked again gets the same answer (#3275). A copy
+    // answered elsewhere meanwhile is not worth failing the answer for.
+    for (const c of copies) await apiPost(DECIDE_URL, decideBody(c.key, action, choice, c.textHash)).catch(() => undefined)
     return base
   } catch (e) {
     return { ...base, error: errText(e) }
@@ -37,6 +40,8 @@ async function send(item: WaitingItem, action: WizardAction, choice: number | nu
 
 export interface AnswerBarProps {
   item: WaitingItem
+  /** The same item asked again: each gets the same answer (#3275). */
+  copies?: WaitingItem[]
   /** Sent (or failed): the answer, in words. */
   onSent: (a: SentAnswer) => void
   /** Wizard only: move on without answering; with the last answer that
@@ -49,7 +54,7 @@ export interface AnswerBarProps {
 
 /** Yes, No (or the choices), Later, under one item. A yes that sends or
  *  publishes outside asks once more; everything else is sent on the tap. */
-export function AnswerBar({ item, onSent, onSkip, onAsk }: AnswerBarProps) {
+export function AnswerBar({ item, copies = [], onSent, onSkip, onAsk }: AnswerBarProps) {
   const nameOf = useAgentNameOf()
   const [choice, setChoice] = useState<number | null>(null)
   const [confirm, setConfirm] = useState(false)
@@ -65,7 +70,7 @@ export function AnswerBar({ item, onSent, onSkip, onAsk }: AnswerBarProps) {
     if (action === "yes" && choices.length && choice === null) { setError("Pick one of the choices first."); return }
     if (action === "yes" && sendsOutside(item.kind) && !confirm) { setConfirm(true); return }
     setBusy(true)
-    const a = await send(item, action, choice)
+    const a = await send(item, action, choice, copies)
     setBusy(false)
     if (a.error) { setFailed(a); setError("Not sent: " + a.error); return }
     setFailed(null)
@@ -117,8 +122,8 @@ export function AnswerBar({ item, onSent, onSkip, onAsk }: AnswerBarProps) {
 }
 
 /** The requests step: what they are, then all at once or one by one. */
-function RequestsStep({ items, live, onDone, onOneByOne, onSkip }: {
-  items: WaitingItem[]; live: ReadonlySet<string> | null
+function RequestsStep({ items, live, onDone, onOneByOne, onSkip, now = Date.now() }: {
+  items: WaitingItem[]; live: ReadonlySet<string> | null; now?: number
   onDone: (a: SentAnswer[]) => void; onOneByOne: () => void; onSkip: () => void
 }) {
   const [all, setAll] = useState(false)
@@ -126,8 +131,11 @@ function RequestsStep({ items, live, onDone, onOneByOne, onSkip }: {
   const [done, setDone] = useState<number | null>(null)
   const qc = useQueryClient()
   const left = live ? items.filter((i) => live.has(i.key)) : items
-  const shown = all ? left : left.slice(0, 3)
   const nameOf = useAgentNameOf()
+  // What they are (#3275): why they stopped, how old, by agent, copies once.
+  const sum = requestsSummary(left, now)
+  const rows = sum.byAgent.flatMap((a) => a.entries)
+  const shown = all ? rows : rows.slice(0, 3)
   const run = async (action: "yes" | "no") => {
     const out: SentAnswer[] = []
     setDone(0)
@@ -140,26 +148,34 @@ function RequestsStep({ items, live, onDone, onOneByOne, onSkip }: {
     <article data-wizard="requests" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <p className="text-xs text-muted-foreground">Requests</p>
-        <h2 className="text-base font-medium">{left.length} requests are not finished</h2>
-        <p className="text-sm">Ask each agent to pick its request up again, close them all, or go through them one by one.</p>
+        <h2 className="text-base font-medium">{left.length} requests your agents stopped before they were done</h2>
+        <p className="text-sm">Each waits for you: pick it up again sends it back to its agent, close it ends it. Nothing closes by itself.</p>
       </div>
+      <dl data-wizard="requests-why" className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-border py-3 text-[13px]">
+        <dt className="text-muted-foreground">Why they stopped</dt>
+        <dd>{sum.byReason.map((r) => `${r.reason} ${r.count}`).join(" · ")}</dd>
+        <dt className="text-muted-foreground">By agent</dt>
+        <dd>{sum.byAgent.map((a) => `${a.agent ? nameOf(a.agent) : "No agent named"} ${a.count}`).join(" · ")}</dd>
+        {sum.overWeek ? (<><dt className="text-muted-foreground">Age</dt><dd>{sum.overWeek} older than a week, the oldest {sum.oldestDays} days</dd></>) : null}
+      </dl>
       <ul className="divide-y divide-border rounded-md border border-border text-[13px]">
-        {shown.map((i) => (
+        {shown.map(({ item: i, copies }) => (
           <li key={i.key} className="flex items-center gap-3 px-3 py-2">
             <span className="min-w-0 flex-1 truncate">{i.title}</span>
+            {copies.length ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{copies.length + 1} times</span> : null}
             {i.agent ? <span className="max-w-[120px] shrink-0 truncate text-xs text-muted-foreground">{nameOf(i.agent)}</span> : null}
           </li>
         ))}
-        {left.length > 3 ? (
+        {rows.length > 3 ? (
           <li>
             <button type="button" onClick={() => setAll(!all)} className="w-full px-3 py-2 text-left text-xs text-muted-foreground can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-              {all ? "Show fewer" : `Show all (${left.length})`}
+              {all ? "Show fewer" : `Show all (${rows.length})`}
             </button>
           </li>
         ) : null}
       </ul>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={() => void run("yes")} data-wizard-act="restart-all">Restart all</Button>
+        <Button disabled={busy} onClick={() => void run("yes")} data-wizard-act="restart-all">Pick them all up again</Button>
         <Button variant="outline" disabled={busy} onClick={() => setClosing(true)} data-wizard-act="close-all">Close all</Button>
         <Button variant="ghost" disabled={busy} onClick={onOneByOne} data-wizard-act="one-by-one">One by one</Button>
         <Button variant="ghost" disabled={busy} onClick={onSkip} data-wizard-act="skip">Skip</Button>
@@ -291,11 +307,11 @@ export function NeedsWizard({ items, live, onClose, now = Date.now(), onAsk, ask
           : gone ? null
           : step.kind === "requests" ? (
             <RequestsStep
-              items={step.items} live={live} onDone={next} onSkip={() => next()}
+              items={step.items} live={live} now={now} onDone={next} onSkip={() => next()}
               onOneByOne={() => setSteps((s) => oneByOne(s, at))}
             />
           ) : (
-            <WaitingDetail item={step.item} now={now} actions={<AnswerBar key={step.item.key} item={step.item} onSent={(a) => next([a])} onSkip={(f) => next(f ? [f] : [])} onAsk={onAsk} />} />
+            <WaitingDetail item={step.item} now={now} copies={step.copies} topic={step.topic} actions={<AnswerBar key={step.item.key} item={step.item} copies={step.copies} onSent={(a) => next([a])} onSkip={(f) => next(f ? [f] : [])} onAsk={onAsk} />} />
           )}
       </div>
     </div>

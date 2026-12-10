@@ -212,24 +212,25 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
 
 ### Waiting on you in the shell
 
-**Waiting on you** lists what waits on you: decisions and approvals your agents asked for, and requests whose agent asked you a question. It is the same list, with the same count, as **Waiting on you** in the old Hub, the phone app's Desk and the daily digest. The one waiting longest is at the top. Its address is `/hub#page=home&pane=waiting`.
+**Waiting on you** lists what waits on you: decisions and approvals your agents asked for, and requests whose agent asked you a question. It is the same list, with the same count, as **Waiting on you** in the old Hub, the phone app's Desk and the daily digest. Items on one topic (the same issue or project, or a name two titles share) sit under one header, and a line above says how many items and topics there are. An item asked twice shows once and says how many times; your answer goes to each. A one-time schedule whose time has passed is not on the list: it stays with the agent that asked, to withdraw or ask again with a new time, and a line under the list says how many went back. Its address is `/hub#page=home&pane=waiting`.
 
 ![Waiting on you: each item with its kind, its question, who asked and how long ago](/screenshots/hub-automations/waiting.png)
 
 *Demo data; your items will differ.*
 
 1. **Browser:** in the simple shell, select **Waiting on you** in the side menu.
-2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), the title, the question, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
-3. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
+2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), what it is in one line, the one thing to do, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
+3. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then why it waits on you, what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
 
    ![An opened decision: the question, what Yes and No do, and when to answer by](/screenshots/hub-automations/waiting-open.png)
 
 4. **Answer it there:** **Yes**, **No** or a choice, or **Later**. A request offers **Pick it up again** or **Close it**, and **Open the task** opens its [Task page](#open-a-requests-task-page). A Yes that sends or publishes outside (WhatsApp, email, a post) asks you once more. The answer goes to the agent that asked at once, and the list comes back.
-5. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. When two or more requests are not finished, they are one step at the end: **Restart all**, **Close all** (it asks once more) or **One by one**. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
+5. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. A topic's decisions come one after another, each with its own answer. When two or more requests are not finished, they are one step at the end that says why they stopped, how many each agent has and how old they are: **Pick them all up again**, **Close all** (it asks once more) or **One by one**. Nothing on this list closes by itself. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
 
    ![Go through them: one item at a time, with what is left](/screenshots/hub-automations/waiting-wizard.png)
 
-6. **Phone:** the list and the opened item fill the screen.
+6. **Not finished** (below the topics) is one row for the requests your agents stopped before they were done: how many, why they stopped (past due time, no activity, an account limit and so on), how many each agent has and how many are older than a week. Select it to open the list by agent, 3 rows each, then **Show all**; select a request to pick it up again or close it.
+7. **Phone:** the list and the opened item fill the screen.
 
    ![Waiting on you on a phone](/screenshots/hub-automations/waiting-phone.png)
    ![An opened item with choices on a phone](/screenshots/hub-automations/waiting-open-phone.png)
