@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.422.2](https://github.com/anis-marrouchi/agentx/compare/v0.422.1...v0.422.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **voice:** a guest hears the owner's own words, not only the host ([#3311](https://github.com/anis-marrouchi/agentx/issues/3311)) ([#3316](https://github.com/anis-marrouchi/agentx/issues/3316)) ([9dc1198](https://github.com/anis-marrouchi/agentx/commit/9dc119800267c3712258ac638ab74b80fba02059))
+
 ## [0.422.1](https://github.com/anis-marrouchi/agentx/compare/v0.422.0...v0.422.1) (2026-12-10)
 
 
