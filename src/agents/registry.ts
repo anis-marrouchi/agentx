@@ -118,6 +118,7 @@ import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
 import { isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
+import { leanWakeNoteFor } from "@/jobs/lean-wake"
 import { askOf } from "@/jobs/headline"
 import { homeOfForgeChat } from "@/jobs/doors"
 import { awaitsSlot } from "@/agents/await-slot"
@@ -4346,7 +4347,9 @@ export class AgentRegistry {
               }
             })()
           : Promise.resolve(undefined)
-      return { triage, routeResultPending, routedModelPending, edgeRoutePending }
+      // The table's own model, kept apart from triage: a job wake on it is lean (#2891 cut 2).
+      const jobRowModel = jobRow?.downgraded ? jobRow.model : undefined
+      return { triage, routeResultPending, routedModelPending, edgeRoutePending, jobRowModel }
     }
     let earlySeats: ReturnType<typeof startModelSeats> | undefined
 
@@ -5085,9 +5088,10 @@ export class AgentRegistry {
           triage: earlySeats.triage,
           routedModelPending: Promise.resolve(earlySeats.triage?.downgraded ? earlySeats.triage.model : undefined),
           edgeRoutePending: Promise.resolve(undefined),
+          jobRowModel: earlySeats.jobRowModel,
         }
       : earlySeats ?? startModelSeats(requestGate)
-    const { triage, routedModelPending, edgeRoutePending } = seats
+    const { triage, routedModelPending, edgeRoutePending, jobRowModel } = seats
     let routedModelSettled = false
     routedModelPending.then(() => { routedModelSettled = true })
     let edgeRouteSettled = false
@@ -5227,6 +5231,11 @@ export class AgentRegistry {
       this.log(`[${task.agentId}] ${edgeRouteLog(edgeRoute, routedModel)}`)
     }
 
+    // A job wake the job → model table moved to a smaller model checks and
+    // hands real work over to a full run (#2891 cut 2, jobs/lean-wake.ts).
+    const leanNote = leanWakeNoteFor({ wakeKind: wakeKindOf(task.context), rowModel: jobRowModel, turnModel, same: sameModel })
+    if (leanNote) this.log(`[${task.agentId}] lean job wake on ${turnModel} for ${channel}:${chatId} (task ${traceTaskId})`)
+    const turnNote = [edgePlan.turnNote, leanNote].filter(Boolean).join("\n\n") || undefined
     const taskWithSystemPrompt: AgentTask = {
       ...task, systemPromptAppend,
       ...(effectiveResponseFormat ? { responseFormat: effectiveResponseFormat } : {}),
@@ -5237,7 +5246,7 @@ export class AgentRegistry {
       ...(ownClaudeMd ? { ownClaudeMd } : {}),
       ...(turnModel ? { model: turnModel } : {}),
       ...(edgePlan.subagentModel ? { subagentModel: edgePlan.subagentModel } : {}),
-      ...(edgePlan.turnNote ? { turnNote: edgePlan.turnNote } : {}),
+      ...(turnNote ? { turnNote } : {}),
     }
 
     let finalResponse: AgentResponse | undefined

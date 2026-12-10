@@ -326,7 +326,16 @@ A sample, for the job wakes that only check and report (#2891):
 ]
 ```
 
-Keep code agents, the owner's own words (`wake:owner-words`) and reviews on the agent's own model.
+Keep the owner's own words (`wake:owner-words`) and reviews on the agent's own model.
+
+**Lean job wakes (#2891 cut 2).** A job wake that a `wake:job` row moves to a smaller model gets one more line before its message (`[Lean wake]`, `src/jobs/lean-wake.ts`): check what changed, do short work, and hand real work (code, a build, a review) over by ending with `State: continue — <what is left> [full run]`. The daemon then wakes that job at once, outside the agent's hourly batch, as the wake kind `job-full`. No row names `wake:job-full`, so that run is on the agent's own model. This is what makes a `wake:job` row safe for code agents too. Job wakes run in the job's own chat, so most of them are on `a2a`, not `requests`: a row for every agent's job wakes is one row per channel:
+
+```json
+{ "channel": "a2a", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10T18:00:00Z" },
+{ "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10T18:00:00Z" }
+```
+
+The daemon log shows `[<agent>] lean job wake on <model> …` for each lean run. `agentx routing check` lists hand-overs on their own line; they are not redos. To roll back, set the row's `off` or delete it: no restart is needed.
 
 ## Check it worked
 
