@@ -55,7 +55,7 @@ import { APP_AGENTS_MANAGE_CSS, APP_AGENTS_MANAGE_SCRIPT } from "./app-agents-ma
 import { APP_IDEAS_CSS, APP_IDEAS_SCRIPT } from "./app-ideas.client"
 import { agmCreateErrors, agmCreateSteps, agmEditSteps, agmField, agmFieldProblem, agmFields, agmFirstError, agmFormOf, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmWorkspacePath } from "@/agents/agent-form"
 import { agmEsc, agmFormHtml, agmIcon, agmModelListHtml, agmRemoveHtml, agmTrapTarget, agmWorkspaceLine } from "./wall-agents"
-import { haGroups, haListHtml, haRowHref, haRowHtml, haRunsHtml, haStateIcon, haStateIconName, haStateWord } from "./hub-agents"
+import { haFace, haGroups, haListHtml, haLiveRunsHtml, haRowHref, haRowHtml, haRunKey, haRunsHtml, haStateIcon, haStateIconName, haStateWord } from "./hub-agents"
 import { HUB_NAV_CSS, HUB_NAV_ICON_NAMES } from "./hub-nav"
 import { hubIconMap } from "./hub-lucide"
 import { nextSpeech, queueSpeech } from "./app-speech-queue"
@@ -186,7 +186,7 @@ ${CAMERA_BODY}
 <script>${APP_CHAT_STRIP_SCRIPT}</script>
 <script>${injectFns({ chFace, chEngine, appPlanHtml, appProofsHtml })}${APP_CHANGES_SCRIPT}${APP_CHAT_HEAD_SCRIPT}</script>
 <script>${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmRemoveHtml, agmTrapTarget })}${APP_AGENTS_MANAGE_SCRIPT}</script>
-<script>var HA_IC = ${JSON.stringify(hubIconMap(HUB_NAV_ICON_NAMES))};${injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml, agTapOpens })}${APP_AGENTS_SCRIPT}</script>
+<script>var HA_IC = ${JSON.stringify(hubIconMap(HUB_NAV_ICON_NAMES))};${injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml, haFace, haRunKey, haLiveRunsHtml, agTapOpens })}${APP_AGENTS_SCRIPT}</script>
 <script>${injectFns({ cameraConstraints, shareClock, streamLabel, talkRelease })}${CAMERA_SCRIPT}</script>
 <script>${CAMERA_ASKS_SCRIPT}</script>
 <script>${APP_IDEAS_SCRIPT}</script>

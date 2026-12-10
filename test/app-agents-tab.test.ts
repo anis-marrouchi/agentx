@@ -3,8 +3,8 @@ import type { IncomingMessage, ServerResponse } from "http"
 import { renderAppPage } from "../src/daemon/ui/pages/app"
 import { APP_AGENTS_SCRIPT } from "../src/daemon/ui/pages/app-agents.client"
 import { agTapOpens } from "../src/daemon/ui/pages/app-agents-logic"
-import { haGroups, haListHtml, haRowHref, haRowHtml, haRunsHtml, haStateIcon, haStateIconName, haStateWord, type HaModel, type HaRow } from "../src/daemon/ui/pages/hub-agents"
-import { APP_AGENTS_PATH, handleAppAgents, hubDayStart } from "../src/daemon/hub-agents-api"
+import { haFace, haGroups, haListHtml, haLiveRunsHtml, haRowHref, haRowHtml, haRunKey, haRunsHtml, haStateIcon, haStateIconName, haStateWord, type HaLiveRun, type HaModel, type HaRow } from "../src/daemon/ui/pages/hub-agents"
+import { APP_AGENTS_PATH, handleAppAgents, hubDayStart, hubRunsFor } from "../src/daemon/hub-agents-api"
 import { injectFns } from "../src/daemon/ui/inject"
 
 // The phone's Agents tab and bottom tabs (#2101 C1a): the Hub's agent rows
@@ -41,7 +41,7 @@ describe("the bottom tabs (#2101 C1a)", () => {
   })
 
   it("ship the Agents script with every list function it calls, and it parses", () => {
-    const script = injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml, agTapOpens }) + APP_AGENTS_SCRIPT
+    const script = injectFns({ haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRunsHtml, haRowHtml, haListHtml, haFace, haRunKey, haLiveRunsHtml, agTapOpens }) + APP_AGENTS_SCRIPT
     expect(html).toContain(script)
     // With the Hub's lucide icons, so the folds and states draw the same.
     expect(html).toMatch(/<script>var HA_IC = \{"circle-alert":"<svg /)
@@ -140,5 +140,61 @@ describe("hubDayStart", () => {
   })
   it("falls back to UTC midnight for missing, future, stale or junk values", () => {
     for (const v of [null, "", "abc", String(NOW + 1000), String(NOW - 3 * DAY)]) expect(hubDayStart(v, NOW)).toBe(utcMidnight)
+  })
+})
+
+describe("Working on the phone lists every run of every machine (#3119)", () => {
+  const nodes = [
+    { name: "Mac", url: "http://mac:18800/", reachable: true, agents: [
+      { id: "coder", name: "Coder", runningTasks: [
+        { id: "t1", channel: "a2a", chatId: "a2a:pm:coder:d1", messagePreview: "Fix the menu", startedAt: new Date(NOW - 120_000).toISOString() },
+        { id: "t2", channel: "app", chatId: "app:c9", messagePreview: "Read me the plan", startedAt: new Date(NOW - 60_000).toISOString() },
+      ] },
+    ] },
+    { name: "Clawd", url: "http://clawd:18800", reachable: true, agents: [
+      { id: "coder", name: "Coder", runningTasks: [{ id: "t3", channel: "cron", chatId: "cron:nightly", messagePreview: "Nightly", startedAt: new Date(NOW - 30_000).toISOString() }] },
+    ] },
+    { name: "Box", url: "http://box:18800", reachable: false, error: "timeout", agents: [] },
+  ]
+  const runs = hubRunsFor(nodes as never, "http://mac:18800", NOW, (t) => String(t.messagePreview))
+  const esc = (s: unknown) => String(s)
+  const age = (ms: number) => Math.round(ms / 60_000) + "m"
+
+  it("keeps the runs of an agent id two machines share, newest first, each with where it came from", () => {
+    expect(runs.map((r) => [r.taskId, r.node, r.from])).toEqual([["t3", "Clawd", "mesh"], ["t2", "Mac", "phone"], ["t1", "Mac", "desktop"]])
+    expect(runs[2]).toMatchObject({ agentId: "coder", channel: "Agent to agent", line: "Fix the menu", nodeUrl: "http://mac:18800", ageMs: 120_000 })
+  })
+
+  it("draws chips with counts, a row per run grouped by machine, and the machine that does not answer", () => {
+    const out = haLiveRunsHtml(runs, "all", {}, ["Box"], esc, age, {})
+    expect(out).toContain('<span class="ha__ht">Working</span><span class="ha__hn" data-n="3">3</span>')
+    expect(out).toMatch(/data-ag-from="all" aria-pressed="true">All <span class="ha__hn">3<\/span>/)
+    for (const [k, n] of [["phone", 1], ["desktop", 1], ["mesh", 1]]) expect(out).toMatch(new RegExp('data-ag-from="' + k + '" aria-pressed="false">\\w+ <span class="ha__hn">' + n))
+    expect(out.match(/class="ha__m"/g)).toHaveLength(2)
+    expect(out).toContain('data-ha-agent="' + haRunKey(runs[0]) + '"')
+    expect(out).toContain("Box is not reachable, so its runs are not listed.")
+  })
+
+  it("filters by chip, says so when a filter is empty, and leaves the down line to All and Mesh", () => {
+    const desk = haLiveRunsHtml(runs, "desktop", {}, ["Box"], esc, age, {})
+    expect(desk.match(/data-ha-agent="run:/g)).toHaveLength(1)
+    expect(desk).toContain("Fix the menu")
+    expect(desk).not.toContain("not reachable")
+    expect(haLiveRunsHtml(runs.filter((r) => r.from !== "phone"), "phone", {}, [], esc, age, {})).toContain("Nothing you started on the phone is running.")
+    expect(haLiveRunsHtml([], "all", {}, ["Box"], esc, age, {})).toContain("Box is not reachable")
+    expect(haLiveRunsHtml([], "all", {}, [], esc, age, {})).toBe("")
+  })
+
+  it("shows 3 runs, then Show all", () => {
+    const many: HaLiveRun[] = Array.from({ length: 5 }, (_, i) => ({ ...runs[0], taskId: "x" + i }))
+    expect(haLiveRunsHtml(many, "all", {}, [], esc, age, {}).match(/data-ha-agent="run:/g)).toHaveLength(3)
+    expect(haLiveRunsHtml(many, "all", {}, [], esc, age, {})).toContain("Show all (5)")
+    expect(haLiveRunsHtml(many, "all", { working: true }, [], esc, age, {}).match(/data-ha-agent="run:/g)).toHaveLength(5)
+  })
+
+  it("opens a run row on its own machine, a phone chat in Chat", () => {
+    expect(APP_AGENTS_SCRIPT).toContain("haRunKey(r) === id")
+    expect(agTapOpens({ state: "working", taskId: "t2", chatId: "app:c9" })).toEqual({ kind: "conversation", id: "c9" })
+    expect(agTapOpens({ state: "working", taskId: "t3", chatId: "cron:nightly" })).toEqual({ kind: "run", id: "t3" })
   })
 })
