@@ -758,7 +758,7 @@ export class RequestStore {
   armDueWake(id: string, at: number, note: string, now: number): boolean {
     // The job columns come with the job store; without it there is no wake.
     if (!this.hasJobColumns()) return false
-    return this.db.prepare(
+    return this.move(id, "request:armDueWake",
       // A request's own move writes `waiting` on a wait on someone else
       // now (#3194): one no run declared is armed as before. Its state
       // stays waiting_other, so the label reads it as in progress until
@@ -767,7 +767,7 @@ export class RequestStore {
       `UPDATE requests SET job_state = 'continue', wake_at = ?, job_note = ?, updated_at = ?
        WHERE id = ? AND kind = 'request' AND ((state = 'in_progress' AND COALESCE(job_state, 'working') = 'working')
          OR (state = 'waiting_other' AND COALESCE(job_state, 'waiting') IN ('working', 'waiting') AND declared_at IS NULL)) AND wake_at IS NULL`,
-    ).run(at, note.slice(0, 1000), now, id).changes > 0
+      [at, note.slice(0, 1000), now, id])
   }
 
   /** A changed due time moves its wake (#2081): the wake the old due
@@ -988,12 +988,12 @@ export class RequestStore {
   closeVerified(id: string, evidence: string, now: number): boolean {
     const text = evidence.trim().slice(0, CHECK_EVIDENCE_MAX) || "the check was met"
     const proof: Proof = { kind: "check", value: text, ranAt: now }
-    const closed = this.db.prepare(
+    const closed = this.move(id, "request:closeVerified",
       `UPDATE requests SET state = 'done', ${jobClosed("done")}, closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = NULL,
          checked_at = ?, verified_at = ?, verify_state = 'verified', verify_detail = ?, proof = ?,
          closed_by = 'check', owner_check = 'pending', owner_check_at = NULL, owner_check_note = NULL
        WHERE id = ? AND kind != 'job' AND state NOT IN (${placeholders(CLOSED_STATES.length)}) AND ${NOT_STANDING}`,
-    ).run(now, now, now, text, now, now, text, JSON.stringify(proof), id, ...CLOSED_STATES).changes > 0
+      [now, now, now, text, now, now, text, JSON.stringify(proof), id, ...CLOSED_STATES])
     if (closed) {
       this.typeIfMissing(id)
       this.done(id)
@@ -1392,11 +1392,11 @@ export class RequestStore {
     if (!evidence) return false
     const state = verify?.state ?? "unverified"
     const text = verify?.detail ? `${detail} ${verify.detail}` : detail
-    const settled = this.db.prepare(
+    const settled = this.move(id, "request:settle",
       `UPDATE requests SET state = 'done', ${jobClosed("done")}, closed_at = ?, updated_at = ?, state_changed_at = ?, evidence = ?, close_reason = NULL,
          verified_at = COALESCE(?, verified_at), verify_state = ?, verify_detail = ?, closed_by = 'settle', owner_check = 'pending', owner_check_at = NULL, owner_check_note = NULL
        WHERE id = ? AND (state = 'in_progress' OR (state = 'needs_attention' AND ${settleableAttention("attention_reason")})) AND ${NOT_STANDING}`,
-    ).run(now, now, now, evidence, state === "verified" ? now : null, state, text.slice(0, REASON_MAX), id).changes > 0
+      [now, now, now, evidence, state === "verified" ? now : null, state, text.slice(0, REASON_MAX), id])
     if (settled) {
       this.typeIfMissing(id)
       this.settledDone(id)
@@ -1493,16 +1493,16 @@ export class RequestStore {
    *  already waiting for attention keeps its first reason and is not
    *  raised a second time. */
   needsAttention(id: string, reason: string, now: number): boolean {
-    const res = this.db.prepare(
+    const changed = this.move(id, "request:needsAttention",
       `UPDATE requests SET state = 'needs_attention', kind = 'request', ${JOB_ATTENTION}, updated_at = ?, state_changed_at = ?, attention_reason = ?, notified_at = NULL,
          due_line = NULL
        WHERE id = ? AND kind != 'job' AND state NOT IN ('needs_attention', 'job', ${placeholders(CLOSED_STATES.length)})`,
-    ).run(now, now, reason.replace(/\s+/g, " ").trim().slice(0, REASON_MAX), id, ...CLOSED_STATES)
-    if (res.changes > 0) {
+      [now, now, reason.replace(/\s+/g, " ").trim().slice(0, REASON_MAX), id, ...CLOSED_STATES])
+    if (changed) {
       this.signal("request_stalled", id, reason, now)
       this.needsOwner(id, "needs_attention")
     }
-    return res.changes > 0
+    return changed
   }
 
   // --- Proof per deliverable (close-proof.ts, #692) ---
@@ -1637,12 +1637,12 @@ export class RequestStore {
    *  stays (once per request). */
   reopenForOwnerCheck(id: string, reason: string, now: number): boolean {
     const why = reason.replace(/\s+/g, " ").trim().slice(0, REASON_MAX)
-    const reopened = this.db.prepare(
+    const reopened = this.move(id, "request:reopenForOwnerCheck",
       `UPDATE requests SET ${STATE_CHANGED}, state = 'needs_attention', job_state = 'blocked', declined = 0, closed_at = NULL, updated_at = ?, attention_reason = ?, notified_at = NULL,
          owner_check = 'mismatch', owner_check_at = ?, owner_check_note = ?, deliverable_proofs = NULL, proof_asked_at = NULL,
          owner_reopens = COALESCE(owner_reopens, 0) + 1
        WHERE id = ? AND owner_check = 'pending' AND state IN (${placeholders(CLOSED_STATES.length)})`,
-    ).run("needs_attention", now, now, why, now, why, id, ...CLOSED_STATES).changes > 0
+      ["needs_attention", now, now, why, now, why, id, ...CLOSED_STATES])
     // The count is in the signal (#2056): a loop shows as reopen 1, 2, ...
     if (reopened) this.signal("owner_check_mismatch", id, `reopen ${this.get(id)?.ownerReopens ?? 1}: ${why}`, now)
     if (reopened) this.checkReopened(id)
@@ -1674,11 +1674,11 @@ export class RequestStore {
    *  asked, so the owner is told once. */
   askOwnerOnClose(id: string, question: string, need: string, now: number): boolean {
     const q = question.replace(/\s+/g, " ").trim().slice(0, REASON_MAX)
-    const asked = this.db.prepare(
+    const asked = this.move(id, "request:askOwnerOnClose",
       `UPDATE requests SET ${STATE_CHANGED}, state = 'waiting_owner', ${JOB_WAITING_OWNER}, declined = 0, closed_at = NULL, updated_at = ?, question = ?, need = ?,
          attention_reason = NULL, notified_at = NULL, owner_check = '${OWNER_ASKED}', owner_check_at = ?, owner_check_note = ?
        WHERE id = ? AND owner_check = 'pending' AND state IN (${placeholders(CLOSED_STATES.length)})`,
-    ).run("waiting_owner", now, now, q, need.slice(0, REASON_MAX), now, q, id, ...CLOSED_STATES).changes > 0
+      ["waiting_owner", now, now, q, need.slice(0, REASON_MAX), now, q, id, ...CLOSED_STATES])
     if (asked) this.needsOwner(id, "waiting_owner")
     return asked
   }
@@ -1832,12 +1832,12 @@ export class RequestStore {
    *  progress, with the comment as the owner's note, for its agent to pick
    *  up at the next check. How it was closed is kept until it closes again. */
   reopen(id: string, note: string, now: number, max = TEXT_MAX): boolean {
-    const reopened = this.db.prepare(
+    const reopened = this.move(id, "request:reopen",
       `UPDATE requests SET ${STATE_CHANGED}, state = 'in_progress', job_state = 'working', declined = 0, waiting_on = NULL, closed_at = NULL, updated_at = ?,
          attention_reason = NULL, notified_at = NULL, due_line = NULL,
          question = NULL, need = NULL, pickup_at = ?, owner_note = ?, note_said = NULL, ${PROOF_RESET}
        WHERE id = ? AND state IN (${placeholders(CLOSED_STATES.length)})`,
-    ).run("in_progress", now, now, now, note.trim().slice(0, max) || null, id, ...CLOSED_STATES).changes > 0
+      ["in_progress", now, now, now, note.trim().slice(0, max) || null, id, ...CLOSED_STATES])
     if (reopened) this.ownerSentBack(id, note, now, max)
     return reopened
   }
