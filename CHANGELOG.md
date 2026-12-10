@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.420.0](https://github.com/anis-marrouchi/agentx/compare/v0.419.0...v0.420.0) (2026-12-10)
+
+
+### Features
+
+* **events:** one event_log for job moves, hand-offs, work items and signals ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 2) ([#3306](https://github.com/anis-marrouchi/agentx/issues/3306)) ([8b717e5](https://github.com/anis-marrouchi/agentx/commit/8b717e58327c53bb18616c615273917cb87fbab1))
+
 ## [0.419.0](https://github.com/anis-marrouchi/agentx/compare/v0.418.0...v0.419.0) (2026-12-10)
 
 
