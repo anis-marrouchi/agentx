@@ -121,6 +121,11 @@ export function callerHintFrom(req: HttpRequest, body: Record<string, unknown>):
   }
 }
 
+/** A resolved turn, with the request it works on when it has one (#2150). */
+function callerTurnOf(agentId: string, turn: { taskId: string; context: unknown; requestId?: string }): CallerTurn {
+  return { agentId, taskId: turn.taskId, context: turn.context as Record<string, unknown>, ...(turn.requestId ? { requestId: turn.requestId } : {}) }
+}
+
 /** The caller's running turn, or null when it cannot be named with
  *  certainty. Null means "delegate synchronously", today's behaviour.
  *  The turn must be named: by its task id, or by agent plus channel and
@@ -138,11 +143,11 @@ export function resolveCallerTurn(
     if (agentId && owner.agentId !== agentId) return null
     agentId = owner.agentId
     const turn = registry.findRunningTurn(agentId, { taskId: hint.callerTaskId })
-    return turn ? { agentId, taskId: turn.taskId, context: turn.context as Record<string, unknown> } : null
+    return turn ? callerTurnOf(agentId, turn) : null
   }
   if (!agentId || !hint.callerChannel || !hint.callerChatId) return null
   const turn = registry.findRunningTurn(agentId, { channel: hint.callerChannel, chatId: hint.callerChatId })
-  return turn ? { agentId, taskId: turn.taskId, context: turn.context as Record<string, unknown> } : null
+  return turn ? callerTurnOf(agentId, turn) : null
 }
 
 /**
@@ -502,6 +507,7 @@ export interface DelegationWiring {
   onDone?: DelegationDeps["onDone"]
   callbackNote?: DelegationDeps["callbackNote"]
   onRelayFailed?: DelegationDeps["onRelayFailed"]
+  holdResult?: DelegationDeps["holdResult"]
 }
 
 /** Where a message for `channel` goes on this machine: its own adapter,
@@ -689,6 +695,7 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
     onDone: w.onDone,
     callbackNote: w.callbackNote,
     onRelayFailed: w.onRelayFailed,
+    holdResult: w.holdResult,
     // A sender's last ended send stays its next send's session as long as
     // any chat session lives (session.staleMinutes).
     senderKeyMs: w.config.session.staleMinutes * 60_000,

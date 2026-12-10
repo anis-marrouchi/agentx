@@ -12,19 +12,21 @@ import { apiGet, apiPost } from "../api"
 import { buildHash, navigate } from "../router"
 import { taskHash } from "../task/old-links"
 import {
-  FORGE_TASKS_URL, NO_PROJECT, NO_PROJECT_LABEL, REQUEST_PROJECT_URL, TASKS_URL, forgePosts, forgeUnread, mergeTasks, projectLabel, shortAgo, taskProjectCounts,
-  taskProjects, taskTone, taskPosts, taskStateLabel, tasksByLane, tasksOfProject, typedProjectKey,
+  FORGE_TASKS_URL, NO_PROJECT, NO_PROJECT_LABEL, REQUEST_PROJECT_URL, TASKS_URL, countsBy, forgePosts, forgeUnread, itemsBy, mergeTasks, projectLabel, shortAgo,
+  taskOwner, taskProjectCounts, taskProjects, taskTone, taskPosts, taskStateLabel, tasksByLane, tasksOfProject, typedProjectKey,
   type TaskLane, type TaskPost, type TasksReply, type TasksView,
 } from "../tasks"
 import type { ForgeTasksReply } from "../../daemon/hub-forge-tasks"
+import { AgentFilter } from "./AgentFilter"
+import { useAgentNameOf } from "./ShellWaiting"
 import {
   Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Command, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
   EmptyState, Icon, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue,
   Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger, buttonVariants, cn, toast,
 } from "../ui"
 
-/** The Tasks pane's address, with the project filter. */
-export const tasksHref = (project?: string | null) => buildHash({ page: "home", pane: "tasks", project })
+/** The Tasks pane's address, with the project and agent filters. */
+export const tasksHref = (project?: string | null, by?: string | null) => buildHash({ page: "home", pane: "tasks", project, by })
 
 /** Where a request opens: its Task page, the #2632 chat (R18), on the node
  *  that keeps it. No id: the Tasks pane, with the project filter. */
@@ -80,14 +82,14 @@ const Count = ({ n }: { n?: number }) => <span data-count className="ml-auto pl-
 /** The project filter: all projects, No project (#2587), or one the tasks
  *  name, each with how many tasks it has. The pick is in the address
  *  (`project=`, `none` for No project), so Back and a shared link keep it. */
-export function TasksProjectFilter({ projects, project, counts, className }: {
-  projects: string[]; project: string | null; counts?: { counts: Map<string, number>; none: number }; className?: string
+export function TasksProjectFilter({ projects, project, counts, by = null, className }: {
+  projects: string[]; project: string | null; counts?: { counts: Map<string, number>; none: number }; by?: string | null; className?: string
 }) {
   // A project picked from a link that no task names now still shows, so the filter says what is applied.
   const list = project && project !== NO_PROJECT && !projects.includes(project) ? [project, ...projects] : projects
   const total = counts ? counts.none + [...counts.counts.values()].reduce((a, b) => a + b, 0) : undefined
   return (
-    <Select value={project ?? ALL} onValueChange={(v) => navigate({ page: "home", pane: "tasks", project: v === ALL ? null : v })}>
+    <Select value={project ?? ALL} onValueChange={(v) => navigate({ page: "home", pane: "tasks", project: v === ALL ? null : v, by })}>
       <SelectTrigger aria-label="Project" data-shell="tasks-project" className={cn("max-w-[128px] text-xs sm:max-w-[200px]", className)}>
         <Icon name="folder" className="size-3.5 text-muted-foreground" />
         <SelectValue placeholder="All projects">{project ? projectLabel(project) : "All projects"}</SelectValue>
@@ -194,10 +196,18 @@ function TaskKind({ post }: { post: TaskPost }) {
   return <Tip label={k.label}><span data-task-kind={post.forge?.kind ?? "request"} className="inline-flex text-muted-foreground"><Icon name={k.icon} className="size-3.5" /><span className="sr-only">{k.label}</span></span></Tip>
 }
 
+/** Who has it: an agent's display name ("Rassam", #3189), else the id or
+ *  forge login as it is. */
+function TaskOwner({ id }: { id: string }) {
+  const name = useAgentNameOf()(id)
+  return name === id ? <span className="truncate">@{id}</span>
+    : <Tip label={"@" + id}><span data-task-owner={id} className="truncate">{name}</span></Tip>
+}
+
 function TaskMeta({ post }: { post: TaskPost }) {
   return (
     <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      {post.owner ? <span className="truncate">@{post.owner}</span> : null}
+      {post.owner ? <TaskOwner id={post.owner} /> : null}
       {post.project ? <span className="truncate font-mono text-[11px]">{post.project}{post.forge?.ref ?? ""}</span> : null}
       {post.updatedAt ? <span className="ml-auto shrink-0 tabular-nums">{shortAgo(post.updatedAt)}</span> : null}
     </span>
@@ -276,6 +286,8 @@ export interface TasksBodyProps {
   onRetry?: () => void
   /** The project picked in the filter; its tasks only are shown. */
   project?: string | null
+  /** The agent picked in the filter (#3189); its tasks only are shown. */
+  by?: string | null
 }
 
 /** One quiet line above the tasks: a failed read (with Try again), or the
@@ -297,7 +309,7 @@ function TasksNotice({ error, notice, onRetry }: Pick<TasksBodyProps, "error" | 
 }
 
 /** Loading, error, empty, or the tasks in the chosen view. */
-export function TasksBody({ view, posts, error, notice, onRetry, project = null }: TasksBodyProps) {
+export function TasksBody({ view, posts, error, notice, onRetry, project = null, by = null }: TasksBodyProps) {
   if (error && !posts) {
     return (
       <EmptyState title="Could not read the tasks" action={<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}>
@@ -306,8 +318,12 @@ export function TasksBody({ view, posts, error, notice, onRetry, project = null 
     )
   }
   if (!posts) return <div className="flex flex-col gap-2"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-2/3" /></div>
-  const shown = tasksOfProject(posts, project)
-  const body = project && shown.length === 0 ? (
+  const shown = itemsBy(tasksOfProject(posts, project), by, taskOwner)
+  const body = by && shown.length === 0 ? (
+    <EmptyState title="No tasks for this agent" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href={tasksHref(project)}>Everyone</a>}>
+      No open issue or PR{project ? " in this project" : ""}, and no request in the last 7 days. Pick another agent, or everyone.
+    </EmptyState>
+  ) : project && shown.length === 0 ? (
     <EmptyState title={project === NO_PROJECT ? "Every task has a project" : `No tasks in ${project}`} action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href={taskHref()}>All projects</a>}>
       No open issue or PR, and no request in the last 7 days. Pick another project, or all of them.
     </EmptyState>
@@ -330,7 +346,10 @@ export function openedTaskHash(open: string, posts?: TaskPost[]): string {
 
 /** The pane: reads the tasks (again while a node is still checking) and
  *  draws the list or the board. A request opens on its Task page. */
-export function TasksPane({ view, onView, open, project = null, phoneBar }: { view: TasksView; onView: (v: TasksView) => void; open: string | null; project?: string | null; phoneBar?: ReactNode }) {
+export function TasksPane({ view, onView, open, project = null, by = null, phoneBar }: {
+  view: TasksView; onView: (v: TasksView) => void; open: string | null; project?: string | null; by?: string | null; phoneBar?: ReactNode
+}) {
+  const nameOf = useAgentNameOf()
   const list = useQuery({
     queryKey: ["shell-tasks"],
     queryFn: () => apiGet<TasksReply>(TASKS_URL),
@@ -353,18 +372,24 @@ export function TasksPane({ view, onView, open, project = null, phoneBar }: { vi
   const errors = [list.isError ? "requests: " + errText(list.error) : null, forge.isError ? "issues and PRs: " + errText(forge.error) : null].filter(Boolean)
   const error = errors.length ? errors.join("; ") : null
   const retry = () => { if (list.isError) void list.refetch(); if (forge.isError) void forge.refetch() }
+  // Each filter counts within the other's pick (orca-design: counts follow
+  // the active filters).
+  const inProject = posts ? tasksOfProject(posts, project) : undefined
   return (
     <section aria-label="Tasks" data-shell="tasks" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
         <h1 className="truncate text-sm font-medium">Tasks</h1>
-        {!open && posts ? <span className="text-xs tabular-nums text-muted-foreground">{tasksOfProject(posts, project).length}</span> : null}
-        {!open && posts ? <TasksProjectFilter projects={taskProjects(posts)} project={project} counts={taskProjectCounts(posts)} className="ml-auto" /> : null}
+        {!open && inProject ? <span className="text-xs tabular-nums text-muted-foreground">{itemsBy(inProject, by, taskOwner).length}</span> : null}
+        {!open && posts && inProject ? <>
+          <AgentFilter counts={countsBy(inProject, taskOwner)} by={by} nameOf={nameOf} onPick={(v) => navigate({ page: "home", pane: "tasks", project, by: v })} className="ml-auto" />
+          <TasksProjectFilter projects={taskProjects(posts)} project={project} counts={taskProjectCounts(itemsBy(posts, by, taskOwner))} by={by} />
+        </> : null}
         {!open ? <TasksViewSwitch view={view} onView={onView} compact className={cn("w-[64px] md:hidden", posts ? "" : "ml-auto")} /> : null}
       </header>
       <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-4", view === "kanban" && !open ? "" : "mx-auto w-full max-w-[784px]")}>
         {open ? <Skeleton aria-label="Opening the task" className="h-16 w-full" />
-          : <TasksBody view={view} posts={posts} project={project} error={error} notice={forgeUnread(forge.data)} onRetry={retry} />}
+          : <TasksBody view={view} posts={posts} project={project} by={by} error={error} notice={forgeUnread(forge.data)} onRetry={retry} />}
       </div>
     </section>
   )

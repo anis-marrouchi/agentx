@@ -24,6 +24,15 @@ export const dmBinding: Stage = {
       if (a) return { kind: "match", agentId: a }
       return { kind: "drop", reason: "whatsapp dm: no defaultAgent configured" }
     }
+    if (env.channel === "slack") {
+      // One Slack bot for the machine (#2118): an `@agent` in the DM picks
+      // that agent, else the bot's agentBinding answers.
+      const named = ctx.registry.findByMention(env.content.text, { atMentionsOnly: true })
+      if (named) return { kind: "match", agentId: named }
+      const a = ctx.config.channels.slack?.agentBinding
+      if (a) return { kind: "match", agentId: a }
+      return { kind: "drop", reason: "slack dm: no agentBinding and no @agent" }
+    }
     return { kind: "pass" }
   },
 }

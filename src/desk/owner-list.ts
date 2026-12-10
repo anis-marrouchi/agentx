@@ -22,6 +22,9 @@ import { ownerCards, type DeskCard, type DeskInboxItem, type DeskRequest } from 
 export interface OwnerList {
   count: number
   later: number
+  /** One-time schedules whose time passed: left with the agent that asked,
+   *  not on the owner's list or in its count (#3275). */
+  toAgents?: number
   /** The oldest item's ask time. */
   oldest?: string
   items: DeskCard[]
@@ -46,6 +49,7 @@ export function inboxToDesk(i: InboxItem): DeskInboxItem {
     ...(i.detail ? { detail: i.detail } : {}),
     ...(i.created_at ? { createdAt: i.created_at } : {}),
     ...(i.text_hash ? { textHash: i.text_hash } : {}),
+    ...(i.home ? { home: i.home } : {}),
   }
 }
 
@@ -63,7 +67,10 @@ export function readOwnerList(ctx: InboxContext, node: { url: string; name: stri
   // Put-off items are read too: they are counted as "later", never lost.
   const listing = listInbox(ctx, { includeSnoozed: true })
   for (const e of listing.errors) errors.push(`What waits (${e.kind}) could not be read: ${e.error}`)
-  const shown = listing.items.filter((i) => !i.snoozed_until)
+  // A one-time schedule whose time passed is its agent's to settle, never
+  // the owner's: not shown, not counted, nothing dropped (#3275).
+  const passed = listing.items.filter((i) => i.passed && !i.snoozed_until).length
+  const shown = listing.items.filter((i) => !i.snoozed_until && !i.passed)
   const deferred = new Set(listing.items.filter((i) => i.snoozed_until).map((i) => i.key))
 
   let requests: DeskRequest[] | null = null
@@ -80,5 +87,6 @@ export function readOwnerList(ctx: InboxContext, node: { url: string; name: stri
     requests,
     deferred,
   })
-  return ownerList(cards, deferred.size, [...errors, ...more])
+  const list = ownerList(cards, deferred.size, [...errors, ...more])
+  return passed ? { ...list, toAgents: passed } : list
 }

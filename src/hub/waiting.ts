@@ -37,13 +37,24 @@ export interface WaitingItem {
   expires?: string
   ifSilent?: string
   askedAt?: string
+  /** The issue, project or link it is about (#3275): items on one home are one topic. */
+  home?: string
+  /** What the owner can do with it (DeskCard.can): a request whose agent
+   *  asked a question is answered in words, not picked up again. */
+  can?: { answer?: boolean; reply?: boolean }
 }
 
 export interface WaitingReply {
-  desk?: { count?: number; later?: number; oldest?: string; items?: WaitingItem[]; errors?: string[] }
+  desk?: { count?: number; later?: number; toAgents?: number; oldest?: string; items?: WaitingItem[]; errors?: string[] }
 }
 
-export interface WaitingList { items: WaitingItem[]; later: number; errors: string[] }
+export interface WaitingList {
+  items: WaitingItem[]
+  later: number
+  errors: string[]
+  /** One-time schedules whose time passed, left with their agents (#3275). */
+  toAgents?: number
+}
 
 const time = (s?: string) => (s ? Date.parse(s) || 0 : 0)
 
@@ -53,7 +64,8 @@ export function waitingList(reply: WaitingReply | null | undefined): WaitingList
   const d = reply?.desk
   const items = (Array.isArray(d?.items) ? d!.items : []).filter((i) => i && i.key)
   items.sort((a, b) => (time(a.askedAt) || Number.MAX_SAFE_INTEGER) - (time(b.askedAt) || Number.MAX_SAFE_INTEGER))
-  return { items, later: Number(d?.later) || 0, errors: Array.isArray(d?.errors) ? d!.errors.filter(Boolean) : [] }
+  const toAgents = Number(d?.toAgents) || 0
+  return { items, later: Number(d?.later) || 0, errors: Array.isArray(d?.errors) ? d!.errors.filter(Boolean) : [], ...(toAgents ? { toAgents } : {}) }
 }
 
 /** Waiting on you's number: the Desk items of a reply, undefined while it
@@ -125,15 +137,27 @@ export function byUrgent(a: WaitingItem, b: WaitingItem): number {
   return (time(a.askedAt) || Number.MAX_SAFE_INTEGER) - (time(b.askedAt) || Number.MAX_SAFE_INTEGER)
 }
 
-/** One step of the wizard: one item, or every "Not finished" request at once. */
-export type WizardStep = { kind: "one"; item: WaitingItem } | { kind: "requests"; items: WaitingItem[] }
+/** A request its agent stopped before it was done ("Not finished"), not
+ *  a request whose agent asked the owner a question (#3275). */
+export const notFinished = (i: Pick<WaitingItem, "kind" | "can">) => i.kind === "request" && i.can?.answer !== false
 
-/** The steps, most urgent first. Two or more requests are one step, last:
- *  restart all, close all, or one by one. */
+/** One step of the wizard: one item (with the copies its answer also
+ *  goes to, #3275), or every "Not finished" request at once. */
+export type WizardStep =
+  | { kind: "one"; item: WaitingItem; copies?: WaitingItem[]; topic?: string }
+  | { kind: "requests"; items: WaitingItem[] }
+
+/** The steps: one per decision, copies folded in, a topic's decisions
+ *  one after another, the most urgent topic first (#3275). Two or more
+ *  requests are one step, last: restart all, close all, or one by one. */
 export function wizardSteps(items: WaitingItem[]): WizardStep[] {
-  const requests = items.filter((i) => i.kind === "request")
-  const rest = (requests.length > 1 ? items.filter((i) => i.kind !== "request") : items).slice().sort(byUrgent)
-  const steps: WizardStep[] = rest.map((item) => ({ kind: "one", item }))
+  const requests = items.filter(notFinished)
+  const rest = (requests.length > 1 ? items.filter((i) => !notFinished(i)) : items).slice().sort(byUrgent)
+  const steps: WizardStep[] = waitingTopics(collapseSame(rest)).flatMap((t) => t.entries.map((e): WizardStep => ({
+    kind: "one", item: e.item,
+    ...(e.copies.length ? { copies: e.copies } : {}),
+    ...(t.entries.length > 1 ? { topic: t.label } : {}),
+  })))
   if (requests.length > 1) steps.push({ kind: "requests", items: requests.slice().sort(byUrgent) })
   return steps
 }
@@ -197,4 +221,207 @@ export function sentSummary(sent: SentAnswer[]): { byAgent: { agent: string; ans
     g.answers.push(s)
   }
   return { byAgent, failed: sent.filter((s) => s.error) }
+}
+
+// --- One topic, one answer: grouped, duplicates once (#3275) ---
+//
+// Anis 12-10: "I probably think many of them are the same requests." Items
+// asked twice show once, with a count, and one answer goes to every copy.
+// Items on one topic (the same home issue or project, or a name two titles
+// share, such as "Mirage") sit under one header; each decision in it keeps
+// its own answer. The "Not finished" requests are one block that says what
+// they are: how many per agent, why they stopped, how old.
+
+/** One row: an item and the copies asked again, oldest first. */
+export interface WaitingEntry { item: WaitingItem; copies: WaitingItem[] }
+
+const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}#]+/gu, " ").trim()
+
+/** Two items are the same when they are the same kind from the same agent
+ *  and say the same thing: the same title, or the same home with the same
+ *  question. Two agents asking the same title are two rows: one answer must
+ *  not reach an agent that did not ask (#3275 PR 3). */
+function sameKey(i: WaitingItem): string {
+  return `${i.kind}|${i.agent ?? ""}|${flat(i.title)}`
+}
+
+/** The items, each asked once: copies fold into the first (oldest) one. */
+export function collapseSame(items: WaitingItem[]): WaitingEntry[] {
+  const out: WaitingEntry[] = []
+  const at = new Map<string, WaitingEntry>()
+  for (const i of items) {
+    const keys = [sameKey(i), ...(i.home && i.ask ? [`${i.kind}|${i.agent ?? ""}|${i.home}|${flat(i.ask)}`] : [])]
+    const hit = keys.map((k) => at.get(k)).find(Boolean)
+    if (hit) { hit.copies.push(i); for (const k of keys) at.set(k, hit); continue }
+    const e: WaitingEntry = { item: i, copies: [] }
+    out.push(e)
+    for (const k of keys) at.set(k, e)
+  }
+  return out
+}
+
+/** Every key an entry answers. */
+export const entryKeys = (e: WaitingEntry) => [e.item.key, ...e.copies.map((c) => c.key)]
+
+/** Words that name no topic: how titles start, roles, channels, kinds,
+ *  and common words a title may capitalise. */
+const NOT_A_TOPIC = new Set(("new close delete stop run runs daily weekly monthly once one time job jobs check the this that these three two " +
+  "may let your you yes no agent agents request requests hub mac desk waiting sales devops coder secretary marketing pm cx coo " +
+  "whatsapp email github gitlab telegram anis noqta ci pr mr prs mrs promise schedule decision draft offer offers review fix test " +
+  "live ready done proof docs owner report plan files voice chat screen app studio budget price demo data list page panel card " +
+  "item items issue issues note notes notice notices part step server box account accounts " +
+  // Titles often start with what to do: a verb is not a topic.
+  "keep publish send move change pick approve add merge deploy remove set turn use start rename reply answer confirm allow give " +
+  "spend raise ask make update create open drop restart resume pause enable disable post write call book pay buy sign share mark " +
+  "what why when who how is are was will should can").split(" "))
+
+/** A home as a topic: the issue ("group/project#12" or its web link), and
+ *  the project's name unless it is the group's own catch-all repo. */
+export function homeTopic(home?: string): { issue?: string; project?: string } {
+  if (!home) return {}
+  const h = home.trim()
+  const web = /^https?:\/\/[^/]+\/(.+?)\/(?:-\/)?(?:issues|merge_requests|pull)\/(\d+)/.exec(h)
+  const ref = web ? `${web[1]}#${web[2]}` : /^[\w.-]+(?:\/[\w.-]+)+[#!]\d+$/.test(h) ? h.replace("!", "#") : ""
+  const path = (ref ? ref.split("#")[0] : /^[\w.-]+(?:\/[\w.-]+)*$/.test(h) ? h : "").split("/")
+  const name = path[path.length - 1] ?? ""
+  const project = name && !(path.length > 1 && path[path.length - 2] === name) && !NOT_A_TOPIC.has(name.toLowerCase()) ? name : undefined
+  return { ...(ref ? { issue: ref.toLowerCase() } : {}), ...(project ? { project } : {}) }
+}
+
+/** The names in a title that could be a topic: a name in capitals
+ *  ("ZATCA"), a capitalised word past the first ("... one Mirage
+ *  capture"), or the one word before a colon ("Hackathonat: ..."). A
+ *  title's first word alone is how it starts, not a name. */
+export function topicWords(title: string): string[] {
+  const t = title.replace(/^(?:#\d+\s+)+/, "")
+  const out: string[] = []
+  const lead = /^([\p{L}\p{N}-]{3,}):\s/u.exec(t)?.[1]
+  if (lead) out.push(lead)
+  for (const m of t.matchAll(/\b[\p{Lu}][\p{L}\p{N}-]{2,}\b/gu)) {
+    const w = m[0]
+    if (m.index! > 0 || /^[\p{Lu}\p{N}]+$/u.test(w)) out.push(w)
+  }
+  return [...new Set(out.filter((w) => !NOT_A_TOPIC.has(w.toLowerCase())))]
+}
+
+/** One topic: its name and its entries, most urgent first. */
+export interface WaitingTopic { key: string; label: string; entries: WaitingEntry[] }
+
+/** An agent telling the owner something, with nothing for the owner to do. */
+const justSoYouKnow = (i: WaitingItem) => /^nothing\b/i.test(i.need ?? "")
+
+/** The entries by topic (#3275). Each entry has one topic, so one common
+ *  word cannot chain unrelated items together: the home issue it shares
+ *  with another entry, else the name it shares with the most others, else
+ *  none. What needs nothing from the owner is one topic of its own.
+ *  Topics with two or more entries first, most urgent first. */
+export function waitingTopics(entries: WaitingEntry[]): WaitingTopic[] {
+  const issues = entries.map((e) => homeTopic(e.item.home).issue)
+  // A title's first word counts when another title shows it is a name
+  // ("Mirage capture runner ..." beside "... one Mirage capture").
+  const names = new Set(entries.flatMap((e) => topicWords(e.item.title).map((w) => w.toLowerCase())))
+  const words = entries.map((e) => {
+    const t = homeTopic(e.item.home)
+    const first = /^[\p{L}\p{N}-]{3,}/u.exec(e.item.title)?.[0]?.toLowerCase()
+    return [...new Set([
+      ...(t.project ? [t.project] : []), ...topicWords(e.item.title), ...(first && names.has(first) ? [first] : []),
+    ].map((w) => w.toLowerCase()))]
+  })
+  const tally = (xs: (string | undefined)[]) => xs.reduce((m, x) => (x ? m.set(x, (m.get(x) ?? 0) + 1) : m), new Map<string, number>())
+  const issueCount = tally(issues)
+  const wordCount = tally(words.flat())
+  // How a word is written where it first shows, for the header.
+  const written = new Map<string, string>()
+  for (const e of entries) for (const w of [homeTopic(e.item.home).project ?? "", ...topicWords(e.item.title)]) if (w && !written.has(w.toLowerCase())) written.set(w.toLowerCase(), w)
+  const groups = new Map<string, { label: string; entries: WaitingEntry[] }>()
+  entries.forEach((e, n) => {
+    const issue = issues[n]
+    const word = words[n].filter((w) => (wordCount.get(w) ?? 0) > 1).sort((a, b) => (wordCount.get(b) ?? 0) - (wordCount.get(a) ?? 0))[0]
+    const [key, label] = justSoYouKnow(e.item) ? ["fyi", "Just so you know"]
+      : word ? [`word:${word}`, written.get(word) ?? word]
+      : issue && (issueCount.get(issue) ?? 0) > 1 ? [`issue:${issue}`, homeTopic(e.item.home).project ?? issue]
+      : [`one:${e.item.key}`, ""]
+    const g = groups.get(key) ?? { label, entries: [] }
+    g.entries.push(e)
+    groups.set(key, g)
+  })
+  const topics: WaitingTopic[] = [...groups.values()].map((g) => {
+    const sorted = g.entries.slice().sort((a, b) => byUrgent(a.item, b.item))
+    const first = sorted[0].item
+    // An item alone: how its title starts ("Hackathonat: ..."), else its title.
+    const label = sorted.length > 1 || g.label === "Just so you know" ? g.label : /^([^:]{2,30}):\s/.exec(first.title)?.[1] || first.title
+    return { key: first.key, label, entries: sorted }
+  })
+  return topics.sort((a, b) => Number(b.entries.length > 1) - Number(a.entries.length > 1) || byUrgent(a.entries[0].item, b.entries[0].item))
+}
+
+/** "13 items, 4 topics": the header's count. Copies are not counted twice. */
+export function topicCount(topics: WaitingTopic[], requests: number): string {
+  const items = topics.reduce((n, t) => n + t.entries.length, 0) + (requests ? 1 : 0)
+  const groups = topics.length + (requests ? 1 : 0)
+  return `${items} ${items === 1 ? "item" : "items"}, ${groups} ${groups === 1 ? "topic" : "topics"}`
+}
+
+/** Why a request stopped, in a few words, from what its check wrote. */
+export function stopReason(item: Pick<WaitingItem, "facts" | "ask">): string {
+  const t = `${item.facts ?? ""} ${item.ask ?? ""}`
+  // Said first: what follows quotes the owner's words, which may say anything.
+  if (/closed without doing/i.test(t)) return "Closed without doing it"
+  if (/cut off by a restart/i.test(t)) return "Cut off by a restart"
+  if (/past its due time/i.test(t)) return "Past its due time"
+  if (/no activity/i.test(t)) return "No activity"
+  if (/cancell?ed by operator/i.test(t)) return "Stopped by hand"
+  if (/usage limit|quota|plan at \d+%|not supported|upgrade/i.test(t)) return "Account limit hit"
+  if (/could not hand it back|not started/i.test(t)) return "Could not be handed back"
+  if (/due time/i.test(t)) return "No due time on record"
+  if (/failed/i.test(t)) return "Its run failed"
+  if (/^step \d+/i.test(item.facts ?? "")) return "A plan step stalled"
+  return "Reason not on record"
+}
+
+export interface RequestsSummary {
+  count: number
+  /** Most first. */
+  byAgent: { agent: string; count: number; entries: WaitingEntry[] }[]
+  byReason: { reason: string; count: number }[]
+  /** Days since the oldest was asked, and how many are older than a week. */
+  oldestDays: number
+  overWeek: number
+}
+
+/** What the "Not finished" requests are: per agent, why, how old. Copies
+ *  are one row each per agent, with their count. */
+export function requestsSummary(items: WaitingItem[], now = Date.now()): RequestsSummary {
+  const tally = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1)
+  const agents = new Map<string, WaitingItem[]>()
+  const reasons = new Map<string, number>()
+  let oldest = now
+  let overWeek = 0
+  for (const i of items) {
+    const a = i.agent || ""
+    agents.set(a, [...(agents.get(a) ?? []), i])
+    tally(reasons, stopReason(i))
+    const t = time(i.askedAt)
+    if (t) { oldest = Math.min(oldest, t); if (now - t > 7 * DAY) overWeek++ }
+  }
+  return {
+    count: items.length,
+    byAgent: [...agents.entries()].map(([agent, is]) => ({ agent, count: is.length, entries: collapseSame(is.slice().sort(byUrgent)) }))
+      .sort((a, b) => b.count - a.count),
+    byReason: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+    oldestDays: Math.floor((now - oldest) / DAY),
+    overWeek,
+  }
+}
+
+/** Why an item waits on the owner and the one thing to do, by kind. */
+export function waitingWhy(item: Pick<WaitingItem, "kind" | "agent">): string {
+  const who = item.agent || "An agent"
+  switch (item.kind) {
+    case "schedule": return `${who} may not start a job on a timer without your yes. Yes starts it, no drops the request.`
+    case "request": return `${who} stopped before it was done. Pick it up again sends it back; close it ends it. Nothing closes by itself.`
+    case "whatsapp": case "email": case "content": return `It goes out in your name. Yes sends it as written, no keeps it.`
+    case "card": return `${who} cannot go on without your answer.`
+    default: return `${who} asked you to approve this.`
+  }
 }

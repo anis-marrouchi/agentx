@@ -96,7 +96,23 @@ export interface DecisionCard extends CardChoices {
   origin?: CardOrigin
   /** A follow-up card (#394): counted in the daily screen budget. */
   followup?: FollowupKind
+  /** Whose decision it is, set by the raising agent (#3275): "client"
+   *  cards reach the owner, "internal" ones are approved under the
+   *  owner's standing approval. Unset: the owner decides. */
+  decision?: CardDecision
+  /** The one client a "client" card is about. */
+  client?: string
 }
+
+export type CardDecision = "client" | "internal"
+export const CARD_DECISIONS: readonly CardDecision[] = ["client", "internal"]
+
+// The owner's standing approval (Anis, 2026-11-07, #3275): anything that is
+// not a client decision is approved. Only the raising agent says which it
+// is; the daemon never guesses.
+export const STANDING_APPROVAL_BY = "standing-approval"
+export const STANDING_APPROVAL =
+  "Approved under the owner's standing approval: anything that is not a client decision is approved. It did not go to the owner."
 
 export const CARD_LIMITS = {
   title: 120,
@@ -105,6 +121,7 @@ export const CARD_LIMITS = {
   source: 500,
   note: 500,
   resolution: 300,
+  client: 80,
   /** Pending cards one agent may have open at a time. */
   pendingPerAgent: 25,
 } as const
@@ -241,6 +258,31 @@ export interface CardInput {
   say?: unknown
   context?: unknown
   followup?: unknown
+  decision?: unknown
+  client?: unknown
+}
+
+/** A card carries one decision (#3275): one client, never a list. */
+const MANY_CLIENTS = /[,;/+|\n]|\band\b/i
+
+function decisionFields(input: CardInput): { ok: true; value: { decision?: CardDecision; client?: string } } | { ok: false; error: string } {
+  if (Array.isArray(input.client)) {
+    if (input.client.length > 1) return { ok: false, error: "client names more than one client: a card carries one decision, so raise one card per client" }
+    input = { ...input, client: input.client[0] }
+  }
+  const decision = oneLine(input.decision).toLowerCase()
+  const client = oneLine(input.client)
+  if (!decision) {
+    return client ? { ok: false, error: "client is set without decision: add decision \"client\"" } : { ok: true, value: {} }
+  }
+  if (!(CARD_DECISIONS as readonly string[]).includes(decision)) return { ok: false, error: `decision must be one of ${CARD_DECISIONS.join(", ")}` }
+  if (decision === "internal") {
+    return client ? { ok: false, error: "an internal decision names no client: use decision \"client\" if a client is concerned" } : { ok: true, value: { decision: "internal" } }
+  }
+  if (!client) return { ok: false, error: "decision \"client\" needs client: the client's name" }
+  if (client.length > CARD_LIMITS.client) return { ok: false, error: `client is longer than ${CARD_LIMITS.client} characters` }
+  if (MANY_CLIENTS.test(client)) return { ok: false, error: `client "${client}" looks like more than one client: a card carries one decision, so raise one card per client` }
+  return { ok: true, value: { decision: "client", client } }
 }
 
 /** Validate what an agent sent and build a pending card. Never saves. */
@@ -286,6 +328,8 @@ export function buildCard(
   }
   const extras = buildChoices(input)
   if (!extras.ok) return extras
+  const decided = decisionFields(input)
+  if (!decided.ok) return decided
   const followup = oneLine(input.followup).toLowerCase()
   if (followup && !(FOLLOWUP_KINDS as readonly string[]).includes(followup)) {
     return { ok: false, error: `followup must be one of ${FOLLOWUP_KINDS.join(", ")}` }
@@ -314,6 +358,7 @@ export function buildCard(
       // Set by the daemon only (check-ins), never from what an agent sent.
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(followup ? { followup: followup as FollowupKind } : {}),
+      ...decided.value,
       ...(opts.popupOnly ? { popup_only: true as const } : {}),
       status: "pending",
     },
@@ -371,7 +416,29 @@ export function createCard(
     const what = retro ? "retro cards" : "cards"
     return { ok: false, error: `${built.card.raised_by} already has ${open} ${what} waiting; wait for decisions before raising more` }
   }
-  return { ok: true, card: saveNewCard(root, built.card) }
+  const saved = saveNewCard(root, built.card)
+  return { ok: true, card: approveInternal(root, saved, opts.now) }
+}
+
+/**
+ * An internal card an agent raised never reaches the owner (#3275): it is
+ * decided yes at once, and the approvals sweep tells the agent, quoting the
+ * standing approval. Cards the daemon raised (origin) and popup-only ones
+ * keep their own way; so does a card whose choices suggest none, which only
+ * the owner can pick.
+ */
+function approveInternal(root: string, card: DecisionCard, now?: number): DecisionCard {
+  if (card.decision !== "internal" || card.origin || card.popup_only) return card
+  const r = decideCard(root, card.id, "yes", { by: STANDING_APPROVAL_BY, note: STANDING_APPROVAL, now })
+  if (!r.ok) {
+    logger.warn(`[approvals] ${card.id}: internal card left with the owner: ${r.error}`)
+    return card
+  }
+  recordAnswered(root, {
+    key: `card:${card.id}`, kind: "card", title: card.title, raised_by: card.raised_by, answer: r.card.verdict ?? "yes",
+    ...(r.card.choice ? { choice: r.card.choice } : {}), text: STANDING_APPROVAL, at: r.card.decided_at!, by: STANDING_APPROVAL_BY,
+  })
+  return r.card
 }
 
 export const POPUP_ONLY = "this card takes a yes only in the popup on the home machine; here it can only be answered no"
@@ -507,7 +574,9 @@ export const NO_UNDO_LINE =
 /** What the raising agent is told. Plain text, one short message. */
 export function verdictMessage(card: DecisionCard): string {
   const retro = card.origin?.kind === "retro" ? card.origin : undefined
-  const result = card.status === "decided"
+  const result = card.decided_by === STANDING_APPROVAL_BY
+    ? `${STANDING_APPROVAL} Go ahead.`
+    : card.status === "decided"
     ? (card.verdict === "yes"
         ? (retro && !retroApproved(card) ? `The operator picked "${RETRO_NONE}", which counts as NO.` : "The operator said YES.")
         : "The operator said NO.")
@@ -531,7 +600,7 @@ export function verdictMessage(card: DecisionCard): string {
   const check = card.origin?.kind === "retro-check" ? card.origin : undefined
   if (card.status === "decided" && card.verdict === "yes" && !retro && !check) lines.push(...answerLines(card))
   if (card.status === "decided" && card.verdict === "no" && card.choice && !retro && !check) lines.push(`Chosen: ${card.choice} (this option means no; do not send or do it)`)
-  if (card.note) lines.push(`Operator note: ${card.note}`)
+  if (card.note && card.decided_by !== STANDING_APPROVAL_BY) lines.push(`Operator note: ${card.note}`)
   // A late no on something the owner already approved in chat must not
   // quietly undo work that is done (#909).
   if (card.status === "decided" && card.verdict === "no" && !retro && !check) lines.push(NO_UNDO_LINE)

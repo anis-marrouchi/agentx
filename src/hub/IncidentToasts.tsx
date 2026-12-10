@@ -6,8 +6,22 @@ import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { apiGet } from "./api"
 import { key, planToasts, type IncidentLite } from "./incident-toasts"
+import { INCIDENTS_URL, openIncidentCount, queueHref } from "./queue"
 
 const DISMISSED = "ax.incidentToasts.dismissed"
+
+/** The open incidents, the Queue menu item's count (#3177): the same read,
+ *  under the same key, as the toasts and the Queue page. */
+export function useOpenIncidents(enabled: boolean): number {
+  const { data } = useQuery({
+    queryKey: ["incidents"],
+    queryFn: () => apiGet<{ open: IncidentLite[] }>(INCIDENTS_URL),
+    refetchInterval: 20_000,
+    retry: false,
+    enabled,
+  })
+  return openIncidentCount(data)
+}
 
 function loadDismissed(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(DISMISSED) ?? "[]") as string[]) } catch { return new Set() }
@@ -16,7 +30,7 @@ function loadDismissed(): Set<string> {
 export function IncidentToasts() {
   const { data } = useQuery({
     queryKey: ["incidents"],
-    queryFn: () => apiGet<{ open: IncidentLite[] }>("/api/incidents"),
+    queryFn: () => apiGet<{ open: IncidentLite[] }>(INCIDENTS_URL),
     refetchInterval: 20_000,
     refetchIntervalInBackground: true,
     retry: false,
@@ -43,6 +57,9 @@ export function IncidentToasts() {
         description: <span style={{ whiteSpace: "pre-line" }}>{t.body}</span>,
         duration: Infinity,
         closeButton: true,
+        // The toast opens the Queue page, where every incident is listed (#3177).
+        // preventDefault keeps it up: it stays until the incident closes or is dismissed.
+        action: { label: "Open queue", onClick: (e) => { e.preventDefault(); location.hash = queueHref() } },
         onDismiss: () => {
           // Fired for our own toast.dismiss too: only a toast still open counts as the person's.
           if (!shown.current.has(t.id)) return

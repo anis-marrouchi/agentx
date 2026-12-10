@@ -34,13 +34,13 @@ import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTri
 import { EngineMark } from "./EngineMark"
 import {
   STATE_ICON, WORKER_CAP, WORKER_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
-  workerHref, workerWho, workerWord,
+  moreRuns, workerHref, workerWho, workerWord,
   MORE_FOLD, PAGES_FOLD, WORKSPACE_FOLD, groupOpen, menuChunks, readGroupFolds, saveGroupFolds, savedGroupFold, setGroupFold,
   type GroupFolds, type HaModel, type HaOpen, type HaRow, type HaWorker, type MenuGroup, type MenuSeen,
 } from "./menu"
 
 /** The menu item each centre pane belongs to. */
-const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org", wiki: "wiki", sessions: "sessions", usage: "usage", ideas: "ideas" }
+const PANE_OF: Record<string, ShellPane> = { tasks: "tasks", automations: "automations", needs: "waiting", projects: "projects", activity: "activity", mobile: "mobile", workflows: "workflows", org: "org", wiki: "wiki", sessions: "sessions", usage: "usage", ideas: "ideas", queue: "queue" }
 
 /** Is this item the one in view: the page's item outside the shell, else the pane's. */
 function isOn(id: string, pane: ShellPane, current?: string): boolean {
@@ -63,6 +63,8 @@ export interface SideMenuProps {
   needs?: number
   /** How many ideas are open (the Ideas item's count, #2156). */
   ideas?: number
+  /** How many sensor incidents are open (the Queue item's count, #3177). */
+  incidents?: number
   agent?: string
   onAgent?: (id: string) => void
   /** Called after a pick, so the phone sheet closes. */
@@ -120,7 +122,7 @@ function AgentsHeader({ needs, unread, working }: { needs: number; unread: numbe
   )
 }
 
-/** An item's count: what waits on you (warn), the open ideas (quiet). */
+/** An item's count: what waits on you and the open incidents (warn), the open ideas (quiet). */
 type ItemCount = { n: number; tone?: "warn"; label: string }
 
 function MenuLink({ item, onOpen, active, count }: { item: ShellNavItem; onOpen?: () => void; active?: boolean; count?: ItemCount }) {
@@ -232,6 +234,38 @@ function AgentWorkers({ r }: { r: HaRow }) {
   )
 }
 
+/** A working agent's other runs (#3118): the row names and opens its newest
+ *  run, each of the others has a line of its own here, lined up with the
+ *  workers, and opens that run. The first WORKER_CAP, then a count that
+ *  opens Sessions, as the workers (docs/dashboard/hub.md, Working). */
+function AgentRuns({ r }: { r: HaRow }) {
+  const all = moreRuns(r)
+  if (!all.length) return null
+  const runs = all.slice(0, WORKER_CAP)
+  const rest = all.length - runs.length
+  const cls = "flex min-h-7 items-center gap-1.5 rounded-sm px-1.5 text-xs font-normal text-(--ax-text-2) hover:bg-(--ax-surface-2) hover:text-foreground pointer-coarse:min-h-11"
+  return (
+    <ul data-slot="menu-runs" aria-label={"Other runs of " + r.name} className="mb-0.5 flex flex-col pl-[46px]">
+      {runs.map((x) => (
+        <li key={x.taskId} data-slot="menu-run" title={(x.channel ? x.channel + ": " : "") + x.line}>
+          <a href={x.href} className={cn(cls, ring)}>
+            <StateIcon state="working" className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">
+              {x.channel ? <span className="font-medium text-foreground">{x.channel}</span> : null}
+              {x.channel ? <span aria-hidden="true"> · </span> : null}
+              {x.line}
+            </span>
+            <span className="sr-only"> (Working)</span>
+          </a>
+        </li>
+      ))}
+      {rest > 0 ? (
+        <li><a href="#page=home&pane=sessions" className={cn("block rounded-sm px-1.5 py-1 text-[11.5px] font-normal text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground", ring)}>{rest} more {rest === 1 ? "run" : "runs"} in Sessions</a></li>
+      ) : null}
+    </ul>
+  )
+}
+
 function AgentWorker({ w, nodeUrl }: { w: HaWorker; nodeUrl: string }) {
   const word = workerWord(w.state)
   const who = workerWho(w)
@@ -276,7 +310,7 @@ function AgentGroup({ g, agent, owner, onPick, onFold, onMore }: { g: MenuGroup;
           {g.rows.map((r) => (
             <div key={r.id} className="contents">
               <AgentRow r={r} current={r.id === agent} owner={owner} onPick={() => onPick(r.id)} />
-              {r.state === "working" ? <AgentWorkers r={r} /> : null}
+              {r.state === "working" ? <><AgentRuns r={r} /><AgentWorkers r={r} /></> : null}
             </div>
           ))}
           {g.more ? (
@@ -298,7 +332,7 @@ function flipTheme() {
 
 /** The full side menu: header, search, the agents by state, Workspace,
  *  More (the items switched on in Settings › Layout) and the foot. */
-export function SideMenu({ view, owner, model, needs, ideas, agent, onAgent, onDone, pane = "chat", tasksView = "list", onTasksView, action, focusSearch, menu, hubHref, current, local }: SideMenuProps) {
+export function SideMenu({ view, owner, model, needs, ideas, incidents, agent, onAgent, onDone, pane = "chat", tasksView = "list", onTasksView, action, focusSearch, menu, hubHref, current, local }: SideMenuProps) {
   const [q, setQ] = useState("")
   const box = useRef<HTMLInputElement>(null)
   useEffect(() => { if (focusSearch) { box.current?.focus(); box.current?.select() } }, [focusSearch])
@@ -354,7 +388,8 @@ export function SideMenu({ view, owner, model, needs, ideas, agent, onAgent, onD
   const countOf = (id: string): ItemCount | undefined =>
     id === "needs" && needs ? { n: needs, tone: "warn", label: needs + (needs === 1 ? " thing waits" : " things wait") + " on you" }
       : id === "ideas" && ideas ? { n: ideas, label: ideas + (ideas === 1 ? " open idea" : " open ideas") }
-        : undefined
+        : id === "queue" && incidents ? { n: incidents, tone: "warn", label: incidents + (incidents === 1 ? " open incident" : " open incidents") }
+          : undefined
   return (
     <nav aria-label="Side menu" data-shell="menu" className="flex h-full min-h-0 flex-col px-4 pt-3 pb-0">
       <div className="mb-2 flex min-h-9 items-center gap-1 pr-10 has-[[data-slot=menu-action]]:pr-0">
@@ -463,7 +498,7 @@ function RailTip({ label, children }: { label: string; children: ReactNode }) {
 
 const railBtn = "relative grid size-9 place-items-center rounded-sm text-(--ax-text-2) hover:bg-(--ax-surface-2) hover:text-foreground cursor-pointer " + ring
 
-export interface SideRailProps extends Pick<SideMenuProps, "view" | "owner" | "model" | "needs" | "agent" | "onAgent" | "pane" | "menu" | "hubHref" | "current"> {
+export interface SideRailProps extends Pick<SideMenuProps, "view" | "owner" | "model" | "needs" | "incidents" | "agent" | "onAgent" | "pane" | "menu" | "hubHref" | "current"> {
   /** Opens the full menu: unfolds it on a computer, as a Sheet below 1181 px. */
   onExpand: () => void
   /** Opens the full menu with the cursor in its search box (⌘K). */
@@ -474,7 +509,7 @@ export interface SideRailProps extends Pick<SideMenuProps, "view" | "owner" | "m
  *  its face with its state icon, in the menu's groups and order with a
  *  hairline between them, then Workspace's icons and Settings. Names,
  *  states and lines are in the tooltips. */
-export function SideRail({ view, owner, model, needs, agent, onAgent, pane = "chat", onExpand, onSearch, menu, hubHref, current }: SideRailProps) {
+export function SideRail({ view, owner, model, needs, incidents, agent, onAgent, pane = "chat", onExpand, onSearch, menu, hubHref, current }: SideRailProps) {
   const nav = shellNav(view, { owner, menu, hubHref })
   const rows = model ? menuRows(model) : []
   // The rail has no room for group headers: their items follow each other.
@@ -510,7 +545,7 @@ export function SideRail({ view, owner, model, needs, agent, onAgent, pane = "ch
         <div className="mt-2 flex w-full flex-col items-center gap-0.5 border-t border-border pt-2">
           {workspace.map((item) => {
             const active = isOn(item.id, pane, current)
-            const n = item.id === "needs" ? needs ?? 0 : 0
+            const n = item.id === "needs" ? needs ?? 0 : item.id === "queue" ? incidents ?? 0 : 0
             return (
               <RailTip key={item.id} label={item.label}>
                 <a

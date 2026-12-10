@@ -287,6 +287,18 @@ Agents raise cards with the `agentx_approval` tool. They don't need anything set
      --if-silent discard --expires 2d
    ```
 
+### Client or internal
+
+The agent says whose decision it is when it raises the card, with `decision`:
+
+| `decision` | What happens |
+|---|---|
+| `client` | The decision concerns a client. Name the one client in `client`. The card reaches you as usual. |
+| `internal` | Not a client decision. Your standing approval covers it, so the card is approved at once and never reaches you. The agent is told it was approved under the standing approval, and the card shows on the Answered tab. |
+| left out | You decide, as before. |
+
+The daemon only reads this field. It never guesses whether a card is about a client. A card carries one decision, so a `client` that names several clients (such as `A, B and C`) is refused: the agent raises one card per client. A popup-only card, and one whose choices suggest none, stays with you even when marked `internal`.
+
 A card can also offer ready-made answers. The popup and `agentx approvals approve --choice` use them:
 
 | Field | Meaning |
@@ -309,7 +321,7 @@ agentx approvals request --agent helper --title "New meeting date" \
 
 When you answer yes, the agent's result message includes **Chosen:** and the approved message. The agent sends exactly that text.
 
-The daemon also accepts cards over its local API, `POST /approvals` with the fields `title`, `ask`, `recommend`, `if_silent`, `expires`, `source`, `choices`, `draft`, `say` and `context`, plus `raised_by` (the agent id). While a card from an agent is still waiting, a second card from the same agent on the same machine with the same `source` is refused, and the reply names the open card. A card from another machine of the mesh also carries `node`, that machine's name; the daemon keeps it only for a name in its peer list. `GET /approvals` lists what is waiting. `POST /approvals/checkin` starts a check-in. `POST /approvals/<id>/resolve` closes a card its own agent already handled ([When you answer in chat instead](#when-you-answer-in-chat-instead)). `POST /approvals/result` is how the machine that answered a forwarded card hands the answer back; it needs a mesh token. Answering is refused on that API on purpose.
+The daemon also accepts cards over its local API, `POST /approvals` with the fields `title`, `ask`, `recommend`, `if_silent`, `expires`, `source`, `choices`, `draft`, `say`, `context`, `decision` and `client`, plus `raised_by` (the agent id). While a card from an agent is still waiting, a second card from the same agent on the same machine with the same `source` is refused, and the reply names the open card. A card from another machine of the mesh also carries `node`, that machine's name; the daemon keeps it only for a name in its peer list. `GET /approvals` lists what is waiting. `POST /approvals/checkin` starts a check-in. `POST /approvals/<id>/resolve` closes a card its own agent already handled ([When you answer in chat instead](#when-you-answer-in-chat-instead)). `POST /approvals/result` is how the machine that answered a forwarded card hands the answer back; it needs a mesh token. Answering is refused on that API on purpose.
 
 ### When you answer in chat instead
 

@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { TEXT_MAX } from "./store"
 import { ensureColumns } from "@/storage/sqlite"
+import { ThreadStore } from "./thread-store"
 
 // --- Tracked plans: the steps of one open request (#788) ---
 //
@@ -72,6 +73,9 @@ export interface PlanStep {
   updatedAt: number
   nudges: number
   lastNudgeAt: number | null
+  /** Nudges since the agent last reported progress on its own (#3265):
+   *  each one waits longer before the next. */
+  backoff: number
   /** The step's owner said it waits until then (#1764): no nudge and no
    *  block before it; after it, the stall time counts from it. */
   waitUntil: number | null
@@ -172,6 +176,8 @@ export function ensurePlanTables(db: Database.Database): void {
   ensureColumns(db, "request_plan_steps", [["check_count", "TEXT"], ["last_count", "INTEGER"], ["last_count_at", "INTEGER"]])
   // A step that waits until a time its owner gave (#1764).
   ensureColumns(db, "request_plan_steps", [["wait_until", "INTEGER"]])
+  // The nudge back-off (#3265).
+  ensureColumns(db, "request_plan_steps", [["backoff", "INTEGER NOT NULL DEFAULT 0"]])
 }
 
 export function hasPlanTables(db: Database.Database): boolean {
@@ -193,7 +199,7 @@ function toStep(r: any): PlanStep {
     checkUrl: r.check_url ?? null, checkContains: r.check_contains ?? null, stallMinutes: r.stall_minutes ?? null,
     checkCount: r.check_count ?? null, lastCount: r.last_count ?? null, lastCountAt: r.last_count_at ?? null,
     evidence: r.evidence ?? null, note: r.note ?? null, dispatchedAt: r.dispatched_at ?? null, updatedAt: r.updated_at,
-    nudges: r.nudges, lastNudgeAt: r.last_nudge_at ?? null, notifiedAt: r.notified_at ?? null,
+    nudges: r.nudges, lastNudgeAt: r.last_nudge_at ?? null, backoff: r.backoff ?? 0, notifiedAt: r.notified_at ?? null,
     waitUntil: r.wait_until ?? null,
   }
 }
@@ -201,16 +207,39 @@ function toStep(r: any): PlanStep {
 /** Fields a step update may change, by their column. */
 const STEP_COLUMNS: Record<string, string> = {
   state: "state", agentId: "agent_id", approval: "approval", cardId: "card_id", message: "message", evidence: "evidence", note: "note",
-  dispatchedAt: "dispatched_at", updatedAt: "updated_at", nudges: "nudges", lastNudgeAt: "last_nudge_at", notifiedAt: "notified_at",
+  dispatchedAt: "dispatched_at", updatedAt: "updated_at", nudges: "nudges", lastNudgeAt: "last_nudge_at", backoff: "backoff", notifiedAt: "notified_at",
   lastCount: "last_count", lastCountAt: "last_count_at", waitUntil: "wait_until",
 }
 
 export type StepPatch = Partial<Pick<PlanStep,
-  "state" | "agentId" | "approval" | "cardId" | "message" | "evidence" | "note" | "dispatchedAt" | "updatedAt" | "nudges" | "lastNudgeAt" | "notifiedAt" | "lastCount" | "lastCountAt" | "waitUntil">>
+  "state" | "agentId" | "approval" | "cardId" | "message" | "evidence" | "note" | "dispatchedAt" | "updatedAt" | "nudges" | "lastNudgeAt" | "backoff" | "notifiedAt" | "lastCount" | "lastCountAt" | "waitUntil">>
+
+/** Plan events a reader of the request's thread needs (#2150 design v3):
+ *  they are copied to it. */
+export const THREAD_PLAN_EVENTS = [
+  "created", "replaced", "started", "dispatched", "progress", "done", "evidence", "blocked",
+  "skipped", "reassigned", "approved", "declined", "sent", "finished", "closed",
+] as const
+/** The plan check's own bookkeeping: kept in request_plan_events only. */
+export const BOOKKEEPING_PLAN_EVENTS = [
+  "count", "count-down", "count-up", "continued", "continue-capped", "continue-failed", "nudged", "nudge-held", "nudge-failed",
+  "reassign-told", "reassign-tell-failed", "owner-words-held", "owner-words-wake-failed", "owner-words-warn",
+  "send-failed", "retry", "interrupted", "approval-asked", "owner-told", "dropped",
+] as const
+/** Every plan event kind is on exactly one of the two lists: a new kind
+ *  does not compile until it is put on one. */
+export type PlanEventKind = typeof THREAD_PLAN_EVENTS[number] | typeof BOOKKEEPING_PLAN_EVENTS[number]
+
+const THREAD_KINDS: ReadonlySet<string> = new Set(THREAD_PLAN_EVENTS)
+export function isThreadPlanEvent(kind: string): boolean {
+  return THREAD_KINDS.has(kind)
+}
 
 export class PlanStore {
+  private thread: ThreadStore
   constructor(private db: Database.Database) {
     ensurePlanTables(db)
+    this.thread = new ThreadStore(db)
   }
 
   /** Record a plan for an open request. Step 1 starts active: the agent
@@ -306,9 +335,16 @@ export class PlanStore {
   }
 
   /** What happened, in order: the plan's log. */
-  event(requestId: string, step: number | null, kind: string, detail: string, now: number): void {
-    this.db.prepare("INSERT INTO request_plan_events (request_id, step, at, kind, detail) VALUES (?, ?, ?, ?, ?)")
-      .run(requestId, step, now, kind, detail.replace(/\s+/g, " ").trim().slice(0, DETAIL_MAX))
+  event(requestId: string, step: number | null, kind: PlanEventKind, detail: string, now: number): void {
+    const text = detail.replace(/\s+/g, " ").trim().slice(0, DETAIL_MAX)
+    // A kind a reader needs goes on the request's thread too, in the same
+    // transaction (#2150): one log to read, the sweep's own bookkeeping
+    // stays here only.
+    this.db.transaction(() => {
+      this.db.prepare("INSERT INTO request_plan_events (request_id, step, at, kind, detail) VALUES (?, ?, ?, ?, ?)")
+        .run(requestId, step, now, kind, text)
+      if (isThreadPlanEvent(kind)) this.thread.planEvent(requestId, step, kind, text, now)
+    })()
   }
 
   /** Turns started on their own for a goal today (#1568): how many,

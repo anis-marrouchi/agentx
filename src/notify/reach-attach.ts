@@ -5,6 +5,7 @@ import {
   ChannelWatch, escalateUnseen, firstStop, ladderStops, PresenceStore, ReachMarks, stopChannel, stopChat, turnSurface,
   type ChannelHealth, type ReachSettings,
 } from "./reach"
+import { mainChannel, ownerAddress, ownerStops, type MainChannel } from "./main-channel"
 
 // --- Reach, as the daemon runs it (#1138 step B) ---
 //
@@ -41,6 +42,8 @@ export interface ReachDeps {
   idleSeconds?: () => Promise<number | null>
   focus?: () => Promise<boolean | null>
   inCall?: () => string | null
+  /** The agents of the owner's open live voice talks (#3181). */
+  talks?: () => string[]
   log: (msg: string) => void
   now?: () => number
 }
@@ -53,6 +56,11 @@ export interface AttachedReach {
    *  to the caller's default. */
   firstStop(): { channel: string; chatId: string } | null
   tick(): Promise<void>
+  /** The one channel the owner is on now (#3181): voice, desktop, phone, else telegram. */
+  mainChannel(): MainChannel
+  /** The owner address for a message "to the owner" (#3181 PR 2), with the
+   *  main channel it was picked for; null when no owner address is up. */
+  ownerAddress(opts?: { media?: boolean }): { channel: string; chatId: string; main: MainChannel } | null
   view(): Promise<ReachView>
   detach(): void
 }
@@ -65,6 +73,7 @@ export interface ReachView {
   computer: { idleSeconds: number | null } | null
   focus: boolean | null
   inCall: string | null
+  mainChannel: MainChannel
   ladder: { enabled: boolean; escalateAfterMinutes: number; stops: string[] }
   channels: Record<string, ChannelHealth & { since?: number }>
 }
@@ -75,6 +84,11 @@ export function attachReach(deps: ReachDeps): AttachedReach {
   const presence = new PresenceStore(deps.db, now)
   const up = (ch: string) => deps.channels.health(ch).up
   const stops = () => ladderStops(deps.settings(), deps.told(), deps.channels.has)
+  const main = (): MainChannel => {
+    let talks: string[] = []
+    try { talks = deps.talks?.() ?? [] } catch (e: any) { deps.log(`[reach] open talks not read: ${e?.message ?? e}`) }
+    return mainChannel({ talks, presence: presence.list(), now: now() })
+  }
   // A notice that a channel is down must not go to that channel: then it
   // goes to the first address on the ladder that is up, ladder on or off.
   const notice = (channel: string, reason: string) => {
@@ -146,6 +160,13 @@ export function attachReach(deps: ReachDeps): AttachedReach {
         send: (stop, row, text) => deps.send(stopChannel(stop), stopChat(stop), text, row),
       }))
     },
+    mainChannel: main,
+    ownerAddress(opts) {
+      const m = main()
+      const record = (deps.told().record ?? []).filter((s) => deps.channels.has(stopChannel(s)))
+      const to = ownerAddress({ main: m, stops: ownerStops(stops(), record), up, media: opts?.media })
+      return to ? { ...to, main: m } : null
+    },
     async view() {
       const surfaces = presence.list()
       const s = deps.settings()
@@ -157,6 +178,7 @@ export function attachReach(deps: ReachDeps): AttachedReach {
         computer: deps.idleSeconds ? { idleSeconds: await deps.idleSeconds().catch(() => null) } : null,
         focus: deps.focus ? await deps.focus().catch(() => null) : null,
         inCall: deps.inCall?.() ?? null,
+        mainChannel: main(),
         ladder: { enabled: s.enabled, escalateAfterMinutes: s.escalateAfterMinutes, stops: stops() },
         channels: Object.fromEntries(Object.entries(channels).map(([n, h]) => [n, h.up ? h : { ...h, since: watch.downSince(n) }])),
       }

@@ -1,0 +1,46 @@
+import { JOB_STATES, type JobState } from "./store"
+
+// --- The job state machine (#3194 section 10) ---
+//
+// One table: for each job state, the states a job may move to next. It
+// is plain data, so the Jobs page, the CLI and the tests read the same
+// table. A job with no state yet (a row just opened, or an owner request
+// before any run declared) may move to any state.
+//
+// In this first step the table is a guard in shadow: every move is still
+// written, and each one is logged in `job_events` with whether the table
+// allows it (src/jobs/outbox.ts). The moves the table would refuse are
+// the input for the next step, where one `transition()` enforces it.
+
+export const JOB_MOVES: Readonly<Record<JobState, readonly JobState[]>> = {
+  // A run is on it: it ends with a state, or the daemon finds it stalled.
+  working: ["continue", "waiting", "blocked", "stalled", "done", "dropped"],
+  // Work left: the resume run moves it to working.
+  continue: ["working", "stalled", "done", "dropped"],
+  // On someone or a fact: the event or the check time brings a run.
+  waiting: ["working", "stalled", "done", "dropped"],
+  // Needs a decision: the requester answers, or drops it.
+  blocked: ["working", "stalled", "done", "dropped"],
+  // Found with no run, no wake, no waiter: resumed or closed.
+  stalled: ["working", "done", "dropped"],
+  // Final: only a reopen (requester or owner, with a reason).
+  done: ["working"],
+  dropped: ["working"],
+}
+
+export type MoveCheck = { allowed: true } | { allowed: false; why: string }
+
+/** Does the table allow a move from `from` to `to`? `null` is a row with
+ *  no job state: from it any move is allowed, and a move back to it
+ *  (the row reads its request state again) is allowed too. */
+export function checkMove(from: string | null, to: string | null): MoveCheck {
+  if (from === null || to === null) return { allowed: true }
+  if (!isJobState(from)) return { allowed: false, why: `"${from}" is not a job state` }
+  if (!isJobState(to)) return { allowed: false, why: `"${to}" is not a job state` }
+  if (from === to) return { allowed: true }
+  return JOB_MOVES[from].includes(to) ? { allowed: true } : { allowed: false, why: `${from} → ${to} is not in the job state table` }
+}
+
+export function isJobState(s: string): s is JobState {
+  return (JOB_STATES as readonly string[]).includes(s)
+}

@@ -6,10 +6,17 @@ const queue: IncidentLite = { id: "queue.held@2026-12-09T15:01:00Z", name: "queu
 
 describe("incident toasts", () => {
   it("says what is wrong and who has it", () => {
-    expect(toastText(disk)).toEqual({ id: disk.id, title: "Disk space low", body: "3.1 GB free on /\ndevops-agent is handling it", tone: "warning" })
+    expect(toastText(disk)).toEqual({ id: disk.id, title: "Disk space low", body: "3.1 GB free on /\ndevops-agent is handling it\nDelete or move large files to free space.", tone: "warning" })
     expect(toastText(queue).tone).toBe("error")
     expect(toastText(queue).body).toContain("No agent has it: no agent listens for queue.held")
     expect(toastText({ ...disk, status: "handled", owner: { kind: "handled", agentId: "devops-agent" } }).body).toContain("devops-agent fixed it")
+  })
+
+  it("says what to do for a channel down (#3182)", () => {
+    const ch: IncidentLite = { id: "channel.down@2026-12-09T15:02:00Z", name: "channel.down", summary: "whatsapp down (logged out)", status: "unhandled", owners: [], why: "no agent listens for channel.down" }
+    const t = toastText(ch)
+    expect(t.title).toBe("A channel is down")
+    expect(t.body.split("\n")).toEqual(["whatsapp down (logged out)", "No agent has it: no agent listens for channel.down", "Messages on it are not sent until it is back: fix the reason above (often a login to renew)."])
   })
 
   it("shows new ones, leaves unchanged ones, removes cleared ones", () => {

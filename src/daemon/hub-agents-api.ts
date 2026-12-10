@@ -8,8 +8,8 @@
 import type { IncomingMessage, ServerResponse } from "http"
 import { listInbox } from "@/approvals/inbox"
 import { readOwnerList, type OwnerList } from "@/desk/owner-list"
-import { hubAgentRows, type HaModel, type HaNeed, type HaWorker } from "./ui/pages/hub-agents"
-import { liveWorkCount, ltPlain, ltTitle, type LtNode, type LtTask } from "./ui/pages/wall-tree"
+import { haChannelLabel, haRunAt, hubAgentRows, type HaLiveRun, type HaModel, type HaNeed, type HaWorker } from "./ui/pages/hub-agents"
+import { liveWorkCount, ltNodeCounts, ltPlain, ltTitle, type LtNode, type LtTask } from "./ui/pages/wall-tree"
 import { ltRunIndex, ltWorkersOf } from "./ui/pages/wall-tree-workers"
 
 /** What waits on the owner, one entry per item, with the agent that asks.
@@ -37,11 +37,36 @@ export function hubWaitingCount(owner: OwnerList): number {
 
 /** The rows, from a live snapshot's nodes (board-dashboard's buildLiveSnapshot, quick).
  *  `waiting` is Waiting on you's number, the one the desktop shows. */
-export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { at: string; waiting: number } {
+export function hubAgentsFor(nodes: LtNode[], node: { url: string; name: string }, now: number, dayStart: number, root = process.cwd()): HaModel & { runs: HaLiveRun[]; at: string; waiting: number } {
   const title = (t: LtTask) => ltTitle(t, null)
   const owner = readOwnerList({ root }, node)
   const model = hubAddWorkers(hubAgentRows(nodes || [], hubNeeds(root, node, owner), now, dayStart, title, ltPlain, liveWorkCount(nodes || [])), nodes || [], now, title)
-  return { ...model, waiting: hubWaitingCount(owner), at: new Date(now).toISOString() }
+  return { ...model, runs: hubRunsFor(nodes || [], node.url, now, title), waiting: hubWaitingCount(owner), at: new Date(now).toISOString() }
+}
+
+/** Every run going on every machine whose runs count (ltNodeCounts, as the
+ *  Working count), newest first. Unlike hubAgentRows, an agent id two
+ *  machines share keeps the runs of both: the phone listed only this
+ *  computer's (#3119). `here` is this computer's URL. */
+export function hubRunsFor(nodes: LtNode[], here: string, now: number, title: (t: LtTask) => string): HaLiveRun[] {
+  const self = here.replace(/\/+$/, "")
+  const out: HaLiveRun[] = []
+  for (const n of nodes) {
+    if (!n || !ltNodeCounts(n)) continue
+    const url = String(n.url || "").replace(/\/+$/, "")
+    for (const a of n.agents || []) {
+      for (const t of (a?.runningTasks || []).filter(Boolean)) {
+        const chatId = String(t.chatId || "")
+        const at = haRunAt(t)
+        out.push({
+          taskId: String(t.id || ""), agentId: a.id, agentName: String(a.name || a.id), node: String(n.name || n.url || ""), nodeUrl: url,
+          from: chatId.startsWith("app:") ? "phone" : url === self ? "desktop" : "mesh",
+          channel: haChannelLabel(t.channel), chatId, line: title(t).slice(0, 140), ageMs: at ? Math.max(0, now - at) : -1, at,
+        })
+      }
+    }
+  }
+  return out.sort((x, y) => y.at - x.at)
 }
 
 /** Each working row's workers (#2145), as the old Hub's live tree finds

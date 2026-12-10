@@ -14,7 +14,7 @@ import type { ShellNavItem } from "../shell"
 
 export { haStateWord, type HaAsk, type HaModel, type HaOpen, type HaRow, type HaState, type HaWorker } from "../../daemon/ui/pages/hub-agents"
 import type { HaWorker } from "../../daemon/ui/pages/hub-agents"
-import { runHref } from "./latest"
+import { chatHref, runHref } from "./latest"
 
 /** The agent rows, grouped by state (board-dashboard.ts). */
 export const HUB_AGENTS_URL = "/api/admin/hub/agents"
@@ -155,7 +155,15 @@ export function workerWord(s: HaWorker["state"]): string {
 export function workerHref(w: HaWorker, nodeUrl: string): string {
   if (w.taskId && w.agentId) return runHref({ id: w.agentId, taskId: w.taskId, nodeUrl: w.nodeUrl || nodeUrl })
   if (w.workflowId) return "#page=workflows&w-open=" + encodeURIComponent(w.workflowId)
-  return w.agentId ? "#page=chat&agent=" + encodeURIComponent(w.agentId) : ""
+  return w.agentId ? chatHref(w.agentId) : ""
+}
+
+/** A working agent's other runs going (#3118), each with the link to its
+ *  own run: the row opens the newest, these open the rest. */
+export function moreRuns(r: Pick<HaRow, "id" | "nodeUrl" | "more">): { taskId: string; href: string; channel: string; line: string }[] {
+  return (r.more ?? []).filter((x) => x && x.taskId).map((x) => ({
+    taskId: x.taskId, href: runHref({ id: r.id, taskId: x.taskId, nodeUrl: r.nodeUrl }), channel: x.channel, line: x.line || "A run",
+  }))
 }
 
 /** Who a worker is, in words: its agent and, on another machine, which. */

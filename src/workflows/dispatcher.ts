@@ -1348,6 +1348,7 @@ export class WorkflowDispatcher {
     }
 
     // --- phase 3 (guarded): persist result + side effects ---
+    let stopped = false
     await this.commit(runId, async () => {
       const fresh = this.runs.get(runId)
       if (!fresh) return
@@ -1432,7 +1433,29 @@ export class WorkflowDispatcher {
       // Success path — fold output, join-gate, enqueue successors.
       const output: Record<string, unknown> = result.output ?? {}
       const newContext: Record<string, Record<string, unknown>> = { ...fresh.context, [nodeId]: output }
-      const { nextPending } = nextNodes({ workflow, fromNodeId: nodeId, selectedPort: result.port })
+      // A branch or rule that picked no port, or a port with no edge, stops
+      // the run (#3203). No port is checked before nextNodes: an edge
+      // without a fromPort would otherwise match the empty port.
+      const routes = node.type === "branch" || node.type === "rule"
+      const { nextPending } = routes && !result.port
+        ? { nextPending: [] as string[] }
+        : nextNodes({ workflow, fromNodeId: nodeId, selectedPort: result.port })
+      if (routes && nextPending.length === 0) {
+        const why = result.port
+          ? `stopped: ${nodeId} picked "${result.port}", which leads nowhere`
+          : `stopped: ${nodeId} matched no case and has no default, which leads nowhere`
+        const statusUpdate = fresh.status === "running" ? ("failed" as const) : undefined
+        this.runs.recordExecution({
+          runId,
+          entry: { at: now, nodeId, inputKeys, status: "failed", output, idempotencyKey: key, note: why, ...timing() },
+          nextPending: [],
+          status: statusUpdate,
+          context: newContext,
+        })
+        this.emitRunEvent({ runId, workflowId: workflow.id, nodeId, phase: "failed", status: statusUpdate ?? fresh.status, note: why })
+        stopped = true
+        return
+      }
 
       const readyNext: string[] = []
       const joinCounters: Record<string, string[]> = { ...(fresh.joinCounters ?? {}) }
@@ -1486,6 +1509,19 @@ export class WorkflowDispatcher {
       // A child run that ended here reports to its parent from settle(),
       // the one place every ending passes through (#1905).
     })
+    if (stopped) await this.tellStopped(runId)
+  }
+
+  /** A top-level run stopped by a port with nowhere to go (#3203): tell
+   *  the owner once, with the same summary a follow-up run gets from
+   *  settle(). Follow-up and child runs are left to settle(). */
+  private async tellStopped(runId: string): Promise<void> {
+    let run = this.runs.get(runId)
+    if (!run || run.status !== "failed" || run.meta?.followUp || run.parentRunId || run.meta?.endNotifiedAt) return
+    run = this.runs.setMeta(runId, { endNotifiedAt: new Date().toISOString() }) ?? run
+    if (!this.onRunEnded) return
+    try { await this.onRunEnded(run, this.store.get(run.workflowId)) }
+    catch (e: any) { this.log(`[workflow:${run.workflowId}] stop notice for ${runId} failed: ${e?.message ?? e}`) }
   }
 
   // ---------------- Follow-up (#788) ----------------

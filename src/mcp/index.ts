@@ -12,7 +12,7 @@ import { describeScreen, type ScreenView } from "@/daemon/screen-api"
 import { describeComputer } from "@/daemon/computer-api"
 import type { QueueView } from "@/voice/speaking-queue"
 import { resolve } from "path"
-import { busyText, callerHeaders } from "@/calls/service"
+import { busyText, callerHeaders, QUIET_NOTE } from "@/calls/service"
 import { SITUATION_TOOL, SITUATION_TOOL_DESCRIPTION, SITUATION_TOOL_ENV, SITUATION_TOOL_SCHEMA } from "@/situations/tool"
 import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_SCHEMA } from "@/situations/sources-tool"
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
@@ -269,7 +269,8 @@ async function runningIntentPath(): Promise<{ path?: string[]; graphWeight?: num
 function postingAgentId(channel: string, args: Record<string, unknown>): string | undefined {
   const named = args.agentId as string | undefined
   if (named) return named
-  return channel === "gitlab" ? process.env.AGENTX_AGENT_ID || undefined : undefined
+  // To the owner, the running agent: its told row and a voice talk name it (#3181).
+  return channel === "gitlab" || channel === "owner" ? process.env.AGENTX_AGENT_ID || undefined : undefined
 }
 
 /** Test seams. `_reset…` drops the memoized value so a caller can change
@@ -541,21 +542,34 @@ const TOOLS = [
   {
     name: "agentx_send",
     description:
-      "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
+      "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). " +
+      "To send the OWNER something (a result, a picture, a question) use channel 'owner' and no chatId: the daemon sends it where he is now (a live voice talk, the desktop, the phone app, else Telegram) and says where it went. Do not pick his channel yourself. " +
+      "For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
     inputSchema: {
       type: "object" as const,
       properties: {
         channel: {
           type: "string",
-          description: "Target channel: telegram, whatsapp, gitlab, discord",
+          description: "Target channel: owner (where the owner is now), telegram, whatsapp, gitlab, discord",
         },
         chatId: {
           type: "string",
-          description: 'Chat ID. Telegram: numeric ("-1001234567890"). GitLab: "group/project:issue:123". WhatsApp: "+phone@s.whatsapp.net".',
+          description: 'Chat ID; leave it out for channel "owner". Telegram: numeric ("-1001234567890"). GitLab: "group/project:issue:123". WhatsApp: "+phone@s.whatsapp.net".',
         },
         text: {
           type: "string",
-          description: "Message text to send",
+          description: "Message text to send (with media: the caption).",
+        },
+        media: {
+          type: "object",
+          description: "Optional file to send with it: {type: image|document|audio|video, url (https or a local file path), caption?, fileName?}.",
+          properties: {
+            type: { type: "string", enum: ["image", "document", "audio", "video"] },
+            url: { type: "string" },
+            caption: { type: "string" },
+            fileName: { type: "string" },
+          },
+          required: ["type", "url"],
         },
         agentId: {
           type: "string",
@@ -907,7 +921,8 @@ const TOOLS = [
       type: "object" as const,
       properties: {
         reason: { type: "string", description: "Why you are calling, in one line (at most 200 characters)." },
-        urgency: { type: "string", enum: ["normal", "urgent"], description: "Default normal: held as a missed call during Focus." },
+        urgency: { type: "string", enum: ["normal", "urgent", "critical"], description: "Default normal: held as a missed call during Focus. In quiet hours (the owner asleep, default 23:00–07:00 Tunis) every call is held until they end, urgent too; only critical rings, and needs criticalReason." },
+        criticalReason: { type: "string", description: "With urgency critical: why this cannot wait until the owner is awake. Logged." },
         cancel: { type: "boolean", description: "true: withdraw your call that is still waiting or ringing. No reason needed." },
       },
     },
@@ -1061,7 +1076,7 @@ const TOOLS = [
     description:
       "Ask the operator for a yes/no decision by raising a decision card in their Approvals inbox, instead of asking in chat. " +
       "Lead with your recommendation. Every card expires: say what should happen if nobody answers (if_silent). " +
-      "You get a message with the result when it is decided or expires. You cannot approve anything with this tool. " +
+      "You get a message with the result when it is decided or expires. You cannot approve anything with this tool, except that a card you mark decision:'internal' (not a client decision) is approved under the owner's standing approval. " +
       "Actions: create (default), status, resolve. " +
       "If the operator answers the same question in chat and you act on it, close your card with resolve (id and reason, e.g. 'approved in chat, done'), so it is not asked again. " +
       "A no on a card whose action you already carried out does not undo it by itself: ask the requester one clear question first. " +
@@ -1079,6 +1094,8 @@ const TOOLS = [
         source: { type: "string", description: "create: link to the draft, PR or issue." },
         choices: { type: "array", items: { type: "string" }, description: "create, optional: 1-3 ready-made answers the operator picks from (e.g. three free meeting slots). A yes then carries the pick." },
         followup: { type: "string", enum: ["resurface", "bring-back", "weekly", "cleanup"], description: "create, optional: mark a follow-up card (a parked item coming back, an expired ask brought back, the weekly card, the clean-up card). Follow-up cards share a budget of 5 a day, at most 3 resurface; past it the card is refused until tomorrow." },
+        decision: { type: "string", enum: ["client", "internal"], description: "create: whose decision it is. client: it concerns a client (give client); it reaches the operator. internal: not a client decision; it is approved at once under the owner's standing approval and does not reach the operator. Left out: the operator decides. One decision per card: raise one card per client." },
+        client: { type: "string", description: "create, with decision client: the one client's name. A list of clients is refused." },
         draft: { type: "string", description: "create, optional: a suggested message the operator may edit before approving. {choice} is replaced by the pick. On yes you get the final text: send exactly that." },
         say: { type: "string", description: "create, optional: one short line the Mac popup speaks (max 160 characters). Default: the title." },
         context: { type: "string", description: "create, optional: a few lines of background shown above the question, e.g. what the other person said (max 600 characters)." },
@@ -1219,7 +1236,8 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["accept", "wait", "done", "decline", "step", "promise", "describe", "qa", "list", "goals", "goal", "flow", "standing", "project"], description: "list (default), accept, wait, done, decline, step, promise, describe, qa, goals, goal (one goal record: see goalAction), flow (the daily flow rate: requests closed out of those asked, per day), standing (mark a recurring order: see number) or project (move a request to a project: see project)." },
+        action: { type: "string", enum: ["accept", "wait", "done", "decline", "step", "promise", "describe", "qa", "list", "goals", "goal", "flow", "standing", "project", "read"], description: "list (default), accept, wait, done, decline, step, promise, describe, qa, goals, goal (one goal record: see goalAction), flow (the daily flow rate: requests closed out of those asked, per day), standing (mark a recurring order: see number), project (move a request to a project: see project) or read (a request's thread: hand-off answers, plan events, messages; give id, and after: the last id you read)." },
+        after: { type: "number", description: "read, optional: the last thread id you read; only newer rows come back (at most 50). Default 0, the start." },
         project: { type: "string", description: "project: the project the request belongs to, as its key (such as group/project), or \"none\" for No project. Any agent may move any request, open or closed; pass id for one that is not this turn's." },
         number: { type: "string", description: "standing: the id of the tracked number (agentx_numbers) that proves each period. Its rhythm is the order's." },
         cron: { type: "string", description: "standing, optional: the id of the cron that runs the work." },
@@ -1768,6 +1786,8 @@ async function handleToolCall(
       let channel = args.channel as string | undefined
       let chatId = args.chatId as string | undefined
       let text = args.text as string | undefined
+      // To the owner the daemon picks the chat (#3181 PR 2).
+      if (channel === "owner" && !chatId) chatId = "main"
 
       // Elicit missing required params
       if (!channel || !chatId || !text) {
@@ -1796,7 +1816,7 @@ async function handleToolCall(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // An agent's own message in the chat: it counts as its reply (#1892).
-        body: JSON.stringify({ channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true, ...(args.new === true ? { told: { new: true } } : {}) }),
+        body: JSON.stringify({ channel, chatId, text, ...(args.media ? { media: args.media } : {}), agentId: postingAgentId(channel, args), countsAsReply: true, ...(args.new === true ? { told: { new: true } } : {}) }),
       })
       const data = await res.json().catch(() => ({})) as any
       // Never "ok" in place of a missing ID: that hid lost GitLab notes (#984).
@@ -2035,11 +2055,12 @@ async function handleToolCall(
       const res = await daemonFetch(`${daemonUrl()}/calls`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...callerHeaders() },
-        body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency }),
+        body: JSON.stringify({ agentId, reason: args.reason, urgency: args.urgency, criticalReason: args.criticalReason }),
       })
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Call not placed: ${data?.error || `HTTP ${res.status}`}` }] }
-      const how = data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
+      const how = data.call?.note === QUIET_NOTE ? `It did not ring: ${data.call.ringWhy}. It rings by itself then; do not call again. If a message will do, withdraw it (cancel: true) and send the message.`
+        : data.rang === "widget" && data.call?.ringOn === "phone" ? "The owner is away from the Mac, so it is ringing on their phone (and on the desktop orb). When they answer you will be asked to open the conversation."
         : data.rang === "widget" ? `It is ringing on the owner's ${data.call?.ringOn === "orb" ? "desktop orb" : "desktop widget"}. When they answer you will be asked to open the conversation.`
         : data.rang === "notify" ? "The desktop widget is not running, so it is ringing on the owner's phone instead."
         : data.rang === "waiting" && data.busy ? `${busyText(data.busy)} If a message will do, withdraw the call (cancel: true) and send the message.`

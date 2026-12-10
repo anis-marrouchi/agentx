@@ -10,8 +10,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { apiGet } from "../api"
+import { buildHash } from "../router"
 import { settingsHash } from "./address"
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, cn } from "../ui"
+import { Button, buttonVariants, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, cn } from "../ui"
 import {
   INSTRUCTIONS_MAX, PERMISSIONS, RESTART_CMD, agentPatch, alsoLines, changedFields, draftValue, fieldLabel, isChanged, restartWords, savedValue, showValue,
   type AgentConfig, type AgentDraft, type AgentField, type AgentState,
@@ -55,6 +56,7 @@ export function AgentOverview({ agent: a, state, draft, setDraft }: Props) {
       <SettingsGroup pane={PANE} title="Identity">
         {row("name", "name", text("name", "Display name"))}
         {row("triggerWords", "wake", text("triggerWords", "Wake words", true))}
+        <SettingsRow pane={PANE} row="work" control={<AgentWorkLinks id={a.id} />} />
       </SettingsGroup>
       <SettingsGroup pane={PANE} title="Engine" help="What runs this agent. The model and tool permissions apply after a daemon restart.">
         {row("tier", "engine", (
@@ -118,6 +120,14 @@ export function AgentOverview({ agent: a, state, draft, setDraft }: Props) {
       <DeleteDialog open={deleting} onOpenChange={setDeleting} agent={a} />
     </div>
   )
+}
+
+/** Its tasks and what it waits on you for, filtered to it (#3189). */
+export function AgentWorkLinks({ id }: { id: string }) {
+  const link = (pane: string, text: string) => (
+    <a href={buildHash({ page: "home", pane, by: id })} data-agent-work={pane} className={buttonVariants({ variant: "outline", size: "sm" })}>{text}</a>
+  )
+  return <>{link("tasks", "Tasks")}{link("waiting", "Waiting on you")}</>
 }
 
 function ReviewDialog({ open, onOpenChange, agent: a, state, draft, onSaved, onFailed }: {

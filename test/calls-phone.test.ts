@@ -18,6 +18,8 @@ type Notice = { title: string; message: string; urgent: boolean; from: string; r
 
 let now: number
 let cfg: CallsConfig
+/** The clock here sits inside quiet hours (#3256), which have their own tests. */
+const awake = (c: CallsConfig): CallsConfig => ({ ...c, quietHours: { ...c.quietHours, enabled: false } })
 let notices: Notice[]
 let inFocus: boolean
 let summarizedIn: Array<{ channel: string | null; chatId: string | null }>
@@ -31,7 +33,7 @@ beforeEach(() => {
   summarizedIn = []
   const deps: CallDeps = {
     store: new CallStore(new Database(":memory:")),
-    config: () => cfg,
+    config: () => awake(cfg),
     agentName: (id) => ({ writer: "Writer", ops: "Ops" } as Record<string, string>)[id] ?? null,
     isRunningTurn: (id, p) => p.taskId === `task-${id}`,
     alert: async (n) => { notices.push(n) },

@@ -2,6 +2,207 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.415.0](https://github.com/anis-marrouchi/agentx/compare/v0.414.4...v0.415.0) (2026-12-10)
+
+
+### Features
+
+* **approvals:** cards say client or internal; internal ones use the standing approval ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3277](https://github.com/anis-marrouchi/agentx/issues/3277)) ([2364540](https://github.com/anis-marrouchi/agentx/commit/2364540ba0402aa34aa290db96d50f757764de84))
+* **reach:** send to the owner's main channel, agents no longer pick it ([#3181](https://github.com/anis-marrouchi/agentx/issues/3181)) ([#3196](https://github.com/anis-marrouchi/agentx/issues/3196)) ([c32a8e2](https://github.com/anis-marrouchi/agentx/commit/c32a8e29071cdc2a6264a4329a904847e77a894d))
+
+
+### Bug Fixes
+
+* **hub:** same title from two agents stays two rows; a passed schedule's agent is told once ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3282](https://github.com/anis-marrouchi/agentx/issues/3282)) ([1195e1e](https://github.com/anis-marrouchi/agentx/commit/1195e1e3dffe83373c20ab6b174818059fe4133d))
+* **improve:** trim tidy run logs on the run's own clock, not the wall clock ([#3281](https://github.com/anis-marrouchi/agentx/issues/3281)) ([2b4dc02](https://github.com/anis-marrouchi/agentx/commit/2b4dc027109cc8315f5f2233152600afa66d1de5))
+* **jobs:** a job-full run does not hand over again ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3284](https://github.com/anis-marrouchi/agentx/issues/3284)) ([f2391d5](https://github.com/anis-marrouchi/agentx/commit/f2391d5085363cd99cfc5fdd432212b9ed889712))
+
+## [0.414.4](https://github.com/anis-marrouchi/agentx/compare/v0.414.3...v0.414.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** Waiting on you says what each item is, by topic, copies once ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3276](https://github.com/anis-marrouchi/agentx/issues/3276)) ([7a4b02f](https://github.com/anis-marrouchi/agentx/commit/7a4b02fd91c89ce293f3a184c4b19b906e80b74d))
+* **memory:** prune trims run logs against its own now, not the wall clock ([#3280](https://github.com/anis-marrouchi/agentx/issues/3280)) ([2673125](https://github.com/anis-marrouchi/agentx/commit/2673125fb25bad32cc018f639cf86ffe750a37b7))
+* **notify:** demo daemons never tell the owner; hand-off alert names the machine in plain words ([#3171](https://github.com/anis-marrouchi/agentx/issues/3171)) ([#3172](https://github.com/anis-marrouchi/agentx/issues/3172)) ([7b9e290](https://github.com/anis-marrouchi/agentx/commit/7b9e29045b7d169d32ac51c68b9df380120ba11c))
+
+## [0.414.3](https://github.com/anis-marrouchi/agentx/compare/v0.414.2...v0.414.3) (2026-12-10)
+
+
+### Performance Improvements
+
+* **requests:** lean plan-nudge, pr-due, overdue and no-due wakes hand over to a full run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) cut 2b) ([#3274](https://github.com/anis-marrouchi/agentx/issues/3274)) ([028e91e](https://github.com/anis-marrouchi/agentx/commit/028e91eb7acfc1ec33d6e89cf9e692ff73a4d42e))
+
+## [0.414.2](https://github.com/anis-marrouchi/agentx/compare/v0.414.1...v0.414.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **jobs:** fewer wake and nudge runs: owner wakes share a run, nudges back off, batch time kept ([#3265](https://github.com/anis-marrouchi/agentx/issues/3265)) ([#3272](https://github.com/anis-marrouchi/agentx/issues/3272)) ([d300067](https://github.com/anis-marrouchi/agentx/commit/d300067d89c2e8f9302890c2da66d810387c9834))
+
+## [0.414.1](https://github.com/anis-marrouchi/agentx/compare/v0.414.0...v0.414.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **jobs:** lean job wakes hand real work over to a full run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) cut 2) ([#3270](https://github.com/anis-marrouchi/agentx/issues/3270)) ([2e8bece](https://github.com/anis-marrouchi/agentx/commit/2e8bece56eef5781db6064f4fee3f1786951ca21))
+
+## [0.414.0](https://github.com/anis-marrouchi/agentx/compare/v0.413.0...v0.414.0) (2026-12-10)
+
+
+### Features
+
+* **calls:** quiet hours hold agent calls 23:00–07:00 Tunis, ring at 07:00 ([#3256](https://github.com/anis-marrouchi/agentx/issues/3256)) ([#3257](https://github.com/anis-marrouchi/agentx/issues/3257)) ([20b0ce3](https://github.com/anis-marrouchi/agentx/commit/20b0ce3dfab0f958502a052c80753bfdffbef558))
+* **requests:** request thread and request_id on hand-offs ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150) PR A) ([#3252](https://github.com/anis-marrouchi/agentx/issues/3252)) ([1eec49b](https://github.com/anis-marrouchi/agentx/commit/1eec49bbb8970b66e96dbc4532effada96fbc572))
+
+
+### Bug Fixes
+
+* **requests:** the owner's no on a step's card goes on the request thread ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150)) ([#3254](https://github.com/anis-marrouchi/agentx/issues/3254)) ([570f324](https://github.com/anis-marrouchi/agentx/commit/570f3249af99512a9ae1ce19973c118221374cd8))
+
+## [0.413.0](https://github.com/anis-marrouchi/agentx/compare/v0.412.0...v0.413.0) (2026-12-10)
+
+
+### Features
+
+* **routing:** show what each redo was in agentx routing check ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3250](https://github.com/anis-marrouchi/agentx/issues/3250)) ([73fb436](https://github.com/anis-marrouchi/agentx/commit/73fb436a0af14aa44546b584f5dc4032080466f5))
+
+## [0.412.0](https://github.com/anis-marrouchi/agentx/compare/v0.411.1...v0.412.0) (2026-12-10)
+
+
+### Features
+
+* **phone:** Working lists every run of every machine, with All / Phone / Desktop / Mesh chips ([#3119](https://github.com/anis-marrouchi/agentx/issues/3119)) ([#3246](https://github.com/anis-marrouchi/agentx/issues/3246)) ([25393ac](https://github.com/anis-marrouchi/agentx/commit/25393acf688e5470bae981857efadc6862fb3351))
+
+## [0.411.1](https://github.com/anis-marrouchi/agentx/compare/v0.411.0...v0.411.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** Working menu opens hand-off runs and lists every run ([#3118](https://github.com/anis-marrouchi/agentx/issues/3118)) ([#3245](https://github.com/anis-marrouchi/agentx/issues/3245)) ([98360ec](https://github.com/anis-marrouchi/agentx/commit/98360ec073f566a8aa565ef3fe16bb057b2cf58d))
+
+## [0.411.0](https://github.com/anis-marrouchi/agentx/compare/v0.410.4...v0.411.0) (2026-12-09)
+
+
+### Features
+
+* **channels:** Slack who-may-write field in Settings and a doctor check ([#2118](https://github.com/anis-marrouchi/agentx/issues/2118) PR 2) ([#3232](https://github.com/anis-marrouchi/agentx/issues/3232)) ([bb23dd6](https://github.com/anis-marrouchi/agentx/commit/bb23dd6a19a619d87126ce9e5cd4b672769a0eaf))
+* **hub:** UI by default for data-shaped Hub chat answers, labelled made-up examples ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) step 2 PR 2) ([#3217](https://github.com/anis-marrouchi/agentx/issues/3217)) ([31de300](https://github.com/anis-marrouchi/agentx/commit/31de300962d682c6ad8a5b5cd368d86eac0b6eb2))
+
+## [0.410.4](https://github.com/anis-marrouchi/agentx/compare/v0.410.3...v0.410.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **usage:** read usage data from the daemon's folder, not cwd ([#3234](https://github.com/anis-marrouchi/agentx/issues/3234)) ([#3235](https://github.com/anis-marrouchi/agentx/issues/3235)) ([61d0a78](https://github.com/anis-marrouchi/agentx/commit/61d0a78f93f71678a66481a88cb656d3c694f2a2))
+
+## [0.410.3](https://github.com/anis-marrouchi/agentx/compare/v0.410.2...v0.410.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **incidents:** incident wake takes an extra slot past the owner's busy run ([#3208](https://github.com/anis-marrouchi/agentx/issues/3208)) ([5da7d2b](https://github.com/anis-marrouchi/agentx/commit/5da7d2b4603468410fa264a88fda1e818509e24a))
+* **incidents:** send again an incident wake a daemon restart lost ([#3177](https://github.com/anis-marrouchi/agentx/issues/3177)) ([#3220](https://github.com/anis-marrouchi/agentx/issues/3220)) ([2a10410](https://github.com/anis-marrouchi/agentx/commit/2a1041077461f446372b57e3893b0645655f2519))
+
+## [0.410.2](https://github.com/anis-marrouchi/agentx/compare/v0.410.1...v0.410.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **hub:** steady toasts on hover, clearer close button ([#3225](https://github.com/anis-marrouchi/agentx/issues/3225)) ([#3226](https://github.com/anis-marrouchi/agentx/issues/3226)) ([916c53e](https://github.com/anis-marrouchi/agentx/commit/916c53e51c68eacf3d3431b262a51cba4c0e9fe9))
+
+## [0.410.1](https://github.com/anis-marrouchi/agentx/compare/v0.410.0...v0.410.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **usage:** 'usage channels' says why it found no data ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3229](https://github.com/anis-marrouchi/agentx/issues/3229)) ([9e8feae](https://github.com/anis-marrouchi/agentx/commit/9e8feae706987406b5ccadaa7353c294489d9a2d))
+
+
+### Performance Improvements
+
+* **requests:** one request wake run per agent per hour ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3228](https://github.com/anis-marrouchi/agentx/issues/3228)) ([9900dc5](https://github.com/anis-marrouchi/agentx/commit/9900dc5fc14e66137be5c9ed3bf59eccfcb7d62e))
+
+## [0.410.0](https://github.com/anis-marrouchi/agentx/compare/v0.409.0...v0.410.0) (2026-12-09)
+
+
+### Features
+
+* **channels:** Slack channel over Socket Mode ([#2118](https://github.com/anis-marrouchi/agentx/issues/2118) PR 1) ([#3214](https://github.com/anis-marrouchi/agentx/issues/3214)) ([57e003b](https://github.com/anis-marrouchi/agentx/commit/57e003b050174ebae938b673093f3c7721fe6736))
+
+
+### Bug Fixes
+
+* **hub:** stop counting a slow node's old runs after 30 s ([#3201](https://github.com/anis-marrouchi/agentx/issues/3201)) ([#3213](https://github.com/anis-marrouchi/agentx/issues/3213)) ([58dfdec](https://github.com/anis-marrouchi/agentx/commit/58dfdec01dec2920a4b8caea37f67f6eac678727))
+
+## [0.409.0](https://github.com/anis-marrouchi/agentx/compare/v0.408.2...v0.409.0) (2026-12-09)
+
+
+### Features
+
+* **jobs:** job_events outbox + job.state on the bus, state table in shadow ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194)) ([#3224](https://github.com/anis-marrouchi/agentx/issues/3224)) ([0c556e4](https://github.com/anis-marrouchi/agentx/commit/0c556e42bec7ac81063251a04dd519402d7c495d))
+* **routing:** `agentx routing check` says whether each job model row holds ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3218](https://github.com/anis-marrouchi/agentx/issues/3218)) ([cca2b16](https://github.com/anis-marrouchi/agentx/commit/cca2b164a995f37569d1a62f8a48d261e089cd8e))
+
+
+### Bug Fixes
+
+* **workflows:** stop the run when a branch port leads nowhere ([#3203](https://github.com/anis-marrouchi/agentx/issues/3203)) ([#3205](https://github.com/anis-marrouchi/agentx/issues/3205)) ([5bda7d9](https://github.com/anis-marrouchi/agentx/commit/5bda7d99bacbe33b35a540816c33663e5d3e0b98))
+
+## [0.408.2](https://github.com/anis-marrouchi/agentx/compare/v0.408.1...v0.408.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **hub:** Agents page Orca checklist misses ([#2890](https://github.com/anis-marrouchi/agentx/issues/2890)) ([#3198](https://github.com/anis-marrouchi/agentx/issues/3198)) ([4c53938](https://github.com/anis-marrouchi/agentx/commit/4c53938ae365061817f5ff98f317b4891016aea0))
+* **hub:** pass GET /api/queue through the dashboard so the Queue page loads in the desktop app ([#3221](https://github.com/anis-marrouchi/agentx/issues/3221)) ([60d5195](https://github.com/anis-marrouchi/agentx/commit/60d51950cafa0e42b2bef2cc4030109f15ddb508))
+
+## [0.408.1](https://github.com/anis-marrouchi/agentx/compare/v0.408.0...v0.408.1) (2026-12-09)
+
+
+### Performance Improvements
+
+* **lanes:** a message on a request another run holds goes into that run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3212](https://github.com/anis-marrouchi/agentx/issues/3212)) ([dd5cfae](https://github.com/anis-marrouchi/agentx/commit/dd5cfae777f5c889f0f22843767baacf9f316b4c))
+
+## [0.408.0](https://github.com/anis-marrouchi/agentx/compare/v0.407.0...v0.408.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** Table, Row and cards with pictures and a button in OpenUI answers ([#3081](https://github.com/anis-marrouchi/agentx/issues/3081) step 2 PR 1) ([#3190](https://github.com/anis-marrouchi/agentx/issues/3190)) ([0f92873](https://github.com/anis-marrouchi/agentx/commit/0f928739c88f6962b16e097ba06a2a93f70faffb))
+
+## [0.407.0](https://github.com/anis-marrouchi/agentx/compare/v0.406.0...v0.407.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** Queue page with held work and sensor incidents ([#3177](https://github.com/anis-marrouchi/agentx/issues/3177) PR B) ([#3192](https://github.com/anis-marrouchi/agentx/issues/3192)) ([1b46575](https://github.com/anis-marrouchi/agentx/commit/1b46575925f1a288c7e3bd383d2c06a111c4b874))
+
+## [0.406.0](https://github.com/anis-marrouchi/agentx/compare/v0.405.0...v0.406.0) (2026-12-09)
+
+
+### Features
+
+* **reach:** main channel and voice-talk announcements for owner messages ([#3181](https://github.com/anis-marrouchi/agentx/issues/3181)) ([#3185](https://github.com/anis-marrouchi/agentx/issues/3185)) ([73fef31](https://github.com/anis-marrouchi/agentx/commit/73fef31fa95ceef040a7198d3e98bb5dd12fa4c0))
+
+## [0.405.0](https://github.com/anis-marrouchi/agentx/compare/v0.404.0...v0.405.0) (2026-12-09)
+
+
+### Features
+
+* **incidents:** channel down as a sensor, toasts say what to do ([#3182](https://github.com/anis-marrouchi/agentx/issues/3182)) ([#3187](https://github.com/anis-marrouchi/agentx/issues/3187)) ([4981d14](https://github.com/anis-marrouchi/agentx/commit/4981d14ae56c95942a1e84a0364e39240115b976))
+
+## [0.404.0](https://github.com/anis-marrouchi/agentx/compare/v0.403.0...v0.404.0) (2026-12-09)
+
+
+### Features
+
+* **hub:** agent filter on Tasks and Waiting, names on rows ([#3189](https://github.com/anis-marrouchi/agentx/issues/3189)) ([#3199](https://github.com/anis-marrouchi/agentx/issues/3199)) ([b39a34f](https://github.com/anis-marrouchi/agentx/commit/b39a34f4659a52a793fb75016437e34599d6ff07))
+
+
+### Performance Improvements
+
+* **plans:** no plan nudge while the step's agent is on the request ([#3200](https://github.com/anis-marrouchi/agentx/issues/3200)) ([79d885f](https://github.com/anis-marrouchi/agentx/commit/79d885ff6e9e232a6851418aaf15fc39e46f456d)), closes [#2891](https://github.com/anis-marrouchi/agentx/issues/2891)
+
 ## [0.403.0](https://github.com/anis-marrouchi/agentx/compare/v0.402.2...v0.403.0) (2026-12-09)
 
 

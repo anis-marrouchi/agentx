@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { ensureColumns } from "@/storage/sqlite"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
+import { ensureJobEvents } from "./outbox"
 
 // --- The job ledger (#1861) ---
 //
@@ -129,6 +130,10 @@ export function ensureJobColumns(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_requests_wake ON requests(wake_at) WHERE wake_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_job_home ON requests(agent_id, home_link) WHERE state = 'job' AND home_link IS NOT NULL;
   `)
+  // Each agent's last batched wake (#2891), kept through restarts (#3265).
+  db.exec("CREATE TABLE IF NOT EXISTS job_wake_batches (agent_id TEXT PRIMARY KEY, at INTEGER NOT NULL, lead_id TEXT NOT NULL)")
+  // Every job state move is logged in the same transaction (#3194).
+  ensureJobEvents(db)
   retireWatcherTable(db)
 }
 
@@ -442,11 +447,35 @@ export class JobStore {
 
   /** Claims a due wake: clears it and counts it. True for the one caller
    *  that may start the run. */
-  takeWake(id: string, now: number): boolean {
+  takeWake(id: string, now: number, dueBy = now): boolean {
     return this.db.prepare(
       `UPDATE requests SET wake_at = NULL, wake_count = COALESCE(wake_count, 0) + 1, updated_at = ?
        WHERE id = ? AND wake_at IS NOT NULL AND wake_at <= ? AND ${OPEN_ROW}`,
-    ).run(now, id, now).changes > 0
+    ).run(now, id, dueBy).changes > 0
+  }
+
+  /** Sets the job's note and nothing else. A full run takes its
+   *  `[full run]` mark off as it starts (#2891 cut 2b, jobs/lean-wake.ts). */
+  setNote(id: string, note: string | null): boolean {
+    return this.db.prepare(`UPDATE requests SET job_note = ? WHERE id = ? AND ${OPEN_ROW}`)
+      .run(note === null ? null : clip(note, JOB_NOTE_MAX), id).changes > 0
+  }
+
+  /** The agent's last batched wake (#2891): when, and the job it ran in. */
+  lastBatch(agentId: string): { at: number; leadId: string } | null {
+    const r = this.db.prepare("SELECT at, lead_id FROM job_wake_batches WHERE agent_id = ?").get(agentId) as { at: number; lead_id: string } | undefined
+    return r ? { at: r.at, leadId: r.lead_id } : null
+  }
+
+  setLastBatch(agentId: string, at: number, leadId: string): void {
+    this.db.prepare(
+      "INSERT INTO job_wake_batches (agent_id, at, lead_id) VALUES (?, ?, ?) ON CONFLICT(agent_id) DO UPDATE SET at = excluded.at, lead_id = excluded.lead_id",
+    ).run(agentId, at, leadId)
+  }
+
+  /** Forget the agent's last batch, only when it is still that one. */
+  clearLastBatch(agentId: string, at: number, leadId: string): void {
+    this.db.prepare("DELETE FROM job_wake_batches WHERE agent_id = ? AND at = ? AND lead_id = ?").run(agentId, at, leadId)
   }
 
   /** Arm a wake the daemon decided on itself (background work ended, a

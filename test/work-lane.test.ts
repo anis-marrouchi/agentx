@@ -36,6 +36,27 @@ describe("takesNotices", () => {
   })
 })
 
+describe("WorkLanes.lastActivity (#2891)", () => {
+  it("is now while a run holds the lane, its end after, and null once forgotten or only queued", async () => {
+    let t = 1_000_000
+    const lanes = new WorkLanes({ now: () => t })
+    expect(lanes.lastActivity("devops", REQ)).toBeNull()
+    const run = await lanes.enter("devops", REQ)
+    t += 5_000
+    expect(lanes.lastActivity("devops", REQ)).toBe(t)
+    expect(lanes.lastActivity("coder", REQ)).toBeNull()
+    run.release({ text: "done", ok: true })
+    const endedAt = t
+    t += 60_000
+    expect(lanes.lastActivity("devops", REQ)).toBe(endedAt)
+    t += 45 * 60_000
+    expect(lanes.lastActivity("devops", REQ)).toBeNull()
+    const queued = await lanes.enter("coder", REQ)
+    queued.release({ text: "", ok: false, ran: false })
+    expect(lanes.lastActivity("coder", REQ)).toBeNull()
+  })
+})
+
 describe("WorkLanes", () => {
   it("makes a second run of the same agent on the same request wait, then tells it what the first said", async () => {
     const lanes = new WorkLanes()
@@ -69,6 +90,58 @@ describe("WorkLanes", () => {
     await lanes.enter("devops", REQ, "a")
     const e = await lanes.enter("devops", REQ, "b")
     expect(e.waitedMs).toBeGreaterThan(120_000)
+  })
+
+  it("offers a waiter's message to the holder's chat and ends it as delivered once read (#2891)", async () => {
+    const lanes = new WorkLanes({ sleep: () => new Promise((r) => setTimeout(r, 5)) })
+    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "requests", chatId: "plan-1" } })
+    const heldBy: unknown[] = []
+    let read = false
+    const waiter = lanes.enter("devops", REQ, "root-b", undefined, { onHeld: (c) => heldBy.push(c), delivered: () => read })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(heldBy).toEqual([{ channel: "requests", chatId: "plan-1" }])
+    read = true
+    const e = await waiter
+    expect(e.delivered).toBe(true)
+    // The holder still holds the lane; the delivered waiter took nothing.
+    expect(lanes.lastActivity("devops", REQ)).not.toBeNull()
+    holder.release({ text: "done", ok: true })
+  })
+
+  it("runs the waiter as before when the holder ends without reading it (#2891)", async () => {
+    const lanes = new WorkLanes()
+    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "a2a", chatId: "dlg-1" } })
+    let offers = 0
+    const waiter = lanes.enter("devops", REQ, "root-b", undefined, { onHeld: () => { offers++ }, delivered: () => false })
+    await new Promise((r) => setTimeout(r, 20))
+    holder.release({ text: "Built it.", ok: true })
+    const e = await waiter
+    expect(offers).toBe(1)
+    expect(e.delivered).toBeUndefined()
+    expect(e.note).toContain("Built it.")
+    e.release({ text: "ok", ok: true })
+  })
+
+  it("takes the offer back when the wait runs out unread, then runs (#2891 B1)", async () => {
+    const lanes = new WorkLanes({ waitMs: 30, sleep: () => new Promise((r) => setTimeout(r, 5)) })
+    const holder = await lanes.enter("devops", REQ, "root-a", undefined, { chat: { channel: "a2a", chatId: "dlg-1" } })
+    let withdrawn = 0
+    const e = await lanes.enter("devops", REQ, "root-b", undefined, { onHeld: () => {}, delivered: () => false, withdraw: () => { withdrawn++; return false } })
+    expect(withdrawn).toBe(1)
+    expect(e.delivered).toBeUndefined()
+    e.release({ text: "ok", ok: true })
+    holder.release({ text: "done", ok: true })
+  })
+
+  it("ends as delivered when the holder read the offer just as the wait ran out (#2891 B1)", async () => {
+    const lanes = new WorkLanes({ waitMs: 30, sleep: () => new Promise((r) => setTimeout(r, 5)) })
+    const holder = await lanes.enter("devops", REQ, "root-a")
+    const ac = new AbortController()
+    const p = lanes.enter("devops", REQ, "root-b", ac.signal, { onHeld: () => {}, delivered: () => false, withdraw: () => true })
+    ac.abort()
+    const e = await p
+    expect(e.delivered).toBe(true)
+    holder.release({ text: "done", ok: true })
   })
 
   it("tells nothing about a run that was only queued", async () => {

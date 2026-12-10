@@ -40,7 +40,7 @@ export interface PhoneCall {
 export function phoneCall(c: any): PhoneCall {
   return {
     id: String(c?.id ?? ""), agentId: String(c?.agentId ?? ""), reason: String(c?.reason ?? "").slice(0, 200),
-    urgency: c?.urgency === "urgent" ? "urgent" : "normal", status: String(c?.status ?? ""),
+    urgency: c?.urgency === "urgent" || c?.urgency === "critical" ? "urgent" : "normal", status: String(c?.status ?? ""),
     ringingSince: typeof c?.ringingSince === "number" ? c.ringingSince : null,
   }
 }

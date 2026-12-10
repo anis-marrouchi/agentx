@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "path"
 import type { EventEnvelope } from "@/events/envelope"
 import { matchesFilters, type SubscriptionInput } from "@/events/subscriptions"
-import type { WakeRecord } from "@/events/wake-journal"
+import type { WakeRecord, WakeStatus } from "@/events/wake-journal"
 import { incidentForOk, isIncidentName, type IncidentName } from "./sensors"
 
 // --- Incidents: what a sensor raised, who has it, and what nobody has ---
@@ -21,6 +21,13 @@ import { incidentForOk, isIncidentName, type IncidentName } from "./sensors"
 // run for its latest event was skipped, dropped, failed or timed out (from
 // the wake journal), or when an owner said no_fix. The Hub Queue view and
 // `agentx incidents` list those first.
+//
+// The wake journal lives in memory, so a daemon restart forgets the owner's
+// run. The ledger keeps the owner's last run for each open incident
+// (`lastRun`, from WakeJournal.onChange). After a restart, an open incident
+// whose owner's wake never finished (no record, or it was still waiting,
+// held or running) is `wakeLost`: the sensor loop sends it again on its
+// first round instead of waiting `repeatMinutes` (#3177).
 //
 // Kept in .agentx/state/incidents.json: the open ones and the last 50 closed.
 
@@ -51,6 +58,8 @@ export interface Incident {
   closedBy?: "recovered" | "person"
   closeText?: string
   owner?: OwnerWord
+  /** The owner's last wake for `lastEventId`, as the journal last saw it. */
+  lastRun?: { agentId: string; eventId: string; status: WakeStatus; reason?: string; error?: string }
 }
 
 export type IncidentStatus = "with-owner" | "handled" | "unhandled" | "closed"
@@ -61,6 +70,9 @@ export interface IncidentView extends Incident {
   owners: string[]
   /** Why it is unhandled, or where the owner's run is. */
   why: string
+  /** The owner's wake for the latest event ended with the daemon, not with
+   *  a run: it must be sent again (#3177). */
+  wakeLost?: boolean
 }
 
 interface Stored { open: Incident[]; closed: Incident[] }
@@ -76,6 +88,10 @@ export interface LedgerDeps {
 
 const ACTED = new Set(["wake", "notice"])
 const FAILED = new Set(["skipped", "dropped", "failed", "timed-out"])
+/** A run in one of these when the daemon stopped did not happen. */
+const UNFINISHED = new Set(["waiting", "held", "running"])
+
+type RunSeen = Pick<WakeRecord, "agentId" | "status" | "reason" | "error">
 
 const cap = (s: string) => (s.length <= TEXT_MAX ? s : s.slice(0, TEXT_MAX - 1) + "…")
 
@@ -96,6 +112,19 @@ export class IncidentLedger {
     const ok = incidentForOk(e.type)
     if (ok) return this.recover(ok, e)
     if (e.type === OWNER_HANDLED || e.type === OWNER_NO_FIX) return this.ownerSaid(e)
+  }
+
+  /** WakeJournal listener: keep the owner's run for an open incident's
+   *  latest event, so it survives a restart. */
+  noteRun(r: WakeRecord): void {
+    for (const i of this.open.values()) {
+      if (i.lastEventId !== r.eventId) continue
+      const prev = i.lastRun
+      if (prev && prev.agentId === r.agentId && prev.eventId === r.eventId && prev.status === r.status) return
+      i.lastRun = { agentId: r.agentId, eventId: r.eventId, status: r.status, ...(r.reason ? { reason: r.reason } : {}), ...(r.error ? { error: r.error } : {}) }
+      this.save()
+      return
+    }
   }
 
   /** Close an open incident by hand (a person: Hub or CLI). */
@@ -123,14 +152,21 @@ export class IncidentLedger {
     if (i.owner?.kind === "no_fix") return { ...base, status: "unhandled", why: `${i.owner.agentId} has no lasting fix: ${i.owner.text}` }
     if (owners.length === 0) return { ...base, status: "unhandled", why: `no agent listens for ${i.name}` }
     if (i.owner?.kind === "handled") return { ...base, status: "handled", why: `${i.owner.agentId}: ${i.owner.text}` }
-    const runs = owners.map((a) => journal.find((r) => r.agentId === a && r.eventId === i.lastEventId))
-    const known = runs.filter((r): r is WakeRecord => !!r)
-    if (known.length === owners.length && known.every((r) => FAILED.has(r.status))) {
+    const live: RunSeen[] = owners.map((a) => journal.find((r) => r.agentId === a && r.eventId === i.lastEventId)).filter((r): r is WakeRecord => !!r)
+    // Nothing in this daemon's journal: the run, if any, was before a restart.
+    const stored = live.length === 0 && i.lastRun && i.lastRun.eventId === i.lastEventId && owners.includes(i.lastRun.agentId) ? i.lastRun : undefined
+    const known: RunSeen[] = live.length ? live : stored && !UNFINISHED.has(stored.status) ? [stored] : []
+    const all = live.length ? owners.length : 1
+    if (known.length > 0 && known.length === all && known.every((r) => FAILED.has(r.status))) {
       const r = known[0]
       return { ...base, status: "unhandled", why: `${r.agentId}'s run ${r.status}${r.reason ? `: ${r.reason}` : r.error ? `: ${r.error}` : ""}` }
     }
-    const live = known.find((r) => !FAILED.has(r.status))
-    return { ...base, status: "with-owner", why: live ? `${live.agentId}: ${live.status}` : `${owners.join(", ")}: no run record (the daemon restarted since)` }
+    const going = known.find((r) => !FAILED.has(r.status))
+    if (going) return { ...base, status: "with-owner", why: `${going.agentId}: ${going.status}${stored ? " (before the daemon restarted)" : ""}` }
+    if (known.length > 0) return { ...base, status: "with-owner", why: `${known[0].agentId}: ${known[0].status}` }
+    return { ...base, status: "with-owner", wakeLost: true, why: stored
+      ? `${stored.agentId}'s run was ${stored.status} when the daemon restarted: waking it again`
+      : `${owners.join(", ")}: no run record (the daemon restarted since): waking it again` }
   }
 
   private find(nameOrId: string): Incident | undefined {

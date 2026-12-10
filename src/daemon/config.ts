@@ -757,6 +757,21 @@ const channelsConfigSchema = z.object({
       retentionDays: z.number().int().min(0).default(0),
     }).default({}),
   }).default({}),
+  /** Slack (#2118): one bot per machine over Socket Mode. Tokens only as
+   *  "${VAR}" with the value in .env (literalSecretProblems). */
+  slack: z.object({
+    enabled: z.boolean().default(false),
+    botToken: z.string().optional(),
+    appToken: z.string().optional(),
+    /** The agent that answers when no `@agent` is named. */
+    agentBinding: z.string().optional(),
+    /** Slack user ids (U…), team ids (T…) or "*". Empty: every message is dropped. */
+    allowFrom: z.array(z.string()).optional(),
+    /** Only these channel ids. Empty: every channel the bot was invited to. */
+    channels: z.array(z.string()).optional(),
+    /** Take replies in a thread the bot is in without a new mention. */
+    threadFollowUps: z.boolean().default(true),
+  }).default({}),
   /** Email (#1287): IMAP in, SMTP out, one account per mailbox. */
   email: z.object({
     enabled: z.boolean().default(false),
@@ -1675,6 +1690,16 @@ export const callsSchema = z.object({
      *  talk ended (2026-12-05). */
     pauseAfterHangupSeconds: z.number().int().min(0).max(3600).default(600),
   }).default({}),
+  /** Quiet hours (#3256, Anis 2026-12-10): a call an agent places inside
+   *  this window (call request, call-back) does not ring. It is held and
+   *  rings at `end`. Only priority critical with a reason rings through,
+   *  and that is logged. A call the owner places is not held. */
+  quietHours: z.object({
+    enabled: z.boolean().default(true),
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("23:00"),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").default("07:00"),
+    timeZone: z.string().refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true } catch { return false } }, "unknown time zone").default("Africa/Tunis"),
+  }).default({}),
 }).default({})
 
 export type CallsConfig = z.infer<typeof callsSchema>
@@ -2585,6 +2610,10 @@ export const daemonConfigSchema = z.object({
   node: z.object({
     id: z.string(),
     name: z.string(),
+    /** The name people use for this machine, such as "Anis's MacBook,
+     *  Tunis". Alerts name the machine with it (#3171); unset, they give
+     *  the node name and the computer's name. */
+    label: z.string().optional(),
     bind: z.string().default("127.0.0.1:18800"),
     /** Default agent for voice/API calls that don't specify one (e.g. Siri) */
     defaultAgent: z.string().optional(),
@@ -2971,7 +3000,7 @@ export const daemonConfigSchema = z.object({
   }).default({}),
   /** Sensors only emit (src/incidents, Anis 2026-12-09): each line, when
    *  crossed, sends its named event (machine.disk_low, machine.memory_low,
-   *  machine.swap_high, session.limit, queue.held) and `<name>_ok` once it
+   *  machine.swap_high, session.limit, queue.held, channel.down) and `<name>_ok` once it
    *  is back. The agent that subscribes to the event acts; an event nobody
    *  takes stays in `agentx incidents` and the queue view as unhandled. */
   incidentSensors: z.object({
@@ -3931,6 +3960,14 @@ export function literalSecretProblems(raw: any): string[] {
       if (p && typeof p === "object" && p.apiKey !== undefined && !isRef(p.apiKey)) {
         const env = VOICE_KEY_ENVS[id as VoiceProviderId] ?? `${id.toUpperCase()}_API_KEY`
         problems.push(`voice.providers.${id}.apiKey: put the value in .env and write "\${${env}}" here`)
+      }
+    }
+  }
+  const slack = raw?.channels?.slack
+  if (slack && typeof slack === "object") {
+    for (const [k, env] of [["botToken", "SLACK_BOT_TOKEN"], ["appToken", "SLACK_APP_TOKEN"]] as const) {
+      if (slack[k] !== undefined && !isRef(slack[k])) {
+        problems.push(`channels.slack.${k}: put the value in .env and write "\${${env}}" here`)
       }
     }
   }

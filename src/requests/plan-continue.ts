@@ -39,7 +39,8 @@ export interface ContinueDeps {
   plans: PlanStore
   settings: ContinueSettings
   /** Start a turn on the step's owner in the request's chat. */
-  tellAgent: (agentId: string, text: string, request: RequestRecord, step: PlanStep) => Promise<void>
+  /** "held"/"merged": kept for the agent's next run (requests/wake-gate.ts, #2891). */
+  tellAgent: (agentId: string, text: string, request: RequestRecord, step: PlanStep) => Promise<void | "held" | "merged">
   notify?: (title: string, message: string, request: RequestRecord) => Promise<void>
   /** Reads open counts, for steps with a count check. */
   counter?: ForgeCounter

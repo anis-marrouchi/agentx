@@ -24,6 +24,7 @@ export const INCIDENT_EVENTS = [
   { name: "machine.swap_high", ok: "machine.swap_ok", when: "swap in use is over its line" },
   { name: "session.limit", ok: "session.limit_ok", when: "the Claude plan's 5-hour window is nearly used up" },
   { name: "queue.held", ok: "queue.held_ok", when: "a run has waited in the admission queue longer than its line" },
+  { name: "channel.down", ok: "channel.down_ok", when: "a channel this node runs is down or switched off" },
 ] as const
 
 export type IncidentName = (typeof INCIDENT_EVENTS)[number]["name"]
@@ -94,7 +95,13 @@ export interface SensorReadings {
   sessionShare: number | null
   /** The oldest queued run, or null when the queue could not be read. */
   queue: { waiting: number; oldestSeconds: number; label?: string; blockedBy?: string[] } | null
+  /** Each channel's health by name (router.channelsHealth); null or left
+   *  out when it could not be read. */
+  channels?: Record<string, { up: boolean; reason?: string }> | null
 }
+
+/** A channel this node does not run is not down here (#3182). */
+const NOT_HERE = "not configured on this node"
 
 export interface LineState {
   /** The line is crossed (an event was sent and no `_ok` since). */
@@ -167,6 +174,15 @@ function checks(r: SensorReadings, l: SensorLines): LineCheck[] {
     summary: q === null ? "queue unreadable"
       : `${q.waiting} run(s) waiting, oldest ${Math.round(q.oldestSeconds / 60)} min${q.label ? ` (${q.label})` : ""}${q.blockedBy?.length ? `, held by ${q.blockedBy.join(", ")}` : ""}`,
     okSummary: "no run waits past the line",
+  })
+  const ch = r.channels ?? null
+  const down = ch === null ? [] : Object.entries(ch).filter(([, h]) => !h.up && h.reason !== NOT_HERE)
+  out.push({
+    name: "channel.down", ok: "channel.down_ok",
+    // Up or down, no margin.
+    crossed: ch === null ? null : down.length > 0, recovered: ch !== null && down.length === 0,
+    summary: down.map(([n, h]) => `${n} down${h.reason ? ` (${h.reason})` : ""}`).join(", "),
+    okSummary: "every channel is back up",
   })
   return out
 }

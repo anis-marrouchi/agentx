@@ -9,7 +9,8 @@
 import type Database from "better-sqlite3"
 
 export type CallStatus = "ringing" | "answered" | "ended" | "declined" | "missed" | "later"
-export type CallUrgency = "normal" | "urgent"
+/** "critical" (#3256) is the only one that rings in quiet hours, with a reason. */
+export type CallUrgency = "normal" | "urgent" | "critical"
 /** "voice": a live voice call on the widget. "camera": the agent asks to see through the phone camera. */
 export type CallKind = "voice" | "camera"
 

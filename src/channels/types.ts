@@ -109,10 +109,17 @@ export interface OutgoingMessage {
   buttons?: Array<{ label: string; url: string }>
   /** For a message to the owner (#1126): what it is about, for the
    *  told-the-owner gate (notify/told.ts). `passed`: the caller already
-   *  went through the gate, so the router does not decide again. `new`:
-   *  the agent says it is news, though another agent told the owner
-   *  something like it (#3188). */
-  told?: { key?: string; requestId?: string; kind?: "notice" | "nag"; urgent?: boolean; from?: string; passed?: boolean; new?: boolean }
+   *  went through the gate, so the router does not decide again. */
+  told?: {
+    key?: string; requestId?: string; kind?: "notice" | "nag"; urgent?: boolean; from?: string; passed?: boolean
+    /** The agent says it is news, though another agent told the owner
+     *  something like it (#3188). */
+    new?: boolean
+    /** The told row the caller's gate wrote, when it passed. */
+    rowId?: number
+    /** It already waited in a live voice talk (#3181): send it, do not hand it to a talk again. */
+    announced?: boolean
+  }
   /** Where a tap on a phone notification opens when the message has no
    *  link of its own (#1652): a path on this node, such as a request on
    *  the Hub. A channel that can open links makes it absolute with

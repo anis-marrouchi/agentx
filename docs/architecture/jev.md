@@ -306,6 +306,38 @@ To add a row:
    ```
 2. Save the file. A running daemon reloads it, and its log shows `[reload] applied: decisions.routing.jobModels(1)`. The next fresh start of that job uses the row. No restart is needed, and deleting a row works the same way. A session that is still live keeps the model it started with, so a change reaches it at its next fresh start, or at its next cold resume when the `task-tier` or `task-edge` seat is active.
 3. In the daemon log, a run that uses a row prints one line, for example `[ops] job cron hourly-status → claude-sonnet-5-5 (row)`.
+4. **Terminal:** a day later, and again a week later, run `agentx routing check` (add `--json` for the numbers). For each row it shows:
+   - **applied:** the share of the job's fresh runs since `since` that ran on the row's model. Below 80% reads `not applied`.
+   - **per run:** dollars and median tokens per run, against the same length of time before `since`. A row without `since` has no before.
+   - **failed:** the share of runs that did not end ok.
+   - **redos:** runs on the row's model whose chat got another run of the same agent, on another model, within an hour. The cheap answer was not enough. Above 10% reads `turn off`. The line under it, and `redoKinds` in `--json`, say what each redo was, as wake kind and model (for example `owner-words on claude-opus-5-5 ×2`). The count is generous: a normal follow-up such as `owner-words`, or the same model with `[1m]`, also counts. Read this line before you set `off`.
+
+   With fewer than 10 runs on the row's model it reads `too few runs`. The check only reads; it never changes `agentx.json`.
+
+The risk: a job that sometimes needs careful judgment now gets a cheaper model. The redo number is the place it shows. When a row reads `turn off`, set its `off` (for example `"off": "redos 14%, 2026-12-12"`): the next run is back on the agent's own model, with no restart.
+
+A sample, for the job wakes that only check and report (#2891):
+
+```json
+"jobModels": [
+  { "agent": "pm-agent", "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10" },
+  { "agent": "devops-agent", "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10" },
+  { "channel": "requests", "job": "wake:no-due", "model": "claude-sonnet-5-5", "since": "2026-12-10" }
+]
+```
+
+Keep the owner's own words (`wake:owner-words`) and reviews on the agent's own model.
+
+**Lean job wakes (#2891 cut 2).** A job wake that a `wake:job` row moves to a smaller model gets one more line before its message (`[Lean wake]`, `src/jobs/lean-wake.ts`): check what changed, do short work, and hand real work (code, a build, a review) over by ending with `State: continue — <what is left> [full run]`. The daemon then wakes that job at once, outside the agent's hourly batch, as the wake kind `job-full`. No row names `wake:job-full`, so that run is on the agent's own model. This is what makes a `wake:job` row safe for code agents too. Job wakes run in the job's own chat, so most of them are on `a2a`, not `requests`: a row for every agent's job wakes is one row per channel:
+
+```json
+{ "channel": "a2a", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10T18:00:00Z" },
+{ "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10T18:00:00Z" }
+```
+
+**Lean request wakes (#2891 cut 2b).** The same line goes on `plan-nudge`, `pr-due`, `overdue` and `no-due` wakes that a `wake:<kind>` row moves. They run in the request's pick-up chat, whose state the registry does not check, so the daemon reads the hand-over from the run's answer (or the `agentx_job_state` tool) and starts the same wake again at once as `<kind>-full` (`plan-nudge-full`, `pr-due-full`, `overdue-full`, `no-due-full`), on the agent's own model and never held by the wake gate. A lean `job` wake on an owner's request (the `requests` channel) hands over the same way: the daemon writes the `[full run]` state on the job. Only the lean `job` wake does: the daemon does not read a hand-over from a `job-full` run's end. When a full run starts, the mark comes off the job's note, so a full run that ends with no new state is not woken as a full run again.
+
+The daemon log shows `[<agent>] lean <kind> wake on <model> …` for each lean run. `agentx routing check` lists hand-overs on their own line; they are not redos. To roll back, set the row's `off` or delete it: no restart is needed.
 
 ## Check it worked
 

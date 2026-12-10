@@ -53,7 +53,7 @@ export function adminState(cfg: any): Record<string, unknown> {
       enabled: !!ch.telegram?.enabled,
       accounts: Object.entries(ch.telegram?.accounts || {}).map(([id, acc]: [string, any]) => ({ id, botUsername: acc.botUsername || "", agentBinding: acc.agentBinding || "", botTokenRef: secretRef(acc.token) })),
     },
-    slack: { enabled: !!ch.slack?.enabled, botTokenRef: secretRef(ch.slack?.botToken), appTokenRef: secretRef(ch.slack?.appToken), agentBinding: ch.slack?.agentBinding || "" },
+    slack: { enabled: !!ch.slack?.enabled, botTokenRef: secretRef(ch.slack?.botToken), appTokenRef: secretRef(ch.slack?.appToken), agentBinding: ch.slack?.agentBinding || "", allowFrom: Array.isArray(ch.slack?.allowFrom) ? ch.slack.allowFrom : [], channels: Array.isArray(ch.slack?.channels) ? ch.slack.channels : [] },
     discord: { enabled: !!ch.discord?.enabled, tokenRef: secretRef(ch.discord?.token), agentBinding: ch.discord?.agentBinding || "" },
     gitlab: { enabled: !!ch.gitlab?.enabled, host: ch.gitlab?.host || "", webhookPort: ch.gitlab?.webhookPort || 18810, tokenRef: secretRef(ch.gitlab?.token), routeCount: 0, agentMappingCount: 0 },
     whatsapp: { enabled: !!ch.whatsapp?.enabled, sessionDir: ch.whatsapp?.sessionDir || ".agentx/whatsapp-sessions", routeCount: (ch.whatsapp?.routes || []).length },

@@ -24,6 +24,11 @@ export const fallbackBinding: Stage = {
       if (a) return { kind: "match", agentId: a }
       return { kind: "drop", reason: "no whatsapp defaultAgent" }
     }
+    if (env.channel === "slack") {
+      const a = ctx.config.channels.slack?.agentBinding
+      if (a) return { kind: "match", agentId: a }
+      return { kind: "drop", reason: "slack: no @agent and no agentBinding" }
+    }
     return { kind: "pass" }
   },
 }

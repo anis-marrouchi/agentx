@@ -140,6 +140,7 @@ const OVERVIEW = "agent-tab:overview"
 const AGENT_ROWS = [
   { id: "name", label: "Display name", help: "Shown on the Hub, the org chart and in chats", words: "agent rename title", open: OVERVIEW },
   { id: "wake", label: "Wake words", help: "The words that call it in a shared chat", words: "trigger mentions agent", open: OVERVIEW },
+  { id: "work", label: "Its work", help: "Its tasks, and what it waits on you for", words: "tasks jobs requests waiting open agent", open: OVERVIEW },
   { id: "engine", label: "AI engine", help: "Its recurring jobs follow it unless they name their own", words: "tier claude codex opencode agent", open: OVERVIEW },
   { id: "model", label: "Model", help: "Empty uses the engine's default", words: "opus sonnet haiku fable gpt codex agent", open: OVERVIEW },
   { id: "permissions", label: "Tool permissions", help: "Default asks before tools that change files", words: "permission mode bypass plan agent", open: OVERVIEW },

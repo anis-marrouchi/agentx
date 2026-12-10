@@ -34,6 +34,7 @@ import { applyOrgEdit, orgChoices, readOrgSetup } from "@/business/org-edit"
 import { applyHubLayoutPatch, parseHubLayoutPatch, resolveHubLayout } from "@/hub/layout"
 import { LiveKeyError, saveQwenLiveKey } from "@/voice/live-settings"
 import { saveProviderKey, type ProviderKeyDeps } from "@/voice/providers/keys"
+import { parseSlackIds } from "@/channels/slack-allow"
 
 // --- /admin panel: form-driven management for agents, channels, crons ---
 //
@@ -419,6 +420,8 @@ function getAdminState() {
     botTokenRef: secretRef(cfg.channels?.slack?.botToken),
     appTokenRef: secretRef(cfg.channels?.slack?.appToken),
     agentBinding: cfg.channels?.slack?.agentBinding || "",
+    allowFrom: Array.isArray(cfg.channels?.slack?.allowFrom) ? cfg.channels.slack.allowFrom : [],
+    channels: Array.isArray(cfg.channels?.slack?.channels) ? cfg.channels.slack.channels : [],
   }
   const discord = {
     enabled: !!cfg.channels?.discord?.enabled,
@@ -1266,6 +1269,11 @@ function configureSlack(body: any) {
   const agentBinding = String(body?.agentBinding || "").trim()
   if (!botTokenEnv) throw new Error("Bot token env-var name is required (e.g. SLACK_BOT_TOKEN).")
   if (!appTokenEnv) throw new Error("App-level token env-var name is required (e.g. SLACK_APP_TOKEN).")
+  // Who may write and Channels (#2118 PR 2): left out of the body, they stay as they are.
+  const allow = body?.allowFrom === undefined ? null : parseSlackIds(body.allowFrom, "people")
+  const only = body?.channels === undefined ? null : parseSlackIds(body.channels, "channels")
+  const bad = allow?.error ?? only?.error
+  if (bad) throw new Error(bad)
   const { summary } = mutateAgentxConfig((cfg) => {
     cfg.channels = cfg.channels || {}
     cfg.channels.slack = cfg.channels.slack || { enabled: false }
@@ -1277,6 +1285,8 @@ function configureSlack(body: any) {
       if (!cfg.agents?.[agentBinding]) throw new Error(`Unknown agent "${agentBinding}".`)
       cfg.channels.slack.agentBinding = agentBinding
     }
+    if (allow) cfg.channels.slack.allowFrom = allow.ids
+    if (only) cfg.channels.slack.channels = only.ids
     return "configured slack connector"
   })
   return { summary, hint: `Add ${botTokenEnv}=xoxb-… and ${appTokenEnv}=xapp-… to your .env.` }

@@ -61,7 +61,7 @@ describe("engine popover actions", () => {
   })
   it("Open run is the row's Task page, Chat its chat", () => {
     const [chat, run] = engineActions(row(), true, false)
-    expect(chat.href).toBe("#page=chat&agent=ada")
+    expect(chat.href).toBe("#page=home&agent=ada")
     expect(run.href).toContain("page=task")
     expect(run.href).toContain("task=t-1")
   })

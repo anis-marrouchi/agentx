@@ -54,7 +54,9 @@ import { WikiPane } from "./ShellWiki"
 import { SessionsPane } from "./ShellSessions"
 import { UsagePane } from "./ShellUsage"
 import { IdeasPane } from "./ShellIdeas"
+import { QueuePane } from "./ShellQueue"
 import { IDEAS_QUERY_KEY, IDEAS_URL, openIdeas, type IdeasReply } from "../ideas"
+import { useOpenIncidents } from "../IncidentToasts"
 import { LocalSessionPane } from "./ShellLocalSession"
 import { LocalSessionsGroup, useLocalSessions } from "../shell/LocalSessions"
 import {
@@ -450,6 +452,8 @@ export interface SimpleShellProps extends SideMenuProps {
   openTask?: string | null
   /** The project picked in Tasks (`project=` in the hash). */
   project?: string | null
+  /** The agent picked in Tasks or Waiting (`by=` in the hash, #3189). */
+  by?: string | null
   /** Switch the chat to this agent from an answer's label (#2721): always
    *  the chat with it, on the same page, never its live run. */
   onSwitch?: (id: string) => void
@@ -461,9 +465,9 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
   const row = props.model?.rows.find((r) => r.id === props.agent)
   const current = props.agents?.find((a) => a.id === props.agent) ?? (row ? { id: row.id, name: row.name } : undefined)
   switch (props.pane) {
-    case "tasks": return <TasksPane view={props.tasksView ?? "list"} onView={(v) => props.onTasksView?.(v)} open={props.openTask ?? null} project={props.project ?? null} phoneBar={bar} />
+    case "tasks": return <TasksPane view={props.tasksView ?? "list"} onView={(v) => props.onTasksView?.(v)} open={props.openTask ?? null} project={props.project ?? null} by={props.by ?? null} phoneBar={bar} />
     case "automations": return <AutomationsPane phoneBar={bar} />
-    case "waiting": return <WaitingPane open={props.openTask ?? null} phoneBar={bar} />
+    case "waiting": return <WaitingPane open={props.openTask ?? null} by={props.by ?? null} phoneBar={bar} />
     case "projects": return <ProjectsPane owner={props.owner} phoneBar={bar} />
     case "activity": return <ActivityPane phoneBar={bar} />
     case "mobile": return <MobilePane phoneBar={bar} />
@@ -473,6 +477,7 @@ function Centre({ props, bar, onThread, switched }: { props: SimpleShellProps; b
     case "sessions": return <SessionsPane phoneBar={bar} />
     case "usage": return <UsagePane agents={props.agents} phoneBar={bar} />
     case "ideas": return <IdeasPane open={props.openTask ?? null} phoneBar={bar} />
+    case "queue": return <QueuePane phoneBar={bar} />
     case "mac": return <LocalSessionPane key={props.openTask ?? ""} id={props.openTask ?? null} phoneBar={bar} />
     default: return (
       <AgentPane
@@ -698,7 +703,7 @@ export default function ShellPage({ params }: HubPageProps) {
   const [agent, setAgent] = useState<string | undefined>(asked)
   useEffect(() => { if (asked) setAgent(asked) }, [asked])
   useEffect(() => { if (!agent && list?.length) setAgent(list[0].id) }, [agent, list])
-  const { pane, open, project } = shellPane(params)
+  const { pane, open, project, by } = shellPane(params)
   const [tasksView, setTasksView] = useState<TasksView>(() => readTasksView())
   const onTasksView = (v: TasksView) => { setTasksView(v); saveTasksView(v) }
   // Picking an agent while another pane is open goes back to the chat with it.
@@ -721,6 +726,8 @@ export default function ShellPage({ params }: HubPageProps) {
   // pane (ShellIdeas.tsx). The owner's inbox, so only the owner reads it.
   const ideaList = useQuery({ queryKey: IDEAS_QUERY_KEY, queryFn: () => apiGet<IdeasReply>(IDEAS_URL), enabled: boot.owner, refetchInterval: 60_000 })
   const ideas = openIdeas(ideaList.data)
+  // The open incidents, the Queue item's count (#3177). The owner's, as the page.
+  const incidents = useOpenIncidents(boot.owner)
   // The Hub's menu (#2149): the owner's, so only the owner reads it (the
   // route is the owner's too). Until it is saved, or while the request
   // fails, the side menu is the default list. A saved menu.json that can't
@@ -732,8 +739,8 @@ export default function ShellPage({ params }: HubPageProps) {
   const local = (needle: string, onDone?: () => void) => <LocalSessionsGroup rows={localRows} current={localOpen} needle={needle} onDone={onDone} />
   return (
     <SimpleShell
-      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
-      pane={pane} openTask={open} project={project} tasksView={tasksView} onTasksView={onTasksView}
+      view={view} owner={boot.owner} agents={list} model={rows.data} needs={needs} ideas={ideas} incidents={incidents} agent={agent} onAgent={onAgent} onSwitch={onSwitch} menu={menu.data} hubHref={hubFeedHref(boot.pages)} local={local}
+      pane={pane} openTask={open} project={project} by={by} tasksView={tasksView} onTasksView={onTasksView}
     />
   )
 }

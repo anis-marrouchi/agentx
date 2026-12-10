@@ -314,7 +314,8 @@ describe("calls: the call store as a source", () => {
     let now = 1_000_000
     const deps: CallDeps = {
       store,
-      config: () => callsSchema.parse({ allow: ["writer"] }),
+      // The clock sits inside quiet hours (#3256), tested on their own.
+      config: () => callsSchema.parse({ allow: ["writer"], quietHours: { enabled: false } }),
       agentName: (id) => (id === "writer" ? "Writer" : null),
       isRunningTurn: (id, p) => p.taskId === `task-${id}`,
       turnSession: () => ({ channel: "telegram", chatId: "100" }),

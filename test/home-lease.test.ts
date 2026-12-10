@@ -26,6 +26,7 @@ import { resolveHandler } from "../src/workflows/nodes/handlers"
 import { nudgeText } from "../src/workflows/nodes/follow-up"
 import { getEventBus } from "../src/events/bus"
 import { withRoot } from "../src/events/envelope"
+import { SAME_WORK_DELIVERED_TEXT } from "../src/agents/mid-turn"
 
 const H = "noqta/agentx#2084"
 const REQ = "req-01M6TKA0XQ92ADP3408JTM88S6"
@@ -467,6 +468,49 @@ describe("one run per agent and home, in the registry", () => {
       vi.useRealTimers()
     }
   })
+})
+
+describe("same-work queue (#2891)", () => {
+  it("a message on a request another run holds goes into that run, and never runs once read", async () => {
+    const { r, logs } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const waiter = start(r, a2a("a2a:reviewer:coder:2"), { message: `also check ${REQ}` })
+    await tick(300)
+    const taken = r.takeMidTurn("coder", "a2a", "a2a:pm:coder:1")
+    expect(taken).toHaveLength(1)
+    expect(taken[0].text).toBe(`also check ${REQ}`)
+    expect(taken[0].from).toContain("a2a:reviewer:coder:2")
+    const res = await waiter.run
+    expect(res).toMatchObject({ content: SAME_WORK_DELIVERED_TEXT, midTurnDelivered: true })
+    expect(waiter.didStart()).toBe(false)
+    expect(logs.some((l) => l.includes("read this message mid-turn"))).toBe(true)
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+  }, 15_000)
+
+  it("B2: a forge comment or a run with a home makes no offer, and runs after the holder", async () => {
+    const { r } = registry()
+    const holder = start(r, a2a("a2a:pm:coder:1"), { message: `do ${REQ}` })
+    const holderId = await holder.started
+    const forge = start(r, { channel: "gitlab", chatId: "noqta/agentx:issue:9", sender: "anis" }, { message: `see ${REQ}` })
+    const homed = start(r, a2a("a2a:reviewer:coder:2", "noqta/agentx#9"), { message: `also ${REQ}` })
+    await tick(1200)
+    expect(r.takeMidTurn("coder", "a2a", "a2a:pm:coder:1")).toEqual([])
+    expect(forge.didStart()).toBe(false)
+    expect(homed.didStart()).toBe(false)
+    r.cancelRunningTask(holderId, "done")
+    await holder.run
+    // One request lane: they run one after the other, each as a real run.
+    for (let i = 0; i < 2; i++) {
+      await tick(1500)
+      for (const t of [forge, homed]) if (t.didStart()) r.cancelRunningTask(await t.started, "done")
+    }
+    const [f, h] = await Promise.all([forge.run, homed.run])
+    expect(f.midTurnDelivered).toBeFalsy()
+    expect(h.midTurnDelivered).toBeFalsy()
+    expect(forge.didStart() && homed.didStart()).toBe(true)
+  }, 20_000)
 })
 
 describe("workflow nodes through the real wrapper", () => {

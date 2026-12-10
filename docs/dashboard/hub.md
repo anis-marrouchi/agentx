@@ -128,6 +128,8 @@ An icon says which is which: a dot in a circle for an issue, the pull request ic
 2. **List or Kanban:** the switch at the bottom of the side menu (on a phone, at the top of Tasks) changes the view. This browser remembers your choice.
 3. **Project:** the box at the top of Tasks shows one project's tasks only; **All projects** shows them all again. Each project in the box has its number of tasks. **No project** shows the requests not filed under a project yet. The project is in the address (`&project=<name>`, `&project=none` for No project), so Back and a shared link keep it.
 
+   **Agent:** the box next to it shows one agent's tasks only, listed by its display name (for example **Rassam**), with its number of tasks; **Everyone** shows them all again. The two boxes work together: each one counts within what the other has picked. The agent is in the address (`&by=<agent id>`), so Back and a shared link keep it. An agent's page in Settings links straight to it (see [Change an agent](#change-an-agent)).
+
    A request is under the project it is filed under (see [Open requests](../jobs/open-requests.md)); an issue or pull request is under its repository.
 
    ![Tasks for one project, picked in the box at the top](/screenshots/hub-automations/tasks-project.png)
@@ -139,7 +141,7 @@ An icon says which is which: a dot in a circle for an issue, the pull request ic
    - **Waiting on others**, **Needs attention:** the request states of the same name.
    - **Closed:** requests done, declined or dropped in the last 7 days.
 
-   A GitLab board label decides first: `Status::Doing` is In progress, `Status::Review` In review, `Status::On Hold` Waiting on others. Each task shows who has it (for an issue with nobody assigned, who opened it), its project (with the issue or pull request number) and how long ago it last moved.
+   A GitLab board label decides first: `Status::Doing` is In progress, `Status::Review` In review, `Status::On Hold` Waiting on others. Each task shows who has it: an agent by its display name (point at it to read its id), a person by their GitHub or GitLab login (for an issue with nobody assigned, who opened it); its project (with the issue or pull request number) and how long ago it last moved.
 
    ![Tasks as a Kanban, one column per state](/screenshots/hub-tasks/kanban.png)
 
@@ -155,6 +157,8 @@ Tasks only shows: moving a card does not change a task's state. Close or hand ov
 
 ### Check Tasks worked
 
+- Pick an agent in the agent box: only its tasks show, the number beside **Tasks** is its count, and the address ends with `&by=<agent id>`.
+
 - Ask an agent something that leaves work open (for example a task it hands to another agent). Within 30 seconds it is under **In progress** in Tasks.
 - Open an issue on one of your GitHub repositories. Within about a minute it is under **To do**, with the issue icon.
 - Pick **Kanban**, reload the page: Tasks opens as a Kanban again.
@@ -169,6 +173,8 @@ Tasks only shows: moving a card does not change a task's state. Close or hand ov
 - **A task is missing:** a machine that does not answer is left out until it answers. The old Hub's feed (`/hub#status=open`) shows the same tasks.
 - **Task not found** after opening a link: it was closed more than 7 days ago, or its machine is not answering.
 - **No tasks in a project:** none of that project's tasks moved in the last 7 days. Select **All projects**. A task with no project shows under **All projects** only.
+- **No tasks for this agent:** that agent has no request that moved in the last 7 days (in the picked project, if one is picked). Select **Everyone**.
+- **A task shows `@` and an id, not a name:** the agent is not on a connected machine, or it is a GitHub or GitLab login.
 
 ### Automations
 
@@ -206,27 +212,30 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
 
 ### Waiting on you in the shell
 
-**Waiting on you** lists what waits on you: decisions and approvals your agents asked for, and requests whose agent asked you a question. It is the same list, with the same count, as **Waiting on you** in the old Hub, the phone app's Desk and the daily digest. The one waiting longest is at the top. Its address is `/hub#page=home&pane=waiting`.
+**Waiting on you** lists what waits on you: decisions and approvals your agents asked for, and requests whose agent asked you a question. It is the same list, with the same count, as **Waiting on you** in the old Hub, the phone app's Desk and the daily digest. Items on one topic (the same issue or project, or a name two titles share) sit under one header, and a line above says how many items and topics there are. An item one agent asked twice shows once and says how many times; your answer goes to each. The same title from two agents stays two rows. A one-time schedule whose time has passed is not on the list: it stays with the agent that asked, to withdraw or ask again with a new time. That agent is told so once. A line under the list says how many went back. Its address is `/hub#page=home&pane=waiting`.
 
 ![Waiting on you: each item with its kind, its question, who asked and how long ago](/screenshots/hub-automations/waiting.png)
 
 *Demo data; your items will differ.*
 
 1. **Browser:** in the simple shell, select **Waiting on you** in the side menu.
-2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), the title, the question, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
-3. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
+2. **Each row** shows the kind (Decision, Request, Schedule, Memory and so on), what it is in one line, the one thing to do, the agent's name and how long ago it asked. **Answer in** and the time left (for example **Answer in 3 h**) marks one that expires within a day: after that its default applies without you. Point at a time to read the full date and time.
+3. **Select an item** to open it: the question first, then its kind, the agent's name and how long ago it asked, then why it waits on you, what the agent suggests, what is known, what **Yes** and **No** do, and when to answer by, as the time left (**in 3 h**) in your own time zone.
 
    ![An opened decision: the question, what Yes and No do, and when to answer by](/screenshots/hub-automations/waiting-open.png)
 
 4. **Answer it there:** **Yes**, **No** or a choice, or **Later**. A request offers **Pick it up again** or **Close it**, and **Open the task** opens its [Task page](#open-a-requests-task-page). A Yes that sends or publishes outside (WhatsApp, email, a post) asks you once more. The answer goes to the agent that asked at once, and the list comes back.
-5. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. When two or more requests are not finished, they are one step at the end: **Restart all**, **Close all** (it asks once more) or **One by one**. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
+5. **Go through them** (top right) answers the list one item at a time, most urgent first: deploys, then the ones that expire soonest, then the oldest. Each answer goes to its agent the moment you give it; **Skip** moves on without answering, and **N left** says how many steps remain. A topic's decisions come one after another, each with its own answer. When two or more requests are not finished, they are one step at the end that says why they stopped, how many each agent has and how old they are: **Pick them all up again**, **Close all** (it asks once more) or **One by one**. Nothing on this list closes by itself. At the end, a summary says what went to which agent and what could not be sent. **Esc** or the back arrow stops at any point; what you answered is already sent.
 
    ![Go through them: one item at a time, with what is left](/screenshots/hub-automations/waiting-wizard.png)
 
-6. **Phone:** the list and the opened item fill the screen.
+6. **Not finished** (below the topics) is one row for the requests your agents stopped before they were done: how many, why they stopped (past due time, no activity, an account limit and so on), how many each agent has and how many are older than a week. Select it to open the list by agent, 3 rows each, then **Show all**; select a request to pick it up again or close it.
+7. **Phone:** the list and the opened item fill the screen.
 
    ![Waiting on you on a phone](/screenshots/hub-automations/waiting-phone.png)
    ![An opened item with choices on a phone](/screenshots/hub-automations/waiting-open-phone.png)
+
+**One agent's items:** the box at the top shows only what one agent waits on you for, listed by its display name with its count; **Everyone** shows them all again. **Go through them** then goes through that agent's items only. The agent is in the address (`&by=<agent id>`).
 
 What you put off with **Later** is not listed; the line under the list counts it, and it comes back when its time is up.
 
@@ -240,6 +249,7 @@ What you put off with **Later** is not listed; the line under the list counts it
 - **Could not read what waits on you:** the dashboard could not reach the daemon, or your sign-in ended. Select **Try again**.
 - **A yellow line above the list:** one source could not be read (for example the requests). The list may be short until it can; the line says which.
 - **No longer waiting** after opening a link: it was answered, put off, or it expired.
+- **Nothing waits on you from this agent:** the agent picked in the box has nothing waiting. Select **Everyone**.
 
 ### Projects in the shell
 
@@ -295,7 +305,7 @@ The side menu lists every agent of every connected machine once, by what it is d
    Next to **Agents**, one line counts **need you**, **unread** and **working**. **Need you** is the same number as **Waiting on you**. **Unread** counts the agents whose run ended, done or failed, after you last opened them in this browser; open one and it is read. **Working** counts the agents at work now. While you search, the line hides.
 3. The agents are grouped, what needs you first:
    - **Needs you**: nothing running, and it asked you something, or its last run today failed. The row shows its oldest question, or **Run failed:** and the reason, with a red failed icon. It starts open. Its heading shows the same number as **Waiting on you**, the things that wait on you; **Show all (N)** counts the agents it reveals. It shows its first 5 agents, then **Show all (N)**.
-   - **Working**: a run is going. The row shows the title of its newest run next to a turning spinner. With reduced motion turned on in your system, the spinner stands still. A voice call's turn starts with **Voice ·**. Each agent is listed once. When it has more than one run going, its other runs are listed under its row, newest first, each with where it came from (**Voice**, **Agent to agent**, **GitLab** and so on) and its title: the first 3, then how many more. Select one to open that run live. The agent's **workers** are listed under its row too: a hand-off to another agent, a workflow or a run its run started. Each worker row shows its state icon (**Working**, **Waiting**, **Done** or **Failed**), the agent doing it (and its machine, when that is another one), its title and how long ago it started. Select it to open the worker's run on the Task page, else its workflow, else its agent's chat. The first 3 are shown, then **N more in Sessions**, which opens Sessions with the full tree. Only agents of machines that answer count as working. While a machine is slow or answers with an error, its agents stay in the list but never under **Working**. When agents work on more than one machine, **Working** groups them under each machine's name with its count, as **At work now** does. The same count is used everywhere else: the **agents running** count in the status bar, the **working** count above the agent list and **running now** on the Live page. **Working** shows its first 3 agents and **Show all (N)**; select it to see every one, and **Show fewer** to go back.
+   - **Working**: a run is going. The row shows the title of its newest run next to a turning spinner. With reduced motion turned on in your system, the spinner stands still. A voice call's turn starts with **Voice ·**. Each agent is listed once. When it has more than one run going, its other runs are listed under its row, newest first, each with where it came from (**Voice**, **Agent to agent**, **GitLab** and so on) and its title: the first 3, then how many more. Select one to open that run live. The agent's **workers** are listed under its row too: a hand-off to another agent, a workflow or a run its run started. Each worker row shows its state icon (**Working**, **Waiting**, **Done** or **Failed**), the agent doing it (and its machine, when that is another one), its title and how long ago it started. Select it to open the worker's run on the Task page, else its workflow, else its agent's chat in the Hub. The first 3 are shown, then **N more in Sessions**, which opens Sessions with the full tree. Only agents of machines that answer count as working. While a machine is slow or answers with an error, its agents stay in the list but never under **Working**. When agents work on more than one machine, **Working** groups them under each machine's name with its count, as **At work now** does. The same count is used everywhere else: the **agents running** count in the status bar, the **working** count above the agent list and **running now** on the Live page. **Working** shows its first 3 agents and **Show all (N)**; select it to see every one, and **Show fewer** to go back.
    - **Done today**: its last run ended today. The row shows the start of its last answer as plain words on one line. An answer some agents write as `{"answer":"…"}` (Graph Agent, for example) shows only its words, and markdown such as bold, lists and tables is left out. It starts folded.
    - **Not working today**, folded at the end: every other agent.
 
@@ -789,7 +799,7 @@ Each request has one **Task page**, in the new look: the request, its plan, its 
 
 *Scripted demo data; your team's names and machines will differ.*
 
-A run that no request tracks (a scheduled job's, a chat's) shows on its own Task page: **A run of** and the agent's name, then the run. Its **Run artifacts** sit at the right, as on a request's page: on a window 1181 px wide or wider they are the right column; on a narrower window or a phone, select **Details**. An old run link names the run by the id the machine gives it, not the one a request keeps: the page still finds the run's request and opens it. A link that names this machine by its own name (`&node=` and the name in the status bar) opens it here.
+A run that no request tracks (a scheduled job's, a chat's, a hand-off from another agent) shows on its own Task page: its title, then the run. While it runs, a run another agent asked for says so under its title: **Asked by** and that agent, then **Agent to agent**. A run whose title is not known says **A run of** and the agent's name. The title is the ask itself, without the notices and the job-state line AgentX puts before a run's message. Its **Run artifacts** sit at the right, as on a request's page: on a window 1181 px wide or wider they are the right column; on a narrower window or a phone, select **Details**. An old run link names the run by the id the machine gives it, not the one a request keeps: the page still finds the run's request and opens it. A link that names this machine by its own name (`&node=` and the name in the status bar) opens it here.
 
 Anyone who is not the owner, and every viewer when `dashboard.hub.legacyPages` lists `task`, keeps the old pages: a Task page link opens the old post page or the old run page.
 
@@ -1057,7 +1067,7 @@ The other tabs:
 - **Channels**: the outside services it has credentials for (its integrations). You give the name of an environment variable that holds the secret, never the secret itself. **Remove** asks you first. Which chats and bots reach it is still on the classic agent page.
 - **Handovers**: the chats passed to another agent. A handover sends every message from one chat to another agent until you release it. See [Hand a chat to another agent](#hand-a-chat-to-another-agent).
 
-**Overview** also has **Test drive** (send it a message and read its answer on the page; it is a real run, so it can cost money) and **Delete**, which removes the agent from `agentx.json` after asking you. Its workspace folder stays on disk, and the daemon stops it after a restart.
+**Overview** also has **Its work**: **Tasks** and **Waiting on you** open those lists with only this agent's items (see [Tasks: List or Kanban](#tasks-list-or-kanban)). It also has **Test drive** (send it a message and read its answer on the page; it is a real run, so it can cost money) and **Delete**, which removes the agent from `agentx.json` after asking you. Its workspace folder stays on disk, and the daemon stops it after a restart.
 
 ### Add an agent
 

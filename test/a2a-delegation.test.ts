@@ -887,6 +887,34 @@ describe("an agent's send calls its asker back (#1100)", () => {
     expect(h.delivered).toHaveLength(0)
   })
 
+  it("holds the answer for the asker's next run when the window says so, with no turn (#2891 C)", async () => {
+    const held: Array<{ id: string; message: string; failed: boolean }> = []
+    const h = harness({ holdResult: (rec, message, failed) => { held.push({ id: rec.id, message, failed }); return true } })
+    const { taskId } = h.mgr.start({ caller: AGENT_TURN, callee: "builder", message: "Deploy 1.2", kind: "send", timeoutMs: 5_000 })
+    h.local.resolve({ content: "Deployed, version 1.2 live." })
+    await flush()
+    expect(h.injected).toHaveLength(0)
+    expect(held).toEqual([{ id: taskId, message: expect.stringContaining("Deployed, version 1.2 live."), failed: false }])
+    expect(h.logs.some((l) => l.includes("answer held for planner's next run"))).toBe(true)
+  })
+
+  it("still takes a turn when the answer is not held (#2891 C)", async () => {
+    const h = harness({ holdResult: () => false })
+    h.mgr.start({ caller: AGENT_TURN, callee: "builder", message: "Deploy 1.2", kind: "send", timeoutMs: 5_000 })
+    h.local.resolve({ content: "Deployed." })
+    await flush()
+    expect(h.injected).toHaveLength(1)
+  })
+
+  it("never holds the answer a person waits on (#2891 C)", async () => {
+    let asked = 0
+    const h = harness({ holdResult: () => { asked++; return true } })
+    const { taskId } = h.mgr.start({ caller: HUMAN_TURN, callee: "worker", message: "x" })
+    await h.mgr.complete(taskId, { status: "done", text: "ok" })
+    expect(asked).toBe(0)
+    expect(h.injected).toHaveLength(1)
+  })
+
   it("uses its own time limit and, on a timeout, asks for resume, split or drop", async () => {
     vi.useFakeTimers()
     const h = harness({ timeoutMs: 1000 })

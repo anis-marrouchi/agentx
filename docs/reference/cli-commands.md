@@ -1360,6 +1360,8 @@ Cost per channel over a fixed range of days, next to a saved baseline.
 | `--baseline <file>` | — | A file written by --save, shown beside this range. |
 | `--json` | — | Raw JSON output. |
 
+It reads the daemon's `.agentx/usage` from any folder: `AGENTX_ROOT` when set, else the current folder when it holds `agentx.json`, else the folder the daemon last started in (`~/.agentx/daemon-root`). It never creates the folder. If that folder is missing, it stops with an error naming the path (exit 1). If the folder has no file for the range, it prints a warning on stderr (so `--json` output stays parseable), exits 1, and does not write `--save`.
+
 ### `agentx usage surfaces`
 
 Which CLI commands and dashboard pages are actually used.
@@ -3451,6 +3453,20 @@ Replay the source ledger onto a fresh tmp ledger; report divergences.
 | `--since <duration>` | — | Limit to events newer than (e.g. 1h, 24h, 7d). |
 | `-s, --source <name>` | — | Filter to one source. |
 | `-n, --limit <n>` | — | Max events to replay (defaults to all). |
+| `--json` | — | Emit JSON. |
+
+## routing (advanced)
+
+`agentx routing`: Check the job → model rows (`decisions.routing.jobModels`). **Advanced.**
+
+### `agentx routing check`
+
+Per row: the share of fresh runs that used the row's model, dollars and median tokens per run before and after `since`, failures, and redos (a run on another model in the same chat within an hour). Redos above 10% read `turn off`; a line under it (`redoKinds` in JSON) lists each redo's wake kind and model, so a normal follow-up can be told from a real redo. Read only. See [One model per repeating job](../architecture/jev.md#one-model-per-repeating-job).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--cwd <cwd>` | current directory | Working directory with `agentx.json` and `.agentx/db.sqlite`. |
+| `--days <n>` | `7` | Span for a row with no `since`. |
 | `--json` | — | Emit JSON. |
 
 ## decisions (advanced)

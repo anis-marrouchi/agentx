@@ -3,6 +3,7 @@ import { getEventBus } from "@/events/bus"
 import { HandoffStore } from "@/a2a/handoff-store"
 import { RequestStore } from "./store"
 import { PlanStore } from "./plan-store"
+import { ThreadStore } from "./thread-store"
 import { GoalStore } from "./goal-store"
 import { NumberStore } from "@/numbers/store"
 import { SprintStore } from "./sprint-store"
@@ -10,6 +11,7 @@ import { RequestTracker, type RequestSettings } from "./tracker"
 import { traceInbound, type InboundLog } from "./checkers/reply"
 import { DriftStore } from "./drift/store"
 import { JobStore } from "@/jobs/store"
+import { JobEventPublisher } from "@/jobs/publisher"
 import { JobDoors, jobsOn, type JobDoorsDeps } from "@/jobs/doors"
 import { isSystemMessage } from "@/jobs/headline"
 import { SlotStore } from "./slot-store"
@@ -20,6 +22,8 @@ export interface AttachedRequests {
   store: RequestStore
   tracker: RequestTracker
   plans: PlanStore
+  /** Each request's thread (#2150): hand-off answers, plan events, messages. */
+  thread: ThreadStore
   /** Goal records (#1568). */
   goals: GoalStore
   /** Tracked numbers and their readings (#1826). */
@@ -34,6 +38,8 @@ export interface AttachedRequests {
   jobs: JobStore
   /** Opens a job for every run that is not the owner's turn (#1861). */
   doors: JobDoors
+  /** Puts every job state move on the bus as `job.state` (#3194). */
+  jobEvents: JobEventPublisher
   /** Work registered in the queue, with its computed due time (#1909). */
   slots: SlotStore
   detach: () => void
@@ -104,10 +110,13 @@ export function attachRequests(
   const jobCompleted = doors.taskCompleted.bind(doors)
   bus.on("task:started", jobStarted)
   bus.on("task:completed", jobCompleted)
+  const jobEvents = new JobEventPublisher(db, bus, log)
+  jobEvents.start()
   return {
     store,
     tracker,
     plans,
+    thread: new ThreadStore(db),
     goals: new GoalStore(db),
     numbers: new NumberStore(db),
     sprints: new SprintStore(db),
@@ -115,12 +124,14 @@ export function attachRequests(
     drift: new DriftStore(db),
     jobs,
     doors,
+    jobEvents,
     slots: new SlotStore(db),
     detach: () => {
       bus.off("task:started", started)
       bus.off("task:completed", completed)
       bus.off("task:started", jobStarted)
       bus.off("task:completed", jobCompleted)
+      jobEvents.stop()
     },
   }
 }

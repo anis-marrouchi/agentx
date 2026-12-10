@@ -89,7 +89,7 @@ import { WALL_NUMBERS_SCRIPT } from "./wall-numbers.client"
 import { numPeriodText, numTargetText, numFmt, numCounts, numDeptCardsHtml, numDeptOf, numEsc, numFilter, numGroups, numJobHtml, numMerge, numRank, numRowHtml, numSourceText, numSparkSvg, numStatusHtml, numTagKinds, numTagsOf, numbersPageHtml, numFunnelHtml, numFunnelsPageHtml, numSwitchHtml } from "./wall-numbers"
 import { WALL_JOBLEDGER_SCRIPT } from "./wall-jobledger.client"
 import { WALL_AGENTS_SCRIPT } from "./wall-agents.client"
-import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml } from "./wall-agents"
+import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable, agmShellKey } from "./wall-agents"
 import { agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath } from "@/agents/agent-form"
 import { jlDetailHtml, jlDoorLabel, jlDoors, jlEsc, jlGroup, jlGroupHtml, jlHomeHtml, jlKidHtml, jlLinkHtml, jlMoves, jlName, jlPlain, jlQueueHtml, jlRowHtml, jlSpan, jlStamp, jlStates, jlTitle, jlTitleHtml, jlTone, jlWhen, jlLocalStamps, jobLedgerPageHtml } from "./wall-jobledger"
 import { computeFunnel, formatShare, funnelGroupValues, funnelSteps } from "@/numbers/funnel"
@@ -153,7 +153,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ ltEsc, ltPlain, ltAge, ltModel, ltProvider, ltEngineOf, ltRequestId, ltIssueRef, ltIsPath, ltTitle, ltPlace, ltNodeKey, ltNodeState, ltNodeCounts, liveWorkCount, liveTreeModel, ltSvg, ltFold, ltProviderIcon, ltRowHtml })}
   ${injectFns({ ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltWorkersHtml })}
   ${injectFns({ mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml })}
-  ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml })}
+  ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable, agmShellKey })}
   ${injectFns({ jlEsc, jlSpan, jlName, jlWhen, jlLocalStamps, jlPlain, jlGroup, jlMoves, jlStamp, jlStates, jlDoors, jlDoorLabel, jlTone, jlTitle, jlTitleHtml, jlHomeHtml, jlLinkHtml, jlKidHtml, jlDetailHtml, jlRowHtml, jlGroupHtml, jlQueueHtml, jobLedgerPageHtml })}
 ${WALL_KEEP_SCRIPT}
 ${WALL_SYNC_SCRIPT}
@@ -1023,25 +1023,62 @@ ${HUB_NAV_SCRIPT}
       return y.running - x.running || ((y.stats && y.stats.open) || 0) - ((x.stats && x.stats.open) || 0) || (x.name > y.name ? 1 : x.name < y.name ? -1 : 0);
     });
   }
-  function agentsPageHtml() {
+  /** The Agents page in parts (#2890 C28): full is the whole page;
+   *  shell is the same with every list box empty, and lists the rows of
+   *  each box by key. While the shell stays the same, a repaint patches the
+   *  rows that changed (fdPatch) instead of drawing the page again. */
+  function agentsPageParts() {
     // The Agents manager (#2144, wall-agents.ts): one row per agent in a
     // centred column (orca-design recipes §2), one fold per machine.
     var list = agmMerge(allAgents()), top = agmTop();
     var down = ((S.live && S.live.nodes) || []).filter(nodeDown);
     var note = down.length ? '<p class="agm-note">' + esc(down.map(function (n) { return n.name; }).join(', ')) + (down.length === 1 ? ' does' : ' do') + ' not answer: agents only there are missing.</p>' : '';
     var called = S.callNote ? '<p class="agm-note" role="status">' + esc(S.callNote) + '</p>' : '';
-    if (!list.length) return '<div class="agm-page">' + top + note + agmEmptyHtml(agmOwner(), !S.live) + '</div>';
+    if (!list.length) {
+      var empty = '<div class="agm-page">' + top + note + agmEmptyHtml(agmOwner(), !S.live) + '</div>';
+      return { full: empty, shell: empty, lists: [] };
+    }
     // One fold per machine, with its count; each shows 3 agents, then Show all (N) (#2352, hub-folds.ts).
     var groups = [], byNode = {};
     list.forEach(function (a) {
       var n = a.nodes[0] || 'Not started yet';
       (byNode[n] || (groups.push(n), byNode[n] = [])).push(a);
     });
-    return '<div class="agm-page">' + top + note + called + groups.map(function (n) {
-      var key = 'agents.' + n;
-      return '<details class="axp-fold wag__grp" data-fold="' + esc(key) + '" open><summary class="axp-fold__h"><span class="axp-fold__t">' + esc(n) + '</span>' +
-        '<span class="ax-af-count" data-n="' + byNode[n].length + '">' + byNode[n].length + '</span></summary><div data-cap="' + esc(key) + '">' + byNode[n].map(agentRowHtml).join('') + '</div></details>';
-    }).join('') + '</div>';
+    var lists = groups.map(function (n) {
+      return { key: 'agents.' + n, rows: byNode[n].map(function (a) { return { key: 'a:' + a.id, html: agentRowHtml(a) }; }) };
+    });
+    var page = function (withRows) {
+      return '<div class="agm-page">' + top + note + called + lists.map(function (l, i) {
+        var n = groups[i];
+        return '<details class="axp-fold wag__grp" data-fold="' + esc(l.key) + '" open><summary class="axp-fold__h"><span class="axp-fold__t">' + esc(n) + '</span>' +
+          '<span class="ax-af-count" data-n="' + l.rows.length + '">' + l.rows.length + '</span></summary><div data-cap="' + esc(l.key) + '">' +
+          (withRows ? l.rows.map(function (r) { return r.html; }).join('') : '') + '</div></details>';
+      }).join('') + '</div>';
+    };
+    return { full: page(true), shell: page(false), lists: lists };
+  }
+  /** Paints the Agents page: the whole page when its shell changed (a fold,
+   *  the head, the Sheet), else only the rows that changed, by key, so the
+   *  minute tick of "Active 1m" redraws one row, not the list (#2890 C28).
+   *  A row's key is its data-key (agmRowHtml) as the attribute reads back. */
+  function agmPaintPage(el) {
+    if (!el) return;
+    var p = agentsPageParts();
+    var boxes = el.querySelectorAll ? el.querySelectorAll('[data-cap]') : [];
+    var drawn = Array.prototype.map.call(boxes, function (b) { return b.getAttribute('data-cap'); });
+    var shell = agmShellKey(p.shell, AGM.menu || '');
+    if (!agmPatchable(el._agmShell, shell, drawn, p.lists.map(function (l) { return l.key; }))) {
+      if (!setHtml(el, p.full)) return;
+      el._agmShell = shell;
+      // Each drawn row knows its HTML, so the next patch leaves it alone.
+      if (el.querySelectorAll) el.querySelectorAll('[data-cap]').forEach(function (box, i) {
+        var rows = (p.lists[i] && p.lists[i].rows) || [];
+        Array.prototype.forEach.call(box.children, function (c, j) { if (rows[j] && c.getAttribute('data-key') === rows[j].key) c._fdHtml = rows[j].html; });
+      });
+      return;
+    }
+    p.lists.forEach(function (l, i) { fdPatch(boxes[i], l.rows, fdMake, document); });
+    el._axHtml = p.full;
   }
   /** What an agent's row shows (agmRowHtml): counts only when the reader can act on them. */
   function agentRowHtml(a) {
@@ -1422,7 +1459,7 @@ ${HUB_NAV_SCRIPT}
     // A line comment being typed in the Diff view (#2102) keeps the post as it is.
     if (page === 'post' && !diffTyping()) $('wall-post').innerHTML = postPageHtml();
     // The Agents manager (#2144) keeps a field in use: no repaint over it.
-    if (page === 'agents') { agmEnsure(); if (!agmTyping()) setHtml($('wall-agents-page'), agentsPageHtml()); }
+    if (page === 'agents') { agmEnsure(); if (!agmTyping()) agmPaintPage($('wall-agents-page')); }
     // The People page (#1441): wall-people.client.ts.
     renderPeople(page);
     // The Org page (#1419): wall-org.client.ts. It needs no feed.

@@ -42,7 +42,10 @@ export interface PlanSweepDeps {
   settings: PlanSettings
   /** Start a turn on an agent. Fire and forget: the check never waits on
    *  a model. Throws when the turn could not even be asked for. */
-  tellAgent?: (agentId: string, text: string, request: RequestRecord, step: PlanStep, kind: WakeKind) => Promise<void>
+  /** Resolves "held" when the turn was kept for the agent's next run
+   *  instead of starting one, "merged" when it only replaced such a line
+   *  still waiting (requests/wake-gate.ts, #2891). */
+  tellAgent?: (agentId: string, text: string, request: RequestRecord, step: PlanStep, kind: WakeKind) => Promise<void | "held" | "merged">
   /** Tell an agent something that is not a step of its own (#2739: a step
    *  moved away from it). A failure never blocks a step. */
   tellNotice?: (agentId: string, text: string, request: RequestRecord) => Promise<void>
@@ -58,6 +61,10 @@ export interface PlanSweepDeps {
   /** Read open counts, for steps with a count check (#1568). */
   counter?: ForgeCounter
   hasAgent?: (agentId: string) => boolean
+  /** When a run of `agentId` on the request was last at work (#2891): now
+   *  while one runs, its end time after; null when none ran lately. A run
+   *  on the request is not a quiet step, so it is not nudged. */
+  runActivity?: (agentId: string, requestId: string) => number | null
   /** The owner-words check before the plan closes its request (#2047).
    *  Unset or mode off: closes as before. */
   beforeClose?: BeforeCloseCtx
@@ -191,7 +198,7 @@ export function cutByRestart(error: string | undefined, errorKind: string | unde
 /** Unblock or restart a step: active again, with a fresh count of nudges. */
 function restartStep(requests: RequestStore, plans: PlanStore, step: PlanStep, now: number, redispatch: boolean): void {
   plans.updateStep(step.requestId, step.idx, {
-    state: "active", note: null, nudges: 0, lastNudgeAt: null, notifiedAt: null, updatedAt: now,
+    state: "active", note: null, nudges: 0, lastNudgeAt: null, backoff: 0, notifiedAt: null, updatedAt: now,
     ...(redispatch ? { dispatchedAt: null } : {}),
   })
   requests.progress(step.requestId, now)
@@ -202,6 +209,17 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
  *  for the reset note after them. */
 const REPORT_MAX = 960
 const resetNote = (nudges: number) => ` (nudges reset from ${nudges})`
+
+/** Nudge back-off (#3265): after each nudge that got no progress of the
+ *  agent's own, the next waits 60, then 120, then at most 240 minutes. */
+const BACKOFF_MINUTES = [60, 120, 240]
+/** A report this soon after a nudge is the reply to it. */
+const NUDGE_REPLY_MS = 60 * MINUTE
+const nudgeReply = (s: Pick<PlanStep, "lastNudgeAt">, now: number) => s.lastNudgeAt !== null && now - s.lastNudgeAt < NUDGE_REPLY_MS
+/** Quiet minutes before the step's next nudge. */
+export function nudgeAfterMinutes(s: Pick<PlanStep, "backoff">, stallMinutes: number): number {
+  return s.backoff > 0 ? Math.max(stallMinutes, BACKOFF_MINUTES[Math.min(s.backoff, BACKOFF_MINUTES.length) - 1]) : stallMinutes
+}
 const sameWords = (s: string) => oneLine(s).replace(/ \(nudges reset from \d+\)$/, "").slice(0, REPORT_MAX).toLowerCase()
 
 /** A progress report says something the step's last one did not: new
@@ -285,13 +303,17 @@ export function reportStep(
   }
   const waitUntil = input.waitUntil ?? null
   let detail = `${input.agentId}: ${note || "under way"}`
+  // Progress the agent reports on its own, not in reply to a nudge, ends
+  // the nudge back-off (#3265).
+  if (!input.keepNudges && step.backoff > 0 && !nudgeReply(step, now)) plans.updateStep(step.requestId, step.idx, { backoff: 0 })
   if (step.state === "blocked") restartStep(requests, plans, step, now, false)
   // A wait the owner of the step names is news even in the same words.
   else if (!input.keepNudges && step.nudges > 0 && (waitUntil !== null || isNewProgress(plans, step, detail))) {
     // Real progress: the step is moving, so the nudges so far no longer
     // count toward blocking it (#1568). A report that only
     // repeats the last one ("11 open" twice) keeps the count.
-    plans.updateStep(step.requestId, step.idx, { updatedAt: now, nudges: 0, lastNudgeAt: null })
+    // lastNudgeAt stays: a second report in the same reply is still a reply (#3265).
+    plans.updateStep(step.requestId, step.idx, { updatedAt: now, nudges: 0 })
     // The log says why the next nudge counts from 1 again (#1572).
     detail = oneLine(detail).slice(0, REPORT_MAX) + resetNote(step.nudges)
   } else plans.updateStep(step.requestId, step.idx, { updatedAt: now })
@@ -362,7 +384,7 @@ export function reassignStep(
   if (to === step.agentId) return `step ${step.idx} already belongs to ${to}`
   const handOver = step.state === "active" || (step.state === "blocked" && step.kind !== MESSAGE_KIND)
   plans.updateStep(step.requestId, step.idx, {
-    agentId: to, nudges: 0, lastNudgeAt: null, updatedAt: now,
+    agentId: to, nudges: 0, lastNudgeAt: null, backoff: 0, updatedAt: now,
     ...(handOver ? { state: "active", note: null, notifiedAt: null, dispatchedAt: null } : {}),
   })
   const note = (input.note ?? "").trim()
@@ -511,8 +533,8 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
     if (!deps.tellAgent) return false
     plans.updateStep(r.id, s.idx, { dispatchedAt: now, updatedAt: now })
     try {
-      await deps.tellAgent(s.agentId, dispatchText(r, steps, s), r, s, "plan-dispatch")
-      plans.event(r.id, s.idx, "dispatched", s.agentId, now)
+      const held = await deps.tellAgent(s.agentId, dispatchText(r, steps, s), r, s, "plan-dispatch")
+      plans.event(r.id, s.idx, "dispatched", held ? `${s.agentId} (held for its next run)` : s.agentId, now)
       requests.touch(r.id, now)
       result.dispatched++
     } catch (e: any) {
@@ -528,8 +550,11 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
   // A step whose owner said it waits until a time is not quiet before
   // then; after it, the stall time counts from that time (#1764).
   if (s.waitUntil !== null && now < s.waitUntil) return false
-  const stallMinutes = s.stallMinutes ?? settings.stallMinutes
-  const quietSince = Math.max(s.updatedAt, s.dispatchedAt, s.lastNudgeAt ?? 0, s.waitUntil ?? 0)
+  const stallMinutes = nudgeAfterMinutes(s, s.stallMinutes ?? settings.stallMinutes)
+  // A run of the step's agent on this request, live or just ended, is not
+  // quiet (#2891): its nudge would only start a same-work run beside it.
+  const ranAt = deps.runActivity?.(s.agentId, r.id) ?? 0
+  const quietSince = Math.max(s.updatedAt, s.dispatchedAt, s.lastNudgeAt ?? 0, s.waitUntil ?? 0, ranAt)
   if (now - quietSince < stallMinutes * MINUTE) return false
   if (s.nudges >= settings.maxNudges) {
     blockStep(requests, plans, s, `no progress after ${s.nudges} nudge${s.nudges === 1 ? "" : "s"}`, now)
@@ -538,10 +563,19 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
   }
   if (!deps.tellAgent) return false
   const nudge = s.nudges + 1
-  plans.updateStep(r.id, s.idx, { nudges: nudge, lastNudgeAt: now })
+  plans.updateStep(r.id, s.idx, { nudges: nudge, lastNudgeAt: now, backoff: s.backoff + 1 })
   const quietMinutes = (now - quietSince) / MINUTE
   try {
-    await deps.tellAgent(s.agentId, nudgeText(r, steps, s, quietMinutes, nudge, settings.maxNudges), r, s, "plan-nudge")
+    const held = await deps.tellAgent(s.agentId, nudgeText(r, steps, s, quietMinutes, nudge, settings.maxNudges), r, s, "plan-nudge")
+    // It only replaced a nudge still waiting for the agent's next run
+    // (#2891): nothing new reached the agent, so it does not count toward
+    // the block. The stall time counts from now. A new held line counts:
+    // the agent reads it.
+    if (held === "merged") {
+      plans.updateStep(r.id, s.idx, { nudges: s.nudges, backoff: s.backoff })
+      plans.event(r.id, s.idx, "nudge-held", `${s.agentId}: kept for its next run, quiet ${Math.round(quietMinutes)} min`, now)
+      return false
+    }
     plans.event(r.id, s.idx, "nudged", `${s.agentId}, nudge ${nudge} of ${settings.maxNudges}, quiet ${Math.round(quietMinutes)} min`, now)
     // The plan is followed: the request is not quiet.
     requests.touch(r.id, now)

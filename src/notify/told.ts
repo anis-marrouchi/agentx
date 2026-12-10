@@ -516,7 +516,7 @@ export class OwnerGate {
 
 /** The `told` of a /send body, as far as a caller may set it: what the
  *  message is about, never that it already passed the gate. */
-export function toldOfBody(v: unknown, agentId?: unknown): TellMeta & { passed?: boolean } {
+export function toldOfBody(v: unknown, agentId?: unknown): TellMeta & { passed?: boolean; rowId?: number } {
   const o = v && typeof v === "object" ? v as Record<string, unknown> : {}
   const s = (x: unknown, max: number) => (typeof x === "string" && x.trim() ? x.trim().slice(0, max) : undefined)
   const kind = o.kind === "nag" || o.kind === "notice" ? o.kind : undefined

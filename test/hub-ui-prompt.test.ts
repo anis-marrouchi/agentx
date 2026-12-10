@@ -23,8 +23,17 @@ describe("OpenUI generated prompt", () => {
     for (const part of ["Stack(", "Text(", "UsageMeter(", "MetricsRow(", "Chart(", "Cards(", "Form("]) {
       expect(HUB_UI_PROMPT).toContain(part)
     }
+    for (const part of ["Row(", "Table("]) expect(HUB_UI_PROMPT).toContain(part)
     // Local library.prompt() only — never OpenUI Cloud config.
     expect(HUB_UI_PROMPT).not.toContain("openui:config")
+  })
+
+  it("makes UI the default for data-shaped answers and lets made-up examples through only when labelled (#3081 step 2)", () => {
+    expect(HUB_UI_PROMPT).not.toContain("only when the answer is data-shaped")
+    expect(HUB_UI_PROMPT).toContain("Use UI by default for data-shaped answers")
+    expect(HUB_UI_PROMPT).toContain("say in the answer that they are made up")
+    expect(HUB_UI_PROMPT).toContain("Never present made-up data as real")
+    expect(HUB_UI_PROMPT).toContain("an https address you were given")
   })
 })
 

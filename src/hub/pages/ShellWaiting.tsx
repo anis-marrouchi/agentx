@@ -11,16 +11,20 @@ import { apiGet } from "../api"
 import { AgentName } from "../feed/parts"
 import { stamp } from "../feed/model"
 import { LIVE_KEY } from "../live"
-import { shortAgo } from "../tasks"
+import { countsBy, itemsBy, shortAgo } from "../tasks"
+import { AgentFilter } from "./AgentFilter"
 import { allAgents, type LiveSnapshot } from "../task/task-data"
 import {
-  WAITING_URL, answerBadge, answerByWord, waitingHref, waitingKind, waitingList, waitingSoon,
-  type WaitingItem, type WaitingList, type WaitingReply,
+  WAITING_URL, answerBadge, answerByWord, collapseSame, notFinished, requestsSummary, topicCount, waitingHref, waitingKind, waitingList, waitingSoon,
+  waitingTopics, waitingWhy, type WaitingEntry, type WaitingItem, type WaitingList, type WaitingReply,
 } from "../waiting"
 import { navigate } from "../router"
 import { AnswerBar, NeedsWizard } from "./NeedsWizard"
 import { AskPanel } from "./AskPanel"
-import { Badge, Button, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger, buttonVariants, cn } from "../ui"
+import {
+  Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, EmptyState, Icon, Skeleton, Tooltip, TooltipContent, TooltipTrigger,
+  buttonVariants, cn,
+} from "../ui"
 
 /** An agent's display name by its id, from the live snapshot the shell
  *  already keeps (read from the cache, so it opens no stream of its own and
@@ -53,18 +57,21 @@ function When({ item, now }: { item: WaitingItem; now: number }) {
   )
 }
 
-/** One row per item: its kind, its title and question, who asked, how long ago. */
-export function WaitingRows({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+/** One row per item: its kind, its title and question, who asked, how
+ *  long ago. An item asked more than once is one row that says so (#3275). */
+export function WaitingRows({ items, entries, now = Date.now() }: { items?: WaitingItem[]; entries?: WaitingEntry[]; now?: number }) {
   const nameOf = useAgentNameOf()
+  const rows = entries ?? (items ?? []).map((item) => ({ item, copies: [] }))
   return (
     <ul data-waiting="list" className="divide-y divide-border rounded-md border border-border">
-      {items.map((i) => (
+      {rows.map(({ item: i, copies }) => (
         <li key={i.key}>
           <a href={waitingHref(i.key)} data-waiting-item={i.key} className="flex items-start gap-3 px-3 py-2.5 can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <Badge variant="outline" className="mt-px w-[72px] shrink-0 justify-center text-[11px] font-normal text-muted-foreground">{waitingKind(i.kind)}</Badge>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="truncate text-[13px]">{i.title}</span>
               {i.ask || i.need ? <span className="truncate text-xs text-muted-foreground">{i.ask || "Needed from you: " + i.need}</span> : null}
+              {copies.length ? <span data-waiting="copies" className="text-xs text-muted-foreground">Asked {copies.length + 1} times: one answer goes to all</span> : null}
             </span>
             <span className="hidden max-w-[120px] truncate pt-px text-xs text-muted-foreground sm:block">{i.agent ? nameOf(i.agent) : ""}</span>
             <When item={i} now={now} />
@@ -88,8 +95,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  *  recommendation, what is known and what each answer does, then the
  *  answers (AnswerBar, back to the list once sent). Times are relative,
  *  the full stamp in the tooltip (#2557 W6, W8). */
-export function WaitingDetail({ item, now = Date.now(), actions, onAsk }: {
+export function WaitingDetail({ item, now = Date.now(), actions, onAsk, copies = [], topic }: {
   item: WaitingItem; now?: number; actions?: ReactNode
+  /** The same item asked again: one answer goes to each (#3275). */
+  copies?: WaitingItem[]
+  /** The topic it is part of, when it shares one (#3275). */
+  topic?: string
   /** Ask the agent that raised it (#2499 part 1). */
   onAsk?: (item: WaitingItem) => void
 }) {
@@ -100,6 +111,7 @@ export function WaitingDetail({ item, now = Date.now(), actions, onAsk }: {
   return (
     <article data-waiting="open" data-waiting-item={item.key} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
+        {topic ? <p data-waiting="topic" className="text-xs text-muted-foreground">{topic}</p> : null}
         <h2 className="text-base font-medium">{item.title}</h2>
         {item.ask ? <p className="text-sm whitespace-pre-wrap">{item.ask}</p>
           : item.need ? <p className="text-sm">Needed from you: {item.need}</p> : null}
@@ -116,6 +128,8 @@ export function WaitingDetail({ item, now = Date.now(), actions, onAsk }: {
         </ol>
       ) : null}
       <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-border py-3 text-[13px]">
+        <Field label="Why you">{waitingWhy({ kind: item.kind, agent: item.agent ? nameOf(item.agent) : undefined })}</Field>
+        {copies.length ? <Field label="Asked">{copies.length + 1} times. Your answer goes to each.</Field> : null}
         {item.recommend ? <Field label="Suggested">{item.recommend}</Field> : null}
         {item.said ? <Field label="You said">{item.said}</Field> : null}
         {item.facts ? <Field label="What is known">{item.facts}</Field> : null}
@@ -127,9 +141,8 @@ export function WaitingDetail({ item, now = Date.now(), actions, onAsk }: {
             {item.ifSilent ? <span className="text-muted-foreground">. If you say nothing: {item.ifSilent}</span> : null}
           </Field>
         ) : null}
-        {!item.said && !item.facts && !item.recommend && !item.yes && !item.no && !item.expires ? <Field label="Details">Nothing more on record.</Field> : null}
       </dl>
-      {actions ?? <AnswerBar item={item} onAsk={onAsk} onSent={() => navigate({ page: "home", pane: "waiting" })} />}
+      {actions ?? <AnswerBar item={item} copies={copies} onAsk={onAsk} onSent={() => navigate({ page: "home", pane: "waiting" })} />}
     </article>
   )
 }
@@ -139,10 +152,12 @@ export interface WaitingBodyProps {
   error?: string | null
   onRetry?: () => void
   now?: number
+  /** The agent picked in the filter (#3189): an empty list says so. */
+  by?: string | null
 }
 
 /** Loading, error, empty, or the items, with what could not be read said above. */
-export function WaitingBody({ list, error, onRetry, now }: WaitingBodyProps) {
+export function WaitingBody({ list, error, onRetry, now, by = null }: WaitingBodyProps) {
   if (error) {
     return (
       <EmptyState title="Could not read what waits on you" action={<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}>
@@ -154,11 +169,20 @@ export function WaitingBody({ list, error, onRetry, now }: WaitingBodyProps) {
   return (
     <div className="flex flex-col gap-3">
       {list.errors.map((e, n) => <p key={n} role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn-ink">{e}</p>)}
-      {list.items.length === 0 ? (
+      {list.items.length === 0 && by ? (
+        <EmptyState title="Nothing waits on you from this agent" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href={waitingHref()}>Everyone</a>}>
+          Pick another agent, or everyone.
+        </EmptyState>
+      ) : list.items.length === 0 ? (
         <EmptyState title="Nothing waits for you" action={<a className={buttonVariants({ variant: "outline", size: "sm" })} href="#page=home&pane=tasks">See the tasks</a>}>
           When an agent asks you to decide or approve something, it shows here.
         </EmptyState>
-      ) : <WaitingRows items={list.items} now={now} />}
+      ) : <WaitingTopicsView items={list.items} now={now} />}
+      {list.toAgents ? (
+        <p data-waiting="to-agents" className="px-1 text-xs text-muted-foreground">
+          {list.toAgents} one-time {list.toAgents === 1 ? "job" : "jobs"} whose time passed went back to the agents that asked.
+        </p>
+      ) : null}
       {list.later ? (
         <p className="px-1 text-xs text-muted-foreground">
           {list.later} put off for later. They come back here when their time is up.
@@ -168,13 +192,106 @@ export function WaitingBody({ list, error, onRetry, now }: WaitingBodyProps) {
   )
 }
 
+/** A topic's name above its rows; the items alone under Other (#3275). */
+function TopicHeading({ label, count }: { label: string; count: number }) {
+  return <h2 className="px-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label} <span className="tabular-nums">· {count}</span></h2>
+}
+
+/** Waiting on you by topic (#3275): items on one topic under one header,
+ *  each asked once, then the items alone, then the "Not finished" requests
+ *  as one block that says what they are. */
+export function WaitingTopicsView({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+  const requests = items.filter(notFinished)
+  const topics = waitingTopics(collapseSame(items.filter((i) => !notFinished(i))))
+  const shared = topics.filter((t) => t.entries.length > 1)
+  const alone = topics.filter((t) => t.entries.length === 1).flatMap((t) => t.entries)
+  return (
+    <div className="flex flex-col gap-4" data-waiting="topics">
+      <p data-waiting="count" className="px-1 text-xs tabular-nums text-muted-foreground">{topicCount(topics, requests.length)}</p>
+      {shared.map((t) => (
+        <section key={t.key} data-waiting-topic={t.label}>
+          <TopicHeading label={t.label} count={t.entries.length} />
+          <WaitingRows entries={t.entries} now={now} />
+        </section>
+      ))}
+      {alone.length ? (
+        <section data-waiting-topic="">
+          {shared.length ? <TopicHeading label="Other" count={alone.length} /> : null}
+          <WaitingRows entries={alone} now={now} />
+        </section>
+      ) : null}
+      {requests.length ? <RequestsBlock items={requests} now={now} /> : null}
+    </div>
+  )
+}
+
+/** One agent's requests, folded: 3 rows, then Show all (orca-design C22). */
+function AgentRequests({ agent, entries, count, now }: { agent: string; entries: WaitingEntry[]; count: number; now: number }) {
+  const nameOf = useAgentNameOf()
+  const [all, setAll] = useState(false)
+  return (
+    <section data-waiting-agent={agent} className="flex flex-col gap-1.5">
+      <h3 className="px-1 text-xs text-muted-foreground">{agent ? nameOf(agent) : "No agent named"} <span className="tabular-nums">· {count}</span></h3>
+      <WaitingRows entries={all ? entries : entries.slice(0, 3)} now={now} />
+      {entries.length > 3 ? (
+        <button type="button" onClick={() => setAll(!all)} className="self-start px-1 text-xs text-muted-foreground can-hover:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {all ? "Show fewer" : `Show all (${entries.length})`}
+        </button>
+      ) : null}
+    </section>
+  )
+}
+
+/** The "Not finished" requests (#3275): how many, why they stopped, how
+ *  old, per agent; opens into the list by agent, copies once. Nothing in
+ *  it closes by itself. */
+export function RequestsBlock({ items, now = Date.now() }: { items: WaitingItem[]; now?: number }) {
+  const sum = useMemo(() => requestsSummary(items, now), [items, now])
+  const nameOf = useAgentNameOf()
+  const why = sum.byReason.slice(0, 3).map((r) => `${r.reason.toLowerCase()} ${r.count}`).join(", ")
+  const who = sum.byAgent.slice(0, 3).map((a) => `${a.agent ? nameOf(a.agent) : "no agent"} ${a.count}`).join(", ")
+  return (
+    <Collapsible data-waiting="requests">
+      <TopicHeading label="Not finished" count={sum.count} />
+      <div className="rounded-md border border-border">
+        <CollapsibleTrigger className="group flex w-full items-start gap-3 px-3 py-2.5 text-left can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <Icon name="chevron-right" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90 reduce-effects:transition-none" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-[13px]">{sum.count} {sum.count === 1 ? "request" : "requests"} your agents stopped before they were done</span>
+            <span className="text-xs text-muted-foreground">Why: {why}. By agent: {who}{sum.byAgent.length > 3 ? `, ${sum.byAgent.length - 3} more` : ""}.</span>
+            <span className="text-xs text-muted-foreground">
+              {sum.overWeek ? `${sum.overWeek} older than a week, the oldest ${sum.oldestDays} days. ` : ""}Each waits for you to pick it up again or close it. Nothing closes by itself.
+            </span>
+          </span>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent className="flex flex-col gap-3 pt-3">
+        {sum.byAgent.map((a) => <AgentRequests key={a.agent} agent={a.agent} entries={a.entries} count={a.count} now={now} />)}
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** A waiting item's agent, the filter's key. */
+const agentOf = (i: WaitingItem) => i.agent
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : "the computer did not answer")
 
 /** The pane: reads the owner's list every 15 s, as the phone's Desk does. */
-export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?: ReactNode }) {
+export function WaitingPane({ open, by = null, phoneBar }: { open: string | null; by?: string | null; phoneBar?: ReactNode }) {
   const q = useQuery({ queryKey: ["shell-waiting"], queryFn: () => apiGet<WaitingReply>(WAITING_URL), refetchInterval: 15_000 })
-  const list = q.data ? waitingList(q.data) : undefined
-  const item = open ? list?.items.find((i) => i.key === open) : undefined
+  const all = q.data ? waitingList(q.data) : undefined
+  const nameOf = useAgentNameOf()
+  // An opened item is found in the whole list; the rows and the walk are
+  // the picked agent's only (#3189).
+  const item = open ? all?.items.find((i) => i.key === open) : undefined
+  // The same item asked again: answered with it (#3275).
+  const copies = useMemo(() => {
+    if (!item || !all) return []
+    const e = collapseSame(all.items.filter((i) => i.kind === item.kind)).find((x) => x.item.key === item.key || x.copies.some((c) => c.key === item.key))
+    return e ? [e.item, ...e.copies].filter((c) => c.key !== item.key) : []
+  }, [item, all])
+  const list = useMemo(() => (all ? { ...all, items: itemsBy(all.items, by, agentOf) } : undefined), [all, by])
   // The wizard keeps the list it opened with; `live` is what still waits.
   const [walk, setWalk] = useState<WaitingItem[] | null>(null)
   const live = useMemo(() => (list ? new Set(list.items.map((i) => i.key)) : null), [list])
@@ -201,8 +318,11 @@ export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?
         ) : null}
         <h1 className="truncate text-sm font-medium">Waiting on you</h1>
         {!open && !walk && list ? <span className="text-xs tabular-nums text-muted-foreground">{list.items.length}</span> : null}
+        {!open && !walk && all?.items.length ? (
+          <AgentFilter counts={countsBy(all.items, agentOf)} by={by} nameOf={nameOf} onPick={(v) => navigate({ page: "home", pane: "waiting", by: v })} className="ml-auto" />
+        ) : null}
         {!open && !walk && list?.items.length ? (
-          <Button size="sm" className="ml-auto" onClick={() => setWalk(list.items)} data-waiting="walk">Go through them</Button>
+          <Button size="sm" onClick={() => setWalk(list.items)} data-waiting="walk">Go through them</Button>
         ) : null}
       </header>
       <div className={cn("mx-auto min-h-0 w-full max-w-[784px] flex-1 overflow-y-auto px-4 py-4")}>
@@ -211,9 +331,9 @@ export function WaitingPane({ open, phoneBar }: { open: string | null; phoneBar?
           q.isError ? <WaitingBody error={errText(q.error)} onRetry={() => void q.refetch()} />
             : !list ? <Skeleton className="h-16 w-full" />
             : !item ? <EmptyState title="No longer waiting" action={<a className="text-sm text-link hover:underline" href={waitingHref()}>Waiting on you</a>}>It was answered, put off for later, or it expired.</EmptyState>
-            : <WaitingDetail item={item} onAsk={setAsking} />
+            : <WaitingDetail item={item} copies={copies} onAsk={setAsking} />
         ) : (
-          <WaitingBody list={list} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
+          <WaitingBody list={list} by={by} error={q.isError ? errText(q.error) : null} onRetry={() => void q.refetch()} />
         )}
       </div>
     </section>

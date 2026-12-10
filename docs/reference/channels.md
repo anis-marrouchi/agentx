@@ -22,7 +22,9 @@ A channel receives a message from another tool and routes it to an agent, then c
 
 **Email also ignores everyone until you allow them.** With an account's `allowFrom` unset or empty, every mail is ignored. `agentx connect email` sets `["*"]`, so anyone may write, and each reply still waits for your yes. If the agent's engine can run commands (every engine except `sdk`), connect prints a warning; pass `--allow-from` to name who may write. Entries can be addresses or `@domain`. A dropped mail shows in `agentx daemon logs` as `not in allowFrom, dropped`.
 
-**Slack and Discord are not supported as live channel adapters in this build.** Do not paste their tokens into a stale prompt or example. A connection record alone does not make an adapter run.
+**Slack also ignores everyone until you allow them.** With `channels.slack.allowFrom` unset or empty, the bot answers no one. List Slack user IDs, or your workspace's team ID to let everyone in it write. The bot reads direct messages, channel messages that `@`-mention it, and later replies in a thread it is in; each thread is its own conversation. Fields: [Configuration: channels › Slack](./config-channels.md#slack).
+
+**Discord is not supported as a live channel adapter in this build.** Do not paste its token into a stale prompt or example. A connection record alone does not make an adapter run.
 
 **Agents can attach files to answers in the phone app and the web chat.** The agent saves the file in its workspace and ends its answer with one line per file, `<agentx-artifact>{"filename":"charts/orders.png","mime":"image/png"}</agentx-artifact>`. The line is removed from the answer. The [phone app](../dashboard/mobile-chat.md#pictures-and-files-in-an-answer) shows the file under the answer; the daemon's web chat (`POST /chat`) returns it in `artifacts`. Agents in the phone app learn this at the start of each conversation.
 

@@ -20,7 +20,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Session tab and Files (Run artifacts, Project, Workspace, Session, Changes, File) | `src/hub/shell/SessionTab.tsx`, `src/hub/shell/FilesPanel.tsx`, `src/hub/shell/ChangesTab.tsx` | #2612 (e022a422), Changes and File tabs of #2188 restored for #2101 (this PR) | `wall-context.client.ts`, `wall-diff.client.ts`: old right panel |
 | Waiting on you (Desk) | `src/hub/pages/ShellWaiting.tsx`, `src/hub/pages/NeedsWizard.tsx` | #2559 (1bbe88ef) | none |
 | Jobs | `src/daemon/ui/pages/wall-jobledger.ts` (old page, still current) | #2574 (db904e78) | current: not moved to React yet |
-| Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2581 (91647666) | current: not moved to React yet |
+| Agents (add, edit, remove) | `src/daemon/ui/pages/wall-agents.ts` (old page, still current) | #2698 (14aae479) | current: not moved to React yet |
 | Events (event types, listeners, history: who each event woke, replies) | `src/daemon/ui/pages/wall-events.client.ts` (old page, still current), data `src/daemon/wall-events.ts`, catalog and listeners `src/events/catalog.ts` | #3095 PR (rows, folds and state pills of Jobs #2574); #3096 PR (Event types and Listeners folds, closed at first) | current: not moved to React yet |
 | Settings (including the R6 Add agent template picker) | `src/hub/settings/` (ST1 to ST5), picker in `AddAgentDialog.tsx` | #2580 (9da50467), one menu #2481 (b38b435b) | `wall-settings*.client.ts`: frozen |
 | Workflows | `src/hub/pages/ShellWorkflows.tsx` | #2590 (5b8379bc) | `wall-workflows.client.ts`: frozen |
@@ -29,6 +29,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Wiki (in the shell, the Hub's look on `/admin/wiki/`) | `src/hub/pages/ShellWiki.tsx`, data `src/hub/wiki.ts`; the wiki itself `src/wiki/serve.ts` | #2457 Wiki PR | none: `/admin/wiki/` stays the wiki's own page |
 | Sessions (running now, paused, machines, coming up) | `src/hub/pages/ShellSessions.tsx`, data `src/hub/sessions.ts` | #2457 Sessions PR | `wall-live.client.ts`: frozen; Spaces still play there |
 | Usage (cost and monthly caps) | `src/hub/pages/ShellUsage.tsx`, data `src/hub/usage.ts` | #2457 Usage PR | `wall-cost.client.ts`: frozen |
+| Queue (what holds new work, sensor incidents with their owner, waiting and running runs) | `src/hub/pages/ShellQueue.tsx`, data `src/hub/queue.ts`; toasts `src/hub/IncidentToasts.tsx` (#3178) | #3177 PR B (this PR) | none |
 | Projects | `src/hub/pages/ShellProjects.tsx` | #2461 (abada158) | none |
 | Ideas (the owner's inbox, Start dialog) | `src/hub/pages/ShellIdeas.tsx`, data `src/hub/ideas.ts`; phone `src/daemon/ui/pages/app-ideas.client.ts` | #2156 PR 2 | none |
 | Mobile app page | `src/hub/pages/ShellMobile.tsx`, `src/hub/pages/PhonePreview.tsx` | #2520 (13bee1e4), Copy-to-check and phone scroll #2947 (Hub review batch 14) | `hub-nav.ts` (`hubMobilePageHtml`, served at `/hub#page=mobile`): live, not frozen |

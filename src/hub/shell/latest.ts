@@ -41,6 +41,13 @@ export function runHref(r: Pick<HaRow, "id" | "taskId" | "nodeUrl">): string {
   return "#" + q.toString()
 }
 
+/** An agent's chat in the shell (#3118). Not `#page=chat`: from a React page
+ *  the old Hub does not draw that hash (wall.client.ts skips it on
+ *  hashchange), so the centre stayed blank. "home" is shell.ts SHELL_PAGE. */
+export function chatHref(agentId: string): string {
+  return "#" + new URLSearchParams({ page: "home", agent: agentId }).toString()
+}
+
 export function latestUrl(nodeUrl: string, agent: string): string {
   return "/api/mesh/latest?" + new URLSearchParams({ node: nodeUrl, agent, limit: "1" }).toString()
 }
