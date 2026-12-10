@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.413.0](https://github.com/anis-marrouchi/agentx/compare/v0.412.0...v0.413.0) (2026-12-10)
+
+
+### Features
+
+* **routing:** show what each redo was in agentx routing check ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3250](https://github.com/anis-marrouchi/agentx/issues/3250)) ([73fb436](https://github.com/anis-marrouchi/agentx/commit/73fb436a0af14aa44546b584f5dc4032080466f5))
+
 ## [0.412.0](https://github.com/anis-marrouchi/agentx/compare/v0.411.1...v0.412.0) (2026-12-10)
 
 
