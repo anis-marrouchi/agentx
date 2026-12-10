@@ -388,7 +388,7 @@ export class MemoryStore {
     const backup = backupFacts(this, agentId, { at, tag: "prune", keep: MAX_BACKUPS })
     const run = recordRun(this, agentId, "prune",
       dropped.map(({ fact, reason }) => ({ store: "fact" as const, action: "drop" as const, reason, before: [fact], after: null })),
-      { at, backup })
+      { at, backup, now })
     // rewrite keeps the lines getAll could not parse.
     this.rewrite(agentId, memories)
     return run
