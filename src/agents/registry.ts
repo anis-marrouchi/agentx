@@ -117,6 +117,7 @@ import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
 import { isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
+import { askOf } from "@/jobs/headline"
 import { homeOfForgeChat } from "@/jobs/doors"
 import { awaitsSlot } from "@/agents/await-slot"
 import { isOperatorTurn } from "@/requests/operator"
@@ -591,9 +592,11 @@ function withOutbox(workspace: string | undefined, hint: string): string {
 /** A run's short preview for lists (the Hub's tree, Running now, a trace
  *  row): the sentence the person typed when the caller kept it apart from
  *  the prompt around it (requestText), so a Hub chat question reads as the
- *  question and not as the "You are answering…" wrapper (#2101 R14). */
+ *  question and not as the "You are answering…" wrapper (#2101 R14).
+ *  Else the ask without the daemon's lines before it (a notice digest, the
+ *  job-state rule): a hand-off's row read "For your information…" (#3118). */
 export function runPreview(task: { message?: string; requestText?: string }): string {
-  return (task.requestText?.trim() || task.message || "").slice(0, 200)
+  return (task.requestText?.trim() || askOf(task.message || "") || task.message || "").slice(0, 200)
 }
 
 /** A tool result or a thought on one line of the live output: the Hub chat
