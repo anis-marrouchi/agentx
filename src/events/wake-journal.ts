@@ -32,6 +32,9 @@ export type WakeStatus =
   | "skipped"
   /** Kept as a notice for the agent's next run, no run of its own (#2654). */
   | "noticed"
+  /** A waiting job's check time moved to now; the job wake starts its run
+   *  under the job's caps (#3194 PR 3). */
+  | "armed"
 
 export interface WakeRecord {
   agentId: string
@@ -54,6 +57,9 @@ export interface WakeRecord {
   taskId?: string
   /** The error it ended with, capped. */
   error?: string
+  /** The listener that took it (#3194 S4): an agent's own listener id,
+   *  `config:<index>` for agentx.json, `job:<id>` for a waiting job. */
+  listener?: string
 }
 
 export const WAKE_JOURNAL_SIZE = 500
@@ -99,20 +105,35 @@ export class WakeJournal {
   }
 
   /** A wake was decided: woken (waiting for its turn) or skipped. */
-  decided(agentId: string, e: EventEnvelope, skipped?: string): void {
+  decided(agentId: string, e: EventEnvelope, skipped?: string, listener?: string): void {
     this.put({
       agentId, eventId: e.id, eventNode: e.node, rootId: e.rootId,
       status: skipped ? "skipped" : "waiting",
       ...(skipped ? { reason: skipped } : {}),
       decidedAt: this.now(), attempts: skipped ? 0 : 1,
+      ...(listener ? { listener } : {}),
     })
   }
 
   /** A `notice` subscription kept it for the agent's next run (#2654). */
-  noticed(agentId: string, e: EventEnvelope): void {
+  noticed(agentId: string, e: EventEnvelope, listener?: string): void {
     this.put({
       agentId, eventId: e.id, eventNode: e.node, rootId: e.rootId,
       status: "noticed", decidedAt: this.now(), attempts: 0,
+      ...(listener ? { listener } : {}),
+    })
+  }
+
+  /** A waiting job's listener matched (#3194 PR 3): `armed` when its
+   *  check time moved to now, else why not. No run of the waker's own:
+   *  the job wake starts it, under the job's caps. */
+  jobWake(agentId: string, e: EventEnvelope, jobId: string, skipped?: string): void {
+    this.put({
+      agentId, eventId: e.id, eventNode: e.node, rootId: e.rootId,
+      status: skipped ? "skipped" : "armed",
+      ...(skipped ? { reason: skipped } : {}),
+      decidedAt: this.now(), attempts: 0,
+      listener: `job:${jobId}`,
     })
   }
 

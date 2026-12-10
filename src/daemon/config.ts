@@ -285,6 +285,10 @@ export const eventSubscriptionSchema = z.object({
   nodes: z.array(z.string().min(1)).optional(),
   /** Only events whose summary contains this text (case-insensitive). */
   match: z.string().min(1).optional(),
+  /** Only events whose `ref` is one of these, compared exactly after
+   *  trimming, lower-casing and dropping a trailing slash (#3194 B4):
+   *  `group/project#12`, a hand-off id, a job id. */
+  refs: z.array(z.string().min(1)).optional(),
   delivery: z.enum(["pull", "digest", "notice", "wake"]).default("pull"),
   /** wake, and notice on an urgent event: no wake when the agent was
    *  already woken this many times in the past hour. Unset: 4, or 2 for
@@ -3188,6 +3192,10 @@ export const daemonConfigSchema = z.object({
    *  recent events GET /events/recent can return. */
   events: z.object({
     ringSize: z.number().int().min(1).max(100_000).default(1000),
+    /** A waiting job is woken by the event it waits on: its hand-off's
+     *  answer, its child job's end, a person on its home issue (#3194 PR 3,
+     *  events/job-listeners.ts). Off: only its check time wakes it. */
+    jobListeners: z.boolean().default(true),
   }).default({}),
   screen: screenSchema,
   mesh: meshConfigSchema.default({}),

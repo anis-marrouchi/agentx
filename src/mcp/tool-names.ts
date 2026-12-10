@@ -16,6 +16,7 @@ export const AGENTX_TOOL_NAMES: readonly string[] = [
   "agentx_recent",
   "agentx_events",
   "agentx_emit",
+  "agentx_listen",
   "agentx_signal",
   "agentx_waiting",
   "agentx_job_state",

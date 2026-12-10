@@ -18,6 +18,7 @@ import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
 import { HUB_NAME } from "@/daemon/ui/hub-name"
 import { standardEventsLine } from "@/events/standard"
+import { listenerLine } from "@/events/listener-line"
 
 // --- MCP Server: expose agentx as a Model Context Protocol server ---
 // This allows Claude Code, Cursor, Windsurf, and any MCP client to use
@@ -696,6 +697,31 @@ const TOOLS = [
         urgent: { type: "boolean", description: "Optional. True only when subscribers must act now: a `notice` subscriber then gets a run instead of a notice. Costs a run per subscriber; leave it off for news." },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "agentx_listen",
+    description:
+      "Your standing listeners (#3194): events that wake you, or wait for your next run, without a schedule. " +
+      "`list` shows them (agentx.json ones are locked) and your newest wakes. `add` one: kinds (event names such as `job.state`, `handoff.answered`, `issue.commented`, `pr.merge_ready`), " +
+      "and narrow it with refs (exact: `group/project#12`, a hand-off id, a job id), agents or match. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
+      "Say why, and the number that shows it is still useful. `remove`, `pause` or `resume` one by id. " +
+      "You do not need one for a job you declared waiting: that job is woken by the answer to its hand-off, its child job's end or a person on its home issue.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        action: { type: "string", enum: ["list", "add", "remove", "pause", "resume"], description: "What to do. Default list." },
+        id: { type: "string", description: "add (optional, a short name), remove, pause, resume: the listener's id." },
+        kinds: { type: "array", items: { type: "string" }, description: "add: event types or kinds, for example [\"handoff.answered\"]." },
+        refs: { type: "array", items: { type: "string" }, description: "add, optional: only events with one of these refs." },
+        agents: { type: "array", items: { type: "string" }, description: "add, optional: only events from these agents." },
+        match: { type: "string", description: "add, optional: only events whose summary contains this text." },
+        delivery: { type: "string", enum: ["wake", "notice", "pull", "digest"], description: "add: wake (default), notice, pull or digest." },
+        prompt: { type: "string", description: "add, optional: what to do when it arrives; given to the woken run." },
+        maxPerHour: { type: "number", description: "add, optional: most wakes an hour (default 4)." },
+        why: { type: "string", description: "add: why you listen." },
+        number: { type: "string", description: "add, optional: the tracked number that shows it is still useful." },
+      },
     },
   },
   {
@@ -2226,6 +2252,33 @@ async function handleToolCall(
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Error: ${data.error || `HTTP ${res.status}`}` }] }
       return { content: [{ type: "text", text: `Emitted ${data.event?.type ?? name} on ${data.event?.node ?? "this node"} (event ${data.event?.id ?? "?"}).` }] }
+    }
+
+    case "agentx_listen": {
+      const me = process.env.AGENTX_AGENT_ID
+      if (!me) return { content: [{ type: "text", text: "Error: no agent id in this session (AGENTX_AGENT_ID)." }] }
+      const action = typeof args.action === "string" && args.action ? args.action : "list"
+      const url = `${daemonUrl()}/agents/${encodeURIComponent(me)}/listeners`
+      const fail = (e: any) => ({ ok: false, status: 0, json: async () => ({ error: e?.message ?? String(e) }) }) as any
+      const res = action === "list"
+        ? await daemonFetch(url, { headers: { ...callerHeaders() }, signal: AbortSignal.timeout(10_000) }).catch(fail)
+        : await daemonFetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...callerHeaders() },
+          body: JSON.stringify({ ...args, action, senderAgentId: me, ...callerFields() }),
+          signal: AbortSignal.timeout(10_000),
+        }).catch(fail)
+      const data = await res.json().catch(() => ({})) as any
+      if (!res.ok) return { content: [{ type: "text", text: `Error: ${data.error || `HTTP ${res.status}`}` }] }
+      if (action !== "list") return { content: [{ type: "text", text: `Listener ${action}: ${listenerLine(data.listener)}` }] }
+      const rows = (data.listeners ?? []) as any[]
+      const wakes = (data.wakes ?? []) as any[]
+      const lines = [rows.length ? `Your listeners (${rows.length}):` : "You have no standing listeners.", ...rows.map(listenerLine)]
+      if (wakes.length) {
+        lines.push("", "Newest wakes:", ...wakes.slice(0, 10).map((w) =>
+          `- ${new Date(w.at).toISOString().slice(0, 16).replace("T", " ")} ${w.outcome}${w.reason ? ` (${w.reason})` : ""} by ${w.listenerId ?? "?"} for event ${w.eventId}`))
+      }
+      return { content: [{ type: "text", text: lines.join("\n") }] }
     }
 
     case "agentx_waiting": {

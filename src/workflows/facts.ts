@@ -1,6 +1,7 @@
 import type { Fact } from "@/jobs/outbox"
 import type { SignalEmission } from "./signals"
 import type { WorkActivity } from "./wake"
+import { stripSecrets } from "./strip-secrets"
 
 // --- Workflow happenings as event log facts (#3194 B1) ---
 
@@ -16,12 +17,14 @@ export function workFact(a: WorkActivity): Fact {
 }
 
 /** A workflow signal: `signal.<name>`, with the emitting workflow as its
- *  ref (`*` for a global one). */
+ *  ref (`*` for a global one). The payload is kept 30 days and put on the
+ *  bus, so fields named like a credential are left out (#3306 review);
+ *  the paused runs are resumed from the emission itself, unchanged. */
 export function signalFact(s: SignalEmission): Fact {
   return {
     family: "signal",
     type: `signal.${s.name}`,
     ref: s.scope === "workflow" && s.workflowId ? s.workflowId : "*",
-    data: { name: s.name, scope: s.scope, workflowId: s.workflowId, payload: s.payload },
+    data: { name: s.name, scope: s.scope, workflowId: s.workflowId, payload: stripSecrets(s.payload) },
   }
 }

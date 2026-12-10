@@ -38,7 +38,14 @@ export function matchesFilters(sub: SubscriptionInput, e: EventEnvelope): boolea
   if (sub.agents?.length && (!e.agentId || !sub.agents.includes(e.agentId))) return false
   if (sub.nodes?.length && !sub.nodes.includes(e.node)) return false
   if (sub.match && !e.summary.toLowerCase().includes(sub.match.toLowerCase())) return false
+  if (sub.refs?.length && (!e.ref || !sub.refs.some((r) => normalizeRef(r) === normalizeRef(e.ref!)))) return false
   return true
+}
+
+/** A ref as the `refs` filter compares it (#3194 B4): trimmed, lower
+ *  case, no trailing slash. */
+export function normalizeRef(ref: string): string {
+  return ref.trim().toLowerCase().replace(/\/+$/, "")
 }
 
 /** Subscriptions of one delivery mode. `pull` reads every subscription:
