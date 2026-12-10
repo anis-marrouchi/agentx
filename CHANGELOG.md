@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.418.0](https://github.com/anis-marrouchi/agentx/compare/v0.417.1...v0.418.0) (2026-12-10)
+
+
+### Features
+
+* **workflows:** a rolled-back dev deploy wakes its owner and ends failed ([#3204](https://github.com/anis-marrouchi/agentx/issues/3204)) ([#3249](https://github.com/anis-marrouchi/agentx/issues/3249)) ([c010681](https://github.com/anis-marrouchi/agentx/commit/c010681455131d50a91174f4a5b998d93aaa4784))
+
 ## [0.417.1](https://github.com/anis-marrouchi/agentx/compare/v0.417.0...v0.417.1) (2026-12-10)
 
 
