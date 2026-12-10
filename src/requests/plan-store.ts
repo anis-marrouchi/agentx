@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3"
 import { TEXT_MAX } from "./store"
 import { ensureColumns } from "@/storage/sqlite"
+import { ThreadStore } from "./thread-store"
 
 // --- Tracked plans: the steps of one open request (#788) ---
 //
@@ -208,9 +209,32 @@ const STEP_COLUMNS: Record<string, string> = {
 export type StepPatch = Partial<Pick<PlanStep,
   "state" | "agentId" | "approval" | "cardId" | "message" | "evidence" | "note" | "dispatchedAt" | "updatedAt" | "nudges" | "lastNudgeAt" | "notifiedAt" | "lastCount" | "lastCountAt" | "waitUntil">>
 
+/** Plan events a reader of the request's thread needs (#2150 design v3):
+ *  they are copied to it. */
+export const THREAD_PLAN_EVENTS = [
+  "created", "replaced", "started", "dispatched", "progress", "done", "evidence", "blocked",
+  "skipped", "reassigned", "approved", "sent", "finished", "closed",
+] as const
+/** The plan check's own bookkeeping: kept in request_plan_events only. */
+export const BOOKKEEPING_PLAN_EVENTS = [
+  "count", "count-down", "count-up", "continued", "continue-capped", "continue-failed", "nudged", "nudge-held", "nudge-failed",
+  "reassign-told", "reassign-tell-failed", "owner-words-held", "owner-words-wake-failed", "owner-words-warn",
+  "send-failed", "retry", "interrupted", "approval-asked", "owner-told", "declined", "dropped",
+] as const
+/** Every plan event kind is on exactly one of the two lists: a new kind
+ *  does not compile until it is put on one. */
+export type PlanEventKind = typeof THREAD_PLAN_EVENTS[number] | typeof BOOKKEEPING_PLAN_EVENTS[number]
+
+const THREAD_KINDS: ReadonlySet<string> = new Set(THREAD_PLAN_EVENTS)
+export function isThreadPlanEvent(kind: string): boolean {
+  return THREAD_KINDS.has(kind)
+}
+
 export class PlanStore {
+  private thread: ThreadStore
   constructor(private db: Database.Database) {
     ensurePlanTables(db)
+    this.thread = new ThreadStore(db)
   }
 
   /** Record a plan for an open request. Step 1 starts active: the agent
@@ -306,9 +330,16 @@ export class PlanStore {
   }
 
   /** What happened, in order: the plan's log. */
-  event(requestId: string, step: number | null, kind: string, detail: string, now: number): void {
-    this.db.prepare("INSERT INTO request_plan_events (request_id, step, at, kind, detail) VALUES (?, ?, ?, ?, ?)")
-      .run(requestId, step, now, kind, detail.replace(/\s+/g, " ").trim().slice(0, DETAIL_MAX))
+  event(requestId: string, step: number | null, kind: PlanEventKind, detail: string, now: number): void {
+    const text = detail.replace(/\s+/g, " ").trim().slice(0, DETAIL_MAX)
+    // A kind a reader needs goes on the request's thread too, in the same
+    // transaction (#2150): one log to read, the sweep's own bookkeeping
+    // stays here only.
+    this.db.transaction(() => {
+      this.db.prepare("INSERT INTO request_plan_events (request_id, step, at, kind, detail) VALUES (?, ?, ?, ?, ?)")
+        .run(requestId, step, now, kind, text)
+      if (isThreadPlanEvent(kind)) this.thread.planEvent(requestId, step, kind, text, now)
+    })()
   }
 
   /** Turns started on their own for a goal today (#1568): how many,

@@ -6,6 +6,7 @@ import { parseDue, type LoopChecker } from "./loops"
 import { checkCloseRefused, checkEvidence, closeByCheckNow, deliverablesOf, oneLine, isRefusedLink, missingProofs, missingText, PROOF_OFF, type CloseProofCtx } from "./close-proof"
 import type { RequestTracker } from "./tracker"
 import type { PlanStore } from "./plan-store"
+import { THREAD_PAGE_MAX, type ThreadStore } from "./thread-store"
 import { DEFAULT_PLAN_SETTINGS, parseSteps, parseWork, planGateOn, planRequiredFor, plansOffFor, type PlanSettings } from "./plans"
 import { reassignStep, reportStep, type StepStatus } from "./plan-sweep"
 import { parseDescription } from "./headline"
@@ -98,6 +99,8 @@ export interface RequestsApiDeps {
   runningTurn: (agentId: string, proof: CallerProof) => { channel: string; chatId: string } | null
   /** Tracked plans (#788). Unset: a node without them; steps are refused. */
   plans?: PlanStore
+  /** Each request's thread (#2150). Unset: GET /requests/:id/thread is 503. */
+  thread?: ThreadStore
   /** Goal records (#1568). Unset: goals stay labels on requests. */
   goals?: GoalStore
   planSettings?: PlanSettings
@@ -712,6 +715,24 @@ export function handleRequestsApi(
     const days = raw == null ? flow.days : Number(raw)
     if (!Number.isInteger(days) || days < 1 || days > FLOW_DAYS_MAX) return { status: 400, body: { error: `days must be a whole number from 1 to ${FLOW_DAYS_MAX}` } }
     return { status: 200, body: { enabled: deps.enabled, ...flowReport(store, { days, zone: flow.timeZone, now: deps.now }) } }
+  }
+
+  // A request's thread, read after the last id the reader got (#2150):
+  // GET /requests/:id/thread?after=<id>&limit=<≤50>. The next cursor is
+  // the last returned id; a page shorter than the limit is the end.
+  const thread = path.match(/^\/requests\/([^/]+)\/thread$/)
+  if (thread && m === "GET") {
+    if (!deps.thread) return { status: 503, body: { error: "the request thread needs the database" } }
+    const id = decodeURIComponent(thread[1])
+    const request = store.get(id)
+    if (!request || request.state === "candidate") return { status: 404, body: { error: `no request "${id}"` } }
+    const q = deps.query ?? new URLSearchParams()
+    const after = q.get("after") == null ? 0 : Number(q.get("after"))
+    const limit = q.get("limit") == null ? THREAD_PAGE_MAX : Number(q.get("limit"))
+    if (!Number.isInteger(after) || after < 0) return { status: 400, body: { error: "after must be a whole number, the last id you read (0 for the start)" } }
+    if (!Number.isInteger(limit) || limit < 1 || limit > THREAD_PAGE_MAX) return { status: 400, body: { error: `limit must be a whole number from 1 to ${THREAD_PAGE_MAX}` } }
+    const items = deps.thread.after(id, after, limit)
+    return { status: 200, body: { requestId: id, after, count: items.length, items, next: items.length ? items[items.length - 1].id : after } }
   }
 
   const one = path.match(/^\/requests\/([^/]+)$/)

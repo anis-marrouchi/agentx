@@ -1215,7 +1215,8 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["accept", "wait", "done", "decline", "step", "promise", "describe", "qa", "list", "goals", "goal", "flow", "standing", "project"], description: "list (default), accept, wait, done, decline, step, promise, describe, qa, goals, goal (one goal record: see goalAction), flow (the daily flow rate: requests closed out of those asked, per day), standing (mark a recurring order: see number) or project (move a request to a project: see project)." },
+        action: { type: "string", enum: ["accept", "wait", "done", "decline", "step", "promise", "describe", "qa", "list", "goals", "goal", "flow", "standing", "project", "read"], description: "list (default), accept, wait, done, decline, step, promise, describe, qa, goals, goal (one goal record: see goalAction), flow (the daily flow rate: requests closed out of those asked, per day), standing (mark a recurring order: see number), project (move a request to a project: see project) or read (a request's thread: hand-off answers, plan events, messages; give id, and after: the last id you read)." },
+        after: { type: "number", description: "read, optional: the last thread id you read; only newer rows come back (at most 50). Default 0, the start." },
         project: { type: "string", description: "project: the project the request belongs to, as its key (such as group/project), or \"none\" for No project. Any agent may move any request, open or closed; pass id for one that is not this turn's." },
         number: { type: "string", description: "standing: the id of the tracked number (agentx_numbers) that proves each period. Its rhythm is the order's." },
         cron: { type: "string", description: "standing, optional: the id of the cron that runs the work." },

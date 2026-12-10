@@ -161,6 +161,7 @@ import type { WorkflowRun } from "@/workflows/types"
 import { parseWorkActivity, type WorkActivity } from "@/workflows/wake"
 import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePeerForNode, type ForwardDeps, type ForwardPeer } from "@/approvals/forward"
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
+import { threadHandoffEnd } from "@/requests/thread-store"
 import { contextWithTaskType, taskTypeOf } from "@/agents/task-context"
 import { contextWithAdmissionPriority, requestedPriorityOf, type StartHold } from "@/admission/queue"
 import { pickupEnded, runRequestsSweep } from "@/requests/sweep"
@@ -1365,6 +1366,12 @@ export class AgentXDaemon {
       onDone: (rec, result) => {
         this.requests?.tracker.delegationDone(rec, result.status, result.text, result.waiting?.dueAt)
         this.requests?.doors.delegationDone(rec, result.status, result.text, result.waiting?.dueAt)
+        // The answer on its request's thread (#2150), once per hand-off.
+        if (this.requests) {
+          try { threadHandoffEnd(this.requests.thread, rec, result, Date.now()) } catch (e: any) {
+            this.log(`[requests] ${rec.id}: the answer was not put on ${rec.requestId}'s thread (${e?.message ?? e})`)
+          }
+        }
       },
       callbackNote: (rec) => this.config.requests.enabled ? this.requests?.tracker.closingNote(rec.id) : undefined,
       onRelayFailed: (rec, result, reason) => this.requests?.tracker.relayFailed(rec, result.text, reason),
@@ -7221,6 +7228,7 @@ export class AgentXDaemon {
           runningTurn: (id, p) => this.provenTurn(id, p),
           ownerPeople: () => (this.config.people ?? []).filter((x) => x.role === "owner").map((x) => x.id),
           plans: requests.plans,
+          thread: requests.thread,
           goals: requests.goals,
           planSettings: this.config.requests.plans,
           onPlanChange: () => this.kickPlans(),
