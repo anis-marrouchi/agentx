@@ -4,7 +4,7 @@ import { CLOSED_STATES, firstLink, type RequestRecord, type RequestStore } from 
 import { isRefusedLink, normLink } from "./close-proof"
 import { checkUrl } from "./checkers/url"
 import type { ForgeCounter } from "./checkers/count"
-import { refreshCount } from "./plan-continue"
+import { moveRequest, refreshCount } from "./plan-continue"
 import { cardWords } from "./card-view"
 import { closingRecord, uncoveredText, type BeforeCloseCtx } from "./before-close"
 import { PLAN_BY, type OwnerVerdict } from "./owner-check"
@@ -205,7 +205,7 @@ function restartStep(requests: RequestStore, plans: PlanStore, step: PlanStep, n
     state: "active", note: null, nudges: 0, lastNudgeAt: null, backoff: 0, notifiedAt: null, updatedAt: now,
     ...(redispatch ? { dispatchedAt: null } : {}),
   })
-  requests.progress(step.requestId, now)
+  moveRequest(requests, plans, step.requestId, now)
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
@@ -307,7 +307,7 @@ export function reportStep(
     if (step.kind === MESSAGE_KIND) return "the daemon sends a message step itself once the earlier steps are done"
     plans.updateStep(step.requestId, step.idx, { state: "done", evidence: evidence.slice(0, 1000), note: null, updatedAt: now })
     plans.event(step.requestId, step.idx, "done", `${input.agentId}: ${evidence}`, now)
-    requests.progress(step.requestId, now)
+    moveRequest(requests, plans, step.requestId, now)
     return null
   }
   if (input.status === "blocked") {
@@ -370,7 +370,7 @@ export function ownerStepAction(
     plans.updateStep(step.requestId, step.idx, { state: "done", evidence: detail || "marked done by the owner", note: null, updatedAt: now })
     plans.event(step.requestId, step.idx, "done", `owner${detail ? `: ${detail}` : ""}`, now)
   }
-  requests.progress(step.requestId, now)
+  moveRequest(requests, plans, step.requestId, now)
   return null
 }
 
@@ -403,7 +403,7 @@ export function reassignStep(
   })
   const note = (input.note ?? "").trim()
   plans.event(step.requestId, step.idx, "reassigned", `${step.agentId} → ${to} (by ${input.by})${note ? `: ${note}` : ""}`, now)
-  if (step.state === "blocked" && handOver) requests.progress(step.requestId, now)
+  if (step.state === "blocked" && handOver) moveRequest(requests, plans, step.requestId, now)
   else requests.touch(step.requestId, now)
   return null
 }
@@ -497,7 +497,7 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
       const evidence = `sent to ${s.toChannel} chat ${s.toChat} at ${new Date(now).toISOString().slice(0, 16).replace("T", " ")} UTC`
       plans.updateStep(r.id, s.idx, { state: "done", evidence, updatedAt: now })
       plans.event(r.id, s.idx, "sent", evidence, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       result.sent++
       log(`[plans] ${r.id} step ${s.idx}: message ${evidence}`)
       return true
@@ -519,7 +519,7 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
     if (res.verdict === "met") {
       plans.updateStep(r.id, s.idx, { state: "done", evidence: res.detail, updatedAt: now })
       plans.event(r.id, s.idx, "done", `check: ${res.detail}`, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       return true
     }
     // Not live yet, or not reachable: the step stays as it is.
@@ -531,7 +531,7 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
     if (res?.verdict === "met") {
       plans.updateStep(r.id, s.idx, { state: "done", evidence: res.detail, updatedAt: now })
       plans.event(r.id, s.idx, "done", `check: ${res.detail}`, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       return true
     }
     if (res?.verdict === "unverifiable") log(`[plans] ${r.id} step ${s.idx}: count check failed: ${res.detail}`)

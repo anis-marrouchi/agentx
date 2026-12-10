@@ -6,7 +6,7 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { PlanStore } from "../src/requests/plan-store"
 import { DEFAULT_PLAN_SETTINGS, parseSteps } from "../src/requests/plans"
-import { reportStep, runPlansSweep, type PlanSweepDeps } from "../src/requests/plan-sweep"
+import { ownerStepAction, planNotice, reportStep, runPlansSweep, type PlanSweepDeps } from "../src/requests/plan-sweep"
 import { activeStepAgentOf } from "../src/requests/loops"
 import { matchProof } from "../src/requests/proof-schemas"
 
@@ -113,6 +113,17 @@ describe("multi-active sweep", () => {
     await sweep()
     expect(states()).toEqual(["blocked", "done", "pending"])
     expect(plans.get("req-1")?.state).toBe("active")
+  })
+
+  it("keeps the request needing attention when another branch moves", async () => {
+    plan([step("a"), step("b", { agent: "devops", depends_on: [] })])
+    await sweep()
+    reportStep(requests, plans, { requestId: "req-1", step: 1, status: "blocked", agentId: "coder", note: "no access" }, clock)
+    expect(done(2)).toBeNull()
+    expect(requests.get("req-1")?.state).toBe("needs_attention")
+    expect(planNotice(plans, requests.get("req-1")!)?.text).toContain("no access")
+    expect(ownerStepAction(requests, plans, { requestId: "req-1", step: 1, action: "retry" }, clock)).toBeNull()
+    expect(requests.get("req-1")?.state).toBe("in_progress")
   })
 
   it("hands nothing out twice after a restart", async () => {

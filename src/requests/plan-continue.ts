@@ -81,6 +81,14 @@ export async function refreshCount(plans: PlanStore, step: PlanStep, counter: Fo
   return res
 }
 
+/** A step moved: the request is under way again. While another step of
+ *  the plan is still blocked it keeps needing attention, or a parallel
+ *  step would clear it before the owner is told (#2150). */
+export function moveRequest(requests: RequestStore, plans: PlanStore, requestId: string, now: number): void {
+  if (plans.steps(requestId).some((s) => s.state === "blocked")) requests.touch(requestId, now)
+  else requests.progress(requestId, now)
+}
+
 /** How many of a step's latest progress reports to compare. */
 const PROGRESS_LOOKBACK = 200
 
@@ -118,10 +126,13 @@ export async function continueOnTurnEnd(deps: ContinueDeps, end: TurnEnd): Promi
   // A turn that failed, was stopped or cut by a shutdown is not progress.
   if (end.error || end.stopped || end.interrupted) return null
   const steps = plans.steps(r.id)
-  let step = steps.find((s) => s.state !== "done" && s.state !== "skipped")
-  if (!step || step.state !== "active" || step.agentId !== end.agentId || step.dispatchedAt === null) return null
-
   const since = now - Math.max(0, end.durationMs)
+  // Steps run side by side (#2150): the one this agent holds, and of
+  // several, the one that moved.
+  const mine = steps.filter((s) => s.state === "active" && s.agentId === end.agentId && s.dispatchedAt !== null)
+  let step = mine.find((s) => movedSince(plans, s, since)) ?? mine[0]
+  if (!step) return null
+
   if (step.checkCount) {
     const res = await refreshCount(plans, step, deps.counter, now)
     // Met: done now, as the plan check would mark it, rather than at its
@@ -130,7 +141,7 @@ export async function continueOnTurnEnd(deps: ContinueDeps, end: TurnEnd): Promi
     if (res?.verdict === "met") {
       plans.updateStep(r.id, step.idx, { state: "done", evidence: res.detail, updatedAt: now })
       plans.event(r.id, step.idx, "done", `check: ${res.detail}`, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       deps.onDone?.()
       return null
     }

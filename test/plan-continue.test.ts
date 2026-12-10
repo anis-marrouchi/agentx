@@ -73,6 +73,21 @@ function deps(over: Partial<ContinueDeps> = {}): ContinueDeps {
 const turnEnds = (over: Partial<Parameters<typeof continueOnTurnEnd>[1]> = {}, minutes = 10) =>
   continueOnTurnEnd(deps(), { taskId: "turn-1", agentId: "coder", chatId: REQ, durationMs: minutes * MIN, ...over })
 
+describe("steps side by side", () => {
+  it("continues the agent of a later step while an earlier one is still active", async () => {
+    plans.create(REQ, "secretary", [
+      { name: "Build", kind: "task", agentId: "devops", doneWhen: "built", needsApproval: false },
+      { name: "Docs", kind: "task", agentId: "coder", doneWhen: "written", needsApproval: false, dependsOn: [] },
+    ], clock)
+    for (const i of [1, 2]) plans.updateStep(REQ, i, { state: "active", dispatchedAt: clock })
+    requests.link(REQ, "step_run", "turn-1", clock)
+    clock += 5 * MIN
+    reportStep(requests, plans, { requestId: REQ, step: 2, status: "progress", agentId: "coder", note: "half written" }, clock)
+    expect(await turnEnds()).toBe("continued")
+    expect(turns.map((t) => t.agentId)).toEqual(["coder"])
+  })
+})
+
 describe("the count check", () => {
   it("reads open counts from GitHub's search total and GitLab's X-Total", async () => {
     const urls: string[] = []

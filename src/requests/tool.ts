@@ -255,7 +255,8 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
         // 400, not quietly move the request to No project.
         ...(action === "project" && args.project !== undefined ? { project: args.project } : {}),
       }),
-      signal: AbortSignal.timeout(action === "done" ? DONE_TIMEOUT_MS : 10_000),
+      // A step done with a proof waits for its check too (#2150).
+      signal: AbortSignal.timeout(action === "done" || (action === "step" && args.proof) ? DONE_TIMEOUT_MS : 10_000),
     })
     const data = await res.json().catch(() => ({})) as any
     if (!res.ok) return `Error: ${data?.error || `HTTP ${res.status}`}`
