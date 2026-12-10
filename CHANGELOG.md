@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.416.2](https://github.com/anis-marrouchi/agentx/compare/v0.416.1...v0.416.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **calls:** no call-back about a call line, no repeat of news a live talk already said ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891), [#3087](https://github.com/anis-marrouchi/agentx/issues/3087)) ([#3238](https://github.com/anis-marrouchi/agentx/issues/3238)) ([3802742](https://github.com/anis-marrouchi/agentx/commit/380274242d569529f9c5a1b01e4ee5e63060e759))
+
 ## [0.416.1](https://github.com/anis-marrouchi/agentx/compare/v0.416.0...v0.416.1) (2026-12-10)
 
 
