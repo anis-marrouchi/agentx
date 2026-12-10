@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.414.4](https://github.com/anis-marrouchi/agentx/compare/v0.414.3...v0.414.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** Waiting on you says what each item is, by topic, copies once ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3276](https://github.com/anis-marrouchi/agentx/issues/3276)) ([7a4b02f](https://github.com/anis-marrouchi/agentx/commit/7a4b02fd91c89ce293f3a184c4b19b906e80b74d))
+* **memory:** prune trims run logs against its own now, not the wall clock ([#3280](https://github.com/anis-marrouchi/agentx/issues/3280)) ([2673125](https://github.com/anis-marrouchi/agentx/commit/2673125fb25bad32cc018f639cf86ffe750a37b7))
+* **notify:** demo daemons never tell the owner; hand-off alert names the machine in plain words ([#3171](https://github.com/anis-marrouchi/agentx/issues/3171)) ([#3172](https://github.com/anis-marrouchi/agentx/issues/3172)) ([7b9e290](https://github.com/anis-marrouchi/agentx/commit/7b9e29045b7d169d32ac51c68b9df380120ba11c))
+
 ## [0.414.3](https://github.com/anis-marrouchi/agentx/compare/v0.414.2...v0.414.3) (2026-12-10)
 
 
