@@ -15,6 +15,7 @@ import { agyModelProblem } from "@/agents/antigravity-guard"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
+import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, type VoiceProviderId } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { NOISE_MARKERS } from "@/voice/noise"
@@ -3341,6 +3342,8 @@ export const daemonConfigSchema = z.object({
      *  still speaks everything said outside the orb (narration, calls). */
     live: z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
+      /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
+      turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),

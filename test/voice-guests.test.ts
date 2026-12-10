@@ -80,6 +80,7 @@ function threeWay(o: { heard: string[]; answers: Record<string, string[]>; over?
     usage: usage(),
     log: (l) => logs.push(l),
     random: () => 0,
+    endpointer: { endMs: 800 }, // the 900 ms of quiet in talk() ends a turn (#3312 made 2 s the default)
     ...o.over,
   })
   const nadia: VoiceGuest = { id: "marketing-agent", name: "Nadia", mentions: [], speak: voice("marketing-agent", spoken) }
@@ -230,7 +231,7 @@ describe("a guest in the Claude voice talk (#3075)", () => {
       },
       cancel: (a) => cancelled.push(a),
       speak: async () => {},
-      usage: usage(), log: () => {},
+      usage: usage(), log: () => {}, endpointer: { endMs: 800 },
     })
     await s2.start()
     s2.addGuest(slowNadia)

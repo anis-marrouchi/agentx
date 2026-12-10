@@ -27,6 +27,7 @@ import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
 import type { Pronunciation } from "@/voice/pronounce"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_REGIONS, type LiveEngine, type QwenLiveRegion } from "@/voice/live-settings"
+import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { voiceProvider, VOICE_JOBS, type VoiceJob, type VoiceProviderId } from "@/voice/providers"
 import { engineOf, type JobChoice } from "@/voice/providers/jobs"
 import { JOB_LABEL, jobsView, providersView } from "./voice-providers-api"
@@ -73,6 +74,8 @@ export interface VoiceSettingsPatch {
     pronunciations?: Pronunciation[] | null
     /** The orb's talk engine (#2796): voice.live.engine. */
     engine?: LiveEngine
+    /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
+    turnPause?: number
     /** Qwen Live's place and model; the key is saved apart (live-settings.ts).
      *  null or "" puts a field back to its default. */
     qwen?: { workspace?: string | null; region?: QwenLiveRegion | null; model?: string | null }
@@ -123,6 +126,8 @@ export interface VoiceSettingsView {
     pronunciations: Pronunciation[]
     /** The orb's talk engine (#2796). "classic" speaks with `provider`. */
     engine: LiveEngine
+    /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
+    turnPause: number
     /** Qwen Live's settings. The key itself is never shown: only whether
      *  one is set. */
     qwen: { workspace: string; region: QwenLiveRegion; model: string; keySet: boolean }
@@ -184,6 +189,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       listOnHover: v.listOnHover ?? true,
       pronunciations: v.pronunciations ?? [],
       engine: engineOf(jobsView(config).live.provider),
+      turnPause: v.live?.turnPauseMs ?? DEFAULT_END_MS,
       qwen: {
         workspace: v.live?.qwen?.workspace ?? "",
         region: v.live?.qwen?.region ?? "ap-southeast-1",
@@ -239,7 +245,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !["auto", "elevenlabs", "local"].includes(g.stt)) err("general.stt", "Speech to text must be auto, elevenlabs or local")
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
@@ -253,6 +259,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.listOnHover !== undefined && typeof g.listOnHover !== "boolean") err("general.listOnHover", "Open the list on hover must be on or off")
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
   if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen or claude")
+  if (g.turnPause !== undefined && !(Number.isInteger(g.turnPause) && g.turnPause >= TURN_PAUSE_MIN_MS && g.turnPause <= TURN_PAUSE_MAX_MS)) err("general.turnPause", `The pause that ends a turn is ${TURN_PAUSE_MIN_MS} to ${TURN_PAUSE_MAX_MS} ms`)
   if (g.qwen !== undefined) {
     if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")
     else {
@@ -384,6 +391,10 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.answers !== undefined) raw.voice.answers = g.answers
     if (g.readySound !== undefined) raw.voice.readySound = g.readySound
     if (g.listOnHover !== undefined) raw.voice.listOnHover = g.listOnHover
+    if (g.turnPause !== undefined) {
+      raw.voice.live ??= {}
+      raw.voice.live.turnPauseMs = g.turnPause
+    }
     if (g.engine !== undefined) {
       raw.voice.live ??= {}
       raw.voice.live.engine = g.engine

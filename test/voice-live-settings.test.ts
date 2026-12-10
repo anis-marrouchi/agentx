@@ -30,7 +30,7 @@ const parse = (raw: any) => daemonConfigSchema.parse(raw)
 describe("voice.live in agentx.json", () => {
   it("defaults to the classic engine, so nothing changes for anyone who does not pick Qwen", () => {
     const v = parse(rawConfig()).voice
-    expect(v.live).toEqual({ engine: "classic", qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
+    expect(v.live).toEqual({ engine: "classic", turnPauseMs: 2000, qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
     expect(v.provider).toBe("system")
   })
 

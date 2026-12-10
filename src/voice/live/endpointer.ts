@@ -31,6 +31,14 @@
 // a new turn or a cut-in must also reach `nearShare` of that level. Speech
 // already under way goes on at the room gate, so the owner's quieter
 // syllables do not end a turn early.
+//
+// A thinking pause is not the end (#3312, Anis 12-10: "You cut me off a
+// lot"): a turn ends after END_MS of quiet, 2 s by default and set in voice
+// settings (voice.live.turnPauseMs). It used to be 800 ms, under a pause
+// in natural speech. So the wait costs no speed (#2902), a "pause" event at
+// PAUSE_MS of quiet hands over the speech so far: it can be written down
+// while the endpointer waits, and the "end" says whether any speech came
+// after that pause (`early`).
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -40,7 +48,10 @@ export interface EndpointerOptions {
   /** Lowest gate, as RMS of full scale. */
   threshold?: number
   startMs?: number
+  /** Quiet that ends a turn. */
   endMs?: number
+  /** Quiet after which the speech so far is handed over early (a "pause"). */
+  pauseMs?: number
   minVoicedMs?: number
   prerollMs?: number
   maxMs?: number
@@ -53,8 +64,18 @@ export interface EndpointerOptions {
   nearShare?: number
 }
 
-/** `level`: the mean level of the turn's voiced frames, for `learnOwner`. */
-export type EndpointEvent = { type: "start" } | { type: "end"; audio: Buffer; voicedMs: number; level: number }
+/** The quiet that ends a turn by default (#3312). */
+export const DEFAULT_END_MS = 2_000
+/** The range voice settings allow for it. */
+export const TURN_PAUSE_MIN_MS = 800
+export const TURN_PAUSE_MAX_MS = 5_000
+
+/** `level`: the mean level of the turn's voiced frames, for `learnOwner`.
+ *  `early`: no speech since the last "pause", so its audio has the same words. */
+export type EndpointEvent =
+  | { type: "start" }
+  | { type: "pause"; audio: Buffer }
+  | { type: "end"; audio: Buffer; voicedMs: number; level: number; early: boolean }
 
 /** The levels behind the gate, for the per-talk log (#2848). */
 export interface EndpointerStats { floor: number; owner: number; farStarts: number }
@@ -82,11 +103,13 @@ export class Endpointer {
   /** Starts the room gate would have taken but the near gate refused. */
   private farStarts = 0
   private farRun = 0
+  /** A "pause" was given and no speech came after it. */
+  private paused = false
   private o: Required<EndpointerOptions>
 
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
-      threshold: 0.012, startMs: 60, endMs: 800, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
+      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
       loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, nearShare: 0.5, ...opts,
     }
   }
@@ -139,6 +162,7 @@ export class Endpointer {
     this.above = this.below = this.voiced = this.voicedSum = this.farRun = 0
     this.recent = []
     this.cut = false
+    this.paused = false
   }
 
   /** Counts a frame toward the speech that starts a turn or cuts in. While
@@ -207,6 +231,7 @@ export class Endpointer {
       this.voiced = this.above
       this.below = 0
       this.farRun = 0
+      this.paused = false
       this.clear()
       return { type: "start" }
     }
@@ -222,9 +247,16 @@ export class Endpointer {
     }
     if (!loud || this.cut) this.clear()
     this.frames.push(copy)
-    if (on) { this.voiced++; this.voicedSum += level; this.below = 0 } else this.below++
+    if (on) { this.voiced++; this.voicedSum += level; this.below = 0; this.paused = false } else this.below++
     const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
-    if (this.below * FRAME_MS < this.o.endMs && !tooLong) return over ? { type: "start" } : null
+    if (this.below * FRAME_MS < this.o.endMs && !tooLong) {
+      if (over) return { type: "start" }
+      if (on || this.below * FRAME_MS !== this.o.pauseMs || this.voiced * FRAME_MS < this.o.minVoicedMs) return null
+      this.paused = true
+      return { type: "pause", audio: Buffer.concat(this.frames) }
+    }
+    const early = this.paused
+    this.paused = false
     const audio = Buffer.concat(this.frames)
     const voicedMs = this.voiced * FRAME_MS
     const meanLevel = this.voiced ? this.voicedSum / this.voiced : 0
@@ -233,7 +265,7 @@ export class Endpointer {
     this.below = this.voiced = this.voicedSum = 0
     this.clear()
     if (voicedMs < this.o.minVoicedMs) return null
-    return { type: "end", audio, voicedMs, level: meanLevel }
+    return { type: "end", audio, voicedMs, level: meanLevel, early }
   }
 }
 
