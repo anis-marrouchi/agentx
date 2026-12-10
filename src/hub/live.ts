@@ -13,6 +13,8 @@ import type { QueryClient } from "@tanstack/react-query"
 
 export const LIVE_KEY = ["live"] as const
 export const LIVE_STREAM_URL = "/api/live/stream"
+/** The one read that fills LIVE_KEY before (or without) the stream. */
+export const LIVE_QUICK_URL = "/api/live?quick=1"
 export const LIVE_RETRY_MS = [2000, 5000, 10000, 30000]
 /** How long the stream stays open after the last reader leaves, so moving
  *  between two live pages does not drop and reopen it. */

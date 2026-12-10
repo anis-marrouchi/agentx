@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { apiGet } from "./api"
-import { LIVE_KEY, type LiveStatus, type LiveStream } from "./live"
+import { LIVE_KEY, LIVE_QUICK_URL, type LiveStatus, type LiveStream } from "./live"
 
 const Ctx = createContext<LiveStream | null>(null)
 
@@ -27,5 +27,5 @@ export function useLiveStatus(): LiveStatus {
 export function useLiveSnapshot<T = unknown>() {
   const s = useStream()
   useEffect(() => s.acquire(), [s])
-  return useQuery<T>({ queryKey: LIVE_KEY, queryFn: () => apiGet<T>("/api/live?quick=1"), staleTime: Infinity })
+  return useQuery<T>({ queryKey: LIVE_KEY, queryFn: () => apiGet<T>(LIVE_QUICK_URL), staleTime: Infinity })
 }
