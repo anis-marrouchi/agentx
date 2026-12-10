@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.417.0](https://github.com/anis-marrouchi/agentx/compare/v0.416.2...v0.417.0) (2026-12-10)
+
+
+### Features
+
+* **jobs:** one transition() for job and request state, backfill, shadow label check ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 1b) ([#3295](https://github.com/anis-marrouchi/agentx/issues/3295)) ([1da8d00](https://github.com/anis-marrouchi/agentx/commit/1da8d002a297bd50cf1eba8ce65af75f39335a32))
+
 ## [0.416.2](https://github.com/anis-marrouchi/agentx/compare/v0.416.1...v0.416.2) (2026-12-10)
 
 
