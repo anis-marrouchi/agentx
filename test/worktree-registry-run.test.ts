@@ -10,13 +10,16 @@ import { join } from "path"
 // turn rotates that session.
 
 const calls = vi.hoisted(() => [] as Array<{ cwd?: string; system?: string; resume?: string }>)
+/** Set to hold every run until it resolves (a run still working). */
+const hold = vi.hoisted(() => ({ until: undefined as Promise<void> | undefined }))
 vi.mock("../src/agents/runtime", async (importOriginal) => {
   const real: any = await importOriginal()
   return {
     ...real,
-    executeTask: (_def: any, task: any, _providers: any, _onDelta: any, _history: string, resumeSessionId?: string) => {
+    executeTask: async (_def: any, task: any, _providers: any, _onDelta: any, _history: string, resumeSessionId?: string) => {
       calls.push({ cwd: task.cwd, system: task.systemPromptAppend, resume: resumeSessionId })
-      return Promise.resolve({ content: "ok", duration: 1, claudeSessionId: resumeSessionId ?? "native-new" })
+      if (hold.until) await hold.until
+      return { content: "ok", duration: 1, claudeSessionId: resumeSessionId ?? "native-new" }
     },
   }
 })
@@ -55,6 +58,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   process.chdir(prevCwd)
+  hold.until = undefined
   rmSync(base, { recursive: true, force: true })
 })
 
@@ -139,5 +143,61 @@ describe("a hand-off's home gets its own worktree (#3260)", () => {
     await handOff(registry(true), "a2a:pm:coder:dlg-4", "other-org/other#5")
     expect(calls[0].cwd).toBeUndefined()
     expect(lines.join("\n")).toContain("no checkout of other-org/other")
+  })
+})
+
+// #3260 PR 2: a worktree is the job's sandbox, removed when the job ends.
+describe("a worktree goes when its job ends (#3260)", () => {
+  const handOff = (r: AgentRegistry, home: string) =>
+    r.execute({ message: "please build it", agentId: "coder", context: { channel: "a2a", chatId: "a2a:pm:coder:dlg-9", sender: "agent:pm", home } } as any)
+  const issueDir = (n: number) => join(base, ".agentx-worktrees", "api", `issue-${n}`)
+  const source = (): "github" => "github"
+
+  it("removes a clean issue worktree when the issue closes; the checkout stays", async () => {
+    const r = registry(true)
+    await handOff(r, `${repo}#3`)
+    expect(existsSync(issueDir(3))).toBe(true)
+    expect(await r.endTargetWorktrees({ source: source(), repo, id: "3" }, undefined, "closed")).toEqual([issueDir(3)])
+    expect(existsSync(issueDir(3))).toBe(false)
+    expect(git(checkout, "worktree", "list", "--porcelain")).not.toContain("issue-3")
+    expect(git(checkout, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main")
+    expect(lines.join("\n")).toContain(`removed ${issueDir(3)}`)
+  })
+
+  it("removes the worktree holding a merged pull request's source branch once pushed", async () => {
+    const r = registry(true)
+    await handOff(r, `${repo}#4`)
+    writeFileSync(join(issueDir(4), "fix.txt"), "fix\n")
+    git(issueDir(4), "add", ".")
+    git(issueDir(4), "commit", "-q", "-m", "fix")
+    git(issueDir(4), "push", "-q", "origin", "agentx/issue-4")
+    expect(await r.endTargetWorktrees({ source: source(), repo, id: "7", kind: "change" }, "agentx/issue-4", "merged")).toEqual([issueDir(4)])
+    expect(existsSync(issueDir(4))).toBe(false)
+  })
+
+  it("keeps a worktree with uncommitted changes or commits not pushed", async () => {
+    const r = registry(true)
+    await handOff(r, `${repo}#5`)
+    writeFileSync(join(issueDir(5), "wip.txt"), "wip\n")
+    expect(await r.endTargetWorktrees({ source: source(), repo, id: "5" }, undefined, "closed")).toEqual([])
+    expect(lines.join("\n")).toContain("it has uncommitted changes")
+    git(issueDir(5), "add", ".")
+    git(issueDir(5), "commit", "-q", "-m", "wip")
+    expect(await r.endTargetWorktrees({ source: source(), repo, id: "5" }, undefined, "closed")).toEqual([])
+    expect(lines.join("\n")).toContain("1 commit(s) not pushed")
+    expect(existsSync(issueDir(5))).toBe(true)
+  })
+
+  it("keeps a worktree a run is still working in", async () => {
+    const r = registry(true)
+    let release!: () => void
+    hold.until = new Promise<void>((res) => { release = res })
+    const running = handOff(r, `${repo}#6`)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    expect(await r.endTargetWorktrees({ source: source(), repo, id: "6" }, undefined, "closed")).toEqual([])
+    expect(lines.join("\n")).toContain("a run is working in it")
+    release()
+    await running
+    expect(await r.endTargetWorktrees({ source: source(), repo, id: "6" }, undefined, "closed")).toEqual([issueDir(6)])
   })
 })

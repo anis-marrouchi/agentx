@@ -483,6 +483,46 @@ export async function pruneTaskWorktrees(checkout: string, settings: TaskWorktre
   return removed
 }
 
+// --- Removed when the job ends (#3260) ---
+//
+// A worktree is a job's sandbox. When its pull or merge request is merged
+// or closed, or its request is closed, the worktrees of that target under
+// the root are removed: the issue's or change's own folder, and for a
+// change the folder that has its source branch checked out (most often the
+// issue's). Only a clean folder with every commit pushed goes; any other is
+// kept and logged, and the age sweep stays as the backstop. The checkout
+// itself is never touched.
+
+/** The worktrees under the root that belong to a target that ended. */
+export async function endedWorktreeDirs(target: WorktreeTarget, branch: string | undefined, checkout: string, settings: Pick<TaskWorktreeSettings, "root">, exec: ExecFn): Promise<string[]> {
+  const root = worktreeRoot(checkout, settings)
+  const dirs = [target.kind === "change" ? changeWorktreeDir(target, checkout, settings) : issueWorktreeDir(target, checkout, settings)]
+  if (target.kind === "change" && branch) {
+    const list = await exec("git", ["worktree", "list", "--porcelain"], { cwd: checkout, timeoutMs: 60_000 })
+    const holder = list.code === 0 ? worktreeHolding(list.stdout, branch) : undefined
+    // Spelled under the root as the run's own folder is (git gives the
+    // real path), so a run working in it is seen.
+    if (holder && !samePath(holder, checkout) && samePath(dirname(holder), root)) dirs.push(join(root, basename(holder)))
+  }
+  const seen: string[] = []
+  for (const d of dirs) if (existsSync(join(d, ".git")) && !seen.some((s) => samePath(s, d))) seen.push(d)
+  return seen
+}
+
+/** Removes one worktree of a target that ended, when it holds no
+ *  uncommitted change and every commit is pushed. Returns why it was kept,
+ *  or null when it was removed. */
+export async function removeEndedWorktree(dir: string, checkout: string, deps: WorktreeDeps): Promise<string | null> {
+  const state = await issueWorktreeState(dir, deps.exec)
+  if (!state) return "it is not a worktree"
+  if (state.dirty) return "it has uncommitted changes"
+  if (state.ahead > 0) return `${state.ahead} commit(s) not pushed`
+  const r = await deps.exec("git", ["worktree", "remove", "--", dir], { cwd: checkout, timeoutMs: 60_000 })
+  if (r.code !== 0) return `git worktree remove failed: ${short(r.stderr)}`
+  if (/^(?:pr|mr)-\d+$/.test(basename(dir)) && state.branch !== "HEAD" && state.branch !== "unknown") await dropChangeBranch(state.branch, dir, checkout, deps)
+  return null
+}
+
 /** Deletes the local branch a removed change worktree was on, when origin
  *  has all of it: a `pr-<n>` / `mr-<n>` branch is the change's source
  *  branch, pushed, and a new task makes it again from origin. A failure is

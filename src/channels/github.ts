@@ -183,6 +183,8 @@ export interface PullRequestEventInfo {
   body: string
   /** Set on a `closed` event when the PR was merged. */
   merged: boolean
+  /** The source branch (#3260: its worktree goes when the PR ends). */
+  headRef?: string
 }
 
 // --- GitHub event type definitions ---
@@ -910,6 +912,7 @@ export class GitHubAdapter implements ChannelAdapter {
         title: pr.title ?? "",
         body: pr.body ?? "",
         merged: !!pr.merged,
+        ...(pr.head?.ref ? { headRef: pr.head.ref } : {}),
       })
     } catch (e: any) {
       this.log(`pull_request listener failed: ${e?.message || e}`)

@@ -135,7 +135,7 @@ import { MemberStore } from "@/members/store"
 import { abortReason, untilAborted, withBudget, StepBudgetExceeded } from "./until-aborted"
 import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchCloudSession, launchCloudSession, originRemoteOf, parseGitHubChatId as parseCloudTarget, type CloudRoute } from "./cloud-sessions"
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
-import { TASK_WORKTREE_DEFAULTS, forgeOfRemote, githubPullOf, hasTargetWorktree, homeWorktreeTarget, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, requestMarkerInstruction, seedNodeModules, worktreeBranch, worktreeInstructions, worktreeTarget } from "./task-worktrees"
+import { TASK_WORKTREE_DEFAULTS, endedWorktreeDirs, forgeOfRemote, githubPullOf, hasTargetWorktree, homeWorktreeTarget, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, removeEndedWorktree, requestMarkerInstruction, seedNodeModules, worktreeBranch, worktreeInstructions, worktreeTarget, type WorktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
 import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
 import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
@@ -1153,6 +1153,9 @@ export class AgentRegistry {
   private worktreesPending = new Map<string, { label: string; promise: ReturnType<typeof prepareTaskWorktree> }>()
   /** When each checkout's old worktrees were last pruned. */
   private worktreesPrunedAt = new Map<string, number>()
+  /** Runs working in each worktree folder now: one in use is never removed
+   *  when its target ends (#3260). */
+  private worktreesInUse = new Map<string, number>()
   /** The context each running task was started with, by RunningTask id.
    *  Kept apart from RunningTask because /agents serialises that, and a
    *  context can carry a whole conversation history. Read by A2A
@@ -2262,6 +2265,54 @@ export class AgentRegistry {
       def: { ...def, persistentProcess: false },
       task: { ...task, cwd: wt.dir, systemPromptAppend: task.systemPromptAppend ? `${task.systemPromptAppend}\n\n${note}` : note },
     }
+  }
+
+  /** Runs `fn` with `dir` counted as in use (worktreesInUse). */
+  private async whileInWorktree<T>(dir: string | undefined, fn: () => Promise<T>): Promise<T> {
+    if (!dir) return fn()
+    this.worktreesInUse.set(dir, (this.worktreesInUse.get(dir) ?? 0) + 1)
+    try {
+      return await fn()
+    } finally {
+      const n = (this.worktreesInUse.get(dir) ?? 1) - 1
+      if (n > 0) this.worktreesInUse.set(dir, n)
+      else this.worktreesInUse.delete(dir)
+    }
+  }
+
+  /** Removes the worktrees of a target that ended (#3260): a pull or merge
+   *  request merged or closed (`branch`: its source branch), or a request
+   *  closed on its home. Looked for in every checkout of an agent with
+   *  worktrees on. A folder a run is using, or one not clean and pushed, is
+   *  kept and logged. Returns the folders removed. */
+  async endTargetWorktrees(target: WorktreeTarget, branch: string | undefined, why: string): Promise<string[]> {
+    const label = target.kind === "change"
+      ? `${target.repo}${target.source === "gitlab" ? "!" : " PR #"}${target.id}`
+      : `${target.repo ? `${target.repo}#` : ""}${target.id}`
+    const removed: string[] = []
+    const done = new Set<string>()
+    const deps = { exec: execProcess, log: (l: string) => this.log(l) }
+    for (const { def } of this.agents.values()) {
+      const settings = { ...TASK_WORKTREE_DEFAULTS, ...(def.worktrees ?? {}) }
+      if (!settings.enabled) continue
+      const picked = pickCheckout(target, [def.workspace, ...(this.checkoutDirs?.() ?? [])].filter((d): d is string => !!d))
+      if ("reason" in picked) continue
+      for (const dir of await endedWorktreeDirs(target, branch, picked.dir, settings, execProcess)) {
+        if (done.has(dir)) continue
+        done.add(dir)
+        if (this.worktreesInUse.get(dir)) {
+          this.log(`[worktrees] ${label} ${why}: kept ${dir}: a run is working in it`)
+          continue
+        }
+        const kept = await removeEndedWorktree(dir, picked.dir, deps)
+        if (kept) this.log(`[worktrees] ${label} ${why}: kept ${dir}: ${kept}`)
+        else {
+          this.log(`[worktrees] ${label} ${why}: removed ${dir}`)
+          removed.push(dir)
+        }
+      }
+    }
+    return removed
   }
 
   /** githubPullOf, kept per home: an issue never becomes a pull request.
@@ -5571,7 +5622,9 @@ export class AgentRegistry {
         const startMemory = isStructuredOutput
           ? []
           : (local.fresh || !resumeSessionId ? [own.autoMemory, agentMemoryStart] : [])
-        return executeTask(local.def, own.task, this.providers, wrappedOnDeltaWithThinkingClose, [...startMemory, historyContext].filter(Boolean).join("\n\n") || undefined, local.fresh ? undefined : resumeSessionId, onEvent, abortController.signal, wrappedOnThinking)
+        // A worktree in use is not removed when its target ends (#3260).
+        const inWorktree = local.task !== taskWithSystemPrompt ? local.task.cwd : undefined
+        return this.whileInWorktree(inWorktree, () => executeTask(local.def, own.task, this.providers, wrappedOnDeltaWithThinkingClose, [...startMemory, historyContext].filter(Boolean).join("\n\n") || undefined, local.fresh ? undefined : resumeSessionId, onEvent, abortController.signal, wrappedOnThinking))
       }, CANCEL_GRACE_MS)
 
       // Improvement plan #3 — fail with a typed error when the agent

@@ -282,6 +282,8 @@ export interface MergeRequestEventInfo {
   /** A "closed" that is a merge. */
   merged?: boolean
   url?: string
+  /** The source branch (#3260: its worktree goes when the MR ends). */
+  headRef?: string
 }
 
 /** A new note on a merge request (#3122 AC3). `agentId`: the agent that
@@ -336,6 +338,7 @@ export function mergeRequestEventInfo(event: GitLabMREvent): MergeRequestEventIn
     ...(mrBecameReady(event) ? { readyNow: true } : {}),
     ...(a.action === "merge" ? { merged: true } : {}),
     ...(a.url ? { url: a.url } : {}),
+    ...(a.source_branch ? { headRef: a.source_branch } : {}),
   }
 }
 

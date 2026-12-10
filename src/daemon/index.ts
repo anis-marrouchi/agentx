@@ -2186,6 +2186,14 @@ export class AgentXDaemon {
     })
   }
 
+  /** A pull or merge request that was merged or closed ended its job: the
+   *  worktrees of the change and of its source branch go (#3260). */
+  private endWorktrees(event: { action: string; repo: string; number: number; merged?: boolean; headRef?: string }, source: "github" | "gitlab"): void {
+    if (event.action !== "closed") return
+    void this.registry.endTargetWorktrees({ source, repo: event.repo, id: String(event.number), kind: "change" }, event.headRef, event.merged ? "merged" : "closed")
+      .catch((e) => this.log(`[worktrees] ${event.repo} ${source === "gitlab" ? "!" : "#"}${event.number} cleanup failed: ${e?.message ?? e}`))
+  }
+
   /** The GitLab MR flow from Ready to live (#3122 AC3): the steps are the
    *  `mr-ready-flow` workflow, one run per MR; the bridge starts a run on
    *  Ready and signals it on notes. Hand-offs go out as sends nobody is
@@ -5053,6 +5061,8 @@ export class AgentXDaemon {
       // From Ready to live (#3122 AC3): off while readyFlow.reviewer is unset.
       const readyFlow = this.buildMrReadyFlow()
       gitlab.onMergeRequestEvent((event) => readyFlow.onMergeRequest(event))
+      // A merged or closed MR is a job that ended: its worktrees go (#3260).
+      gitlab.onMergeRequestEvent((event) => this.endWorktrees(event, "gitlab"))
       gitlab.onMergeRequestNote((note) => readyFlow.onNote(note))
       gitlab.onWorkActivity((a) => {
         // In the event log first (#3194), on this node only: a peer that
@@ -5134,6 +5144,7 @@ export class AgentXDaemon {
         void this.mergePolicy?.onPullRequest(event)
         void this.mergeReady?.onPullRequest(event).catch(cueFailed)
         void this.precedents?.service.onPullRequest(event)
+        this.endWorktrees(event, "github")
       })
       this.github.onPullRequestReviewEvent((event) => {
         void this.mergePolicy?.onReview(event)
@@ -5142,7 +5153,12 @@ export class AgentXDaemon {
           this.precedents?.service.onReviewText({ key: `review:${event.id}`, repo: event.repo, number: event.number, text: event.body, state: event.state })
         }
       })
-      this.github.onIssueEvent((event) => this.precedents?.service.onIssue(event))
+      this.github.onIssueEvent((event) => {
+        this.precedents?.service.onIssue(event)
+        // A closed issue is a job that ended: its worktree goes (#3260).
+        if (event.action === "closed") void this.registry.endTargetWorktrees({ source: "github", repo: event.repo, id: String(event.number) }, undefined, "closed")
+          .catch((e) => this.log(`[worktrees] ${event.repo}#${event.number} cleanup failed: ${e?.message ?? e}`))
+      })
       this.github.onIssueCommentEvent((event) => {
         if (event.action === "created") this.precedents?.service.onReviewText({ key: `comment:${event.id}`, repo: event.repo, number: event.number, text: event.body })
         void this.mergeReady?.onComment(event).catch(cueFailed)
