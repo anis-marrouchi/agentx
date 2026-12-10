@@ -35,7 +35,7 @@ export function sendAnswer(
 /** The line agentx_send shows the agent for a /send answer. */
 export function sendResultText(
   ok: boolean,
-  data: { messageId?: unknown; error?: unknown; warning?: unknown; accepted?: unknown; taskId?: unknown; agent?: unknown; status?: unknown; note?: unknown; mainChannel?: unknown },
+  data: { messageId?: unknown; error?: unknown; warning?: unknown; accepted?: unknown; taskId?: unknown; agent?: unknown; status?: unknown; note?: unknown; mainChannel?: unknown; sentTo?: unknown },
   statusText = "",
   /** The a2a chat the agent sent on, to say when it went as a new hand-off. */
   chatId?: string,
@@ -49,7 +49,7 @@ export function sendResultText(
     return a2aReceiptText({ taskId: data.taskId, agent: str(data.agent), note: str(data.note), delivered: data.status === "delivered" }, chatId)
   }
   if (!ok || !data.messageId) return `Error: ${data.error || statusText || "the message was not confirmed as sent"}`
-  const main = str(data.mainChannel) ? `\n${str(data.mainChannel)}` : ""
+  const main = (str(data.sentTo) ? `\nSent to ${str(data.sentTo)}.` : "") + (str(data.mainChannel) ? `\n${str(data.mainChannel)}` : "")
   // The owner is in a live voice talk (#3181): the talking agent says it.
   if (typeof data.messageId === "string" && data.messageId.startsWith(TALK_MESSAGE_PREFIX)) {
     return `Not sent to the chat: the owner is in a live voice talk with ${data.messageId.slice(TALK_MESSAGE_PREFIX.length)}, ` +
