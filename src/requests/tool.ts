@@ -6,6 +6,7 @@ import { NO_PROJECT } from "./project"
 import type { GoalSummary } from "./goals"
 import { describeGoalCheck, type GoalRecord } from "./goal-store"
 import { describeFlow } from "./flow"
+import { describeThread } from "./thread-store"
 import { waitsText } from "./plan-store"
 import { describeDue } from "./due-times"
 import { warnText } from "./before-close"
@@ -204,6 +205,17 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
     }
 
     if (action === "goal") return await goalTool(args, deps, base, doFetch)
+
+    // A request's thread after the last id read (#2150).
+    if (action === "read") {
+      const id = str(args.id)
+      if (!id) return "Error: read needs the request id (id)."
+      const after = typeof args.after === "number" && args.after >= 0 ? Math.floor(args.after) : 0
+      const res = await doFetch(`${base}/requests/${encodeURIComponent(id)}/thread?after=${after}`, { signal: AbortSignal.timeout(10_000) })
+      const data = await res.json().catch(() => ({})) as any
+      if (!res.ok) return `Error: ${data?.error || `HTTP ${res.status}`}`
+      return describeThread(id, after, data.items ?? [])
+    }
 
     if (action === "flow") {
       const days = typeof args.days === "number" ? `?days=${Math.floor(args.days)}` : ""

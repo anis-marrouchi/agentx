@@ -73,6 +73,7 @@ import { decisionPagesFor, decisionsForBlock } from "@/wiki/decision-approvals"
 import { buildRulesBlock, parseRegistry, rulesForRun, rulesHash, wallProjectsOf, type RunFacts } from "./rules-registry"
 import { repoOfChat } from "@/daemon/wall-projects"
 import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, isHomeRefusal, leaseHomeOf, type HomeEntry } from "./work-lane"
+import { requestIdOfRun } from "./run-request"
 import { AgentNotices } from "./notices"
 import { getAttachRegistry } from "@/attach"
 import { isRestricted } from "@/guard/autonomy"
@@ -227,6 +228,8 @@ export interface RunningTask {
    *  carries: what a request's run link holds. Absent until the trace
    *  is allocated. */
   traceId?: string
+  /** The owner's request this run works on (AgentTask.workKey, #2150). */
+  workKey?: string
   /** First 200 chars of the user message, for dense lists. */
   messagePreview: string
   /** The whole request. A task page shows what was actually asked, and the
@@ -2311,6 +2314,11 @@ export class AgentRegistry {
     // One run at a time per agent and owner's request (work-lane.ts),
     // keyed on the message as sent, not on notices put before it.
     const key = workKeyOf(task.message, channel)
+    // The request a hand-off from this run is recorded under (#2150).
+    if (task.workKey === undefined) {
+      const requestId = requestIdOfRun(task.context, key)
+      if (requestId) task.workKey = requestId
+    }
     // One run at a time per agent and named home (#2084): admitted, then
     // the home's lane, then the request's lane (always in that order).
     const home = this.leaseHomeOfTask(task)
@@ -3400,6 +3408,7 @@ export class AgentRegistry {
     // Track the running task for live visibility (/agents endpoint surfaces this).
     const runningTask: RunningTask = {
       ...(homes.length ? { homes } : {}),
+      ...(task.workKey ? { workKey: task.workKey } : {}),
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       messagePreview: runPreview(task),
       message: task.message || "",
@@ -6316,7 +6325,7 @@ export class AgentRegistry {
   findRunningTurn(
     agentId: string,
     by: { taskId?: string; channel?: string; chatId?: string } = {},
-  ): { taskId: string; context: NonNullable<AgentTask["context"]>; autonomy?: AgentTask["autonomy"]; workflowRunId?: string } | null {
+  ): { taskId: string; context: NonNullable<AgentTask["context"]>; autonomy?: AgentTask["autonomy"]; workflowRunId?: string; requestId?: string } | null {
     const state = this.agents.get(agentId)
     if (!state) return null
     let run: RunningTask | undefined
@@ -6333,7 +6342,7 @@ export class AgentRegistry {
     }
     if (!run) return null
     const context = this.runningContexts.get(run.id)
-    return context ? { taskId: run.id, context, ...(run.autonomy ? { autonomy: run.autonomy } : {}), ...(run.workflow ? { workflowRunId: run.workflow.runId } : {}) } : null
+    return context ? { taskId: run.id, context, ...(run.autonomy ? { autonomy: run.autonomy } : {}), ...(run.workflow ? { workflowRunId: run.workflow.runId } : {}), ...(run.workKey ? { requestId: run.workKey } : {}) } : null
   }
 
   /** Whether a run is open on this chat on this node, for any agent

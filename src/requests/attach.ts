@@ -3,6 +3,7 @@ import { getEventBus } from "@/events/bus"
 import { HandoffStore } from "@/a2a/handoff-store"
 import { RequestStore } from "./store"
 import { PlanStore } from "./plan-store"
+import { ThreadStore } from "./thread-store"
 import { GoalStore } from "./goal-store"
 import { NumberStore } from "@/numbers/store"
 import { SprintStore } from "./sprint-store"
@@ -21,6 +22,8 @@ export interface AttachedRequests {
   store: RequestStore
   tracker: RequestTracker
   plans: PlanStore
+  /** Each request's thread (#2150): hand-off answers, plan events, messages. */
+  thread: ThreadStore
   /** Goal records (#1568). */
   goals: GoalStore
   /** Tracked numbers and their readings (#1826). */
@@ -113,6 +116,7 @@ export function attachRequests(
     store,
     tracker,
     plans,
+    thread: new ThreadStore(db),
     goals: new GoalStore(db),
     numbers: new NumberStore(db),
     sprints: new SprintStore(db),

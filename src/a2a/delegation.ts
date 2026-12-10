@@ -55,6 +55,9 @@ export interface CallerTurn {
   /** RunningTask id, when known. */
   taskId?: string
   context: Record<string, unknown>
+  /** The owner's request the turn works on (its RunningTask.workKey,
+   *  #2150): the hand-off is recorded under it. */
+  requestId?: string
 }
 
 /** Where the callback turn runs and the reply goes: the caller's own chat. */
@@ -95,6 +98,10 @@ export interface DelegationRecord {
   headline?: string
   /** What makes two sends the same work (#2007 piece 3, joinKey). */
   joinKey?: string
+  /** The owner's request the asking turn works on (#2150): the answer goes
+   *  on that request's thread. Absent: no thread. Written only by the node
+   *  that records the hand-off (the caller's). */
+  requestId?: string
   /** "deliver": a /mesh/task with async:true (#2007 S5). The raw answer,
    *  or one line on failure, goes to `origin` (the chat the request named)
    *  instead of a callback turn. "none" (#2007 piece 2): an agent caller
@@ -927,6 +934,7 @@ export class DelegationManager {
       ...(home ? { home } : {}),
       ...(opts.headline ? { headline: clip(opts.headline, 200) } : {}),
       ...(key ? { joinKey: key } : {}),
+      ...(opts.caller.requestId ? { requestId: opts.caller.requestId } : {}),
       ...(opts.wayHome ? { wayHome: opts.wayHome } : {}),
       // A local run this node starts itself can be sent again after a
       // restart (#2467): never a peer's, nor a call made by `run`.
