@@ -8,6 +8,10 @@
 
 **Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.**
 
+<img src="docs/public/diagrams/readme-demo.svg" alt="A silent loop of the AgentX Hub in three steps: give an agent a job, it works in your tools, you check the result and decide" width="920" />
+
+*The Hub in the isolated demo. All displayed tasks are fictional.*
+
 [![npm](https://img.shields.io/npm/v/agentix-cli?label=npm%20%C2%B7%20agentix-cli)](https://www.npmjs.com/package/agentix-cli)
 [![CI](https://github.com/anis-marrouchi/agentx/actions/workflows/ci.yml/badge.svg)](https://github.com/anis-marrouchi/agentx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -54,13 +58,6 @@ Everything an agent did is recorded and shown in the dashboard. It runs on your 
 The quickest way is to [try it in your browser](https://agentx-docs.pages.dev/try): nothing to install. If you use a terminal, the demo command is under [Install](#install).
 
 The terminal demo starts three local AgentX daemons (the background service that runs the agents) and sends a task between them. Routing, network calls and the event record are real. Model responses are scripted, so the demo makes no billable model calls. The terminal prints the dashboard addresses. The first run downloads the package, which takes a minute or two. [What to expect](docs/see-it-first.md).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/hub/home-dark.png">
-  <img src="docs/public/screenshots/hub/home.png" alt="The AgentX Hub: the side menu on the left, a box to give an agent a task, and the open tasks with a decision waiting on you">
-</picture>
-
-*The Hub in the isolated demo. All displayed tasks are fictional.*
 
 Short videos show one task each: [the **Learn AgentX** playlist on YouTube](https://www.youtube.com/playlist?list=PLWyRWfXkYvlw).
 
