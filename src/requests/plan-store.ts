@@ -213,13 +213,13 @@ export type StepPatch = Partial<Pick<PlanStep,
  *  they are copied to it. */
 export const THREAD_PLAN_EVENTS = [
   "created", "replaced", "started", "dispatched", "progress", "done", "evidence", "blocked",
-  "skipped", "reassigned", "approved", "sent", "finished", "closed",
+  "skipped", "reassigned", "approved", "declined", "sent", "finished", "closed",
 ] as const
 /** The plan check's own bookkeeping: kept in request_plan_events only. */
 export const BOOKKEEPING_PLAN_EVENTS = [
   "count", "count-down", "count-up", "continued", "continue-capped", "continue-failed", "nudged", "nudge-held", "nudge-failed",
   "reassign-told", "reassign-tell-failed", "owner-words-held", "owner-words-wake-failed", "owner-words-warn",
-  "send-failed", "retry", "interrupted", "approval-asked", "owner-told", "declined", "dropped",
+  "send-failed", "retry", "interrupted", "approval-asked", "owner-told", "dropped",
 ] as const
 /** Every plan event kind is on exactly one of the two lists: a new kind
  *  does not compile until it is put on one. */

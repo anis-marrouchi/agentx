@@ -130,6 +130,17 @@ describe("plan events on the thread", () => {
     expect(thread.after(R1).map((r) => r.event)).toContain("created")
     expect(isThreadPlanEvent("nudged")).toBe(false)
   })
+
+  it("the owner's no on a step's card reaches the thread, like a yes", () => {
+    const plans = new PlanStore(db)
+    plans.create(R1, "coder", [{ name: "Send", kind: "message", agentId: "coder", doneWhen: "sent", needsApproval: true }], 1_500)
+    plans.event(R1, 1, "approval-asked", "card c1", 2_000)
+    plans.event(R1, 1, "declined", "card c1", 2_001)
+    const rows = thread.after(R1).filter((r) => r.step === 1)
+    expect(rows.map((r) => [r.kind, r.event, r.body])).toEqual([["plan-event", "declined", "card c1"]])
+    expect(isThreadPlanEvent("declined")).toBe(true)
+    expect(isThreadPlanEvent("approved")).toBe(true)
+  })
 })
 
 describe("reading the thread", () => {
