@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.414.1](https://github.com/anis-marrouchi/agentx/compare/v0.414.0...v0.414.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **jobs:** lean job wakes hand real work over to a full run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) cut 2) ([#3270](https://github.com/anis-marrouchi/agentx/issues/3270)) ([2e8bece](https://github.com/anis-marrouchi/agentx/commit/2e8bece56eef5781db6064f4fee3f1786951ca21))
+
 ## [0.414.0](https://github.com/anis-marrouchi/agentx/compare/v0.413.0...v0.414.0) (2026-12-10)
 
 
