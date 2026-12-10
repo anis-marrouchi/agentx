@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.425.0](https://github.com/anis-marrouchi/agentx/compare/v0.424.0...v0.425.0) (2026-12-10)
+
+
+### Features
+
+* **hub:** Codex and Gemini CLI sessions in On this Mac, one-step switch ([#2109](https://github.com/anis-marrouchi/agentx/issues/2109) PR2) ([#3170](https://github.com/anis-marrouchi/agentx/issues/3170)) ([3022887](https://github.com/anis-marrouchi/agentx/commit/3022887b021a5763e9d1ef2a9c563e1d3e13421d))
+
 ## [0.424.0](https://github.com/anis-marrouchi/agentx/compare/v0.423.0...v0.424.0) (2026-12-10)
 
 
