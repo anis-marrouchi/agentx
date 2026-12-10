@@ -457,6 +457,12 @@ const actionRunHandler: NodeHandler = async (ctx) => {
   const rendered = renderParams(ctx.node.config, ctx.run.context as unknown as Record<string, unknown>, { envAllow: ctx.workflow.envAllow })
   const actionId = String(rendered.actionId ?? rendered.id ?? "")
   if (!actionId) return { error: `action.run "${ctx.node.id}" needs actionId` }
+  // onError "continue" (#3204): a failed action does not fail the run; the
+  // step ends with `ok: false` so a branch can route it, as on agent steps.
+  const onError = ctx.node.config.onError
+  if (onError !== undefined && onError !== null && onError !== "continue" && onError !== "fail") {
+    return { error: `action.run "${ctx.node.id}" has invalid onError "${String(onError)}" (expected continue or fail)` }
+  }
   const inputs = (rendered.inputs && typeof rendered.inputs === "object")
     ? rendered.inputs as Record<string, unknown>
     : {}
@@ -477,10 +483,17 @@ const actionRunHandler: NodeHandler = async (ctx) => {
       durationMs: result.durationMs,
     }
     if (result.errors !== undefined) output.errors = result.errors
-    return result.ok
-      ? { output }
-      : { output, error: `action "${actionId}" failed (status=${result.status})` }
+    if (result.ok) return { output }
+    if (onError === "continue") {
+      ctx.log(`[node:${ctx.node.id}] action "${actionId}" failed (status=${result.status}); continuing (onError: continue)`)
+      return { output }
+    }
+    return { output, error: `action "${actionId}" failed (status=${result.status})` }
   } catch (e: any) {
+    if (onError === "continue") {
+      ctx.log(`[node:${ctx.node.id}] action.run threw: ${e.message}; continuing (onError: continue)`)
+      return { output: { ok: false, output: "", status: "error", errors: String(e.message) } }
+    }
     return { error: `action.run failed: ${e.message}` }
   } finally {
     proof?.revoke()
