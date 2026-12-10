@@ -77,9 +77,10 @@ enum Presence {
     /// The arrow alone: the system cursor's silhouette, in the agent's colour.
     private final class ArrowView: NSView {
         let color: NSColor
-        static let size = NSSize(width: 30, height: 40)
+        /// Room around the arrow so its glow is not clipped.
+        static let size = NSSize(width: 38, height: 48)
         /// The arrow tip, in view coordinates (bottom-left origin).
-        static let tip = NSPoint(x: 4, y: size.height - 4)
+        static let tip = NSPoint(x: 8, y: size.height - 8)
 
         init(color: NSColor) {
             self.color = color
@@ -98,15 +99,26 @@ enum Presence {
             arrow.line(to: NSPoint(x: t.x + 11, y: t.y - 18))
             arrow.line(to: NSPoint(x: t.x + 20, y: t.y - 18))
             arrow.close()
+            // A soft lift and a faint glow of its own colour, then a white
+            // hairline edge so it reads on light and dark alike.
             NSGraphicsContext.current?.saveGraphicsState()
             let shadow = NSShadow()
-            shadow.shadowBlurRadius = 4
-            shadow.shadowOffset = NSSize(width: 0, height: -1)
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+            shadow.shadowBlurRadius = 6
+            shadow.shadowOffset = NSSize(width: 0, height: -2)
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
             shadow.set()
             color.setFill(); arrow.fill()
             NSGraphicsContext.current?.restoreGraphicsState()
-            NSColor.white.setStroke(); arrow.lineWidth = 1.5; arrow.stroke()
+            NSGraphicsContext.current?.saveGraphicsState()
+            let glow = NSShadow()
+            glow.shadowBlurRadius = 5
+            glow.shadowOffset = .zero
+            glow.shadowColor = color.withAlphaComponent(0.45)
+            glow.set()
+            color.setFill(); arrow.fill()
+            NSGraphicsContext.current?.restoreGraphicsState()
+            arrow.lineJoinStyle = .round
+            NSColor.white.withAlphaComponent(0.95).setStroke(); arrow.lineWidth = 1.25; arrow.stroke()
         }
     }
 
@@ -169,10 +181,6 @@ enum Presence {
             ring = Presence.panel(.zero)
             let ringView = NSView()
             ringView.wantsLayer = true
-            ringView.layer?.borderWidth = 3
-            ringView.layer?.borderColor = color.cgColor
-            ringView.layer?.cornerRadius = 8
-            ringView.layer?.backgroundColor = color.withAlphaComponent(0.10).cgColor
             ring.contentView = ringView
             pinned = Presence.loadPin(posFile)
             at = Controller.parking()
@@ -189,7 +197,8 @@ enum Presence {
                 p.orderFrontRegardless()
             }
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.2
+                ctx.duration = Brand.durEnter
+                ctx.timingFunction = Brand.easeOut
                 if !tagOnly { arrow.animator().alphaValue = 1 }
                 tagPanel.animator().alphaValue = 1
             }
@@ -220,7 +229,8 @@ enum Presence {
             guard resting else { return }
             resting = false
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.2
+                ctx.duration = Brand.durEnter
+                ctx.timingFunction = Brand.easeOut
                 arrow.animator().alphaValue = 1
             }
         }
@@ -270,9 +280,21 @@ enum Presence {
             }
         }
 
+        /// The same halo as `point`: hairline, faint fill, soft glow, eased
+        /// in from 95%. The panel has room around the target for the glow.
         func highlight(_ rect: CGRect?) {
             guard let rect else { ring.orderOut(nil); return }
-            ring.setFrame(Presence.toAppKit(rect).insetBy(dx: -6, dy: -6), display: true)
+            let glow: CGFloat = 16
+            ring.setFrame(Presence.toAppKit(rect).insetBy(dx: -4 - glow, dy: -4 - glow), display: true)
+            if let host = ring.contentView?.layer {
+                host.sublayers?.forEach { $0.removeFromSuperlayer() }
+                let bounds = CGRect(origin: .zero, size: ring.frame.size)
+                let path = CGPath(roundedRect: bounds.insetBy(dx: glow, dy: glow),
+                                  cornerWidth: Brand.Radius.base, cornerHeight: Brand.Radius.base, transform: nil)
+                let halo = Brand.halo(path, color: color, in: bounds)
+                host.addSublayer(halo)
+                Brand.enter(halo)
+            }
             ring.orderFrontRegardless()
             arrow.orderFrontRegardless()
             tagPanel.orderFrontRegardless()
@@ -313,6 +335,7 @@ enum Presence {
             ring.orderOut(nil)
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.25
+                ctx.timingFunction = Brand.easeIn
                 arrow.animator().alphaValue = 0
                 tagPanel.animator().alphaValue = 0
             } completionHandler: { done() }
