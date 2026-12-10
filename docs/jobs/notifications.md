@@ -271,6 +271,20 @@ agentx notify --drop <id>     # remove one held message without sending it
 - A message must read in about ten seconds: the title can be up to 120 characters and the message up to 300, counting the To do line. A longer one is not sent. The command says why and exits with an error, so the agent or script that sent it can shorten it. AgentX never cuts it.
 - A title must say what the notice is in words. A title that is only a reference, such as `#402`, `group/project#402`, a link, a commit hash or a request id, is not sent; put the reference in the message instead. A short plain title such as `Backups` is fine, and so is a reference next to words, such as `Login fix ready (#402)`.
 
+### Send a picture or a file from an agent
+
+An agent sends a file with the `agentx_send` tool: it sets `file` to a local path or an `https` address, and `text` becomes the caption.
+
+```json
+{ "channel": "telegram", "chatId": "123456789", "file": "~/renders/courtyard-v3.png", "text": "The courtyard, third version" }
+```
+
+- On Telegram and WhatsApp, `.jpg`, `.png` and `.webp` go as a photo, video and audio files as such, and anything else as a document. A relative path is read from the agent's own folder.
+- A missing file is not sent: the agent gets `File not found: <path>`.
+- Scripts post the same body to `POST /send`.
+- The file passes the same checks as a text message (see [Told once](#6-told-once-and-the-daily-digest)). When another agent already sent you the same file, it is not sent again.
+- Agents never call a channel's bot API directly, for example with `curl` to `api.telegram.org`: that skips these checks.
+
 ## 6. Told once, and the daily digest
 
 Every message that goes to your own addresses passes one check first, whether an agent, a script or AgentX itself sent it. Your own addresses are the phone app (`push`), ntfy, and any private chat you list in `notifications.told.addresses`. AgentX writes down what it told you, which request it belongs to and on which channel.
