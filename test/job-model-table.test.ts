@@ -46,6 +46,28 @@ describe("tableModelFor", () => {
     expect(tableModelFor({ ...base, jobType: chat, rows: [{ channel: "requests", job: "chat", model: sonnet }] }).downgraded).toBe(false)
   })
 
+  it('a "*" row covers chat runs on its channel; exact rows and owner words win', () => {
+    const chat = jobTypeOf("pm", "a2a", "a2a:x:pm:dlg-1", null)
+    const star: JobModelRow = { agent: "pm", channel: "a2a", job: "*", model: sonnet }
+    const r = tableModelFor({ ...base, jobType: chat, rows: [star] })
+    expect(r.model).toBe(sonnet)
+    expect(r.reason).toBe(`job a2a chat → ${sonnet} (row)`)
+    // another agent, another channel, switched off: no change
+    expect(tableModelFor({ ...base, jobType: jobTypeOf("dev", "a2a", "c", null), rows: [star] }).downgraded).toBe(false)
+    expect(tableModelFor({ ...base, jobType: jobTypeOf("pm", "telegram", "c", null), rows: [star] }).downgraded).toBe(false)
+    expect(tableModelFor({ ...base, jobType: chat, rows: [{ ...star, off: "x" }] }).downgraded).toBe(false)
+    // an exact row wins over "*", for every agent too
+    const wake = jobTypeOf("pm", "a2a", "c", null, "job")
+    const haiku = "claude-haiku-5-5"
+    expect(tableModelFor({ ...base, jobType: wake, rows: [star, { channel: "a2a", job: "wake:job", model: haiku }] }).model).toBe(haiku)
+    expect(tableModelFor({ ...base, jobType: wake, rows: [star] }).model).toBe(sonnet)
+    // the owner's own words keep the agent's model
+    const owner = jobTypeOf("pm", "requests", "c", null, "owner-words")
+    expect(tableModelFor({ ...base, jobType: owner, rows: [{ ...star, channel: "requests" }] }).downgraded).toBe(false)
+    // voice never moves
+    expect(tableModelFor({ ...base, jobType: jobTypeOf("pm", "voice", "c", null), rows: [{ ...star, channel: "voice" }] }).downgraded).toBe(false)
+  })
+
   it("skips rows for another agent or channel, and rows switched off", () => {
     expect(tableModelFor({ ...base, rows: [{ ...row, agent: "review" }] }).downgraded).toBe(false)
     expect(tableModelFor({ ...base, rows: [{ ...row, channel: "a2a" }] }).downgraded).toBe(false)

@@ -74,7 +74,11 @@ export function rowWhere(row: CheckRow, t = ""): { sql: string; args: unknown[] 
   const parts = [`${t}channel = ?`]
   const args: unknown[] = [row.channel]
   if (row.agent) { parts.push(`${t}agent_id = ?`); args.push(row.agent) }
-  if (row.job.startsWith("wake:")) {
+  if (row.job === "*") {
+    // Every run on the channel but the owner's own words (tableModelFor);
+    // runs an exact row names are counted under that row as well.
+    parts.push(`(${t}wake_kind IS NULL OR ${t}wake_kind <> 'owner-words')`)
+  } else if (row.job.startsWith("wake:")) {
     parts.push(`${t}workflow_id IS NULL AND (${t}chat_id IS NULL OR ${t}chat_id NOT LIKE 'cron:%') AND ${t}wake_kind = ?`)
     args.push(row.job.slice(5))
   } else {

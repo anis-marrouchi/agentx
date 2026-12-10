@@ -224,6 +224,9 @@ export function jobIdOf(jt: JobType): string | null {
   return jt.workflowId ?? jt.cronId ?? (jt.wakeKind ? `wake:${jt.wakeKind}` : null)
 }
 
+/** A row job that matches every run on the row's channel (#2891). */
+export const ANY_JOB = "*"
+
 /** The table's model for this run, or a kept result. Pure: no seat, no I/O. */
 export function tableModelFor(opts: JobModelOptions): RouteResult {
   const keep = (reason: string): RouteResult => ({ downgraded: false, needsFlagship: null, reason })
@@ -231,10 +234,20 @@ export function tableModelFor(opts: JobModelOptions): RouteResult {
   if (!opts.rows?.length) return keep("no job model rows")
   if (channelKeepsConfiguredModel(jt.channel)) return keep(`${jt.channel} requests retain the configured model`)
   const job = jobIdOf(jt)
-  if (!job) return keep("a chat job type has no row")
-  // A row naming this agent wins over a row for every agent, in any order.
-  const live = opts.rows.filter((r) => !r.off && r.job === job && r.channel === jt.channel)
-  const row = live.find((r) => r.agent === jt.agentId) ?? live.find((r) => !r.agent)
+  // A row with job "*" covers every run on its channel that no row names,
+  // chat runs included (#2891): it moves an agent's whole a2a or requests
+  // traffic. The owner's own words never take it; an exact row still can.
+  const ownerWords = jt.wakeKind === "owner-words"
+  if (!job && !opts.rows.some((r) => !r.off && r.job === ANY_JOB && r.channel === jt.channel)) {
+    return keep("a chat job type has no row")
+  }
+  // A row naming this agent wins over a row for every agent, in any order;
+  // a row naming the job wins over a "*" row.
+  const onChannel = opts.rows.filter((r) => !r.off && r.channel === jt.channel)
+  const exact = job ? onChannel.filter((r) => r.job === job) : []
+  const any = ownerWords ? [] : onChannel.filter((r) => r.job === ANY_JOB)
+  const row = exact.find((r) => r.agent === jt.agentId) ?? exact.find((r) => !r.agent)
+    ?? any.find((r) => r.agent === jt.agentId) ?? any.find((r) => !r.agent)
   if (!row) return keep(`no row for ${jobKey(jt)}`)
   const model = cheapModelForEngine(opts.tier, { cheapModels: { [opts.tier]: row.model } })
   if (!model) return keep(`row model ${row.model} does not fit ${opts.tier}`)

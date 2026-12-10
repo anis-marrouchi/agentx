@@ -1598,7 +1598,9 @@ const decisionsConfigSchema = z.object({
       /** Unset: every agent. */
       agent: z.string().optional(),
       channel: z.string(),
-      /** The cron id, the workflow id, or `wake:<kind>`. */
+      /** The cron id, the workflow id, or `wake:<kind>`. `*`: every run on
+       *  the channel no other row names, chat runs included, except the
+       *  owner's own words (#2891). */
       job: z.string(),
       model: z.string(),
       /** The day the row was added; the rollback check compares from it. */
