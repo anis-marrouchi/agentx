@@ -81,6 +81,16 @@ export interface PlanStep {
   waitUntil: number | null
   /** When the owner was told the step is blocked. */
   notifiedAt: number | null
+  /** The earlier steps this one waits for (#2150); null: all of them. */
+  dependsOn?: number[] | null
+  /** The proof schema that finishes this step (proof-schemas.ts); null:
+   *  free-text evidence. */
+  proofSchema?: string | null
+}
+
+/** The steps `s` still waits for: those it depends on that are not finished. */
+export function unmetDeps(steps: readonly PlanStep[], s: PlanStep): PlanStep[] {
+  return steps.filter((o) => o.idx < s.idx && (s.dependsOn?.includes(o.idx) ?? true) && !FINISHED_STEP_STATES.includes(o.state))
 }
 
 export interface PlanEvent {
@@ -92,7 +102,7 @@ export interface PlanEvent {
 }
 
 export type NewStep = Pick<PlanStep, "name" | "kind" | "agentId" | "doneWhen" | "needsApproval">
-  & Partial<Pick<PlanStep, "message" | "toChannel" | "toChat" | "toAccount" | "checkUrl" | "checkContains" | "stallMinutes" | "checkCount">>
+  & Partial<Pick<PlanStep, "message" | "toChannel" | "toChat" | "toAccount" | "checkUrl" | "checkContains" | "stallMinutes" | "checkCount" | "dependsOn" | "proofSchema">>
 
 /** " waits until <time>" for an active step whose owner put off its nudges (#1764). */
 export function waitsText(s: { state?: string; waitUntil?: number | null }, now = Date.now()): string {
@@ -178,6 +188,8 @@ export function ensurePlanTables(db: Database.Database): void {
   ensureColumns(db, "request_plan_steps", [["wait_until", "INTEGER"]])
   // The nudge back-off (#3265).
   ensureColumns(db, "request_plan_steps", [["backoff", "INTEGER NOT NULL DEFAULT 0"]])
+  // Step dependencies and proof schemas (#2150).
+  ensureColumns(db, "request_plan_steps", [["depends_on", "TEXT"], ["proof_schema", "TEXT"]])
 }
 
 export function hasPlanTables(db: Database.Database): boolean {
@@ -201,6 +213,7 @@ function toStep(r: any): PlanStep {
     evidence: r.evidence ?? null, note: r.note ?? null, dispatchedAt: r.dispatched_at ?? null, updatedAt: r.updated_at,
     nudges: r.nudges, lastNudgeAt: r.last_nudge_at ?? null, backoff: r.backoff ?? 0, notifiedAt: r.notified_at ?? null,
     waitUntil: r.wait_until ?? null,
+    dependsOn: r.depends_on ? JSON.parse(r.depends_on) : null, proofSchema: r.proof_schema ?? null,
   }
 }
 
@@ -251,8 +264,9 @@ export class PlanStore {
     )
     const insertStep = this.db.prepare(
       `INSERT INTO request_plan_steps (request_id, idx, name, kind, agent_id, done_when, state, needs_approval, message,
-         to_channel, to_chat, to_account, check_url, check_contains, stall_minutes, dispatched_at, updated_at, check_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         to_channel, to_chat, to_account, check_url, check_contains, stall_minutes, dispatched_at, updated_at, check_count,
+         depends_on, proof_schema)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     // A finished or closed plan on an open request (reopened after the
     // plan check closed it) is replaced, not refused. Its old steps go;
@@ -279,6 +293,7 @@ export class PlanStore {
           requestId, i + 1, s.name, s.kind, s.agentId, s.doneWhen, first ? "active" : "pending", s.needsApproval ? 1 : 0,
           s.message ?? null, s.toChannel ?? null, s.toChat ?? null, s.toAccount ?? null, s.checkUrl ?? null,
           s.checkContains ?? null, s.stallMinutes ?? null, own ? now : null, now, s.checkCount ?? null,
+          s.dependsOn ? JSON.stringify(s.dependsOn) : null, s.proofSchema ?? null,
         )
       })
       this.event(requestId, null, "created", `${steps.length} steps, written by ${createdBy}`, now)
