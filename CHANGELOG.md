@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.421.0](https://github.com/anis-marrouchi/agentx/compare/v0.420.0...v0.421.0) (2026-12-10)
+
+
+### Features
+
+* **events:** listeners table, agentx_listen, waiting jobs woken by their event, wake_log ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 3) ([#3307](https://github.com/anis-marrouchi/agentx/issues/3307)) ([cd16398](https://github.com/anis-marrouchi/agentx/commit/cd16398a1220bb4bb6c1c82bca70bbe2696937ba))
+
 ## [0.420.0](https://github.com/anis-marrouchi/agentx/compare/v0.419.0...v0.420.0) (2026-12-10)
 
 
