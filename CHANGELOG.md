@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.416.0](https://github.com/anis-marrouchi/agentx/compare/v0.415.1...v0.416.0) (2026-12-10)
+
+
+### Features
+
+* **send:** agentx_send and POST /send take a file, through the told gate ([#3209](https://github.com/anis-marrouchi/agentx/issues/3209)) ([#3211](https://github.com/anis-marrouchi/agentx/issues/3211)) ([659b86e](https://github.com/anis-marrouchi/agentx/commit/659b86e68a41bef62fc5eab8a23098aa3f079d7e))
+
 ## [0.415.1](https://github.com/anis-marrouchi/agentx/compare/v0.415.0...v0.415.1) (2026-12-10)
 
 
