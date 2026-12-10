@@ -1,7 +1,7 @@
 import type { BatteryReading } from "./battery"
 import { readBattery } from "./battery"
 import { everyMs, type SensorConfig, type SensorLevel, type SensorsConfig } from "./config"
-import { checkHolds, emptyState, failed, HOLD_MS, pushed, started, step, type SensorAction, type Step } from "./levels"
+import { checkHolds, emptyState, failed, HOLD_MS, pushed, started, step, type BatteryFact, type SensorAction, type Step } from "./levels"
 import { loadSensorStates, saveSensorStates, type SensorStates } from "./state"
 import type { OwnerPushResult } from "@/notify/owner-push"
 import { readingText, sensorJobId, type SensorRunRow } from "./run-record"
@@ -38,6 +38,8 @@ export interface SensorRunnerDeps {
   push: (sensor: string, level: SensorLevel, text: string) => Promise<OwnerPushResult>
   /** One line on the Wall. */
   wall: (sensor: string, text: string) => void
+  /** A `machine.*` battery fact (#3194 B7), for whoever listens. */
+  fact?: (sensor: string, fact: BatteryFact) => void
   /** Each wake as a run-history row, once it ends (run-record.ts). */
   record?: (row: SensorRunRow) => void
   log: (msg: string) => void
@@ -138,8 +140,13 @@ export class SensorRunner {
   }
 
   private async act(id: string, cfg: SensorConfig, a: SensorAction): Promise<void> {
-    const key = `${id}\0${a.kind === "wall" || a.kind === "log" ? "" : a.level}`
+    const key = `${id}\0${"level" in a ? a.level : ""}`
     switch (a.kind) {
+      case "fact": {
+        const { kind: _, ...fact } = a
+        this.deps.fact?.(id, fact)
+        return
+      }
       case "log":
         this.deps.log(`[sensors] ${id}: ${a.text}`)
         return

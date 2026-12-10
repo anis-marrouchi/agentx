@@ -51,9 +51,30 @@ export interface SensorState {
   unavailableTold: boolean
   last?: { at: number } & BatteryReading
   seq: number
+  /** The lowest `below` line reported as machine.battery_low this stretch. */
+  lowTold?: number
+}
+
+/** What the battery sensor says happened (#3194 B7): facts any agent can
+ *  listen for, beside the wakes and pushes its levels send. */
+export const BATTERY_EVENTS = [
+  { name: "machine.on_battery", when: "the machine starts running on battery" },
+  { name: "machine.battery_low", when: "the charge goes under one of the battery sensor's `below` lines" },
+  { name: "machine.battery_ok", when: "the machine is back on power" },
+] as const
+
+export type BatteryEventName = (typeof BATTERY_EVENTS)[number]["name"]
+
+export interface BatteryFact {
+  name: BatteryEventName
+  summary: string
+  percent: number
+  /** The line crossed, on machine.battery_low. */
+  below?: number
 }
 
 export type SensorAction =
+  | ({ kind: "fact" } & BatteryFact)
   | { kind: "wake"; level: string; target: string; text: string; seq: number }
   | { kind: "abort"; level: string; seq: number }
   | { kind: "push"; level: string; text: string; fallback: boolean }
@@ -147,8 +168,12 @@ export function step(cfg: SensorConfig, state: SensorState, reading: BatteryRead
   s.unavailableTold = false
   const { percent } = reading
   if (!reading.onBattery) {
-    if (s.stretchStart !== null) actions.push({ kind: "log", text: `AC back at ${percent}%, stretch was ${minutesOn(s, now)} min` })
+    if (s.stretchStart !== null) {
+      const text = `AC back at ${percent}%, stretch was ${minutesOn(s, now)} min`
+      actions.push({ kind: "log", text }, { kind: "fact", name: "machine.battery_ok", summary: text, percent })
+    }
     s.stretchStart = null
+    delete s.lowTold
     for (const l of cfg.levels) {
       const st = lv(s, l.id)
       if (l.urgent) {
@@ -165,9 +190,17 @@ export function step(cfg: SensorConfig, state: SensorState, reading: BatteryRead
   }
   if (s.stretchStart === null) {
     s.stretchStart = now
-    actions.push({ kind: "log", text: `on battery at ${percent}%` })
+    actions.push({ kind: "log", text: `on battery at ${percent}%` }, { kind: "fact", name: "machine.on_battery", summary: `on battery at ${percent}%`, percent })
   }
   const onMin = minutesOn(s, now)
+  // One battery_low per line crossed, going down. A first reading already
+  // under several lines reports the lowest only.
+  const lines = cfg.levels.filter((l) => l.when.below !== undefined && holds(l, reading, onMin)).map((l) => l.when.below!)
+  const lowest = lines.length ? Math.min(...lines) : undefined
+  if (lowest !== undefined && lowest < (s.lowTold ?? Infinity)) {
+    s.lowTold = lowest
+    actions.push({ kind: "fact", name: "machine.battery_low", summary: `on battery at ${percent}%, under the ${lowest}% line`, percent, below: lowest })
+  }
   // The push first: it is independent of the wakes (script order).
   for (const l of cfg.levels.filter((x) => x.urgent)) {
     if (holds(l, reading, onMin) && !lv(s, l.id).sent) actions.push({ kind: "push", level: l.id, text: pushText(l, percent, onMin), fallback: false })

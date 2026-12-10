@@ -142,12 +142,16 @@ export class JobEventPublisher {
 
   private publishFact(row: JobEventRow): void {
     const id = `event:${row.seq}`
+    // A machine fact goes out like the other machine.* events (named,
+    // `custom`), so the Hub's Events view lists it, with its own words.
+    const machine = row.family === "machine"
+    const said = machine && typeof row.data?.summary === "string" ? row.data.summary : ""
     this.bus.publish({
       id,
       rootId: id,
-      kind: FACT_EVENT_KIND,
+      kind: machine ? "custom" : FACT_EVENT_KIND,
       type: row.type,
-      summary: row.ref ? `${row.type} ${row.ref}` : row.type,
+      summary: said || (row.ref ? `${row.type} ${row.ref}` : row.type),
       ...(row.agentId ? { agentId: row.agentId } : {}),
       ...(row.ref ? { ref: row.ref } : {}),
       at: new Date(row.at).toISOString(),

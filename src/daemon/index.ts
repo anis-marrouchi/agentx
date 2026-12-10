@@ -118,6 +118,7 @@ import { pushToOwner } from "@/notify/owner-push"
 import { machineWords, memoryOnlyNotice } from "@/notify/machine-words"
 import { isDemoDaemon } from "@/notify/demo-daemon"
 import { SensorRunner } from "@/sensors/runner"
+import { batteryFact } from "@/sensors/facts"
 import { localAlert, localSettings, notify, readHold, writeCallHold, NotificationQueue, type Sender } from "@/notify"
 import { PlanHoldAlerts } from "@/agents/plan-hold-alert"
 import { DEFAULT_TELL_SETTINGS, mediaKey, OwnerGate, splitTitle, TOLD_KEEP_DAYS, ToldBeforeError, toldOfBody, ToldLedger, type TellKind, type TellMeta } from "@/notify/told"
@@ -5926,6 +5927,12 @@ export class AgentXDaemon {
           alert: this.ownerAlert(),
         }),
       wall: (sensor, text) => { getAgentEventBus().publish({ kind: "custom", type: `sensor.${sensor}`, summary: text }) },
+      // Through the event log, so a fact written just before a restart
+      // still goes out. With requests off there is no log: straight to the bus.
+      fact: (sensor, f) => {
+        if (this.requests) this.requests.jobEvents.record(batteryFact(sensor, f))
+        else publishNamedEvent(getAgentEventBus(), { name: f.name, summary: f.summary, ref: sensor }, new Set(), null, Date.now(), { system: true })
+      },
       // Each wake as a run-history row with kind "sensor" (run-record.ts).
       record: (row) => writeSensorRun(resolve(process.cwd(), ".agentx/cron/runs"), row),
       log: (m) => this.log(m),
