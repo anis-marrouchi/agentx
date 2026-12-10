@@ -391,6 +391,11 @@ export const agentConfigSchema = z.object({
    *  without IDENTITY.md and USER.md (src/agents/thin-start.ts). Set per
    *  agent for a measured trial; the files on disk are not changed. */
   startPrompt: z.enum(["full", "thin"]).default("full"),
+  /** #2891: the context size, in tokens, at which this agent's Claude Code
+   *  sessions compact. Every call of a run re-reads the whole context, so a
+   *  long run is cheaper when it compacts sooner. Unset: Claude Code's own
+   *  window. Claude Code takes no value under 100000. */
+  autoCompactWindow: z.number().int().min(100_000).max(1_000_000).optional(),
   /** Structured output format for JSON-only agents (`"json_object"`,
    *  `{ type: "json_object" }`, or `{ type: "json_schema", name, schema }`).
    *  When set, AgentX forwards `response_format` to OpenAI-compatible/DeepSeek

@@ -92,6 +92,16 @@ export interface ProcessSnapshot {
 /** The env variable Claude Code reads for the model of its sub-agents. */
 export const SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
 
+/** The env variable Claude Code reads for the context size it compacts at. */
+export const AUTO_COMPACT_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+
+/** Give a `claude` process the agent's `autoCompactWindow` (#2891). Unset,
+ *  the env is left as it is. */
+export function withAutoCompactWindow(env: NodeJS.ProcessEnv, window: number | undefined): NodeJS.ProcessEnv {
+  if (window) env[AUTO_COMPACT_ENV] = String(window)
+  return env
+}
+
 export interface SpawnOptions {
   agentId: string
   channel: string
@@ -120,6 +130,8 @@ export interface SpawnOptions {
   /** Model for the sub-agents this process starts, set with an edge-model
    *  job (agents/edge-routing.ts). Unset: Claude Code's own choice. */
   subagentModel?: string
+  /** The agent's `autoCompactWindow`. Unset: Claude Code's own window. */
+  autoCompactWindow?: number
 }
 
 export interface TurnInput {
@@ -225,6 +237,11 @@ export function staleHandleReason(handle: ProcessHandle, opts: SpawnOptions): st
   // spawned with another one (or none) cannot serve this turn.
   if (handle.opts && (handle.opts.subagentModel ?? null) !== (opts.subagentModel ?? null)) {
     return `sub-agent model changed (${handle.opts.subagentModel ?? "default"} -> ${opts.subagentModel ?? "default"})`
+  }
+  // The compact window is an env variable too: a changed setting takes
+  // effect on the next turn, not when the process happens to exit.
+  if (handle.opts && (handle.opts.autoCompactWindow ?? null) !== (opts.autoCompactWindow ?? null)) {
+    return `compact window changed (${handle.opts.autoCompactWindow ?? "default"} -> ${opts.autoCompactWindow ?? "default"})`
   }
   if (handle.opts && (handle.opts.callerAppend ?? "") !== (opts.callerAppend ?? "")) {
     return "caller's system append changed"
