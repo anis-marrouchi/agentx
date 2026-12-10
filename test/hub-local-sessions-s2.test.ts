@@ -122,7 +122,7 @@ describe("the status hooks never answer the session", () => {
     const dir = mkdtempSync(join(tmpdir(), "ax-2109s2-run-"))
     try {
       const log = join(dir, "url")
-      writeFileSync(join(dir, "curl"), `#!/bin/sh\nfor a; do last="$a"; done\necho "$last" > '${log}'\necho '{"decision":"block"}'\n`)
+      writeFileSync(join(dir, "curl"), `#!/bin/sh\ncat >/dev/null\nfor a; do last="$a"; done\necho "$last" > '${log}'\necho '{"decision":"block"}'\n`)
       chmodSync(join(dir, "curl"), 0o755)
       const stdout = execFileSync("/bin/sh", ["-c", command], { env: { ...env, PATH: `${dir}:/usr/bin:/bin` }, encoding: "utf-8", input: "{}" })
       return { stdout, url: readFileSync(log, "utf-8").trim() }

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest"
 import { getAttachRegistry, resetAttachRegistry } from "../src/attach"
 import { hubMessageText, hubMessages, sendFromHub } from "../src/attach/hub-talk"
 import { LocalSessions } from "../src/attach/local-sessions"
-import { onStop } from "../src/attach/service"
+import { onPrompt, onSessionStart, onStop } from "../src/attach/service"
 import { HUB_CHANNEL } from "../src/attach/types"
 import { localSessionsTarget } from "../src/daemon/hub-local-sessions-api"
 import { hubStateLine, threadEntries } from "../src/hub/local-sessions"
@@ -70,6 +70,56 @@ describe("a Hub message to an outside session is only announced", () => {
     expect(out.reason).toContain("From Telegram")
     expect(out.reason).not.toContain("Hub message")
     expect(hubMessages(reg, SID)[0].state).toBe("waiting")
+  })
+
+  /** A session bound to an agent, with a message typed in the Hub. */
+  function boundWithHubMessage(mode: "manual" | "notify" | "auto") {
+    const list = new LocalSessions()
+    openSession(list)
+    const reg = getAttachRegistry()
+    reg.register(SID, { cwd: "/work/acme-site" })
+    reg.bind(SID, "cx-agent", mode)
+    sendFromHub(reg, list, SID, "Hub message", "the owner", T0)
+    return reg
+  }
+  const fromTelegram = () =>
+    void getAttachRegistry().offer({ agentId: "cx-agent", text: "From Telegram", channel: "telegram", chatId: "c1", sender: "bob" })
+
+  it("is announced to a session bound in manual mode, without channel messages", () => {
+    const reg = boundWithHubMessage("manual")
+    fromTelegram()
+
+    const out = parse(onStop({ session_id: SID, last_assistant_message: "ok" }))
+    expect(out.decision).toBeUndefined()
+    expect(out.systemMessage).toBe("[agentx] 1 message from the AgentX Hub waiting — run /inbox to answer.")
+    expect(hubMessages(reg, SID)[0].state).toBe("waiting")
+  })
+
+  it("is not counted as the agent's message in notify mode", () => {
+    boundWithHubMessage("notify")
+
+    const out = parse(onStop({ session_id: SID, last_assistant_message: "ok" }))
+    expect(out.systemMessage).toContain("from the AgentX Hub")
+    expect(out.systemMessage).not.toContain("cx-agent")
+  })
+
+  it("notify mode tells both when a channel message waits too", () => {
+    boundWithHubMessage("notify")
+    fromTelegram()
+
+    const out = parse(onStop({ session_id: SID, last_assistant_message: "ok" }))
+    expect(out.systemMessage).toContain("1 message waiting for cx-agent")
+    expect(out.systemMessage).toContain("1 message from the AgentX Hub waiting")
+  })
+
+  it("the model is never pointed at it when a prompt or a session starts", () => {
+    boundWithHubMessage("auto")
+    expect(onPrompt({ session_id: SID, prompt: "hi" })).toBe("")
+    expect(onSessionStart({ session_id: SID, cwd: "/work/acme-site" })).not.toContain("already waiting")
+
+    fromTelegram()
+    const out = parse(onPrompt({ session_id: SID, prompt: "hi" }))
+    expect(out.hookSpecificOutput.additionalContext).toContain("1 message queued for cx-agent")
   })
 
   it("a session with nothing from the Hub stays untouched", () => {
