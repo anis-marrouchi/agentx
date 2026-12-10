@@ -517,6 +517,19 @@ export class JobStore {
       [at, clip(note, JOB_NOTE_MAX), now, id])
   }
 
+  /** What a waiting job waited for has happened (#3194 PR 3, a listener
+   *  read from the job): it continues now, its note kept with why. Only a
+   *  job still waiting, and not on the owner: anything that moved it
+   *  since stands, so a second event for the same wait does nothing. */
+  wakeOnEvent(id: string, why: string, now: number): boolean {
+    return this.move(id, "event:wake",
+      `UPDATE requests SET job_state = 'continue', ${followLabelSql({ job_state: "'continue'", waiting_on: "NULL" }, now)},
+         wake_at = ?, job_note = substr(CASE WHEN COALESCE(job_note, '') = '' THEN ? ELSE ? || ' — ' || job_note END, 1, ${JOB_NOTE_MAX}),
+         updated_at = ?, waiting_on = NULL, stalled_at = NULL
+       WHERE id = ? AND ${OPEN_ROW} AND job_state = 'waiting' AND COALESCE(waiting_on, '') != 'owner'`,
+      [now, clip(why, 300), clip(why, 300), now, id])
+  }
+
   /** Arm again a wake that was taken and whose run never began. Only
    *  while the job is as `takeWake` left it (continue, no wake set):
    *  whatever moved it since (a stop, a declaration) stands. */

@@ -41,6 +41,7 @@ Subscriptions go in `agentx.json`, under `agents.<id>.subscriptions`. It is a li
 | `agents` | list of text | — | Only events about these agents. |
 | `nodes` | list of text | — | Only events from these machines (their `node.name`). |
 | `match` | text | — | Only events whose summary contains this text. Upper and lower case count as the same. |
+| `refs` | list of text | — | Only events whose `ref` is one of these, for example `group/project#12`, a hand-off id or a job id. Compared exactly, ignoring upper and lower case and a trailing `/`. |
 | `delivery` | `"pull"` \| `"digest"` \| `"notice"` \| `"wake"` | `"pull"` | How the agent hears about a match (see the table above). |
 | `maxPerHour` | number (1–60) | `4` (`2` for events from another machine) | For `wake`, and `notice` on an urgent event: the most times this subscription wakes the agent in an hour. Each subscription counts its own wakes. Plain notices have no limit. |
 | `prompt` | text (up to 2,000 characters) | — | For `wake` and `notice`: what the agent should do when this event arrives. It is added after the event, in the woken task's message or the notice. |
@@ -128,6 +129,25 @@ Use these names so the agent that sends and the agents that follow agree without
 Any other name still works, except the names only the daemon sends, such as `machine.disk_low` or `handoff.answered`. See [The event log](/reference/events#the-event-log).
 
 To wake an agent on another machine, list the sending machine in that agent's subscription: `"nodes": ["<machine name>"]`.
+
+## Listeners an agent adds itself
+
+An agent can add its own standing listeners with the `agentx_listen` tool, without a change to `agentx.json`. They have the same fields and the same limits as a subscription, and are kept in the `listeners` table of the node's database, so they last through a restart.
+
+- `agentx_listen` `list` shows the agent's listeners and its newest wakes. Subscriptions from `agentx.json` are listed too, as `locked`: only `agentx.json` changes them.
+- `add` takes `kinds` and the other fields above, plus `why` and, optionally, `number` (the tracked number that shows the listener is still useful). `delivery` is `wake` when it is not given. A `wake` listener on every event (`*`) needs `refs` or `agents`. An agent may add 20 listeners.
+- `remove`, `pause` and `resume` take the listener's `id`.
+
+**A waiting job needs no listener.** When a run declares its job `waiting`, the job is woken by what it waits for, as soon as it happens:
+
+- the answer to a hand-off it sent, when the answer is not delivered to its chat (a delivered answer starts the run already);
+- one of its child jobs ending: done, blocked, stalled or dropped;
+- a person's note or label on its home issue or merge request (not AgentX's own);
+- any event whose `ref` the waiter names, for example `waiting on DevOps (dlg-mxhf7p06)`.
+
+The job moves to `continue`, and the job wake starts its run in the job's own chat within a minute, under the job's limits on wakes and cost. Its check time stays the backup. Turn this off with `"events": { "jobListeners": false }`.
+
+Every wake, from a subscription, a listener or a waiting job, is also written to the `wake_log` table (kept 30 days), with the listener that took it.
 
 ## See wakes and replies on the Hub
 

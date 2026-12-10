@@ -394,6 +394,9 @@ import { currentRoot, withNewRoot, withRoot } from "@/events/envelope"
 import { WakeJournal } from "@/events/wake-journal"
 import { nodeEventsFeed } from "@/events/hub-feed"
 import { EventWaker, noticeText, wakeMessage } from "@/events/wake"
+import { ListenerStore, listenerLine } from "@/events/listeners"
+import { WakeLog } from "@/events/wake-log"
+import { JobListeners } from "@/events/job-listeners"
 import { clampLimit, eventsForAgent } from "@/events/subscriptions"
 import { recentFeed, streamEnvelopes } from "@/events/feed-http"
 import { MeshFeedFollower } from "@/events/peer-feed"
@@ -845,6 +848,8 @@ export class AgentXDaemon {
       log: (msg) => this.log(msg),
       // Peer events (mesh feed) wake only subscriptions naming their node.
       isLocal: (e) => getAgentEventBus().isLocal(e),
+      // The listeners an agent added itself with agentx_listen (#3194 B3).
+      listeners: () => this.listenerStore?.active() ?? new Map(),
     }).attach(getAgentEventBus())
     this.stopEventWaker = () => { stopWaker(); getAgentEventBus().off("task:started", noteWakeStart) }
 
@@ -1099,6 +1104,7 @@ export class AgentXDaemon {
           this.attachSprintEnds(this.requests)
           this.attachPlanContinue(this.requests)
           this.attachStepTurnCheck(this.requests)
+          this.attachListeners(db, this.requests)
         } catch (e: any) {
           this.log(`  Requests: not available (${e?.message ?? e})`)
         }
@@ -1964,6 +1970,7 @@ export class AgentXDaemon {
       this.log("  Stopping heartbeats...")
       this.heartbeat.stopAll()
       this.stopEventWaker?.()
+      this.stopListeners?.()
     } catch {}
 
     try {
@@ -3164,6 +3171,8 @@ export class AgentXDaemon {
       applied.push(n ? `voice-live (${n} talk${n === 1 ? "" : "s"} closed)` : "voice-live")
     }
     this.config = next
+    // agentx.json subscriptions are the locked rows of the listeners table.
+    try { this.listenerStore?.syncConfig(next.agents) } catch (e: any) { this.log(`[events] listeners not synced: ${e?.message ?? e}`) }
     getAgentEventBus().configure({ node: next.node.name || next.node.id, ringSize: next.events.ringSize })
     setFetchAllow(fetchAllowFromConfig(next))
     this.router.updateConfig(next)
@@ -3193,6 +3202,37 @@ export class AgentXDaemon {
 
   /** Open requests (src/requests); null when the database is unavailable. */
   private requests: AttachedRequests | null = null
+  /** Standing listeners (#3194 B3, events/listeners.ts). */
+  private listenerStore: ListenerStore | null = null
+  private stopListeners?: () => void
+  private wakeLog: WakeLog | null = null
+
+  /** Listeners (#3194 PR 3): the `listeners` table as the waker's second
+   *  source, waiting jobs woken by the event they wait on, and every wake
+   *  written through to `wake_log`. A failure here leaves the config
+   *  subscriptions and the job check times working as before. */
+  private attachListeners(db: import("better-sqlite3").Database, requests: AttachedRequests): void {
+    try {
+      const store = new ListenerStore(db)
+      const n = store.syncConfig(this.config.agents)
+      this.listenerStore = store
+      this.wakeLog = new WakeLog(db, this.log)
+      const stopLog = this.wakeLog.follow(this.wakeJournal)
+      const jobs = new JobListeners({
+        db,
+        wake: (id, why, now) => requests.jobs.wakeOnEvent(id, why, now),
+        isLocal: (e) => getAgentEventBus().isLocal(e),
+        journal: this.wakeJournal,
+        log: (msg) => this.log(msg),
+        enabled: () => this.config.events.jobListeners !== false,
+      })
+      const stopJobs = jobs.attach(getAgentEventBus())
+      this.stopListeners = () => { stopJobs(); stopLog() }
+      this.log(`  Listeners: ${n} from agentx.json, waiting jobs ${this.config.events.jobListeners !== false ? "on" : "off"}, wake_log on`)
+    } catch (e: any) {
+      this.log(`  Listeners: not available (${e?.message ?? e})`)
+    }
+  }
   /** The issue's state on this node, what a move asks (#2104 B3). */
   private issueStateHere(chatId: string, channel: string | undefined): Promise<IssueState> {
     return issueState(chatId, channel, {
@@ -7846,6 +7886,35 @@ export class AgentXDaemon {
           peer: local ? null : peerOfToken(String(req.headers["authorization"] || ""), this.config.mesh.peers ?? [], process.env.MESH_TOKEN),
         })
         this.json(res, a.status, a.body)
+        return
+      }
+
+      // An agent's standing listeners (#3194 B3): GET lists them with the
+      // agent's newest wakes from wake_log; POST adds, removes, pauses or
+      // resumes one (agentx_listen). Control POST: gated by isControlPost.
+      // From inside a run, only the run's own agent's listeners.
+      const listenersMatch = path.match(/^\/agents\/([^/]+)\/listeners$/)
+      if (listenersMatch && (req.method === "GET" || req.method === "POST")) {
+        const agentId = decodeURIComponent(listenersMatch[1])
+        if (!this.config.agents[agentId]) { this.json(res, 404, { error: `unknown agent: ${agentId}` }); return }
+        const store = this.listenerStore
+        if (!store) { this.json(res, 503, { error: "listeners are not available on this node" }); return }
+        if (req.method === "GET") {
+          this.json(res, 200, { agentId, listeners: store.list(agentId), wakes: this.wakeLog?.recent(20, agentId) ?? [] })
+          return
+        }
+        const body = await readBody(req)
+        const turn = resolveCallerTurn(callerHintFrom(req, body), this.registry)
+        if (turn && turn.agentId !== agentId) { this.json(res, 403, { error: `${turn.agentId} may change only its own listeners` }); return }
+        const action = String(body.action ?? "")
+        const id = typeof body.id === "string" ? body.id.trim() : ""
+        const result = action === "add" ? store.add(agentId, body as any)
+          : action === "remove" ? store.remove(agentId, id)
+          : action === "pause" || action === "resume" ? store.setPaused(agentId, id, action === "pause")
+          : { ok: false as const, error: "action: add, remove, pause or resume" }
+        if (!result.ok) { this.json(res, 400, { error: result.error }); return }
+        this.log(`[events] listener ${action} for ${agentId}: ${listenerLine(result.value)}`)
+        this.json(res, 200, { ok: true, listener: result.value })
         return
       }
 

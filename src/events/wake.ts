@@ -55,6 +55,11 @@ const ACTED: ReadonlySet<string | undefined> = new Set(["wake", "notice"])
 export interface WakeDeps {
   /** Current agent definitions (read on every event, so reloads apply). */
   agents: () => Record<string, { subscriptions?: SubscriptionInput[] }>
+  /** The second source (#3194 B3): standing listeners an agent added
+   *  itself (the `listeners` table, events/listeners.ts), by agent. Read
+   *  on every event. Same guards as a config subscription; each has its
+   *  own hourly bucket, keyed by its id. */
+  listeners?: () => Map<string, Array<SubscriptionInput & { id: string }>>
   /** Start the turn. Called asynchronously, off the publish path. Resolve
    *  to `{ held: <reason> }` when the dispatch cap held it or the agent
    *  stayed busy: it is retried. `deadline` (epoch ms), when set, bounds
@@ -141,10 +146,18 @@ export class EventWaker {
     const t = this.now()
     const local = this.isLocal(e)
     if (local) remember(this.nodeRoots, "", e.rootId, t)
+    const added = this.addedListeners()
     for (const [agentId, def] of Object.entries(agents)) {
+      // Config subscriptions keep their index as bucket key (as before);
+      // an agent's own listeners are keyed by their id.
+      const all: Array<{ s: SubscriptionInput; index: string }> = [
+        ...(def.subscriptions ?? []).map((s, i) => ({ s, index: String(i) })),
+        ...(added.get(agentId) ?? []).map((s) => ({ s, index: `l:${s.id}` })),
+      ]
+      const listed = all.map(({ s }) => s)
       const subs = [
-        ...subscriptionsFor(def.subscriptions, "wake"),
-        ...(this.deps.notice ? subscriptionsFor(def.subscriptions, "notice") : []),
+        ...subscriptionsFor(listed, "wake"),
+        ...(this.deps.notice ? subscriptionsFor(listed, "notice") : []),
       ]
       if (subs.length === 0) continue
       // An agent's own event never wakes it. Its root is remembered, so a
@@ -159,22 +172,24 @@ export class EventWaker {
       }
       // Wake subscriptions that match, by their index in the agent's list:
       // each has its own rate bucket.
-      const hits = (def.subscriptions ?? [])
-        .map((s, index) => ({ s, index }))
+      const hits = all
         .filter(({ s }) => ACTED.has(s.delivery) && (s.delivery === "wake" || !!this.deps.notice) &&
           matchesSubscription(s, e, agentId) && (local || (s.nodes?.includes(e.node) ?? false)))
       if (hits.length === 0) continue
-      let { outcome, sub } = this.decide(agentId, e, hits, t)
+      let { outcome, sub, key } = this.decide(agentId, e, hits, t)
+      // Which listener took it, for wake_log: `l:<id>` for an agent's own
+      // row, `config:<index>` for agentx.json.
+      const listener = key === undefined ? undefined : key.startsWith("l:") ? key.slice(2) : `config:${key}`
       if ("noticed" in outcome && !this.deps.notice!(agentId, e, sub!)) {
         outcome = { agentId, eventId: e.id, woke: false, reason: "notices-full" }
       }
       out.push(outcome)
       if ("noticed" in outcome) {
-        this.deps.journal?.noticed(agentId, e)
+        this.deps.journal?.noticed(agentId, e, listener)
         this.deps.log(`[events] notice kept for ${agentId} — ${formatEventLine(e)} root=${e.rootId.slice(0, 8)}`)
         continue
       }
-      this.deps.journal?.decided(agentId, e, outcome.woke ? undefined : outcome.reason)
+      this.deps.journal?.decided(agentId, e, outcome.woke ? undefined : outcome.reason, listener)
       if (!outcome.woke) {
         this.deps.log(`[events] wake skipped for ${agentId}: ${outcome.reason} — ${formatEventLine(e)} root=${e.rootId.slice(0, 8)}`)
         continue
@@ -194,6 +209,16 @@ export class EventWaker {
   stop(): void {
     for (const timer of this.held.values()) clearTimeout(timer)
     this.held.clear()
+  }
+
+  private addedListeners(): Map<string, Array<SubscriptionInput & { id: string }>> {
+    try {
+      return this.deps.listeners?.() ?? new Map()
+    } catch (err: any) {
+      // A read that fails never stops the config subscriptions.
+      this.deps.log(`[events] listeners not read: ${err?.message ?? err}`)
+      return new Map()
+    }
   }
 
   private isLocal(e: EventEnvelope): boolean {
@@ -261,8 +286,8 @@ export class EventWaker {
   }
 
   private decide(
-    agentId: string, e: EventEnvelope, hits: Array<{ s: SubscriptionInput; index: number }>, t: number,
-  ): { outcome: WakeOutcome; sub?: SubscriptionInput } {
+    agentId: string, e: EventEnvelope, hits: Array<{ s: SubscriptionInput; index: string }>, t: number,
+  ): { outcome: WakeOutcome; sub?: SubscriptionInput; key?: string } {
     const base = { agentId, eventId: e.id }
     if (seen(this.own, agentId, e.rootId, t)) return { outcome: { ...base, woke: false, reason: "own-root" } }
     const peer = !this.isLocal(e)
@@ -290,13 +315,13 @@ export class EventWaker {
       this.wakes.set(key, recent)
       if (peer) peerRecent.push(t)
       remember(this.woken, agentId, e.rootId, t)
-      return { outcome: { ...base, woke: true }, sub: s }
+      return { outcome: { ...base, woke: true }, sub: s, key: index }
     }
     // No run: a notice subscription keeps it for the next run instead.
     const notice = live.find(({ s }) => s.delivery === "notice")
     if (notice) {
       remember(this.woken, agentId, e.rootId, t)
-      return { outcome: { ...base, woke: false, noticed: true }, sub: notice.s }
+      return { outcome: { ...base, woke: false, noticed: true }, sub: notice.s, key: notice.index }
     }
     return { outcome: { ...base, woke: false, reason: "rate-limit" } }
   }
