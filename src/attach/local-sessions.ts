@@ -1,6 +1,6 @@
 import { basename } from "node:path"
 
-// --- The Claude Code sessions open on this machine (#2109 S1) ---
+// --- The coding sessions open on this machine (#2109 S1, S2) ---
 //
 // The attach hooks (install.ts) run in every Claude Code session on the
 // machine, attached or not. The registry (registry.ts) keeps only the
@@ -17,6 +17,11 @@ import { basename } from "node:path"
 // AgentX's own runs fire the same hooks. The hook command sends the run's
 // AGENTX_TASK_ID (empty in a person's terminal), and those sessions are
 // left out: they are already in the Hub as agents.
+//
+// S2: Codex and Gemini CLI sessions too, from status-only hooks a person
+// opts into (`agentx attach install --codex --gemini`, install-other.ts).
+// Those hooks post to /attach/local-event with the tool and the hook's own
+// event name; localToolEvent() turns that into the same four events.
 
 export type LocalSessionState =
   /** A prompt went in and no answer came back yet. */
@@ -35,9 +40,12 @@ export interface LocalTurn {
   answeredAt?: number
 }
 
+/** The coding tools whose sessions the list shows. */
+export type LocalTool = "claude" | "codex" | "gemini"
+
 export interface LocalSession {
   sessionId: string
-  tool: "claude"
+  tool: LocalTool
   cwd: string
   model?: string
   state: LocalSessionState
@@ -49,7 +57,7 @@ export interface LocalSession {
 /** One row of the list: no prompt or answer text, only what it is and where. */
 export interface LocalSessionRow {
   sessionId: string
-  tool: "claude"
+  tool: LocalTool
   /** The folder's own name; the full path stays in the thread. */
   folder: string
   model?: string
@@ -74,6 +82,8 @@ export interface LocalHookEvent {
   last_assistant_message?: string
   /** AGENTX_TASK_ID of the run the hook fired in; empty for a person's own session. */
   task?: string | null
+  /** The tool the hook fired in; Claude Code when left out (its hooks predate S2). */
+  tool?: LocalTool
 }
 
 /** The attach hook routes that feed the list, and the event each one is. */
@@ -118,7 +128,7 @@ export class LocalSessions {
     if (!id) return
     if (typeof e.task === "string" && e.task.trim()) return
     if (e.event === "session-end") { this.sessions.delete(id); return }
-    const s = this.sessions.get(id) ?? this.open(id, now)
+    const s = this.sessions.get(id) ?? this.open(id, e.tool ?? "claude", now)
     s.lastEventAt = now
     if (typeof e.cwd === "string" && e.cwd) s.cwd = e.cwd
     if (typeof e.model === "string" && e.model) s.model = e.model
@@ -149,8 +159,8 @@ export class LocalSessions {
     return s ? { ...row(s), cwd: s.cwd, turns_: s.turns.map((t) => ({ ...t })) } : undefined
   }
 
-  private open(id: string, now: number): LocalSession {
-    const s: LocalSession = { sessionId: id, tool: "claude", cwd: "", state: "idle", startedAt: now, lastEventAt: now, turns: [] }
+  private open(id: string, tool: LocalTool, now: number): LocalSession {
+    const s: LocalSession = { sessionId: id, tool, cwd: "", state: "idle", startedAt: now, lastEventAt: now, turns: [] }
     this.sessions.set(id, s)
     return s
   }
@@ -178,6 +188,37 @@ function row(s: LocalSession): LocalSessionRow {
 
 function clip(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max)}\n…[cut ${s.length - max} chars]`
+}
+
+// --- Codex and Gemini CLI hooks (#2109 S2) ---
+//
+// Each tool names its events its own way. Codex follows Claude Code's names
+// and fields; Gemini CLI says BeforeAgent / AfterAgent and gives the answer
+// as prompt_response. Anything else (tool steps, model calls) is not kept.
+const TOOL_EVENTS: Record<"codex" | "gemini", Record<string, LocalHookEvent["event"]>> = {
+  codex: { SessionStart: "session-start", UserPromptSubmit: "prompt", Stop: "stop" },
+  gemini: { SessionStart: "session-start", BeforeAgent: "prompt", AfterAgent: "stop", SessionEnd: "session-end" },
+}
+
+/** The hook events each tool's install wires, in its own names. */
+export function toolHookEvents(tool: "codex" | "gemini"): string[] {
+  return Object.keys(TOOL_EVENTS[tool])
+}
+
+/** One /attach/local-event post as a store event, or null when the tool or
+ *  the event is not one the list keeps. Never throws. */
+export function localToolEvent(tool: string | null, hookEvent: string | null, payload: unknown, run: string | null): LocalHookEvent | null {
+  if (tool !== "codex" && tool !== "gemini") return null
+  const event = hookEvent ? TOOL_EVENTS[tool][hookEvent] : undefined
+  if (!event) return null
+  const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined)
+  return {
+    event, tool, task: run,
+    session_id: str(p.session_id), cwd: str(p.cwd), model: str(p.model),
+    prompt: str(p.prompt),
+    last_assistant_message: str(p.last_assistant_message) ?? str(p.prompt_response),
+  }
 }
 
 let shared: LocalSessions | null = null

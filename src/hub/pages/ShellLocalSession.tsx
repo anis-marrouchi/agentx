@@ -1,4 +1,4 @@
-// --- One Claude Code session on this Mac, read only (#2109 S1) ---
+// --- One coding session on this Mac, read only (#2109 S1, S2) ---
 //
 // The centre pane `#page=home&pane=mac&open=<session id>`, opened from the
 // side menu's "On this Mac" group (shell/LocalSessions.tsx): what the person
@@ -9,7 +9,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Suspense, lazy, type ReactNode } from "react"
 import { apiGet, HubApiError } from "../api"
-import { localName, localStateWord, localThreadUrl, shortModel, type LocalThread } from "../local-sessions"
+import { localName, localStateWord, localThreadUrl, shortModel, toolName, type LocalThread } from "../local-sessions"
 import { shortAgo } from "../tasks"
 import { StateIcon } from "../shell/SideMenu"
 import { AfSkeletonRows, EmptyState, Icon } from "../ui"
@@ -32,11 +32,11 @@ export function LocalSessionPane({ id, phoneBar }: { id: string | null; phoneBar
   const t = q.data
   const gone = q.error instanceof HubApiError && q.error.status === 404
   return (
-    <section aria-label="Claude Code session, view only" data-shell="local-session" className="flex h-full min-h-0 flex-col">
+    <section aria-label={(t ? toolName(t.tool) : "Coding") + " session, view only"} data-shell="local-session" className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {phoneBar}
         <Icon name="square-terminal" className="size-4 text-muted-foreground" />
-        <h1 className="min-w-0 truncate text-sm font-medium">{t ? localName(t) : "Claude Code session"}</h1>
+        <h1 className="min-w-0 truncate text-sm font-medium">{t ? localName(t) : "Coding session"}</h1>
         {t ? (
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-(--ax-text-2)">
             <StateIcon state={t.state} />{localStateWord(t.state)}
@@ -57,7 +57,7 @@ export function LocalSessionPane({ id, phoneBar }: { id: string | null; phoneBar
           ) : !t ? <AfSkeletonRows /> : (
             <>
               <p data-shell="local-where" className="text-xs leading-relaxed text-muted-foreground">
-                Claude Code in <span className="font-mono text-(--ax-text-2)">{t.cwd || "an unknown folder"}</span>
+                {toolName(t.tool)} in <span className="font-mono text-(--ax-text-2)">{t.cwd || "an unknown folder"}</span>
                 {t.model ? <> · {shortModel(t.model)}</> : null} · opened {shortAgo(t.startedAt)} ago.
                 {" "}Only your prompts and its final answers show here, never its steps or files.
               </p>

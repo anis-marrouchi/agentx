@@ -1,7 +1,7 @@
 // --- The side menu's "On this Mac" group (#2109 S1) ---
 //
-// Under the agents, the Claude Code sessions a person opened on this
-// machine, in the agent rows' look and state order (Working, then
+// Under the agents, the Claude Code, Codex and Gemini CLI sessions a
+// person opened on this machine, in the agent rows' look and state order (Working, then
 // Answered, then Open), folded from its header like the agent groups.
 // A row opens the session's thread in the centre, read only
 // (pages/ShellLocalSession.tsx). Owner only: the rows come from the
@@ -68,7 +68,7 @@ export function LocalSessionsGroup({ rows, current, needle, onDone }: { rows?: L
   const fold = () => setFolded((f) => { try { localStorage.setItem(FOLD_KEY, f ? "0" : "1") } catch { /* private window */ } return !f })
   const { total, working } = localCount(shown)
   return (
-    <section aria-label="On this Mac: Claude Code sessions, view only" data-shell-group="local">
+    <section aria-label="On this Mac: coding sessions, view only" data-shell-group="local">
       <button type="button" aria-expanded={!folded} onClick={fold} className={cn("mt-1.5 mb-0.5 flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-foreground hover:bg-(--ax-surface-2) cursor-pointer", ring)}>
         <Icon name="chevron-right" className={cn("size-3.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none", !folded && "rotate-90")} />
         <span className="flex-1">On this Mac</span>

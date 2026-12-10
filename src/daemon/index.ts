@@ -417,7 +417,7 @@ import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, c
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
 import { getAttachRegistry, isDeliveryMode, cursorAtEnd, parseWatchSubscriptions } from "@/attach"
 import { onSessionStart, onPrompt, onStop, onSessionEnd, type HookPayload } from "@/attach/service"
-import { LOCAL_HOOK_EVENTS, getLocalSessions } from "@/attach/local-sessions"
+import { LOCAL_HOOK_EVENTS, getLocalSessions, localToolEvent } from "@/attach/local-sessions"
 import { ServiceMatcher } from "@/services/matcher"
 import { BusinessLayer } from "@/business"
 import { listAgentFiles } from "./file-ops"
@@ -7587,6 +7587,18 @@ export class AgentXDaemon {
           return
         }
         const payload = (await readBody(req).catch(() => ({}))) as HookPayload
+        // Codex and Gemini CLI status hooks (#2109 S2): they only feed the
+        // "On this Mac" list and never get an answer back, so the session
+        // goes on whatever happens here.
+        if (path === "/attach/local-event") {
+          try {
+            const e = localToolEvent(url.searchParams.get("tool"), url.searchParams.get("event"), payload, url.searchParams.get("run"))
+            if (e) getLocalSessions().record(e)
+          } catch { /* the list must not block hooks */ }
+          res.writeHead(200, { "Content-Type": "application/json" })
+          res.end("")
+          return
+        }
         // Every Claude Code session a person opened, for the Hub's "On this
         // Mac" list (#2109); AgentX's own runs send run=1 and are left out.
         const localEvent = LOCAL_HOOK_EVENTS[path]

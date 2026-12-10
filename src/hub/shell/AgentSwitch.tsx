@@ -7,9 +7,14 @@
 // agents (Popover + Command, orca-design C13); one more switches the chat to
 // the agent picked, on the same page. Without a list or a switch (a read-only
 // conversation) the label is plain text.
+//
+// #2109 S2: the same list also holds the coding sessions open on this Mac
+// (Claude Code, Codex, Gemini CLI), under "On this Mac", so one pick moves
+// from an agent's chat to a running session's thread, read only.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { apiGet } from "../api"
+import { localHref, localLine, localName, type LocalRow } from "../local-sessions"
 import { Avatar } from "../feed/parts"
 import {
   Button, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, Icon,
@@ -70,15 +75,23 @@ export interface AgentSwitchProps {
   onSwitch?: (id: string) => void
   /** `title`: the chat's header; `turn` (default): above an answer. */
   size?: "turn" | "title"
+  /** The coding sessions open on this Mac (#2109 S2); a pick opens one. */
+  sessions?: LocalRow[]
+  /** Open a session's thread; the Hub's hash link by default. */
+  onOpenSession?: (id: string) => void
+}
+
+function openSessionHash(id: string): void {
+  window.location.hash = localHref(id)
 }
 
 /** The answering agent's label; a click opens the agent picker. */
-export function AgentSwitch({ agent, agents = [], pictures = {}, onSwitch, size = "turn" }: AgentSwitchProps) {
+export function AgentSwitch({ agent, agents = [], pictures = {}, onSwitch, size = "turn", sessions = [], onOpenSession = openSessionHash }: AgentSwitchProps) {
   const [open, setOpen] = useState(false)
   const title = size === "title"
   const face = <Face name={agent.name} src={pictures[agent.id]} big={title} />
   const name = <span className={cn("truncate", title ? "text-sm font-medium text-foreground" : "text-[12.5px] font-medium text-muted-foreground")}>{agent.name}</span>
-  if (!onSwitch || agents.length < 2) {
+  if (!onSwitch || (agents.length < 2 && sessions.length === 0)) {
     return <span data-slot="agent-label" data-size={size} className="inline-flex min-w-0 items-center gap-1.5">{face}{name}</span>
   }
   return (
@@ -100,10 +113,10 @@ export function AgentSwitch({ agent, agents = [], pictures = {}, onSwitch, size 
       </Tooltip>
       <PopoverContent align="start" className="w-64 p-0" data-slot="agent-picker">
         <Command>
-          <CommandInput placeholder="Search agents" />
+          <CommandInput placeholder={sessions.length ? "Search agents and sessions" : "Search agents"} />
           <CommandList>
             <CommandEmpty>No agent found.</CommandEmpty>
-            <CommandGroup>
+            <CommandGroup heading={sessions.length ? "Agents" : undefined}>
               {pickerRows(agents).map((a) => (
                 <CommandItem
                   // Not `data-agent`: the old Hub under the shell takes any
@@ -117,6 +130,24 @@ export function AgentSwitch({ agent, agents = [], pictures = {}, onSwitch, size 
                 </CommandItem>
               ))}
             </CommandGroup>
+            {sessions.length ? (
+              <CommandGroup heading="On this Mac" data-slot="session-picks">
+                {sessions.map((r) => (
+                  <CommandItem
+                    key={r.sessionId} value={"session:" + r.sessionId} keywords={[localName(r), localLine(r)]} data-pick-session={r.sessionId}
+                    onSelect={() => { setOpen(false); onOpenSession(r.sessionId) }}
+                  >
+                    <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-md border border-border bg-card text-(--ax-text-2)">
+                      <Icon name="square-terminal" className="size-3" />
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{localName(r)}</span>
+                      <span className="truncate text-[11.5px] text-muted-foreground">{localLine(r)}</span>
+                    </span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
           </CommandList>
         </Command>
       </PopoverContent>
