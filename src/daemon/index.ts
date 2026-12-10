@@ -6173,7 +6173,7 @@ export class AgentXDaemon {
     }
     const maxMinutes = this.registry.getAgent(target.callee)?.maxExecutionMinutes
     const { taskId, duplicate, carried } = this.delegations.start({
-      caller: { agentId: callerName, ...(turn?.taskId ? { taskId: turn.taskId } : {}), context },
+      caller: { agentId: callerName, ...(turn?.taskId ? { taskId: turn.taskId } : {}), ...(turn?.requestId ? { requestId: turn.requestId } : {}), context },
       callee: target.callee,
       peer,
       message: target.message,

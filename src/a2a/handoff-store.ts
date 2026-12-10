@@ -128,6 +128,10 @@ export const HANDOFF_JOURNAL_COLUMNS: Array<[string, string]> = [
   // #3122 AC2: how often a hand-off that ended waiting was woken past its
   // due time ({ count, at }): 1 its owner, 2 its sender.
   ["wake_json", "TEXT"],
+  // #2150 B1–B3: the owner's request the asking turn worked on, so the
+  // answer lands on that request's thread. Null: no thread. Only the node
+  // that records the hand-off (the caller's) writes it.
+  ["request_id", "TEXT"],
 ]
 
 /** A hand-off that ended waiting, as the wake check reads it (#3122 AC2). */
@@ -209,6 +213,8 @@ export function ensureHandoffTable(db: Database.Database): void {
   // The newest row for a key, open or ended (#2007 piece 3, Q6): a
   // "continue" row keeps its key for a while after it ended.
   db.exec("CREATE INDEX IF NOT EXISTS idx_handoffs_join_newest ON handoffs(join_key, started_at) WHERE join_key IS NOT NULL")
+  // A request's hand-offs, oldest first (#2150).
+  db.exec("CREATE INDEX IF NOT EXISTS idx_handoffs_request ON handoffs(request_id, started_at) WHERE request_id IS NOT NULL")
 }
 
 /** The hand-off store for this node's database, or null with a loud
@@ -253,6 +259,7 @@ interface Row {
   way_home?: string | null
   resend_json?: string | null
   resent_at?: number | null
+  request_id?: string | null
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -302,13 +309,13 @@ export class HandoffStore {
    *  nothing was inserted. */
   insert(rec: DelegationRecord, at: number, source: "db" | "file" = "db"): boolean {
     return this.sql(`
-      INSERT OR IGNORE INTO handoffs (id, caller, callee, peer, kind, depth, home, task_type, request, origin_json, root_json, started_at, source, updated_at, join_key, way_home, resend_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO handoffs (id, caller, callee, peer, kind, depth, home, task_type, request, origin_json, root_json, started_at, source, updated_at, join_key, way_home, resend_json, request_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       rec.id, rec.caller, rec.callee, rec.peer ?? null, rec.kind ?? null, rec.depth ?? null, rec.home ?? null,
       // A none row has no way home: no origin is kept.
       rec.taskType ?? null, rec.request, rec.wayHome === "none" ? null : JSON.stringify(rec.origin), JSON.stringify(rec.root ?? null), rec.startedAt, source, at,
-      rec.joinKey ?? null, rec.wayHome ?? null, rec.resend ? JSON.stringify(rec.resend) : null,
+      rec.joinKey ?? null, rec.wayHome ?? null, rec.resend ? JSON.stringify(rec.resend) : null, rec.requestId ?? null,
     ).changes > 0
   }
 
@@ -726,6 +733,7 @@ export class HandoffStore {
       ...(wayHome ? { wayHome } : {}),
       ...(resendOf(r.resend_json) ? { resend: resendOf(r.resend_json)! } : {}),
       ...(r.resent_at ? { resent: true as const } : {}),
+      ...(r.request_id ? { requestId: r.request_id } : {}),
     }
   }
 }
