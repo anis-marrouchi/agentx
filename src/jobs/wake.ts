@@ -1,7 +1,7 @@
 import { isQueued } from "@/agents/queued"
 import type { JobState as RunJobState } from "@/agents/run-state"
 import { ledgerFacts } from "./api"
-import { wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
+import { fullRunHandOver, wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
 import { toDeclaration } from "./run-state-ledger"
 import { isOwned, stallReason, type JobFacts } from "./status"
 import type { JobRecord, JobRun, JobStore } from "./store"
@@ -78,6 +78,13 @@ export function markWake<T extends object>(ctx: T, jobId: string): T {
  *  own model. */
 export function jobWakeKind(job: Pick<JobRecord, "note">): WakeKind {
   return wantsFullRun(job.note) ? "job-full" : "job"
+}
+
+/** The hand-over a job wake's end gives. Only a lean `job` wake hands
+ *  over: a `job-full` run that ends with the mark again is not sent for
+ *  another full run. */
+export function jobHandOver(job: Pick<JobRecord, "note">, res: Parameters<typeof fullRunHandOver>[0]): ReturnType<typeof fullRunHandOver> {
+  return jobWakeKind(job) === "job" ? fullRunHandOver(res) : null
 }
 
 /** The job this run was started to wake, when the daemon started it. */
