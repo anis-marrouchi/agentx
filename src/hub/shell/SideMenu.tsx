@@ -34,7 +34,7 @@ import { AfCount, AfSkeletonRows, Icon, Kbd, Tooltip, TooltipContent, TooltipTri
 import { EngineMark } from "./EngineMark"
 import {
   STATE_ICON, WORKER_CAP, WORKER_ICON, downWords, firstHit, haStateWord, markSeen, menuGroups, menuHeader, menuRows, readMenuFolds, readMenuSeen, askWords, rowLine, rowStats, saveMenuFolds, saveMenuSeen,
-  workerHref, workerWho, workerWord,
+  moreRuns, workerHref, workerWho, workerWord,
   MORE_FOLD, PAGES_FOLD, WORKSPACE_FOLD, groupOpen, menuChunks, readGroupFolds, saveGroupFolds, savedGroupFold, setGroupFold,
   type GroupFolds, type HaModel, type HaOpen, type HaRow, type HaWorker, type MenuGroup, type MenuSeen,
 } from "./menu"
@@ -234,6 +234,38 @@ function AgentWorkers({ r }: { r: HaRow }) {
   )
 }
 
+/** A working agent's other runs (#3118): the row names and opens its newest
+ *  run, each of the others has a line of its own here, lined up with the
+ *  workers, and opens that run. The first WORKER_CAP, then a count that
+ *  opens Sessions, as the workers (docs/dashboard/hub.md, Working). */
+function AgentRuns({ r }: { r: HaRow }) {
+  const all = moreRuns(r)
+  if (!all.length) return null
+  const runs = all.slice(0, WORKER_CAP)
+  const rest = all.length - runs.length
+  const cls = "flex min-h-7 items-center gap-1.5 rounded-sm px-1.5 text-xs font-normal text-(--ax-text-2) hover:bg-(--ax-surface-2) hover:text-foreground pointer-coarse:min-h-11"
+  return (
+    <ul data-slot="menu-runs" aria-label={"Other runs of " + r.name} className="mb-0.5 flex flex-col pl-[46px]">
+      {runs.map((x) => (
+        <li key={x.taskId} data-slot="menu-run" title={(x.channel ? x.channel + ": " : "") + x.line}>
+          <a href={x.href} className={cn(cls, ring)}>
+            <StateIcon state="working" className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">
+              {x.channel ? <span className="font-medium text-foreground">{x.channel}</span> : null}
+              {x.channel ? <span aria-hidden="true"> · </span> : null}
+              {x.line}
+            </span>
+            <span className="sr-only"> (Working)</span>
+          </a>
+        </li>
+      ))}
+      {rest > 0 ? (
+        <li><a href="#page=home&pane=sessions" className={cn("block rounded-sm px-1.5 py-1 text-[11.5px] font-normal text-muted-foreground hover:bg-(--ax-surface-2) hover:text-foreground", ring)}>{rest} more {rest === 1 ? "run" : "runs"} in Sessions</a></li>
+      ) : null}
+    </ul>
+  )
+}
+
 function AgentWorker({ w, nodeUrl }: { w: HaWorker; nodeUrl: string }) {
   const word = workerWord(w.state)
   const who = workerWho(w)
@@ -278,7 +310,7 @@ function AgentGroup({ g, agent, owner, onPick, onFold, onMore }: { g: MenuGroup;
           {g.rows.map((r) => (
             <div key={r.id} className="contents">
               <AgentRow r={r} current={r.id === agent} owner={owner} onPick={() => onPick(r.id)} />
-              {r.state === "working" ? <AgentWorkers r={r} /> : null}
+              {r.state === "working" ? <><AgentRuns r={r} /><AgentWorkers r={r} /></> : null}
             </div>
           ))}
           {g.more ? (

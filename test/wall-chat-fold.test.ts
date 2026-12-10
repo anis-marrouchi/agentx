@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { cfDuration, cfField, cfFoldHtml, cfParseLive, cfStepLine } from "../src/daemon/ui/pages/wall-chat-fold"
 import { runPreview } from "../src/agents/registry"
+import { JOB_STATE_RULE } from "../src/agents/run-state"
 
 // #2101 PR 2, R14: the Hub chat reads a run's live output like Claude Code.
 
@@ -112,5 +113,11 @@ describe("the left tree titles a chat run by its question", () => {
     expect(runPreview({ message: "You are answering the operator…\nTHEIR QUESTION:\nWhy?", requestText: "Why did the backup fail?" })).toBe("Why did the backup fail?")
     expect(runPreview({ message: "A plain task" })).toBe("A plain task")
     expect(runPreview({ message: "x".repeat(300) })).toHaveLength(200)
+  })
+  it("leaves out the daemon's notices and job-state rule before a hand-off's ask (#3118)", () => {
+    const msg = "[agentx:notices count=1]\nFor your information; these did not need a run of their own.\n- a notice\n\n" + JOB_STATE_RULE + "Hi Coder, please build #3118."
+    expect(runPreview({ message: msg })).toBe("Hi Coder, please build #3118.")
+    // Only the daemon's own lines: kept as they are, as before.
+    expect(runPreview({ message: "[agentx:job-wake job=j-1]" })).toBe("[agentx:job-wake job=j-1]")
   })
 })
