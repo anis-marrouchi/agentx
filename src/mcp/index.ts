@@ -1058,7 +1058,7 @@ const TOOLS = [
     description:
       "Ask the operator for a yes/no decision by raising a decision card in their Approvals inbox, instead of asking in chat. " +
       "Lead with your recommendation. Every card expires: say what should happen if nobody answers (if_silent). " +
-      "You get a message with the result when it is decided or expires. You cannot approve anything with this tool. " +
+      "You get a message with the result when it is decided or expires. You cannot approve anything with this tool, except that a card you mark decision:'internal' (not a client decision) is approved under the owner's standing approval. " +
       "Actions: create (default), status, resolve. " +
       "If the operator answers the same question in chat and you act on it, close your card with resolve (id and reason, e.g. 'approved in chat, done'), so it is not asked again. " +
       "A no on a card whose action you already carried out does not undo it by itself: ask the requester one clear question first. " +
@@ -1076,6 +1076,8 @@ const TOOLS = [
         source: { type: "string", description: "create: link to the draft, PR or issue." },
         choices: { type: "array", items: { type: "string" }, description: "create, optional: 1-3 ready-made answers the operator picks from (e.g. three free meeting slots). A yes then carries the pick." },
         followup: { type: "string", enum: ["resurface", "bring-back", "weekly", "cleanup"], description: "create, optional: mark a follow-up card (a parked item coming back, an expired ask brought back, the weekly card, the clean-up card). Follow-up cards share a budget of 5 a day, at most 3 resurface; past it the card is refused until tomorrow." },
+        decision: { type: "string", enum: ["client", "internal"], description: "create: whose decision it is. client: it concerns a client (give client); it reaches the operator. internal: not a client decision; it is approved at once under the owner's standing approval and does not reach the operator. Left out: the operator decides. One decision per card: raise one card per client." },
+        client: { type: "string", description: "create, with decision client: the one client's name. A list of clients is refused." },
         draft: { type: "string", description: "create, optional: a suggested message the operator may edit before approving. {choice} is replaced by the pick. On yes you get the final text: send exactly that." },
         say: { type: "string", description: "create, optional: one short line the Mac popup speaks (max 160 characters). Default: the title." },
         context: { type: "string", description: "create, optional: a few lines of background shown above the question, e.g. what the other person said (max 600 characters)." },

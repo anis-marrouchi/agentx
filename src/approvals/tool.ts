@@ -91,6 +91,8 @@ export async function runApprovalTool(args: Record<string, unknown>, deps: Appro
     say: args.say,
     context: args.context,
     followup: args.followup,
+    decision: args.decision,
+    client: args.client,
     raised_by: caller.agentId,
     ...(reply ? { reply } : {}),
   }
@@ -106,6 +108,9 @@ export async function runApprovalTool(args: Record<string, unknown>, deps: Appro
     const data = await res.json().catch(() => ({})) as any
     if (!res.ok) return `Error: ${data?.error || `HTTP ${res.status}`}`
     const c = data.card
+    if (c.status === "decided") {
+      return `Card ${c.id} did not go to the operator: it is an internal decision, so it is approved under the owner's standing approval. You will get the result message in a moment; act on it then.`
+    }
     return [
       `Decision card ${c.id} is in the operator's Approvals inbox.`,
       `If nobody answers by ${c.expires}, "${c.if_silent}" applies.`,
