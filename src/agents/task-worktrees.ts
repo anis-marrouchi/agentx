@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { basename, dirname, join, resolve } from "path"
 import { originRemoteOf, parseGitHubChatId } from "./cloud-sessions"
 import type { ExecFn } from "./spec-tests"
+import { cloneDirArgs } from "../native/clone-dir"
 
 // --- A worktree per coder task (#1292) ---
 //
@@ -132,8 +133,7 @@ export async function seedNodeModules(checkout: string, dir: string, deps: Workt
     deps.log?.(`[worktrees] could not compare ${lock} of ${checkout} and ${dir}: ${e?.message || e}`)
   }
   if (!same) return install
-  const darwin = (deps.platform ?? process.platform) === "darwin"
-  const r = await deps.exec("cp", darwin ? ["-c", "-R", from, join(dir, "node_modules")] : ["-R", "--reflink=auto", from, join(dir, "node_modules")], { cwd: dir, timeoutMs: 600_000 })
+  const r = await deps.exec("cp", cloneDirArgs(from, join(dir, "node_modules"), deps.platform), { cwd: dir, timeoutMs: 600_000 })
   if (r.code === 0) return undefined
   deps.log?.(`[worktrees] could not clone node_modules into ${dir}: ${short(r.stderr)}`)
   try { rmSync(join(dir, "node_modules"), { recursive: true, force: true }) } catch (e: any) {
