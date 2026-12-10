@@ -58,7 +58,7 @@ Node configuration can reference earlier outputs with templates such as <code v-
 
 Run files and the run API show a run's context, so AgentX removes credentials from it. A string field whose name ends in `token`, `secret`, `password`, `passwd`, `apikey` or `authorization` is dropped from trigger payloads and node outputs, and a template that reads one renders empty. Pass a credential to a step through `envAllow` and <code v-pre>{{env.NAME}}</code> instead.
 
-An `agent` node needs a registered `agentId`. It can also set `timeoutMinutes`. When set, AgentX stops the step once that many minutes have passed and frees the agent's slot, and the step fails with "timed out after …s". Leave it empty for no limit. Give agent work room: a review or a code change can take 20 minutes or more. See [time limits and cancel](/reference/config#time-limits-and-cancel). It can also set `home`, the issue or merge request the step works on (`group/project#12`, `group/project!12`, a link, or a template such as <code v-pre>{{inputs.home}}</code>): the step then waits while another run of the same agent works on that home, and is refused with `home_busy` if it is still held after 25 minutes (see [one run per agent and issue](/jobs/ask-another-agent#one-run-per-agent-and-issue-home-lease)). A home that renders empty means none; a bare `#12` or `!12` fails the step. An `action.send` node needs a live channel and destination. `branch` uses named ports to choose an edge; `checkpoint` pauses for review. Node configuration is validated by the corresponding handler, so passing the top-level file validator alone does not prove that credentials or destinations work.
+An `agent` node needs a registered `agentId`. It can also set `timeoutMinutes`. When set, AgentX stops the step once that many minutes have passed and frees the agent's slot, and the step fails with "timed out after …s". Leave it empty for no limit. Give agent work room: a review or a code change can take 20 minutes or more. See [time limits and cancel](/reference/config#time-limits-and-cancel). It can also set `home`, the issue or merge request the step works on (`group/project#12`, `group/project!12`, a link, or a template such as <code v-pre>{{inputs.home}}</code>): the step then waits while another run of the same agent works on that home, and is refused with `home_busy` if it is still held after 25 minutes (see [one run per agent and issue](/jobs/ask-another-agent#one-run-per-agent-and-issue-home-lease)). A home that renders empty means none; a bare `#12` or `!12` fails the step. An `action.run` node fails the run when its action fails (a shell command that exits with a code other than 0, for example). Set `onError: "continue"` on it to go on instead: the step ends with `ok` set to `false` and the action's output, so a `branch` on <code v-pre>{{step.ok}}</code> can send the failure to the step that reports it. See [a deploy that rolls back](#a-deploy-that-rolls-back). An `action.send` node needs a live channel and destination. `branch` uses named ports to choose an edge; `checkpoint` pauses for review. Node configuration is validated by the corresponding handler, so passing the top-level file validator alone does not prove that credentials or destinations work.
 
 
 ### When an agent step waits for room
@@ -270,6 +270,18 @@ node scripts/owner-sweep.mjs --repo example/project --state .agentx/owner-sweep/
 
 The script writes its local state file and prints `RESULT steps=…` followed by the proposed follow-ups. Adding `--assignee <login>` lets it assign issues and pull requests and add ownership/review labels. The workflow's agent handles the remaining proposed steps; the script does not merge pull requests.
 
+## A deploy that rolls back
+
+A deploy that fails or rolls back must not end as if it worked. The checkout includes `examples/workflows/deploy-rolled-back.json`, a child workflow for that case:
+
+1. The deploy workflow's wait or verify step is an `action.run` with `onError: "continue"`, followed by a `branch` on its `ok`.
+2. On a failure, the deploy workflow starts `deploy-rolled-back` with a `subProcess` step. Its `inputMap` hands over `in.target`, `in.verifyOutput`, `in.mergeRequest`, `in.channel` and `in.chatId`.
+3. The child wakes the owner agent with the target, the output and the merge request. The owner ends its answer with `RESULT: refix` (the Coder fixes it on the same merge request) or `RESULT: redeploy` (DevOps deploys again).
+4. Any other answer, a failed turn or the 240-minute limit posts a note on the thread, and the child's run ends `failed`.
+5. Both ports of the `subProcess` step (`done` and `error`) go to an `end` step with `status: "failed"`. The deploy did not work, so its run ends `failed`, whatever the owner chose.
+
+Change the agent ids (`owner-agent`, `coder`, `devops`) to your own before you use it.
+
 ## Check it worked
 
 1. **Terminal:** run `agentx workflow validate <file>`. It reports no errors.
@@ -286,5 +298,6 @@ The script writes its local state file and prints `RESULT steps=…` followed by
 - **A run stays paused on a timer after its due time:** look for `timer-recovered` or `timer … dropped` in `agentx daemon logs`. `dropped` names the reason, such as a workflow that is not loaded. Such a run stays paused until its workflow loads again; the next check then moves it on.
 - **A run stops partway:** `agentx workflow trace <runId>` shows which step failed and why.
 - **A run failed at a `subProcess` step:** the child's run did not complete and the step has no edge for `error`. The step's note in `agentx workflow trace <runId>` names the child's run and the step that failed. Add an edge with `"fromPort": "error"` to handle it in the parent.
+- **A run failed at an `action.run` step and nobody was told:** the action failed and the step has no `onError`. Set `onError: "continue"` and add a `branch` on the step's `ok` that goes to the step that reports it.
 - **A run stays paused on a `subProcess` step:** the child's run has not ended. Find it with `agentx workflow runs <child id>`, then stop it with `agentx workflow cancel <runId>` or let it finish; either way the parent moves on. Set `timeoutMin` to limit the wait.
 - **A followed run stopped after `no`, `expired`, `declined` or `timeout`:** the step has no edge for that port. Add one with that `fromPort`.
