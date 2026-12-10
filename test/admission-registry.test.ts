@@ -150,6 +150,49 @@ describe("node admission queue in the registry", () => {
     await b1.run
   })
 
+  // #3288: a claim that fails after the slot and the chat were taken.
+  const failNextStart = (r: AgentRegistry) => {
+    const real = r.admission.admit.bind(r.admission)
+    vi.spyOn(r.admission, "admit").mockImplementationOnce((req) => real({
+      ...req, claims: [...(req.claims ?? []), { kind: "home", claim: () => { throw new Error("boom") } }],
+    }))
+  }
+
+  it("a start that fails at a late claim gives back its slot and its voice chat", async () => {
+    const r = registry({ maxSessions: 4 })
+    failNextStart(r)
+    const failed = start(r, "a", "voice")
+    expect(await failed.run).toMatchObject({ content: "", error: expect.stringContaining("its start failed") })
+    expect(failed.didStart()).toBe(false)
+    expect(r.getActiveTaskCount()).toBe(0)
+    // Same agent (one slot), same voice chat: both are free again.
+    const next = start(r, "a", "voice")
+    r.cancelRunningTask(await next.started, "done")
+    await next.run
+  })
+
+  it("a failed start does not take the voice chat away from the run admitted right after it", async () => {
+    const r = registry({ maxSessions: 1 })
+    const first = start(r, "b")
+    const firstId = await first.started
+    failNextStart(r)
+    const failed = start(r, "a", "voice")
+    const next = start(r, "a", "voice")
+    await settle()
+    // Both waited on the node cap; one pass fails the first, starts the second.
+    r.cancelRunningTask(firstId, "done")
+    expect((await failed.run).error).toMatch(/its start failed/)
+    const nextId = await next.started
+    const third = start(r, "a", "voice")
+    await settle()
+    expect(third.didStart()).toBe(false)
+    expect(r.getActiveTaskCount()).toBe(1)
+    r.cancelRunningTask(nextId, "done")
+    await next.run
+    r.cancelRunningTask(await third.started, "done")
+    await third.run
+  })
+
   it("on close, a waiting non-chat run is answered as interrupted", async () => {
     const r = registry()
     const first = start(r, "a")
