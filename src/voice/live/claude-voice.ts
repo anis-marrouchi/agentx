@@ -161,6 +161,14 @@ export function runningNote(brief: string, forMs: number, doing?: string): strin
   return `[Work you handed over is still running (${Math.round(forMs / 1000)} s so far): ${brief.slice(0, BRIEF_NOTE_MAX)}.${step} If the person asks about it, say where it is; do not hand it over again.]`
 }
 
+/** Work handed over in a talk with guests carries the owner's own words
+ *  the turn answered, not only the talk model's brief (#3311). */
+export function withOwnerWords(brief: string, owner: string[]): string {
+  const said = owner.map((w) => w.trim()).filter(Boolean)
+  if (!said.length) return brief
+  return `${brief}\n\n[The owner's own words in the live talk, in order: ${said.map((w) => `"${w}"`).join(" ")}]`
+}
+
 /** A call's opener the owner spoke over before any of it was said: it goes
  *  ahead of their words, so the answer starts with the call's own item. */
 export function openerCarried(opener: string): string {
@@ -226,6 +234,10 @@ interface Turn {
   fromPause?: boolean
   /** Another agent handed it the word: never carried into the owner's words. */
   pass?: boolean
+  /** Its words went into the talk's room (#3311). */
+  roomed?: boolean
+  /** Length of the carried words already in the room: not put in again. */
+  roomSkip?: number
   /** The lines of the answer that were heard, fillers apart. */
   said?: string
   ac: AbortController
@@ -593,6 +605,8 @@ export class ClaudeVoiceSession {
     // the answer is about the item the ring named, not the chat's last talk.
     const carried = !this.last || this.last.spoke || !this.last.words || this.last.pass ? ""
       : this.last.opener ? openerCarried(this.last.words) : this.last.words
+    // Carried words the room already has are not put in again (#3311).
+    const carriedRoomed = !!carried && !!this.last?.roomed
     if (prev) {
       this.d.log(`[voice-live] ${this.id} turn ${prev.n} stopped: new words in turn ${t.n}, answered together`)
       this.abort(prev)
@@ -606,6 +620,7 @@ export class ClaudeVoiceSession {
       await this.say(t, "Sorry, I didn't catch that. Say it again?")
       // The apology is not an answer: earlier words wait for the next turn.
       t.words = carried
+      t.roomed = carriedRoomed
       t.spoke = false
       if (this.turn === t) this.turn = null
       return
@@ -619,6 +634,7 @@ export class ClaudeVoiceSession {
       this.d.log(`[voice-live] ${this.id} turn ${t.n}: ${cmd.kind} ${cmd.agent.id}`)
       await this.guestChange(t, cmd)
       t.words = carried
+      t.roomed = carriedRoomed
       t.spoke = false
       return
     }
@@ -634,6 +650,7 @@ export class ClaudeVoiceSession {
       if (!live()) return
       mark("waited for the rest of the sentence")
     }
+    if (carriedRoomed) t.roomSkip = carried.length
     // With guests in, the words go to the one they name; else the host (#3075).
     if (this.guests.size) {
       t.agent = (namedIn(t.words, this.people) ?? namedIn(heard, this.people))?.id ?? this.d.agent
@@ -684,10 +701,11 @@ export class ClaudeVoiceSession {
     t.asking = true
     const told = this.results.filter((r) => r.agent === t.agent)
     this.results = this.results.filter((r) => r.agent !== t.agent)
+    const room = this.roomNotes(t)
     const notes = [
       ...told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.text.slice(0, RESULT_NOTE_MAX)}]`),
       ...[...this.running.values()].filter((w) => w.agent === t.agent).map((w) => runningNote(w.brief, this.now() - w.at, w.doing)),
-      ...this.roomNotes(t),
+      ...room.notes,
     ]
     const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
     try {
@@ -725,7 +743,7 @@ export class ClaudeVoiceSession {
       }
       if (tap?.work) {
         mark("handed work over")
-        void this.handOver(t.agent, t.n, tap.work)
+        void this.handOver(t.agent, t.n, withOwnerWords(tap.work, room.owner))
       }
       if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
     } catch (e: any) {
@@ -754,13 +772,22 @@ export class ClaudeVoiceSession {
 
   /** With guests in (#3075): who else is in the talk, and what the others
    *  said since this agent's last turn. The owner's words of this turn go
-   *  in the room after, so the others hear them. */
-  private roomNotes(t: Turn): string[] {
-    if (!this.guests.size) return []
+   *  in the room after, so the others hear them. `owner`: the owner's own
+   *  words this turn answers, in order, for work it hands over (#3311). */
+  private roomNotes(t: Turn): { notes: string[]; owner: string[] } {
+    if (!this.guests.size) return { notes: [], owner: [] }
     const others = this.people.filter((p) => p.id !== t.agent).map((p) => p.name || p.id)
-    const notes = [talkNote(this.nameOf(t.agent), others), roomNote(this.room.catchUp(t.agent), (a) => this.nameOf(a))].filter(Boolean)
-    if (!t.opener && !t.pass) this.room.add(OWNER, t.words, t.agent)
-    return notes
+    const missed = this.room.catchUp(t.agent)
+    const owner = missed.filter((l) => l.who === OWNER).map((l) => l.text)
+    // What the note held, counted, never its text (#3311).
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} ${t.agent} room note: owner ${owner.length}, others ${missed.length - owner.length}`)
+    const notes = [talkNote(this.nameOf(t.agent), others), roomNote(missed, (a) => this.nameOf(a))].filter(Boolean)
+    if (!t.opener && !t.pass) {
+      this.room.add(OWNER, t.words.slice(t.roomSkip ?? 0), t.agent)
+      t.roomed = true
+      owner.push(t.words)
+    }
+    return { notes, owner }
   }
 
   /** An answer that names another agent of the talk hands it the word: it
@@ -789,7 +816,9 @@ export class ClaudeVoiceSession {
         return
       }
       this.d.log(`[voice-live] ${this.id} ${t.agent} handed the word to ${to.id}`)
-      const p: Turn = { n: ++this.turns, agent: to.id, ac: new AbortController(), words: `[${this.nameOf(t.agent)} handed you the word. Answer in the talk.]`, spoke: false, asking: false, pass: true }
+      // The owner's words in the room note come first: the guest answers
+      // them, not only the agent that handed it the word (#3311).
+      const p: Turn = { n: ++this.turns, agent: to.id, ac: new AbortController(), words: `[${this.nameOf(t.agent)} handed you the word. Answer in the talk; the owner's own words come first.]`, spoke: false, asking: false, pass: true }
       this.turn = p
       this.last = p
       const startAt = this.now()
