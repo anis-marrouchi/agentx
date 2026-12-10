@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.415.1](https://github.com/anis-marrouchi/agentx/compare/v0.415.0...v0.415.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **notify:** refuse an agent's news the owner already got from another agent ([#3188](https://github.com/anis-marrouchi/agentx/issues/3188)) ([#3202](https://github.com/anis-marrouchi/agentx/issues/3202)) ([bd52aba](https://github.com/anis-marrouchi/agentx/commit/bd52aba327b27603c22d68ac0ea910101b326e55))
+
 ## [0.415.0](https://github.com/anis-marrouchi/agentx/compare/v0.414.4...v0.415.0) (2026-12-10)
 
 
