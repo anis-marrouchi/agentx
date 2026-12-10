@@ -149,6 +149,68 @@ export class JobListeners {
   }
 }
 
+/** One thing a waiting job listens for (#3194 S7), read like the waker
+ *  reads it, the other way round: from the job to the events. `owner`:
+ *  it waits on the reader, and no event moves it. `none`: nothing here
+ *  moves it, only its check time. */
+export interface JobOn {
+  kind: "owner" | "handoff" | "job" | "home" | "ref" | "none"
+  /** The hand-off or job id, or the `group/project#N` / `!N` ref. */
+  ref?: string
+  /** The agent the answer or the move comes from, when one is known. */
+  who?: string
+}
+
+/** What a waiting job on this machine listens for: the same four sources
+ *  `waitingFor` reads, at most WAKE_MAX. Null for a job that is not
+ *  waiting here (another state, or handed to a peer). */
+export function jobListensFor(db: Database.Database, job: { id: string; state: string; waitingOn: string | null; home: { link: string } | null; peer?: string | null }): JobOn[] | null {
+  if (job.state !== "waiting" || job.peer) return null
+  if (job.waitingOn === "owner") return [{ kind: "owner" }]
+  const out: JobOn[] = []
+  const seen = new Set<string>()
+  const push = (o: JobOn) => {
+    const k = `${o.kind}\n${o.ref ?? ""}`
+    if (!seen.has(k) && out.length < WAKE_MAX) { seen.add(k); out.push(o) }
+  }
+  // Its own hand-offs still open whose answer is not delivered to its chat
+  // (a database without the hand-off table has none).
+  const handoffs = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'handoffs'").get()
+  for (const h of handoffs ? db.prepare("SELECT id, callee FROM handoffs WHERE request_id = ? AND way_home = 'none' AND status IS NULL LIMIT ?").all(job.id, WAKE_MAX) as any[] : []) {
+    push({ kind: "handoff", ref: h.id, who: h.callee ?? undefined })
+  }
+  // Its child jobs not ended yet.
+  const ends = [...CHILD_ENDS]
+  for (const c of db.prepare(`SELECT id, agent_id FROM requests WHERE parent_id = ? AND COALESCE(job_state, '') NOT IN (${ends.map(() => "?").join(", ")}) LIMIT ?`).all(job.id, ...ends, WAKE_MAX) as any[]) {
+    push({ kind: "job", ref: c.id, who: c.agent_id })
+  }
+  // Its home, when it is a GitLab issue or MR: only GitLab publishes those facts.
+  const home = homeRef(job.home?.link ?? "")
+  if (home) push({ kind: "home", ref: home })
+  // What its waiter names: an open hand-off as above, a job, an issue or MR.
+  const text = job.waitingOn ?? ""
+  for (const m of handoffs ? text.matchAll(/\bdlg-[a-z0-9]{6,}\b/gi) : []) {
+    const h = db.prepare("SELECT callee FROM handoffs WHERE id = ? AND way_home = 'none' AND status IS NULL").get(m[0].toLowerCase()) as any
+    if (h) push({ kind: "handoff", ref: m[0].toLowerCase(), who: h.callee ?? undefined })
+  }
+  for (const m of text.matchAll(/\b(?:req|job)-[a-z0-9_-]{4,}\b/gi)) {
+    const j = db.prepare("SELECT agent_id, job_state FROM requests WHERE lower(id) = ?").get(m[0].toLowerCase()) as any
+    if (j && !CHILD_ENDS.has(j.job_state)) push({ kind: "job", ref: m[0], who: j.agent_id })
+  }
+  for (const m of text.matchAll(/(?<![\w./-])((?:[a-z0-9][\w.-]*\/)+[\w.-]*[a-z0-9])([#!])(\d+)\b/gi)) {
+    push({ kind: "ref", ref: normalizeRef(m[0]) })
+  }
+  return out.length ? out : [{ kind: "none" }]
+}
+
+/** A GitLab issue or MR link (`…/group/project/-/issues/12`, work items
+ *  too) or a bare ref, as the ref its facts carry. "" for anything else. */
+export function homeRef(link: string): string {
+  const url = /^https?:\/\/[^/]+\/(.+?)\/-\/(issues|work_items|merge_requests)\/(\d+)\b/i.exec(link.trim())
+  if (url) return normalizeRef(`${url[1]}${url[2] === "merge_requests" ? "!" : "#"}${url[3]}`)
+  return /^[a-z0-9._-]+(\/[a-z0-9._-]+)+[#!]\d+$/i.test(link.trim()) ? normalizeRef(link) : ""
+}
+
 /** How a home link ends for an issue or MR ref (`group/project#12`,
  *  `group/project!3`), on GitLab and GitHub, lower case. Empty for a ref
  *  of another shape. */

@@ -2,7 +2,9 @@ import type Database from "better-sqlite3"
 import { handleJobsApi } from "./api"
 import { dbFacts } from "./facts"
 import { JobStore } from "./store"
+import type { JobRecord } from "./store"
 import { queueLines } from "@/requests/due-report"
+import { jobListensFor, type JobOn } from "@/events/job-listeners"
 
 // --- The Hub's read of the job ledger (#1861) ---
 //
@@ -34,6 +36,33 @@ export function isJobsHubPath(path: string): boolean {
   return path === JOBS_HUB_PATH || path.startsWith(JOBS_HUB_PATH + "/")
 }
 
+/** A job as the reply sends it, with what this file adds (#3194 S7). */
+type HubJobOut = Pick<JobRecord, "id" | "state" | "waitingOn" | "home" | "peer"> & { on?: JobOn[] | null; lastMove?: JobLastMove | null }
+
+/** The last move of a job, from `event_log`: from and to which state,
+ *  who made it (`run:<id>` for a run's declaration, who closed or opened
+ *  it, null for the daemon), its note and when. */
+export interface JobLastMove { from: string | null; to: string; by: string | null; note: string | null; at: number }
+
+/** Each job gets what it listens for while it waits, and its last move.
+ *  One read of `event_log` for all of them. */
+function addWaits(db: Database.Database, jobs: HubJobOut[]): void {
+  if (!jobs.length) return
+  const ids = [...new Set(jobs.map((j) => j.id))]
+  const last = new Map<string, JobLastMove>()
+  for (const r of db.prepare(
+    `SELECT e.job_id, e.from_state, e.to_state, e.by, e.note, e.at FROM event_log e
+     JOIN (SELECT job_id, MAX(seq) AS seq FROM event_log WHERE family = 'job' AND job_id IN (${ids.map(() => "?").join(", ")}) GROUP BY job_id) m
+       ON m.seq = e.seq`,
+  ).all(...ids) as any[]) {
+    last.set(r.job_id, { from: r.from_state ?? null, to: r.to_state, by: r.by, note: r.note ?? null, at: r.at })
+  }
+  for (const j of jobs) {
+    j.lastMove = last.get(j.id) ?? null
+    j.on = jobListensFor(db, j)
+  }
+}
+
 /** How the queue is computed (#1909): passed while due times are not off. */
 export type QueueOptions = Omit<Parameters<typeof queueLines>[1], "now">
 
@@ -41,6 +70,10 @@ export function jobsHubReply(db: Database.Database | null, path: string, query: 
   if (!isJobsHubPath(path)) return { status: 404, body: { error: "not found" } }
   if (!db) return { status: 503, body: { error: "the database is not open" } }
   const reply = handleJobsApi("GET", "/jobs" + path.slice(JOBS_HUB_PATH.length), { store: storeOf(db), facts: dbFacts(db), query, now })
+  if (reply.status === 200 && reply.body && typeof reply.body === "object") {
+    const body = reply.body as { jobs?: HubJobOut[]; job?: HubJobOut; parent?: HubJobOut | null; children?: HubJobOut[] }
+    addWaits(db, [...(body.jobs ?? []), ...(body.job ? [body.job] : []), ...(body.parent ? [body.parent] : []), ...(body.children ?? [])])
+  }
   // The list carries the queue, one line per agent, with its computed times.
   if (queue && path === JOBS_HUB_PATH && reply.status === 200 && reply.body && typeof reply.body === "object") {
     try {

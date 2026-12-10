@@ -29,6 +29,12 @@ export interface HubJob {
   ownerRequest?: boolean
   /** Who a waiting job waits on: "owner" when it waits on the reader. */
   waitingOn?: string | null
+  /** A waiting job's check time. */
+  until?: number | null
+  /** What a waiting job listens for (#3194 S7, src/events/job-listeners.ts). */
+  on?: Array<{ kind: string; ref?: string; who?: string }> | null
+  /** Its last move, from `event_log` (src/jobs/hub-api.ts). */
+  lastMove?: { from: string | null; to: string; by: string | null; note: string | null; at: number } | null
   /** The machine its agent runs on, when not the one that keeps this row. */
   peer?: string | null
   /** Its id on that machine, once read from there. */
@@ -166,13 +172,47 @@ export function jlGroup(j: { state: string; status: string; waitingOn?: string |
   return jlTone(j) === "stalled" ? "stuck" : "moving"
 }
 
-/** What would move a blocked or stuck job, in one line (W8). */
-export function jlMoves(j: { state: string; status: string; assignee: string; waitingOn?: string | null }, names?: Record<string, string>): string {
+/** What would move a blocked, stuck or waiting job, in one line (W8). A
+ *  waiting job names the events it listens for (#3194 S7), or says only
+ *  its check time will. */
+export function jlMoves(j: { state: string; status: string; assignee: string; waitingOn?: string | null; until?: number | null; on?: Array<{ kind: string; ref?: string; who?: string }> | null }, names?: Record<string, string>, now?: number): string {
   const who = jlName(j.assignee, names)
   if (j.state === "blocked") return "Moves when what it names is cleared; then " + who + " goes on."
   if (j.state === "waiting" && /^(owner|you)$/i.test(String(j.waitingOn || ""))) return "Moves when you answer " + who + "."
+  if (j.state === "waiting" && j.on && j.on.length) {
+    const check = j.until ? "looks again at " + jlWhen(j.until, now) : "has no check time"
+    if (j.on[0].kind === "none") return "No event wakes it: it " + check + "."
+    const parts = j.on.map((o) => {
+      const by = o.who ? jlName(o.who, names) : ""
+      if (o.kind === "handoff") return by ? by + " answers" : "its hand-off is answered"
+      if (o.kind === "job") return by ? by + "'s part ends" : "a job it waits on ends"
+      return "a person comments on or labels " + (o.ref || "its home")
+    })
+    const uniq = parts.filter((p, i) => parts.indexOf(p) === i)
+    return "Wakes when " + uniq.join(", or ") + "; else it " + check + "."
+  }
   if (jlTone(j) === "stalled") return "Moves when " + who + " picks it up again, or it is closed."
   return ""
+}
+
+/** A job's last move in words (#3194 S7): the state it went to, what
+ *  moved it and when. "" when none is recorded. */
+export function jlLastMove(j: { assignee: string; lastMove?: { from: string | null; to: string; by: string | null; note: string | null; at: number } | null }, names: Record<string, string> | undefined, now: number): string {
+  const m = j.lastMove
+  if (!m) return ""
+  const st = jlStates().find((s) => s[2].length === 1 && s[2][0] === m.to)
+  const to = st ? st[1] : m.to === "dropped" ? "Dropped" : m.to
+  // The log's `by` (src/jobs/outbox.ts): `run:<id>` when a run declared
+  // the move, who closed or opened it, else empty: the daemon moved it.
+  const by = String(m.by || "")
+  const ev = m.to === "continue" ? /^woken by ([\w.]+)(?: (\S+))?/.exec(String(m.note || "")) : null
+  const what: Record<string, string> = { "issue.commented": "a comment on", "issue.labeled": "a label on", "mr.commented": "a comment on", "mr.labeled": "a label on", "handoff.answered": "the answer to its hand-off", "job.state": "a job it waited on" }
+  const cause = ev ? "woken by " + (what[ev[1]] || ev[1]) + (ev[2] && /^(issue|mr)\./.test(ev[1]) ? " " + ev[2] : "")
+    : /^run:/.test(by) ? "by " + jlName(j.assignee, names)
+    : by ? "by " + jlName(by, names)
+    : m.to === "stalled" ? "no word from its run"
+    : "by AgentX"
+  return jlEsc(to + (cause ? ", " + cause : "")) + ' <time datetime="' + jlEsc(new Date(m.at).toISOString()) + '" title="' + jlEsc(jlStamp(m.at)) + '">' + jlSpan(now - m.at) + " ago</time>"
 }
 
 /** The full local stamp, for a tooltip. */
@@ -302,6 +342,7 @@ export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | 
   const home = jlHomeHtml(j.home)
   const names = o.names
   const who = '<span title="' + jlEsc(j.assignee) + '">' + jlEsc(jlName(j.assignee, names)) + "</span>"
+  const last = jlLastMove(j, names, o.now)
   const facts = [
     // No requester recorded: the line names only the assignee, never "not known".
     "<span>" + (j.requester ? '<span title="' + jlEsc(j.requester) + '">' + jlEsc(jlName(j.requester, names)) + "</span> → " : "") + who + "</span>",
@@ -309,10 +350,12 @@ export function jlRowHtml(j: HubJob, o: { open: boolean; detail: HubJobDetail | 
     home ? "<span>" + home + "</span>" : "",
     j.parentId ? "<span>part of another job</span>" : "",
     o.multi && j.nodeName ? "<span>" + jlEsc(j.nodeName) + "</span>" : "",
-    '<span>updated <time datetime="' + jlEsc(new Date(j.updatedAt).toISOString()) + '" title="' + jlEsc(jlStamp(j.updatedAt)) + '">' + jlSpan(o.now - j.updatedAt) + " ago</time></span>",
+    // Its last move when one is recorded (#3194 S7), else when it last changed.
+    last ? "<span>" + last + "</span>"
+      : '<span>updated <time datetime="' + jlEsc(new Date(j.updatedAt).toISOString()) + '" title="' + jlEsc(jlStamp(j.updatedAt)) + '">' + jlSpan(o.now - j.updatedAt) + " ago</time></span>",
     j.ownerRequest ? '<span><span class="wjl__tag">Your request</span> <a href="#status=open&amp;view=decide" data-dkind="requests">See it in Requests</a></span>' : "",
   ].filter(Boolean).join(" ")
-  const moves = jlMoves(j, names)
+  const moves = jlMoves(j, names, o.now)
   return '<article class="wjl is-' + jlTone(j) + (o.open ? " is-open" : "") + '">' +
     '<button type="button" class="wjl__row" data-jlopen="' + jlEsc(j.id) + '" data-jlnode="' + jlEsc(node) + '" aria-expanded="' + (o.open ? "true" : "false") + '">' +
     '<span class="wjl__h">' + jlTitleHtml(j, names) + "</span>" +
