@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { Endpointer, wavOf } from "../src/voice/live/endpointer"
 import { isLiveNoise } from "../src/voice/noise"
-import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, unfinished, FILLER_LINES, HandoffTap, openerCarried, pickFiller, runningNote, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
@@ -47,9 +47,12 @@ let dirs: string[] = []
 afterEach(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
 const usage = () => { const d = mkdtempSync(join(tmpdir(), "cv-")); dirs.push(d); return new LiveUsageStore(join(d, "usage.jsonl")) }
 
+/** The 800 ms end and no early pause, which the tests before #3312 were written for. */
+const OLD_END = { endMs: 800, pauseMs: 0 }
+
 describe("Endpointer", () => {
   it("finds a turn: start after speech, end after 800 ms of quiet, with the pre-roll", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     expect(ep.push(ms(400, QUIET))).toEqual([])
     const start = ep.push(ms(100, SPEECH))
     expect(start.map((e) => e.type)).toEqual(["start"])
@@ -64,14 +67,54 @@ describe("Endpointer", () => {
     expect(e.audio.length).toBeLessThanOrEqual((400 + 600 + 800) / 20 * 640)
   })
 
+  describe("a thinking pause does not end the owner's turn (#3312, Anis 12-10: \"You cut me off a lot\")", () => {
+    it("a 1.5 s pause mid-sentence does not end it; 2.5 s of quiet does", () => {
+      const ep = new Endpointer()
+      ep.push(ms(200, QUIET))
+      expect(ep.push(ms(600, SPEECH)).map((e) => e.type)).toEqual(["start"])
+      // "We have a pr-" … thinking for 1.5 s … "the Stripe one."
+      expect(ep.push(ms(1500, QUIET)).map((e) => e.type)).toEqual(["pause"])
+      expect(ep.speaking).toBe(true)
+      expect(ep.push(ms(600, SPEECH))).toEqual([])
+      const end = ep.push(ms(2500, QUIET))
+      expect(end.map((e) => e.type)).toEqual(["pause", "end"])
+      const e = end[1] as { type: "end"; voicedMs: number; early: boolean }
+      // Both parts are one turn.
+      expect(e.voicedMs).toBeGreaterThanOrEqual(1100)
+      expect(e.early).toBe(true)
+      expect(ep.endMs).toBe(2000)
+    })
+
+    it("the pause that ends a turn is set in voice settings", () => {
+      const ep = new Endpointer({ endMs: 1200 })
+      ep.push(ms(200, QUIET))
+      ep.push(ms(600, SPEECH))
+      expect(ep.push(ms(1100, QUIET)).map((e) => e.type)).toEqual(["pause"])
+      expect(ep.push(ms(120, QUIET)).map((e) => e.type)).toEqual(["end"])
+    })
+
+    it("speech after a pause gives a new pause with all of it, so the end's words are the latest pause's", () => {
+      const ep = new Endpointer()
+      ep.push(ms(200, QUIET))
+      ep.push(ms(600, SPEECH))
+      const first = ep.push(ms(700, QUIET))
+      ep.push(ms(400, SPEECH))
+      const out = ep.push(ms(2000, QUIET))
+      expect(out.map((e) => e.type)).toEqual(["pause", "end"])
+      const a = (first[0] as { audio: Buffer }).audio.length
+      expect((out[0] as { audio: Buffer }).audio.length).toBeGreaterThan(a)
+      expect((out[1] as { early: boolean }).early).toBe(true)
+    })
+  })
+
   it("drops a click shorter than the least speech", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     expect(ep.push(ms(100, SPEECH)).map((e) => e.type)).toEqual(["start"])
     expect(ep.push(ms(1000, QUIET))).toEqual([])
   })
 
   it("needs louder and longer speech while the voice plays (echo is not a cut-in)", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(200, QUIET))
     expect(ep.push(ms(200, 0.02), true)).toEqual([]) // echo level
     expect(ep.push(ms(300, SPEECH), true).map((e) => e.type)).toEqual(["start"])
@@ -81,14 +124,14 @@ describe("Endpointer", () => {
     // 12-01 05:0xZ: Anis spoke over the voice and it went on. The quiet level
     // followed the echo while the voice played, so the cut-in gate climbed
     // to 9 times the echo and normal speech no longer passed it.
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(400, QUIET))
     expect(ep.push(ms(3000, 0.03), true)).toEqual([]) // 3 s of echo, under the cut-in gate
     expect(ep.push(ms(300, 0.1), true).map((e) => e.type)).toEqual(["start"])
   })
 
   it("keeps the loudest microphone level heard while the voice played, for the log", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(400, QUIET))
     expect(ep.takePlayPeak()).toBeNull()
     ep.push(ms(200, 0.02), true)
@@ -103,7 +146,7 @@ describe("Endpointer", () => {
     // 12-01 08:0x–08:2xZ: mic peaks of 0.099, 0.095 and 0.181 against a gate
     // of 0.036 while the voice played, and no cut-in. One 20 ms frame under
     // the gate restarted the 240 ms count, and speech dips that often.
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(400, QUIET))
     const evs = []
     for (let i = 0; i < 5; i++) evs.push(...ep.push(ms(80, 0.1), true), ...ep.push(ms(40, 0.01), true))
@@ -111,7 +154,7 @@ describe("Endpointer", () => {
   })
 
   it("short loud sounds far apart while the voice plays are still no cut-in", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(400, QUIET))
     const evs = []
     for (let i = 0; i < 12; i++) evs.push(...ep.push(ms(60, 0.1), true), ...ep.push(ms(200, 0.01), true))
@@ -127,7 +170,7 @@ describe("Endpointer", () => {
     // set it back to 0, and every gap between two words is that long, so each
     // word started again from nothing. Echo in the same talk: 0 or 40 ms.
     const overVoice = (onMs: number, peak: number, gapMs: number) => {
-      const ep = new Endpointer()
+      const ep = new Endpointer(OLD_END)
       ep.push(ms(400, QUIET))
       const evs = []
       for (let i = 0; i < 4; i++) evs.push(...ep.push(ms(onMs, peak), true), ...ep.push(ms(gapMs, 0.01), true))
@@ -138,7 +181,7 @@ describe("Endpointer", () => {
     it("10:24:10Z: words of 180 ms at 0.124, 160 ms apart", () => expect(overVoice(180, 0.124, 160)).toEqual(["start"]))
 
     it("echo as loud as in that talk (40 ms over the gate now and then) is still no cut-in", () => {
-      const ep = new Endpointer()
+      const ep = new Endpointer(OLD_END)
       ep.push(ms(400, QUIET))
       const evs = []
       for (let i = 0; i < 20; i++) evs.push(...ep.push(ms(40, 0.04), true), ...ep.push(ms(160, 0.034), true))
@@ -150,7 +193,7 @@ describe("Endpointer", () => {
   it("speech that began before the voice cuts in once the voice plays over it (#2839)", () => {
     // A line said after the longest hold started over the person: their turn
     // had already started, so no second start came and nothing could cut in.
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(400, QUIET))
     expect(ep.push(ms(200, SPEECH)).map((e) => e.type)).toEqual(["start"])
     expect(ep.push(ms(200, SPEECH), true)).toEqual([])
@@ -162,14 +205,14 @@ describe("Endpointer", () => {
   })
 
   it("a turn under way with only the voice's echo over it is no cut-in", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     ep.push(ms(400, QUIET))
     ep.push(ms(200, SPEECH))
     expect(ep.push(ms(600, 0.03), true)).toEqual([])
   })
 
   it("accepts audio in uneven chunks", () => {
-    const ep = new Endpointer()
+    const ep = new Endpointer(OLD_END)
     const all = Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)])
     const evs = []
     for (let i = 0; i < all.length; i += 333) evs.push(...ep.push(all.subarray(i, i + 333)))
@@ -183,14 +226,14 @@ describe("Endpointer", () => {
       ep.push(Buffer.concat([ms(200, QUIET), ms(400, amp), ms(900, QUIET)]), loud)
 
     it("a first turn before any level is learned still opens, and reports its level", () => {
-      const ep = new Endpointer()
+      const ep = new Endpointer(OLD_END)
       const evs = turn(ep, FAR)
       expect(evs.map((e) => e.type)).toEqual(["start", "end"])
       expect((evs[1] as any).level).toBeCloseTo(FAR, 3)
     })
 
     it("once the owner's level is learned, a far voice opens no turn; the owner still does", () => {
-      const ep = new Endpointer()
+      const ep = new Endpointer(OLD_END)
       ep.learnOwner(OWNER)
       expect(turn(ep, FAR)).toEqual([])
       expect(turn(ep, OWNER).map((e) => e.type)).toEqual(["start", "end"])
@@ -199,7 +242,7 @@ describe("Endpointer", () => {
     })
 
     it("a far voice is no cut-in while the voice plays; the owner's is", () => {
-      const ep = new Endpointer()
+      const ep = new Endpointer(OLD_END)
       ep.push(ms(400, QUIET))
       ep.learnOwner(OWNER)
       expect(ep.push(ms(400, FAR), true)).toEqual([])
@@ -208,7 +251,7 @@ describe("Endpointer", () => {
     })
 
     it("the owner's quieter syllables do not end a turn under way", () => {
-      const ep = new Endpointer()
+      const ep = new Endpointer(OLD_END)
       ep.learnOwner(OWNER)
       ep.push(ms(200, QUIET))
       expect(ep.push(ms(200, OWNER)).map((e) => e.type)).toEqual(["start"])
@@ -243,6 +286,8 @@ function session(over: Partial<ClaudeVoiceDeps> = {}) {
     usage: store,
     log: (l) => logs.push(l),
     random: () => 0, // fillers in list order, so tests can name them
+    // The talks below were written for the old 800 ms end; #3312's own tests set theirs.
+    endpointer: { endMs: 800 },
     ...over,
   })
   return { s, orb, said, cancelled, logs, store }
@@ -531,6 +576,40 @@ describe("ClaudeVoiceSession", () => {
     expect(orb.events.some((e) => e.type === "flush")).toBe(false)
     // The gate is half the owner's level learned from the first turn (#2848).
     expect(logs.find((l) => l.includes("no cut-in"))).toMatch(/voice played, no cut-in: mic peak 0\.020, gate 0\.100, loud for 0 of 240 ms \(0 ms in all\)/)
+  })
+
+  describe("a sentence cut mid-way waits for the rest (#3312, Anis 12-10 talk)", () => {
+    it("tells words that stop mid-sentence from a finished sentence", () => {
+      for (const w of ["We have a pr-", "so we can send them a little 15...", "And what else? I think we have the Stripe and", "the review, and the.", "um"]) expect(unfinished(w), w).toBe(true)
+      for (const w of ["I think we have the Stripe.", "What is on my list?", "Book a meeting with Hakim", ""]) expect(unfinished(w), w).toBe(false)
+    })
+
+    it("words ending on \"and\" are not answered; the rest said after the pause goes with them", async () => {
+      const asked: string[] = []
+      let n = 0
+      const { s, orb, logs } = session({
+        transcribe: async () => (++n === 1 ? "we have the Stripe and" : "the review"),
+        ask: async (_a, m) => { asked.push(m); return "Got it." },
+      })
+      await s.start()
+      talk(orb)
+      await new Promise((r) => setTimeout(r, 200))
+      expect(asked).toEqual([])
+      talk(orb)
+      await until(() => asked.length === 1)
+      expect(asked).toEqual(["we have the Stripe and the review"])
+      expect(logs.some((l) => /turn 1 stopped: new words in turn 2/.test(l))).toBe(true)
+    })
+
+    it("a finished sentence is not held: it is written down during the pause and answered", async () => {
+      const asked: string[] = []
+      const { s, orb, logs } = session({ ask: async (_a, m) => { asked.push(m); return "Two things." }, endpointer: {} })
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(2100, QUIET)]))
+      await until(() => asked.length === 1)
+      await until(() => logs.some((l) => l.includes("timings")))
+      expect(logs.find((l) => l.includes("timings"))).toMatch(/after 2000 ms of silence: written down \d+ ms.*\(written down during the pause\)/)
+    })
   })
 
   it("speech to text fails: earlier unanswered words still go with the next turn", async () => {

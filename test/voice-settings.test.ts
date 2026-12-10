@@ -129,6 +129,18 @@ describe("applyVoiceSettings", () => {
     expect(raw.channels.telegram.token).toBe("${EXAMPLE_TOKEN}")
   })
 
+  it("sets the pause that ends a Claude voice turn: 2 s by default, 800 to 5000 ms (#3312)", () => {
+    expect(voiceSettingsView(config(), []).general.turnPause).toBe(2000)
+    expect(checkVoiceSettings({ general: { turnPause: 2500 } }, config())).toEqual([])
+    for (const bad of [500, 6000, 1.5, "2000"]) {
+      expect(checkVoiceSettings({ general: { turnPause: bad } } as never, config()).map((e) => e.path)).toEqual(["general.turnPause"])
+    }
+    const raw: any = rawConfig()
+    applyVoiceSettings(raw, { general: { turnPause: 2500 } })
+    expect(raw.voice).toEqual({ live: { turnPauseMs: 2500 } })
+    expect(daemonConfigSchema.parse(raw).voice.live.turnPauseMs).toBe(2500)
+  })
+
   it("writes the local engine and the end of a turn", () => {
     const raw: any = rawConfig()
     applyVoiceSettings(raw, { general: { localStt: "parakeet", endOfTurn: "volume" } })
@@ -275,7 +287,7 @@ describe("voiceSettingsView", () => {
     expect(writer.colorSet).toBe(false)
     expect(writer.color).toMatch(/^#[0-9A-F]{6}$/)
     expect(researcher).toMatchObject({ color: "#123456", colorSet: true })
-    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
+    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
 })
