@@ -225,6 +225,7 @@ To read it on a Mac:
 - After you ask the orb something, the log file (see [Log file](#log-file)) has lines such as `orb: POST /api/assistant answered HTTP 200 in 85 ms`.
 - On macOS, run `open 'agentx://open?path=/hub'` in a terminal: the window comes to the front on the Hub, and the log file has `deep link opens http://127.0.0.1:4202/hub`.
 - In a Claude voice talk, say **invite** and another agent's name: it greets you in its own voice, the pill's title shows both names, and the daemon log has `[voice-live] … nadia joined the talk as a guest`.
+- With a guest in, say one sentence to the host; when the host hands the guest the word, the guest can repeat your sentence. A guest hears you at its own turn: your words since its last turn come first in full, then what the others said. The daemon log has `[voice-live] … turn 12 nadia room note: owner 1, others 1` for each turn, with counts only, never the words ([#3311](https://github.com/anis-marrouchi/agentx/issues/3311)).
 
 ## If something is wrong
 
@@ -242,6 +243,7 @@ To read it on a Mac:
 - **No orb**: choose **Show orb** in the icon's menu.
 - **The orb or the window ignores clicks**: choose **Restart AgentX** in the icon's menu. Only the app starts again; the daemon and running work are not touched.
 - **"Invite Nadia" is answered by the agent instead of bringing her in**: the talk runs on Qwen Live, which takes no guests; pick **Claude voice** in Settings › Voice. Or the name was not heard as an agent's: use the name, id or a mention the agent has in its settings. A sentence that goes on after the name (**get Nadia here please**) is not taken as an invite; say just **invite Nadia**.
+- **A guest answers the host but not what you said**: read the guest's `room note: owner N` line for that turn in the daemon log. `owner 0` means none of your words reached its turn since its last one; words said before the guest joined are not passed on, so repeat them once it is in.
 - **A click on the agent's name opens nothing**: the app has not read the agent list from the dashboard yet. It asks again at once; try again in a few seconds. The log file then has `orb: the agent list is empty`.
 - **The orb failed and you do not know why**: read the end of the log file ([Log file](#log-file)). A line such as `failed after 3 ms (ECONNREFUSED)` means AgentX was not running then; `answered HTTP 503` means it was restarting.
 - **A live talk stopped by itself**: the app may have missed the end of the old talk. The next press ends that old talk (and hangs up its call, if any) and opens a new live talk; the log file then has `orb live: an old talk was still held (the page had none); ending it`. A live talk whose connection fails ends at once and the orb goes on turn by turn, with `orb live: ended (socket error)` in the log ([#3106](https://github.com/anis-marrouchi/agentx/issues/3106)). Stopping a live talk while it is still opening ends that start at once: the orb goes quiet with no error, and a new live talk you open right after is not cut off when the old start's time limit would have run out ([#3112](https://github.com/anis-marrouchi/agentx/issues/3112)).

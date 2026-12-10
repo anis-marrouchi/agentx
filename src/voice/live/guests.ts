@@ -126,22 +126,28 @@ export class TalkRoom {
   }
 
   /** The lines `agent` has not heard (said by others, and owner's words
-   *  that went to others), the latest ones; marks them heard. */
+   *  that went to others); marks them heard. Every one of the owner's
+   *  lines is kept (#3311); the others' lines fill the rest of the note,
+   *  the latest ones. */
   catchUp(agent: string): RoomLine[] {
     const from = this.seen.get(agent) ?? 0
     this.seen.set(agent, this.lines.length)
-    return this.lines.slice(from).filter((l) => l.who !== agent && l.to !== agent).slice(-ROOM_NOTE_LINES)
+    const missed = this.lines.slice(from).filter((l) => l.who !== agent && l.to !== agent)
+    const owner = missed.filter((l) => l.who === OWNER).length
+    let drop = Math.max(0, missed.length - owner - Math.max(0, ROOM_NOTE_LINES - owner))
+    return missed.filter((l) => l.who === OWNER || drop-- <= 0)
   }
 }
 
 /** The room's speaker for the owner's words. */
 export const OWNER = "owner"
 
-/** The lines an agent missed, as a note ahead of its turn. */
+/** The lines an agent missed, as a note ahead of its turn. The owner's
+ *  words go in whole (#3311); the others' lines are cut to ROOM_LINE_MAX. */
 export function roomNote(lines: RoomLine[], nameOf: (who: string) => string): string {
   if (!lines.length) return ""
   const said = lines.map((l) => {
-    const text = l.text.length > ROOM_LINE_MAX ? l.text.slice(0, ROOM_LINE_MAX - 1) + "…" : l.text
+    const text = l.who !== OWNER && l.text.length > ROOM_LINE_MAX ? l.text.slice(0, ROOM_LINE_MAX - 1) + "…" : l.text
     return `${l.who === OWNER ? "The owner" : nameOf(l.who)}: "${text}"`
   })
   return `[Said in this talk since your last turn: ${said.join(" ")}]`
