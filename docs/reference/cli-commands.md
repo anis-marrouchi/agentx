@@ -4943,6 +4943,24 @@ Turn typing back on. Takes the same `--ip`, `--user` or `--fp` as `block`.
 | `--chat-id <id>` | a fresh one | Chat id for the session, so repeated runs share a history. |
 | `--profile <full\|lean>` | — | Session profile for this run's channel, overriding `session.profileByChannel`. |
 
+## bench (advanced)
+
+### `agentx bench freeze <label>`
+
+Freeze a window's runs as a named baseline that later benchmarks compare against. Runs are grouped by agent, trigger and fresh or resumed. For each group it records the run count and the median and p90 of the call-1 prompt, input-side tokens (input + cache read + cache write), output, turns and time. For each group with enough runs it freezes a fixed list of cases, spread from the smallest run to the largest. A run becomes a case only if its calls add up exactly to its run row (the check of [`agentx trace flow`](#agentx-trace-flow-taskid)); otherwise the nearest run is tried. Reads the trace database and the agents' Claude Code logs and changes neither. Writes `<out>/<label>/baseline.json` and `cases.json` once: a frozen label is never overwritten without `--force`. The cases point at real runs, so the folder stays on the machine. **Advanced.**
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--since <date>` | required | Window start, a UTC date (`2026-12-02`) or ISO time. Included. |
+| `--until <date>` | required | Window end. Not included. |
+| `--per-group <n>` | `5` | Cases per group. |
+| `--min-runs <n>` | `20` | Runs a group needs to get cases. Smaller groups are described but get "not enough cases". |
+| `--cwd <cwd>` | current folder | Working directory; holds `agentx.json`, which names each agent's workspace. |
+| `--path <path>` | `.agentx/db.sqlite` | Db path relative to cwd. |
+| `--out <dir>` | `.agentx/bench` | Where baselines are kept, relative to cwd. |
+| `--force` | — | Overwrite a label that is already frozen. |
+| `--summary` | — | Print a summary you can post publicly (markdown): tokens, calls and time per group. It has no spend and no run ids. |
+
 ## chat (advanced)
 
 `agentx chat [agent]`: [deprecated — see agentx attach] interactive chat with a daemon-registered agent. **Advanced.**
