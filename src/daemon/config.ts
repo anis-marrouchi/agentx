@@ -2604,6 +2604,10 @@ export const daemonConfigSchema = z.object({
   node: z.object({
     id: z.string(),
     name: z.string(),
+    /** The name people use for this machine, such as "Anis's MacBook,
+     *  Tunis". Alerts name the machine with it (#3171); unset, they give
+     *  the node name and the computer's name. */
+    label: z.string().optional(),
     bind: z.string().default("127.0.0.1:18800"),
     /** Default agent for voice/API calls that don't specify one (e.g. Siri) */
     defaultAgent: z.string().optional(),
