@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.414.0](https://github.com/anis-marrouchi/agentx/compare/v0.413.0...v0.414.0) (2026-12-10)
+
+
+### Features
+
+* **calls:** quiet hours hold agent calls 23:00–07:00 Tunis, ring at 07:00 ([#3256](https://github.com/anis-marrouchi/agentx/issues/3256)) ([#3257](https://github.com/anis-marrouchi/agentx/issues/3257)) ([20b0ce3](https://github.com/anis-marrouchi/agentx/commit/20b0ce3dfab0f958502a052c80753bfdffbef558))
+* **requests:** request thread and request_id on hand-offs ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150) PR A) ([#3252](https://github.com/anis-marrouchi/agentx/issues/3252)) ([1eec49b](https://github.com/anis-marrouchi/agentx/commit/1eec49bbb8970b66e96dbc4532effada96fbc572))
+
+
+### Bug Fixes
+
+* **requests:** the owner's no on a step's card goes on the request thread ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150)) ([#3254](https://github.com/anis-marrouchi/agentx/issues/3254)) ([570f324](https://github.com/anis-marrouchi/agentx/commit/570f3249af99512a9ae1ce19973c118221374cd8))
+
 ## [0.413.0](https://github.com/anis-marrouchi/agentx/compare/v0.412.0...v0.413.0) (2026-12-10)
 
 
