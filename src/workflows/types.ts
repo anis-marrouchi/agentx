@@ -508,6 +508,9 @@ export const pausedAtSchema = z.discriminatedUnion("kind", [
     /** Optional field-match filter against the emitted signal payload. */
     match: z.record(z.unknown()).default({}),
     scope: z.enum(["workflow", "global"]).default("workflow"),
+    /** The event log's last seq when the wait began (#3194): a logged
+     *  signal counts only when its seq is higher. */
+    afterSeq: z.number().int().optional(),
   }),
   z.object({
     kind: z.literal("timerWait"),

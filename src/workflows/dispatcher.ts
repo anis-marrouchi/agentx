@@ -91,6 +91,14 @@ export interface DispatcherOptions {
   timers?: TimerService
   /** Told of every signal emitted here; the daemon logs it (#3194). */
   onSignal?: (emission: SignalEmission) => void
+  /** The logged signals, read back so a wait whose signal was logged but
+   *  never delivered (a stop in between) still gets it (#3194). */
+  signalLog?: {
+    /** Where the log stands now. */
+    mark(): number
+    /** Signals of this name logged after `mark`, oldest first. */
+    after(name: string, mark: number): SignalEmission[]
+  }
   /** Optional observability bus. When present, the dispatcher emits
    *  run-phase events (created / ok / failed / paused / resumed /
    *  completed) so operators can watch live via SSE or CLI. No-op when
@@ -169,6 +177,7 @@ export class WorkflowDispatcher {
   private readonly log: (msg: string) => void
   readonly timers: TimerService
   private readonly onSignal?: (emission: SignalEmission) => void
+  private readonly signalLog?: DispatcherOptions["signalLog"]
   readonly events?: EventBus
   owner?: OwnerPort
   private readonly followUpDefaults: () => FollowUpDefaults
@@ -225,6 +234,7 @@ export class WorkflowDispatcher {
     this.log = opts.log ?? (() => {})
     this.timers = opts.timers ?? new TimerService({ log: (m) => this.log(m) })
     this.onSignal = opts.onSignal
+    this.signalLog = opts.signalLog
     this.events = opts.events
     this.owner = opts.owner
     this.followUpDefaults = opts.followUp ?? (() => DEFAULT_FOLLOW_UP)
@@ -247,6 +257,7 @@ export class WorkflowDispatcher {
         // read from the index, not from every run file on the main thread.
         if (!this.runs.index.ready) await this.runs.buildIndex().catch((e: any) => this.log(`[workflows] run index build failed: ${e?.message ?? e}`))
         await this.recoverStuckRuns().catch((e: any) => this.log(`[workflows] start-up recovery failed: ${e?.message ?? e}`))
+        await this.recoverMissedSignals().catch((e: any) => this.log(`[workflows] missed-signal recovery failed: ${e?.message ?? e}`))
       }
       return this.recoverOverdueTimers()
     })
@@ -345,55 +356,84 @@ export class WorkflowDispatcher {
   /** Callback when a signal is published. Finds paused `signalWait` runs
    *  whose filter matches and resumes them. */
   private async resumeFromSignal(emission: SignalEmission): Promise<void> {
-    const all = this.runs.list({ active: true })
-    for (const run of all) {
-      if (run.status !== "paused" || !run.pausedAt || run.pausedAt.kind !== "signalWait") continue
-      const waiter = {
-        name: run.pausedAt.signalName,
-        scope: run.pausedAt.scope,
-        workflowId: run.workflowId,
-        match: run.pausedAt.match ?? {},
-      }
-      if (!matchesSignal(waiter, emission)) continue
-      const wf = this.store.list().find((w) => w.id === run.workflowId)
-      if (!wf) continue
-      // Resume under the per-run mutex so a concurrent walk batch (or
-      // another signal firing at the same instant) can't see a half-
-      // transitioned pausedAt/pending/status set.
-      await this.commit(run.id, () => {
-        const fresh = this.runs.get(run.id)
-        if (!fresh || fresh.status !== "paused" || !fresh.pausedAt || fresh.pausedAt.kind !== "signalWait") return
-        if (!matchesSignal({ name: fresh.pausedAt.signalName, scope: fresh.pausedAt.scope, workflowId: fresh.workflowId, match: fresh.pausedAt.match ?? {} }, emission)) return
-        const node = findNode(wf, fresh.pausedAt.nodeId)
-        const successors = node ? wf.edges.filter((e) => e.from === node.id).map((e) => e.to) : []
-        const output = {
-          receivedAt: new Date().toISOString(),
-          name: emission.name,
-          payload: emission.payload,
+    for (const run of this.runs.list({ active: true })) await this.deliverSignal(run, emission)
+  }
+
+  /** Resume the paused `signalWait` runs whose signal is already in the log:
+   *  emitted after the wait began, but the daemon stopped before it resumed
+   *  them. The oldest matching signal wins. A run paused before waits
+   *  recorded where the log stood is left to the next live signal. */
+  async recoverMissedSignals(): Promise<number> {
+    if (!this.signalLog) return 0
+    let resumed = 0
+    for (const run of this.runs.list({ active: true })) {
+      const p = run.pausedAt
+      if (run.status !== "paused" || p?.kind !== "signalWait" || p.afterSeq === undefined) continue
+      try {
+        for (const emission of this.signalLog.after(p.signalName, p.afterSeq)) {
+          if (!await this.deliverSignal(run, emission)) continue
+          resumed++
+          break
         }
-        this.runs.recordExecution({
-          runId: fresh.id,
-          entry: {
-            at: output.receivedAt,
-            nodeId: fresh.pausedAt.nodeId,
-            inputKeys: [],
-            status: "resumed",
-            output,
-            idempotencyKey: idempotencyKey(fresh.id, fresh.pausedAt.nodeId, `signal:${emission.name}:${emission.emittedAt}`),
-          },
-          nextPending: successors,
-          status: "running",
-          pausedAt: null,
-          context: { ...fresh.context, [fresh.pausedAt.nodeId]: output },
-        })
-        this.log(`[workflow:${wf.id}] run ${fresh.id} resumed from signal "${emission.name}"`)
-        this.emitRunEvent({ runId: fresh.id, workflowId: wf.id, nodeId: fresh.pausedAt.nodeId, phase: "resumed", status: "running", note: `signal:${emission.name}`, rootId: fresh.eventRootId })
-      })
-      // Keyed by the emission (#3122): a second signal of the same name
-      // (a run that waits again) is a new event, not a duplicate.
-      void this.walk(wf, run.id, `signal:${emission.name}:${emission.emittedAt}`)
-        .catch((e: any) => this.log(`[workflow:${wf.id}] walk-after-signal failed: ${e.message}`))
+      } catch (e: any) {
+        this.log(`[workflows] missed-signal recovery of run ${run.id} failed: ${e?.message ?? e}`)
+      }
     }
+    if (resumed) this.log(`[workflows] start-up recovery: ${resumed} run(s) resumed from a logged signal`)
+    return resumed
+  }
+
+  /** Resume this run if it waits for this signal. True when it did. */
+  private async deliverSignal(run: WorkflowRun, emission: SignalEmission): Promise<boolean> {
+    if (run.status !== "paused" || !run.pausedAt || run.pausedAt.kind !== "signalWait") return false
+    const waiter = {
+      name: run.pausedAt.signalName,
+      scope: run.pausedAt.scope,
+      workflowId: run.workflowId,
+      match: run.pausedAt.match ?? {},
+    }
+    if (!matchesSignal(waiter, emission)) return false
+    const wf = this.store.list().find((w) => w.id === run.workflowId)
+    if (!wf) return false
+    // Resume under the per-run mutex so a concurrent walk batch (or
+    // another signal firing at the same instant) can't see a half-
+    // transitioned pausedAt/pending/status set.
+    const resumed = await this.commit(run.id, () => {
+      const fresh = this.runs.get(run.id)
+      if (!fresh || fresh.status !== "paused" || !fresh.pausedAt || fresh.pausedAt.kind !== "signalWait") return false
+      if (!matchesSignal({ name: fresh.pausedAt.signalName, scope: fresh.pausedAt.scope, workflowId: fresh.workflowId, match: fresh.pausedAt.match ?? {} }, emission)) return false
+      const node = findNode(wf, fresh.pausedAt.nodeId)
+      const successors = node ? wf.edges.filter((e) => e.from === node.id).map((e) => e.to) : []
+      const output = {
+        receivedAt: new Date().toISOString(),
+        name: emission.name,
+        payload: emission.payload,
+      }
+      this.runs.recordExecution({
+        runId: fresh.id,
+        entry: {
+          at: output.receivedAt,
+          nodeId: fresh.pausedAt.nodeId,
+          inputKeys: [],
+          status: "resumed",
+          output,
+          idempotencyKey: idempotencyKey(fresh.id, fresh.pausedAt.nodeId, `signal:${emission.name}:${emission.emittedAt}`),
+        },
+        nextPending: successors,
+        status: "running",
+        pausedAt: null,
+        context: { ...fresh.context, [fresh.pausedAt.nodeId]: output },
+      })
+      this.log(`[workflow:${wf.id}] run ${fresh.id} resumed from signal "${emission.name}"`)
+      this.emitRunEvent({ runId: fresh.id, workflowId: wf.id, nodeId: fresh.pausedAt.nodeId, phase: "resumed", status: "running", note: `signal:${emission.name}`, rootId: fresh.eventRootId })
+      return true
+    })
+    if (!resumed) return false
+    // Keyed by the emission (#3122): a second signal of the same name
+    // (a run that waits again) is a new event, not a duplicate.
+    void this.walk(wf, run.id, `signal:${emission.name}:${emission.emittedAt}`)
+      .catch((e: any) => this.log(`[workflow:${wf.id}] walk-after-signal failed: ${e.message}`))
+    return true
   }
 
   /** A note or label change landed on a work item (src/workflows/wake.ts).
@@ -1399,6 +1439,11 @@ export class WorkflowDispatcher {
             return
           }
           pausedAt = { ...pausedAt, childRunId: spawnedChild.id }
+        }
+        if (pausedAt.kind === "signalWait" && this.signalLog) {
+          // Without a mark the wait still takes live signals.
+          try { pausedAt = { ...pausedAt, afterSeq: this.signalLog.mark() } }
+          catch (e: any) { this.log(`[workflow:${workflow.id}] run ${runId}: signal log not read: ${e?.message ?? e}`) }
         }
         this.runs.recordExecution({
           runId, entry: {
