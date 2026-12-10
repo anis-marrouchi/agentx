@@ -53,6 +53,10 @@ export interface RowCheck {
   appliedShare: number | null
   failRate: number | null
   redos: number
+  /** What the redos were, "<wake kind> on <model>" → count, so a person can
+   *  tell a real redo from a normal follow-up (owner-words, a [1m] model)
+   *  before setting `off`. */
+  redoKinds: Record<string, number>
   redoRate: number | null
   verdict: "keep" | "turn off" | "not applied" | "too few runs" | "off"
   why: string
@@ -78,7 +82,8 @@ export function rowWhere(row: CheckRow, t = ""): { sql: string; args: unknown[] 
 const totalSql = (t: string) => ["input", "output", "cache_read", "cache_create"]
   .flatMap((c) => [`COALESCE(${t}${c}_tokens, 0)`, `COALESCE(${t}tier2_${c}_tokens, 0)`]).join(" + ")
 
-interface RunLine { model: string | null; status: string; resumed: number | null; t: number; usd: number | null; redo: number }
+/** `redo`: the first redo run as "<wake kind> on <model>", or null. */
+interface RunLine { model: string | null; status: string; resumed: number | null; t: number; usd: number | null; redo: string | null }
 
 function spanNumbers(runs: RunLine[]): SpanNumbers {
   const ok = runs.filter((r) => r.status === "ok" && r.t > 0).map((r) => r.t).sort((a, b) => a - b)
@@ -97,8 +102,9 @@ function readRuns(db: Database.Database, row: CheckRow, from: number, to: number
   const w = rowWhere(row, "r.")
   return db.prepare(`
     SELECT r.model, r.status, r.resumed, (${totalSql("r.")}) AS t, r.cost_usd AS usd,
-      EXISTS (SELECT 1 FROM task_traces n WHERE n.agent_id = r.agent_id AND n.chat_id = r.chat_id
-        AND n.started_at > r.started_at AND n.started_at <= r.started_at + ? AND n.model IS NOT NULL AND n.model <> r.model) AS redo
+      (SELECT COALESCE(n.wake_kind, '-') || ' on ' || n.model FROM task_traces n WHERE n.agent_id = r.agent_id AND n.chat_id = r.chat_id
+        AND n.started_at > r.started_at AND n.started_at <= r.started_at + ? AND n.model IS NOT NULL AND n.model <> r.model
+        ORDER BY n.started_at LIMIT 1) AS redo
     FROM task_traces r WHERE ${w.sql} AND r.started_at >= ? AND r.started_at < ?
   `).all(REDO_WINDOW_MS, ...w.args, from, to) as RunLine[]
 }
@@ -115,6 +121,8 @@ export function checkRow(db: Database.Database, row: CheckRow, now: number, days
   const fresh = after.filter((r) => r.resumed !== 1 && r.model)
   const routedRuns = after.filter((r) => onModel(r.model, row.model))
   const routed = fresh.filter((r) => onModel(r.model, row.model)).length
+  const redoKinds: Record<string, number> = {}
+  for (const r of routedRuns) if (r.redo) redoKinds[r.redo] = (redoKinds[r.redo] ?? 0) + 1
   const redos = routedRuns.filter((r) => r.redo).length
   const share = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 1000 : null)
   const appliedShare = share(routed, fresh.length)
@@ -128,5 +136,5 @@ export function checkRow(db: Database.Database, row: CheckRow, now: number, days
   else if (redoRate !== null && redoRate > REDO_LIMIT) { verdict = "turn off"; why = `redos ${pct(redoRate)} > ${pct(REDO_LIMIT)}` }
   else if (appliedShare !== null && appliedShare < APPLIED_MIN) { verdict = "not applied"; why = `${pct(appliedShare)} of fresh runs on ${row.model}, expected ≥ ${pct(APPLIED_MIN)}` }
   else { verdict = "keep"; why = `redos ${pct(redoRate)}, applied ${pct(appliedShare)}` }
-  return { row: label, from, to: now, before, after: spanNumbers(after), fresh: fresh.length, routed, appliedShare, failRate, redos, redoRate, verdict, why }
+  return { row: label, from, to: now, before, after: spanNumbers(after), fresh: fresh.length, routed, appliedShare, failRate, redos, redoKinds, redoRate, verdict, why }
 }

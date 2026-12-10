@@ -26,6 +26,8 @@ function print(c: RowCheck): void {
   console.log(chalk.dim(`  since ${new Date(c.from).toISOString().slice(0, 16)}Z: ${c.after.runs} runs, ${c.routed}/${c.fresh} fresh on the row's model (${pct(c.appliedShare)}), failed ${pct(c.failRate)}, redos ${c.redos} (${pct(c.redoRate)})`))
   const b = c.before
   console.log(chalk.dim(`  per run: ${usd(c.after.usdPerRun)}, median ${k(c.after.medianTokens)} tokens` + (b ? `; before: ${usd(b.usdPerRun)}, median ${k(b.medianTokens)} tokens (${b.runs} runs)` : "; no `since` on the row, so no before")))
+  const kinds = Object.entries(c.redoKinds).sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ×${n}`)
+  if (kinds.length) console.log(chalk.dim(`  redos were: ${kinds.join(", ")}`))
   console.log(chalk.dim(`  ${c.why}`))
 }
 

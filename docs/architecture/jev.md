@@ -310,7 +310,7 @@ To add a row:
    - **applied:** the share of the job's fresh runs since `since` that ran on the row's model. Below 80% reads `not applied`.
    - **per run:** dollars and median tokens per run, against the same length of time before `since`. A row without `since` has no before.
    - **failed:** the share of runs that did not end ok.
-   - **redos:** runs on the row's model whose chat got another run of the same agent, on another model, within an hour. The cheap answer was not enough. Above 10% reads `turn off`.
+   - **redos:** runs on the row's model whose chat got another run of the same agent, on another model, within an hour. The cheap answer was not enough. Above 10% reads `turn off`. The line under it, and `redoKinds` in `--json`, say what each redo was, as wake kind and model (for example `owner-words on claude-opus-5-5 ×2`). The count is generous: a normal follow-up such as `owner-words`, or the same model with `[1m]`, also counts. Read this line before you set `off`.
 
    With fewer than 10 runs on the row's model it reads `too few runs`. The check only reads; it never changes `agentx.json`.
 

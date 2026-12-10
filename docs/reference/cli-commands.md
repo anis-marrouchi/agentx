@@ -3461,7 +3461,7 @@ Replay the source ledger onto a fresh tmp ledger; report divergences.
 
 ### `agentx routing check`
 
-Per row: the share of fresh runs that used the row's model, dollars and median tokens per run before and after `since`, failures, and redos (a run on another model in the same chat within an hour). Redos above 10% read `turn off`. Read only. See [One model per repeating job](../architecture/jev.md#one-model-per-repeating-job).
+Per row: the share of fresh runs that used the row's model, dollars and median tokens per run before and after `since`, failures, and redos (a run on another model in the same chat within an hour). Redos above 10% read `turn off`; a line under it (`redoKinds` in JSON) lists each redo's wake kind and model, so a normal follow-up can be told from a real redo. Read only. See [One model per repeating job](../architecture/jev.md#one-model-per-repeating-job).
 
 | Flag | Default | What it does |
 |---|---|---|
