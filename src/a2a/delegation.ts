@@ -292,7 +292,7 @@ export interface DelegationDeps {
    *  peer's run names the machine its parent runs on (#2145). */
   nodeId?: string
   /** Run one turn for the caller (registry.execute). */
-  injectTurn(turn: InjectedTurn): Promise<{ content: string; error?: string }>
+  injectTurn(turn: InjectedTurn): Promise<{ content: string; error?: string; midTurnDelivered?: boolean }>
   /** True while the caller is mid-turn on this chat. */
   isChatBusy(agentId: string, channel: string, chatId: string): boolean
   /** Can a reply on this channel reach the person? */
@@ -1870,7 +1870,7 @@ export class DelegationManager {
     // reply: the end of the same delegation may still wait behind it.
     const ends = items.filter((i) => !i.reply).map((i) => i.rec.id)
     if (ends.length) this.journal("clear the pending callback", (s) => s.clearPending(ends, this.now()), undefined)
-    let resp: { content: string; error?: string }
+    let resp: { content: string; error?: string; midTurnDelivered?: boolean }
     try {
       const message = messageOf()
       resp = await this.deps.injectTurn({ agentId: rec.caller, message, context })
@@ -1893,6 +1893,15 @@ export class DelegationManager {
     // channel itself.
     if (isQueued(resp.error)) {
       this.deps.log(`[delegation ${tag}] callback queued behind other work for ${rec.caller}`)
+      if (attempt > 1) for (const i of items) this.releaseRelay(i.rec.id)
+      return
+    }
+    // The run already going in that chat read the result mid-turn (#3369).
+    // Its own answer covers it; the content is only the acknowledgement
+    // meant for a person who spoke ("Got it, I passed that on…"), so
+    // nothing goes to the channel, once per callback or otherwise.
+    if (resp.midTurnDelivered) {
+      this.deps.log(`[delegation ${tag}] callback read mid-turn by ${rec.caller}'s running turn; its answer covers it`)
       if (attempt > 1) for (const i of items) this.releaseRelay(i.rec.id)
       return
     }

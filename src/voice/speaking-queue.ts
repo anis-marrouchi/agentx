@@ -53,6 +53,8 @@ interface Entry {
   /** When the play in progress began; 0 while none is. */
   playingSince: number
   done: (played: boolean) => void
+  /** Settles with `done`: what a repeat of this line is handed (#3369). */
+  played: Promise<boolean>
 }
 
 const RECENT = 10
@@ -100,6 +102,14 @@ export class SpeechOut {
 
   /** Queue a line and get its item; `front` puts it next in line. */
   enqueue(u: Utterance, front = false): { item: QueueItem; done: Promise<boolean> } {
+    // The same words from the same agent, right behind the same line still
+    // playing or waiting, are said once (#3369): two copies of one message
+    // would otherwise play back to back. A replay (front) is asked for, so
+    // it plays.
+    const last = this.waiting.at(-1) ?? this.current
+    if (!front && last && last.item.text === u.text && last.item.agentId === (u.agentId ?? null)) {
+      return { item: last.item, done: last.played }
+    }
     const ac = new AbortController()
     const item: QueueItem = {
       id: `s${Date.now().toString(36)}-${++this.seq}`,
@@ -113,7 +123,7 @@ export class SpeechOut {
     // before this line's turn comes.
     const said: Utterance = { ...u, text: this.pronounce(u.text) }
     const audio = this.synth(said, ac.signal).then((f) => ({ f }), (e) => ({ e }))
-    const entry: Entry = { item, u, said, audio, ac, started: false, playingSince: 0, done }
+    const entry: Entry = { item, u, said, audio, ac, started: false, playingSince: 0, done, played }
     if (front) this.waiting.unshift(entry)
     else {
       // A "high" agent's line goes ahead of waiting normal and low ones,

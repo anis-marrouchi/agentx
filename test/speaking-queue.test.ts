@@ -68,6 +68,22 @@ describe("SpeechOut as the speaking queue", () => {
     expect(plays()).toEqual(["play one", "play one", "play two"])
   })
 
+  it("says the same line from the same agent once when it is queued again behind itself (#3369)", async () => {
+    const { s, plays } = queue()
+    const a = s.say(line("Got it."))
+    const b = s.say(line("Got it."))
+    await sleep(5)
+    // Cut by the listener, then two more copies arrive while held.
+    s.pause()
+    const c = s.say(line("Got it."))
+    const d = s.say(line("Got it.", "other-agent"))
+    s.resume()
+    expect(await Promise.all([a, b, c, d])).toEqual([true, true, true, true])
+    // The cut line plays again once (resume), never the extra copies.
+    expect(plays()).toEqual(["play Got it.", "play Got it.", "play Got it."])
+    expect(s.view().recent.filter((i) => i.agentId === "a")).toHaveLength(1)
+  })
+
   it("a held queue resumes by itself when the listener never comes back", async () => {
     const { s, plays } = queue(10, 30)
     s.pause()

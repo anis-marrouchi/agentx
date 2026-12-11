@@ -21,6 +21,7 @@ import { cycleRefusal, SyncWaits } from "../src/daemon/delegation-wiring"
 import { warmProcessChat } from "../src/agents/runtime"
 import { persistentCallerEnv } from "../src/agents/claude-process-factory"
 import { callerHeaders } from "../src/calls/service"
+import { DELIVERED_SPOKEN } from "../src/agents/mid-turn"
 
 let dir: string
 const prevCwd = process.cwd()
@@ -159,4 +160,21 @@ describe("finding the caller's running turn", () => {
     r.cancelRunningTask(id, "done")
     expect((await delegated.run).error ?? "").not.toMatch(/__queued__/)
   })
+})
+
+describe("a person's message the running turn reads mid-turn (#3369)", () => {
+  it("is answered with the spoken acknowledgement on voice, once", async () => {
+    // One slot: the second message waits behind the first, as a person's does.
+    const r = new AgentRegistry(config(), () => {})
+    const ctx = { channel: "voice", chatId: "voice:worker", sender: "Voice" }
+    const first = start(r, "worker", ctx)
+    const id = await first.started
+    const second = r.execute({ message: "and also this", agentId: "worker", context: ctx as any })
+    await new Promise((res) => setTimeout(res, 1000))
+    expect(r.takeMidTurn("worker", "voice", "voice:worker").map((e) => e.text)).toEqual(["and also this"])
+    r.cancelRunningTask(id, "done")
+    await first.run
+    const res = await second
+    expect(res).toMatchObject({ content: DELIVERED_SPOKEN, midTurnDelivered: true })
+  }, 15_000)
 })

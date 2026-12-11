@@ -8,6 +8,7 @@ import { DelegationManager, buildCallbackMessage, fallbackReply, resultOfRun, re
 import { HandoffStore, importDelegationLog } from "../src/a2a/handoff-store"
 import { leaseHomeOf } from "../src/agents/work-lane"
 import { normalizeHome } from "../src/a2a/home"
+import { DELIVERED_SPOKEN, DELIVERED_TEXT } from "../src/agents/mid-turn"
 
 // A person on a chat channel asked "front"; front delegates to "worker".
 const HUMAN_TURN: CallerTurn = {
@@ -1616,5 +1617,34 @@ describe("an empty answer is an error only when nothing was said (#2007 B3)", ()
     h.local.resolve({ content: "" })
     await flush()
     expect(ends[0]).toMatchObject({ status: "waiting", waiting: { on: "the S07 build" } })
+  })
+})
+
+describe("a callback read mid-turn by the caller's running turn (#3369)", () => {
+  const VOICE_TURN: CallerTurn = { agentId: "front", taskId: "run-v", context: { channel: "voice", chatId: "voice:front", sender: "Voice" } }
+
+  for (const [turn, ack] of [[VOICE_TURN, DELIVERED_SPOKEN], [HUMAN_TURN, DELIVERED_TEXT]] as const) {
+    it(`sends nothing to ${turn.context.channel} for each of 4 results the run took`, async () => {
+      const runs: Array<ReturnType<typeof deferred<any>>> = []
+      const h = harness({
+        canDeliver: () => true,
+        injectTurn: async (t) => { h.injected.push(t); return { content: ack, midTurnDelivered: true } },
+        runLocal: (_c, _m, _x, opts) => { opts.onStart(`callee-${runs.length}`); const d = deferred<any>(); runs.push(d); return d.promise },
+      })
+      for (let i = 0; i < 4; i++) h.mgr.start({ caller: turn, callee: "worker", message: `job ${i}` })
+      for (const [i, d] of runs.entries()) { d.resolve({ content: `result ${i}` }); await flush() }
+      await flush()
+      expect(h.injected.length).toBeGreaterThan(0)
+      expect(h.delivered).toEqual([])
+      expect(h.logs.some((l) => l.includes("read mid-turn"))).toBe(true)
+    })
+  }
+
+  it("still delivers a callback turn's own answer", async () => {
+    const h = harness({ canDeliver: () => true })
+    h.mgr.start({ caller: VOICE_TURN, callee: "worker", message: "x" })
+    h.local.resolve({ content: "done" })
+    await flush()
+    expect(h.delivered).toEqual([expect.objectContaining({ channel: "voice", text: "summary for front" })])
   })
 })
