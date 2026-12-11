@@ -30,7 +30,7 @@ Wiki notes are off until you turn them on.
 6. Tick **Wiki notes on**.
 7. Click **Save**.
 
-![The Wiki notes inbox section on Settings › Schedules: Wiki notes on is ticked, the inbox agent is filled in, one schedule is ticked, Absorb that reads the inbox names an agent, Most notes per run is 20 and Deferrals before a note expires is 3](/screenshots/wiki-notes/settings.png)
+![The Wiki notes tab on Settings › Jobs: Wiki notes on is ticked, the inbox agent is filled in, one schedule is ticked, Absorb that reads the inbox names an agent, Most notes per run is 20 and Deferrals before a note expires is 3](/screenshots/wiki-notes/settings.png)
 
 ## Turn it on from the terminal
 

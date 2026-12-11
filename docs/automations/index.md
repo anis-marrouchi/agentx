@@ -16,7 +16,7 @@ AgentX can do work without anyone asking for it:
 
 ## Check it worked
 
-1. **Browser:** on the Hub, select **Workflows** in the nav, under **Automation**. Your workflow has a row.
+1. **Browser:** on the Hub, type **Workflows** in **Search agents and pages** at the top of the side menu and open it. Your workflow has a row.
 2. After a run, its row shows a square for that run instead of **Never run**.
 
 ## If something is wrong

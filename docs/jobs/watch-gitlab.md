@@ -28,7 +28,7 @@ Start with a test project. Give AgentX the smallest access that lets it do the j
 
 GitLab sends events to that port on the AgentX machine, not to the dashboard. GitLab must be able to reach it, for example over a private network (see [Tailscale setup](tailscale.md)). Don't open it to the whole internet without a secret (step 3.6 below).
 
-By default, each agent answers to the GitLab username that matches its agent ID. To map other usernames or give each agent its own token, edit `channels.gitlab.agentMappings` in **Settings › Advanced**.
+By default, each agent answers to the GitLab username that matches its agent ID. To map other usernames or give each agent its own token, edit `channels.gitlab.agentMappings` in **Settings › Machine**, under **agentx.json**.
 
 If your team names its GitLab bot accounts with a common prefix, for example `team-reviewer` for the agent `reviewer`, set it once instead of mapping every agent: add `"agentUsernamePrefixes": ["team-"]` under `channels.gitlab`. Each agent then also answers to `@team-<agent-id>`.
 
@@ -39,7 +39,7 @@ If your team names its GitLab bot accounts with a common prefix, for example `te
 3. Select **Add new webhook**.
 4. Under **URL**, enter the AgentX machine's address and the webhook port, for example `http://agentx.example.internal:18810/`.
 5. Tick **Comments**, **Issues events** and **Merge request events**. Add **Pipeline events** if the agent should see pipelines: a failed pipeline on a merge request starts the agent that owns the merge request to fix it (see [Failed pipelines](../reference/config-channels.md#failed-pipelines)).
-6. Optional: under **Secret token**, enter a long random value. Then, in AgentX, add `"webhookSecret": "<the same value>"` to `channels.gitlab` in **Settings › Advanced**, and select **Save**. AgentX then refuses events without it.
+6. Optional: under **Secret token**, enter a long random value. Then, in AgentX, add `"webhookSecret": "<the same value>"` to `channels.gitlab` in **Settings › Machine**, under **agentx.json** (select **Edit file**), and select **Save**. AgentX then refuses events without it.
 7. Select **Add webhook**.
 
 ![The Webhooks form in a GitLab project: URL, Secret token and the Trigger checkboxes](/screenshots/gitlab/webhooks-form.png)
@@ -50,7 +50,7 @@ If your team names its GitLab bot accounts with a common prefix, for example `te
 2. **Browser, in GitLab:** in a test issue, add a comment that @-mentions the agent's GitLab username.
 3. Within a minute or two, the agent replies in the issue.
 4. **Browser, in AgentX:** open **Activity**. The request appears under the agent.
-5. **Browser, in AgentX:** to follow the work while it runs, open the [Jobs page](../dashboard/jobs.md) (**Hub › Jobs**). An issue assigned to the agent is listed there, and the agent first writes a short comment in the issue to say it took the work.
+5. **Browser, in AgentX:** to follow the work while it runs, open the [Jobs page](../dashboard/jobs.md) (`/hub#page=jobledger`). An issue assigned to the agent is listed there, and the agent first writes a short comment in the issue to say it took the work.
 6. **Terminal:** run `agentx daemon status`. No red `GitLab:` line appears. A red line means GitLab refused one of your tokens (see below).
 
 ## If something is wrong

@@ -13,14 +13,14 @@ To get a report at 9:00 your time from the dashboard, convert your time to UTC f
 ## Create the schedule in the browser
 
 1. **Browser:** open the Hub and select **Settings**.
-2. Select **Schedules**.
-3. Under **Add a schedule**, type a **Name** such as `daily-report` (lowercase, no spaces).
+2. Select **Jobs**, then the **Schedules** tab, then **Add schedule**.
+3. In **Name**, type a name such as `daily-report` (lowercase, no spaces).
 4. In **Agent**, pick the agent that should write the report.
-5. In **When**, type the time as a five-field cron **in UTC**, such as `0 7 * * *` (every day at 7:00 UTC, 9:00 in Paris in summer). See the box above. **Every day at 9:00** fills in `0 9 * * *` for you to change; the line under it shows the next runs.
-6. Under **What to do**, say which information to read and what the report should look like.
+5. In **When**, type the time as a five-field cron **in UTC**, such as `0 7 * * *` (every day at 7:00 UTC, 9:00 in Paris in summer). See the box above. The line under it shows the next runs.
+6. In **What to do**, say which information to read and what the report should look like.
 7. Select **Add schedule**. The schedule is switched on straight away.
 
-![Settings › Schedules with the demo's schedules and the Add a schedule form](/screenshots/settings-crons.png)
+![Settings › Jobs, Schedules tab, with the demo's schedules and the Add schedule form](/screenshots/settings-crons.png)
 
 The form always uses the **UTC** time zone; it has no time zone picker. To use your own time zone, create the schedule from the terminal instead (below).
 
@@ -106,7 +106,7 @@ To get one message a day that lists every failed or missed schedule, stuck reque
 
 ## Check it worked
 
-1. **Browser:** in **Settings › Schedules**, the new schedule appears in the list with its timing and agent.
+1. **Browser:** in **Settings › Jobs**, on the **Schedules** tab, the new schedule appears in the list with its timing and agent.
 2. **Terminal:** `agentx schedule list` shows it with a plain-English description of when it runs.
 3. If you gave it a chat: after its first run time, the report arrives in that chat. For a schedule that reports only exceptions, nothing arrives when all is well: open the run in **Operations** instead (next step).
 4. After its first run time, **Browser:** open **Operations**, switch the view to **Operations**, and find the schedule under **Today's automations**. Its drawer lists the run with an **Open** link. See [Operations](../dashboard/operations.md).

@@ -67,8 +67,8 @@ The host only accepts a phone from another computer when that computer proves wh
    ```sh
    openssl rand -hex 32
    ```
-2. **Browser (other computer):** open the dashboard, then **Settings › Advanced**. In `mesh.peers`, find the host's entry and set its `token` to the password from step 1. Save.
-3. **Browser (host):** open the dashboard, then **Settings › Advanced**. In `mesh.peers`, find this other computer's entry and set its `token` to the same password. Save.
+2. **Browser (other computer):** open the dashboard, then **Settings › Machine**, and under **agentx.json** select **Edit file**. In `mesh.peers`, find the host's entry and set its `token` to the password from step 1. Save.
+3. **Browser (host):** open the dashboard, then **Settings › Machine**, and under **agentx.json** select **Edit file**. In `mesh.peers`, find this other computer's entry and set its `token` to the same password. Save.
 4. **Terminal (both computers):** restart AgentX:
    ```sh
    agentx daemon stop && agentx daemon start --detach

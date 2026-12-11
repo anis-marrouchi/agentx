@@ -252,9 +252,9 @@ On a phone, each row stacks: the name and the reading first, then the trend and 
 
 ![The Numbers page on a phone, in dark mode, grouped by channel](/screenshots/numbers/hub-numbers-phone-dark.png)
 
-### See a job's number on the Jobs page
+### See a job's number on the Schedules page
 
-When a job's value line names a number (see [Link a job's value line to a number](#link-a-job-s-value-line-to-a-number)), the Hub's **Schedules** page shows that number's newest reading and status under the value line. Select the number's name to open it on the Numbers page.
+When a job's value line names a number (see [Link a job's value line to a number](#link-a-job-s-value-line-to-a-number)), the Hub's **Schedules** page shows that number's newest reading and status under the value line. To open it, select **Automations** in the side menu, then **Schedules page** at the bottom. Select the number's name to open it on the Numbers page.
 
 ![A job on the Schedules page with its number's newest reading](/screenshots/numbers/hub-jobs-number.png)
 
