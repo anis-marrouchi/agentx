@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.429.0](https://github.com/anis-marrouchi/agentx/compare/v0.428.0...v0.429.0) (2026-12-11)
+
+
+### Features
+
+* **events:** propose a listener for each schedule its owner could drop ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 7) ([#3322](https://github.com/anis-marrouchi/agentx/issues/3322)) ([abb23ca](https://github.com/anis-marrouchi/agentx/commit/abb23caa5ad7659871eba2a3a782e3ac1484d4fd))
+
+
+### Bug Fixes
+
+* **jobs:** Jobs list survives a failed wait read; named-ref wake line says any event ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194)) ([#3329](https://github.com/anis-marrouchi/agentx/issues/3329)) ([88361fd](https://github.com/anis-marrouchi/agentx/commit/88361fd321e7aec239e12374d588a1659f65c940))
+
 ## [0.428.0](https://github.com/anis-marrouchi/agentx/compare/v0.427.1...v0.428.0) (2026-12-11)
 
 
