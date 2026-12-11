@@ -18,8 +18,47 @@ import type { WizardState } from "../../setup-wizard"
 import { HUB_PATH } from "../hub-name"
 import { injectFns } from "../inject"
 import { markdownToHtml } from "@/utils/markdown-html"
+import { newSettingsHref } from "../../../hub/settings/old-sections"
 
 export const FIRST_TASK = "Say hello, then tell me in two sentences what you can help me with."
+
+/** Step 2's Settings link: the new Settings' agents list. The old
+ *  `#page=settings&section=agents` opened the Hub feed (#2143, live check
+ *  2026-12-09). */
+export const SETTINGS_AGENTS_HREF = HUB_PATH + newSettingsHref({ section: "agents" })
+
+// The two helpers below ship to the browser alone (injectFns): no imports,
+// no outside names.
+
+/** Step 1 while its test request runs: the seconds so far, so the page is
+ *  seen to be alive, and a stop after 150 s (a CLI test gives up at 90 s,
+ *  naming the account at 15 s more) with what to do (#2143: the page sat
+ *  on "Sending…" for minutes while the test had answered in 0.8 s). */
+export function testWait(ms: number): { line: string; stop: boolean } {
+  var s = Math.max(0, Math.floor(ms / 1000))
+  if (ms >= 150000) {
+    return { line: "The test request has not come back after " + s + " seconds. Press Check again. If it happens again, sign in again with the command for your account in Terminal.", stop: true }
+  }
+  return { line: "Found an account. Sending it a short test request… (" + s + " s, up to 90 seconds)", stop: false }
+}
+
+/** Step 3 while the answer has not come: why, from the daemon (its line on
+ *  a run held in the queue, or the step a started run is on), with the
+ *  time so far. After 2 minutes without a start the page points to the
+ *  Hub's chat, where the answer also lands; after 15 minutes it stops
+ *  waiting and says so (#2143: "Waiting for the answer…" for 6 minutes
+ *  behind 5 hand-offs, with nothing said). */
+export function firstTaskWait(d: { taskId?: string | null; notice?: string; doing?: string }, ms: number): { line: string; late: boolean; stop: boolean } {
+  var s = Math.max(0, Math.floor(ms / 1000))
+  var took = s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"
+  if (d.taskId) return { line: (d.doing ? "Working: " + d.doing : "Your agent is working on it.") + " (" + took + ")", late: false, stop: false }
+  if (ms >= 15 * 60000) {
+    return { line: "Your agent has not started this task after " + took + ": it is still busy with earlier work. The task stays in its queue, and the answer will be in the Hub's chat.", late: true, stop: true }
+  }
+  if (d.notice) return { line: d.notice + " (" + took + " so far)", late: ms >= 120000, stop: false }
+  if (ms < 20000) return { line: "Sent. Waiting for your agent to start… (" + took + ")", late: false, stop: false }
+  return { line: "Not started yet: your agent is still on earlier work. It starts on its own when it is free. (" + took + " so far)", late: ms >= 120000, stop: false }
+}
 
 export function renderSetupPage(state: WizardState, localToken?: string): string {
   const customHeader = `<header class="ax-topbar">
@@ -58,7 +97,7 @@ export function renderSetupPage(state: WizardState, localToken?: string): string
 
   const step2 = stepCard(2, "Create your first agent", `
     <div id="a-done" class="sw-status" hidden></div>
-    <p class="sw-hint" id="a-more" hidden>More agents, Telegram and the agent's instructions are in the Hub's <a href="${HUB_PATH}#page=settings&amp;section=agents">Settings</a>.</p>
+    <p class="sw-hint" id="a-more" hidden>More agents, Telegram and the agent's instructions are in the Hub's <a href="${esc(SETTINGS_AGENTS_HREF)}">Settings</a>.</p>
     <form id="a-form" autocomplete="off">
       ${field({ name: "agentName", label: "Agent name", value: "Assistant", placeholder: "Assistant", required: true })}
       ${field({ name: "workspace", label: "Its folder", hint: "(optional; leave empty to use the agents folder here)", placeholder: "agents/assistant" })}
@@ -71,6 +110,8 @@ export function renderSetupPage(state: WizardState, localToken?: string): string
       ${field({ name: "message", label: "Task", type: "textarea", value: FIRST_TASK })}
       ${btn("Send", { type: "submit", primary: true, id: "t-send" })}
     </form>
+    <p class="sw-hint" id="t-wait" role="status" hidden></p>
+    <p class="sw-hint" id="t-late" hidden>You can leave this page: the answer will also be in <a href="${HUB_PATH}#chat=open" id="t-late-chat">the Hub's chat</a>.</p>
     <div class="sw-answer" id="t-answer" aria-live="polite" hidden></div>
     <p class="sw-err" id="t-err" role="alert" hidden></p>`)
 
@@ -98,7 +139,7 @@ export function renderSetupPage(state: WizardState, localToken?: string): string
     localToken,
     body,
     css: SETUP_PAGE_CSS,
-    scripts: `<script>${injectFns({ markdownToHtml })}${SETUP_SCRIPT}</script>`,
+    scripts: `<script>${injectFns({ markdownToHtml, testWait, firstTaskWait })}${SETUP_SCRIPT}</script>`,
   })
 }
 
@@ -117,6 +158,7 @@ const SETUP_PAGE_CSS = `
 .sw-status { margin: 4px 0 10px; color: var(--ax-text); line-height: 1.55; }
 .sw-status.is-ok::before { content: "✓ "; color: var(--ax-accent); font-weight: 600; }
 .sw-hint { margin: 0 0 6px; color: var(--ax-muted); font-size: var(--ax-fs-sm); }
+#t-wait { margin-top: 10px; }
 .sw-cmd { margin: 8px 0 12px; }
 .sw-cmd__row { display: flex; gap: 8px; align-items: center; }
 .sw-cmd__row code { flex: 1; background: var(--ax-surface-2); padding: 8px 10px; border-radius: 4px; font-family: var(--ax-mono); font-size: var(--ax-fs-sm); overflow-x: auto; white-space: nowrap; }
@@ -191,11 +233,28 @@ const SETUP_SCRIPT = `
     unlock(2, ok);
     unlock(3, ok && !!agent);
   }
+  // The test's answer, or the state saying it has passed, whichever comes
+  // first: a page whose answer never arrives still shows the ✓ as soon as
+  // the account has answered (#2143). Every second the line counts up; at
+  // testWait's stop the page stops waiting and says what to do.
+  var testing = 0;
   function test(fresh) {
-    status('m-status', 'Found an account. Sending it a short test request… (up to 90 seconds)');
+    var mine = ++testing, at = Date.now(), ticks = 0;
+    function done(paint) { if (mine !== testing) return; testing++; clearInterval(timer); paint(); }
+    function failed(e) { done(function () { status('m-status', ''); $('m-check').hidden = false; err('m-err', e); }); }
+    var timer = setInterval(function () {
+      if (mine !== testing) return clearInterval(timer);
+      var w = testWait(Date.now() - at);
+      if (w.stop) return failed(new Error(w.line));
+      status('m-status', w.line);
+      if (++ticks % 4) return;
+      api('GET', '/api/setup/state').then(function (d) {
+        if (connected(d.model)) done(function () { paintModel(d.model); });
+      }, function () { /* the test's own answer still decides */ });
+    }, 1000);
+    status('m-status', testWait(0).line);
     $('m-check').hidden = true; unlock(2, false); unlock(3, false);
-    return api('POST', '/api/setup/test', fresh ? { fresh: true } : {}).then(function (d) { paintModel(d.model); })
-      .catch(function (e) { status('m-status', ''); $('m-check').hidden = false; err('m-err', e); });
+    return api('POST', '/api/setup/test', fresh ? { fresh: true } : {}).then(function (d) { done(function () { paintModel(d.model); }); }, failed);
   }
   // A first task the account refused: step 1 opens again with sign-in and
   // the key field, instead of pointing back at a step with no way to reconnect.
@@ -261,21 +320,34 @@ const SETUP_SCRIPT = `
     es.addEventListener('end', function () { closeStream(); check(); });
     es.addEventListener('error', closeStream);
   }
-  function finish(ok) { busy('t-send', false, ok ? 'Send another' : 'Try again'); }
+  function finish(ok) { $('t-wait').hidden = true; busy('t-send', false, ok ? 'Send another' : 'Try again'); }
+  // The Hub's chat opens on this conversation (it reads these two keys).
+  function keepThread() {
+    try { localStorage.setItem('ax-assistant-thread', threadId); localStorage.setItem('ax-hub-chat-node', node); } catch (e) { /* private mode */ }
+  }
   function check() {
     clearTimeout(poll);
     api('GET', '/api/setup/first-task?thread=' + encodeURIComponent(threadId)).then(function (d) {
-      if (d.status === 'pending') { stream(d.taskId); if (!live) paintAnswer('', true); poll = setTimeout(check, es ? 4000 : 1500); return; }
-      closeStream();
+      if (d.status === 'pending') {
+        // Why nothing has come yet: queued behind other work, or the step
+        // it is on (#2143). A long wait points to the Hub's chat.
+        var w = firstTaskWait(d, Date.now() - sentAt);
+        var waitEl = $('t-wait'); waitEl.textContent = w.line; waitEl.hidden = !!live;
+        if (w.late) { keepThread(); $('t-late').hidden = false; }
+        if (w.stop) { closeStream(); $('t-answer').hidden = !live; waitEl.hidden = true; err('t-err', new Error(w.line)); finish(false); return; }
+        stream(d.taskId); if (!live) paintAnswer('', true); poll = setTimeout(check, es ? 4000 : 1500); return;
+      }
+      closeStream(); $('t-late').hidden = true;
       if (d.status === 'error') { $('t-answer').hidden = !live; err('t-err', new Error(d.error)); finish(false); if (d.reconnect) reopenModel(); return; }
       paintAnswer(d.answer, false); finish(true);
       $('s4').hidden = false; unlock(4, true);
-      try { localStorage.setItem('ax-assistant-thread', threadId); localStorage.setItem('ax-hub-chat-node', node); } catch (e) { /* private mode */ }
+      keepThread();
     }).catch(function (x) { closeStream(); err('t-err', x); finish(false); });
   }
+  var sentAt = 0;
   $('t-form').addEventListener('submit', function (e) {
     e.preventDefault(); err('t-err'); live = ''; closeStream(); busy('t-send', true, 'Waiting for the answer…');
-    $('t-answer').hidden = true;
+    $('t-answer').hidden = true; $('t-late').hidden = true; sentAt = Date.now();
     api('POST', '/api/setup/first-task', { message: e.target.message.value }).then(function (d) {
       threadId = d.threadId; node = d.node; check();
     }).catch(function (x) { err('t-err', x); finish(false); });

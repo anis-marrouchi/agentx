@@ -61,6 +61,8 @@ export interface SetupEnv {
   cliLoggedIn: (bin: string) => boolean | null
   /** One short real request on that account. Without it nothing is tested. */
   testCall?: (engine: SetupEngine) => Promise<TestResult>
+  /** A pass from the last few minutes, read without sending anything. */
+  passedTest?: (engine: SetupEngine) => TestResult | undefined
 }
 
 /** A failure the wizard shows as it is: a plain sentence and an HTTP status. */
@@ -178,6 +180,23 @@ export async function testModel(e: SetupEnv): Promise<ModelCheck> {
   return { ...m, accounts: listAccounts(e, tested) }
 }
 
+function passedModel(c: ModelCheck, r: TestResult): ModelCheck {
+  const label = ENGINE_LABEL[c.engine || "other"]
+  return { ...c, tested: true, account: r.account, message: `${label}${r.account ? ` (${r.account})` : ""} answered a test request. It is connected.` }
+}
+
+/** Step 1 as far as it is known, with no model call: checkModel plus a
+ *  test that passed in the last few minutes. GET /api/setup/state answers
+ *  with it, so a page whose test answer never reached it still shows the
+ *  ✓ the moment the account has answered (#2143, step 1 stayed on
+ *  "Sending…" for minutes while the test had passed). */
+export function knownModel(e: SetupEnv): ModelCheck {
+  const c = checkModel(e)
+  if (!c.ready || !c.engine || c.engine === "other") return c
+  const pass = e.passedTest?.(c.engine)
+  return pass?.ok ? passedModel(c, pass) : c
+}
+
 async function testOnce(e: SetupEnv): Promise<ModelCheck> {
   const c = checkModel(e)
   if (!c.ready || !c.engine || !e.testCall) return c
@@ -189,9 +208,7 @@ async function testOnce(e: SetupEnv): Promise<ModelCheck> {
   }
   const r = await e.testCall(c.engine).catch((err): TestResult => ({ ok: false, error: String(err?.message ?? err) }))
   const label = ENGINE_LABEL[c.engine]
-  if (r.ok) {
-    return { ...c, tested: true, account: r.account, message: `${label}${r.account ? ` (${r.account})` : ""} answered a test request. It is connected.` }
-  }
+  if (r.ok) return passedModel(c, r)
   // Another account on this computer, never the one that just failed
   // (an expired Claude Code login still reads as signed in, #2681 B1).
   let other: { engine: SetupEngine; result: TestResult } | undefined
