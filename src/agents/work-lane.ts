@@ -18,11 +18,15 @@
  *
  * The same class keeps the home lease (#2084): one run at a time per agent
  * and named home (an issue, a merge request, a pull request). See
- * `enterHome`.
+ * `enterHome`. Since #2150 PR D the lease is a row in `coord_leases`
+ * (coord/leases.ts) when the daemon has its database: the line here says
+ * who goes next, owning the row is holding the home, so a guest acting as
+ * the agent and a local run share one writer per home.
  */
 
 import { emitSignal } from "@/improve/signals"
 import { normalizeHome } from "@/a2a/home"
+import type { CoordLease, CoordLeaseStore } from "@/coord/leases"
 
 const REQUEST_ID = /\breq-[0-9A-HJKMNP-TV-Z]{26}\b/
 /** How long a run waits for the holder before it goes ahead anyway. */
@@ -201,11 +205,53 @@ export class WorkLanes {
   private homeHolders = new Map<string, HomeHolder>()
   private homeLines = new Map<string, string[]>()
   private homeSeq = 0
+  private leases: HomeLeaseRows | null = null
+  private node = "local"
 
-  /** Who holds `home` for `agentId`, if anyone. */
-  homeHolder(agentId: string, home: string): { holderId: string; taskId?: string; startedAt: number } | null {
+  /** Keep the lease in `coord_leases` (#2150 PR D). Set once the daemon's
+   *  database is open; before that (and in tests without one) the lease
+   *  lives in this process only, as before. */
+  setLeaseRows(rows: HomeLeaseRows | null, node: string): void {
+    this.leases = rows
+    this.node = node
+  }
+
+  /** Who holds `home` for `agentId`, if anyone: a run of this process, or
+   *  a row in `coord_leases` (a guest acting as the agent). */
+  homeHolder(agentId: string, home: string): HomeHolderInfo | null {
     const h = this.homeHolders.get(homeLane(agentId, home))
-    return h ? { holderId: h.holderId, taskId: h.taskId, startedAt: h.startedAt } : null
+    if (h) return { holderId: h.holderId, taskId: h.taskId, startedAt: h.startedAt, kind: "local", expiresAt: null }
+    let row: CoordLease | null = null
+    try { row = this.leases?.holder(home, agentId, this.now()) ?? null } catch { /* the cache answers */ }
+    if (!row) return null
+    return {
+      holderId: row.leaseId, ...(row.taskId ? { taskId: row.taskId } : {}), startedAt: row.updatedAt,
+      kind: row.holderKind, expiresAt: row.expiresAt, ...(row.grantId ? { grantId: row.grantId } : {}),
+    }
+  }
+
+  /** Take the row for (`home`, `agentId`) as `id`. Null: taken (or no
+   *  table). Else the row's holder. A local row of this node that no run
+   *  of this process holds is left over (the map is the truth for this
+   *  process): it is deleted and taken. A database error never stops a
+   *  run: it holds the home in this process only, as before PR D. */
+  private takeRow(agentId: string, home: string, id: string): CoordLease | null {
+    if (!this.leases) return null
+    try {
+      const claim = { home, lane: agentId, leaseId: id, holderKind: "local" as const, holderNode: this.node, expiresAt: null }
+      const r = this.leases.acquire(claim, this.now())
+      if (r.ok) return null
+      if (r.holder.holderKind === "local" && r.holder.holderNode === this.node) {
+        this.opts.log?.(`[${agentId}] ${home}: lease row ${r.holder.leaseId} had no run left in this process; freed`)
+        this.leases.release(r.holder.leaseId)
+        const again = this.leases.acquire(claim, this.now())
+        return again.ok ? null : again.holder
+      }
+      return r.holder
+    } catch (e: any) {
+      this.opts.log?.(`[${agentId}] ${home}: lease row not written (${e?.message ?? e}); held in this process only`)
+      return null
+    }
   }
 
   /** How many runs wait for `home` of `agentId`. */
@@ -236,8 +282,13 @@ export class WorkLanes {
     for (;;) {
       const h = this.homeHolders.get(lane)
       const first = this.homeLines.get(lane)?.[0] === id
-      if (!h && first) break
-      const blocker = h ? { holderId: h.holderId, ...(h.taskId ? { taskId: h.taskId } : {}) } : { holderId: this.homeLines.get(lane)![0] }
+      // First in line with no run of this process on it: own the row, or
+      // wait for whoever owns it (a guest acting as this agent).
+      const row = !h && first ? this.takeRow(agentId, home, id) : null
+      if (!h && first && !row) break
+      const blocker = h ? { holderId: h.holderId, ...(h.taskId ? { taskId: h.taskId } : {}) }
+        : row ? { holderId: row.leaseId, ...(row.taskId ? { taskId: row.taskId } : {}) }
+        : { holderId: this.homeLines.get(lane)![0] }
       const name = blocker.taskId ?? blocker.holderId
       if (opts.signal?.aborted) {
         leave()
@@ -248,7 +299,7 @@ export class WorkLanes {
         leave()
         const waited = Math.round((this.now() - start) / 1000)
         // Whether the run ahead was working or had not started yet (#2337).
-        const state = !h ? "ahead in line" : h.taskId ? "running" : "not started yet, waiting for a slot"
+        const state = row ? rowState(row) : !h ? "ahead in line" : h.taskId ? "running" : "not started yet, waiting for a slot"
         this.opts.log?.(`[${agentId}] ${home}: still held by ${name} (${state}) after ${waited}s; refused (home_busy), not run`)
         emitSignal({ kind: "home_busy", agentId, ref: home, detail: `${source} refused: ${name} held the home past the wait budget` })
         return { refused: "home_busy", ...blocker, waitedMs: this.now() - start }
@@ -259,7 +310,10 @@ export class WorkLanes {
         emitSignal({ kind: "same_work_joined", agentId, ref: home, detail: `${source} waited for the run on its home` })
         try { opts.onWait?.(blocker) } catch { /* visibility never breaks the lane */ }
       }
-      await Promise.race([h?.done ?? Promise.resolve(), (this.opts.sleep ?? defaultSleep)(h ? 1000 : 50)])
+      // A row held by a guest has no promise to wait on here: sleep, never
+      // spin (a resolved race would loop on microtasks and starve the daemon).
+      const sleep = this.opts.sleep ?? defaultSleep
+      await (h ? Promise.race([h.done, sleep(1000)]) : row ? sleep(1000) : Promise.race([Promise.resolve(), sleep(50)]))
     }
     leave()
     let resolve!: () => void
@@ -275,10 +329,16 @@ export class WorkLanes {
       holderId: id,
       note,
       waitedMs: told ? this.now() - start : 0,
-      setTaskId: (taskId: string) => { mine.taskId = taskId },
+      setTaskId: (taskId: string) => {
+        mine.taskId = taskId
+        try { this.leases?.setTask(id, taskId, this.now()) } catch { /* the map has it */ }
+      },
       release: ({ text, ok, ran = true }) => {
         if (released) return
         released = true
+        try { this.leases?.release(id) } catch (e: any) {
+          this.opts.log?.(`[${agentId}] ${home}: lease row ${id} not deleted (${e?.message ?? e}); the next boot clears it`)
+        }
         if (this.homeHolders.get(lane) === mine) this.homeHolders.delete(lane)
         if (ran) this.ended.set(endedKey, { at: this.now(), text, ok })
         this.prune()
@@ -294,6 +354,26 @@ function homeLane(agentId: string, home: string): string {
 }
 
 interface HomeHolder { holderId: string; taskId?: string; startedAt: number; done: Promise<void> }
+
+/** The rows WorkLanes reads and writes (coord/leases.ts CoordLeaseStore). */
+export type HomeLeaseRows = Pick<CoordLeaseStore, "acquire" | "release" | "setTask" | "holder">
+
+export interface HomeHolderInfo {
+  holderId: string
+  taskId?: string
+  /** When the run took the home; for a guest row, its last claim. */
+  startedAt: number
+  kind: "local" | "guest"
+  /** Epoch ms a guest row ends unless renewed; null for a local run. */
+  expiresAt: number | null
+  grantId?: string
+}
+
+function rowState(row: CoordLease): string {
+  return row.holderKind === "guest"
+    ? `a guest of grant ${row.grantId ?? "?"} holds it until ${row.expiresAt ? new Date(row.expiresAt).toISOString() : "it releases"}`
+    : `a run on node ${row.holderNode}`
+}
 
 export interface HomeEnterOptions {
   /** Epoch ms after which a waiter still in the line is refused. */

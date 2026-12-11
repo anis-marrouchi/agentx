@@ -253,6 +253,9 @@ export function reportStep(
     keepNudges?: boolean
     /** done only: the typed proof a step with a proof schema takes (#2150). */
     proof?: unknown
+    /** A guest reports as the step's agent (#2150 PR D): it is never the
+     *  plan's writer, so only the step's own agent counts. */
+    asGuest?: boolean
   },
   now: number,
 ): string | null {
@@ -267,7 +270,8 @@ export function reportStep(
   }
   const step = plans.step(input.requestId, input.step)
   if (!step) return `the plan of "${input.requestId}" has no step ${input.step}`
-  if (step.agentId !== input.agentId && plan.createdBy !== input.agentId) return `step ${step.idx} belongs to ${step.agentId}`
+  const writer = !input.asGuest && plan.createdBy === input.agentId
+  if (step.agentId !== input.agentId && !writer) return `step ${step.idx} belongs to ${step.agentId}`
   let evidence = (input.evidence ?? "").trim()
   const note = (input.note ?? "").trim()
   if (input.status === "done" && step.proofSchema) {

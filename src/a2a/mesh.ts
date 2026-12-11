@@ -390,7 +390,10 @@ export class A2AMesh {
           // Origin context (channel, chatId, channelMeta, sender, ...).
           // Optional for back-compat — older callers continue to work, with
           // the receiver defaulting channel/chatId as before.
-          ...(opts.context ? { context: opts.context } : {}),
+          // `fromPeer` (#2150): the receiver sets it for any caller that is
+          // not loopback, but a peer reached through a tunnel to 127.0.0.1
+          // is loopback there, so the sender marks it too.
+          ...(opts.context ? { context: { ...opts.context, fromPeer: true } } : {}),
           // Top level, so a call with no context stays the classic A2A
           // shape on the receiver; it moves into the run's context there.
           ...(opts.taskType ? { taskType: opts.taskType } : {}),

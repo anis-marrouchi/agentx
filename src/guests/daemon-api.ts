@@ -1,4 +1,5 @@
 import type { GuestStore, GuestGrant } from "./store"
+import { COORD_PREFIX, handleCoordVerb, type CoordVerbDeps } from "@/coord/guest-verbs"
 import {
   endGrant, grantForGuest, guestAccess, guestTask, joinGuest, pauseGrant, resumeGrant, settleGrant, updateGrant, type GuestDeps,
 } from "./grants"
@@ -10,6 +11,8 @@ import {
 //   POST /mesh/guest/join    {code, node:{id,name}}: trade the code for the key
 //   GET  /mesh/guest/me      the grant as the guest may see it
 //   POST /mesh/guest/task    {message}: a turn of the host agent inside the grant
+//   /mesh/guest/coord/v1/…   the coordination verbs on requests (#2150 PR D,
+//                            coord/guest-verbs.ts)
 // Host side, the operator's panel (loopback or the mesh token, like the
 // other control routes):
 //   GET  /mesh/guests            every grant, with its trail
@@ -23,6 +26,8 @@ export interface GuestApiDeps extends GuestDeps {
   run: (task: ReturnType<typeof guestTask>) => Promise<{ content: string; error?: string; tokensUsed?: number }>
   /** Stops the grant's running turns (pause, end). */
   cancel?: (grant: GuestGrant) => number
+  /** The coordination verbs (#2150 PR D); absent without the database. */
+  coord?: Omit<CoordVerbDeps, "regrant">
 }
 
 export interface ApiReply { status: number; body: unknown; token?: string }
@@ -31,7 +36,7 @@ export async function handleGuestApi(
   method: string,
   path: string,
   body: Record<string, unknown> | undefined,
-  req: { token: string | null; address: string },
+  req: { token: string | null; address: string; query?: URLSearchParams },
   deps: GuestApiDeps,
 ): Promise<ApiReply> {
   const m = method.toUpperCase()
@@ -58,6 +63,15 @@ export async function handleGuestApi(
         ? { status: 502, body: { error: r.error, grant: grant.id } }
         : { status: 200, body: { content: r.content, grant: grant.id, agentId: grant.agentId } }
     }
+    if (path.startsWith(`${COORD_PREFIX}/`)) {
+      if (!deps.coord) return { status: 503, body: { error: "coordination needs the host's database" } }
+      const regrant = (id: string) => { const g = deps.guests.get(id); return g ? settleGrant(deps, g) : null }
+      const r = await handleCoordVerb(m, path, req.query ?? new URLSearchParams(), body, grant, { ...deps.coord, regrant })
+      if (r) {
+        if (m === "POST") deps.guests.log({ grant: grant.id, event: "coord", address: req.address, detail: `${path.slice(COORD_PREFIX.length)} → ${r.status}` })
+        return r
+      }
+    }
     return { status: 404, body: { error: "Not found" } }
   }
 
@@ -78,7 +92,8 @@ export async function handleGuestApi(
       const out = pauseGrant(deps, id)
       if (!out) return { status: 409, body: { error: `grant "${id}" is ${grant.state}, not active` } }
       const stopped = deps.cancel?.(out) ?? 0
-      log(`[guests] ${id}: paused by the operator; ${stopped} running turn(s) stopped`)
+      const freed = deps.coord?.leases.releaseGrant(id) ?? 0
+      log(`[guests] ${id}: paused by the operator; ${stopped} running turn(s) stopped, ${freed} home lease(s) freed`)
       return { status: 200, body: { grant: out, stopped } }
     }
     if (action === "resume") {
@@ -90,7 +105,8 @@ export async function handleGuestApi(
       const out = endGrant(deps, id)
       if (!out) return { status: 409, body: { error: `grant "${id}" is already ended` } }
       const stopped = deps.cancel?.(out) ?? 0
-      log(`[guests] ${id}: ended by the operator; ${stopped} running turn(s) stopped`)
+      const freed = deps.coord?.leases.releaseGrant(id) ?? 0
+      log(`[guests] ${id}: ended by the operator; ${stopped} running turn(s) stopped, ${freed} home lease(s) freed`)
       return { status: 200, body: { grant: out, stopped } }
     }
     const r = updateGrant(deps, id, body ?? {})

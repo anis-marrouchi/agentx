@@ -49,7 +49,7 @@ export interface GuestGrant {
 }
 
 export type GuestEventKind =
-  | "invited" | "joined" | "approved" | "refused" | "task" | "paused" | "resumed" | "widened" | "narrowed" | "ended" | "expired"
+  | "invited" | "joined" | "approved" | "refused" | "task" | "paused" | "resumed" | "widened" | "narrowed" | "ended" | "expired" | "coord"
 
 export interface GuestEvent {
   at: string

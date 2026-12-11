@@ -88,13 +88,39 @@ Every turn the guest takes shows in your normal activity as channel `guest`, and
 
 ## Check what a guest may do on a request home
 
-A grant lists the request homes (`group/project#12`) its guest may coordinate on. A grant with no homes listed gives no coordination access. To see why a guest, or one of your own agents, may or may not act on a home, ask the daemon:
+A grant lists the request homes (`group/project#12`) its guest may coordinate on. A grant with no homes listed gives no coordination access. The host sets them with `agentx mesh guests set <id> --homes o/r#5,group/app!12` (`--homes none` clears them). To see why a guest, or one of your own agents, may or may not act on a home, ask the daemon:
 
 ```bash
 agentx coord explain guest:g-abc12 o/r#5 --action claim
 ```
 
 It prints the verdict and one line per rule: the grant is known and active, the home is listed, the grant's level is enough for the action (`read` needs report, `post` needs propose, `claim` and `complete` need act), and whether another run holds the home. `ask` shows as not checked until #2116. `--json` prints the daemon's answer; the command exits with 2 when the action is not allowed. The same answer is at `GET /api/coord/explain?who=<agent or guest:<grantId>>&home=<home>&action=<verb>`, on this machine or with a mesh token.
+
+## Guest: work on a request
+
+With homes on its grant, the guest works on the host's requests there as the grant's agent, over HTTP with the key it got at join (in `.agentx/guest-hosts.json` on the guest's machine). Every call sends `Authorization: Bearer <key>` to `<host>/mesh/guest/coord/v1/…`:
+
+| Call | Level | What it does |
+|---|---|---|
+| `GET requests?home=o/r%235` | report | The open requests on that home, with their plan steps; `yours: true` marks the steps of the grant's agent |
+| `GET requests/<id>/thread?after=<row>&limit=50` | report | The request's thread after a row id; `next` is the id to pass next time |
+| `GET requests/<id>/thread?after=<row>&wait=30` | report | The same, waiting up to 60 seconds for a new row |
+| `POST requests/<id>/thread` `{"kind":"message","body":"…"}` | propose | Posts on the thread, as `guest:<grant id>` |
+| `POST requests/<id>/steps/<n>/claim` | act | Takes the home for the step; answers a `leaseId` and `expiresAt` |
+| `POST requests/<id>/steps/<n>/complete` `{"leaseId":"…","evidence":"<link>"}` | act | Finishes the step with its proof and frees the home |
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$HOST/mesh/guest/coord/v1/requests?home=o/r%235"
+curl -s -X POST -H "Authorization: Bearer $KEY" "$HOST/mesh/guest/coord/v1/requests/req-01…/steps/1/claim"
+```
+
+How the home is shared:
+
+- The guest acts as the grant's agent, so the guest and that agent's own runs are one writer on the home. While the agent runs there, a claim answers `409 home_busy` with the holder named. While the guest holds it, the agent's next run on that home waits.
+- A claim holds the home for 10 minutes (`homeLease.guestTtlMinutes`). Claim again before then to keep it. Once it runs out, anyone may take the home, and a `complete` with the old `leaseId` answers `409 lease_lost`: claim again.
+- The guest may claim and finish only the steps of the grant's agent (`403 step.owner` for any other). The plan's rules still apply: a step that waits for an earlier one cannot be finished first.
+- A request on a home the grant does not list answers `404`, as if it did not exist.
+- Pausing or ending the grant frees every home it holds at once. A `wait` that is under way is refused at its next check.
 
 ## What each side sees
 
@@ -118,4 +144,7 @@ It prints the verdict and one line per rule: the grant is known and active, the 
 - **`agent must be an agent on this node`:** the `--agent` id is not in your `agentx.json`. Run `agentx agent list`.
 - **`Could not reach the daemon`:** `pause`, `resume`, `set` and `end` go through the running daemon, which also stops the guest's running turns. Start it.
 - **The guest's turn fails with `billing "api" needs ANTHROPIC_API_KEY in the agent's environment`:** the agent is set to bill your API key, but the daemon has none. Add `ANTHROPIC_API_KEY=…` to `.env` next to `agentx.json` and restart the daemon (`agentx daemon restart`). The run does not fall back to your sign-in.
+- **`home_busy` on a claim:** the grant's agent, or another guest acting as it, holds the home now. The answer names the holder and, for a guest, when its claim runs out. Claim again later. `agentx coord explain guest:<id> <home> --action claim` shows the same.
+- **`lease_lost` on complete:** the claim ran out (more than 10 minutes without a new claim) or the grant was paused. Claim the step again, then complete it.
+- **`coordination needs the host's database` (503):** the host's daemon runs without its database. The host checks `agentx daemon status`.
 - **The guest's turns are refused with `autonomy "report" is only enforceable on the claude-code tier`:** `report` and `propose` need the agent on the `claude-code` tier. Use such an agent, or `act` with a narrow grant.

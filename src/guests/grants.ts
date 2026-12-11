@@ -4,6 +4,7 @@ import type { PairAttemptLimiter } from "@/daemon/app-pair-code"
 import { createCard, readCard } from "@/approvals/cards"
 import { autonomyLevelSchema, type AutonomyLevel } from "@/guard/autonomy"
 import { GuestStore, type GuestGrant } from "./store"
+import { leaseHomeOfText } from "@/agents/work-lane"
 
 // --- Opening part of a mesh to a guest, and keeping it in hand (#380) ---
 //
@@ -272,7 +273,7 @@ export function endGrant(deps: ControlDeps, id: string, reason = "ended by the h
   return out
 }
 
-export interface GrantPatch { folders?: unknown; skills?: unknown; commands?: unknown; level?: unknown; days?: unknown }
+export interface GrantPatch { folders?: unknown; skills?: unknown; commands?: unknown; homes?: unknown; level?: unknown; days?: unknown }
 
 /** Widen or narrow a grant while it is in use. */
 export function updateGrant(deps: ControlDeps, id: string, patch: GrantPatch): { ok: true; grant: GuestGrant } | { ok: false; error: string } {
@@ -282,6 +283,15 @@ export function updateGrant(deps: ControlDeps, id: string, patch: GrantPatch): {
   if (patch.folders !== undefined) next.folders = list(patch.folders)
   if (patch.skills !== undefined) next.skills = list(patch.skills)
   if (patch.commands !== undefined) next.commands = list(patch.commands)
+  if (patch.homes !== undefined) {
+    // Request homes the guest may coordinate on (#2150 B5), kept in the
+    // lease's own key form so the verbs and explain compare like for like.
+    const raw = list(patch.homes)
+    const homes = raw.map((h) => leaseHomeOfText(h))
+    const bad = raw.filter((_, i) => !homes[i])
+    if (bad.length) return { ok: false, error: `homes must name their project (group/project#12): ${bad.join(", ")}` }
+    next.homes = [...new Set(homes as string[])]
+  }
   if (patch.level !== undefined) {
     const level = autonomyLevelSchema.safeParse(patch.level)
     if (!level.success) return { ok: false, error: "level must be report, propose or act" }
@@ -298,6 +308,7 @@ export function updateGrant(deps: ControlDeps, id: string, patch: GrantPatch): {
     || (next.folders && next.folders.length > grant.folders.length)
     || (next.skills && next.skills.length > grant.skills.length)
     || (next.commands && next.commands.length > grant.commands.length)
+    || (next.homes && next.homes.length > (grant.homes ?? []).length)
     || (next.expiresAt && next.expiresAt > grant.expiresAt)
   deps.guests.log({ grant: id, event: wider ? "widened" : "narrowed", detail: Object.keys(next).join(", ") })
   return { ok: true, grant: out }
@@ -307,7 +318,7 @@ export function updateGrant(deps: ControlDeps, id: string, patch: GrantPatch): {
 export function grantForGuest(grant: GuestGrant): Record<string, unknown> {
   return {
     grant: grant.id, name: grant.name, agentId: grant.agentId, level: grant.level,
-    folders: grant.folders, skills: grant.skills, commands: grant.commands,
+    folders: grant.folders, skills: grant.skills, commands: grant.commands, homes: grant.homes ?? [],
     state: grant.state, expiresAt: grant.expiresAt, usage: grant.usage,
   }
 }

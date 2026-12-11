@@ -75,7 +75,7 @@ import { buildOwnerDecisions } from "./owner-decisions"
 import { decisionPagesFor, decisionsForBlock } from "@/wiki/decision-approvals"
 import { buildRulesBlock, parseRegistry, rulesForRun, rulesHash, wallProjectsOf, type RunFacts } from "./rules-registry"
 import { repoOfChat } from "@/daemon/wall-projects"
-import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, isHomeRefusal, leaseHomeOf, type HomeEntry } from "./work-lane"
+import { WorkLanes, workKeyOf, takesNotices, isPersonChannel, isHomeRefusal, leaseHomeOf, type HomeEntry, type HomeHolderInfo, type HomeLeaseRows } from "./work-lane"
 import { requestIdOfRun } from "./run-request"
 import { AgentNotices } from "./notices"
 import { getAttachRegistry } from "@/attach"
@@ -2561,9 +2561,16 @@ export class AgentRegistry {
     return this.workLanes.held(agentId, requestId)
   }
 
-  /** Who holds the home lease of `agentId` on `home` now (#2150 explain). */
-  homeHolder(agentId: string, home: string): { holderId: string; taskId?: string; startedAt: number } | null {
+  /** Who holds the home lease of `agentId` on `home` now (#2150 explain):
+   *  a run of this node, or a guest acting as the agent. */
+  homeHolder(agentId: string, home: string): HomeHolderInfo | null {
     return this.workLanes.homeHolder(agentId, home)
+  }
+
+  /** Keep the home lease in `coord_leases` (#2150 PR D), once the daemon's
+   *  database is open. `node` names this node's local rows. */
+  setHomeLeases(rows: HomeLeaseRows | null, node: string): void {
+    this.workLanes.setLeaseRows(rows, node)
   }
 
   /** The lease a run of `agentId` on this named home will hold, or null:
@@ -2699,6 +2706,14 @@ export class AgentRegistry {
     const limitMin = (typeof task.timeoutMinutes === "number" && task.timeoutMinutes > 0 ? task.timeoutMinutes : def?.maxExecutionMinutes ?? 20) + 5
     let backstop: ReturnType<typeof setTimeout> | undefined
     let followUp: Promise<unknown> | undefined
+    // A local lease row has no expiry (#2150 v3.2): say so once when one
+    // is held far past the run's limit (a wait before the run, or a stuck
+    // release), so a held home is never silent.
+    const longHold = setTimeout(() => {
+      if (this.workLanes.homeHolder(task.agentId, home)?.holderId !== entry.holderId) return
+      this.log(`[${task.agentId}] ${home}: lease ${entry.holderId} held ${2 * limitMin} min, twice the run limit; it ends only by release, the backstop or a restart`)
+    }, 2 * limitMin * 60_000)
+    ;(longHold as any).unref?.()
     // Armed on every spawn (the job-state and due-time asks too), and
     // stops the spawn that is live before the lease is freed.
     const onStart = (runId: string) => {
@@ -2734,6 +2749,7 @@ export class AgentRegistry {
       const queued = !!response.error && isQueued(response.error)
       const release = () => {
         if (backstop) clearTimeout(backstop)
+        clearTimeout(longHold)
         entry.release({ text: response.error ? response.error : response.content ?? "", ok: !response.error, ran: !queued })
       }
       if (followUp) void followUp.then(release, release)
