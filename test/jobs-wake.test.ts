@@ -6,9 +6,10 @@ import Database from "better-sqlite3"
 import { RequestStore } from "../src/requests/store"
 import { JobStore, type JobRecord } from "../src/jobs/store"
 import { JobDoors } from "../src/jobs/doors"
-import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobWakeKind, markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
+import { BACKGROUND_WAITER, DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWakeKind, wakeContext, wakeKindOf, wakeText, wokenJobId, type JobWakeSettings } from "../src/jobs/wake"
 import type { JobFacts } from "../src/jobs/status"
 import { toDeclaration } from "../src/jobs/run-state-ledger"
+import { refusedMoves } from "../src/jobs/transition"
 import { requestsConfigSchema } from "../src/daemon/config"
 
 const MIN = 60_000
@@ -379,9 +380,12 @@ describe("the invariant, each minute", () => {
     // Once a run declared a state on the request, the invariant holds it too.
     jobs.declare("req-1", { state: "waiting", on: "devops", until: clock + MIN }, { now: clock })
     clock += HOUR
+    // The declared wait reads waiting_other on the request, and the stall
+    // needs_attention: a job move writes the label (#3194 PR 1c, v2.1 §3).
+    expect(requests.get("req-1")!.state).toBe("waiting_other")
     expect(wake.tick().stalled).toBe(1)
     expect(jobs.get("req-1")!.state).toBe("stalled")
-    expect(requests.get("req-1")!.state).toBe("in_progress")
+    expect(requests.get("req-1")!.state).toBe("needs_attention")
   })
 
   it("hands an owner's request whose wake fired and was never spent back to its own checks", async () => {
@@ -409,7 +413,8 @@ describe("the invariant, each minute", () => {
     clock += 11 * MIN
     wake.tick()
     // Back to the request's own state, its next due time can arm a wake.
-    expect(db.prepare("SELECT job_state FROM requests WHERE id = 'req-1'").pluck().get()).toBeNull()
+    // Never NULL on a request row (#3194): the job state its own state reads as.
+    expect(db.prepare("SELECT job_state FROM requests WHERE id = 'req-1'").pluck().get()).toBe("working")
     expect(jobs.get("req-1")).toMatchObject({ state: "working", note: null })
     expect(requests.armDueWake("req-1", clock + HOUR, "It is due now", clock)).toBe(true)
     // A wake whose run is still waiting for its slot, or a run on it: left.
@@ -792,6 +797,8 @@ describe("a time-limit stop is continued by its job (#1861)", () => {
     timedOut()
     expect(wake.timeLimitStopped(["run-job-1", "running-1"], "your last run was stopped at its 30 min time limit")).toBe("job-1")
     expect(jobs.get("job-1")).toMatchObject({ state: "continue", wakeAt: clock })
+    // blocked → continue is in the state table: the hand-off is no refused move (#3194 PR 1c).
+    expect(refusedMoves(db)).toBe(0)
     wake.tick()
     await flush()
     expect(started).toHaveLength(1)
@@ -937,6 +944,13 @@ describe("batched wakes, one run per agent per window (#2891)", () => {
     clock += HOUR
     wake.tick(); await flush()
     expect(jobs.get("job-2")!.note).toBeNull()
+  })
+
+  it("only a lean job wake hands over: a job-full run never does again (#2891)", () => {
+    const res = { content: "State: continue — write the fix [full run]" }
+    expect(jobHandOver({ note: "check the PR" }, res)).toMatchObject({ state: "continue" })
+    expect(jobHandOver({ note: null }, res)).toMatchObject({ state: "continue" })
+    expect(jobHandOver({ note: "write the fix [full run]" }, res)).toBeNull()
   })
 
   it("a full run that could not start is armed again with its mark (#2891 cut 2b)", async () => {

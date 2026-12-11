@@ -15,6 +15,7 @@ import { agyModelProblem } from "@/agents/antigravity-guard"
 import { DEFAULT_HOTKEYS, hotkeyError } from "@/voice/hotkey"
 import { DEFAULT_PALETTE, ORB_PALETTE_IDS, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS } from "@/voice/orb-palettes"
 import { LIVE_ENGINES, QWEN_LIVE_DEFAULT_MODEL, QWEN_LIVE_KEY_ENV, QWEN_LIVE_REGIONS } from "@/voice/live-settings"
+import { DEFAULT_END_MS, TURN_PAUSE_MAX_MS, TURN_PAUSE_MIN_MS } from "@/voice/live/endpointer"
 import { VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, type VoiceProviderId } from "@/voice/providers/ids"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { NOISE_MARKERS } from "@/voice/noise"
@@ -285,6 +286,10 @@ export const eventSubscriptionSchema = z.object({
   nodes: z.array(z.string().min(1)).optional(),
   /** Only events whose summary contains this text (case-insensitive). */
   match: z.string().min(1).optional(),
+  /** Only events whose `ref` is one of these, compared exactly after
+   *  trimming, lower-casing and dropping a trailing slash (#3194 B4):
+   *  `group/project#12`, a hand-off id, a job id. */
+  refs: z.array(z.string().min(1)).optional(),
   delivery: z.enum(["pull", "digest", "notice", "wake"]).default("pull"),
   /** wake, and notice on an urgent event: no wake when the agent was
    *  already woken this many times in the past hour. Unset: 4, or 2 for
@@ -391,6 +396,11 @@ export const agentConfigSchema = z.object({
    *  without IDENTITY.md and USER.md (src/agents/thin-start.ts). Set per
    *  agent for a measured trial; the files on disk are not changed. */
   startPrompt: z.enum(["full", "thin"]).default("full"),
+  /** #2891: the context size, in tokens, at which this agent's Claude Code
+   *  sessions compact. Every call of a run re-reads the whole context, so a
+   *  long run is cheaper when it compacts sooner. Unset: Claude Code's own
+   *  window. Claude Code takes no value under 100000. */
+  autoCompactWindow: z.number().int().min(100_000).max(1_000_000).optional(),
   /** Structured output format for JSON-only agents (`"json_object"`,
    *  `{ type: "json_object" }`, or `{ type: "json_schema", name, schema }`).
    *  When set, AgentX forwards `response_format` to OpenAI-compatible/DeepSeek
@@ -1598,7 +1608,9 @@ const decisionsConfigSchema = z.object({
       /** Unset: every agent. */
       agent: z.string().optional(),
       channel: z.string(),
-      /** The cron id, the workflow id, or `wake:<kind>`. */
+      /** The cron id, the workflow id, or `wake:<kind>`. `*`: every run on
+       *  the channel no other row names, chat runs included, except the
+       *  owner's own words (#2891). */
       job: z.string(),
       model: z.string(),
       /** The day the row was added; the rollback check compares from it. */
@@ -1772,6 +1784,12 @@ const notificationsSchema = z.object({
      *  gated, never on the urgent ladder, never checked for a repeat. An
      *  address also in `addresses` is gated as before instead. */
     record: z.array(z.string().regex(/^[a-z0-9_-]+:\S+$/i, "use channel:chatId, for example telegram:123456789")).default([]),
+    /** Told by another agent (#3188): an agent's send to an address above
+     *  (or in `record`) is refused when another agent sent the owner the
+     *  same file or near-same words within repeatWindowHours. The agent is
+     *  told who and when, and may send again marked new. shadow: only
+     *  logged. off: no check. */
+    otherAgents: z.enum(["on", "shadow", "off"]).default("on"),
   }).default({}),
   /** Reach (src/notify/reach.ts, #1138 step B): an urgent item goes to
    *  where the owner was last seen and, unseen after
@@ -3175,6 +3193,14 @@ export const daemonConfigSchema = z.object({
    *  recent events GET /events/recent can return. */
   events: z.object({
     ringSize: z.number().int().min(1).max(100_000).default(1000),
+    /** A waiting job is woken by the event it waits on: its hand-off's
+     *  answer, its child job's end, a person on its home issue (#3194 PR 3,
+     *  events/job-listeners.ts). Off: only its check time wakes it. */
+    jobListeners: z.boolean().default(true),
+    /** A job whose run ends `continue` with no time is resumed by that
+     *  move's own job.state event (#3194 PR 4, events/job-resume.ts). Off:
+     *  it waits an hour, as before. A time it names is kept either way. */
+    jobResume: z.boolean().default(true),
   }).default({}),
   screen: screenSchema,
   mesh: meshConfigSchema.default({}),
@@ -3316,6 +3342,8 @@ export const daemonConfigSchema = z.object({
      *  still speaks everything said outside the orb (narration, calls). */
     live: z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
+      /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
+      turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),

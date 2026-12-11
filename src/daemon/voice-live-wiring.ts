@@ -363,6 +363,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     guestOf: (a) => voiceGuestOf(cfg, a, keyOf),
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
+    endpointer: { endMs: cfg.voice.live.turnPauseMs },
     ...(opener ? { opener } : {}),
     ...(o.deliver ? { deliver: o.deliver } : {}),
   })

@@ -209,6 +209,24 @@ Readers the daemon checks on a timer, with no model: `sensors.<id>`. The only bu
 
 A failed push is tried again at the next reading and the result is logged. Each wake is a row in the run history with `kind: "sensor"`. Settings › Schedules shows each sensor with its last reading and wakes.
 
+### Battery events
+
+A battery sensor also says what happened as events, so any agent can [follow them](/automations/event-subscriptions) without being a level's `target`. Each one has the sensor's id as its `ref`.
+
+| Event | Sent when |
+|---|---|
+| `machine.on_battery` | the machine starts running on battery |
+| `machine.battery_low` | the charge goes under a level's `below` line: once per line, going down. When the first reading is already under several lines, once for the lowest |
+| `machine.battery_ok` | the machine is back on power |
+
+To wake an agent when the battery runs low, add this to the agent in `agentx.json`:
+
+```json
+"subscriptions": [{ "kinds": ["machine.battery_low"], "delivery": "wake" }]
+```
+
+The levels still wake their targets and send their pushes as before. The lines a sensor puts on the Hub under the name `sensor.<id>` also stay for this release; use the `machine.*` names for anything new.
+
 ```json
 "sensors": {
   "battery": {
@@ -393,7 +411,8 @@ Messages about finished, failed or long tasks. See [get notified](/jobs/notifica
 | `notifications.told.repeatWindowHours` | number (up to 720) | `24` | Hours during which a notice with the same key is not told again, on any channel. A notice without a key is matched by its words for at most 20 hours. Agents' answers are never matched. |
 | `notifications.told.channels` | list of strings | `["push", "ntfy"]` | Channels that only ever reach you. Every message on them goes through the record. |
 | `notifications.told.addresses` | list of strings | `[]` | Your other private chats, as `channel:chatId`, for example `telegram:123456789`. |
-| `notifications.told.record` | list of strings | `[]` | Your chats with agents, as `channel:chatId`, for example `telegram:123456789`. Each message an agent sends there is written down for [the number](/jobs/notifications#8-how-many-reached-you-the-number), and nothing else: never held back, never checked for a repeat, never sent on to another channel. A chat also in `addresses` is checked as before instead. |
+| `notifications.told.record` | list of strings | `[]` | Your chats with agents, as `channel:chatId`, for example `telegram:123456789`. Each message an agent sends there is written down for [the number](/jobs/notifications#8-how-many-reached-you-the-number): never held back for the digest, never sent on to another channel. The only check is `otherAgents`. A chat also in `addresses` is checked as before instead. |
+| `notifications.told.otherAgents` | `on`, `shadow` or `off` | `on` | An agent's message to one of your addresses or `record` chats is not sent when another agent sent you the same file, or nearly the same words, within `repeatWindowHours`. The agent is told who sent it and when, and sends again marked new if it has news. An agent repeating itself, an urgent message and a reply to your own message always go. `shadow`: only written to the log. |
 | `notifications.told.digestNags` | boolean | `true` | System reminders, such as "Not finished", a missing voice or a channel that stopped, wait for the daily digest (`approvals.digest`) instead of a notification each. Off, or with no digest destination: each is sent at once. |
 | `notifications.told.dailyCap` | number (0 to 1000) | `15` | At most this many messages reach you in any 24 hours. Past it, a message waits for the next digest and is one line there; the same item is named once. Urgent messages and replies to your own messages always go and are not counted. Nothing is kept back without a digest destination. `0`: no cap. |
 | `notifications.reach` | object | `{}` | Urgent messages that follow you. Seen and answered marks, where you were last seen and channel health are always recorded; this switches only the second send. See [Did it land](/jobs/notifications#7-did-it-land-seen-answered-and-urgent-messages). |

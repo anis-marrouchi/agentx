@@ -1,0 +1,92 @@
+{
+  "id": "deploy-rolled-back",
+  "version": 2,
+  "title": "Rolled-back deploy: the owner picks the next move",
+  "description": "Child workflow for a deploy that failed or rolled back. A deploy workflow starts it with subProcess. The owner agent is woken with the target, the verify output and the merge request, and answers RESULT: refix (the Coder fixes it on the same merge request) or RESULT: redeploy (DevOps deploys again). Any other answer, a failed turn or the 240-minute limit posts a note on the thread and ends the run failed, so the parent hears it. Change the agent ids before you use it.",
+  "status": "active",
+  "state": "active",
+  "priority": 0,
+  "fanOut": false,
+  "tags": [],
+  "envAllow": [],
+  "retention": { "maxRuns": 200, "maxDays": 90 },
+  "nodes": [
+    {
+      "id": "in",
+      "type": "trigger.manual",
+      "config": {
+        "source": "manual",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": { "type": "string", "description": "What was deployed, such as app-dev" },
+            "verifyOutput": { "type": "string", "description": "The deploy and verify output that shows it failed" },
+            "mergeRequest": { "type": "string", "description": "Link to the merge request that was deployed" },
+            "channel": { "type": "string", "description": "Channel of the thread to post on, such as gitlab" },
+            "chatId": { "type": "string", "description": "The thread to post on" }
+          },
+          "required": ["target", "verifyOutput"]
+        }
+      }
+    },
+    {
+      "id": "ask_owner",
+      "type": "agent",
+      "config": {
+        "agentId": "owner-agent",
+        "timeoutMinutes": 240,
+        "onError": "continue",
+        "prompt": "A dev deploy failed or rolled back. You own it.\n\nTarget: {{in.target}}\nMerge request: {{in.mergeRequest}}\n\nDeploy and verify output:\n```\n{{in.verifyOutput}}\n```\n\nChoose one move and end your answer with exactly one of these lines:\nRESULT: refix (the Coder fixes it on the same merge request)\nRESULT: redeploy (DevOps deploys the same commit again)\nAny other answer stops here: a note goes on the thread and the run ends failed."
+      }
+    },
+    {
+      "id": "pick",
+      "type": "branch",
+      "config": {
+        "cases": [
+          { "when": { "kind": "equals", "params": { "path": "ask_owner.result", "value": "refix" } }, "to": "refix" },
+          { "when": { "kind": "equals", "params": { "path": "ask_owner.result", "value": "redeploy" } }, "to": "redeploy" }
+        ],
+        "default": "tell_owner"
+      }
+    },
+    {
+      "id": "refix",
+      "type": "agent",
+      "config": {
+        "agentId": "coder",
+        "prompt": "The dev deploy of {{in.target}} failed or rolled back, and its owner asks you to fix it on the same merge request: {{in.mergeRequest}}\n\nDeploy and verify output:\n```\n{{in.verifyOutput}}\n```\n\nOwner's note:\n{{ask_owner.reply}}"
+      }
+    },
+    {
+      "id": "redeploy",
+      "type": "agent",
+      "config": {
+        "agentId": "devops",
+        "prompt": "The dev deploy of {{in.target}} failed or rolled back, and its owner asks you to deploy it again and report on the merge request: {{in.mergeRequest}}\n\nDeploy and verify output:\n```\n{{in.verifyOutput}}\n```\n\nOwner's note:\n{{ask_owner.reply}}"
+      }
+    },
+    {
+      "id": "tell_owner",
+      "type": "action.send",
+      "config": {
+        "channel": "{{in.channel}}",
+        "chatId": "{{in.chatId}}",
+        "text": "**The dev deploy of {{in.target}} rolled back and has no next move.** The owner did not answer refix or redeploy.\n\n{{ask_owner.error}}\n\n<!-- agentx:workflow:deploy-rolled-back run {{run.id}} -->"
+      }
+    },
+    { "id": "sent_to_coder", "type": "end", "config": { "status": "completed" } },
+    { "id": "sent_to_devops", "type": "end", "config": { "status": "completed" } },
+    { "id": "no_move", "type": "end", "config": { "status": "failed" } }
+  ],
+  "edges": [
+    { "from": "in", "to": "ask_owner" },
+    { "from": "ask_owner", "to": "pick" },
+    { "from": "pick", "fromPort": "refix", "to": "refix" },
+    { "from": "pick", "fromPort": "redeploy", "to": "redeploy" },
+    { "from": "pick", "fromPort": "tell_owner", "to": "tell_owner" },
+    { "from": "refix", "to": "sent_to_coder" },
+    { "from": "redeploy", "to": "sent_to_devops" },
+    { "from": "tell_owner", "to": "no_move" }
+  ]
+}

@@ -1615,7 +1615,7 @@ describe("BPM Phase 2: timer service + signal bus", () => {
   })
 
   it("signal.wait in scope=workflow ignores signals from other workflows", async () => {
-    const { SignalBus, matchesSignal } = await import("../src/workflows/signals")
+    const { matchesSignal } = await import("../src/workflows/signals")
     const ok = matchesSignal(
       { name: "x", scope: "workflow", workflowId: "a", match: {} },
       { name: "x", scope: "workflow", workflowId: "a", payload: {}, emittedAt: "t" },
@@ -1631,8 +1631,6 @@ describe("BPM Phase 2: timer service + signal bus", () => {
       { name: "x", scope: "global", workflowId: "b", payload: {}, emittedAt: "t" },
     )
     expect(global).toBe(true)
-    // Sanity: unused import usage.
-    expect(typeof SignalBus).toBe("function")
   })
 })
 

@@ -29,7 +29,7 @@ import { recordRouterDispatch, routerChannelToSource } from "@/intent/sources/ro
 import type { LegacyOutcome } from "@/intent/divergence"
 import type { IntentResolutionStatus } from "@/intent/types"
 import { parseQueued, type QueuedAnswer } from "@/agents/queued"
-import { splitTitle, type OwnerGate } from "@/notify/told"
+import { mediaKey, splitTitle, type OwnerGate } from "@/notify/told"
 import { unwrapMeshError } from "@/a2a/mesh-errors"
 import { extractUiDirective, stripUiDirectiveForPreview, type UiDirective } from "./ui-directive"
 import type { Resumer } from "@/agents/resume/coordinator"
@@ -714,9 +714,16 @@ export class MessageRouter {
     // A caller that went through the gate itself marks the message passed.
     let toldRow: number | undefined
     const gate = this.ownerGate
+    const media = mediaKey(msg.media?.url)
+    // An agent's send to the owner that another agent already told him,
+    // the same file or near-same words, is refused with who and when
+    // (#3188). A caller that passed the gate was checked there.
+    if (gate && msg.agentId && !msg.told?.passed) {
+      gate.checkOtherAgents({ channel: msg.channel, chatId: msg.chatId, text: msg.text, media }, { from: msg.agentId, ...msg.told }, (l) => this.log(l))
+    }
     if (gate && !msg.told?.passed && gate.isOwnerAddress(msg.channel, msg.chatId)) {
       const { title, body } = splitTitle(msg.text)
-      const d = gate.decide({ channel: msg.channel, chatId: msg.chatId, title, text: body }, { from: msg.agentId, ...msg.told })
+      const d = gate.decide({ channel: msg.channel, chatId: msg.chatId, title, text: body, media }, { from: msg.agentId, ...msg.told })
       if (d.verdict !== "send") {
         this.log(`${new Date().toISOString()} Outbound [${msg.channel}] -> ${msg.chatId}: not sent, ${d.verdict === "repeat" ? "already told" : d.capped ? "over the daily cap, kept for the digest" : "kept for the digest"}: ${title.slice(0, 80)}`)
         return

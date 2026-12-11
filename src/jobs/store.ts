@@ -2,6 +2,8 @@ import type Database from "better-sqlite3"
 import { ensureColumns } from "@/storage/sqlite"
 import { ensureRequestTables, HOME_LINK_MAX, OWNER_ASKED, TEXT_MAX, type RequestHome } from "@/requests/store"
 import { ensureJobEvents } from "./outbox"
+import { followLabelSql } from "./request-label"
+import { transition, transitionAll } from "./transition"
 
 // --- The job ledger (#1861) ---
 //
@@ -34,8 +36,8 @@ export type JobDoor = (typeof JOB_DOORS)[number]
  *    stalled   no live run, no wake, no waiter: found by the daemon
  *    done      finished, with its proof
  *    dropped   declined or dropped (owner rows only) */
-export const JOB_STATES = ["working", "continue", "waiting", "blocked", "stalled", "done", "dropped"] as const
-export type JobState = (typeof JOB_STATES)[number]
+import { JOB_STATES, type JobState } from "./columns"
+export { JOB_STATES, type JobState }
 export const OPEN_JOB_STATES: readonly JobState[] = ["working", "continue", "waiting", "blocked", "stalled"]
 
 export const JOB_NOTE_MAX = 1000
@@ -111,13 +113,10 @@ export interface JobRun {
   error: string | null
 }
 
-export const JOB_COLUMNS: Array<[string, string]> = [
-  ["door", "TEXT"], ["job_state", "TEXT"], ["requester", "TEXT"], ["parent_id", "TEXT"],
-  ["wake_at", "INTEGER"], ["wake_count", "INTEGER"], ["waiting_on", "TEXT"], ["job_note", "TEXT"],
-  ["declared_at", "INTEGER"], ["declared_run", "TEXT"], ["state_asked_at", "INTEGER"],
-  ["stalled_at", "INTEGER"], ["requester_told_at", "INTEGER"],
-  ["peer", "TEXT"], ["remote_id", "TEXT"], ["extra_cost_usd", "REAL"],
-]
+// The job columns live in ./columns, which imports nothing: the request
+// store adds them too (#3194), so it cannot import this file.
+import { JOB_COLUMNS } from "./columns"
+export { JOB_COLUMNS }
 
 /** Adds the job columns to `requests`. By name, so it cannot clash with
  *  a migration number, and safe to run on every start. */
@@ -128,7 +127,8 @@ export function ensureJobColumns(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_requests_job_state ON requests(job_state) WHERE job_state IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_parent ON requests(parent_id) WHERE parent_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_requests_wake ON requests(wake_at) WHERE wake_at IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS idx_requests_job_home ON requests(agent_id, home_link) WHERE state = 'job' AND home_link IS NOT NULL;
+    -- Job rows are found by kind now (#3194 S12): see idx_requests_job_home_kind (requests/projection.ts).
+    DROP INDEX IF EXISTS idx_requests_job_home;
   `)
   // Each agent's last batched wake (#2891), kept through restarts (#3265).
   db.exec("CREATE TABLE IF NOT EXISTS job_wake_batches (agent_id TEXT PRIMARY KEY, at INTEGER NOT NULL, lead_id TEXT NOT NULL)")
@@ -155,6 +155,18 @@ export function retireWatcherTable(db: Database.Database): void {
   }
 }
 
+/** The job state an open owner request's own state reads as (#3194): what
+ *  a spent wake hands it back to. Never NULL: a request row with no job
+ *  state reads as no state at all (src/jobs/request-label.ts). */
+const REQUEST_JOB_STATE_SQL = `CASE state
+  WHEN 'waiting_owner' THEN 'waiting'
+  WHEN 'waiting_other' THEN 'waiting'
+  WHEN 'needs_attention' THEN 'blocked'
+  ELSE 'working' END`
+
+/** What a spent wake hands an owner request back to (ownerWakeSpent). */
+const SPENT_JOB_STATE = `CASE WHEN declared_at IS NULL THEN ${REQUEST_JOB_STATE_SQL} ELSE 'working' END`
+
 /** The job state of any row of `requests`, in SQL. A closed owner request
  *  is closed whatever a run declared; an open one reads its declared
  *  state, else the one its request state means. */
@@ -167,10 +179,12 @@ export const JOB_STATE_SQL = `CASE
   ELSE 'working' END`
 
 function toJob(r: any): JobRecord {
-  const ownerRequest = r.state !== JOB_ROW_STATE
+  const ownerRequest = (r.kind ?? r.state) !== JOB_ROW_STATE
   const state = r.derived_state as JobState
-  // An owner request with no declared state says what it waits on itself.
-  const legacy = ownerRequest && !r.job_state
+  // An owner request no run declared a state on says what it waits on
+  // itself. (Its job state is never NULL now, #3194: the backfill and the
+  // request moves write it, so "no declared state" is declared_at.)
+  const legacy = ownerRequest && !r.declared_at
   return {
     id: r.id,
     door: (JOB_DOORS as readonly string[]).includes(r.door) ? r.door : "owner",
@@ -183,7 +197,7 @@ function toJob(r: any): JobRecord {
     wakeAt: r.wake_at ?? null, wakeCount: r.wake_count ?? 0,
     waitingOn: r.waiting_on ?? (legacy && r.state === "waiting_owner" ? "owner" : null),
     until: state === "waiting" ? r.due_at ?? null : null,
-    note: r.job_note ?? (legacy ? r.attention_reason ?? r.question ?? null : null),
+    note: r.job_note ?? (legacy ? r.attention_reason ?? r.due_line ?? r.question ?? null : null),
     proof: r.evidence ?? null,
     declaredAt: r.declared_at ?? null, declaredRun: r.declared_run ?? null, stateAskedAt: r.state_asked_at ?? null,
     stalledAt: r.stalled_at ?? null, requesterToldAt: r.requester_told_at ?? null,
@@ -205,6 +219,9 @@ const NOT_FAILED = "COALESCE(job_state, '') NOT IN ('blocked', 'stalled')"
 /** How the note of a job here starts when it stalled because its job on
  *  the other node stalled (mesh.ts): that node is still read for it. */
 export const peerNotePrefix = (peer: string) => `on ${peer}: `
+/** A row whose wake the daemon starts: a job that continues, or a request
+ *  waiting on someone else at its check time (armDueWake, #3194 PR 1c). */
+const WAKES = "(job_state = 'continue' OR (job_state = 'waiting' AND kind = 'request' AND COALESCE(waiting_on, '') != 'owner'))"
 const STALLED_BY_PEER = "job_state = 'stalled' AND substr(COALESCE(job_note, ''), 1, length(peer) + 5) = 'on ' || peer || ': '"
 
 export interface JobQuery {
@@ -241,24 +258,26 @@ export class JobStore {
     waitingOn?: string | null
     now: number
   }): boolean {
-    const res = this.db.prepare(
-      `INSERT OR IGNORE INTO requests (id, state, channel, chat_id, sender, agent_id, text, headline, created_at, updated_at, state_changed_at,
+    const res = transition(this.db, {
+      id: input.id, by: "job:open",
+      sql: `INSERT OR IGNORE INTO requests (id, state, kind, channel, chat_id, sender, agent_id, text, headline, created_at, updated_at, state_changed_at,
          door, job_state, requester, parent_id, home_kind, home_link, peer, remote_id, waiting_on)
-       VALUES (?, '${JOB_ROW_STATE}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
+       VALUES (?, '${JOB_ROW_STATE}', '${JOB_ROW_STATE}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
       input.id, input.channel, input.chatId, input.requester ? clip(input.requester, WHO_MAX) : null, input.assignee,
       input.text.slice(0, TEXT_MAX), input.headline ? clip(input.headline, HEADLINE_COL_MAX) : null, input.now, input.now, input.now,
       input.door, input.state ?? "working", input.requester ? clip(input.requester, WHO_MAX) : null, input.parentId ?? null,
       input.home?.kind ?? null, input.home ? input.home.link.slice(0, HOME_LINK_MAX) : null,
       input.peer ?? null, input.remoteId ?? null, input.waitingOn ? clip(input.waitingOn, WHO_MAX) : null,
-    )
-    if (res.changes > 0 && input.runId) this.linkRun(input.id, input.runId, input.now)
-    return res.changes > 0
+      ],
+    })
+    if (res.changed && input.runId) this.linkRun(input.id, input.runId, input.now)
+    return res.changed
   }
 
   /** Mark the door of a row the owner's turn opened, and its parent. */
   tagOwnerRow(id: string, tag: { parentId?: string | null }): void {
-    this.db.prepare("UPDATE requests SET door = COALESCE(door, 'owner'), parent_id = COALESCE(?, parent_id) WHERE id = ? AND state != ?")
+    this.db.prepare("UPDATE requests SET door = COALESCE(door, 'owner'), parent_id = COALESCE(?, parent_id) WHERE id = ? AND kind != ?")
       .run(tag.parentId ?? null, id, JOB_ROW_STATE)
   }
 
@@ -290,7 +309,7 @@ export class JobStore {
    *  link its run to it (or close it). Not owner rows. */
   openAtHome(assignee: string, homeLink: string): JobRecord | null {
     const row = this.db.prepare(
-      `${SELECT} WHERE state = ? AND door = 'mention' AND agent_id = ? AND home_link = ? AND job_state IN (${placeholders(OPEN_JOB_STATES.length)})
+      `${SELECT} WHERE kind = ? AND door = 'mention' AND agent_id = ? AND home_link = ? AND job_state IN (${placeholders(OPEN_JOB_STATES.length)})
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(JOB_ROW_STATE, assignee, homeLink.slice(0, HOME_LINK_MAX), ...OPEN_JOB_STATES)
     return row ? toJob(row) : null
@@ -308,11 +327,11 @@ export class JobStore {
   /** A run started on the job: it is working again. Clears a wake that
    *  fired, a wait and a stall. A closed job stays closed. */
   working(id: string, now: number): boolean {
-    return this.db.prepare(
-      `UPDATE requests SET job_state = 'working', updated_at = ?, wake_at = NULL, waiting_on = NULL, stalled_at = NULL,
-         requester_told_at = NULL, state_asked_at = NULL
+    return this.move(id, "job:working",
+      `UPDATE requests SET job_state = 'working', ${followLabelSql({ job_state: "'working'", waiting_on: "NULL" }, now)},
+         updated_at = ?, wake_at = NULL, waiting_on = NULL, stalled_at = NULL, requester_told_at = NULL, state_asked_at = NULL
        WHERE id = ? AND ${OPEN_ROW}`,
-    ).run(now, id).changes > 0
+      [now, id])
   }
 
   /** A run started on an owner's request whose wake the daemon took: the
@@ -323,11 +342,15 @@ export class JobStore {
    *  Not a touch: the request's quiet check still counts from its last
    *  move. False when there was no spent wake on it. */
   ownerWakeSpent(id: string): boolean {
-    return this.db.prepare(
-      `UPDATE requests SET job_state = CASE WHEN declared_at IS NULL THEN NULL ELSE 'working' END,
+    // Never NULL (#3194 C1): a request row with no job state reads as no
+    // state at all, and would count as drift on every spent wake.
+    return transition(this.db, {
+      id, by: "job:ownerWakeSpent",
+      sql: `UPDATE requests SET job_state = ${SPENT_JOB_STATE}, ${followLabelSql({ job_state: SPENT_JOB_STATE })},
          job_note = CASE WHEN declared_at IS NULL THEN NULL ELSE job_note END, stalled_at = NULL, requester_told_at = NULL
-       WHERE id = ? AND state != '${JOB_ROW_STATE}' AND job_state = 'continue' AND wake_at IS NULL AND ${OPEN_ROW}`,
-    ).run(id).changes > 0
+       WHERE id = ? AND kind != '${JOB_ROW_STATE}' AND job_state = 'continue' AND wake_at IS NULL AND ${OPEN_ROW}`,
+      params: [id],
+    }).changed
   }
 
   /** Owner's requests left in "continue" with no wake set and no run ever
@@ -335,7 +358,7 @@ export class JobStore {
    *  whose run never handed the request back (#1861). */
   spentOwnerWakes(before: number, limit = 200): JobRecord[] {
     return this.db.prepare(
-      `${SELECT} WHERE state != '${JOB_ROW_STATE}' AND job_state = 'continue' AND wake_at IS NULL AND declared_at IS NULL
+      `${SELECT} WHERE kind != '${JOB_ROW_STATE}' AND job_state = 'continue' AND wake_at IS NULL AND declared_at IS NULL
          AND updated_at < ? AND ${OPEN_ROW} ORDER BY updated_at, rowid LIMIT ?`,
     ).all(before, limit).map(toJob)
   }
@@ -350,35 +373,37 @@ export class JobStore {
     if (d.state === "done") {
       const proof = clip(d.proof, JOB_NOTE_MAX)
       if (!proof) throw new Error("a finished job needs its proof")
-      return this.db.prepare(
+      return this.move(id, "job:declare",
         `UPDATE requests SET job_state = 'done', updated_at = ?, state_changed_at = ?, declared_at = ?, declared_run = ?, wake_at = NULL,
            waiting_on = NULL, stalled_at = NULL, job_note = NULL, evidence = ?, closed_at = ?
-         WHERE id = ? AND state = '${JOB_ROW_STATE}' AND ${OPEN_ROW}`,
-      ).run(now, now, now, run, proof, now, id).changes > 0
+         WHERE id = ? AND kind = '${JOB_ROW_STATE}' AND ${OPEN_ROW}`,
+        [now, now, now, run, proof, now, id])
     }
     if (d.state === "continue") {
-      return this.db.prepare(
-        `UPDATE requests SET job_state = 'continue', updated_at = ?, declared_at = ?, declared_run = ?, wake_at = ?, job_note = ?,
-           waiting_on = NULL, stalled_at = NULL
+      return this.move(id, "job:declare",
+        `UPDATE requests SET job_state = 'continue', ${followLabelSql({ job_state: "'continue'", waiting_on: "NULL" }, now)},
+           updated_at = ?, declared_at = ?, declared_run = ?, wake_at = ?, job_note = ?, waiting_on = NULL, stalled_at = NULL
          WHERE id = ? AND ${OPEN_ROW}`,
-      ).run(now, now, run, d.wakeAt, clip(d.note, JOB_NOTE_MAX), id).changes > 0
+        [now, now, run, d.wakeAt, clip(d.note, JOB_NOTE_MAX), id])
     }
     if (d.state === "waiting") {
       const on = clip(d.on, WHO_MAX)
       if (!on) throw new Error("a waiting job names who it waits on")
-      return this.db.prepare(
-        `UPDATE requests SET job_state = 'waiting', updated_at = ?, declared_at = ?, declared_run = ?, waiting_on = ?, due_at = ?, job_note = ?,
-           wake_at = NULL, stalled_at = NULL
+      // A quoted waiter is a parameter in the SET, so the label reads it
+      // the same way: owner → waiting_owner, anyone else → waiting_other.
+      return this.move(id, "job:declare",
+        `UPDATE requests SET job_state = 'waiting', ${followLabelSql({ job_state: "'waiting'", waiting_on: on === "owner" ? "'owner'" : "NULL" }, now)},
+           updated_at = ?, declared_at = ?, declared_run = ?, waiting_on = ?, due_at = ?, job_note = ?, wake_at = NULL, stalled_at = NULL
          WHERE id = ? AND ${OPEN_ROW}`,
-      ).run(now, now, run, on, d.until, d.note ? clip(d.note, JOB_NOTE_MAX) : null, id).changes > 0
+        [now, now, run, on, d.until, d.note ? clip(d.note, JOB_NOTE_MAX) : null, id])
     }
     const why = clip(d.why, JOB_NOTE_MAX)
     if (!why) throw new Error("a blocked job says why")
-    return this.db.prepare(
-      `UPDATE requests SET job_state = 'blocked', updated_at = ?, declared_at = ?, declared_run = ?, job_note = ?, wake_at = NULL,
-         waiting_on = NULL, stalled_at = NULL
+    return this.move(id, "job:declare",
+      `UPDATE requests SET job_state = 'blocked', ${followLabelSql({ job_state: "'blocked'", waiting_on: "NULL" }, now)},
+         updated_at = ?, declared_at = ?, declared_run = ?, job_note = ?, wake_at = NULL, waiting_on = NULL, stalled_at = NULL
        WHERE id = ? AND ${OPEN_ROW}`,
-    ).run(now, now, run, why, id).changes > 0
+      [now, now, run, why, id])
   }
 
   /** Close a job from outside its runs (#2318): its chat may be gone, so
@@ -398,11 +423,11 @@ export class JobStore {
     if (job.state === "working") return `${id} has a run on it: that run states its state`
     const proof = clip(c.proof, JOB_NOTE_MAX)
     if (!proof) return "a close needs its proof line"
-    const changed = this.db.prepare(
+    const changed = this.move(id, "job:closeFromOutside",
       `UPDATE requests SET job_state = ?, updated_at = ?, state_changed_at = ?, closed_at = ?, closed_by = ?, evidence = ?,
          job_note = ?, wake_at = NULL, waiting_on = NULL
-       WHERE id = ? AND state = '${JOB_ROW_STATE}' AND ${OPEN_ROW} AND COALESCE(job_state, '') != 'working'`,
-    ).run(c.state, c.now, c.now, c.now, by, proof, `closed by ${by} from outside its chat`, id).changes > 0
+       WHERE id = ? AND kind = '${JOB_ROW_STATE}' AND ${OPEN_ROW} AND COALESCE(job_state, '') != 'working'`,
+      [c.state, c.now, c.now, c.now, by, proof, `closed by ${by} from outside its chat`, id])
     return changed ? null : `${id} changed while closing: read it again`
   }
 
@@ -414,10 +439,11 @@ export class JobStore {
   /** No live run, no wake, no waiter. True the first time; a job already
    *  stalled keeps its first reason and time. */
   markStalled(id: string, reason: string, now: number): boolean {
-    return this.db.prepare(
-      `UPDATE requests SET job_state = 'stalled', stalled_at = ?, updated_at = ?, job_note = ?, wake_at = NULL, requester_told_at = NULL
+    return this.move(id, "job:stall",
+      `UPDATE requests SET job_state = 'stalled', ${followLabelSql({ job_state: "'stalled'" }, now)},
+         stalled_at = ?, updated_at = ?, job_note = ?, wake_at = NULL, requester_told_at = NULL
        WHERE id = ? AND ${OPEN_ROW} AND COALESCE(job_state, '') != 'stalled'`,
-    ).run(now, now, clip(reason, JOB_NOTE_MAX), id).changes > 0
+      [now, now, clip(reason, JOB_NOTE_MAX), id])
   }
 
   /** Stalled jobs whose requester was not told yet, oldest first. `after`
@@ -440,7 +466,9 @@ export class JobStore {
     return this.db.prepare(
       // Not while the owner (or the agent a promise is owed to) is asked
       // whether its close as superseded stands (#2835): nothing to do yet.
-      `${SELECT} WHERE wake_at IS NOT NULL AND wake_at <= ? AND job_state = 'continue' AND ${OPEN_ROW}
+      // A request waiting on someone else wakes at its check time, the
+      // due time armDueWake set (#3194 PR 1c): its job state stays waiting.
+      `${SELECT} WHERE wake_at IS NOT NULL AND wake_at <= ? AND ${WAKES} AND ${OPEN_ROW}
          AND NOT (state = 'waiting_owner' AND COALESCE(owner_check, '') = '${OWNER_ASKED}') ORDER BY wake_at, rowid LIMIT ?`,
     ).all(now, limit).map(toJob)
   }
@@ -482,10 +510,24 @@ export class JobStore {
    *  watcher or a resend, a start that did not take): the job continues
    *  at `at`, with why. Never a blocked or stalled job: its reason stands. */
   armWake(id: string, at: number, note: string, now: number): boolean {
-    return this.db.prepare(
-      `UPDATE requests SET job_state = 'continue', wake_at = ?, job_note = ?, updated_at = ?, waiting_on = NULL, stalled_at = NULL
+    return this.move(id, "job:wake",
+      `UPDATE requests SET job_state = 'continue', ${followLabelSql({ job_state: "'continue'", waiting_on: "NULL" }, now)},
+         wake_at = ?, job_note = ?, updated_at = ?, waiting_on = NULL, stalled_at = NULL
        WHERE id = ? AND ${OPEN_ROW} AND ${NOT_FAILED}`,
-    ).run(at, clip(note, JOB_NOTE_MAX), now, id).changes > 0
+      [at, clip(note, JOB_NOTE_MAX), now, id])
+  }
+
+  /** What a waiting job waited for has happened (#3194 PR 3, a listener
+   *  read from the job): it continues now, its note kept with why. Only a
+   *  job still waiting, and not on the owner: anything that moved it
+   *  since stands, so a second event for the same wait does nothing. */
+  wakeOnEvent(id: string, why: string, now: number): boolean {
+    return this.move(id, "event:wake",
+      `UPDATE requests SET job_state = 'continue', ${followLabelSql({ job_state: "'continue'", waiting_on: "NULL" }, now)},
+         wake_at = ?, job_note = substr(CASE WHEN COALESCE(job_note, '') = '' THEN ? ELSE ? || ' — ' || job_note END, 1, ${JOB_NOTE_MAX}),
+         updated_at = ?, waiting_on = NULL, stalled_at = NULL
+       WHERE id = ? AND ${OPEN_ROW} AND job_state = 'waiting' AND COALESCE(waiting_on, '') != 'owner'`,
+      [now, clip(why, 300), clip(why, 300), now, id])
   }
 
   /** Arm again a wake that was taken and whose run never began. Only
@@ -494,7 +536,7 @@ export class JobStore {
   rearmWake(id: string, at: number, note: string, now: number): boolean {
     return this.db.prepare(
       `UPDATE requests SET wake_at = ?, job_note = ?, updated_at = ?
-       WHERE id = ? AND job_state = 'continue' AND wake_at IS NULL AND ${OPEN_ROW}`,
+       WHERE id = ? AND ${WAKES} AND wake_at IS NULL AND ${OPEN_ROW}`,
     ).run(at, clip(note, JOB_NOTE_MAX), now, id).changes > 0
   }
 
@@ -502,7 +544,7 @@ export class JobStore {
    *  daemon does not wake itself (a schedule's). */
   deferWake(id: string, at: number): boolean {
     return this.db.prepare(
-      `UPDATE requests SET wake_at = ? WHERE id = ? AND wake_at IS NOT NULL AND job_state = 'continue' AND ${OPEN_ROW}`,
+      `UPDATE requests SET wake_at = ? WHERE id = ? AND wake_at IS NOT NULL AND ${WAKES} AND ${OPEN_ROW}`,
     ).run(at, id).changes > 0
   }
 
@@ -510,7 +552,7 @@ export class JobStore {
    *  this agent: the next firing goes on with it. */
   continuedBySchedule(assignee: string, requester: string): JobRecord | null {
     const row = this.db.prepare(
-      `${SELECT} WHERE door = 'cron' AND agent_id = ? AND requester = ? AND job_state = 'continue' AND state = '${JOB_ROW_STATE}' AND ${OPEN_ROW}
+      `${SELECT} WHERE door = 'cron' AND agent_id = ? AND requester = ? AND job_state = 'continue' AND kind = '${JOB_ROW_STATE}' AND ${OPEN_ROW}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(assignee, requester)
     return row ? toJob(row) : null
@@ -535,7 +577,7 @@ export class JobStore {
    *  reply when no job there waits on its background work. */
   latestInChat(assignee: string, channel: string, chatId: string): JobRecord | null {
     const row = this.db.prepare(
-      `${SELECT} WHERE agent_id = ? AND channel = ? AND chat_id = ? AND state != 'candidate' AND ${OPEN_ROW}
+      `${SELECT} WHERE agent_id = ? AND channel = ? AND chat_id = ? AND kind != 'candidate' AND ${OPEN_ROW}
        ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
     ).get(assignee, channel, chatId)
     return row ? toJob(row) : null
@@ -561,7 +603,8 @@ export class JobStore {
   unheldCandidates(limit = 500): JobRecord[] {
     return this.db.prepare(
       `${SELECT} WHERE job_state IN ('working', 'continue', 'waiting') AND wake_at IS NULL AND peer IS NULL AND ${OPEN_ROW}
-         AND (state = '${JOB_ROW_STATE}' OR declared_at IS NOT NULL)
+         AND (kind = '${JOB_ROW_STATE}' OR declared_at IS NOT NULL)
+         AND NOT (kind = 'request' AND job_state = 'waiting' AND waiting_on = 'owner')
        ORDER BY updated_at, rowid LIMIT ?`,
     ).all(limit).map(toJob)
   }
@@ -581,7 +624,7 @@ export class JobStore {
   openOnPeersPage(after: number, limit = 30): { jobs: JobRecord[]; last: number } {
     const rows = this.db.prepare(
       `SELECT *, rowid AS page_row, ${JOB_STATE_SQL} AS derived_state FROM requests
-       WHERE state = ? AND peer IS NOT NULL AND ${OPEN_ROW} AND (${NOT_FAILED} OR (${STALLED_BY_PEER})) AND rowid > ?
+       WHERE kind = ? AND peer IS NOT NULL AND ${OPEN_ROW} AND (${NOT_FAILED} OR (${STALLED_BY_PEER})) AND rowid > ?
        ORDER BY rowid LIMIT ?`,
     ).all(JOB_ROW_STATE, after, limit) as Array<{ page_row: number }>
     return { jobs: rows.map(toJob), last: rows.length ? rows[rows.length - 1].page_row : after }
@@ -600,34 +643,31 @@ export class JobStore {
    *  them; dropped once, with why. Returns how many. */
   dropSystemJobs(isSystem: (text: string) => boolean, now: number): number {
     const rows = this.db.prepare(
-      `SELECT id, text FROM requests WHERE state = '${JOB_ROW_STATE}' AND job_state IN (${placeholders(OPEN_JOB_STATES.length)})`,
+      `SELECT id, text FROM requests WHERE kind = '${JOB_ROW_STATE}' AND job_state IN (${placeholders(OPEN_JOB_STATES.length)})`,
     ).all(...OPEN_JOB_STATES) as Array<{ id: string; text: string | null }>
-    const drop = this.db.prepare(
-      `UPDATE requests SET job_state = 'dropped', job_note = ?, updated_at = ?, state_changed_at = ?, closed_at = ?, wake_at = NULL, waiting_on = NULL
-       WHERE id = ? AND state = '${JOB_ROW_STATE}' AND ${OPEN_ROW}`,
-    )
-    let n = 0
-    this.db.transaction(() => {
-      for (const r of rows) if (isSystem(r.text ?? "") && drop.run(SYSTEM_JOB_NOTE, now, now, now, r.id).changes > 0) n++
-    })()
-    return n
+    return transitionAll(this.db, rows.filter((r) => isSystem(r.text ?? "")).map((r) => ({
+      id: r.id, by: "job:dropSystemJobs",
+      sql: `UPDATE requests SET job_state = 'dropped', job_note = ?, updated_at = ?, state_changed_at = ?, closed_at = ?, wake_at = NULL, waiting_on = NULL
+       WHERE id = ? AND kind = '${JOB_ROW_STATE}' AND ${OPEN_ROW}`,
+      params: [SYSTEM_JOB_NOTE, now, now, now, r.id],
+    })))
   }
 
   /** The other node dropped the job: it is dropped here too, with why. */
   dropPeer(id: string, note: string, now: number): boolean {
-    return this.db.prepare(
+    return this.move(id, "job:dropPeer",
       `UPDATE requests SET job_state = 'dropped', job_note = ?, updated_at = ?, state_changed_at = ?, closed_at = ?, wake_at = NULL, waiting_on = NULL
-       WHERE id = ? AND state = '${JOB_ROW_STATE}' AND peer IS NOT NULL AND ${OPEN_ROW}`,
-    ).run(clip(note, JOB_NOTE_MAX), now, now, now, id).changes > 0
+       WHERE id = ? AND kind = '${JOB_ROW_STATE}' AND peer IS NOT NULL AND ${OPEN_ROW}`,
+      [clip(note, JOB_NOTE_MAX), now, now, now, id])
   }
 
   /** A job stalled here because it stalled on the other node, which has
    *  picked it up again: it waits on that node again, quoting it. */
   peerResumed(id: string, waitingOn: string, note: string): boolean {
-    return this.db.prepare(
+    return this.move(id, "job:peerResumed",
       `UPDATE requests SET job_state = 'waiting', waiting_on = COALESCE(waiting_on, ?), job_note = ?, stalled_at = NULL, requester_told_at = NULL
-       WHERE id = ? AND state = '${JOB_ROW_STATE}' AND peer IS NOT NULL AND ${OPEN_ROW} AND ${STALLED_BY_PEER}`,
-    ).run(clip(waitingOn, WHO_MAX), clip(note, JOB_NOTE_MAX), id).changes > 0
+       WHERE id = ? AND kind = '${JOB_ROW_STATE}' AND peer IS NOT NULL AND ${OPEN_ROW} AND ${STALLED_BY_PEER}`,
+      [clip(waitingOn, WHO_MAX), clip(note, JOB_NOTE_MAX), id])
   }
 
   /** A job waiting on another node is no longer blocked there: the next
@@ -641,14 +681,14 @@ export class JobStore {
   /** Every open job, oldest first: what the minute check walks. */
   listOpen(limit = 2000): JobRecord[] {
     return this.db.prepare(
-      `${SELECT} WHERE state != 'candidate' AND ${JOB_STATE_SQL} IN (${placeholders(OPEN_JOB_STATES.length)}) ORDER BY created_at, rowid LIMIT ?`,
+      `${SELECT} WHERE kind != 'candidate' AND ${JOB_STATE_SQL} IN (${placeholders(OPEN_JOB_STATES.length)}) ORDER BY created_at, rowid LIMIT ?`,
     ).all(...OPEN_JOB_STATES, limit).map(toJob)
   }
 
   /** Jobs newest first. A turn still being answered (a candidate) is not
    *  listed: it is deleted when it just answers. */
   query(q: JobQuery): { items: JobRecord[]; total: number } {
-    const where = ["state != 'candidate'"]
+    const where = ["kind != 'candidate'"]
     const args: unknown[] = []
     if (q.states?.length) { where.push(`${JOB_STATE_SQL} IN (${placeholders(q.states.length)})`); args.push(...q.states) }
     if (q.door === "owner") where.push("(door IS NULL OR door = 'owner')")
@@ -671,7 +711,7 @@ export class JobStore {
   /** How many jobs are in each state, candidates left out. */
   counts(): Record<JobState, number> {
     const out = Object.fromEntries(JOB_STATES.map((s) => [s, 0])) as Record<JobState, number>
-    const rows = this.db.prepare(`SELECT ${JOB_STATE_SQL} AS s, COUNT(*) AS n FROM requests WHERE state != 'candidate' GROUP BY 1`).all() as Array<{ s: JobState; n: number }>
+    const rows = this.db.prepare(`SELECT ${JOB_STATE_SQL} AS s, COUNT(*) AS n FROM requests WHERE kind != 'candidate' GROUP BY 1`).all() as Array<{ s: JobState; n: number }>
     for (const r of rows) if (r.s in out) out[r.s] = r.n
     return out
   }
@@ -705,9 +745,15 @@ export class JobStore {
    *  that long after its last move lost its run to a restart. A job with a
    *  wake set or a named waiter is kept: its own clock ends it. Owner
    *  requests age out with the request store's own pruning. */
+  /** One move of a job's state, checked by transition() (#3194 PR 1c).
+   *  True when the row changed. */
+  private move(id: string, by: string, sql: string, params: unknown[]): boolean {
+    return transition(this.db, { id, by, sql, params }).changed
+  }
+
   pruneDone(before: number): number {
     return this.db.prepare(
-      `DELETE FROM requests WHERE state = ? AND ((job_state IN ('done', 'dropped') AND closed_at < ?) OR (job_state IN ('working', 'blocked', 'stalled') AND updated_at < ?))`,
+      `DELETE FROM requests WHERE kind = ? AND ((job_state IN ('done', 'dropped') AND closed_at < ?) OR (job_state IN ('working', 'blocked', 'stalled') AND updated_at < ?))`,
     ).run(JOB_ROW_STATE, before, before).changes
   }
 }

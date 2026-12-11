@@ -91,7 +91,7 @@ import { WALL_JOBLEDGER_SCRIPT } from "./wall-jobledger.client"
 import { WALL_AGENTS_SCRIPT } from "./wall-agents.client"
 import { agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable, agmShellKey } from "./wall-agents"
 import { agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath } from "@/agents/agent-form"
-import { jlDetailHtml, jlDoorLabel, jlDoors, jlEsc, jlGroup, jlGroupHtml, jlHomeHtml, jlKidHtml, jlLinkHtml, jlMoves, jlName, jlPlain, jlQueueHtml, jlRowHtml, jlSpan, jlStamp, jlStates, jlTitle, jlTitleHtml, jlTone, jlWhen, jlLocalStamps, jobLedgerPageHtml } from "./wall-jobledger"
+import { jlDetailHtml, jlDoorLabel, jlDoors, jlEsc, jlGroup, jlGroupHtml, jlHomeHtml, jlKidHtml, jlLastMove, jlLinkHtml, jlMoves, jlName, jlPlain, jlQueueHtml, jlRowHtml, jlSpan, jlStamp, jlStates, jlTitle, jlTitleHtml, jlTone, jlWhen, jlLocalStamps, jobLedgerPageHtml } from "./wall-jobledger"
 import { computeFunnel, formatShare, funnelGroupValues, funnelSteps } from "@/numbers/funnel"
 import { profileSpendHtml } from "./wall-spend"
 import { costPageHtml, costPageModel, costBudgetsHtml, mergeCost, mergeBudgets, costCsv, costFetchRange } from "./wall-cost"
@@ -154,7 +154,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltWorkersHtml })}
   ${injectFns({ mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml })}
   ${injectFns({ agmField, agmFields, agmLimits, agmModelGroups, agmModelHelp, agmSlug, agmFieldProblem, agmCreateErrors, agmFirstError, agmCreateSteps, agmFormOf, agmEditSteps, agmWorkspacePath, agmEsc, agmIcon, agmStatus, agmStatusHtml, agmWorkspaceLine, agmFormHtml, agmModelListHtml, agmActsHtml, agmRowHtml, agmEmptyHtml, agmRemoveHtml, agmTrapTarget, agmTestLogHtml, agmTestHtml, agmHeadHtml, agmPatchable, agmShellKey })}
-  ${injectFns({ jlEsc, jlSpan, jlName, jlWhen, jlLocalStamps, jlPlain, jlGroup, jlMoves, jlStamp, jlStates, jlDoors, jlDoorLabel, jlTone, jlTitle, jlTitleHtml, jlHomeHtml, jlLinkHtml, jlKidHtml, jlDetailHtml, jlRowHtml, jlGroupHtml, jlQueueHtml, jobLedgerPageHtml })}
+  ${injectFns({ jlEsc, jlSpan, jlName, jlWhen, jlLocalStamps, jlPlain, jlGroup, jlMoves, jlLastMove, jlStamp, jlStates, jlDoors, jlDoorLabel, jlTone, jlTitle, jlTitleHtml, jlHomeHtml, jlLinkHtml, jlKidHtml, jlDetailHtml, jlRowHtml, jlGroupHtml, jlQueueHtml, jobLedgerPageHtml })}
 ${WALL_KEEP_SCRIPT}
 ${WALL_SYNC_SCRIPT}
 ${WALL_REVIEWS_SCRIPT}

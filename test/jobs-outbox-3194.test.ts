@@ -39,7 +39,7 @@ function open(id = "job-1") {
 
 const moves = (id = "job-1") => log.forJob(id).map((r) => [r.version, r.from, r.to])
 
-describe("job_events outbox (#3194 B9)", () => {
+describe("event_log job moves (#3194 B9)", () => {
   it("logs the opening of a job and every move, with a version per move", () => {
     open()
     jobs.declare("job-1", { state: "waiting", on: "ci", until: T0 + 3_600_000 }, { runId: "run-job-1", now: T0 + 1 })
@@ -60,7 +60,7 @@ describe("job_events outbox (#3194 B9)", () => {
     open()
     jobs.declare("job-1", { state: "blocked", why: "needs a decision" }, { now: T0 + 1 })
     expect(moves().at(-1)).toEqual([2, "working", "blocked"])
-    const fks = db.prepare("PRAGMA foreign_key_list(job_events)").all()
+    const fks = db.prepare("PRAGMA foreign_key_list(event_log)").all()
     expect(fks).toEqual([])
   })
 
@@ -137,15 +137,15 @@ describe("job.state publisher", () => {
   it("publishes a move the table would refuse, flagged, and says so (shadow)", () => {
     open()
     jobs.declare("job-1", { state: "done", proof: "ok" }, { now: T0 + 1 })
-    db.prepare("UPDATE requests SET job_state = 'waiting' WHERE id = 'job-1'").run()
+    db.prepare("UPDATE requests SET job_state = 'continue' WHERE id = 'job-1'").run()
     const bus = new TypedEventBus()
     const got = collect(bus)
     const said: string[] = []
     const pub = new JobEventPublisher(db, bus, (m) => said.push(m))
     pub.drain()
-    expect(got.at(-1)!.data).toMatchObject({ from: "done", to: "waiting", allowed: false })
+    expect(got.at(-1)!.data).toMatchObject({ from: "done", to: "continue", allowed: false })
     expect(pub.stats.wouldRefuse).toBe(1)
-    expect(said[0]).toContain("done → waiting")
+    expect(said[0]).toContain("done → continue")
   })
 
   it("keeps the note out of the summary", () => {
@@ -162,8 +162,10 @@ describe("job.state publisher", () => {
 describe("job state table", () => {
   it("names every state, and final states only reopen", () => {
     expect(Object.keys(JOB_MOVES).sort()).toEqual([...JOB_STATES].sort())
-    expect(JOB_MOVES.done).toEqual(["working"])
-    expect(JOB_MOVES.dropped).toEqual(["working"])
+    // #3194 PR 1b: a reopen, the owner asked on close, the owner check failed.
+    expect(JOB_MOVES.blocked).toContain("continue")
+    expect(JOB_MOVES.done).toEqual(["working", "waiting", "blocked"])
+    expect(JOB_MOVES.dropped).toEqual(["working", "waiting", "blocked"])
   })
 
   it("allows the moves of section 10.6 and refuses the rest", () => {
@@ -172,8 +174,9 @@ describe("job state table", () => {
     expect(checkMove("continue", "working").allowed).toBe(true)
     expect(checkMove("waiting", "working").allowed).toBe(true)
     expect(checkMove("done", "working").allowed).toBe(true)
-    expect(checkMove("done", "waiting").allowed).toBe(false)
-    expect(checkMove("continue", "waiting").allowed).toBe(false)
+    expect(checkMove("done", "waiting").allowed).toBe(true)
+    expect(checkMove("done", "continue").allowed).toBe(false)
+    expect(checkMove("stalled", "waiting").allowed).toBe(false)
     expect(checkMove("working", "nonsense").allowed).toBe(false)
   })
 })

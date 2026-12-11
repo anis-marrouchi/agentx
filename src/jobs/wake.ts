@@ -1,7 +1,7 @@
 import { isQueued } from "@/agents/queued"
 import type { JobState as RunJobState } from "@/agents/run-state"
 import { ledgerFacts } from "./api"
-import { wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
+import { fullRunHandOver, wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
 import { toDeclaration } from "./run-state-ledger"
 import { isOwned, stallReason, type JobFacts } from "./status"
 import type { JobRecord, JobRun, JobStore } from "./store"
@@ -78,6 +78,13 @@ export function markWake<T extends object>(ctx: T, jobId: string): T {
  *  own model. */
 export function jobWakeKind(job: Pick<JobRecord, "note">): WakeKind {
   return wantsFullRun(job.note) ? "job-full" : "job"
+}
+
+/** The hand-over a job wake's end gives. Only a lean `job` wake hands
+ *  over: a `job-full` run that ends with the mark again is not sent for
+ *  another full run. */
+export function jobHandOver(job: Pick<JobRecord, "note">, res: Parameters<typeof fullRunHandOver>[0]): ReturnType<typeof fullRunHandOver> {
+  return jobWakeKind(job) === "job" ? fullRunHandOver(res) : null
 }
 
 /** The job this run was started to wake, when the daemon started it. */
@@ -182,6 +189,8 @@ export interface JobWakeDeps {
   /** The latest notes on the job from its other chats (#2467 item 10),
    *  added to the wake text. Unset or "": none. */
   notes?: (job: JobRecord) => string
+  /** A continue with no time is due now (`events.jobResume`). Unset: yes. */
+  resumeNow?: () => boolean
   log: (msg: string) => void
   now?: () => number
 }
@@ -265,6 +274,17 @@ export class JobWake {
     try { this.checkOwned(settings, result) } catch (e: any) { this.deps.log(`[jobs] invariant check failed: ${e?.message ?? e}`) }
     try { this.tellStalled() } catch (e: any) { this.deps.log(`[jobs] telling stalled jobs failed: ${e?.message ?? e}`) }
     return result
+  }
+
+  /** Start what is due now, and nothing else: a job just moved to
+   *  continue (#3194 PR 4, events/job-resume.ts). The batch window and the
+   *  caps apply as in a tick. Returns how many runs were started. */
+  wakeNow(): number {
+    const result: WakeTickResult = { woken: 0, capped: 0, stalled: 0 }
+    const settings = this.deps.settings()
+    if (!settings.enabled) return 0
+    try { this.wakeDue(settings, result) } catch (e: any) { this.deps.log(`[jobs] wake failed: ${e?.message ?? e}`) }
+    return result.woken
   }
 
   /** Every stalled job is told to the one who asked for it, once: the
@@ -441,7 +461,8 @@ export class JobWake {
     if (job.ownerRequest) return `${jobId} is the owner's request: report it with agentx_request`
     if (this.startedAt.has(job.id) || this.factsOf(job).liveRun) return `${jobId} has a run on it: that run states it`
     const now = this.now()
-    return jobs.declare(job.id, toDeclaration(state, now), { runId, now }) ? null : `${jobId} is closed`
+    const declaration = toDeclaration(state, now, { resumeNow: this.deps.resumeNow?.() ?? true })
+    return jobs.declare(job.id, declaration, { runId, now }) ? null : `${jobId} is closed`
   }
 
   private checkOwned(settings: JobWakeSettings, result: WakeTickResult): void {

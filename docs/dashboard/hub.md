@@ -99,15 +99,16 @@ The Hub is being rebuilt page by page (the setting `dashboard.hub.react`, on by 
 
 **Check it worked:** open `/hub#status=open` and then a Task page: both show the side menu with **Search**, **Hub** and **Tasks**, and no second menu under it.
 
-### On this Mac: your Claude Code sessions
+### On this Mac: your Claude Code, Codex and Gemini CLI sessions
 
-Under the agents, **On this Mac** lists the Claude Code sessions you opened on this machine, in any terminal: one row per session, named by its folder, with its state (**Working**, **Answered** or **Open**) and the time of its last activity. AgentX's own runs are not listed here: they show as agents. The group shows only when a session is open, for the owner.
+Under the agents, **On this Mac** lists the Claude Code, Codex and Gemini CLI sessions you opened on this machine, in any terminal: one row per session, named by its folder, with its tool, its state (**Working**, **Answered** or **Open**) and the time of its last activity. AgentX's own runs are not listed here: they show as agents. The group shows only when a session is open, for the owner.
 
-1. **Install the hooks once:** run `agentx attach install` on the machine (again after an upgrade, so the hooks tell AgentX's own runs apart). Sessions show from their next prompt.
+1. **Install the hooks once:** run `agentx attach install` on the machine (again after an upgrade, so the hooks tell AgentX's own runs apart). For Codex and Gemini CLI sessions too, add `--codex` and `--gemini`: these hooks only report status and never answer the session. Codex asks you once, in Codex, to trust the new hooks. Sessions show from their next prompt. `agentx attach uninstall --codex --gemini` takes them out again.
 2. **Open a session:** select its row. The centre shows what you asked in that terminal and the final answer to each, with the folder and model on top and **View only** in the bar. Its steps, files and terminal output are not shown; AgentX reads only what the hooks send, never the session's files.
-3. **Talking to a session** from the Hub is not there yet; type in its terminal.
+3. **Switch in one step:** in a chat, select the agent's name in the bar. The list holds the agents and, under **On this Mac**, the open sessions; pick one to open it.
+4. **Talking to a session** from the Hub is not there yet; type in its terminal.
 
-**Check it worked:** in a terminal, start `claude` in a project folder and ask it something. Within 5 seconds the folder shows under **On this Mac** as **Working**, then **Answered** when the reply ends.
+**Check it worked:** in a terminal, start `claude` (or `codex`, or `gemini`) in a project folder and ask it something. Within 5 seconds the folder shows under **On this Mac** as **Working**, with the tool's name, then **Answered** when the reply ends.
 
 **If something is wrong:** no group at all means no session sent a hook: run `agentx attach install` and start a new session. A session that ended, or had no activity for 12 hours, leaves the list.
 
@@ -212,7 +213,7 @@ Automations only shows. To add, change or turn off a schedule, use [Settings ›
 
 ### Waiting on you in the shell
 
-**Waiting on you** lists what waits on you: decisions and approvals your agents asked for, and requests whose agent asked you a question. It is the same list, with the same count, as **Waiting on you** in the old Hub, the phone app's Desk and the daily digest. Items on one topic (the same issue or project, or a name two titles share) sit under one header, and a line above says how many items and topics there are. An item asked twice shows once and says how many times; your answer goes to each. A one-time schedule whose time has passed is not on the list: it stays with the agent that asked, to withdraw or ask again with a new time, and a line under the list says how many went back. Its address is `/hub#page=home&pane=waiting`.
+**Waiting on you** lists what waits on you: decisions and approvals your agents asked for, and requests whose agent asked you a question. It is the same list, with the same count, as **Waiting on you** in the old Hub, the phone app's Desk and the daily digest. Items on one topic (the same issue or project, or a name two titles share) sit under one header, and a line above says how many items and topics there are. An item one agent asked twice shows once and says how many times; your answer goes to each. The same title from two agents stays two rows. A one-time schedule whose time has passed is not on the list: it stays with the agent that asked, to withdraw or ask again with a new time. That agent is told so once. A line under the list says how many went back. Its address is `/hub#page=home&pane=waiting`.
 
 ![Waiting on you: each item with its kind, its question, who asked and how long ago](/screenshots/hub-automations/waiting.png)
 

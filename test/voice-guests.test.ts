@@ -80,6 +80,7 @@ function threeWay(o: { heard: string[]; answers: Record<string, string[]>; over?
     usage: usage(),
     log: (l) => logs.push(l),
     random: () => 0,
+    endpointer: { endMs: 800 }, // the 900 ms of quiet in talk() ends a turn (#3312 made 2 s the default)
     ...o.over,
   })
   const nadia: VoiceGuest = { id: "marketing-agent", name: "Nadia", mentions: [], speak: voice("marketing-agent", spoken) }
@@ -119,6 +120,21 @@ describe("TalkRoom: each agent hears what it missed", () => {
     expect(nadia[1].text).toBe("Mirage first. Nadia, your view?")
     expect(r.catchUp("marketing-agent")).toEqual([])
     expect(roomNote(nadia, (a) => (a === "pm-agent" ? "Hakim" : a))).toBe('[Said in this talk since your last turn: The owner: "Hakim, what is the plan?" Hakim: "Mirage first. Nadia, your view?"]')
+  })
+
+  it("the owner's words are never cut nor pushed out of the note; the others' lines are (#3311)", () => {
+    const r = new TalkRoom()
+    const long = `Hakim, ${"the offer page needs the price and the preview first, ".repeat(12)}then the box.`
+    r.add(OWNER, long, "pm-agent")
+    for (let i = 0; i < 20; i++) {
+      r.add("pm-agent", `Line ${i}.`)
+      r.add("ops-agent", `Note ${i}.`)
+    }
+    const lines = r.catchUp("marketing-agent")
+    expect(lines[0]).toMatchObject({ who: OWNER, text: long })
+    expect(lines).toHaveLength(12)
+    expect(lines.at(-1)!.text).toBe("Note 19.")
+    expect(roomNote(lines, (a) => a)).toContain(`The owner: "${long}"`)
   })
 })
 
@@ -176,9 +192,83 @@ describe("a guest in the Claude voice talk (#3075)", () => {
     expect(spoken.slice(0, 4).map((x) => x.who)).toEqual(["pm-agent", "pm-agent", "marketing-agent", "marketing-agent"])
     expect(overlaps(spoken)).toBe(false)
     expect(asked[1]).toMatchObject({ agent: "marketing-agent" })
-    expect(asked[1].message).toContain("[Hakim handed you the word. Answer in the talk.]")
+    expect(asked[1].message).toContain("[Hakim handed you the word. Answer in the talk; the owner's own words come first.]")
     expect(asked[1].message).toContain("Who should hear first, Nadia?")
     expect(logs.some((l) => l.includes("pm-agent handed the word to marketing-agent"))).toBe(true)
+    s.stop("close_requested")
+  })
+
+  it("on a pass turn the guest gets the owner's exact words before the host's answer, and the log counts them (#3311 AC1, AC3)", async () => {
+    const owner = `Hakim, ${"we sell the full video for forty-nine dollars after a free preview, ".repeat(8)}and Nadia leads it.`
+    const { s, orb, spoken, asked, nadia, logs } = threeWay({
+      heard: [owner],
+      answers: { "pm-agent": ["Agreed. Nadia, what goes in the first email?"], "marketing-agent": ["The preview link and the price."] },
+    })
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => spoken.some((x) => x.who === "marketing-agent"))
+    const toNadia = asked.find((a) => a.agent === "marketing-agent")!.message
+    const ownerAt = toNadia.indexOf(`The owner: "${owner}"`)
+    expect(ownerAt).toBeGreaterThan(-1)
+    expect(toNadia.indexOf('Hakim: "Agreed. Nadia, what goes in the first email?"')).toBeGreaterThan(ownerAt)
+    expect(logs).toContainEqual(expect.stringMatching(/turn \d+ marketing-agent room note: owner 1, others 1$/))
+    // The log line counts, it never holds the words.
+    expect(logs.some((l) => l.includes("room note") && l.includes("forty-nine"))).toBe(false)
+    s.stop("close_requested")
+  })
+
+  it("work a guest's pass turn hands over carries the owner's words, not only the talk model's brief (#3311 AC2)", async () => {
+    const briefs: Array<{ agent: string; brief: string }> = []
+    const { s, orb, nadia } = threeWay({
+      heard: ["Hakim, draft the first email at forty-nine dollars."],
+      answers: {
+        "pm-agent": ["On it. Nadia, can you write it?"],
+        "marketing-agent": ["I will draft it now.\nHANDOFF: Draft the first outreach email."],
+      },
+      over: { talkModel: "claude-haiku-5-5", work: async (agent, brief) => { briefs.push({ agent, brief }); return "" } },
+    })
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => briefs.length === 1)
+    expect(briefs[0].agent).toBe("marketing-agent")
+    expect(briefs[0].brief).toContain("Draft the first outreach email.")
+    expect(briefs[0].brief).toContain('"Hakim, draft the first email at forty-nine dollars."')
+    s.stop("close_requested")
+  })
+
+  it("words carried into the next turn go in the room once (#3311)", async () => {
+    let release!: () => void
+    const asked: Array<{ agent: string; message: string }> = []
+    const { s, orb, nadia, spoken } = threeWay({
+      heard: ["Hakim, the price is", "forty-nine dollars."],
+      answers: {},
+      over: {
+        ask: async (agent, message, on, signal) => {
+          asked.push({ agent, message })
+          // Hakim's first run waits: the owner goes on before a word of it.
+          if (asked.length === 1) {
+            await new Promise<void>((r) => { release = r; signal.addEventListener("abort", () => r()) })
+            return ""
+          }
+          const text = agent === "pm-agent" ? "Agreed. Nadia, does it work?" : "It works."
+          on.onText(text)
+          return text
+        },
+      },
+    })
+    await s.start()
+    s.addGuest(nadia)
+    talk(orb)
+    await until(() => !!release)
+    talk(orb) // more words before Hakim said anything: answered together
+    await until(() => spoken.some((x) => x.who === "marketing-agent"))
+    release()
+    const toNadia = asked.find((a) => a.agent === "marketing-agent")!.message
+    expect(toNadia.split("the price is").length - 1).toBe(1)
+    expect(toNadia).toContain('The owner: "Hakim, the price is"')
+    expect(toNadia).toContain('The owner: "forty-nine dollars."')
     s.stop("close_requested")
   })
 
@@ -230,7 +320,7 @@ describe("a guest in the Claude voice talk (#3075)", () => {
       },
       cancel: (a) => cancelled.push(a),
       speak: async () => {},
-      usage: usage(), log: () => {},
+      usage: usage(), log: () => {}, endpointer: { endMs: 800 },
     })
     await s2.start()
     s2.addGuest(slowNadia)

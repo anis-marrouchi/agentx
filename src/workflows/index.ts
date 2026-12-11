@@ -36,7 +36,7 @@ export { startWorkflowTriggers, type CronTriggerOptions } from "./triggers"
 export { PollTriggers, pollConfigSchema, parsePollItems, type PollConfig, type PollTriggersOptions } from "./poll"
 export * as correlator from "./correlator"
 export { TimerService, timerRecordSchema, type TimerRecord, type TimerCallback, type TimerServiceOptions } from "./timers"
-export { SignalBus, matchesSignal, type SignalEmission, type SignalHandler } from "./signals"
+export { matchesSignal, type SignalEmission } from "./signals"
 export {
   parseYamlWorkflow,
   desugarFlow,

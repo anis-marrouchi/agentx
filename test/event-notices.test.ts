@@ -158,7 +158,10 @@ describe("standard event set", () => {
   it("names the shared cues, each a valid event name", () => {
     expect(STANDARD_EVENT_NAMES).toEqual(expect.arrayContaining(["pr.ready", "deploy.done", "job.blocked", "article.posted"]))
     const bus = new TypedEventBus()
-    for (const name of STANDARD_EVENT_NAMES) expect(publishNamedEvent(bus, { name }, new Set()).ok).toBe(true)
+    // `pr.merge_ready` is the daemon's own to send (#3194 S1).
+    for (const name of STANDARD_EVENT_NAMES) {
+      expect(publishNamedEvent(bus, { name }, new Set(), null, Date.now(), { system: name === "pr.merge_ready" }).ok, name).toBe(true)
+    }
     expect(standardEventsLine()).toContain("`pr.ready`")
   })
 })

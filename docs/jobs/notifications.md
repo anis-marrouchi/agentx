@@ -271,11 +271,26 @@ agentx notify --drop <id>     # remove one held message without sending it
 - A message must read in about ten seconds: the title can be up to 120 characters and the message up to 300, counting the To do line. A longer one is not sent. The command says why and exits with an error, so the agent or script that sent it can shorten it. AgentX never cuts it.
 - A title must say what the notice is in words. A title that is only a reference, such as `#402`, `group/project#402`, a link, a commit hash or a request id, is not sent; put the reference in the message instead. A short plain title such as `Backups` is fine, and so is a reference next to words, such as `Login fix ready (#402)`.
 
+### Send a picture or a file from an agent
+
+An agent sends a file with the `agentx_send` tool: it sets `file` to a local path or an `https` address, and `text` becomes the caption.
+
+```json
+{ "channel": "telegram", "chatId": "123456789", "file": "~/renders/courtyard-v3.png", "text": "The courtyard, third version" }
+```
+
+- On Telegram and WhatsApp, `.jpg`, `.png` and `.webp` go as a photo, video and audio files as such, and anything else as a document. A relative path is read from the agent's own folder.
+- A missing file is not sent: the agent gets `File not found: <path>`.
+- Scripts post the same body to `POST /send`.
+- The file passes the same checks as a text message (see [Told once](#6-told-once-and-the-daily-digest)). When another agent already sent you the same file, it is not sent again.
+- Agents never call a channel's bot API directly, for example with `curl` to `api.telegram.org`: that skips these checks.
+
 ## 6. Told once, and the daily digest
 
 Every message that goes to your own addresses passes one check first, whether an agent, a script or AgentX itself sent it. Your own addresses are the phone app (`push`), ntfy, and any private chat you list in `notifications.told.addresses`. AgentX writes down what it told you, which request it belongs to and on which channel.
 
 - **Told once.** A notice from AgentX itself or from `agentx notify` that you already got is not sent again, on any of these channels. With a `--key`, "already" means within `notifications.told.repeatWindowHours` (24 by default). Without one, the same words count as the same notice for up to 20 hours, so a daily report still arrives every day. An agent's answer to you is never held back as a repeat, and an urgent message always goes.
+- **Not told twice by two agents.** When an agent sends you the same file, or nearly the same words, that another agent sent you in the last `repeatWindowHours`, it is not sent. The agent gets the reason instead, for example `Not sent: the owner was already told this by pm-agent at 13:09 UTC on telegram (84% the same words)`. If its message has news you do not have yet, it sends it again with `new: true`. This covers your own addresses and the chats in `notifications.told.record`. An agent repeating itself and a reply to your own message always go. Set `notifications.told.otherAgents` to `shadow` to only log what would be refused, or `off`.
 - **System reminders wait for the digest.** "Not finished" for a request that stopped, a missing voice, or a channel that stopped working is not sent as a notification of its own. The request is on your Desk at once. The reminder is added as one line to the daily digest (`approvals.digest`, 09:00 by default), for example: `6 notices held for this digest: Not finished ×5 (Check the invoices batch, …); WhatsApp stopped reconnecting.` This needs the digest on and a place to send it: `approvals.digest.destination` or `notifications.destination`. Without one, reminders are sent at once as before, so none is lost.
 - **A daily cap.** At most 15 messages reach you in any 24 hours (`notifications.told.dailyCap`). Past that, a message is not sent on its own: it waits for the next digest, where it is one line with the reminders. The same item kept back twice is named once. Urgent messages and replies to your own messages always go and do not count. With no digest destination nothing is kept back. Set `0` for no cap.
 - **One or two lists a day.** The digest goes at `approvals.digest.time`. Set `approvals.digest.secondTime` (for example `"17:00"`) for a second list the same day, so what the cap kept back since the morning waits half a day, not a whole one.
@@ -305,6 +320,8 @@ AgentX also writes down whether a message reached you. Each message that went ou
 AgentX also keeps where you were last seen: the phone app, its Desk tab, and each chat you wrote from. `curl -s http://127.0.0.1:18800/owner/presence` shows this, with how long this computer has been idle (Mac only), whether Focus is on and whether you are in a call.
 
 It also names your **main channel**, the one place you are on now: a live voice talk while one is open, else the desktop or the phone app if you used one in the last 10 minutes (the more recent one), else Telegram. An agent that sends you a message with `agentx_send` is told this main channel in the answer.
+
+An agent that has something for you sends it with `agentx_send` and channel `owner`, with no chat. AgentX picks where it goes from your main channel. A voice talk, the desktop and Telegram send it to Telegram, and in a voice talk the agent you are talking with reads the text out at a pause. The phone app gets it as a push. A picture or file never goes to the push, because a push cannot carry one, so it goes to Telegram. A file on this Mac is uploaded, and only to your own chats: to any other chat it is refused (an https link still works). Your addresses for this are the reach ladder (or your told channels and addresses), then your chats with agents in `notifications.told.record`, so a config with only `told.record` set still reaches your Telegram chat. A Telegram address without a chat id (`telegram:default`) takes your Telegram chat from that list, or is left out. The agent's answer says where its message went.
 
 **A message during a voice talk is said in the talk.** While you talk live with an agent, a plain text message another agent sends to one of your own addresses is not sent there. The agent you are talking with says it at the next pause, never over you and never over its own answer, and the message counts as seen (`seenVia: "voice"`). If the talk ends before it is said, it is sent where it was addressed, as it was, and stays unseen until you open it. A message too long to say (over 600 characters) or with a link is said at the pause *and* sent where it was addressed, so you have the full text; it counts as seen once said. A message with a file, buttons or a poll is sent as usual. The agent you are talking with is not held back: its own messages to you, like a link you asked for on Telegram, are sent as usual.
 

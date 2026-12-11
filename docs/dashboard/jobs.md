@@ -48,10 +48,10 @@ Each row has:
 - **The job's name:** its headline, written by whoever asked. An agent writes it with the `headline` field of `agentx_send_agent`. A message that opens with "About the subject:" uses that subject. Otherwise the daemon writes a short one with a small model call within a few minutes, for open jobs opened in the last 7 days, a few per pass. A call that fails or times out is tried again an hour later, at most three calls per job. A job with no headline yet takes the headline of the job it was handed from, or of a hand-off it made. With neither, it takes the daemon's tag (for example **Event: task:completed from Coder** or **GitHub PR #2900 CI FAILED**) or the whole message when it is 80 characters or less, or the message's first line when that line is 3 words or more and 80 characters or less. Any other job reads **Untitled job from** and the name of whoever asked, in grey, so the gap shows and is counted. The page never cuts the start of the message into a title.
 - **The status line:** the main thing on the row. See [What the status line means](#what-the-status-line-means).
 - **Who asked and who owes it:** for example `PM → Coder`. Each agent goes by the name the side menu shows; its id is in the tooltip. "you" is you, and an agent on another machine reads, for example, "DevOps on clawd".
-- **What would move it:** on a blocked, waiting-on-you or stalled job, one more line, for example "Moves when you answer Coder.".
+- **What would move it:** on a blocked, waiting or stalled job, one more line, for example "Moves when you answer Coder.". A job that waits on someone other than you names what wakes it, for example "Wakes when DevOps answers, or a person comments on or labels noqta/agentx#12; else it looks again at 18:00.". It can be an answer to one of its hand-offs, a job it handed out that ends, or a comment or label on its GitLab issue or merge request, or on one its waiting line names. When nothing wakes it, the line reads "No event wakes it: it looks again at …" (or "has no check time"). The page reads this from the same records the daemon uses to wake the job, so the two always agree; nothing new is stored.
 - **The door.**
 - **The home:** a link to the issue or merge request, when the job has one.
-- **Updated:** how long ago the job last moved. The full local time is in the tooltip.
+- **Last move:** the job's latest change of state, what made it and how long ago, for example "Waiting, by Coder 5 min ago" or "Sleeping, woken by a comment on noqta/agentx#12 2 min ago". What made it is the agent that owes the job when its own run stated it, the person who opened or closed it, "woken by …" when an event woke it, "no word from its run" when the daemon marked it stalled, or "by AgentX" otherwise. A job with no move recorded shows **updated** and how long ago it last changed. The full local time is in the tooltip.
 - **Your request:** a tag on a job that you asked for yourself. **See it in Requests** opens **Waiting on you** on its **Requests** chip, where you can answer or close it.
 - **Handed to:** when the job handed work to another agent and that job is on the list too, the hand-off is not a row of its own. It is one line under the row, **Handed to** and the agent's name, with its status line. Select the name to open it. A hand-off of a hand-off sits under the same row. The one you opened keeps a row of its own while it is open.
 
@@ -189,7 +189,8 @@ When the daemon has no job with that id, `GET /jobs/<id>` answers `404` with `le
 5. **Terminal:** run `curl -s "http://127.0.0.1:18800/jobs?state=all"`. The same job is in `jobs`, with the same `status`.
 6. **Browser:** a row has a name; **Untitled job from …** in grey only for a job with no message. No row starts with `[Job state]` or `[agentx:`, and no status line shows a time like `2026-12-04T15:59:59Z` or `… UTC`.
 7. **Browser:** a hand-off whose parent is on the list shows as a **Handed to** line under that row, not as a row of its own.
-8. **Browser:** with `requests.dueTimes.mode` set to `"shadow"`, select **Refresh** on the Jobs page. The **Queue** block lists each agent that has open work.
+8. **Browser:** a job waiting on another agent has a line under it that starts with "Wakes when" or "No event wakes it", and each row ends with its last move, for example "Working, by Coder 2 min ago".
+9. **Browser:** with `requests.dueTimes.mode` set to `"shadow"`, select **Refresh** on the Jobs page. The **Queue** block lists each agent that has open work.
 
 ## If something is wrong
 

@@ -237,10 +237,12 @@ export interface WaitingEntry { item: WaitingItem; copies: WaitingItem[] }
 
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}#]+/gu, " ").trim()
 
-/** Two items are the same when they are the same kind and say the same
- *  thing: the same title, or the same home with the same question. */
+/** Two items are the same when they are the same kind from the same agent
+ *  and say the same thing: the same title, or the same home with the same
+ *  question. Two agents asking the same title are two rows: one answer must
+ *  not reach an agent that did not ask (#3275 PR 3). */
 function sameKey(i: WaitingItem): string {
-  return `${i.kind}|${flat(i.title)}`
+  return `${i.kind}|${i.agent ?? ""}|${flat(i.title)}`
 }
 
 /** The items, each asked once: copies fold into the first (oldest) one. */
@@ -248,7 +250,7 @@ export function collapseSame(items: WaitingItem[]): WaitingEntry[] {
   const out: WaitingEntry[] = []
   const at = new Map<string, WaitingEntry>()
   for (const i of items) {
-    const keys = [sameKey(i), ...(i.home && i.ask ? [`${i.kind}|${i.home}|${flat(i.ask)}`] : [])]
+    const keys = [sameKey(i), ...(i.home && i.ask ? [`${i.kind}|${i.agent ?? ""}|${i.home}|${flat(i.ask)}`] : [])]
     const hit = keys.map((k) => at.get(k)).find(Boolean)
     if (hit) { hit.copies.push(i); for (const k of keys) at.set(k, hit); continue }
     const e: WaitingEntry = { item: i, copies: [] }

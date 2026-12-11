@@ -8,6 +8,7 @@ import {
   userSettingsPath,
   configuredDaemonPort,
 } from "@/attach/install"
+import { installOtherHooks, otherHooksInstalled, uninstallOtherHooks, type OtherTool } from "@/attach/install-other"
 import { resolveDaemonRoot } from "@/utils/daemon-root"
 import { DELIVERY_MODES, isDeliveryMode, type AttachSession, type DeliveryMode } from "@/attach"
 
@@ -265,6 +266,9 @@ attach
           ? `${chalk.green("✓")} Attach hooks installed  ${chalk.gray(userSettingsPath())}`
           : `${chalk.yellow("!")} Attach hooks not installed — run ${chalk.cyan("agentx attach install")}`,
       )
+      for (const tool of ["codex", "gemini"] as const) {
+        if (otherHooksInstalled(tool)) console.log(`${chalk.green("✓")} ${toolName(tool)} status hooks installed`)
+      }
       console.log()
 
       const { bound, watching, idle } = groupSessions(sessions)
@@ -297,6 +301,8 @@ attach
   .option("--path <file>", "settings file to patch (default: ~/.claude/settings.json)")
   .option("--no-guard", "skip the PreToolUse guard hook (not recommended)")
   .option("--root <dir>", "daemon folder the guard reads its rules from (default: the folder the daemon runs in)")
+  .option("--codex", "also add status-only hooks to ~/.codex/hooks.json, so Codex sessions show in the Hub")
+  .option("--gemini", "also add status-only hooks to ~/.gemini/settings.json, so Gemini CLI sessions show in the Hub")
   .action((opts) => {
     try {
       const root = opts.root ? resolve(opts.root) : resolveDaemonRoot()
@@ -324,6 +330,14 @@ attach
           ),
         )
       }
+      for (const tool of chosenTools(opts)) {
+        const o = installOtherHooks(tool, port)
+        console.log(
+          `${chalk.green("✓")} ${o.changed ? "Installed" : "Already up to date:"} ${toolName(tool)} status hooks in ${chalk.gray(o.path)}`,
+        )
+        console.log(chalk.gray(`  Events: ${o.events.join(", ")} → 127.0.0.1:${port} (status only, never answers the session)`))
+        if (tool === "codex") console.log(chalk.gray("  Codex asks you to trust a new hook once, in Codex itself."))
+      }
       console.log()
       console.log(`Next: ${chalk.cyan("agentx attach <agent>")} inside a Claude Code session.`)
     } catch (e: any) {
@@ -337,8 +351,16 @@ attach
   .description("remove the attach hooks from ~/.claude/settings.json")
   .option("--path <file>", "settings file to patch (default: ~/.claude/settings.json)")
   .option("--remove-guard", "also remove the PreToolUse guard hook")
+  .option("--codex", "also remove the Codex status hooks from ~/.codex/hooks.json")
+  .option("--gemini", "also remove the Gemini CLI status hooks from ~/.gemini/settings.json")
   .action((opts) => {
     try {
+      for (const tool of chosenTools(opts)) {
+        const o = uninstallOtherHooks(tool)
+        console.log(o.changed ? `${chalk.green("✓")} Removed ${toolName(tool)} status hooks from ${chalk.gray(o.path)}` : chalk.gray(`No ${toolName(tool)} status hooks to remove.`))
+      }
+      // --codex / --gemini take out only those; the Claude Code hooks stay.
+      if (chosenTools(opts).length) return
       const r = uninstallAttachHooks({ path: opts.path, keepGuard: !opts.removeGuard })
       console.log(
         r.changed
@@ -353,3 +375,12 @@ attach
       process.exit(1)
     }
   })
+
+/** The tools named with --codex / --gemini (#2109 S2). */
+function chosenTools(opts: { codex?: boolean; gemini?: boolean }): OtherTool[] {
+  return [opts.codex ? "codex" : null, opts.gemini ? "gemini" : null].filter((t): t is OtherTool => t !== null)
+}
+
+function toolName(tool: OtherTool): string {
+  return tool === "codex" ? "Codex" : "Gemini CLI"
+}

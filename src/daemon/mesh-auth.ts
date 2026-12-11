@@ -56,6 +56,8 @@ export function isMeshGatedPath(path: string): boolean {
     /^\/agents\/[^/]+\/workspace$/.test(path) ||
     // The Git project an agent works in, read only (#2455).
     /^\/agents\/[^/]+\/project$/.test(path) ||
+    // An agent's standing listeners and its newest wakes (#3194 B3).
+    /^\/agents\/[^/]+\/listeners$/.test(path) ||
     // An agent sets its own profile picture (#1425): it shows on every page.
     path === "/api/agent-picture" ||
     // Approvals list held memory facts and draft wiki articles, and a card
@@ -167,6 +169,8 @@ export function isControlPost(path: string): boolean {
     path === "/mesh/announce" ||
     // A named event that can wake agents here (#1284).
     path === "/events" ||
+    // An agent's standing listener, which can wake it (#3194 B3).
+    /^\/agents\/[^/]+\/listeners$/.test(path) ||
     // AgentX Voice's settings window: rewrites agentx.json, and speaks.
     path === "/voice/settings" || path === "/voice/preview" ||
     // Settings › Voice's Test opens a paid Qwen Live session (#2796).

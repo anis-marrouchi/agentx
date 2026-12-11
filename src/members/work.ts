@@ -89,7 +89,7 @@ export function workOf(db: Database.Database, personId: string, opts: { now?: nu
   const toItem = (r: any): WorkItem => ({
     id: r.id, state: r.state, agentId: r.agent_id, text: r.text, channel: r.channel, chatId: r.chat_id,
     createdAt: r.created_at, updatedAt: r.updated_at, closedAt: r.closed_at ?? null,
-    question: r.question ?? null, attentionReason: r.attention_reason ?? null, evidence: r.evidence ?? null,
+    question: r.question ?? null, attentionReason: r.attention_reason ?? (r.state === "waiting_owner" ? r.due_line ?? null : null), evidence: r.evidence ?? null,
     where: { label: whereLabel(r.channel, r.chat_id), url: opts.linkFor?.(r.channel, r.chat_id) ?? null },
   })
   const open = ready ? (db.prepare(

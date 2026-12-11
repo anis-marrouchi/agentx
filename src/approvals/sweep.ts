@@ -1,7 +1,7 @@
 import { cardsAwaitingAgentNotice, expireCards, markAgentNotified, verdictMessage, type DecisionCard } from "./cards"
-import type { InboxContext } from "./inbox"
+import { listInbox, type InboxContext, type InboxItem } from "./inbox"
 import { readOwnerList, type OwnerList } from "@/desk/owner-list"
-import { readInboxState, recordDigest } from "./state"
+import { readInboxState, recordDigest, writeInboxState } from "./state"
 import type { PopupRunnerSettings } from "./popup-runner"
 import type { CheckinSettings } from "./checkin"
 import { HUB_NAME, HUB_NEEDS_YOU } from "@/daemon/ui/hub-name"
@@ -12,7 +12,9 @@ import { HUB_NAME, HUB_NEEDS_YOU } from "@/daemon/ui/hub-name"
 //   1. Expiry: a pending card past `expires` gets its `if_silent` applied.
 //   2. Tell the agent: every decided or expired card is sent to the agent
 //      that raised it, once. Decisions made in the CLI or the dashboard
-//      (other processes) reach the agent through here too.
+//      (other processes) reach the agent through here too. A one-time
+//      schedule whose time passed unanswered leaves the owner's list, and
+//      the agent that asked is told so once (#3275).
 //   3. Digest: at most one message a day to the operator, with the count
 //      and the most urgent item. Never one message per card. The count is
 //      the owner's one list (desk/owner-list.ts, #1138 step C), the same
@@ -58,6 +60,9 @@ export interface SweepDeps {
    *  applies the operator's answer before the owner is told. Idempotent;
    *  a failure is retried at the job's next fire. */
   applyCronGoal?: (card: DecisionCard) => Promise<unknown>
+  /** A short turn on the agent whose one-time schedule's time passed
+   *  before the owner answered (#3275): told once, never on the owner's list. */
+  tellPassed?: (agentId: string, text: string, key: string) => Promise<void>
   /** Told about every decided or expired card, once (open requests, #356). */
   onCardResult?: (card: DecisionCard) => void
   /** Where the operator opens the inbox, for the digest. */
@@ -156,6 +161,49 @@ async function tellForwardedCard(card: DecisionCard, deps: SweepDeps, now: numbe
   }
 }
 
+/** What the agent hears when its one-time schedule's time passed unanswered. */
+export function passedMessage(item: Pick<InboxItem, "key" | "title" | "detail">): string {
+  const id = item.key.replace(/^schedule:/, "")
+  return [
+    `Your request for the one-time schedule "${id}" (${item.title}) was not answered before its time passed.`,
+    `It is off the owner's list now and is yours to settle: if it is still needed, ask again with a new time; if not, remove it (agentx_schedule delete "${id}").`,
+  ].join(" ")
+}
+
+/** Tell each agent, once, that its passed one-time schedule left the
+ *  owner's list (#3275). Marked first, like a card's notice: a turn that
+ *  hangs must not tell it twice. A request raised again with a new time is
+ *  told again. Keys no longer passed are forgotten. Returns how many were told. */
+async function tellPassedSchedules(deps: SweepDeps): Promise<number> {
+  const { ctx, settings, log } = deps
+  if (!settings.notifyAgent || !deps.tellPassed) return 0
+  const passed = listInbox(ctx, { kinds: ["schedule"] }).items.filter((i) => i.passed)
+  const state = readInboxState(ctx.root)
+  const before = state.passedTold ?? {}
+  const told: Record<string, string> = {}
+  const due: InboxItem[] = []
+  for (const i of passed) {
+    told[i.key] = i.created_at
+    if (before[i.key] !== i.created_at) due.push(i)
+  }
+  const changed = due.length > 0 || Object.keys(before).some((k) => !(k in told))
+  if (changed) writeInboxState(ctx.root, { ...state, passedTold: told })
+  let n = 0
+  for (const i of due) {
+    if (deps.hasAgent && !deps.hasAgent(i.raised_by)) {
+      log(`[approvals] ${i.key}: agent "${i.raised_by}" isn't on this node; passed schedule not told`)
+      continue
+    }
+    try {
+      await deps.tellPassed(i.raised_by, passedMessage(i), i.key)
+      n++
+    } catch (e: any) {
+      log(`[approvals] couldn't tell ${i.raised_by} that ${i.key} passed: ${e?.message ?? e}`)
+    }
+  }
+  return n
+}
+
 export async function runApprovalsSweep(deps: SweepDeps): Promise<SweepResult> {
   const { ctx, settings, log } = deps
   const now = ctx.now ?? Date.now()
@@ -211,6 +259,13 @@ export async function runApprovalsSweep(deps: SweepDeps): Promise<SweepResult> {
     }
   } catch (e: any) {
     log(`[approvals] agent notices failed: ${e?.message ?? e}`)
+  }
+
+  try {
+    const told = await tellPassedSchedules(deps)
+    if (told) { result.notified += told; log(`[approvals] told ${told} agent(s) their one-time schedule passed`) }
+  } catch (e: any) {
+    log(`[approvals] passed schedule notices failed: ${e?.message ?? e}`)
   }
 
   try {

@@ -21,8 +21,18 @@ export type RunStateEvent =
   | { kind: "asked" }
   | { kind: "stalled"; reason: string }
 
+/** A `when` that means there is nothing to wait for. */
+const AT_ONCE = /^(?:(?:right )?now|immediately|at once|asap)\.?$/i
+
+export interface DeclareOptions {
+  /** A continue that names no time has nothing to wait for: its wake is
+   *  due now (#3194 B5). Off: it waits DEFAULT_STATE_WAIT_MS, as before.
+   *  `events.jobResume`, default on. */
+  resumeNow?: boolean
+}
+
 /** The declaration the job store takes for a state a run gave. */
-export function toDeclaration(s: RunJobState, now: number): JobDeclaration {
+export function toDeclaration(s: RunJobState, now: number, { resumeNow = true }: DeclareOptions = {}): JobDeclaration {
   const at = (v: string | undefined) => {
     const t = parseDue(v, now)
     return typeof t === "number" ? t : now + DEFAULT_STATE_WAIT_MS
@@ -30,8 +40,15 @@ export function toDeclaration(s: RunJobState, now: number): JobDeclaration {
   switch (s.state) {
     case "done": return { state: "done", proof: s.proof }
     case "blocked": return { state: "blocked", why: s.why }
-    // A lean wake's hand-over (#2891 cut 2) is woken at once, whatever time it names.
-    case "continue": return { state: "continue", wakeAt: wantsFullRun(s.left) || wantsFullRun(s.when) ? now : at(s.when), note: s.when && typeof parseDue(s.when, now) !== "number" ? `${s.left} (${s.when})` : s.left }
+    case "continue": {
+      // A lean wake's hand-over (#2891 cut 2) is woken at once, whatever
+      // time it names. So is a continue with no time (#3194 B5). A time it
+      // names is kept; words that name a later one ("tonight") wait the
+      // default.
+      const atOnce = wantsFullRun(s.left) || wantsFullRun(s.when)
+        || (resumeNow && (!s.when || AT_ONCE.test(s.when.trim())))
+      return { state: "continue", wakeAt: atOnce ? now : at(s.when), note: s.when && typeof parseDue(s.when, now) !== "number" ? `${s.left} (${s.when})` : s.left }
+    }
     case "waiting": return { state: "waiting", on: s.on, until: at(s.until), ...(s.until && typeof parseDue(s.until, now) !== "number" ? { note: `until ${s.until}` } : {}) }
   }
 }
@@ -55,13 +72,14 @@ export function recordRunState(
   runIds: Array<string | undefined>,
   ev: RunStateEvent,
   now: number,
+  opts: DeclareOptions = {},
 ): string | null {
   const ids = runIds.filter((id): id is string => !!id)
   const job = ids.map((id) => store.byRun(id)).find((j) => !!j)
   if (!job) return null
   if (ev.kind === "asked") store.markStateAsked(job.id, now)
   else if (ev.kind === "stated") {
-    const d = toDeclaration(ev.state, now)
+    const d = toDeclaration(ev.state, now, opts)
     store.declare(job.id, ev.inferred ? inferredDeclaration(d) : d, { runId: ids[0], now })
   }
   else if (store.markStalled(job.id, ev.reason, now)) {

@@ -21,6 +21,9 @@ export interface InboxState {
   passAt?: string
   /** Inbox keys the operator asked to see again in the Mac popup. */
   wanted?: string[]
+  /** Passed one-time schedules whose agent was told (#3275): inbox key →
+   *  the request time it was told about, so a new request is told again. */
+  passedTold?: Record<string, string>
 }
 
 function stateFile(root: string): string {
@@ -36,6 +39,7 @@ export function readInboxState(root: string): InboxState {
       ...(raw?.popped && typeof raw.popped === "object" ? { popped: raw.popped } : {}),
       ...(typeof raw?.passAt === "string" ? { passAt: raw.passAt } : {}),
       ...(Array.isArray(raw?.wanted) ? { wanted: raw.wanted.filter((k: unknown) => typeof k === "string") } : {}),
+      ...(raw?.passedTold && typeof raw.passedTold === "object" ? { passedTold: raw.passedTold } : {}),
     }
   } catch {
     return { snoozed: {} }

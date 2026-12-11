@@ -271,6 +271,9 @@ describe("following a plan", () => {
     makePlan()
     expect(api({ action: "step", agentId: "secretary", id: "req-1", step: 2, status: "done", evidence: "x" }).status).toBe(403)
     expect(api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "done", evidence: "" }).status).toBe(409)
+    // Not before the step it waits for (#2150).
+    expect((api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "done", evidence: "v1.2.3 live" }).body as any).error).toMatch(/waits for step 1/)
+    expect(api({ action: "step", agentId: "coder", id: "req-1", step: 1, status: "done", evidence: "merged" }).status).toBe(200)
     expect(api({ action: "step", agentId: "devops", id: "req-1", step: 2, status: "done", evidence: "v1.2.3 live" }).status).toBe(200)
     // A message step is the daemon's to send.
     expect((api({ action: "step", agentId: "coder", id: "req-1", step: 3, status: "done", evidence: "sent" }).body as any).error).toMatch(/daemon sends/)

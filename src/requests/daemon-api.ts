@@ -9,6 +9,7 @@ import type { PlanStore } from "./plan-store"
 import { THREAD_PAGE_MAX, type ThreadStore } from "./thread-store"
 import { DEFAULT_PLAN_SETTINGS, parseSteps, parseWork, planGateOn, planRequiredFor, plansOffFor, type PlanSettings } from "./plans"
 import { reassignStep, reportStep, type StepStatus } from "./plan-sweep"
+import { matchProof } from "./proof-schemas"
 import { parseDescription } from "./headline"
 import type { ProofChecker, ProofCheckOutcome } from "./proof-check"
 import type { ProofClaim } from "./proof-link"
@@ -125,6 +126,9 @@ export interface RequestsApiDeps {
   commitProof?: CommitProofCheck
   /** Opens a done's proof links (proof-check.ts, #2122). Unset: off. */
   proofCheck?: ProofChecker
+  /** What opening a step's pr-merged@1 link showed (#2150): the second
+   *  pass of a step report. */
+  stepMerged?: { url: string; unverified: string | null }
   /** What the proof links showed: the second pass of a done. */
   proofLinks?: { requestId: string; outcome: ProofCheckOutcome | null }
   /** Proof per deliverable and reopen once (close-proof.ts, #692).
@@ -219,6 +223,8 @@ export interface ApiReply {
   /** Set on a done that passed the proof gates while its proof links are
    *  opened (#2122): check them, then call again with the outcome. */
   checkLinks?: { requestId: string; links: string[]; claim: ProofClaim }
+  /** A step's pr-merged@1 link, to open before the step is finished (#2150). */
+  checkMerged?: string
 }
 
 /** Open promises one agent may hold: a runaway loop must not fill the list. */
@@ -470,6 +476,14 @@ async function checkPass(
   caller: CallerProof,
 ): Promise<ApiReply & { verdictGiven?: { requestId: string; result: CheckResult }; linksGiven?: RequestsApiDeps["proofLinks"] }> {
   const first = handleRequestsApi(method, path, body, deps, caller)
+  if (first.checkMerged && deps.proofCheck) {
+    const url = first.checkMerged
+    const outcome = await deps.proofCheck([url], { said: "merged" })
+      .catch((e: any) => ({ refuse: null, verify: { state: "unverified" as const, detail: `the check failed: ${e?.message ?? e}` } }))
+    if (outcome?.refuse) return { status: 409, body: { error: `pr-merged@1: ${outcome.refuse}` } }
+    const unverified = outcome?.verify.state === "unverified" ? outcome.verify.detail : null
+    return handleRequestsApi(method, path, body, { ...deps, stepMerged: { url, unverified } }, caller)
+  }
   if (first.checkLinks && deps.proofCheck) {
     const { requestId, links, claim } = first.checkLinks
     const outcome = await deps.proofCheck(links, claim).catch((e: any) => {
@@ -929,8 +943,20 @@ export function handleRequestsApi(
       if (!Number.isInteger(n) || n < 1) return { status: 400, body: { error: "step needs step: the step's number in the plan (1 is the first)" } }
       const waitUntil = parseWaitUntil(input.waitUntil, status, now)
       if (typeof waitUntil === "string") return { status: 400, body: { error: waitUntil } }
+      // pr-merged@1 (#2150): the proof check (#2122) opens the link first,
+      // in handleRequestsCall, and this pass runs again with what it found.
+      let evidence = str(input.evidence)
+      if (status === "done" && deps.proofCheck && deps.plans.step(request.id, n)?.proofSchema === "pr-merged@1") {
+        const matched = matchProof("pr-merged@1", input.proof)
+        if ("evidence" in matched) {
+          if (deps.stepMerged?.url !== matched.evidence) {
+            return { status: 409, body: { error: "pr-merged@1: the link has not been checked yet" }, checkMerged: matched.evidence }
+          }
+          if (deps.stepMerged.unverified) evidence = [evidence, `[unverified: ${deps.stepMerged.unverified}]`].filter(Boolean).join(" ")
+        }
+      }
       const err = reportStep(store, deps.plans, {
-        requestId: request.id, step: n, status, agentId, evidence: str(input.evidence), note: str(input.note) || str(input.reason), waitUntil,
+        requestId: request.id, step: n, status, agentId, evidence, note: str(input.note) || str(input.reason), waitUntil, proof: input.proof,
       }, now)
       if (err) return { status: /belongs to/.test(err) ? 403 : /no plan|no step/.test(err) ? 404 : 409, body: { error: err } }
       deps.onPlanChange?.()

@@ -281,7 +281,7 @@ Each row has these fields:
 
 | Field | What it means |
 |---|---|
-| `job` | The cron id, the workflow id, or `wake:<kind>`. A chat cannot be named. |
+| `job` | The cron id, the workflow id, or `wake:<kind>`. A single chat cannot be named. `*` matches every run on the row's channel that no other row names, chat runs included (for example all `a2a` runs of an agent). The one run it skips is the wake sent when the owner's words reopen a closed request (`wake:owner-words`). Other runs the owner starts are not skipped: the owner's GitLab mentions and new request runs move to the row's model too. |
 | `channel` | The channel the job runs on, for example `cron`. |
 | `model` | The model its runs use. A model that does not fit the agent's engine is ignored. |
 | `agent` | Optional. Leave it out to match every agent. A row that names the agent wins over one that does not, whatever their order. |
@@ -289,6 +289,8 @@ Each row has these fields:
 | `off` | Optional. Set it, with the reason and date, to stop using the row without deleting it. |
 
 When a run starts, a model named on the task wins, then a row, then the triage rule, then the `task-tier` and `task-edge` seats. A row is not used on the `voice`, `desktop` or `opencode` channels, or for a follow-up while the conversation is still warm: that run keeps the conversation's model.
+
+When several rows fit one run, the first of these wins: an exact row for the agent, an exact row for all agents, a `*` row for the agent, a `*` row for all agents. `agentx routing check` does not apply this order to a `*` row: it counts every run on the row's channel (and agent, if named) except `wake:owner-words`, so runs an exact row also names are counted under both rows. Add the rows' counts with that overlap in mind.
 
 To add a row:
 
@@ -335,7 +337,7 @@ Keep the owner's own words (`wake:owner-words`) and reviews on the agent's own m
 { "channel": "requests", "job": "wake:job", "model": "claude-sonnet-5-5", "since": "2026-12-10T18:00:00Z" }
 ```
 
-**Lean request wakes (#2891 cut 2b).** The same line goes on `plan-nudge`, `pr-due`, `overdue` and `no-due` wakes that a `wake:<kind>` row moves. They run in the request's pick-up chat, whose state the registry does not check, so the daemon reads the hand-over from the run's answer (or the `agentx_job_state` tool) and starts the same wake again at once as `<kind>-full` (`plan-nudge-full`, `pr-due-full`, `overdue-full`, `no-due-full`), on the agent's own model and never held by the wake gate. A lean `job` wake on an owner's request (the `requests` channel) hands over the same way: the daemon writes the `[full run]` state on the job. When a full run starts, the mark comes off the job's note, so a full run that ends with no new state is not woken as a full run again.
+**Lean request wakes (#2891 cut 2b).** The same line goes on `plan-nudge`, `pr-due`, `overdue` and `no-due` wakes that a `wake:<kind>` row moves. They run in the request's pick-up chat, whose state the registry does not check, so the daemon reads the hand-over from the run's answer (or the `agentx_job_state` tool) and starts the same wake again at once as `<kind>-full` (`plan-nudge-full`, `pr-due-full`, `overdue-full`, `no-due-full`), on the agent's own model and never held by the wake gate. A lean `job` wake on an owner's request (the `requests` channel) hands over the same way: the daemon writes the `[full run]` state on the job. Only the lean `job` wake does: the daemon does not read a hand-over from a `job-full` run's end. When a full run starts, the mark comes off the job's note, so a full run that ends with no new state is not woken as a full run again.
 
 The daemon log shows `[<agent>] lean <kind> wake on <model> …` for each lean run. `agentx routing check` lists hand-overs on their own line; they are not redos. To roll back, set the row's `off` or delete it: no restart is needed.
 

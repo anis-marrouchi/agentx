@@ -2,6 +2,161 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.427.0](https://github.com/anis-marrouchi/agentx/compare/v0.426.0...v0.427.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** a signal.wait gets a signal logged before a stop ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194)) ([#3325](https://github.com/anis-marrouchi/agentx/issues/3325)) ([f04965d](https://github.com/anis-marrouchi/agentx/commit/f04965d14960fb606e1c262db09e0b1c7f275491))
+
+## [0.426.0](https://github.com/anis-marrouchi/agentx/compare/v0.425.0...v0.426.0) (2026-12-11)
+
+
+### Features
+
+* **requests:** step dependencies and proof schemas for plans ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150) PR B) ([#3326](https://github.com/anis-marrouchi/agentx/issues/3326)) ([05da432](https://github.com/anis-marrouchi/agentx/commit/05da432097847ea14aff4a5971abf531096f9b51))
+
+## [0.425.0](https://github.com/anis-marrouchi/agentx/compare/v0.424.0...v0.425.0) (2026-12-10)
+
+
+### Features
+
+* **hub:** Codex and Gemini CLI sessions in On this Mac, one-step switch ([#2109](https://github.com/anis-marrouchi/agentx/issues/2109) PR2) ([#3170](https://github.com/anis-marrouchi/agentx/issues/3170)) ([3022887](https://github.com/anis-marrouchi/agentx/commit/3022887b021a5763e9d1ef2a9c563e1d3e13421d))
+
+## [0.424.0](https://github.com/anis-marrouchi/agentx/compare/v0.423.0...v0.424.0) (2026-12-10)
+
+
+### Features
+
+* **sensors:** the battery sensor publishes machine.* facts ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 5) ([#3319](https://github.com/anis-marrouchi/agentx/issues/3319)) ([ab79726](https://github.com/anis-marrouchi/agentx/commit/ab79726842ec58c68135a3597a21be4bc6b6558d))
+
+## [0.423.0](https://github.com/anis-marrouchi/agentx/compare/v0.422.2...v0.423.0) (2026-12-10)
+
+
+### Features
+
+* **jobs:** Jobs row shows what a waiting job listens for and its last move ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 6) ([#3323](https://github.com/anis-marrouchi/agentx/issues/3323)) ([c951769](https://github.com/anis-marrouchi/agentx/commit/c951769d82a75932733b7f5f40aa24d7dd892170))
+
+## [0.422.2](https://github.com/anis-marrouchi/agentx/compare/v0.422.1...v0.422.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **voice:** a guest hears the owner's own words, not only the host ([#3311](https://github.com/anis-marrouchi/agentx/issues/3311)) ([#3316](https://github.com/anis-marrouchi/agentx/issues/3316)) ([9dc1198](https://github.com/anis-marrouchi/agentx/commit/9dc119800267c3712258ac638ab74b80fba02059))
+
+## [0.422.1](https://github.com/anis-marrouchi/agentx/compare/v0.422.0...v0.422.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **voice:** a thinking pause no longer ends the owner's turn ([#3312](https://github.com/anis-marrouchi/agentx/issues/3312)) ([#3317](https://github.com/anis-marrouchi/agentx/issues/3317)) ([3351b1b](https://github.com/anis-marrouchi/agentx/commit/3351b1bcaed0512de66ca0ad3c9fb151a2cae78e))
+
+## [0.422.0](https://github.com/anis-marrouchi/agentx/compare/v0.421.0...v0.422.0) (2026-12-10)
+
+
+### Features
+
+* **events:** a continue job resumes on its own job.state event ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 4) ([#3315](https://github.com/anis-marrouchi/agentx/issues/3315)) ([061cb6e](https://github.com/anis-marrouchi/agentx/commit/061cb6e6abe96f0da160f3733b05d03c018f943c))
+
+## [0.421.0](https://github.com/anis-marrouchi/agentx/compare/v0.420.0...v0.421.0) (2026-12-10)
+
+
+### Features
+
+* **events:** listeners table, agentx_listen, waiting jobs woken by their event, wake_log ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 3) ([#3307](https://github.com/anis-marrouchi/agentx/issues/3307)) ([cd16398](https://github.com/anis-marrouchi/agentx/commit/cd16398a1220bb4bb6c1c82bca70bbe2696937ba))
+
+## [0.420.0](https://github.com/anis-marrouchi/agentx/compare/v0.419.0...v0.420.0) (2026-12-10)
+
+
+### Features
+
+* **events:** one event_log for job moves, hand-offs, work items and signals ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 2) ([#3306](https://github.com/anis-marrouchi/agentx/issues/3306)) ([8b717e5](https://github.com/anis-marrouchi/agentx/commit/8b717e58327c53bb18616c615273917cb87fbab1))
+
+## [0.419.0](https://github.com/anis-marrouchi/agentx/compare/v0.418.0...v0.419.0) (2026-12-10)
+
+
+### Features
+
+* **jobs:** job store writers through transition(), refused moves kept, clean drift start ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 1c) ([#3304](https://github.com/anis-marrouchi/agentx/issues/3304)) ([9112710](https://github.com/anis-marrouchi/agentx/commit/9112710a50bae1c300963103b5c3d498f77e0fb8))
+
+
+### Performance Improvements
+
+* **agents:** per-agent autoCompactWindow so long runs compact sooner ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891) cut 3) ([#3300](https://github.com/anis-marrouchi/agentx/issues/3300)) ([ba710b2](https://github.com/anis-marrouchi/agentx/commit/ba710b2f196ac4503ab67861470253fcdf01ed2a))
+
+## [0.418.0](https://github.com/anis-marrouchi/agentx/compare/v0.417.1...v0.418.0) (2026-12-10)
+
+
+### Features
+
+* **workflows:** a rolled-back dev deploy wakes its owner and ends failed ([#3204](https://github.com/anis-marrouchi/agentx/issues/3204)) ([#3249](https://github.com/anis-marrouchi/agentx/issues/3249)) ([c010681](https://github.com/anis-marrouchi/agentx/commit/c010681455131d50a91174f4a5b998d93aaa4784))
+
+## [0.417.1](https://github.com/anis-marrouchi/agentx/compare/v0.417.0...v0.417.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **routing:** a "*" job row moves every run on a channel ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3293](https://github.com/anis-marrouchi/agentx/issues/3293)) ([f51358b](https://github.com/anis-marrouchi/agentx/commit/f51358be08c0a3a9f577050f92ec7d27e548037d))
+
+## [0.417.0](https://github.com/anis-marrouchi/agentx/compare/v0.416.2...v0.417.0) (2026-12-10)
+
+
+### Features
+
+* **jobs:** one transition() for job and request state, backfill, shadow label check ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194) PR 1b) ([#3295](https://github.com/anis-marrouchi/agentx/issues/3295)) ([1da8d00](https://github.com/anis-marrouchi/agentx/commit/1da8d002a297bd50cf1eba8ce65af75f39335a32))
+
+## [0.416.2](https://github.com/anis-marrouchi/agentx/compare/v0.416.1...v0.416.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **calls:** no call-back about a call line, no repeat of news a live talk already said ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891), [#3087](https://github.com/anis-marrouchi/agentx/issues/3087)) ([#3238](https://github.com/anis-marrouchi/agentx/issues/3238)) ([3802742](https://github.com/anis-marrouchi/agentx/commit/380274242d569529f9c5a1b01e4ee5e63060e759))
+
+## [0.416.1](https://github.com/anis-marrouchi/agentx/compare/v0.416.0...v0.416.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** agent names read the live snapshot when no page has ([#3290](https://github.com/anis-marrouchi/agentx/issues/3290)) ([#3291](https://github.com/anis-marrouchi/agentx/issues/3291)) ([a4b55f0](https://github.com/anis-marrouchi/agentx/commit/a4b55f0b4cd6203b9b7ea5aaea977ac9548418b5))
+
+## [0.416.0](https://github.com/anis-marrouchi/agentx/compare/v0.415.1...v0.416.0) (2026-12-10)
+
+
+### Features
+
+* **send:** agentx_send and POST /send take a file, through the told gate ([#3209](https://github.com/anis-marrouchi/agentx/issues/3209)) ([#3211](https://github.com/anis-marrouchi/agentx/issues/3211)) ([659b86e](https://github.com/anis-marrouchi/agentx/commit/659b86e68a41bef62fc5eab8a23098aa3f079d7e))
+
+## [0.415.1](https://github.com/anis-marrouchi/agentx/compare/v0.415.0...v0.415.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **notify:** refuse an agent's news the owner already got from another agent ([#3188](https://github.com/anis-marrouchi/agentx/issues/3188)) ([#3202](https://github.com/anis-marrouchi/agentx/issues/3202)) ([bd52aba](https://github.com/anis-marrouchi/agentx/commit/bd52aba327b27603c22d68ac0ea910101b326e55))
+
+## [0.415.0](https://github.com/anis-marrouchi/agentx/compare/v0.414.4...v0.415.0) (2026-12-10)
+
+
+### Features
+
+* **approvals:** cards say client or internal; internal ones use the standing approval ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3277](https://github.com/anis-marrouchi/agentx/issues/3277)) ([2364540](https://github.com/anis-marrouchi/agentx/commit/2364540ba0402aa34aa290db96d50f757764de84))
+* **reach:** send to the owner's main channel, agents no longer pick it ([#3181](https://github.com/anis-marrouchi/agentx/issues/3181)) ([#3196](https://github.com/anis-marrouchi/agentx/issues/3196)) ([c32a8e2](https://github.com/anis-marrouchi/agentx/commit/c32a8e29071cdc2a6264a4329a904847e77a894d))
+
+
+### Bug Fixes
+
+* **hub:** same title from two agents stays two rows; a passed schedule's agent is told once ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3282](https://github.com/anis-marrouchi/agentx/issues/3282)) ([1195e1e](https://github.com/anis-marrouchi/agentx/commit/1195e1e3dffe83373c20ab6b174818059fe4133d))
+* **improve:** trim tidy run logs on the run's own clock, not the wall clock ([#3281](https://github.com/anis-marrouchi/agentx/issues/3281)) ([2b4dc02](https://github.com/anis-marrouchi/agentx/commit/2b4dc027109cc8315f5f2233152600afa66d1de5))
+* **jobs:** a job-full run does not hand over again ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3284](https://github.com/anis-marrouchi/agentx/issues/3284)) ([f2391d5](https://github.com/anis-marrouchi/agentx/commit/f2391d5085363cd99cfc5fdd432212b9ed889712))
+
+## [0.414.4](https://github.com/anis-marrouchi/agentx/compare/v0.414.3...v0.414.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hub:** Waiting on you says what each item is, by topic, copies once ([#3275](https://github.com/anis-marrouchi/agentx/issues/3275)) ([#3276](https://github.com/anis-marrouchi/agentx/issues/3276)) ([7a4b02f](https://github.com/anis-marrouchi/agentx/commit/7a4b02fd91c89ce293f3a184c4b19b906e80b74d))
+* **memory:** prune trims run logs against its own now, not the wall clock ([#3280](https://github.com/anis-marrouchi/agentx/issues/3280)) ([2673125](https://github.com/anis-marrouchi/agentx/commit/2673125fb25bad32cc018f639cf86ffe750a37b7))
+* **notify:** demo daemons never tell the owner; hand-off alert names the machine in plain words ([#3171](https://github.com/anis-marrouchi/agentx/issues/3171)) ([#3172](https://github.com/anis-marrouchi/agentx/issues/3172)) ([7b9e290](https://github.com/anis-marrouchi/agentx/commit/7b9e29045b7d169d32ac51c68b9df380120ba11c))
+
 ## [0.414.3](https://github.com/anis-marrouchi/agentx/compare/v0.414.2...v0.414.3) (2026-12-10)
 
 

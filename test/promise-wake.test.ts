@@ -369,7 +369,10 @@ describe("a promise near and just past its due time", () => {
     await check()
     expect(store.get(p.id)?.state).toBe("needs_attention")
     store.setLoop(p.id, { dueAt: clock + HOUR }, clock)
-    db.prepare("UPDATE requests SET state = 'in_progress' WHERE id = ?").run(p.id)
+    // Back in progress as a request move puts it: the attention flag goes
+    // with it. (A bare `state = 'in_progress'` left the flag on, and since
+    // #3194 PR 1c a job move writes the label, which reads the flag.)
+    db.prepare("UPDATE requests SET state = 'in_progress', attention_reason = NULL WHERE id = ?").run(p.id)
     notes = []
     clock += 46 * MIN
     await check()

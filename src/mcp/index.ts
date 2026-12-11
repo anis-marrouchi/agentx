@@ -18,6 +18,7 @@ import { SOURCES_TOOL, SOURCES_TOOL_DESCRIPTION, SOURCES_TOOL_ENV, SOURCES_TOOL_
 import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
 import { HUB_NAME } from "@/daemon/ui/hub-name"
 import { standardEventsLine } from "@/events/standard"
+import { listenerLine } from "@/events/listener-line"
 
 // --- MCP Server: expose agentx as a Model Context Protocol server ---
 // This allows Claude Code, Cursor, Windsurf, and any MCP client to use
@@ -269,7 +270,8 @@ async function runningIntentPath(): Promise<{ path?: string[]; graphWeight?: num
 function postingAgentId(channel: string, args: Record<string, unknown>): string | undefined {
   const named = args.agentId as string | undefined
   if (named) return named
-  return channel === "gitlab" ? process.env.AGENTX_AGENT_ID || undefined : undefined
+  // To the owner, the running agent: its told row and a voice talk name it (#3181).
+  return channel === "gitlab" || channel === "owner" ? process.env.AGENTX_AGENT_ID || undefined : undefined
 }
 
 /** Test seams. `_reset…` drops the memoized value so a caller can change
@@ -541,25 +543,47 @@ const TOOLS = [
   {
     name: "agentx_send",
     description:
-      "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
+      "Low-level outbound send when you ALREADY have a channel-native chatId (Telegram numeric chat id, GitLab 'group/project:issue:123', WhatsApp '+phone@s.whatsapp.net'). " +
+      "To send the OWNER something (a result, a picture, a question) use channel 'owner' and no chatId: the daemon sends it where he is now (a live voice talk, the desktop, the phone app, else Telegram) and says where it went. Do not pick his channel yourself. " +
+      "To send a picture or any file, set file (a local path or an https address): text becomes its caption. Never call a channel's bot API directly (curl to api.telegram.org or the like): that skips the told-the-owner check. " +
+      "For sending to another agent by name, use agentx_send_agent instead. For sending to a human contact by name, use agentx_send_contact instead.",
     inputSchema: {
       type: "object" as const,
       properties: {
         channel: {
           type: "string",
-          description: "Target channel: telegram, whatsapp, gitlab, discord",
+          description: "Target channel: owner (where the owner is now), telegram, whatsapp, gitlab, discord",
         },
         chatId: {
           type: "string",
-          description: 'Chat ID. Telegram: numeric ("-1001234567890"). GitLab: "group/project:issue:123". WhatsApp: "+phone@s.whatsapp.net".',
+          description: 'Chat ID; leave it out for channel "owner". Telegram: numeric ("-1001234567890"). GitLab: "group/project:issue:123". WhatsApp: "+phone@s.whatsapp.net".',
         },
         text: {
           type: "string",
-          description: "Message text to send",
+          description: "Message text to send. With file or media, the file's caption.",
+        },
+        file: {
+          type: "string",
+          description: "Optional file to send on Telegram or WhatsApp: a local path (absolute, ~/..., or relative to your folder) or an https address. Pictures (.jpg, .png, .webp) go as a photo, video and audio as such, anything else as a document.",
+        },
+        media: {
+          type: "object",
+          description: "Optional file with its kind set by hand: {type: image|document|audio|video, url (https or a local file path), caption?, fileName?}. Prefer file.",
+          properties: {
+            type: { type: "string", enum: ["image", "document", "audio", "video"] },
+            url: { type: "string" },
+            caption: { type: "string" },
+            fileName: { type: "string" },
+          },
+          required: ["type", "url"],
         },
         agentId: {
           type: "string",
           description: "Agent ID to send as (determines bot account on Telegram, GitLab token, etc.). On GitLab it defaults to the running agent (AGENTX_AGENT_ID).",
+        },
+        new: {
+          type: "boolean",
+          description: "Only after a send to the owner was refused because another agent already told him the same thing: true when your message has news he does not have yet. Leave it out otherwise.",
         },
       },
       required: ["channel", "chatId", "text"],
@@ -673,6 +697,31 @@ const TOOLS = [
         urgent: { type: "boolean", description: "Optional. True only when subscribers must act now: a `notice` subscriber then gets a run instead of a notice. Costs a run per subscriber; leave it off for news." },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "agentx_listen",
+    description:
+      "Your standing listeners (#3194): events that wake you, or wait for your next run, without a schedule. " +
+      "`list` shows them (agentx.json ones are locked) and your newest wakes. `add` one: kinds (event names such as `job.state`, `handoff.answered`, `issue.commented`, `pr.merge_ready`), " +
+      "and narrow it with refs (exact: `group/project#12`, a hand-off id, a job id), agents or match. delivery `wake` (default) starts a run, `notice` puts it at the head of your next run, `pull` only keeps it readable. " +
+      "Say why, and the number that shows it is still useful. `remove`, `pause` or `resume` one by id. " +
+      "You do not need one for a job you declared waiting: that job is woken by the answer to its hand-off, its child job's end or a person on its home issue.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        action: { type: "string", enum: ["list", "add", "remove", "pause", "resume"], description: "What to do. Default list." },
+        id: { type: "string", description: "add (optional, a short name), remove, pause, resume: the listener's id." },
+        kinds: { type: "array", items: { type: "string" }, description: "add: event types or kinds, for example [\"handoff.answered\"]." },
+        refs: { type: "array", items: { type: "string" }, description: "add, optional: only events with one of these refs." },
+        agents: { type: "array", items: { type: "string" }, description: "add, optional: only events from these agents." },
+        match: { type: "string", description: "add, optional: only events whose summary contains this text." },
+        delivery: { type: "string", enum: ["wake", "notice", "pull", "digest"], description: "add: wake (default), notice, pull or digest." },
+        prompt: { type: "string", description: "add, optional: what to do when it arrives; given to the woken run." },
+        maxPerHour: { type: "number", description: "add, optional: most wakes an hour (default 4)." },
+        why: { type: "string", description: "add: why you listen." },
+        number: { type: "string", description: "add, optional: the tracked number that shows it is still useful." },
+      },
     },
   },
   {
@@ -1058,7 +1107,7 @@ const TOOLS = [
     description:
       "Ask the operator for a yes/no decision by raising a decision card in their Approvals inbox, instead of asking in chat. " +
       "Lead with your recommendation. Every card expires: say what should happen if nobody answers (if_silent). " +
-      "You get a message with the result when it is decided or expires. You cannot approve anything with this tool. " +
+      "You get a message with the result when it is decided or expires. You cannot approve anything with this tool, except that a card you mark decision:'internal' (not a client decision) is approved under the owner's standing approval. " +
       "Actions: create (default), status, resolve. " +
       "If the operator answers the same question in chat and you act on it, close your card with resolve (id and reason, e.g. 'approved in chat, done'), so it is not asked again. " +
       "A no on a card whose action you already carried out does not undo it by itself: ask the requester one clear question first. " +
@@ -1076,6 +1125,8 @@ const TOOLS = [
         source: { type: "string", description: "create: link to the draft, PR or issue." },
         choices: { type: "array", items: { type: "string" }, description: "create, optional: 1-3 ready-made answers the operator picks from (e.g. three free meeting slots). A yes then carries the pick." },
         followup: { type: "string", enum: ["resurface", "bring-back", "weekly", "cleanup"], description: "create, optional: mark a follow-up card (a parked item coming back, an expired ask brought back, the weekly card, the clean-up card). Follow-up cards share a budget of 5 a day, at most 3 resurface; past it the card is refused until tomorrow." },
+        decision: { type: "string", enum: ["client", "internal"], description: "create: whose decision it is. client: it concerns a client (give client); it reaches the operator. internal: not a client decision; it is approved at once under the owner's standing approval and does not reach the operator. Left out: the operator decides. One decision per card: raise one card per client." },
+        client: { type: "string", description: "create, with decision client: the one client's name. A list of clients is refused." },
         draft: { type: "string", description: "create, optional: a suggested message the operator may edit before approving. {choice} is replaced by the pick. On yes you get the final text: send exactly that." },
         say: { type: "string", description: "create, optional: one short line the Mac popup speaks (max 160 characters). Default: the title." },
         context: { type: "string", description: "create, optional: a few lines of background shown above the question, e.g. what the other person said (max 600 characters)." },
@@ -1239,7 +1290,7 @@ const TOOLS = [
         id: { type: "string", description: "The request id, when it is not the request of this turn. Always pass it for step." },
         steps: {
           type: "array",
-          description: "accept, optional: two or more steps, in the order they run. Each: name; done (what proves it is finished); agent (owner, default you); kind (task, deploy, verify, message…, default task); for kind message: message (the text) and to {channel, chatId}; optional check {url, contains} the daemon polls, or check {count: {provider:'github'|'gitlab', project:'owner/repo', what:'issues'|'prs'|'all', max:0}}: the step is done when that many or fewer are open; optional stallMinutes.",
+          description: "accept, optional: two or more steps, in the order they run. Each: name; done (what proves it is finished); agent (owner, default you); kind (task, deploy, verify, message…, default task); for kind message: message (the text) and to {channel, chatId}; optional check {url, contains} the daemon polls, or check {count: {provider:'github'|'gitlab', project:'owner/repo', what:'issues'|'prs'|'all', max:0}}: the step is done when that many or fewer are open; optional stallMinutes; optional depends_on: the earlier step numbers it waits for ([] = none, so it can run beside others; without it, every earlier step); optional proof: 'pr-merged@1' or 'test-pass@1', the typed proof its done report must then carry.",
           items: {
             type: "object",
             properties: {
@@ -1251,6 +1302,8 @@ const TOOLS = [
               to: { type: "object", properties: { channel: { type: "string" }, chatId: { type: "string" }, accountId: { type: "string" } } },
               check: { type: "object", properties: { url: { type: "string" }, contains: { type: "string" }, count: { type: "object" } } },
               stallMinutes: { type: "number" },
+              depends_on: { type: "array", items: { type: "number" } },
+              proof: { type: "string", enum: ["pr-merged@1", "test-pass@1"] },
             },
             required: ["name"],
           },
@@ -1766,6 +1819,8 @@ async function handleToolCall(
       let channel = args.channel as string | undefined
       let chatId = args.chatId as string | undefined
       let text = args.text as string | undefined
+      // To the owner the daemon picks the chat (#3181 PR 2).
+      if (channel === "owner" && !chatId) chatId = "main"
 
       // Elicit missing required params
       if (!channel || !chatId || !text) {
@@ -1794,7 +1849,13 @@ async function handleToolCall(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // An agent's own message in the chat: it counts as its reply (#1892).
-        body: JSON.stringify({ channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true }),
+        // A file (#3209) goes through /send too, so the told gate sees it.
+        body: JSON.stringify({
+          channel, chatId, text, agentId: postingAgentId(channel, args), countsAsReply: true,
+          ...(args.media ? { media: args.media } : {}),
+          ...(typeof args.file === "string" && args.file.trim() ? { file: (await import("@/channels/file-media")).fileAddress(args.file) } : {}),
+          ...(args.new === true ? { told: { new: true } } : {}),
+        }),
       })
       const data = await res.json().catch(() => ({})) as any
       // Never "ok" in place of a missing ID: that hid lost GitLab notes (#984).
@@ -2193,6 +2254,33 @@ async function handleToolCall(
       const data = await res.json().catch(() => ({})) as any
       if (!res.ok) return { content: [{ type: "text", text: `Error: ${data.error || `HTTP ${res.status}`}` }] }
       return { content: [{ type: "text", text: `Emitted ${data.event?.type ?? name} on ${data.event?.node ?? "this node"} (event ${data.event?.id ?? "?"}).` }] }
+    }
+
+    case "agentx_listen": {
+      const me = process.env.AGENTX_AGENT_ID
+      if (!me) return { content: [{ type: "text", text: "Error: no agent id in this session (AGENTX_AGENT_ID)." }] }
+      const action = typeof args.action === "string" && args.action ? args.action : "list"
+      const url = `${daemonUrl()}/agents/${encodeURIComponent(me)}/listeners`
+      const fail = (e: any) => ({ ok: false, status: 0, json: async () => ({ error: e?.message ?? String(e) }) }) as any
+      const res = action === "list"
+        ? await daemonFetch(url, { headers: { ...callerHeaders() }, signal: AbortSignal.timeout(10_000) }).catch(fail)
+        : await daemonFetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...callerHeaders() },
+          body: JSON.stringify({ ...args, action, senderAgentId: me, ...callerFields() }),
+          signal: AbortSignal.timeout(10_000),
+        }).catch(fail)
+      const data = await res.json().catch(() => ({})) as any
+      if (!res.ok) return { content: [{ type: "text", text: `Error: ${data.error || `HTTP ${res.status}`}` }] }
+      if (action !== "list") return { content: [{ type: "text", text: `Listener ${action}: ${listenerLine(data.listener)}` }] }
+      const rows = (data.listeners ?? []) as any[]
+      const wakes = (data.wakes ?? []) as any[]
+      const lines = [rows.length ? `Your listeners (${rows.length}):` : "You have no standing listeners.", ...rows.map(listenerLine)]
+      if (wakes.length) {
+        lines.push("", "Newest wakes:", ...wakes.slice(0, 10).map((w) =>
+          `- ${new Date(w.at).toISOString().slice(0, 16).replace("T", " ")} ${w.outcome}${w.reason ? ` (${w.reason})` : ""} by ${w.listenerId ?? "?"} for event ${w.eventId}`))
+      }
+      return { content: [{ type: "text", text: lines.join("\n") }] }
     }
 
     case "agentx_waiting": {

@@ -2,6 +2,7 @@ import type { RequestRecord } from "./store"
 import { CHOICE_LIMITS } from "@/approvals/choices"
 import { STEP_TEXT_MAX, type NewStep, type PlanStep } from "./plan-store"
 import { goalLine } from "./goals"
+import { PROOF_SCHEMAS, isProofSchema } from "./proof-schemas"
 import { describeCount, parseCountSpec, readCountSpec } from "./checkers/count"
 
 // --- What a plan is made of, and what each party is told (#788) ---
@@ -170,6 +171,20 @@ export function parseSteps(
       if (!(n > 0) || n > 7 * 24 * 60) return { ok: false, error: `${at}: stallMinutes must be a positive number of minutes (at most a week)` }
       step.stallMinutes = n
     }
+    if (s.depends_on !== undefined) {
+      const deps = s.depends_on
+      if (!Array.isArray(deps) || !deps.every((d) => Number.isInteger(d) && d >= 1 && d <= i) || new Set(deps).size !== deps.length) {
+        return { ok: false, error: `${at}: depends_on must list earlier step numbers (1 to ${i}), each once, got ${JSON.stringify(deps)}` }
+      }
+      step.dependsOn = deps as number[]
+    }
+    if (s.proof !== undefined) {
+      const id = str(s.proof)
+      if (!isProofSchema(id)) return { ok: false, error: `${at}: proof must be one of ${Object.keys(PROOF_SCHEMAS).join(", ")}` }
+      // Either would finish the step without the proof.
+      if (kind === MESSAGE_KIND || s.check !== undefined) return { ok: false, error: `${at}: a step the daemon finishes itself (a message, or a check) takes no proof` }
+      step.proofSchema = id
+    }
     steps.push(step)
   }
   return { ok: true, steps }
@@ -194,8 +209,9 @@ export function stepLines(steps: PlanStep[]): string[] {
 }
 
 function reportHow(r: RequestRecord, s: PlanStep): string {
+  const schema = s.proofSchema ? PROOF_SCHEMAS[s.proofSchema] : undefined
   return [
-    `When it is done, report it with agentx_request: {action:"step", id:"${r.id}", step:${s.idx}, status:"done", evidence:"<link or proof>"}.`,
+    `When it is done, report it with agentx_request: {action:"step", id:"${r.id}", step:${s.idx}, status:"done", ${schema ? `proof:${schema.describe}} (this step takes ${s.proofSchema}).` : `evidence:"<link or proof>"}.`}`,
     `While it is still under way, report status:"progress" with a note, so you are not nudged. If you cannot go on, report status:"blocked" with the reason: the owner is told.`,
   ].join(" ")
 }

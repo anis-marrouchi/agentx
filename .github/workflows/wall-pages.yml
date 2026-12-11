@@ -60,7 +60,7 @@ jobs:
 
       # Two Claude Code sessions "open on this Mac" (#2109), sent the way
       # the attach hooks send them, for the On this Mac views below.
-      - name: Seed two Claude Code sessions
+      - name: Seed Claude Code, Codex and Gemini CLI sessions
         run: node scripts/seed-local-sessions.mjs http://127.0.0.1:18921
 
       - name: Open every Hub view at 390 px and desktop
