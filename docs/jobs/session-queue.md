@@ -153,6 +153,18 @@ In an emergency, start the daemon with the environment variable `AGENTX_ADMISSIO
 4. To see idle sessions making room, look in the daemon log for `[process-registry] closed idle`. There is one line for each session closed, with the reason.
 5. To see a critical message go past a swap hold, look in the daemon log for `[admission] started <agent> (critical) past the gate (swap: …)`.
 
+## See it in the Hub
+
+Select **Queue** in the Hub's side menu. The page shows what holds new work, then what is **Waiting** and what is **Running**, and reads again every 15 seconds.
+
+Each run is one row:
+
+- **A headline** that says what the run is doing: the headline given with a hand-off, the title of the job it continues, or the first words of the request.
+- **Under it,** the agent, who asked, the issue or pull request (select it to open it) and the step the run is on. A part that is not known is left out.
+- **On the right,** how long it has run or waited, and since when, in your own time.
+
+Select a row, or move to it with Tab and press **Enter**, to open the run's own page, where you can watch and steer it. A run that is still waiting has not started, so its row opens the request it works on, or the agent's chat when it has none.
+
 ## If something is wrong
 
 - **Work waits a long time.** Run `agentx queue` and read the "held by" line under each waiting item. If swap stays high long after the machine is quiet, raise `admission.maxSwapUsedMB`.

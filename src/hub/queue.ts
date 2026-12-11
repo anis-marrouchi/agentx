@@ -5,6 +5,8 @@
 // with its agent, how long it has waited and what holds it, then what runs
 // now. Pure, so the page (pages/ShellQueue.tsx) and its tests share it.
 import type { AdmissionSnapshot } from "../admission/queue"
+import { chatHref, runHref } from "./shell/latest"
+import { taskHash } from "./task/old-links"
 
 export const QUEUE_URL = "/api/queue"
 export const queueHref = () => "#page=home&pane=queue"
@@ -96,7 +98,8 @@ const CHANNEL_WORDS: Record<string, string> = {
   cron: "A scheduled job", a2a: "A hand-off from another agent", heavy: "A heavy job", api: "A request from the API", app: "An app chat",
 }
 
-/** A run's headline: its label, else what it is about: an issue or merge
+/** A run's headline: its label (written where it entered the queue, see
+ *  admission/card), else what it is about: an issue or merge
  *  request by its number (chat ids read `group/project:issue:123`), else
  *  where it came from in plain words. */
 export function runTitle(r: { label: string; channel: string; chatId?: string | null }): string {
@@ -108,4 +111,24 @@ export function runTitle(r: { label: string; channel: string; chatId?: string | 
     return `${what[0].toUpperCase()}${what.slice(1)} ${m[3]} in ${m[1]}`
   }
   return CHANNEL_WORDS[r.channel] || `A run from ${r.channel}`
+}
+
+/** What a row opens: the run itself once it has started (the Working menu's
+ *  target, #3118); before that, the request it works on; else the agent's
+ *  chat. */
+export function rowHref(r: { agentId: string; runId?: string; requestId?: string }): string {
+  if (r.runId) return runHref({ id: r.agentId, taskId: r.runId, nodeUrl: "" })
+  return r.requestId ? taskHash({ id: r.requestId }) : chatHref(r.agentId)
+}
+
+/** An issue or PR in short: "shop#12" for "acme/shop#12". */
+export const shortHome = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1)
+
+/** The start, in the reader's own time: "since 09:12", with the day when it
+ *  was not today. */
+export function sinceWords(at: number, now: number): string {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  if (d.toDateString() === new Date(now).toDateString()) return `since ${time}`
+  return `since ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`
 }
