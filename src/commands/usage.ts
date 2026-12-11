@@ -352,3 +352,35 @@ usage
     console.log(chalk.dim(`  ${rows.length} surface(s) with recorded use. See --unused for the rest.`))
     console.log()
   })
+
+// agentx usage codex-trial — how the Codex trial's pull requests ended (#2891)
+usage
+  .command("codex-trial")
+  .description("how the pull requests written by the Codex trial ended")
+  .option("--list", "show each pull request")
+  .option("--json", "raw JSON output")
+  .action(async (opts) => {
+    const { openDb } = await import("@/storage/sqlite")
+    const { listCodexTrialPRs } = await import("@/quality/codex-trial-pr")
+    const db = openDb()
+    if (!db) {
+      console.log(chalk.red("  Could not open .agentx/db.sqlite. Run this from your AgentX folder."))
+      process.exitCode = 1
+      return
+    }
+    const rows = listCodexTrialPRs(db)
+    if (opts.json) {
+      console.log(JSON.stringify(rows, null, 2))
+      return
+    }
+    if (!rows.length) {
+      console.log(chalk.dim("  No Codex trial pull requests yet."))
+      return
+    }
+    const count = (o: string | null) => rows.filter((r) => r.outcome === o).length
+    console.log(`  Codex trial: ${rows.length} pull request(s)`)
+    console.log(`  merged clean ${count("merged-clean")}, fixed ${count("fixed")}, reverted ${count("reverted")}, blocked ${count("blocked")}, no result yet ${count(null)}`)
+    if (opts.list) {
+      for (const r of rows) console.log(`    ${r.repo}#${r.number}  ${r.agent}  ${r.outcome ?? "no result yet"}`)
+    }
+  })

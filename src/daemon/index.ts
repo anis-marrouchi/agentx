@@ -430,6 +430,8 @@ import { screenSettings } from "@/computer-use/capture-settings"
 import { findHelper } from "@/notify/local"
 import { REVIEW_CHANNEL, ReviewGate, stopWhenAborted } from "@/quality/review-gate"
 import { createMergePolicyGitHub, createReviewGateGitHub } from "@/quality/review-gate-github"
+import { CodexTrialPRs } from "@/quality/codex-trial-pr"
+import { branchOf, createCodexTrialGitHub } from "@/quality/codex-trial-github"
 import { createReviewGateGitLab } from "@/quality/review-gate-gitlab"
 import { runTestStep } from "@/quality/test-step"
 import { TrackerDispatcher, reviewGateTrackers, type TrackerName } from "@/trackers"
@@ -2245,6 +2247,33 @@ export class AgentXDaemon {
         this.workflowDispatcher?.emitSignal({ name: MR_FLOW_SIGNAL, workflowId: MR_FLOW_WORKFLOW, payload: { ...payload } })
       },
     })
+  }
+
+  /** The Codex trial's pull requests (#2891): labels, `agentx/codex-gate`
+   *  and the count. The reviewer runs isolated, like the review gate's. */
+  private buildCodexTrial(forge: GitHubAdapter): CodexTrialPRs | undefined {
+    const db = openDb()
+    if (!db) return undefined
+    const log = (m: string) => this.log(`[codex-gate] ${m}`)
+    const trial = new CodexTrialPRs({
+      settings: () => this.config.decisions?.routing?.codexTrial,
+      db,
+      github: createCodexTrialGitHub((repo) => forge.getTokenForRepo(repo)),
+      review: async (agentId, prompt, chatId) => {
+        const res = await this.registry.execute({
+          message: prompt, agentId, freshSession: true, isolated: true, timeoutMinutes: 20,
+          context: { channel: REVIEW_CHANNEL, chatId, sender: REVIEW_CHANNEL },
+        })
+        return { content: res.content, error: res.error }
+      },
+      log,
+    })
+    this.registry.onCodexTrialRun = ({ agentId, cwd, redo }) => {
+      void branchOf(cwd)
+        .then((at) => at ? trial.onRun({ agentId, ...at, redo }) : log(`${cwd}: not on a GitHub branch, nothing to check`))
+        .catch((e: any) => log(`check after the run failed: ${e?.message ?? e}`))
+    }
+    return trial
   }
 
   /** The review gate (#990): the reviewer runs as its own agent in a fresh
@@ -5147,8 +5176,10 @@ export class AgentXDaemon {
       this.reviewGate = this.buildReviewGate(this.github)
       this.mergePolicy = this.buildMergePolicy(this.github)
       this.mergeReady = this.buildMergeReady(this.github)
+      const codexTrial = this.buildCodexTrial(this.github)
       const cueFailed = (e: any) => this.log(`[merge-ready] check failed: ${e?.message ?? e}`)
       this.github.onPullRequestEvent((event) => {
+        void codexTrial?.onPullRequest(event).catch((e: any) => this.log(`[codex-gate] check failed: ${e?.message ?? e}`))
         void this.reviewGate?.onPullRequest(event)
         void this.mergePolicy?.onPullRequest(event)
         void this.mergeReady?.onPullRequest(event).catch(cueFailed)

@@ -1639,6 +1639,8 @@ const decisionsConfigSchema = z.object({
       agents: z.array(z.string()).default(["coder-agent", "dev-session"]),
       /** A label or word in the message that keeps the run on Claude. */
       uiWords: z.array(z.string()).default(["ui", "styling", "css", "design"]),
+      /** The Claude agent whose review turns `agentx/codex-gate` green. */
+      reviewer: z.string().default("pm-agent"),
       /** Paths a Codex diff may not touch: the PR gets `codex-ui-blocked`. */
       uiPaths: z.array(z.string()).default([
         "**/*.css", "**/*.scss", "**/tokens/**", "**/*tokens*.*", "**/tailwind.config.*",
