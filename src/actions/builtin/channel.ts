@@ -32,7 +32,7 @@ import type { BuiltinAction } from "./types"
 // --- channel.reply ---
 
 const channelReplyInput = z.object({
-  /** Channel name (gitlab | github | telegram | whatsapp | discord | slack). */
+  /** Channel name (gitlab | github | telegram | whatsapp | discord | slack | app). */
   channel: z.string().min(1),
   /** Stable chat id — for gitlab: `org/repo:issue:123` or `org/repo:merge_request:123`.
    *  For telegram/whatsapp: the chat or sender id. The format is the same one

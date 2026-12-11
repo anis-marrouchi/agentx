@@ -6,6 +6,7 @@ import {
   type ChannelHealth, type ReachSettings,
 } from "./reach"
 import { mainChannel, ownerAddress, ownerStops, type MainChannel } from "./main-channel"
+import { noteMacPresence } from "./mac-presence"
 
 // --- Reach, as the daemon runs it (#1138 step B) ---
 //
@@ -44,6 +45,8 @@ export interface ReachDeps {
   inCall?: () => string | null
   /** The agents of the owner's open live voice talks (#3181). */
   talks?: () => string[]
+  /** The app in front on this computer (mac-presence.ts). */
+  frontmostApp?: () => Promise<string | null>
   log: (msg: string) => void
   now?: () => number
 }
@@ -153,6 +156,10 @@ export function attachReach(deps: ReachDeps): AttachedReach {
       const step = async (what: string, fn: () => unknown) => {
         try { await fn() } catch (e: any) { deps.log(`[reach] ${what} failed: ${e?.message ?? e}`) }
       }
+      await step("computer presence", () => noteMacPresence({
+        touch: (surface) => presence.touch(surface),
+        talks: deps.talks, idleSeconds: deps.idleSeconds, frontmostApp: deps.frontmostApp,
+      }))
       await step("channel check", () => watch.tick())
       await step("decided cards", decidedCards)
       await step("escalation", () => escalateUnseen({

@@ -73,6 +73,15 @@ describe("agentId the MCP tools send to the daemon", () => {
     expect(bodies.map((b) => b.body.agentId)).toEqual([undefined, undefined, undefined])
   })
 
+  // In an app chat an agent only posts as itself: a named agentId cannot
+  // make it write into another agent's chat as that agent.
+  it("posts an app chat as the running agent, not a named one", async () => {
+    process.env.AGENTX_AGENT_ID = "coder"
+    await reply({ channel: "app", chatId: "app:1", agentId: "writer" })
+    await send({ channel: "app", chatId: "app:1", agentId: "writer" })
+    expect(bodies.map((b) => b.body.agentId)).toEqual(["coder", "coder"])
+  })
+
   // An agentId picks the agent's bound bot on Telegram, which may not be in
   // the chat, and the per-agent token on GitHub. Neither is this defect.
   it("leaves other channels as they were", async () => {

@@ -230,6 +230,9 @@ export class MessageRouter {
   private registry: AgentRegistry
   private config: DaemonConfig
   private channels: Map<string, ChannelAdapter> = new Map()
+  /** Channels an agent can send to but nobody writes in through, and no
+   *  list shows: the phone app's chats (#2492). */
+  private sendOnly: Map<string, ChannelAdapter> = new Map()
   /** The told-the-owner gate (#1126). Unset: nothing is gated. */
   private ownerGate: OwnerGate | null = null
 
@@ -625,6 +628,11 @@ export class MessageRouter {
     adapter.onMessage((msg) => this.handleMessage(adapter, msg))
   }
 
+  /** A channel sendOutbound reaches and nothing else sees (#2492). */
+  addSendOnlyChannel(adapter: ChannelAdapter): void {
+    this.sendOnly.set(adapter.name, adapter)
+  }
+
   /**
    * Send an outbound message to any registered channel.
    * Used for agent-initiated messages, cron notifications, cross-channel routing.
@@ -659,9 +667,9 @@ export class MessageRouter {
       situation?: SituationTag
     },
   ): Promise<string | void> {
-    const adapter = this.channels.get(msg.channel)
+    const adapter = this.channels.get(msg.channel) ?? this.sendOnly.get(msg.channel)
     if (!adapter) {
-      throw new Error(`Unknown channel: "${msg.channel}". Available: ${[...this.channels.keys()].join(", ")}`)
+      throw new Error(`Unknown channel: "${msg.channel}". Available: ${[...this.channels.keys(), ...this.sendOnly.keys()].join(", ")}`)
     }
 
     // Idempotency check — only when the caller opts in. Default-off keeps
@@ -826,7 +834,7 @@ export class MessageRouter {
   channelHealth(name: string): { up: boolean; reason?: string } {
     const off = this.switchedOff.get(name)
     if (off !== undefined) return { up: false, reason: off }
-    const adapter = this.channels.get(name)
+    const adapter = this.channels.get(name) ?? this.sendOnly.get(name)
     if (!adapter) return { up: false, reason: "not configured on this node" }
     try {
       return adapter.health?.() ?? { up: true }

@@ -358,7 +358,7 @@ import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath } from "@/daemon/computer-api"
 import { openOnScreen, readFront } from "@/computer-use/act"
 import { helperAct } from "@/voice/live-teach-screen"
-import { wantsScreen } from "@/daemon/voice-presence"
+import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { CallService, SUMMARY_PROMPT } from "@/calls/service"
 import { callAppPath, type CallRing, type OutgoingMessage } from "@/channels/types"
 import { phonePublicUrl } from "@/notify/phone-link"
@@ -421,6 +421,7 @@ import { PARENT_RUN_BUILTINS, withParentRun } from "@/actions/builtin/parent-run
 import { attachPrecedents, type AttachedPrecedents } from "@/daemon/precedents-wiring"
 import { acceptedBody, agentCallerOf, ignoredFlags, noneBody, CallbackReplies, callerHintFrom, chainRootOf, createDelegations, cycleRefusal, deliverCronResult, deliverToChat, gateAnswer, hopRefusal, joinedBody, meshDeliverJoined, meshTaskMode, replyBody, resolveCallerTurn, startMeshDeliver, waitingBody, sendTimeoutMs, SyncWaits, type DelegationGateResult } from "@/daemon/delegation-wiring"
 import { a2aSendBody, duplicateBody, repeatOf, SendAgentDedupe, sendAgentKey, SEND_AGENT_SLOT_WAIT_MS } from "@/daemon/send-agent"
+import { appChannel } from "@/daemon/app-channel"
 import { getAttachRegistry, isDeliveryMode, cursorAtEnd, parseWatchSubscriptions } from "@/attach"
 import { onSessionStart, onPrompt, onStop, onSessionEnd, type HookPayload } from "@/attach/service"
 import { LOCAL_HOOK_EVENTS, getLocalSessions, localToolEvent } from "@/attach/local-sessions"
@@ -1645,6 +1646,11 @@ export class AgentXDaemon {
 
     // 1. Start channels
     await this.startChannels()
+    // Agents write into their own phone chats (#2492).
+    this.router.addSendOnlyChannel(appChannel({
+      wiring: { config: this.config, registry: this.registry, router: this.router, replies: this.callbackReplies },
+      db: () => this.db,
+    }))
     // After startChannels, fold plugin-registered channels into the router
     // and call their start(). Done here (not inside startChannels itself)
     // so the lifecycle ordering is explicit: built-in channels first,
@@ -4555,6 +4561,7 @@ export class AgentXDaemon {
       focus: async () => (await this.native.focus?.active()) ?? null,
       inCall: () => this.calls?.inCall() ?? null,
       talks: () => (this.voiceLive?.talks() ?? []).map((t) => t.agentId),
+      frontmostApp: process.platform === "darwin" ? helperFrontmostApp : undefined,
       log: this.log,
     })
     // An agent's message to the owner while he talks live waits for a

@@ -271,10 +271,14 @@ async function runningIntentPath(): Promise<{ path?: string[]; graphWeight?: num
  *  Other channels keep their own default: there an agentId picks the agent's
  *  bound Telegram bot, which may not be in the chat, or its GitHub token. */
 function postingAgentId(channel: string, args: Record<string, unknown>): string | undefined {
+  const running = process.env.AGENTX_AGENT_ID || undefined
+  // In an app chat an agent only ever posts as itself (#2492): a named
+  // agentId never overrides the running agent there.
+  if (channel === "app" && running) return running
   const named = args.agentId as string | undefined
   if (named) return named
   // To the owner, the running agent: its told row and a voice talk name it (#3181).
-  return channel === "gitlab" || channel === "owner" ? process.env.AGENTX_AGENT_ID || undefined : undefined
+  return channel === "gitlab" || channel === "owner" || channel === "app" ? running : undefined
 }
 
 /** Test seams. `_reset…` drops the memoized value so a caller can change
@@ -485,7 +489,7 @@ const TOOLS = [
       properties: {
         channel: {
           type: "string",
-          description: "Channel name. gitlab | github | telegram | whatsapp | discord | slack",
+          description: "Channel name. gitlab | github | telegram | whatsapp | discord | slack | app (one of your own phone app chats, chatId 'app:…')",
         },
         chatId: {
           type: "string",
@@ -555,7 +559,7 @@ const TOOLS = [
       properties: {
         channel: {
           type: "string",
-          description: "Target channel: owner (where the owner is now), telegram, whatsapp, gitlab, discord",
+          description: "Target channel: owner (where the owner is now), telegram, whatsapp, gitlab, discord, app (one of your own phone app chats: chatId 'app:…', text only)",
         },
         chatId: {
           type: "string",
