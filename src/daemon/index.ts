@@ -1060,6 +1060,13 @@ export class AgentXDaemon {
               // in the window after it are held for its next run (#2891).
               this.requestGate().noteWake(job.assignee)
               const context = job.ownerRequest ? markWake(pickupContext(job.id), job.id) : wakeContext(job)
+              // The wake message is the daemon's own: the Queue page names
+              // the run by the job it goes on with (#3267).
+              Object.assign(context, { queueCard: {
+                headline: job.headline || job.text,
+                ...(job.requester ? { requester: job.requester } : {}),
+                ...(job.home ? { home: job.home.link } : {}),
+              } })
               return this.registry.execute({
                 agentId: job.assignee, message: text,
                 // A job a lean wake handed over runs as `job-full` (#2891 cut 2).

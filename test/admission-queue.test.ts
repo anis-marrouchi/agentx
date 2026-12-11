@@ -43,6 +43,28 @@ describe("admission gate (#1521)", () => {
     expect(q.snapshot().running.map((r) => r.agentId)).toEqual(["a"])
   })
 
+  it("says what each run is about, with its run and step only once it runs (#3267)", async () => {
+    const { q, res } = setup({}, { memAvailableMB: 200 })
+    const facts = () => ({ requester: "pm", runId: "run-1", step: "Test (2/3)" })
+    ask(q, "first", { facts })
+    ask(q, "second", { facts })
+    await tick(); await tick()
+    expect(q.snapshot().running[0]).toMatchObject({ requester: "pm", runId: "run-1", step: "Test (2/3)" })
+    const waiting = q.snapshot().waiting[0]
+    expect(waiting.requester).toBe("pm")
+    expect(waiting).not.toHaveProperty("runId")
+    expect(waiting).not.toHaveProperty("step")
+    res.current = { ...roomy }
+  })
+
+  it("keeps showing a run whose facts cannot be read (#3267)", async () => {
+    const { q, logs } = setup()
+    ask(q, "a", { label: "Ship it", facts: () => { throw new Error("gone") } })
+    await tick(); await tick()
+    expect(q.snapshot().running[0].label).toBe("Ship it")
+    expect(logs.join()).toMatch(/could not read what it is: gone/)
+  })
+
   it("holds work while memory is short and starts it once memory frees up", async () => {
     const { q, res } = setup({}, { memAvailableMB: 200 })
     const first = ask(q, "first")
