@@ -16,6 +16,7 @@ This works for issues from GitHub, GitLab, [Linear and Jira](/jobs/linear-jira),
 - **Dependencies come with the new folder.** A new worktree gets the clone's `node_modules` as a copy-on-write copy (it costs almost no disk on macOS), when both have the same lockfile. When the lockfiles differ, nothing is copied and the agent is told to install the dependencies itself. AgentX never installs anything.
 - **Branch names are checked.** A branch name that starts with `-` or that git does not accept as a branch name is refused, and the log says `refused the branch name`. The task then runs in the clone.
 - **Forks and unknown branches stay in the clone.** A change whose branch lives in another repository (a fork) runs in the clone, and the log says `fork`. So does one whose branch the event did not name (a GitHub comment on the pull request's conversation tab carries no branch); the log says `source branch unknown`.
+- **A folder goes when its job ends.** When a pull or merge request is merged or closed, its `pr-<n>` / `mr-<n>` folder and the folder that has its source branch checked out (most often the issue's) are removed. When a GitHub issue is closed, its `issue-<n>` folder is removed. Only a folder with no uncommitted change and every commit pushed goes, and never one a task is working in now; any other is kept, and the log says why. A closed GitLab issue sends no event AgentX hears, so its folder goes with its merge request or with the age sweep below.
 - **Old folders are cleaned up.** A worktree no task used for `maxAgeDays` (14 days by default) is removed, but only when it holds no uncommitted change. An issue folder's branch is kept, because it may hold work you pushed. A `pr-<n>` or `mr-<n>` folder's local branch is deleted with it when the server has all its commits; otherwise it is kept and the log says `kept the branch`.
 - **Work already in progress stays where it is.** When you turn worktrees on, an issue the agent was already working on in the clone (it had a conversation in that chat before, even one since restarted, or an open request on that issue) keeps running in the clone, so its work and branch stay in sight. The log says `in progress before worktrees`. When the open request check fails, the issue also stays in the clone, and the log says `open request lookup failed`. Only new issues get a worktree, and an issue that already has one keeps using it.
 - **When a worktree cannot be made**, the task runs in the clone as before, and the daemon log says why.
@@ -91,6 +92,7 @@ Under `agents.<id>.worktrees`:
 5. **Browser:** comment on the same issue. The log now says `reusing` for the same folder.
 6. **Browser:** have the agent open a pull request from the issue, then leave a review on it. The log says `reusing` the issue's folder on `agentx/issue-12`.
 7. **Hub:** have another agent hand the coding agent a task whose home is a new issue, `example-org/example-repo#13`. The log says `created … on agentx/issue-13`.
+8. **Browser:** merge the pull request from step 6. The log says `[worktrees] example-org/example-repo PR #<n> merged: removed …/issue-12`, and `git -C /home/you/repos/example-repo worktree list` no longer lists it.
 
 ## If something is wrong
 
@@ -102,5 +104,7 @@ Under `agents.<id>.worktrees`:
 - **The log says "running in the workspace: in progress before worktrees (session)" or "(open request)".** Expected for an issue the agent was already working on in the clone when worktrees were turned on. Its next new issue gets a worktree.
 - **The log says "refused the branch name".** The event named a branch git would read as an option or does not accept. The task runs in the clone; rename the branch on the server if the agent should get its own folder.
 - **The log says "kept the branch … commit(s) not on origin".** A removed `pr-<n>` or `mr-<n>` folder's branch had commits the server does not have. Push them, or delete the branch with `git -C <clone> branch -D <branch>` if you do not need them.
+- **The log says "merged: kept … it has uncommitted changes" or "commit(s) not pushed".** The job ended but its folder still holds work. Commit and push it, or save it, then remove the folder with `git -C <clone> worktree remove <folder>`. The age sweep removes it later once it is clean.
+- **The log says "kept … a run is working in it".** A task was still running in the folder when its job ended. The age sweep removes it later.
 - **A worktree you still need was removed.** Only clean ones are removed, and the branch is kept: the next task on the issue makes the folder again from that branch. Raise `maxAgeDays` to keep folders longer.
 - **The agent edited the clone instead.** It is told to stay in its worktree; repeat that in the agent's instructions if it does not.
