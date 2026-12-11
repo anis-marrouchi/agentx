@@ -58,6 +58,9 @@ export function isMeshGatedPath(path: string): boolean {
     /^\/agents\/[^/]+\/project$/.test(path) ||
     // An agent's standing listeners and its newest wakes (#3194 B3).
     /^\/agents\/[^/]+\/listeners$/.test(path) ||
+    // Why an agent or a guest may act on a home (#2150 explain): it names
+    // grants, their homes and who holds a home lease.
+    path === "/api/coord/explain" ||
     // An agent sets its own profile picture (#1425): it shows on every page.
     path === "/api/agent-picture" ||
     // Approvals list held memory facts and draft wiki articles, and a card

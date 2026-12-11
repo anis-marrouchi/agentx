@@ -30,6 +30,9 @@ export interface GuestGrant {
   folders: string[]
   skills: string[]
   commands: string[]
+  /** The request homes (group/project#12) the guest may coordinate on
+   *  (#2150 B5). None listed: no coordination access. */
+  homes?: string[]
   level: AutonomyLevel
   state: GrantState
   /** The key record's id (token-store.ts). */

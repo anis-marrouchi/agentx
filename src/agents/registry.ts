@@ -2547,6 +2547,11 @@ export class AgentRegistry {
     return this.workLanes.held(agentId, requestId)
   }
 
+  /** Who holds the home lease of `agentId` on `home` now (#2150 explain). */
+  homeHolder(agentId: string, home: string): { holderId: string; taskId?: string; startedAt: number } | null {
+    return this.workLanes.homeHolder(agentId, home)
+  }
+
   /** The lease a run of `agentId` on this named home will hold, or null:
    *  the lease is on, the agent runs here, and the home names its project.
    *  A hand-off with no lease keeps its own wait for the run ahead

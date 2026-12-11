@@ -828,6 +828,20 @@ The Reminders mirror's count: cards raised, Reminders created, cards missed, one
 | `--days <n>` | `1` | How many 24-hour days. |
 | `--json` | — | Machine-readable output. |
 
+## coord
+
+`agentx coord`: Coordination on request homes: who may read, post, claim or complete.
+
+### `agentx coord explain <who> <home>`
+
+Why an agent or a guest (`guest:<grantId>`) may or may not act on a request home (`group/project#12`), rule by rule. Asks the running daemon. Exits 2 when the action is not allowed. See [Guest meshes](../jobs/guest-mesh.md).
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--action <verb>` | `read` | `read`, `post`, `claim` or `complete`. |
+| `--json` | — | Machine-readable output. |
+| `--config <path>` | — | The agentx.json to read the daemon address from. |
+
 ## requests
 
 `agentx requests`: What you asked agents for that is not finished, oldest first.

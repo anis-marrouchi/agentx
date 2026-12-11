@@ -48,6 +48,7 @@ import { sales } from "@/commands/sales"
 import { approvals } from "@/commands/approvals"
 import { people } from "@/commands/people"
 import { requests } from "@/commands/requests"
+import { coord } from "@/commands/coord"
 import { precedents } from "@/commands/precedents"
 import { improve } from "@/commands/improve"
 import { connect } from "@/commands/connect"
@@ -129,6 +130,7 @@ export async function buildProgram(): Promise<Command> {
     sales,                       // the sales team's leads, opt-outs and competitor watch
     approvals,                   // decisions waiting for you
     requests,                    // what you asked for that is not finished
+    coord,                       // who may read, post, claim or complete on a home
     improve,                     // failure signals, counted (#1783)
     attachCmd, monitorCmd, tui,  // connect editor sessions and terminal UI
     guardCmd,                    // safety
