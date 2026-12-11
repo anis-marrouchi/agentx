@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.427.0](https://github.com/anis-marrouchi/agentx/compare/v0.426.0...v0.427.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** a signal.wait gets a signal logged before a stop ([#3194](https://github.com/anis-marrouchi/agentx/issues/3194)) ([#3325](https://github.com/anis-marrouchi/agentx/issues/3325)) ([f04965d](https://github.com/anis-marrouchi/agentx/commit/f04965d14960fb606e1c262db09e0b1c7f275491))
+
 ## [0.426.0](https://github.com/anis-marrouchi/agentx/compare/v0.425.0...v0.426.0) (2026-12-11)
 
 
