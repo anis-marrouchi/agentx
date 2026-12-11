@@ -237,6 +237,16 @@ export class JobEventLog {
     return this.db.prepare("UPDATE event_log SET published_at = ? WHERE seq = ? AND published_at IS NULL").run(now, seq).changes > 0
   }
 
+  /** The newest seq logged, 0 when the log is empty. */
+  lastSeq(): number {
+    return (this.db.prepare("SELECT MAX(seq) AS seq FROM event_log").get() as { seq: number | null }).seq ?? 0
+  }
+
+  /** Facts of one type logged after `seq`, oldest first. */
+  ofTypeAfter(type: string, seq: number): JobEventRow[] {
+    return (this.db.prepare("SELECT * FROM event_log WHERE seq > ? AND type = ? ORDER BY seq").all(seq, type) as any[]).map(toRow)
+  }
+
   /** A job's moves, oldest first. */
   forJob(jobId: string, limit = 200): JobEventRow[] {
     return (this.db.prepare("SELECT * FROM event_log WHERE job_id = ? ORDER BY seq LIMIT ?").all(jobId, limit) as any[]).map(toRow)

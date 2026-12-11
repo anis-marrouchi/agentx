@@ -76,6 +76,16 @@ export class JobEventPublisher {
     }
   }
 
+  /** Where the log stands now, for a wait that starts here. */
+  lastSeq(): number {
+    return this.log.lastSeq()
+  }
+
+  /** Facts of one type logged after `seq`, oldest first. */
+  ofTypeAfter(type: string, seq: number): JobEventRow[] {
+    return this.log.ofTypeAfter(type, seq)
+  }
+
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null

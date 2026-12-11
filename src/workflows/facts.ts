@@ -1,4 +1,4 @@
-import type { Fact } from "@/jobs/outbox"
+import type { Fact, JobEventRow } from "@/jobs/outbox"
 import type { SignalEmission } from "./signals"
 import type { WorkActivity } from "./wake"
 import { stripSecrets } from "./strip-secrets"
@@ -26,5 +26,18 @@ export function signalFact(s: SignalEmission): Fact {
     type: `signal.${s.name}`,
     ref: s.scope === "workflow" && s.workflowId ? s.workflowId : "*",
     data: { name: s.name, scope: s.scope, workflowId: s.workflowId, payload: stripSecrets(s.payload) },
+  }
+}
+
+/** A logged `signal.<name>` row as the signal it was, for a wait that
+ *  missed it. The payload is the logged one, without credential fields. */
+export function loggedSignal(row: JobEventRow): SignalEmission {
+  const d = (row.data ?? {}) as Partial<SignalEmission>
+  return {
+    name: String(d.name ?? ""),
+    scope: d.scope === "workflow" ? "workflow" : "global",
+    workflowId: String(d.workflowId ?? ""),
+    payload: d.payload ?? {},
+    emittedAt: new Date(row.at).toISOString(),
   }
 }

@@ -163,7 +163,7 @@ import type { OwnerPort } from "@/workflows/nodes/types"
 import { StepProofs, stepProofMinter, provenStep } from "@/workflows/step-proof"
 import type { WorkflowRun } from "@/workflows/types"
 import { parseWorkActivity, type WorkActivity } from "@/workflows/wake"
-import { signalFact, workFact } from "@/workflows/facts"
+import { loggedSignal, signalFact, workFact } from "@/workflows/facts"
 import { deliverResult, forwardCard, readForwardedCard, receiveResult, resolvePeerForNode, type ForwardDeps, type ForwardPeer } from "@/approvals/forward"
 import { attachRequests, fillLinkAgents, type AttachedRequests } from "@/requests/attach"
 import { threadHandoffEnd } from "@/requests/thread-store"
@@ -5506,6 +5506,10 @@ export class AgentXDaemon {
       timers: timerService,
       events: this.events,
       onSignal: (s) => this.requests?.jobEvents.record(signalFact(s)),
+      signalLog: this.requests ? {
+        mark: () => this.requests!.jobEvents.lastSeq(),
+        after: (name, mark) => this.requests!.jobEvents.ofTypeAfter(`signal.${name}`, mark).map(loggedSignal),
+      } : undefined,
       log: (m) => this.log(m),
       owner,
       followUp: () => this.config.workflows.followUp,

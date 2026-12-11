@@ -60,6 +60,11 @@ Run files and the run API show a run's context, so AgentX removes credentials fr
 
 An `agent` node needs a registered `agentId`. It can also set `timeoutMinutes`. When set, AgentX stops the step once that many minutes have passed and frees the agent's slot, and the step fails with "timed out after …s". Leave it empty for no limit. Give agent work room: a review or a code change can take 20 minutes or more. See [time limits and cancel](/reference/config#time-limits-and-cancel). It can also set `home`, the issue or merge request the step works on (`group/project#12`, `group/project!12`, a link, or a template such as <code v-pre>{{inputs.home}}</code>): the step then waits while another run of the same agent works on that home, and is refused with `home_busy` if it is still held after 25 minutes (see [one run per agent and issue](/jobs/ask-another-agent#one-run-per-agent-and-issue-home-lease)). A home that renders empty means none; a bare `#12` or `!12` fails the step. An `action.run` node fails the run when its action fails (a shell command that exits with a code other than 0, for example). Set `onError: "continue"` on it to go on instead: the step ends with `ok` set to `false` and the action's output, so a `branch` on <code v-pre>{{step.ok}}</code> can send the failure to the step that reports it. See [a deploy that rolls back](#a-deploy-that-rolls-back). An `action.send` node needs a live channel and destination. `branch` uses named ports to choose an edge; `checkpoint` pauses for review. Node configuration is validated by the corresponding handler, so passing the top-level file validator alone does not prove that credentials or destinations work.
 
+### When AgentX stops before a signal arrives
+
+A run paused on `signal.wait` gets its signal even if AgentX stopped right after the signal was sent. Each signal is written to [the event log](/reference/events) first. When AgentX starts again, a waiting run takes the oldest logged signal that matches it and was sent after its wait began.
+
+The logged copy has no fields named like a password or token. A run resumed this way does not see them, and a `match` on one of them waits for the next signal. A run that was already waiting before this version only takes new signals.
 
 ### When an agent step waits for room
 
