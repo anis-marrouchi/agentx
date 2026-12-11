@@ -102,9 +102,9 @@ enum Pointer {
     /// person watching. In a lesson that ambiguity is the whole problem:
     /// you cannot learn a gesture you did not see performed.
     ///
-    /// So the cursor position gets a ring that snaps inward and rebounds,
-    /// which is how a fingertip reads — compression then release, not a
-    /// flash. Runs before the event so the visual leads the reaction by a
+    /// So the cursor position gets a small halo that presses in and
+    /// releases, which is how a fingertip reads — compression then
+    /// release, not a flash. Runs before the event so the visual leads the reaction by a
     /// frame or two, the way a real press does.
     static func clickFlourish(durationSeconds: Double = 0.42) {
         guard let p = CGEvent(source: nil)?.location,
@@ -129,36 +129,32 @@ enum Pointer {
         host.wantsLayer = true
         panel.contentView = host
 
-        let ring = CAShapeLayer()
-        let box = CGRect(x: r - 17, y: r - 17, width: 34, height: 34)
-        ring.path = CGPath(ellipseIn: box, transform: nil)
-        ring.fillColor = Brand.accent.withAlphaComponent(0.22).cgColor
-        ring.strokeColor = Brand.accent.cgColor
-        ring.lineWidth = 2.5
-        ring.frame = host.bounds
-        ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        let box = CGRect(x: r - 15, y: r - 15, width: 30, height: 30)
+        let ring = Brand.halo(CGPath(ellipseIn: box, transform: nil), color: Brand.accent, in: host.bounds)
+        ring.fillColor = Brand.accent.withAlphaComponent(0.16).cgColor
         host.layer?.addSublayer(ring)
 
-        // Squash then rebound past rest, then settle — the shape of a
-        // press. A single scale-down reads as the UI shrinking, not as a
-        // finger landing.
-        let squash = CAKeyframeAnimation(keyPath: "transform.scale")
-        squash.values = [1.0, 0.55, 1.22, 1.0]
-        squash.keyTimes = [0, 0.28, 0.62, 1.0]
-        squash.timingFunctions = [
-            CAMediaTimingFunction(name: .easeIn),
-            CAMediaTimingFunction(name: .easeOut),
-            CAMediaTimingFunction(name: .easeOut),
-        ]
-        squash.duration = durationSeconds
+        // Press then release, a little past rest — the shape of a
+        // fingertip. Kept small: a press, not a bounce. Under Reduce
+        // Motion only the fade is left.
+        var parts: [CAAnimation] = []
+        if !Brand.reduceMotion {
+            let press = CAKeyframeAnimation(keyPath: "transform.scale")
+            press.values = [1.0, 0.86, 1.06, 1.0]
+            press.keyTimes = [0, 0.3, 0.65, 1.0]
+            press.timingFunctions = [Brand.easeIn, Brand.easeOut, Brand.easeOut]
+            press.duration = durationSeconds
+            parts.append(press)
+        }
 
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [0.0, 1.0, 0.9, 0.0]
         fade.keyTimes = [0, 0.18, 0.55, 1.0]
         fade.duration = durationSeconds
+        parts.append(fade)
 
         let group = CAAnimationGroup()
-        group.animations = [squash, fade]
+        group.animations = parts
         group.duration = durationSeconds
         group.isRemovedOnCompletion = false
         group.fillMode = .forwards
@@ -174,14 +170,14 @@ enum Pointer {
 
     // MARK: Annotation
 
-    /// A radar ping and a marching-ants border.
+    /// A soft halo on the target and a quiet label naming it.
     ///
-    /// Presentation tools converge on these two for the same reason: an
-    /// expanding ring draws the eye to a point without hiding what is
-    /// underneath, and a moving dash says "this one" in a way a static box
-    /// does not on a busy screen. Both are Core Animation, so they run on
-    /// the render thread and stay smooth while the process is otherwise
-    /// blocked.
+    /// The first version used a marching-ants border and a double radar
+    /// ping: loud, and still moving after the eye had found the target.
+    /// Now the halo eases in from 95% around the target, glows once as it
+    /// lands, and then holds still. It is Core Animation, so it stays
+    /// smooth while the process is otherwise blocked. Under Reduce Motion
+    /// it only fades.
     private static func annotate(_ rect: CGRect, label: String, holdSeconds: Double) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(
             CGPoint(x: rect.midX, y: $0.frame.maxY - rect.midY)) }) ?? NSScreen.main else { return }
@@ -190,7 +186,7 @@ enum Pointer {
         let flipped = CGRect(x: rect.origin.x,
                              y: screen.frame.maxY - rect.origin.y - rect.height,
                              width: rect.width, height: rect.height)
-        let pad: CGFloat = 60  // room for the ping to expand past the target
+        let pad: CGFloat = 60  // room for the glow and the label
         let panel = NSPanel(contentRect: flipped.insetBy(dx: -pad, dy: -pad),
                             styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -208,59 +204,33 @@ enum Pointer {
         let box = CGRect(x: pad, y: pad, width: rect.width, height: rect.height)
         let accent = Brand.accent
 
-        // Marching ants.
-        let border = CAShapeLayer()
-        border.path = CGPath(roundedRect: box.insetBy(dx: -3, dy: -3),
-                             cornerWidth: Brand.Radius.base, cornerHeight: Brand.Radius.base, transform: nil)
-        border.fillColor = accent.withAlphaComponent(0.10).cgColor
-        border.strokeColor = accent.cgColor
-        border.lineWidth = 2.5
-        border.lineDashPattern = [7, 4]
-        host.layer?.addSublayer(border)
+        let halo = Brand.halo(CGPath(roundedRect: box.insetBy(dx: -4, dy: -4),
+                                     cornerWidth: Brand.Radius.base, cornerHeight: Brand.Radius.base,
+                                     transform: nil),
+                              color: accent, in: host.bounds)
+        host.layer?.addSublayer(halo)
+        Brand.enter(halo)
 
-        let ants = CABasicAnimation(keyPath: "lineDashPhase")
-        ants.fromValue = 0; ants.toValue = 11
-        ants.duration = 0.55
-        ants.repeatCount = .infinity
-        border.add(ants, forKey: "ants")
-
-        // Radar ping, twice, offset so the second starts as the first fades.
-        for delay in [0.0, 0.5] {
-            let ping = CAShapeLayer()
-            ping.path = CGPath(roundedRect: box.insetBy(dx: -3, dy: -3),
-                               cornerWidth: Brand.Radius.base, cornerHeight: Brand.Radius.base, transform: nil)
-            ping.fillColor = NSColor.clear.cgColor
-            ping.strokeColor = accent.cgColor
-            ping.lineWidth = 2
-            ping.opacity = 0
-            host.layer?.addSublayer(ping)
-
-            let grow = CABasicAnimation(keyPath: "transform.scale")
-            grow.fromValue = 1.0; grow.toValue = 1.9
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.85; fade.toValue = 0.0
-
-            let group = CAAnimationGroup()
-            group.animations = [grow, fade]
-            group.duration = 1.0
-            group.beginTime = CACurrentMediaTime() + delay
-            group.repeatCount = 2
-            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            group.isRemovedOnCompletion = false
-            // Scale about the target, not the layer's corner.
-            ping.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            ping.frame = host.bounds
-            ping.add(group, forKey: "ping")
+        // One glow as it lands, then still: says "here" once, not on a loop.
+        if !Brand.reduceMotion {
+            let glow = CAKeyframeAnimation(keyPath: "shadowRadius")
+            glow.values = [8, 16, 8]
+            let bright = CAKeyframeAnimation(keyPath: "shadowOpacity")
+            bright.values = [0.6, 0.9, 0.6]
+            let pulse = CAAnimationGroup()
+            pulse.animations = [glow, bright]
+            pulse.duration = 0.9
+            pulse.beginTime = CACurrentMediaTime() + Brand.durEnter
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            halo.add(pulse, forKey: "pulse")
         }
 
-        if !label.isEmpty { addLabel(label, to: host, above: box, accent: accent) }
+        if !label.isEmpty {
+            addLabel(label, to: host, above: box, accent: accent,
+                     headroom: screen.visibleFrame.maxY - flipped.maxY)
+        }
 
-        panel.alphaValue = 0
         panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
-            panel.animator().alphaValue = 1
-        }
 
         // The process is a one-shot CLI: without pumping the run loop the
         // window would never render before it exits.
@@ -269,10 +239,20 @@ enum Pointer {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
         }
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
+            ctx.duration = Brand.durExit
+            ctx.timingFunction = Brand.easeIn
             panel.animator().alphaValue = 0
         }
-        let fadeEnd = Date().addingTimeInterval(0.26)
+        if !Brand.reduceMotion {
+            let shrink = CABasicAnimation(keyPath: "transform.scale")
+            shrink.fromValue = 1; shrink.toValue = 0.97
+            shrink.duration = Brand.durExit
+            shrink.timingFunction = Brand.easeIn
+            shrink.fillMode = .forwards
+            shrink.isRemovedOnCompletion = false
+            halo.add(shrink, forKey: "exit")
+        }
+        let fadeEnd = Date().addingTimeInterval(Brand.durExit + 0.04)
         while Date() < fadeEnd {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
         }
@@ -280,33 +260,53 @@ enum Pointer {
     }
 
     /// A pill above the target naming what was chosen, so a wrong pick is
-    /// obvious rather than merely mysterious.
-    private static func addLabel(_ text: String, to host: NSView, above box: CGRect, accent: NSColor) {
+    /// obvious rather than merely mysterious. Quiet surface, hairline edge,
+    /// and the accent only as a dot: colour says "agent", not "alarm".
+    private static func addLabel(_ text: String, to host: NSView, above box: CGRect, accent: NSColor,
+                                 headroom: CGFloat) {
         // Meta type — mono, uppercase, tracked — because this names a
         // thing rather than saying something about it.
         let field = NSTextField(labelWithString: "")
-        field.attributedStringValue = Brand.metaString(text, size: 10.5, color: .white)
+        field.attributedStringValue = Brand.metaString(text, size: 10.5,
+                                                       color: NSColor.white.withAlphaComponent(0.92))
         field.alignment = .center
         field.sizeToFit()
 
-        let w = field.frame.width + 18, h = field.frame.height + 8
+        let dot: CGFloat = 6, padX: CGFloat = 10, gap: CGFloat = 7
+        let w = padX + dot + gap + field.frame.width + padX, h = field.frame.height + 10
         // Below the target when there is no room above, so a control near
         // the top of the screen still gets a readable label.
-        let above = box.maxY + 8 + h < host.bounds.height
-        let y = above ? box.maxY + 8 : box.minY - h - 8
+        // Measured on the screen: the panel is padded, so it always has room.
+        let above = headroom >= h + 10
+        let y = above ? box.maxY + 10 : box.minY - h - 10
         let pill = NSView(frame: NSRect(x: box.midX - w / 2, y: y, width: w, height: h))
         pill.wantsLayer = true
-        pill.layer?.backgroundColor = accent.cgColor
-        pill.layer?.cornerRadius = Brand.Radius.sm
-        field.frame = NSRect(x: 9, y: 4, width: field.frame.width, height: field.frame.height)
+        pill.layer?.backgroundColor = Brand.surface.cgColor
+        pill.layer?.cornerRadius = h / 2
+        pill.layer?.borderWidth = 1
+        pill.layer?.borderColor = Brand.hairline.cgColor
+        Brand.float(pill.layer)
+
+        let mark = CALayer()
+        mark.frame = CGRect(x: padX, y: (h - dot) / 2, width: dot, height: dot)
+        mark.cornerRadius = dot / 2
+        mark.backgroundColor = accent.cgColor
+        mark.shadowColor = accent.cgColor
+        mark.shadowOpacity = 0.8
+        mark.shadowRadius = 3
+        mark.shadowOffset = .zero
+        pill.layer?.addSublayer(mark)
+
+        field.frame = NSRect(x: padX + dot + gap, y: 5, width: field.frame.width, height: field.frame.height)
         pill.addSubview(field)
         host.addSubview(pill)
 
-        let rise = CABasicAnimation(keyPath: "position.y")
-        rise.fromValue = (pill.layer?.position.y ?? 0) + (above ? -6 : 6)
-        rise.toValue = pill.layer?.position.y ?? 0
-        rise.duration = 0.22
-        rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        pill.layer?.add(rise, forKey: "rise")
+        // Rises 4px toward the target's side, just after the halo lands.
+        // Scale about the pill's centre, not the view's corner.
+        if let layer = pill.layer {
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer.position = CGPoint(x: pill.frame.midX, y: pill.frame.midY)
+            Brand.enter(layer, delay: 0.06, rise: above ? 4 : -4)
+        }
     }
 }
