@@ -72,7 +72,7 @@ export function wantsScreen(message: string): boolean {
   return asksToBeShown(message) || DO_ON_SCREEN.test(message) || ABOUT_SCREEN.test(message)
 }
 
-async function helperFrontmostApp(): Promise<string | null> {
+export async function helperFrontmostApp(): Promise<string | null> {
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
     return (JSON.parse(stdout).app as string) || null

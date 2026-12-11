@@ -45,6 +45,7 @@ describe("send list (#1892 j)", () => {
       // voice talk ends before the message is said (#3181): the
       // original message's own flag
       "channels/router.ts": 30,
+      "daemon/app-channel.ts": 1, // the app channel's own send (#2492): reached only through sendOutbound, which holds the flag
       "situations/send-to-chat.ts": 2, // the one adapter.send, the definition
       "daemon/delegation-wiring.ts": 5, // deliverToChat: as the caller says
       // 15 sendOutbound (/send, /channel/send, mesh answers, alerts…) +

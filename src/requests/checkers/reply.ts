@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3"
+import { agentPosts } from "./app-posts"
 import type { CheckContext, CheckResult, ReplySpec } from "./index"
 
 // --- reply: a person wrote in a chat after a time ---
@@ -81,6 +82,10 @@ export function traceInbound(db: Database.Database): InboundLog {
     } catch {
       // No task_traces (or no person column) here.
       return null
+    }
+    // On an app chat, `from` may be the agent: its posts are not turns (#2492).
+    if (channel === "app" && !rows.length) {
+      return agentPosts(db, chatId, person, after, INBOUND_LIMIT).map((r) => ({ person, at: r.at }))
     }
     const pair = channel === "a2a" ? a2aPair(chatId) : null
     const who = person.toLowerCase()
