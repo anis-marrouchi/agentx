@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, utimesSync } from "fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "fs"
 import { basename, dirname, join, resolve } from "path"
 import { originRemoteOf, parseGitHubChatId } from "./cloud-sessions"
 import type { ExecFn } from "./spec-tests"
+import { cloneDirArgs } from "../native/clone-dir"
 
 // --- A worktree per coder task (#1292) ---
 //
@@ -77,6 +78,68 @@ export function worktreeTarget(channel: string | undefined, chatId: string | und
     return m ? { source: channel, id: m[1].toUpperCase() } : null
   }
   return null
+}
+
+// --- A hand-off's home (#3260) ---
+//
+// Most coding work reaches an agent as a hand-off from another agent (a2a),
+// not as an issue or PR thread, so worktreeTarget finds nothing and the run
+// edits the shared checkout. A hand-off names its home (`context.home`,
+// normalized as `group/project#12` or `group/project!12`): that home is the
+// target. Which forge it is on comes from the checkout's origin
+// (forgeOfRemote), and a GitHub `#12` that is a pull request is worked on
+// its source branch (githubPullOf).
+
+/** The target a run's named home is, or null when it names none. The
+ *  source is a first guess: the caller sets it from the checkout's origin. */
+export function homeWorktreeTarget(home: string | null | undefined): WorktreeTarget | null {
+  const m = home?.match(/^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/)
+  if (!m) return null
+  return m[2] === "!" ? { source: "gitlab", repo: m[1], id: m[3], kind: "change" } : { source: "github", repo: m[1], id: m[3] }
+}
+
+/** "github" for an origin on github.com, else "gitlab" (our forges are
+ *  GitHub and a self-hosted GitLab). */
+export function forgeOfRemote(remote: string | undefined): "github" | "gitlab" {
+  return /(^|[@/.])github\.com[:/]/i.test(remote ?? "") ? "github" : "gitlab"
+}
+
+/** Whether GitHub `repo#n` is a pull request: its source branch and
+ *  whether it comes from a fork, null for an issue, or an error when `gh`
+ *  cannot tell. */
+export async function githubPullOf(repo: string, n: string, cwd: string, exec: ExecFn): Promise<{ sourceBranch: string; sourceFork: boolean } | null | { error: string }> {
+  const r = await exec("gh", ["api", `repos/${repo}/pulls/${n}`, "--jq", `[.head.ref, (.head.repo.full_name // "")] | join(" ")`], { cwd, timeoutMs: 30_000 })
+  if (r.code !== 0) return /HTTP 404|Not Found/i.test(r.stderr) ? null : { error: `gh could not read ${repo}#${n}: ${short(r.stderr) || `exit ${r.code}`}` }
+  const [ref, head] = r.stdout.trim().split(" ")
+  if (!ref) return { error: `gh gave no source branch for ${repo}#${n}` }
+  return { sourceBranch: ref, sourceFork: !head || head.toLowerCase() !== repo.toLowerCase() }
+}
+
+const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]
+
+/** Gives a new worktree the checkout's `node_modules` (#3260) as a
+ *  copy-on-write clone (APFS `cp -c`, `--reflink=auto` elsewhere), when
+ *  both have the same lockfile: cheap on disk, and nothing is shared
+ *  between jobs. Never installs anything (installs are heavy on the Mac).
+ *  Returns a line for the agent when it has to install, else undefined. */
+export async function seedNodeModules(checkout: string, dir: string, deps: WorktreeDeps & { platform?: NodeJS.Platform }): Promise<string | undefined> {
+  const lock = LOCKFILES.find((f) => existsSync(join(dir, f)))
+  if (!lock || existsSync(join(dir, "node_modules"))) return undefined
+  const install = `This worktree has no node_modules: install the dependencies there (${lock}) before you build or test.`
+  const from = join(checkout, "node_modules")
+  if (!existsSync(from)) return install
+  let same = false
+  try { same = existsSync(join(checkout, lock)) && readFileSync(join(checkout, lock)).equals(readFileSync(join(dir, lock))) } catch (e: any) {
+    deps.log?.(`[worktrees] could not compare ${lock} of ${checkout} and ${dir}: ${e?.message || e}`)
+  }
+  if (!same) return install
+  const r = await deps.exec("cp", cloneDirArgs(from, join(dir, "node_modules"), deps.platform), { cwd: dir, timeoutMs: 600_000 })
+  if (r.code === 0) return undefined
+  deps.log?.(`[worktrees] could not clone node_modules into ${dir}: ${short(r.stderr)}`)
+  try { rmSync(join(dir, "node_modules"), { recursive: true, force: true }) } catch (e: any) {
+    deps.log?.(`[worktrees] could not remove the partial node_modules in ${dir}: ${e?.message || e}`)
+  }
+  return install
 }
 
 /** The source branch of the pull or merge request a webhook payload is
@@ -159,6 +222,8 @@ export interface TaskWorktree {
   /** True when a change task runs in the checkout itself, which already
    *  has the source branch checked out. */
   inCheckout?: boolean
+  /** Told to the agent when it must install dependencies (seedNodeModules). */
+  depsNote?: string
 }
 
 export interface WorktreeDeps {
@@ -455,13 +520,15 @@ export function worktreeInstructions(wt: TaskWorktree): string {
         : `You are working in a git worktree on this ${wt.change}'s branch: ${wt.dir}, on the branch \`${wt.branch}\`.`,
       `Make your changes there, commit them on \`${wt.branch}\` and push to that branch to update the ${wt.change}; do not open a new one.`,
       wt.inCheckout ? "Do not switch branches." : `Do not switch branches and do not edit ${wt.checkout}: other tasks use it.`,
-    ].join(" ")
+      wt.depsNote,
+    ].filter(Boolean).join(" ")
   }
   return [
     `You are working in a git worktree of your own for this issue: ${wt.dir}, on the branch \`${wt.branch}\`.`,
     `Make your changes there, commit them on \`${wt.branch}\`, push that branch, and open the pull request (or merge request) from it.`,
     `Do not switch branches and do not edit ${wt.checkout}: other tasks use it.`,
-  ].join(" ")
+    wt.depsNote,
+  ].filter(Boolean).join(" ")
 }
 
 // --- Running an issue on another node (#2104) ---

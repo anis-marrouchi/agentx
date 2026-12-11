@@ -500,7 +500,8 @@ export const agentConfigSchema = z.object({
    *  Pull and merge request tasks run on the change's source branch: in
    *  the folder that has it checked out (the checkout too), else in a new
    *  worktree; a fork's change, or one whose branch is unknown, runs in the
-   *  checkout. See src/agents/task-worktrees.ts. */
+   *  checkout. A hand-off (a2a) whose named home is an issue runs in that
+   *  issue's worktree too (#3260). See src/agents/task-worktrees.ts. */
   worktrees: z.object({
     enabled: z.boolean().default(false),
     /** Folder for the worktrees. Unset: `.agentx-worktrees/<checkout
