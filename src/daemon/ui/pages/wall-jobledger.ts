@@ -186,6 +186,9 @@ export function jlMoves(j: { state: string; status: string; assignee: string; wa
       const by = o.who ? jlName(o.who, names) : ""
       if (o.kind === "handoff") return by ? by + " answers" : "its hand-off is answered"
       if (o.kind === "job") return by ? by + "'s part ends" : "a job it waits on ends"
+      // A named ref wakes on any event with that ref, not only a person's
+      // comment or label (the waker matches any non-job, non-hand-off fact).
+      if (o.kind === "ref") return "something happens on " + (o.ref || "what it names")
       return "a person comments on or labels " + (o.ref || "its home")
     })
     const uniq = parts.filter((p, i) => parts.indexOf(p) === i)

@@ -72,7 +72,9 @@ export function jobsHubReply(db: Database.Database | null, path: string, query: 
   const reply = handleJobsApi("GET", "/jobs" + path.slice(JOBS_HUB_PATH.length), { store: storeOf(db), facts: dbFacts(db), query, now })
   if (reply.status === 200 && reply.body && typeof reply.body === "object") {
     const body = reply.body as { jobs?: HubJobOut[]; job?: HubJobOut; parent?: HubJobOut | null; children?: HubJobOut[] }
-    addWaits(db, [...(body.jobs ?? []), ...(body.job ? [body.job] : []), ...(body.parent ? [body.parent] : []), ...(body.children ?? [])])
+    try {
+      addWaits(db, [...(body.jobs ?? []), ...(body.job ? [body.job] : []), ...(body.parent ? [body.parent] : []), ...(body.children ?? [])])
+    } catch { /* the list is still worth sending, without the wait lines */ }
   }
   // The list carries the queue, one line per agent, with its computed times.
   if (queue && path === JOBS_HUB_PATH && reply.status === 200 && reply.body && typeof reply.body === "object") {
