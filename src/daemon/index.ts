@@ -3189,6 +3189,13 @@ export class AgentXDaemon {
       applied.push(tableChanged ? `decisions.routing.jobModels(${routing.jobModels.length})` : "decisions.routing")
     }
 
+    // Session rate limit: read by the registry per run, so standalone edits to
+    // session.rateLimit apply on save even when `agents` did not change.
+    if (JSON.stringify(this.config.session?.rateLimit) !== JSON.stringify(next.session?.rateLimit)) {
+      this.registry.setSessionRateLimit(next.session.rateLimit)
+      applied.push("session.rateLimit")
+    }
+
     if (!meshHandled) restartRequired.push("mesh")
     if (JSON.stringify(this.config.node) !== JSON.stringify(next.node)) {
       restartRequired.push("node")
