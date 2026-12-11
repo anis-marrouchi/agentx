@@ -40,7 +40,8 @@ import { redactSecrets } from "./memory-trust"
 import { serializeOrigin, type RunOrigin } from "./resume/origin"
 import { outStamp, outStampTrim, type OutStamp } from "./output-stamps"
 import { buildTimeLimitNote, DEFAULT_TIME_LIMIT_SETTINGS, handedOffTimeLimitError, planTimeLimit, reportedTimeLimitError } from "./resume/time-limit"
-import { describeJobState, JOB_STATE_ASK, JOB_STATE_RULE, jobStateInText, needsJobState, stalledLine, stateOnAnswer, withoutStateLines, type JobState } from "./run-state"
+import { describeJobState, JOB_STATE_RULE, jobStateInText, needsJobState, stalledLine, stateOnAnswer, withoutStateLines, type JobState } from "./run-state"
+import { INFERRED_MARK, inferJobState } from "./infer-job-state"
 import { changedTurnBlocks } from "./turn-blocks"
 import { isQuietAnswer } from "@/crons/quiet"
 import { withoutExitMarker } from "@/crons/exit-check"
@@ -1295,6 +1296,13 @@ export class AgentRegistry {
    *  and running id, and the ask turn's when there was one. */
   setJobStateListener(fn: AgentRegistry["jobStateListener"]): void {
     this.jobStateListener = fn
+  }
+
+  /** Reads a job's state from a run's own answer (#3264); tests set their own. */
+  private inferJobState: (answer: string, tools: string[]) => Promise<JobState | null> = (answer, tools) => inferJobState(answer, tools)
+
+  setJobStateInfer(fn: AgentRegistry["inferJobState"]): void {
+    this.inferJobState = fn
   }
 
   private tellJobState(runIds: Array<string | undefined>, ev: import("@/jobs/run-state-ledger").RunStateEvent): void {
@@ -2813,8 +2821,9 @@ export class AgentRegistry {
 
   /**
    * A run of agent work that ended cleanly states its job's state (#1861
-   * phase 2). One that stated nothing is asked once, in the same session;
-   * the caller still gets the run's own answer. Still nothing: the answer
+   * phase 2). One that stated nothing gets a state read from its own
+   * answer by a small model, marked inferred (#3264), with no second run;
+   * the caller still gets the run's own answer. None read: the answer
    * carries a line saying the job is stalled, so whoever asked is told.
    */
   private async checkJobState(task: AgentTask, response: AgentResponse): Promise<AgentResponse> {
@@ -2832,14 +2841,14 @@ export class AgentRegistry {
     // A state the answer does not already show goes on its last line, so
     // whoever asked reads it with the answer (not a schedule's answer).
     const onAnswer = stateOnAnswer(channel)
-    const withState = (state: JobState): AgentResponse => {
+    const withState = (state: JobState, inferred = false): AgentResponse => {
       // An answer that goes to a person loses the run's own State line too.
       if (!onAnswer) {
         const content = jobStateInText(response.content) ? withoutStateLines(response.content ?? "") : response.content
         return { ...response, content, jobState: state }
       }
       if (jobStateInText(response.content)) return { ...response, jobState: state }
-      const line = `[Job state] ${describeJobState(state)}`
+      const line = `[Job state] ${inferred ? `${INFERRED_MARK} ` : ""}${describeJobState(state)}`
       return { ...response, content: response.content ? `${response.content}\n\n${line}` : line, jobState: state }
     }
     const runIds = [task.taskId, runId]
@@ -2858,29 +2867,24 @@ export class AgentRegistry {
       this.tellJobState(runIds, { kind: "stated", state: stated })
       return withState(stated)
     }
-    this.log(`[job-state] ${where}: ended with no state; asking once`)
-    this.tellJobState(runIds, { kind: "asked" })
-    // The question is a turn of its own, not the work again: it does not
-    // settle the run's intent (the run does, below in runWithRecovery).
-    const { intentRef: _intent, ...rest } = task
-    const ask: AgentTask = { ...rest, message: JOB_STATE_ASK, jobStateAsk: true, runningTaskId: undefined, freshSession: false, resumedFrom: task.taskId ?? task.resumedFrom, leaseDeadline: undefined }
-    let asked: AgentResponse
+    // No second run to ask for it (#3264): one small-model call reads the
+    // state from this run's own answer and tools, with no agent context.
+    let inferred: JobState | null = null
+    let failed = ""
     try {
-      // Not streamed: the caller reads the run's answer, not this question's.
-      asked = await this.runWithRecovery(ask)
+      const calls = [task.taskId, runId].flatMap((id) => (id ? this.traceToolCalls?.(id) ?? [] : []))
+      inferred = await this.inferJobState(bare, calls.map((c) => c.action).filter((a): a is string => !!a))
     } catch (e: any) {
-      asked = { content: "", error: e?.message ?? String(e) }
+      failed = ` (${String(e?.message ?? e).slice(0, 120)})`
     }
-    const answer = asked.error ? null : this.takeJobState(ask, asked)
-    if (ask.runningTaskId) this.jobStates.delete(ask.runningTaskId)
-    if (answer) {
-      this.log(`[job-state] ${where}: ${describeJobState(answer)} (when asked)`)
-      this.tellJobState([...runIds, ask.taskId, ask.runningTaskId], { kind: "stated", state: answer })
-      return withState(answer)
+    if (inferred) {
+      this.log(`[job-state] ${where}: ${describeJobState(inferred)} (inferred)`)
+      this.tellJobState(runIds, { kind: "stated", state: inferred, inferred: true })
+      return withState(inferred, true)
     }
-    this.log(`[job-state] ${where}: no state when asked${asked.error ? ` (${asked.error.slice(0, 120)})` : ""}; stalled`)
-    this.tellJobState([...runIds, ask.taskId, ask.runningTaskId], { kind: "stalled", reason: "run ended with no state, and gave none when asked" })
-    emitSignal({ kind: "job_stalled", agentId: task.agentId, ref: task.taskId ?? runId ?? "-", detail: `${channel ?? "-"}: run ended with no job state, none when asked` })
+    this.log(`[job-state] ${where}: ended with no state, none inferred${failed}; stalled`)
+    this.tellJobState(runIds, { kind: "stalled", reason: "run ended with no state, and none could be read from its answer" })
+    emitSignal({ kind: "job_stalled", agentId: task.agentId, ref: task.taskId ?? runId ?? "-", detail: `${channel ?? "-"}: run ended with no job state, none inferred` })
     if (!onAnswer) return { ...response, jobState: { state: "stalled" } }
     const line = stalledLine(task.agentId)
     return { ...response, content: response.content ? `${response.content}\n\n${line}` : line, jobState: { state: "stalled" } }

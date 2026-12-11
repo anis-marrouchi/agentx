@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeJobState, endStateInAnswer, JOB_STATE_ASK, jobStateFrom, jobStateInText, needsJobState, stalledLine } from "../src/agents/run-state"
+import { describeJobState, endStateInAnswer, jobStateFrom, jobStateInText, needsJobState, stalledLine } from "../src/agents/run-state"
 import { AgentRegistry } from "../src/agents/registry"
 import { daemonConfigSchema } from "../src/daemon/config"
 import type { AgentResponse, AgentTask } from "../src/agents/runtime"
@@ -84,7 +84,9 @@ describe("registry.execute on an agent channel", () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "agentx-run-state-")) })
   afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
-  function registry(results: Array<AgentResponse | ((task: AgentTask, r: AgentRegistry) => AgentResponse)>, jobState: Record<string, unknown> = {}) {
+  /** `inferred`: what the small model reads from a run with no state (#3264);
+   *  a string is read as its reply would be, an Error is a failed call. */
+  function registry(results: Array<AgentResponse | ((task: AgentTask, r: AgentRegistry) => AgentResponse)>, jobState: Record<string, unknown> = {}, inferred: string | Error | null = null) {
     const config = daemonConfigSchema.parse({
       node: { id: "t", name: "t" },
       agents: { ops: { name: "Ops", tier: "claude-code", workspace: dir } },
@@ -102,7 +104,13 @@ describe("registry.execute on an agent channel", () => {
       const next = results[n++] ?? { content: "ok" }
       return typeof next === "function" ? next(task, r) : next
     }
-    return { r, seen, logs }
+    const infers: Array<{ answer: string; tools: string[] }> = []
+    r.setJobStateInfer(async (answer, tools) => {
+      infers.push({ answer, tools })
+      if (inferred instanceof Error) throw inferred
+      return inferred === null ? null : jobStateInText(inferred)
+    })
+    return { r, seen, logs, infers }
   }
   const a2a = { channel: "a2a", chatId: "a2a:pm:ops" }
 
@@ -126,34 +134,30 @@ describe("registry.execute on an agent channel", () => {
     expect(res.jobState).toEqual({ state: "waiting", on: "devops review" })
   })
 
-  it("asks once in the same chat, and keeps the run's own answer", async () => {
-    const { r, seen, logs } = registry([{ content: "Built it." }, { content: "State: continue — docs, tonight" }])
+  it("reads a missing state from the run's own answer, with no second run, marked inferred (#3264)", async () => {
+    const { r, seen, logs, infers } = registry([{ content: "Built it.\nDocs left for tonight." }], {}, "State: continue — docs, tonight")
+    const told: Array<{ kind: string; inferred?: boolean }> = []
+    r.setJobStateListener((_ids, ev) => told.push({ kind: ev.kind, ...(ev.kind === "stated" && { inferred: ev.inferred }) }))
     const res = await r.execute({ agentId: "ops", message: "build", context: a2a })
-    expect(seen).toHaveLength(2)
-    expect(seen[1].message).toBe(JOB_STATE_ASK)
-    expect(seen[1]).toMatchObject({ context: a2a, jobStateAsk: true, freshSession: false, resumedFrom: "trace-0" })
-    expect(res.content).toBe("Built it.\n\n[Job state] continue — docs, tonight")
+    expect(seen).toHaveLength(1)
+    expect(infers).toEqual([{ answer: "Built it.\nDocs left for tonight.", tools: [] }])
+    expect(res.content).toBe("Built it.\nDocs left for tonight.\n\n[Job state] [inferred] continue — docs, tonight")
     expect(res.jobState).toEqual({ state: "continue", left: "docs, tonight" })
-    expect(logs.some((l) => /ended with no state; asking once/.test(l))).toBe(true)
+    expect(told).toEqual([{ kind: "stated", inferred: true }])
+    expect(logs.some((l) => /continue — docs, tonight \(inferred\)/.test(l))).toBe(true)
   })
 
-  it("the question is not the work again: no intent to settle", async () => {
-    const { r, seen } = registry([{ content: "Built it." }, { content: "`State: done — PR #9`" }])
-    const res = await r.execute({
-      agentId: "ops", message: "build", context: { channel: "cron", chatId: "nightly" },
-      intentRef: { eventId: "ev-1", decidedBy: "cron" },
-    })
-    expect(seen).toHaveLength(2)
-    expect(seen[0].intentRef).toEqual({ eventId: "ev-1", decidedBy: "cron" })
-    expect(seen[1]).toMatchObject({ jobStateAsk: true, message: JOB_STATE_ASK })
-    expect(seen[1].intentRef).toBeUndefined()
-    expect(res.jobState).toEqual({ state: "done", proof: "PR #9" })
+  it("gives the small model the tools the run called", async () => {
+    const { r, infers } = registry([{ content: "Opened it." }], {}, "State: waiting — devops review")
+    ;(r as any).traceToolCalls = (id: string) => (id === "run-0" ? [{ action: "Bash", inputSummary: null }, { action: null, inputSummary: null }, { action: "gh_pr_create", inputSummary: null }] : [])
+    await r.execute({ agentId: "ops", message: "open the PR", context: a2a })
+    expect(infers[0].tools).toEqual(["Bash", "gh_pr_create"])
   })
 
-  it("marks the job stalled and says so in the answer when still nothing", async () => {
-    const { r, seen } = registry([{ content: "Built it." }, { content: "I did the build." }])
+  it("marks the job stalled and says so in the answer when none can be read", async () => {
+    const { r, seen } = registry([{ content: "Built it." }])
     const res = await r.execute({ agentId: "ops", message: "build", context: a2a })
-    expect(seen).toHaveLength(2)
+    expect(seen).toHaveLength(1)
     expect(res.content).toMatch(/^Built it\.\n\n\[Job stalled\] ops ended its run without saying/)
     expect(res.jobState).toEqual({ state: "stalled" })
   })
@@ -187,11 +191,11 @@ describe("registry.execute on an agent channel", () => {
     expect(exit.content).toBe(`${NOTHING_TO_REPORT}\nEXIT=0`)
   })
 
-  it("a schedule with something to say is still asked, but its answer is posted as it is", async () => {
+  it("a schedule with something to say still gets a state read, but its answer is posted as it is", async () => {
     const cron = { channel: "cron", chatId: "nightly" }
-    const { r, seen } = registry([{ content: "Disk is 95% full.\nEXIT=0" }, { content: "State: blocked — needs cleanup" }])
+    const { r, seen } = registry([{ content: "Disk is 95% full.\nEXIT=0" }], {}, "State: blocked — needs cleanup")
     const res = await r.execute({ agentId: "ops", message: "check", context: cron })
-    expect(seen).toHaveLength(2)
+    expect(seen).toHaveLength(1)
     // The state is on the job's row only; the exit marker stays last.
     expect(res.content).toBe("Disk is 95% full.\nEXIT=0")
     expect(res.jobState).toEqual({ state: "blocked", why: "needs cleanup" })
@@ -200,7 +204,7 @@ describe("registry.execute on an agent channel", () => {
       return { content: "Disk is 80% full." }
     }])
     expect((await tool.r.execute({ agentId: "ops", message: "check", context: cron })).content).toBe("Disk is 80% full.")
-    const stalled = registry([{ content: "Disk is 95% full." }, { content: "no idea" }])
+    const stalled = registry([{ content: "Disk is 95% full." }])
     const s = await stalled.r.execute({ agentId: "ops", message: "check", context: cron })
     expect(s).toMatchObject({ content: "Disk is 95% full.", jobState: { state: "stalled" } })
   })
@@ -221,18 +225,19 @@ describe("registry.execute on an agent channel", () => {
     const o = await own.r.execute({ agentId: "secretary", message: "compose", context: checkin })
     expect(own.seen).toHaveLength(1)
     expect(o).toMatchObject({ content: text, jobState: { state: "done", proof: "composed" } })
-    // Stated when asked, or never: no [Job state] or [Job stalled] line.
-    const asked = registry([{ content: text }, { content: "State: done — composed" }])
-    expect((await asked.r.execute({ agentId: "secretary", message: "compose", context: checkin })).content).toBe(text)
-    const stalled = registry([{ content: text }, { content: "no idea" }])
+    // Inferred, or never: no [Job state] or [Job stalled] line.
+    const inferred = registry([{ content: text }], {}, "State: done — composed")
+    expect((await inferred.r.execute({ agentId: "secretary", message: "compose", context: checkin })).content).toBe(text)
+    const stalled = registry([{ content: text }])
     expect(await stalled.r.execute({ agentId: "secretary", message: "compose", context: checkin })).toMatchObject({ content: text, jobState: { state: "stalled" } })
   })
 
-  it("an ask that fails counts as no state", async () => {
-    const { r } = registry([{ content: "Built it." }, { content: "", error: "boom" }])
+  it("a small-model call that fails counts as no state", async () => {
+    const { r, logs } = registry([{ content: "Built it." }], {}, new Error("boom"))
     const res = await r.execute({ agentId: "ops", message: "build", context: a2a })
     expect(res.jobState).toEqual({ state: "stalled" })
     expect(res.error).toBeUndefined()
+    expect(logs.some((l) => /none inferred \(boom\); stalled/.test(l))).toBe(true)
   })
 
   it("leaves a person's chat, a failed run and a turned-off setting alone", async () => {
@@ -255,14 +260,11 @@ describe("registry.execute on an agent channel", () => {
   })
 
   it("tells the listener what each run said, for its job", async () => {
-    const { r } = registry([{ content: "Built it." }, { content: "nothing" }])
+    const { r } = registry([{ content: "Built it." }])
     const told: Array<[Array<string | undefined>, string]> = []
     r.setJobStateListener((ids, ev) => told.push([ids, ev.kind]))
     await r.execute({ agentId: "ops", message: "build", context: a2a })
-    expect(told).toEqual([
-      [["trace-0", "run-0"], "asked"],
-      [["trace-0", "run-0", "trace-1", "run-1"], "stalled"],
-    ])
+    expect(told).toEqual([[["trace-0", "run-0"], "stalled"]])
   })
 
   it("refuses a state for a run that is not going", () => {

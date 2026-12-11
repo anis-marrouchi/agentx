@@ -37,10 +37,10 @@ Every run on these channels starts with one line that reminds the agent of the r
 
 ## When a run states nothing
 
-1. AgentX asks the agent once, in the same conversation, for one line with the state. The asking agent still gets the run's own answer, not the reply to this question.
-2. If the agent still gives no state, or the question fails, the job is **stalled**. A line is added to the answer: `[Job stalled] <agent> ended its run without saying whether the work is done, continuing, waiting or blocked…`. The agent that asked reads it with the answer. One `job_stalled` [failure signal](./failure-signals.md) is recorded.
+1. AgentX starts no second run to ask for it. A small model (Haiku) reads the run's own last answer and the names of the tools it called, with nothing else, and gives the state or says it cannot tell. A state read this way is marked **inferred**: the job's proof, note or reason starts with `[inferred]`, the daemon log line ends with `(inferred)`, and the line added to the answer reads `[Job state] [inferred] …`. The asking agent still gets the run's own answer.
+2. If the small model cannot tell, or its call fails, the job is **stalled**. A line is added to the answer: `[Job stalled] <agent> ended its run without saying whether the work is done, continuing, waiting or blocked…`. The agent that asked reads it with the answer. One `job_stalled` [failure signal](./failure-signals.md) is recorded.
 
-A state given with the tool, or when asked, is added to the end of the answer as `[Job state] …`, so the agent that asked sees it too. A state already on the answer's last line is not repeated. Only answers that go back to an agent (`a2a`, `events`) get the line. A scheduled job's or a reminder's answer goes to a person, so its state is kept on the job only: no `[Job state]` or `[Job stalled]` line is added, the run's own `State:` line is taken off, and a schedule's exit-code line stays last.
+A state given with the tool, or inferred, is added to the end of the answer as `[Job state] …`, so the agent that asked sees it too. A state already on the answer's last line is not repeated. Only answers that go back to an agent (`a2a`, `events`) get the line. A scheduled job's or a reminder's answer goes to a person, so its state is kept on the job only: no `[Job state]` or `[Job stalled]` line is added, the run's own `State:` line is taken off, and a schedule's exit-code line stays last.
 
 A schedule that [reports only exceptions](./daily-report.md#report-only-when-something-is-wrong) stays quiet. If its answer is `NOTHING_TO_REPORT`, the job is **done** and AgentX asks nothing. Any `State:` line is taken off the answer, and no `[Job state]` line is added, so nothing is posted.
 
@@ -58,8 +58,6 @@ When one agent handed the work to another, the state decides how the answer come
 
 For every state except `done`, the state line is moved to the top of the answer. A very long answer is cut at the end on its way back, and the state must not be cut with it. A long `done` answer gets the same treatment, so its proof stays in sight.
 
-The question for a state is a turn of its own. It does not change the result recorded for the run, and the ask stays marked on the job until a run takes the work up again.
-
 ## On the job
 
 When the run belongs to a job in the jobs ledger, the state is written on that job:
@@ -69,9 +67,8 @@ When the run belongs to a job in the jobs ledger, the state is written on that j
 - `waiting` stores who it waits on and until when. With no readable time, it is due after one hour.
 - `blocked` stores why.
 - A stalled job is marked `stalled`, and its requester counts as told: the answer they received says so.
-- On these channels, a run that ends cleanly without a state is no longer closed as done ("the run ended without error"). It stays working until the question is answered, or it stalls.
-
-The time the run was asked for a state is also stored on the job.
+- On these channels, a run that ends cleanly without a state is no longer closed as done ("the run ended without error"). It takes the inferred state, or it stalls.
+- To list inferred states: `SELECT id, job_state, evidence, job_note FROM requests WHERE evidence LIKE '[inferred]%' OR job_note LIKE '[inferred]%'` (a `done` keeps its proof in `evidence`; the other states keep their text in `job_note`).
 
 ### Close a job whose chat is gone
 
@@ -94,7 +91,7 @@ Run from an agent's shell, the close is that agent's (`AGENTX_AGENT_ID`); from y
 ## Check it worked
 
 1. **Terminal:** send an agent a task from another agent, with `agentx daemon send` or `agentx_send_agent`. Ask it to end with `State: done — <a link>`. The answer that comes back ends with that line, and the daemon log shows `[job-state] <agent> a2a …: done — <the link>`. Then ask it to end with `State: blocked — <a reason>`: the log line for the hand-off ends with `error`, and the answer the asking agent gets says the work is not finished and starts with `[Job state] blocked`.
-2. **Terminal:** send a task and ask the agent not to state anything, twice. The log shows `ended with no state; asking once`, then `stalled`. The answer ends with `[Job stalled]`, and `agentx improve signals --kind job_stalled` lists one row.
+2. **Terminal:** send a task and ask the agent to answer `ok` and state nothing. The log shows `ended with no state, none inferred; stalled`, with no second run. The answer ends with `[Job stalled]`, and `agentx improve signals --kind job_stalled` lists one row. Ask it again to write "PR #9 is merged" and state nothing: the log line ends with `(inferred)` and the answer ends with `[Job state] [inferred] done — …`.
 3. **Terminal:** send a person's chat message on Telegram. Its run gets no reminder line and no question.
 4. **Terminal:** for a stalled job, run `agentx requests close-job <job id> --proof "<link>"` as its requester or assignee. It prints `✓ <job id> closed as done by <you>`, and `curl -s localhost:<port>/jobs/<job id>` shows `"state":"done"` with your `closedBy` and proof.
 
@@ -103,6 +100,6 @@ Run from an agent's shell, the close is that agent's (`AGENTX_AGENT_ID`); from y
 - **Every agent-to-agent answer ends with `[Job stalled]`:** the agents do not state a state yet. Check that `agentx_job_state` is in their tool list (`session.lean.agentxTools` keeps it), and that the daemon was restarted after the update.
 - **`Not closed: only its requester (…) or its assignee (…) may close`:** run the command from that agent's shell, or as `owner` when the job's requester is `owner`.
 - **An answer has an extra turn you did not expect:** that is the one question for a state. Ask the agent to end with a `State:` line, or turn the check off for that channel by removing it from `jobState.channels`.
-- **An answer comes back as failed, but the helper ran without an error:** the helper stated `blocked`, or stated nothing when asked. Read the first line of the answer: it starts with `[Job state] blocked` or `[Job stalled]`.
+- **An answer comes back as failed, but the helper ran without an error:** the helper stated `blocked`, or stated nothing and none could be read from its answer. Read the first line of the answer: it starts with `[Job state] blocked` or `[Job stalled]`.
 - **The job in the ledger did not change:** the run belongs to no job. Only runs a door opened a job for are written; the answer still carries the state.
 - **`no running turn matches this call`:** `agentx_job_state` works only from inside the agent's own run, on its own machine.
