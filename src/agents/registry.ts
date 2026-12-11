@@ -21,6 +21,7 @@ import {
 } from "@/decisions/seats/session-continuity"
 import { executeTask, warmProcessChat, withCallerEnv, type AgentTask, type AgentResponse, type StreamCallback, type ThinkingCallback, type AgentPeer } from "./runtime"
 import { friendlyModelError, renderFriendlyError } from "./error-map"
+import { moveOf } from "./session-moves"
 import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests, type EngineMove } from "./sessions"
 import { shouldCaptureEntry } from "@/wiki/capture-filter"
 import { CAPTURE_RUNS_FILE, recordCaptureSkip, recordCaptureWrite } from "@/wiki/capture-runs"
@@ -1032,7 +1033,7 @@ export class AgentRegistry {
   private sshRunsGoing = new Set<string>()
   private meshFallback?: {
     findPeerWithSkill: (skillId: string) => { peer: { url: string; token?: string } } | undefined
-    sendTask: (peerName: string, text: string, agentId?: string, opts?: { timeoutMs?: number; context?: Record<string, unknown> }) => Promise<string>
+    sendTask: (peerName: string, text: string, agentId?: string, opts?: { timeoutMs?: number; context?: Record<string, unknown>; freshSession?: boolean }) => Promise<string>
     directory: () => Array<{ peer: string; healthy: boolean; skills: Array<{ id: string }> }>
   }
   /** See setStatusClaimMode. */
@@ -2417,11 +2418,40 @@ export class AgentRegistry {
       const requestId = requestIdOfRun(task.context, key)
       if (requestId) task.workKey = requestId
     }
+    // A chat the owner moved to another node (#3261) runs there only. An
+    // isolated run reads no chat session, so it stays here.
+    if (!task.isolated && this.agents.has(task.agentId)) {
+      const { channel: movedChannel, chatId } = warmProcessChat(task.context)
+      const move = moveOf(task.agentId, movedChannel, chatId)
+      if (move) return this.executeMoved(move.node, task)
+    }
     // One run at a time per agent and named home (#2084): admitted, then
     // the home's lane, then the request's lane (always in that order).
     const home = this.leaseHomeOfTask(task)
     if (home) return this.executeOnHome(home, key, task, onDelta, onThinking, onEvent)
     return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent, task.message)
+  }
+
+  /** A run of a moved chat: sent to the node that has its session. Never
+   *  run here when that fails, or the session would split in two. Replies
+   *  do not stream: sendTask returns the whole answer. */
+  private async executeMoved(node: string, task: AgentTask): Promise<AgentResponse> {
+    const refused = this.admit(task)
+    if (refused) return refused
+    const back = `Bring it back with: agentx sessions move ${task.agentId} <channel> <chat id> --here`
+    if (!this.meshFallback) return { content: "", error: `This chat runs on ${node}, and the mesh is off. ${back}` }
+    this.log(`[sessions] ${task.agentId}: this chat runs on "${node}", sending the run there`)
+    try {
+      const timeoutMs = task.timeoutMinutes && task.timeoutMinutes > 0 ? task.timeoutMinutes * 60 * 1000 : undefined
+      const content = await this.meshFallback.sendTask(node, task.message, task.agentId, {
+        timeoutMs, context: meshContextOf(task.context as Record<string, unknown> | undefined), freshSession: false,
+      })
+      return { content, viaMesh: node } as AgentResponse
+    } catch (e) {
+      const why = (e as Error).message
+      this.log(`[sessions] ${task.agentId}: sending to "${node}" failed: ${why}`)
+      return { content: "", error: `This chat runs on ${node}, and it could not be reached: ${why}. ${back}` }
+    }
   }
 
   private resolveTaskResponseFormat(task: AgentTask, def?: AgentDef): ResponseFormat | undefined {
@@ -6149,7 +6179,9 @@ export class AgentRegistry {
       this.sessionIndexRoot = root
     }
     const live = this.agents.get(agentId)?.runningTasks ?? []
-    return this.sessionIndex.page(agentId, taskId, live, opts)
+    const page = this.sessionIndex.page(agentId, taskId, live, opts)
+    const move = page?.session && moveOf(agentId, page.session.channel, page.session.chatId)
+    return page && move ? { ...page, runsOn: { node: move.node, movedAt: move.movedAt } } : page
   }
 
   /**

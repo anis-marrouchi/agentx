@@ -43,6 +43,8 @@ export interface SessionPage {
   turns: SessionTurn[]
   /** Pass as `before` to read the turns older than this page. */
   olderBefore: string | null
+  /** The chat was moved: its runs go to this node (#3261). */
+  runsOn?: { node: string; movedAt: string }
 }
 
 /** A run still running: the registry's view of it. */

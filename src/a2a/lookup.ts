@@ -69,6 +69,17 @@ export interface AgentLookup {
   requests: LookupRequest[]
   recent: LookupRun[]
   handOffs: LookupHandOff[]
+  /** Chats that run on another node now (#3261). Absent when none. */
+  moved?: LookupMove[]
+}
+
+export interface LookupMove { channel: string; about: string; runsOn: string; movedAt: string }
+
+/** A moved chat, as another agent may see it: a person's chat id stays out,
+ *  and so does an "api" one, whose sender a move does not record. */
+export function movedView(m: { channel: string; chatId: string; node: string; movedAt: string }): LookupMove {
+  const about = isPrivateRun(m.channel, null) ? "a person's chat" : m.chatId
+  return { channel: m.channel, about, runsOn: m.node, movedAt: iso(Date.parse(m.movedAt)) }
 }
 
 export interface WorkLookup {
@@ -207,6 +218,10 @@ export function formatAgentLookup(l: AgentLookup): string {
   const lines = [`${l.agent}${l.node ? ` (on ${l.node})` : ""}`]
   lines.push(l.running.length ? "Working on now:" : "Working on now: nothing.")
   for (const r of l.running) lines.push(`- since ${r.startedAt}, ${r.channel}: ${r.about}${r.asked ? ` — asked: ${r.asked}` : ""}`)
+  if (l.moved?.length) {
+    lines.push("Chats that run on another computer:")
+    for (const m of l.moved) lines.push(`- ${m.channel}: ${m.about} — on ${m.runsOn} since ${m.movedAt}`)
+  }
   lines.push(l.requests.length ? "Open requests from the owner:" : "Open requests from the owner: none.")
   for (const q of l.requests) lines.push(`- ${q.id} [${q.state}] ${q.headline}${q.need ? ` — needs: ${q.need}` : ""}${q.home ? ` — ${q.home}` : ""} (updated ${q.updatedAt})`)
   lines.push(l.handOffs.length ? "Hand-offs still running:" : "Hand-offs still running: none.")
