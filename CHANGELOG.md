@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.427.1](https://github.com/anis-marrouchi/agentx/compare/v0.427.0...v0.427.1) (2026-12-11)
+
+
+### Performance Improvements
+
+* **jobs:** read a missing job state from the run's own answer, no second run ([#3264](https://github.com/anis-marrouchi/agentx/issues/3264)) ([#3283](https://github.com/anis-marrouchi/agentx/issues/3283)) ([323015a](https://github.com/anis-marrouchi/agentx/commit/323015a66e878700573bfc120c2e0657543b5ea0))
+
 ## [0.427.0](https://github.com/anis-marrouchi/agentx/compare/v0.426.0...v0.427.0) (2026-12-11)
 
 
