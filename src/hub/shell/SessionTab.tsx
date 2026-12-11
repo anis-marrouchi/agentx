@@ -118,7 +118,8 @@ export function SessionTab({ node, agent, task, chatRuns, onPickRun }: SessionTa
 
   const running = runs.length - done.length
   // Counts only when there is something to count (orca-design rule 16).
-  const sum = [all.made.length ? `${all.made.length} made` : "", all.sent.length ? `${all.sent.length} sent` : "", `${runs.length} run${runs.length === 1 ? "" : "s"}`].filter(Boolean)
+  // Where it runs shows only for a moved session (#3261).
+  const sum = [page.data?.runsOn ? `Runs on ${page.data.runsOn.node}` : "", all.made.length ? `${all.made.length} made` : "",all.sent.length ? `${all.sent.length} sent` : "", `${runs.length} run${runs.length === 1 ? "" : "s"}`].filter(Boolean)
   return (
     <div data-shell="files" className="flex flex-col gap-2">
       <div className="flex min-h-8 items-center gap-2">

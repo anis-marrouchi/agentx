@@ -343,6 +343,20 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 | `--no-running` | — | Skip the live daemon probe. |
 | `--json` | — | Emit machine-readable JSON (stable shape for CI). |
 
+## sessions
+
+`agentx sessions`: Move a chat's session to another computer in your mesh, or bring it back. See [Move a chat to another computer](/jobs/move-a-session).
+
+### sessions move
+
+`agentx sessions move [options] <agent> <channel> <chatId>`: Move an idle chat's session to a mesh peer; its next runs happen there.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--to <peer>` | — | Mesh peer to run the chat on. |
+| `--here` | — | Run the chat on this computer again (turns made on the peer stay there). |
+| `-c, --config <path>` | — | Daemon config file. |
+
 ## queue
 
 `agentx queue`: Show the node's session queue: resources, running, waiting and next in line. See [Keep a small machine from running out of memory](/jobs/session-queue).

@@ -103,6 +103,7 @@ const groups = [
     { text: "Let agents merge only edge changes", link: "/jobs/merge-policy" },
     { text: "Have a second agent write tests from the issue", link: "/jobs/spec-tests" },
     { text: "Give each coding task its own worktree", link: "/jobs/task-worktrees" },
+    { text: "Move a chat to another computer", link: "/jobs/move-a-session" },
     { text: "Hand Linear and Jira issues to an agent", link: "/jobs/linear-jira" },
   ] },
   { text: "Teamwork", collapsed: true, items: [

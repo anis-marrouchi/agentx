@@ -14,7 +14,7 @@
 
 import type Database from "better-sqlite3"
 import {
-  formatAgentLookup, formatWorkLookup, likeNeedles, MAX_LOOKUP_RUNS, RECENT_HOURS, requestConcerns,
+  formatAgentLookup, formatWorkLookup, likeNeedles, MAX_LOOKUP_RUNS, movedView, RECENT_HOURS, requestConcerns,
   requestView, runConcerns, runView, WORK_DAYS, workKey,
   type AgentLookup, type LookupHandOff, type RequestRow, type TraceRow, type WorkLookup,
 } from "@/a2a/lookup"
@@ -27,6 +27,8 @@ export interface LookupDeps {
   /** Requests closed since a time, for a work lookup. */
   closedRequests?: (since: number) => RequestRow[]
   handOffs: () => LookupHandOff[]
+  /** Chats the owner moved to another node (#3261). */
+  moves?: () => Array<{ agentId: string; channel: string; chatId: string; node: string; movedAt: string }>
   /** An agent on a peer: that peer's answer, or null when no peer has it. */
   forward?: (agentId: string) => Promise<{ status: number; body: Record<string, unknown> } | null>
   nodeName?: string
@@ -97,9 +99,11 @@ export function agentLookup(agent: string, deps: LookupDeps, now: number): Agent
     `SELECT ${TRACE_COLUMNS} FROM task_traces
      WHERE agent_id = ? AND started_at >= ? AND status != 'in-flight' ORDER BY started_at DESC LIMIT ?`,
   ).all(agent, now - RECENT_HOURS * 3_600_000, MAX_LOOKUP_RUNS) as TraceRow[]).map(runView) : []
+  const moved = (deps.moves?.() ?? []).filter((m) => m.agentId === agent).map(movedView)
   return {
     agent,
     ...(deps.nodeName ? { node: deps.nodeName } : {}),
+    ...(moved.length ? { moved } : {}),
     running,
     requests: deps.openRequests().filter((r) => r.agentId === agent).map(requestView),
     recent,

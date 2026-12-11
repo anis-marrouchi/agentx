@@ -299,6 +299,7 @@ import { readCodexPlanUsageCached } from "@/agents/codex-plan-usage"
 import { readAgyPlanUsageCached } from "@/agents/antigravity-plan-usage"
 import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
+import { listMoves, moveSession, receiveSession, type SessionParcel } from "@/agents/session-moves"
 import { NodeEnvironment } from "@/node-env"
 import { runSensor } from "@/node-env/run-sensor"
 import { requestMove } from "@/agents/limit-switch-move"
@@ -6842,6 +6843,30 @@ export class AgentXDaemon {
     return null
   }
 
+  private sessionMoveDeps() {
+    return {
+      agent: (id: string) => this.registry.getAgent(id),
+      claudeDir: () => activeCliDir("claude"),
+      busy: (agentId: string, channel: string, chatId: string) =>
+        (this.registry.list().find((a) => a.id === agentId)?.runningTasks ?? []).some((r) => r.channel === channel && r.chatId === chatId),
+    }
+  }
+
+  private async sendSessionParcel(node: string, parcel: SessionParcel): Promise<void> {
+    const peer = this.mesh?.directory().find((p) => p.peer === node)
+    if (!peer) throw new Error("it is not a mesh peer of this computer")
+    if (!peer.healthy) throw new Error("it cannot be reached now")
+    const r = await fetch(`${peer.peerUrl}/sessions/receive`, {
+      method: "POST",
+      headers: { ...this.mesh!.authHeaders(node), "content-type": "application/json" },
+      body: JSON.stringify(parcel),
+      signal: AbortSignal.timeout(120_000),
+    })
+    if (r.ok) return
+    const { error } = (await r.json().catch(() => ({}))) as { error?: string }
+    throw new Error(error || `it answered ${r.status} (is it on a version that takes sessions?)`)
+  }
+
   private async handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`)
     const path = url.pathname
@@ -10544,6 +10569,7 @@ export class AgentXDaemon {
             openRequests: () => (store ? store.listOpen().map(asRow) : []),
             closedRequests: (since) => (store ? store.listClosedSince(since, 200).map(asRow) : []),
             handOffs: () => this.delegations.list(100),
+            moves: () => listMoves(),
             nodeName: this.config.node.name,
             // A dlg- id (#2007): the same reader and rules as
             // GET /a2a/delegations/:id, so an agent reads its own rows.
@@ -10566,6 +10592,43 @@ export class AgentXDaemon {
             },
           })
           this.json(res, a.status, a.body)
+          break
+        }
+
+        // Move an idle chat's session to a mesh peer, or back (#3261).
+        case "POST /sessions/move": {
+          if (!ownerPostAllowed(req.socket?.remoteAddress || "", operatorKeyMatches(this.operatorKey, req.headers[OPERATOR_HEADER]))) {
+            this.json(res, 403, { error: "Moving a session is the owner's: from this computer or with the operator key only." })
+            break
+          }
+          const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
+          const reply = await moveSession(body, {
+            ...this.sessionMoveDeps(),
+            session: (agentId, channel, chatId) => {
+              const store = this.registry.getSessionStore()
+              return { sessionId: store.getClaudeSessionId(agentId, channel, chatId), model: store.getSessionModel(agentId, channel, chatId) }
+            },
+            send: (node, parcel) => this.sendSessionParcel(node, parcel),
+          })
+          this.log(`[sessions] move ${body.agent} ${body.channel} to ${body.to}: ${reply.status}${reply.body.error ? ` ${reply.body.error}` : ""}`)
+          this.json(res, reply.status, reply.body)
+          break
+        }
+
+        case "POST /sessions/receive": {
+          // A written transcript is read by the next run, so the open door
+          // a mesh with no token keeps for old setups is shut here.
+          if (!isLoopback(req.socket?.remoteAddress || "") && (!collectAcceptedMeshTokens(this.config).size ||process.env.AGENTX_MESH_AUTH === "off")) {
+            this.json(res, 403, { error: "set a mesh token on this computer before it takes sessions" })
+            break
+          }
+          const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
+          const reply = receiveSession(body, {
+            ...this.sessionMoveDeps(),
+            adopt: (agentId, channel, chatId, sessionId, model) => this.registry.getSessionStore().setClaudeSessionId(agentId, channel, chatId, sessionId, model),
+          })
+          this.log(`[sessions] receive ${body.agentId} ${body.channel} ${body.sessionId} sha256=${body.sha256}: ${reply.status}`)
+          this.json(res, reply.status, reply.body)
           break
         }
 

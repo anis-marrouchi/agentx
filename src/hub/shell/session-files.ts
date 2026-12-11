@@ -48,6 +48,8 @@ export interface SessionPageReply {
   session?: { channel: string; chatId: string; turns: number } | null
   turns?: Array<{ id: string; message?: string; running?: boolean; n?: number }>
   olderBefore?: string | null
+  /** Set when the chat was moved to another computer (#3261). */
+  runsOn?: { node: string; movedAt: string }
 }
 
 /** What was asked, in one short line. */
