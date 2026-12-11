@@ -93,7 +93,7 @@ export interface MoveDeps {
   busy: (agentId: string, channel: string, chatId: string) => boolean
   session: (agentId: string, channel: string, chatId: string) => { sessionId?: string; model?: string }
   /** POSTs the parcel to the peer; throws with the reason when it refuses. */
-  send: (node: string, parcel: SessionParcel) => Promise<void>
+  sendParcel: (node: string, parcel: SessionParcel) => Promise<void>
 }
 
 export type MoveReply = { status: number; body: Record<string, unknown> }
@@ -123,7 +123,7 @@ export async function moveSession(body: Record<string, unknown>, deps: MoveDeps)
   const transcript = readFileSync(file, "utf-8")
   if (Buffer.byteLength(transcript) > MAX_TRANSCRIPT_BYTES) return refuse(413, "the session's transcript is over 50 MB")
   try {
-    await deps.send(to, { agentId, channel, chatId, sessionId, ...(model ? { model } : {}), transcript, sha256: sha256(transcript) })
+    await deps.sendParcel(to, { agentId, channel, chatId, sessionId, ...(model ? { model } : {}), transcript, sha256: sha256(transcript) })
   } catch (e) {
     return refuse(502, `${to} did not take the session: ${(e as Error).message}`)
   }

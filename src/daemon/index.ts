@@ -10608,7 +10608,7 @@ export class AgentXDaemon {
               const store = this.registry.getSessionStore()
               return { sessionId: store.getClaudeSessionId(agentId, channel, chatId), model: store.getSessionModel(agentId, channel, chatId) }
             },
-            send: (node, parcel) => this.sendSessionParcel(node, parcel),
+            sendParcel: (node, parcel) => this.sendSessionParcel(node, parcel),
           })
           this.log(`[sessions] move ${body.agent} ${body.channel} to ${body.to}: ${reply.status}${reply.body.error ? ` ${reply.body.error}` : ""}`)
           this.json(res, reply.status, reply.body)

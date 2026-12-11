@@ -45,7 +45,7 @@ function setup(over: Partial<MoveDeps> = {}) {
   const deps: MoveDeps = {
     root: mac.root, agent: mac.agent, claudeDir: () => mac.claude, busy: () => false,
     session: () => ({ sessionId: ID, model: "sonnet" }),
-    send: async (_node, p) => {
+    sendParcel: async (_node, p) => {
       parcels.push(p)
       const r = receiveSession({ ...p }, server.receive)
       if (r.status !== 200) throw new Error(String(r.body.error))
@@ -78,7 +78,7 @@ describe("moving a session", () => {
     ["there is no session", { session: () => ({}) }, /no Claude Code session/],
     ["the transcript is somewhere else", { session: () => ({ sessionId: ID.replace("0f", "aa") }) }, /not in the agent's workspace folder/],
     ["the agent is not claude-code", { agent: () => ({ tier: "codex-cli", workspace: "/tmp" }) }, /only a claude-code agent/],
-    ["the other node refuses", { send: async () => { throw new Error("no agent there") } }, /did not take the session: no agent there/],
+    ["the other node refuses", { sendParcel: async () => { throw new Error("no agent there") } }, /did not take the session: no agent there/],
   ] as Array<[string, Partial<MoveDeps>, RegExp]>)("moves nothing when %s", async (_why, over, error) => {
     const { mac, deps } = setup(over)
     const r = await moveSession(ASK, deps)
