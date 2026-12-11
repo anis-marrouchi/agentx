@@ -202,14 +202,26 @@ describe("the Hub side", () => {
     expect(ws === -1 || ws > local).toBe(true)
   })
 
-  it("the thread pane is view only: no writing box, and it says so", () => {
+  // S3 (#2109): a Claude Code session gets a box whose message waits for
+  // /inbox there; a Codex or Gemini CLI one stays view only.
+  it("a Claude Code thread has a box that says the message waits for /inbox", () => {
     const client = new QueryClient()
     const t: LocalThread = { ...row("shop", "done"), cwd: "/Users/me/shop", turns_: [{ prompt: "fix it", answer: "Done.", at: T0, answeredAt: T0 + 1 }] }
     client.setQueryData(["hub-local-session", "shop"], t)
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TooltipProvider, null, createElement(LocalSessionPane, { id: "shop" }))))
-    expect(html).toContain('data-shell="view-only"')
+    expect(html).not.toContain('data-shell="view-only"')
+    expect(html).toContain('data-shell="local-box"')
+    expect(html).toContain("/inbox")
     expect(html).toContain("fix it")
     expect(html).toContain("/Users/me/shop")
+  })
+
+  it("a Codex thread is view only: no writing box, and it says so", () => {
+    const client = new QueryClient()
+    const t: LocalThread = { ...row("shop", "done", { tool: "codex" }), cwd: "/Users/me/shop", turns_: [{ prompt: "fix it", answer: "Done.", at: T0, answeredAt: T0 + 1 }] }
+    client.setQueryData(["hub-local-session", "shop"], t)
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TooltipProvider, null, createElement(LocalSessionPane, { id: "shop" }))))
+    expect(html).toContain('data-shell="view-only"')
     expect(html).not.toMatch(/<textarea|<form/)
   })
 })

@@ -12,7 +12,7 @@ This page lists every Hub and phone screen: where its current code lives, the la
 | Composer card (ask box; on the Task page, Pause beside Stop, then Resume) | `src/hub/shell/Composer.tsx`, recorder `src/hub/shell/Mic.tsx` | #2462 (46694ca1), mic #2267 (8b29cdcb), recorder shared in #2616, Pause and Resume of #2365 restored for #2101 (#2682), Pause / Stop / Mute while an answer is said aloud (phone #224, 30233186) restored for #2101 (#2683) | `wall-chat-input.client.ts`: frozen |
 | Shell frame (Back and Forward in the bar, side menu and right column resize and fold) | `src/hub/pages/ShellPage.tsx`, `src/hub/shell/panels.ts`, `src/hub/shell/PanelGrip.tsx` | #2339 (fb0d8c13), restored in the React shell (#2101, this PR) | `hub-panels.ts`: old frame's own controls, still drawn for the old pages |
 | Side menu | `src/hub/shell/SideMenu.tsx`, `src/hub/shell/EngineMark.tsx`, on old pages `src/hub/shell/HubMenuFrame.tsx` | #2602 (9efa5927), engine logo on each agent row with a hover popover: engine, state, what it is on (or asks, or last answered), how long its run has gone, model, computer (#2641), the engine and model the run really used with **Set to** and **Why** when a chat moved (this PR), then Chat, Open run, Pause / Resume (owner) and Stop run with confirm, the status bar's R28f actions (Machines rows #2374 9e10233d, #2615 2280879d) restored for #2101 (#2683) | old rows in `wall.ts` step aside (`.is-react-menu`) |
-| On this Mac (Claude Code, Codex and Gemini CLI sessions in the side menu and in the chat's agent switch, and one session's thread, view only) | `src/hub/shell/LocalSessions.tsx`, `src/hub/pages/ShellLocalSession.tsx`, `src/hub/shell/AgentSwitch.tsx`, data `src/hub/local-sessions.ts`, daemon `src/attach/local-sessions.ts`, hooks `src/attach/install-other.ts` | #2776 (#2109 PR1), #2109 PR2 (this PR) | none |
+| On this Mac (Claude Code, Codex and Gemini CLI sessions in the side menu and in the chat's agent switch, and one session's thread; a box to write to a Claude Code session, answered with /inbox there) | `src/hub/shell/LocalSessions.tsx`, `src/hub/pages/ShellLocalSession.tsx`, `src/hub/shell/AgentSwitch.tsx`, data `src/hub/local-sessions.ts`, daemon `src/attach/local-sessions.ts`, `src/attach/hub-talk.ts`, hooks `src/attach/install-other.ts` | #2776 (#2109 PR1), #3170 (#2109 PR2), #2109 PR3 (this PR) | none |
 | Live sidebar (need you, unread, working) | `src/daemon/ui/pages/hub-agents.ts` (shared with React) | #2562 (bedc8ffc) | none |
 | Feed and List | `src/hub/feed/FeedPage.tsx` (`#page=feed-preview`) | #2596 (f205213a) | `wall-feed.client.ts`: frozen |
 | Tasks (by project) | `src/hub/pages/ShellTasks.tsx` | #2601 (cd41cb37) | none |
@@ -66,6 +66,7 @@ Every one of them has the mic, from the one recorder in `src/hub/shell/Mic.tsx`.
 |---|---|---|
 | Composer card (agent chat, and the Task page's comment and run steer, #2101 R18) | `src/hub/shell/Composer.tsx` | `data-shell="composer"` |
 | Feed new task | `src/hub/feed/FeedPage.tsx` | `aria-label="Give an agent a task"` |
+| A Claude Code session on this Mac (waits for /inbox there, #2109 S3) | `src/hub/pages/ShellLocalSession.tsx` | `aria-label="Write to this session"` |
 
 ## Keep this page true
 

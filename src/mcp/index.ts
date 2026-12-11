@@ -19,6 +19,8 @@ import { READ_TOOL_NAMES, type McpToolSet } from "./tool-names"
 import { HUB_NAME } from "@/daemon/ui/hub-name"
 import { standardEventsLine } from "@/events/standard"
 import { listenerLine } from "@/events/listener-line"
+import { HUB_CHANNEL } from "@/attach/types"
+import { hubMessageText } from "@/attach/hub-talk"
 
 // --- MCP Server: expose agentx as a Model Context Protocol server ---
 // This allows Claude Code, Cursor, Windsurf, and any MCP client to use
@@ -2187,7 +2189,9 @@ async function handleToolCall(
         return { content: [{ type: "text", text: "Inbox empty — nothing queued for this session." }] }
       }
       const i = data.item
-      const text = [
+      // A message typed in the Hub to this session (#2109 S3): no agent to
+      // answer as, the reply shows in the Hub.
+      const text = i.channel === HUB_CHANNEL ? hubMessageText(i, data.pending) : [
         `Message for "${i.agentId}" via ${i.channel} from ${i.sender}:`,
         "",
         i.text,

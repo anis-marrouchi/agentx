@@ -95,6 +95,14 @@ describe("agentx attach install --codex --gemini", () => {
     expect(readFileSync(file, "utf-8")).toBe("{ nope")
   })
 
+  it("a Gemini settings file with comments is refused, and says what to do", () => {
+    const file = join(dir, "settings.json")
+    const withComments = '{\n  // my theme\n  "theme": "dark"\n}\n'
+    writeFileSync(file, withComments)
+    expect(() => installOtherHooks("gemini", "18800", { path: file })).toThrow(/remove them or add the hooks by hand/)
+    expect(readFileSync(file, "utf-8")).toBe(withComments)
+  })
+
   it("uninstall takes only ours out and drops empty events", () => {
     const file = join(dir, "hooks.json")
     writeFileSync(file, JSON.stringify({ hooks: { Stop: [orca] } }))
@@ -114,7 +122,7 @@ describe("the status hooks never answer the session", () => {
     const dir = mkdtempSync(join(tmpdir(), "ax-2109s2-run-"))
     try {
       const log = join(dir, "url")
-      writeFileSync(join(dir, "curl"), `#!/bin/sh\nfor a; do last="$a"; done\necho "$last" > '${log}'\necho '{"decision":"block"}'\n`)
+      writeFileSync(join(dir, "curl"), `#!/bin/sh\ncat >/dev/null\nfor a; do last="$a"; done\necho "$last" > '${log}'\necho '{"decision":"block"}'\n`)
       chmodSync(join(dir, "curl"), 0o755)
       const stdout = execFileSync("/bin/sh", ["-c", command], { env: { ...env, PATH: `${dir}:/usr/bin:/bin` }, encoding: "utf-8", input: "{}" })
       return { stdout, url: readFileSync(log, "utf-8").trim() }

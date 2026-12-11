@@ -3,8 +3,9 @@
 // The data side of the side menu's "On this Mac" group (shell/LocalSessions.tsx)
 // and of its read-only thread in the centre (pages/ShellLocalSession.tsx).
 // Read from the dashboard's /api/admin/hub/local-sessions, which asks the
-// daemon (attach/local-sessions.ts). View only: nothing here sends to a
-// session.
+// daemon (attach/local-sessions.ts). S3: a message for a Claude Code session
+// waits in its inbox until the person runs /inbox there (attach/hub-talk.ts);
+// Codex and Gemini CLI sessions stay view only.
 
 export const LOCAL_SESSIONS_URL = "/api/admin/hub/local-sessions"
 export const LOCAL_SESSIONS_KEY = ["hub-local-sessions"] as const
@@ -28,9 +29,40 @@ export interface LocalRow {
 
 export interface LocalTurn { prompt: string; answer?: string; at: number; answeredAt?: number }
 
+/** A message sent from the Hub to the session, and what became of it (S3). */
+export type HubMessageState = "waiting" | "taken" | "answered" | "expired"
+export interface HubMessage { id: string; text: string; at: number; state: HubMessageState; settledAt?: number }
+
 export interface LocalThread extends LocalRow {
   cwd: string
   turns_: LocalTurn[]
+  /** Left out by a daemon older than S3. */
+  hub?: HubMessage[]
+}
+
+/** Only Claude Code sessions have an inbox; the others are view only. */
+export function canTalk(t: Pick<LocalRow, "tool">): boolean {
+  return t.tool === "claude"
+}
+
+export function localSendUrl(id: string): string {
+  return localThreadUrl(id) + "/send"
+}
+
+/** Under a Hub message: where it is, and what the person does next. */
+export function hubStateLine(m: Pick<HubMessage, "state">): string {
+  return m.state === "waiting" ? "Waiting in the terminal: run /inbox there to answer it"
+    : m.state === "taken" ? "Taken with /inbox, answering"
+    : m.state === "answered" ? "Answered in the terminal"
+    : "Not taken in time. Send it again when you are at the terminal."
+}
+
+/** The prompts and the Hub's messages in the order they happened. */
+export type ThreadEntry = { kind: "turn"; at: number; turn: LocalTurn; last: boolean } | { kind: "hub"; at: number; message: HubMessage }
+export function threadEntries(t: Pick<LocalThread, "turns_" | "hub">): ThreadEntry[] {
+  const turns: ThreadEntry[] = t.turns_.map((turn, i) => ({ kind: "turn", at: turn.at, turn, last: i === t.turns_.length - 1 }))
+  const hub: ThreadEntry[] = (t.hub ?? []).map((message) => ({ kind: "hub", at: message.at, message }))
+  return [...turns, ...hub].sort((a, b) => a.at - b.at)
 }
 
 export interface LocalReply { sessions?: LocalRow[] }

@@ -1,5 +1,6 @@
 import { getAttachRegistry } from "./index"
-import type { AttachSession, InboxItem, StopDecision } from "./types"
+import { HUB_CHANNEL, type AttachSession, type InboxItem, type StopDecision } from "./types"
+import { hubMessageText } from "./hub-talk"
 import { watchDigest } from "./watch"
 import { getEventBus } from "@/events/bus"
 
@@ -41,7 +42,7 @@ export function onSessionStart(p: HookPayload): string {
     const session = reg.register(sessionId, { cwd: p.cwd, model: p.model })
     if (session.agentIds.length === 0) return ""
 
-    const pending = reg.pendingCount(sessionId)
+    const pending = channelPending(reg, sessionId)
     return json({
       hookSpecificOutput: {
         hookEventName: "SessionStart",
@@ -65,7 +66,7 @@ export function onPrompt(p: HookPayload): string {
     if (!session || session.agentIds.length === 0) return ""
     if (session.mode === "manual") return ""
 
-    const pending = reg.pendingCount(sessionId)
+    const pending = channelPending(reg, sessionId)
     if (pending === 0) return ""
     return json({
       hookSpecificOutput: {
@@ -97,8 +98,10 @@ export function onStop(p: HookPayload): string {
     const reg = getAttachRegistry()
     const session = reg.touch(sessionId)
     // A watcher holds no identity, so it has nothing to harvest and nothing
-    // to drain: its Stop never takes the turn (#167).
-    if (!session || session.watch || session.agentIds.length === 0) return ""
+    // to drain: its Stop never takes the turn (#167). A session bound to no
+    // agent goes on only for what the Hub sent it (#2109 S3).
+    if (!session || session.watch) return ""
+    if (session.agentIds.length === 0 && !session.awaitingAnswer && reg.pendingCount(sessionId) === 0) return ""
 
     // 1. Harvest.
     let releasedEmpty = false
@@ -129,13 +132,27 @@ export function onStop(p: HookPayload): string {
       })
     }
 
-    if (session.mode === "manual") return stop(reg, sessionId, {})
+    // A message typed in the Hub is only ever announced: the person takes
+    // it with /inbox. AgentX never takes the turn of a session it did not
+    // start, whatever its mode (research note §5, C1).
+    const fromChannels = channelPending(reg, sessionId)
+    const fromHub = pending - fromChannels
+    const hubLine = fromHub > 0
+      ? `[agentx] ${fromHub} message${fromHub === 1 ? "" : "s"} from the AgentX Hub waiting — run /inbox to answer.`
+      : ""
+    const hubNote: StopDecision = hubLine ? { systemMessage: hubLine, suppressOutput: true } : {}
+
+    // manual stays quiet about channel messages, but a Hub message is told
+    // in every mode: nobody else will take it.
+    if (session.agentIds.length === 0 || session.mode === "manual") return stop(reg, sessionId, hubNote)
 
     if (session.mode === "notify") {
+      const channelLine = fromChannels > 0
+        ? `[agentx] ${fromChannels} message${fromChannels === 1 ? "" : "s"} waiting for ` +
+          `${session.agentIds.join(", ")} — run /inbox to answer.`
+        : ""
       return stop(reg, sessionId, {
-        systemMessage:
-          `[agentx] ${pending} message${pending === 1 ? "" : "s"} waiting for ` +
-          `${session.agentIds.join(", ")} — run /inbox to answer.`,
+        systemMessage: [channelLine, hubLine].filter(Boolean).join("\n"),
         suppressOutput: true,
       })
     }
@@ -151,8 +168,8 @@ export function onStop(p: HookPayload): string {
       })
     }
 
-    const item = reg.claim(sessionId)
-    if (!item) return stop(reg, sessionId, {})
+    const item = reg.claim(sessionId, Date.now(), { skipHub: true })
+    if (!item) return stop(reg, sessionId, hubNote)
 
     return json({ decision: "block", reason: prompt(item) })
   })
@@ -172,6 +189,7 @@ export function onSessionEnd(p: HookPayload): string {
  *  instruction to the model, not as a log line — this lands mid-conversation
  *  and has to be unambiguous about who is asking and what to do. */
 export function prompt(item: InboxItem): string {
+  if (item.channel === HUB_CHANNEL) return hubMessageText(item)
   return [
     `[agentx] Incoming message for "${item.agentId}" via ${item.channel} from ${item.sender}:`,
     "",
@@ -194,6 +212,12 @@ function watchPrompt(reg: ReturnType<typeof getAttachRegistry>, session: AttachS
   return json({
     hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: digest.text },
   })
+}
+
+/** Waiting messages the model may be told about. Hub messages are left out:
+ *  only the person takes those, with /inbox. */
+function channelPending(reg: ReturnType<typeof getAttachRegistry>, sessionId: string): number {
+  return reg.pending(sessionId).filter((i) => i.channel !== HUB_CHANNEL).length
 }
 
 function briefing(session: AttachSession, pending: number): string {
