@@ -2,6 +2,16 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.428.0](https://github.com/anis-marrouchi/agentx/compare/v0.427.1...v0.428.0) (2026-12-11)
+
+
+### Features
+
+* **hub:** write to a Claude Code session from the Hub, answered with /inbox ([#2109](https://github.com/anis-marrouchi/agentx/issues/2109) PR3) ([#3184](https://github.com/anis-marrouchi/agentx/issues/3184)) ([5de7598](https://github.com/anis-marrouchi/agentx/commit/5de75985f7264503deaa2d8c3adc4d519e3c988b))
+* **sessions:** move an idle chat's session to a mesh peer ([#3261](https://github.com/anis-marrouchi/agentx/issues/3261)) ([#3334](https://github.com/anis-marrouchi/agentx/issues/3334)) ([9a08eaa](https://github.com/anis-marrouchi/agentx/commit/9a08eaa8bc6fca998c919f97747f907eb85fdea1))
+* **worktrees:** a hand-off's home gets its own worktree, with its deps ([#3260](https://github.com/anis-marrouchi/agentx/issues/3260)) ([#3262](https://github.com/anis-marrouchi/agentx/issues/3262)) ([378a62d](https://github.com/anis-marrouchi/agentx/commit/378a62de670c298bfc7ec4ebce9737658074d665))
+* **worktrees:** a job's worktree goes when its job ends ([#3260](https://github.com/anis-marrouchi/agentx/issues/3260)) ([#3263](https://github.com/anis-marrouchi/agentx/issues/3263)) ([e9085d1](https://github.com/anis-marrouchi/agentx/commit/e9085d165ba84ff653bdc277ee78251f95b38271))
+
 ## [0.427.1](https://github.com/anis-marrouchi/agentx/compare/v0.427.0...v0.427.1) (2026-12-11)
 
 
