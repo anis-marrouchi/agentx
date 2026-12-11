@@ -225,7 +225,10 @@ enum Pointer {
             halo.add(pulse, forKey: "pulse")
         }
 
-        if !label.isEmpty { addLabel(label, to: host, above: box, accent: accent) }
+        if !label.isEmpty {
+            addLabel(label, to: host, above: box, accent: accent,
+                     headroom: screen.visibleFrame.maxY - flipped.maxY)
+        }
 
         panel.orderFrontRegardless()
 
@@ -259,7 +262,8 @@ enum Pointer {
     /// A pill above the target naming what was chosen, so a wrong pick is
     /// obvious rather than merely mysterious. Quiet surface, hairline edge,
     /// and the accent only as a dot: colour says "agent", not "alarm".
-    private static func addLabel(_ text: String, to host: NSView, above box: CGRect, accent: NSColor) {
+    private static func addLabel(_ text: String, to host: NSView, above box: CGRect, accent: NSColor,
+                                 headroom: CGFloat) {
         // Meta type — mono, uppercase, tracked — because this names a
         // thing rather than saying something about it.
         let field = NSTextField(labelWithString: "")
@@ -272,7 +276,8 @@ enum Pointer {
         let w = padX + dot + gap + field.frame.width + padX, h = field.frame.height + 10
         // Below the target when there is no room above, so a control near
         // the top of the screen still gets a readable label.
-        let above = box.maxY + 10 + h < host.bounds.height
+        // Measured on the screen: the panel is padded, so it always has room.
+        let above = headroom >= h + 10
         let y = above ? box.maxY + 10 : box.minY - h - 10
         let pill = NSView(frame: NSRect(x: box.midX - w / 2, y: y, width: w, height: h))
         pill.wantsLayer = true
