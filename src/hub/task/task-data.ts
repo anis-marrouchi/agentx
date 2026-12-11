@@ -253,7 +253,7 @@ export function nextStepLine(p: TaskPost, plan: TaskPlanStep[], nameOf: (id: str
 
 // --- The side panel's tabs (#2101 R18: R17's right column, a sheet on the phone) ---
 
-export type TaskTab = "run" | "plan" | "result" | "facts" | "links"
+export type TaskTab = "run" | "flow" | "plan" | "result" | "facts" | "links"
 
 /** The tabs that have something, in order, and the one open first. Run
  *  (the run's artifacts, then the request's other runs) comes first and
@@ -263,7 +263,8 @@ export type TaskTab = "run" | "plan" | "result" | "facts" | "links"
  *  always there. `runs` counts every run of the request, the live one too. */
 export function taskTabs(read: Pick<TaskRead, "post" | "plan">, runs: number, links: number): { tabs: TaskTab[]; first: TaskTab } {
   const tabs: TaskTab[] = []
-  if (runs) tabs.push("run")
+  // Flow: how the run in view spent its tokens, time and cost (#3138).
+  if (runs) tabs.push("run", "flow")
   if (read.plan.length) tabs.push("plan")
   if (read.post.result) tabs.push("result")
   tabs.push("facts")

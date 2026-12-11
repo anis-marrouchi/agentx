@@ -4,6 +4,7 @@
 import type { PartState } from "../agent/types"
 import { stepPartState } from "../agent/adapt"
 import type { DayTokensPart, LaneStepPart, UsageWindowPart, WaterfallStepPart } from "./types"
+import type { RunFlow } from "@/traces/flow/types"
 
 /** The parts of a plan step (plan-store PlanStep) the lanes read. */
 export interface LaneStepLike { idx: number; name: string; agentId: string; state: string; dispatchedAt: number | null; updatedAt: number }
@@ -120,4 +121,31 @@ export function tokens(n: number): string {
   if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + " M"
   if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e4 ? 0 : 1) + " k"
   return String(Math.round(n))
+}
+
+/** A run's flow (#3138, src/traces/flow/types.ts) on one axis: each model
+ *  call, then the tools it called nested under it, with their tokens, cost
+ *  and result size. A call with no logged request time starts where the
+ *  one before it ended. A tool with no result yet runs to `now` while the
+ *  run goes. The costliest call is the marker. */
+export function flowParts(flow: Pick<RunFlow, "boxes" | "run">, now = Date.now()): { steps: WaterfallStepPart[]; marker?: { id: string; word: string } } {
+  const steps: WaterfallStepPart[] = []
+  let marker: { id: string; word: string } | undefined
+  let prevEnd = flow.run.startedAt
+  const going = flow.run.status === "in-flight"
+  flow.boxes.forEach((b, i) => {
+    if (b.kind !== "call" && b.kind !== "tool") return
+    const id = b.kind + "-" + i
+    const start = b.start ?? prevEnd
+    const end = b.end ?? (going ? now : start)
+    const t = b.tokens ?? {}
+    const figures = b.kind === "call"
+      ? "in " + tokens((t.input ?? 0) + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0)) + " · out " + tokens(t.output ?? 0) + (b.cost != null ? " · ~$" + b.cost.toFixed(b.cost < 0.01 ? 4 : 3) : "")
+      : b.resultChars != null ? "result " + tokens(b.resultChars) + " chars" : undefined
+    const state: PartState = b.error ? "failed" : b.end == null && going ? "running" : "done"
+    steps.push({ id, title: b.title, state, startAt: start, durationMs: Math.max(0, end - start), depth: b.kind === "tool" ? 1 : 0, ...(figures ? { figures } : {}), ...(b.source ? { source: b.source } : {}), ...(b.error ? { note: "The tool returned an error." } : {}) })
+    if (b.costliest) marker = { id, word: "Costliest" }
+    if (b.kind === "call") prevEnd = end
+  })
+  return { steps, marker }
 }

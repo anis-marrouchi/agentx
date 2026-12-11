@@ -9,6 +9,7 @@
 //                           and baseFeed(ctx) as its starting requests.
 import type { ProjectRow, ProjectsReply } from "../../../../../src/hub/projects"
 import type { RunRecord } from "../../../../../src/hub/task/runs"
+import type { FlowBox, RunFlow } from "../../../../../src/traces/flow/types"
 import type { SessionPageReply } from "../../../../../src/hub/shell/session-files"
 import type { WorkspaceEntry } from "../../../../../src/daemon/workspace-files-api"
 import type { SeedCtx, SeedRead, SeedWrite } from "./seed-types"
@@ -126,7 +127,70 @@ export const pagesRead: SeedRead = (path, q, ctx) => {
     }
     return record(r)
   }
+  // Task › Flow (#3138) for a past run: an invented flow with the real
+  // shape, so the tab shows its diagram on the example computer.
+  if (path === "/api/task/flow") {
+    const r = runsById(ctx).get(q.get("task") || "")
+    return r ? exampleFlow(r) : undefined
+  }
   return undefined
+}
+
+/** Four model calls, a tool after each of the first three, the prompt of
+ *  call 1 in blocks, and checks that add up. All numbers are made up. */
+function exampleFlow(r: PastRun): RunFlow {
+  const t0 = r.startedAt
+  const span = Math.max(r.durationMs, 40_000)
+  const calls = [
+    { input: 3, output: 310, cacheRead: 13_400, cacheWrite: 14_100, thinking: 90 },
+    { input: 2, output: 280, cacheRead: 27_500, cacheWrite: 2_300, thinking: 60 },
+    { input: 2, output: 190, cacheRead: 29_800, cacheWrite: 4_900, thinking: 40 },
+    { input: 2, output: 420, cacheRead: 34_700, cacheWrite: 1_100, thinking: 0 },
+  ]
+  const tools = [["Read", "site/products.json", 2_100], ["Edit", "site/products.json", 180], ["Bash", "npm run check", 1_400]] as const
+  const price = (c: typeof calls[number]) => (c.input * 3 + c.output * 15 + c.cacheRead * 0.3 + c.cacheWrite * 3.75) / 1e6
+  const total = calls.reduce((s, c) => s + price(c), 0)
+  const sum = (k: "input" | "output" | "cacheRead" | "cacheWrite") => calls.reduce((s, c) => s + c[k], 0)
+  const slot = span / 8
+  const boxes: FlowBox[] = [
+    { kind: "trigger", title: "Started from the Hub", detail: r.ask, source: "the run row: channel and wake" },
+    {
+      kind: "prompt", title: "Prompt of call 1", source: "call 1 usage, split by size (estimate)",
+      tokens: { prompt: 27_503, cacheRead: 13_400, cacheWrite: 14_100 },
+      blocks: [
+        { name: "Claude Code system prompt", chars: 20_400, estTokens: 10_100 },
+        { name: "Tool schemas (9)", chars: 17_200, estTokens: 8_500 },
+        { name: "Workspace memory index (MEMORY.md)", chars: 6_100, estTokens: 3_000 },
+        { name: "CLAUDE.md, rules, git status", chars: 4_300, estTokens: 2_100 },
+        { name: "AgentX rules", chars: 3_000, estTokens: 1_500 },
+        { name: "Wiki", chars: 1_900, estTokens: 900 },
+        { name: "Agent memory", chars: 1_500, estTokens: 750 },
+        { name: "The ask", chars: 1_300, estTokens: 650 },
+      ],
+    },
+  ]
+  calls.forEach((c, i) => {
+    const start = t0 + Math.round(slot * 2 * i)
+    const end = start + Math.round(slot * (i === 3 ? 1.6 : 1.2))
+    boxes.push({ kind: "call", title: "Model call " + (i + 1), start, end, ms: end - start, tokens: c, cost: price(c), costliest: i === 0, source: "the Claude Code log: usage of this message" })
+    const t = tools[i]
+    if (t) {
+      const ts = end, te = ts + Math.round(slot * 0.6)
+      boxes.push({ kind: "tool", title: t[0], detail: t[1], start: ts, end: te, ms: te - ts, resultChars: t[2], error: false, source: "the Claude Code log: tool_use to tool_result" })
+    }
+  })
+  boxes.push({ kind: "reply", title: "Reply", detail: r.reply, tokens: { output: calls[3].output }, source: "the last call and the run's reply" })
+  const tokens = { input: sum("input"), output: sum("output"), cacheRead: sum("cacheRead"), cacheWrite: sum("cacheWrite") }
+  return {
+    run: { taskId: r.taskId, agentId: r.agentId, channel: "wall", chatId: r.taskId, model: "claude-sonnet-5-5", status: "ok", startedAt: t0, finishedAt: t0 + span, durationMs: span, tokens, costUsd: Math.round(total * 1e6) / 1e6, numTurns: 4, resumed: false, wakeKind: null, startTokens: 27_503 },
+    boxes,
+    checks: [
+      { name: "The calls add up to the run's tokens", ok: true, detail: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+      { name: "The tools match the run's steps", ok: true, detail: { steps: 3, log: 3 } },
+    ],
+    gaps: [],
+    source: { log: "~/.claude/projects/example/session.jsonl", matchedBy: "session" },
+  }
 }
 
 export const pagesWrite: SeedWrite = (method, path, body) => {

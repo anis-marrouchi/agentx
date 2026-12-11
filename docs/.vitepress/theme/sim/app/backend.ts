@@ -182,6 +182,22 @@ export class SimBackend {
         }
         return ok({ message: run.ask, sender: "you", ok: true, transcript: run.text, startedAt: new Date(run.startedAt ?? NOW).toISOString(), endedAt: new Date(NOW).toISOString() })
       }
+      // Task › Flow (#3138): a past run gets seed-pages.ts's example flow; a
+      // run started here has no model log, so the tab shows the run row and
+      // says why there are no boxes.
+      if (p === "/api/task/flow") {
+        const run = this.runs.get(q.get("task") || "")
+        if (!run) {
+          const past = pagesRead(p, q, this.ctx)
+          return past !== undefined ? ok(past) : { status: 404, json: { error: "not found" } }
+        }
+        const startedAt = run.startedAt ?? NOW
+        const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+        return ok({
+          run: { taskId: run.taskId, agentId: run.agent, channel: null, chatId: null, model: null, status: run.done ? "done" : "running", startedAt, finishedAt: run.done ? NOW : null, durationMs: run.done ? NOW - startedAt : null, tokens: zero, costUsd: null, numTurns: null, resumed: null, wakeKind: null, startTokens: null },
+          boxes: [], checks: [], gaps: ["The simulator keeps no model log, so this run has no calls to draw."],
+        })
+      }
     }
     if (method === "POST") {
       if (p === "/api/assistant") return ok(this.send(body as { agentId?: string; threadId?: string; message?: string }))

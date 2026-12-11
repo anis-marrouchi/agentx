@@ -263,6 +263,10 @@ export interface AgentXEvents {
      *  planner), so it can only be reported here. */
     resumed?: boolean
     resumeSessionId?: string
+    /** The provider session the turn wrote to (Claude Code, Codex, OpenCode,
+     *  Antigravity), so its log can be found again (task_traces
+     *  .final_session_id; the run's flow, #3138). */
+    finalSessionId?: string
     /** Request-gate experiment arm when the gate was active. */
     jevArm?: "treatment" | "holdout"
     /** Runtime-reported turn count, when the runtime reports one. */
