@@ -1086,7 +1086,9 @@ Holding **Option–Space** also silences everything before the widget starts lis
 
 Everything spoken aloud on your Mac waits in one line, called the **speaking queue**: the widget's answers, task narration, talks and lessons. Each item plays only when the one before it has finished, so two agents never talk at the same time. If you ask two agents questions back to back, the second answer plays right after the first.
 
-**You come first.** When you hold **Option–Space**, the line being spoken stops and the queue waits. Once you release the keys and the widget has your words, the line that was cut off plays again from the start, followed by everything that was waiting. If you say "stop" instead, everything waiting is dropped. If you say nothing, the queue plays on by itself after a minute at most.
+**You come first.** When you hold **Option–Space**, the line being spoken stops and the queue waits. The line you talked over is not said again; its answer stays in History if you want to hear it. Once you release the keys and the widget has your words, everything that was waiting plays. If you say "stop" instead, everything waiting is dropped. If you say nothing, the queue plays on by itself after a minute at most.
+
+If an agent queues the same words twice in a row, you hear them once.
 
 **Command–Option–.** still stops everything and empties the queue.
 

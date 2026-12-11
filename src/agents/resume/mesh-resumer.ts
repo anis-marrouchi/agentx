@@ -24,7 +24,7 @@ export interface MeshResumerDeps {
   /** POST a /channel/send body to the peer. */
   send(peer: MeshPeerRef, body: Record<string, unknown>): Promise<void>
   /** Run the agent turn; resolves with its answer. */
-  execute(input: { agentId: string; message: string; origin: MeshOrigin; attempt: number; resumedFrom: string }): Promise<{ content: string; error?: string }>
+  execute(input: { agentId: string; message: string; origin: MeshOrigin; attempt: number; resumedFrom: string }): Promise<{ content: string; error?: string; midTurnDelivered?: boolean }>
   log(msg: string): void
 }
 
@@ -78,6 +78,8 @@ export function createMeshResumer(deps: MeshResumerDeps): Resumer {
             deps.log(`[resume] ${run.taskId} finished without an answer: ${resp.error ?? "empty"}`)
             return
           }
+          // Read by a turn already running on the chat: its answer covers it (#3369).
+          if (resp.midTurnDelivered) return
           await deps.send(route(origin), body(origin, resp.content, true))
         })
         .catch((e: any) => deps.log(`[resume] ${run.taskId} failed: ${e?.message ?? e}`))

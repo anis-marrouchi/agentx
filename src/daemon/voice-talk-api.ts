@@ -204,7 +204,8 @@ export class VoiceTalkService {
 
   /** The door opens: everything this daemon is saying stops at once. A
    *  talk or lesson only pauses, and so does the speaking queue: the words
-   *  that follow are for it, and only "stop" or /voice/stop ends it. A
+   *  that follow are for it, and only "stop" or /voice/stop ends it. The
+   *  queued line that was cut is dropped; the ones behind it wait. A
    *  lesson no words follow ends by itself (see LiveTeach.waitOutHush). */
   hush(): Reply {
     this.cut()
@@ -213,6 +214,8 @@ export class VoiceTalkService {
     const queued = this.speech.view()
     const line = queued.playing ?? queued.waiting[0] ?? null
     this.speech.pause()
+    // The listener talked over this line: it is not said again (#3369).
+    if (queued.playing) this.speech.skip(queued.playing.id)
     this.heldQueue = !!line
     this.stopSpeakers()
     const narrated = this.narrator.hush()

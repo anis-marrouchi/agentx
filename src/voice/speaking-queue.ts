@@ -7,9 +7,11 @@
 //
 // The listener comes first: pause() (the door opening) cuts the line
 // playing and holds the queue; resume() plays that line again from the
-// start, then the rest. A held queue resumes by itself after `holdMs`, so
-// a door that never closes cannot silence the host for good. stop() drops
-// everything. Every change is reported through `events.onChange`.
+// start, then the rest. (The door's hush also skips the cut line, so a
+// line the listener talked over is not said again, #3369.) A held queue
+// resumes by itself after `holdMs`, so a door that never closes cannot
+// silence the host for good. stop() drops everything. Every change is
+// reported through `events.onChange`.
 //
 // While the floor is held (floor.ts) the queue is reserved: only the
 // holder's own lines play; every other line waits and plays once the
@@ -50,6 +52,8 @@ interface Entry {
   audio: Promise<Audio>
   ac: AbortController
   started: boolean
+  /** What `done` settles. */
+  played: Promise<boolean>
   /** When the play in progress began; 0 while none is. */
   playingSince: number
   done: (played: boolean) => void
@@ -98,8 +102,21 @@ export class SpeechOut {
    *  was skipped, stopped or failed. */
   say(u: Utterance): Promise<boolean> { return this.enqueue(u).done }
 
-  /** Queue a line and get its item; `front` puts it next in line. */
+  /** Queue a line and get its item; `front` puts it next in line. The
+   *  same words from the same agent as the line just ahead are said once:
+   *  that line's item comes back (#3369). */
   enqueue(u: Utterance, front = false): { item: QueueItem; done: Promise<boolean> } {
+    // A "high" agent's line goes ahead of waiting normal and low ones,
+    // a normal one ahead of low ones; equals keep arrival order.
+    const mine = RANK[u.voice.priority ?? "normal"]
+    const behind = this.waiting.findIndex((e) => RANK[e.u.voice.priority ?? "normal"] > mine)
+    const at = front ? 0 : behind < 0 ? this.waiting.length : behind
+    const ahead = at > 0 ? this.waiting[at - 1] : this.current
+    // `front` is a replay somebody asked for: always said.
+    if (!front && u.agentId && ahead && ahead.item.agentId === u.agentId && ahead.item.text === u.text
+      && ahead.item.kind === (u.kind ?? "line") && ahead.u.floor === u.floor) {
+      return { item: ahead.item, done: ahead.played }
+    }
     const ac = new AbortController()
     const item: QueueItem = {
       id: `s${Date.now().toString(36)}-${++this.seq}`,
@@ -113,16 +130,8 @@ export class SpeechOut {
     // before this line's turn comes.
     const said: Utterance = { ...u, text: this.pronounce(u.text) }
     const audio = this.synth(said, ac.signal).then((f) => ({ f }), (e) => ({ e }))
-    const entry: Entry = { item, u, said, audio, ac, started: false, playingSince: 0, done }
-    if (front) this.waiting.unshift(entry)
-    else {
-      // A "high" agent's line goes ahead of waiting normal and low ones,
-      // a normal one ahead of low ones; equals keep arrival order.
-      const mine = RANK[u.voice.priority ?? "normal"]
-      const at = this.waiting.findIndex((e) => RANK[e.u.voice.priority ?? "normal"] > mine)
-      if (at < 0) this.waiting.push(entry)
-      else this.waiting.splice(at, 0, entry)
-    }
+    const entry: Entry = { item, u, said, audio, ac, started: false, played, playingSince: 0, done }
+    this.waiting.splice(at, 0, entry)
     this.changed()
     this.next()
     return { item, done: played }
