@@ -200,3 +200,46 @@ describe("an agent on Antigravity (#3071 guard)", () => {
     expect(s.rotated).toEqual([])
   })
 })
+
+// #2891: the Codex trial gate, asked on a cold start on claude-code.
+describe("turnEngine codex trial", () => {
+  beforeEach(() => resetFullMarks())
+  const free = { ownHold: () => null }
+  const pick = (codex: boolean, move: boolean) => async () => ({ codex, move, why: codex ? "not UI work" : "the message names \"ui\"" })
+
+  it("active and not UI: moves to Codex for this session, even with the switch off", async () => {
+    const { d, s } = deps({ ...free, codexTrial: pick(true, true) }, { ls: { ...on, cli: false } })
+    const r = await turnEngine(args, d)
+    expect(r.move).toMatchObject({ tier: "codex-cli", model: "gpt-6.2-astra", why: "codex trial: not UI work" })
+    expect(s.rotated).toEqual(["engine-move"])
+  })
+
+  it("shadow only logs; UI work stays on Claude; a resumed session is not asked", async () => {
+    const a = deps({ ...free, codexTrial: pick(true, false) })
+    expect(await turnEngine(args, a.d)).toEqual({})
+    expect(a.s.log.join("\n")).toMatch(/shadow\): would move to codex/)
+    const b = deps({ ...free, codexTrial: pick(false, false) })
+    expect(await turnEngine(args, b.d)).toEqual({})
+    expect(b.s.log.join("\n")).toMatch(/stays on claude/)
+    const codexTrial = vi.fn(pick(true, true))
+    expect(await turnEngine(args, deps({ ...free, resumeId: () => "claude-1", codexTrial }).d)).toEqual({})
+    expect(codexTrial).not.toHaveBeenCalled()
+  })
+
+  it("Codex at its limit or a failing gate keeps the run on Claude", async () => {
+    markCliFull("codex", NOW)
+    expect((await turnEngine(args, deps({ ...free, codexTrial: pick(true, true) }).d)).move).toBeUndefined()
+    resetFullMarks()
+    const boom = async () => { throw new Error("x") }
+    expect((await turnEngine(args, deps({ ...free, codexTrial: boom }).d)).move).toBeUndefined()
+  })
+
+  it("a trial move stays while its session resumes and ends at the next new session", async () => {
+    const move = { tier: "codex-cli", model: "gpt-6.2-astra", why: "codex trial: not UI work", at: NOW - 60_000 }
+    expect((await turnEngine(args, deps({ ...free, resumeId: (t) => t === "codex-cli" ? "codex-1" : undefined }, { move }).d)).move).toEqual(move)
+    const { d, s } = deps({ ...free, codexTrial: pick(false, false) }, { move })
+    expect(await turnEngine(args, d)).toEqual({})
+    expect(s.move).toBeUndefined()
+    expect(s.rotated).toEqual(["engine-return"])
+  })
+})

@@ -1401,6 +1401,15 @@ Which CLI commands and dashboard pages are actually used.
 | `--unused` | — | List registered surfaces with ZERO recorded use instead. |
 | `--json` | — | Raw JSON output. |
 
+### `agentx usage codex-trial`
+
+How the pull requests written by the Codex trial ended.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--list` | — | Show each pull request. |
+| `--json` | — | Raw JSON output. |
+
 ## serve
 
 `agentx serve`: Run agentx as an MCP server for AI editors (Claude Code, Cursor, Windsurf, etc.).

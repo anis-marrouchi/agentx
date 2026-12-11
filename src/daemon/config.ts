@@ -1418,7 +1418,7 @@ const meshConfigSchema = z.object({
      *  still running from the same chat, so the asking agent gets them in
      *  one turn instead of one turn each (#1749). 0: only answers that
      *  are already in are joined. */
-    coalesceSeconds: z.number().int().min(0).max(900).default(120),
+    coalesceSeconds: z.number().int().min(0).max(3600).default(120),
     /** Topic sessions (#2010): a hand-off that names no home but whose
      *  message names exactly one issue or merge request continues the
      *  callee's last run on it, while that run's prompt cache is warm
@@ -1630,6 +1630,23 @@ const decisionsConfigSchema = z.object({
       /** Set (with the reason and date) to stop applying the row. */
       off: z.string().optional(),
     })).default([]),
+    /** Codex trial, gated (#2891, Anis 2026-12-10). Off by default. A run of
+     *  a listed agent may go to the codex-cli engine only when it is not UI
+     *  work (src/agents/codex-gate.ts); everything else stays on Claude. */
+    codexTrial: z.object({
+      mode: z.enum(["off", "shadow", "active"]).default("off"),
+      /** Agents in the trial. Only these may ever be picked. */
+      agents: z.array(z.string()).default(["coder-agent", "dev-session"]),
+      /** A label or word in the message that keeps the run on Claude. */
+      uiWords: z.array(z.string()).default(["ui", "styling", "css", "design"]),
+      /** The Claude agent whose review turns `agentx/codex-gate` green. */
+      reviewer: z.string().default("pm-agent"),
+      /** Paths a Codex diff may not touch: the PR gets `codex-ui-blocked`. */
+      uiPaths: z.array(z.string()).default([
+        "**/*.css", "**/*.scss", "**/tokens/**", "**/*tokens*.*", "**/tailwind.config.*",
+        "**/components/**/*.tsx", "**/app/**/page.tsx", "**/app/**/layout.tsx", "src/hub/**",
+      ]),
+    }).default({}),
   }).default({}),
 }).default({})
 

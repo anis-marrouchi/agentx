@@ -142,7 +142,9 @@ import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/
 import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
 import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
 import { agyHold } from "./antigravity-guard"
-import { turnEngine, type TurnEngine } from "./limit-switch-turn"
+import { isCodexTrialMove, turnEngine, type TurnEngine } from "./limit-switch-turn"
+import { codexPick } from "./codex-gate"
+import { haikuIsUi } from "./codex-ui-check"
 import { fitLosses } from "./limit-switch-fit"
 import { cliMarkedFull, markCliFull } from "./limit-switch"
 import { moveMemo, type AgyWork } from "./agy-move-memo"
@@ -1049,6 +1051,9 @@ export class AgentRegistry {
   private openRequestOnIssue?: (provider: "github" | "gitlab", project: string, number: number, agentId: string) => boolean
   /** See setCheckoutDirs. */
   private checkoutDirs?: () => string[]
+  /** Set by the daemon: a Codex trial run ended in `cwd` (#2891). `redo`
+   *  starts the same chat again on Claude. */
+  onCodexTrialRun?: (run: { agentId: string; cwd: string; redo: (message: string) => void }) => void
   /** See setSessionStaging. */
   private sessionStaging?: {
     gate: (chat: { agentId: string; channel: string; chatId: string }) => Promise<RunGate>
@@ -1699,6 +1704,12 @@ export class AgentRegistry {
       useCodexAccount: (name, why) => {
         const from = readCliAccounts().codex?.active ?? DEFAULT_PROFILE
         if (from !== name && autoUseCliAccount("codex", from, name, why, now)) this.log(`[${agentId}] codex account switch: ${from} → ${name} (${why})`)
+      },
+      // Codex trial gate (#2891): off unless decisions.routing.codexTrial.mode is set.
+      codexTrial: async () => {
+        const s = this.config.decisions?.routing?.codexTrial
+        if (!s || s.mode === "off") return null
+        return codexPick(s, { agentId, text: task.requestText ?? task.message }, haikuIsUi(def))
       },
     })
   }
@@ -5674,6 +5685,8 @@ export class AgentRegistry {
         : wrappedOnDelta
           ? (text, fullText) => { closeThinkingIfOpen(); wrappedOnDelta(text, fullText) }
           : undefined
+      // Where the run worked, for the Codex trial's pull request check.
+      let runCwd: string | undefined
       // The runtime reaps its own subprocess on abort; the grace only covers
       // a runtime that never returns.
       const response = await step("agent", async () => {
@@ -5698,6 +5711,7 @@ export class AgentRegistry {
         const startMemory = isStructuredOutput
           ? []
           : (local.fresh || !resumeSessionId ? [own.autoMemory, agentMemoryStart] : [])
+        runCwd = local.task.cwd ?? local.def.workspace
         // A worktree in use is not removed when its target ends (#3260).
         const inWorktree = local.task !== taskWithSystemPrompt ? local.task.cwd : undefined
         return this.whileInWorktree(inWorktree, () => executeTask(local.def, own.task, this.providers, wrappedOnDeltaWithThinkingClose, [...startMemory, historyContext].filter(Boolean).join("\n\n") || undefined, local.fresh ? undefined : resumeSessionId, onEvent, abortController.signal, wrappedOnThinking))
@@ -5744,6 +5758,19 @@ export class AgentRegistry {
       }
 
       finalResponse = response
+      // A failed run may still have pushed: its pull request is checked too.
+      if (runCwd && !outsideMovedSession && isCodexTrialMove(engineMove)) {
+        this.onCodexTrialRun?.({
+          agentId: task.agentId,
+          cwd: runCwd,
+          redo: (message) => {
+            // Off the Codex session; "UI" in the message keeps it on Claude.
+            this.sessions.clearEngineMove(task.agentId, channel, chatId)
+            void this.execute({ agentId: task.agentId, message, context: task.context })
+              .catch((e: any) => this.log(`[${task.agentId}] codex trial redo failed: ${e?.message ?? e}`))
+          },
+        })
+      }
       // The work of a run on the agent's own Antigravity, kept for the memo
       // if the chat moves off it (#3077).
       const ownAgy = state.def.tier === "antigravity-cli" && runDef.tier === "antigravity-cli"
