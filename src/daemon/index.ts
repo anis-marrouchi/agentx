@@ -208,6 +208,7 @@ import { GUEST_PATHS, GUESTS_PATHS, handleGuestApi, type GuestApiDeps } from "@/
 import { GuestStore } from "@/guests/store"
 import { settleGrant } from "@/guests/grants"
 import { explainAccess } from "@/coord/explain"
+import { CoordLeaseStore } from "@/coord/leases"
 import { GuestHostStore, askHost } from "@/guests/hosts"
 import { PairAttemptLimiter } from "@/daemon/app-pair-code"
 import { handleRequestsCall, type CallerProof as RequestCallerProof } from "@/requests/daemon-api"
@@ -310,7 +311,7 @@ import { formatNode } from "@/node-env/format"
 import { handleRoutineFire, ROUTINE_FIRE_PATH } from "@/daemon/routine-fire"
 import { startManualWorkflowRun } from "@/daemon/workflow-manual-run"
 import { workflowAgents } from "@/daemon/workflow-agents"
-import { MESH_TASK_WAIT_MS } from "@/agents/work-lane"
+import { MESH_TASK_WAIT_MS, leaseHomeOfText } from "@/agents/work-lane"
 import { setTopbarFeatures } from "@/daemon/topbar"
 import { resolveGitlabTokenForAgent, gitlabIntegrationToken, ownGitlabToken, setAgentGitlabTokenResolver } from "@/channels/gitlab-token"
 import { HookRegistry, loadHooks } from "@/hooks"
@@ -1007,6 +1008,19 @@ export class AgentXDaemon {
         // its mirror on disk says nothing true now (#443).
         try { clearQueuedMessages(db) } catch { /* the table is made on open */ }
         attachSqliteSubscribers(db)
+        // The home lease lives in coord_leases (#2150 PR D). This node's
+        // local rows died with the last process; guest rows stay until
+        // they expire. Before any run starts, so no live row is cleared.
+        try {
+          const leases = new CoordLeaseStore(db)
+          const node = this.config.node.name || this.config.node.id || "local"
+          const cleared = leases.clearLocal(node)
+          if (cleared > 0) this.log(`  Home leases: ${cleared} local row(s) left by the last run cleared`)
+          this.coordLeases = leases
+          this.registry.setHomeLeases(leases, node)
+        } catch (e: any) {
+          this.log(`  Home leases: kept in memory only (${e?.message ?? e})`)
+        }
         // Open requests (#356). Attached whatever the setting says, so
         // turning it on needs no restart; the tracker itself reads
         // `requests.enabled` on every event and does nothing while it is off.
@@ -1400,6 +1414,11 @@ export class AgentXDaemon {
       log: this.log,
       replies: this.callbackReplies,
       db: this.db,
+      homeHolders: (home) => {
+        const key = leaseHomeOfText(home)
+        if (!key || !this.coordLeases) return []
+        return this.coordLeases.onHome(key, Date.now()).map((l) => l.holderKind === "guest" ? `${l.lane} (guest grant ${l.grantId ?? "?"})` : l.lane)
+      },
       recordDispatch: (agentId, context, message, senderAgentId) =>
         this.recordInboundDispatch(agentId, context, message, senderAgentId),
       onStarted: (rec) => {
@@ -3260,6 +3279,8 @@ export class AgentXDaemon {
 
   /** Open requests (src/requests); null when the database is unavailable. */
   private requests: AttachedRequests | null = null
+  /** The home lease rows (#2150 PR D); null without the database. */
+  private coordLeases: CoordLeaseStore | null = null
   /** Standing listeners (#3194 B3, events/listeners.ts). */
   private listenerStore: ListenerStore | null = null
   private stopListeners?: () => void
@@ -6872,6 +6893,15 @@ export class AgentXDaemon {
         return { content: r.content ?? "", error: r.error, tokensUsed: r.tokensUsed }
       },
       cancel: (grant) => this.registry.cancelChatTasks(grant.agentId, "guest", `guest:${grant.id}`, "guest grant paused or ended"),
+      // The coordination verbs (#2150 PR D) need the requests and the lease rows.
+      ...(this.requests && this.coordLeases ? {
+        coord: {
+          requests: this.requests.store, plans: this.requests.plans, thread: this.requests.thread, leases: this.coordLeases,
+          node: this.config.node.name || this.config.node.id || "local",
+          ttlMs: (this.config.homeLease?.guestTtlMinutes ?? 10) * 60_000,
+          log: this.log,
+        },
+      } : {}),
     }
   }
 
@@ -7450,6 +7480,7 @@ export class AgentXDaemon {
         const reply = await handleGuestApi(req.method || "GET", path, body as Record<string, unknown> | undefined, {
           token: auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() || null : null,
           address: req.socket?.remoteAddress || "unknown",
+          query: url.searchParams,
         }, this.guestDeps())
         this.json(res, reply.status, reply.token ? { ...(reply.body as object), token: reply.token } : reply.body)
         return
@@ -8055,7 +8086,9 @@ export class AgentXDaemon {
       }
 
       // Why an agent or a guest may or may not read, post, claim or complete
-      // on a home (#2150 explain). Read only: the same rule checks the
+      // on a home (#2150 explain). It changes no request, step or lease;
+      // reading a grant settles it (settleGrant may write an expired grant's
+      // end, as every grant read does). The same rule checks the
       // coordination verbs run (coord/explain.ts). Gated by isMeshGatedPath.
       if (path === "/api/coord/explain" && req.method === "GET") {
         const deps = this.guestDeps()

@@ -1280,17 +1280,19 @@ guests
   .option("--folders <list>", "folders, comma-separated (\"none\" clears)")
   .option("--skills <list>", "skills, comma-separated (\"none\" clears)")
   .option("--commands <list>", "commands, comma-separated (\"none\" clears)")
+  .option("--homes <list>", "request homes the guest may coordinate on (group/project#12), comma-separated (\"none\" clears)")
   .option("--level <level>", "report | propose | act")
   .option("--days <n>", "new length, counted from now")
-  .action((id: string, opts: { folders?: string; skills?: string; commands?: string; level?: string; days?: string }) => {
+  .action((id: string, opts: { folders?: string; skills?: string; commands?: string; homes?: string; level?: string; days?: string }) => {
     const clear = (v?: string) => (v === undefined ? undefined : v.toLowerCase() === "none" ? [] : v.split(","))
     const body: Record<string, unknown> = {}
     if (opts.folders !== undefined) body.folders = clear(opts.folders)
     if (opts.skills !== undefined) body.skills = clear(opts.skills)
     if (opts.commands !== undefined) body.commands = clear(opts.commands)
+    if (opts.homes !== undefined) body.homes = clear(opts.homes)
     if (opts.level !== undefined) body.level = opts.level
     if (opts.days !== undefined) body.days = Number(opts.days)
-    if (!Object.keys(body).length) { console.log(chalk.red("  Nothing to change: pass --folders, --skills, --commands, --level or --days.")); process.exit(1) }
+    if (!Object.keys(body).length) { console.log(chalk.red("  Nothing to change: pass --folders, --skills, --commands, --homes, --level or --days.")); process.exit(1) }
     return guestControl(id, "update", body)
   })
 

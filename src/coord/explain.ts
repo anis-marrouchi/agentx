@@ -33,10 +33,14 @@ export interface RuleResult {
 
 export interface HomeHolderView {
   lane: string
-  kind: "local"
+  kind: "local" | "guest"
   holderId: string
   taskId?: string
+  /** The guest grant that holds the row. */
+  grantId?: string
   since: string
+  /** When a guest row ends unless renewed; null for a local run (#2150 PR D). */
+  expiresAt: string | null
 }
 
 export interface Explanation {
@@ -53,7 +57,9 @@ export interface ExplainDeps {
   /** The grant as it stands now (settled: expired ends, a decided card counts). */
   getGrant: (grantId: string) => GuestGrant | null
   /** Who holds the home lease of `agentId` on `home`, if anyone. */
-  holder: (agentId: string, home: string) => { holderId: string; taskId?: string; startedAt: number } | null
+  holder: (agentId: string, home: string) => {
+    holderId: string; taskId?: string; startedAt: number; kind?: "local" | "guest"; expiresAt?: number | null; grantId?: string
+  } | null
 }
 
 export type ExplainResult =
@@ -91,10 +97,15 @@ export function checkGrantLevel(level: AutonomyLevel, action: CoordAction): Rule
     : { rule: "grant.level", ok: false, detail: `${level} cannot ${action}; needs ${need}` }
 }
 
-/** home.lease: a claim waits while another run holds the home. */
+/** home.lease: another run or a guest holds the home now. */
 export function checkHomeLease(holder: HomeHolderView | null): RuleResult {
   return holder
-    ? { rule: "home.lease", ok: false, detail: `held by ${holder.holderId}${holder.taskId ? ` (run ${holder.taskId})` : ""} since ${holder.since}; a claim waits in line` }
+    ? {
+      rule: "home.lease", ok: false,
+      detail: holder.kind === "guest"
+        ? `held by guest grant ${holder.grantId ?? "?"} (${holder.holderId}) until ${holder.expiresAt}; a claim waits or is refused until it ends`
+        : `held by ${holder.holderId}${holder.taskId ? ` (run ${holder.taskId})` : ""} since ${holder.since}; a local run waits in line, a guest claim gets home_busy`,
+    }
     : { rule: "home.lease", ok: true, detail: "free" }
 }
 
@@ -105,7 +116,13 @@ const COMPLETE_RULE: RuleResult = { rule: "step.owner", ok: null, detail: "check
 
 function holderView(deps: ExplainDeps, agentId: string, home: string): HomeHolderView | null {
   const h = deps.holder(agentId, home)
-  return h ? { lane: agentId, kind: "local", holderId: h.holderId, taskId: h.taskId, since: new Date(h.startedAt).toISOString() } : null
+  if (!h) return null
+  return {
+    lane: agentId, kind: h.kind ?? "local", holderId: h.holderId,
+    ...(h.taskId ? { taskId: h.taskId } : {}), ...(h.grantId ? { grantId: h.grantId } : {}),
+    since: new Date(h.startedAt).toISOString(),
+    expiresAt: typeof h.expiresAt === "number" ? new Date(h.expiresAt).toISOString() : null,
+  }
 }
 
 /** May `who` (an agent id, or `guest:<grantId>`) do `action` on `home`? */

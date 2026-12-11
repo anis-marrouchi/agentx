@@ -111,6 +111,11 @@ describe("mesh.sendTask carries taskType at the top level", () => {
     expect(contextWithTaskType(post.body)).toEqual({ taskType: "report" })
   })
 
+  it("marks a sent context fromPeer, so a peer behind a loopback tunnel still knows (#2150)", async () => {
+    await mesh.sendTask("p", "check it", "beta", { senderAgentId: "front", context: { channel: "a2a", chatId: "x" } }).catch(() => {})
+    expect(seen.find((s) => s.path === "/task")!.body.context).toEqual({ channel: "a2a", chatId: "x", fromPeer: true })
+  })
+
   it("leaves it out when not given", async () => {
     await mesh.sendTask("p", "say hi", "beta", { senderAgentId: "front" }).catch(() => {})
     expect(seen.find((s) => s.path === "/task")!.body).not.toHaveProperty("taskType")

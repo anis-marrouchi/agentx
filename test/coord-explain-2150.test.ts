@@ -89,7 +89,7 @@ describe("explain: guests", () => {
     const e = run("guest:g_12", "claim", deps({ holder: (agentId, home) => { seen.push(`${agentId}|${home}`); return { holderId: "lease-1", taskId: "t9", startedAt: 0 } } }))
     expect(seen).toEqual(["a|o/r#5"])
     expect(e.allowed).toBe(false)
-    expect(e.holder).toEqual({ lane: "a", kind: "local", holderId: "lease-1", taskId: "t9", since: "1970-01-01T00:00:00.000Z" })
+    expect(e.holder).toEqual({ lane: "a", kind: "local", holderId: "lease-1", taskId: "t9", since: "1970-01-01T00:00:00.000Z", expiresAt: null })
     expect(rule(e, "home.lease")?.ok).toBe(false)
   })
 })

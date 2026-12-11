@@ -2930,9 +2930,13 @@ export const daemonConfigSchema = z.object({
    *  run of that agent on the same home waits for it to end. Awaited
    *  callers wait within their slot-wait budget and are refused
    *  (`home_busy`, never run) past it; a forge comment waits its turn.
-   *  Off: as before (only the same-home note). */
+   *  Off: as before (only the same-home note).
+   *  The lease is a row in `coord_leases` (#2150 PR D): a local run's row
+   *  has no expiry; a guest's claim lasts `guestTtlMinutes` and renews
+   *  with each claim. */
   homeLease: z.object({
     enabled: z.boolean().default(true),
+    guestTtlMinutes: z.number().int().min(1).max(120).default(10),
   }).default({}),
   /** Admission queue (src/admission, #1521): every new agent session waits
    *  in one priority queue until the node has room (memory, swap, disk,

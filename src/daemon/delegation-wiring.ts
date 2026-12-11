@@ -508,6 +508,8 @@ export interface DelegationWiring {
   callbackNote?: DelegationDeps["callbackNote"]
   onRelayFailed?: DelegationDeps["onRelayFailed"]
   holdResult?: DelegationDeps["holdResult"]
+  /** Who holds a home's lease now (#2150), for the crowded-home note. */
+  homeHolders?: DelegationDeps["homeHolders"]
 }
 
 /** Where a message for `channel` goes on this machine: its own adapter,
@@ -678,6 +680,7 @@ export function createDelegations(w: DelegationWiring): DelegationManager {
       return true
     },
     homeAgentLimit: cfg.homeAgentLimit,
+    homeHolders: w.homeHolders,
     // A hand-off held for its callee's usage limit (#2467 item 2): one
     // notice to the asking agent on its next run.
     holdNotice: (rec, text) => {

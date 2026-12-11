@@ -380,6 +380,9 @@ export interface DelegationDeps {
    *  one home in a day before a hand-off there names its one owner to the
    *  callee. 0 or absent: off. Needs the table. */
   homeAgentLimit?: number
+  /** Who holds the home's lease now (#2150, `coord_leases`): named in the
+   *  crowded-home note. Advisory; absent or failing: not named. */
+  homeHolders?(home: string): string[]
   /** Upper bound for one delegation, start to answer. */
   timeoutMs: number
   /** Default true: a person-started delegation goes async on its own. */
@@ -1507,7 +1510,7 @@ export class DelegationManager {
     if (!record.home || limit <= 0) return opts
     const now = this.now()
     const home = record.home
-    const crowd = this.journal("read the agents on a home", (s) => crowdedHome(s.homeActors(home, now - HOME_WINDOW_MS), home, limit, record.callee), null)
+    const crowd = this.journal("read the agents on a home", (s) => crowdedHome(s.homeActors(home, now - HOME_WINDOW_MS), home, limit, record.callee, this.holdersOf(home)), null)
     if (!crowd) return opts
     this.crowdedCount++
     const last = this.crowdedLogged.get(home)
@@ -1516,6 +1519,17 @@ export class DelegationManager {
       this.deps.log(`[delegation ${record.id}] ${crowd.agents.length} agents acted on ${home} in the last day (most ${limit}); owner ${crowd.owner}`)
     }
     return { ...opts, message: `${crowd.note}\n${opts.message}` }
+  }
+
+  /** Who holds the home's lease now, for the crowded note. A failing
+   *  read names nobody: the note is advice, the hand-off goes on. */
+  private holdersOf(home: string): string[] {
+    try {
+      return this.deps.homeHolders?.(home) ?? []
+    } catch (e) {
+      this.deps.log(`[delegation] could not read who holds ${home}: ${e instanceof Error ? e.message : String(e)}`)
+      return []
+    }
   }
 
   /** Hand-offs held for their callee's usage limit (#2467 item 2), since

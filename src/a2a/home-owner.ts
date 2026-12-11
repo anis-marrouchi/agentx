@@ -11,6 +11,10 @@
 // The owner is the agent that took the most hand-offs on the home in the
 // window; a tie goes to the one that took its first one earliest. An
 // unnamed caller ("?") is never counted nor named.
+//
+// Advisory only: this file never grants nor refuses work. Who may act on
+// a home right now is the lease in `coord_leases` (#2150, src/coord/
+// leases.ts); the note below only names that holder too, when there is one.
 
 /** One hand-off on a home: who asked, who was asked, when. */
 export interface HomeActor {
@@ -56,9 +60,10 @@ export function ownerOf(rows: readonly HomeActor[]): string | undefined {
   return best?.[0]
 }
 
-/** What a hand-off on a crowded home reads: the count, the owner and what
- *  to do. Null when the home has `limit` agents or fewer. */
-export function crowdedHome(rows: readonly HomeActor[], home: string, limit: number, callee: string):
+/** What a hand-off on a crowded home reads: the count, the owner, who
+ *  holds the home's lease now (`holders`, #2150) and what to do. Null when
+ *  the home has `limit` agents or fewer. */
+export function crowdedHome(rows: readonly HomeActor[], home: string, limit: number, callee: string, holders: readonly string[] = []):
   { agents: string[]; owner: string; note: string } | null {
   const agents = agentsOf(rows)
   if (limit <= 0 || agents.length <= limit) return null
@@ -67,5 +72,6 @@ export function crowdedHome(rows: readonly HomeActor[], home: string, limit: num
   const note = owner === callee
     ? `${head} You own ${home}: you are the one who answers for it. Gather the others' work there; ask them to send their parts to you rather than act on it themselves.`
     : `${head} Its owner is ${owner}. Do your part only if it cannot wait, and send what you find or change to ${owner} instead of acting on ${home} yourself.`
-  return { agents, owner, note }
+  const now = holders.length ? ` On ${home} now: ${holders.join(", ")}.` : ""
+  return { agents, owner, note: `${note}${now}` }
 }

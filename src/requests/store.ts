@@ -1153,6 +1153,16 @@ export class RequestStore {
     return row ? toRecord(row) : null
   }
 
+  /** Open requests with a home set (#2150 guest list). The caller matches
+   *  the home: a link and a ref of one home are stored as written. */
+  openWithHome(limit = 500): RequestRecord[] {
+    const rows = this.db.prepare(
+      `SELECT * FROM requests WHERE kind != 'job' AND home_link IS NOT NULL AND state IN (${placeholders(OPEN_STATES.length)})
+       ORDER BY created_at DESC LIMIT ?`,
+    ).all(...OPEN_STATES, limit)
+    return rows.map(toRecord)
+  }
+
   /** The request a run, delegation or card belongs to. Never a job row. */
   byLink(kind: LinkKind, ref: string): RequestRecord | null {
     const row = this.db.prepare(

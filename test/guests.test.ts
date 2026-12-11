@@ -224,6 +224,15 @@ describe("live control by the host", () => {
     expect(updateGrant(deps, inv.grant.id, { days: 3 })).toMatchObject({ ok: false })
   })
 
+  it("lists request homes in the lease's key form, refuses a bare number, and counts more homes as widened (#2150)", () => {
+    const inv = invite()
+    expect(updateGrant(deps, inv.grant.id, { homes: ["#12"] })).toMatchObject({ ok: false })
+    const r = updateGrant(deps, inv.grant.id, { homes: ["https://github.com/o/r/issues/5", "o/r#5", "g/p!3"] })
+    expect(r).toMatchObject({ ok: true, grant: { homes: ["o/r#5", "g/p!3"] } })
+    expect(guests.events(inv.grant.id)[0]).toMatchObject({ event: "widened" })
+    expect(updateGrant(deps, inv.grant.id, { homes: [] })).toMatchObject({ ok: true, grant: { homes: [] } })
+  })
+
   it("keeps the host's panel behind the operator gates", () => {
     expect(isMeshGatedPath("/mesh/guests")).toBe(true)
     expect(isMeshGatedPath("/mesh/guests/g-1-a")).toBe(true)

@@ -4355,6 +4355,7 @@ Widen or narrow a grant while it is in use.
 | `--folders <list>` | Folders, comma-separated (`none` clears) |
 | `--skills <list>` | Skills, comma-separated (`none` clears) |
 | `--commands <list>` | Commands, comma-separated (`none` clears) |
+| `--homes <list>` | Request homes the guest may coordinate on (`group/project#12`), comma-separated (`none` clears). See [work on a request](/jobs/guest-mesh#guest-work-on-a-request) |
 | `--level <level>` | `report`, `propose` or `act` |
 | `--days <n>` | New length, counted from now |
 
