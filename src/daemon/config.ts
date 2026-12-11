@@ -511,6 +511,11 @@ export const agentConfigSchema = z.object({
      *  change, is removed. Its branch is kept. */
     maxAgeDays: z.number().min(1).max(365).default(14),
   }).default({}),
+  /** A mesh peer that keeps a copy of each of this agent's chat sessions,
+   *  its task worktree included, sent after every turn (#3261). On that
+   *  peer, `agentx sessions take` runs a chat there when this node is
+   *  asleep. Claude Code agents only. See src/agents/session-moves.ts. */
+  stageSessionsTo: z.string().min(1).optional(),
   /** Improvement plan #3 — tool-use-required preset. When set,
    *  AgentX inspects the stream-json events from each task and
    *  fails the response with `tool_required_not_called: <name>`

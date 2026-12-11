@@ -299,7 +299,8 @@ import { readCodexPlanUsageCached } from "@/agents/codex-plan-usage"
 import { readAgyPlanUsageCached } from "@/agents/antigravity-plan-usage"
 import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
-import { listMoves, moveSession, receiveSession, type SessionParcel } from "@/agents/session-moves"
+import { MAX_TRANSCRIPT_BYTES, listMoves, moveSession, readLease, receiveSession, releaseSession, runGate, stageAfterTurn, stageSession, takeSession, type MoveReply } from "@/agents/session-moves"
+import { snapshotWorktree, type WorktreeParcel } from "@/agents/session-worktree"
 import { NodeEnvironment } from "@/node-env"
 import { runSensor } from "@/node-env/run-sensor"
 import { requestMove } from "@/agents/limit-switch-move"
@@ -958,6 +959,11 @@ export class AgentXDaemon {
         findPeerWithSkill: (skillId) => this.mesh!.findPeerWithSkill(skillId),
         sendTask: (peer, text, agentId, opts) => this.mesh!.sendTask(peer, text, agentId, opts),
         directory: () => this.mesh!.directory(),
+      })
+      // The session lease and staging after each turn (#3261).
+      this.registry.setSessionStaging({
+        gate: (chat) => runGate(chat, { self: this.selfNodeName(), post: (n, p, b) => this.postToPeer(n, p, b) }),
+        afterTurn: (node, chat) => stageAfterTurn(node, chat, { ...this.sessionParcelDeps(), self: this.selfNodeName(), post: (n, p, b) => this.postToPeer(n, p, b), log: (l) => this.log(l) }),
       })
     }
 
@@ -6861,6 +6867,10 @@ export class AgentXDaemon {
     return null
   }
 
+  private selfNodeName(): string {
+    return this.config.node.name || this.config.node.id || "local"
+  }
+
   private sessionMoveDeps() {
     return {
       agent: (id: string) => this.registry.getAgent(id),
@@ -6870,19 +6880,48 @@ export class AgentXDaemon {
     }
   }
 
-  private async sendSessionParcel(node: string, parcel: SessionParcel): Promise<void> {
+  /** What builds a chat's parcel (#3261): its session and task worktree. */
+  private sessionParcelDeps() {
+    return {
+      ...this.sessionMoveDeps(),
+      session: (agentId: string, channel: string, chatId: string) => {
+        const store = this.registry.getSessionStore()
+        return { sessionId: store.getClaudeSessionId(agentId, channel, chatId), model: store.getSessionModel(agentId, channel, chatId) }
+      },
+      snapshot: (dir: string) => snapshotWorktree(dir, { maxBytes: MAX_TRANSCRIPT_BYTES }),
+    }
+  }
+
+  /** What makes a received or taken parcel live here (#3261). */
+  private sessionReceiveDeps() {
+    return {
+      ...this.sessionMoveDeps(),
+      self: this.selfNodeName(),
+      adopt: (agentId: string, channel: string, chatId: string, sessionId: string, model?: string) => this.registry.getSessionStore().setClaudeSessionId(agentId, channel, chatId, sessionId, model),
+      restore: (agentId: string, wt: WorktreeParcel) => this.registry.restoreSessionWorktree(agentId, wt),
+    }
+  }
+
+  /** POSTs to a mesh peer's sessions endpoint. Throws when it cannot be reached. */
+  private async postToPeer(node: string, path: string, body: Record<string, unknown>): Promise<MoveReply> {
     const peer = this.mesh?.directory().find((p) => p.peer === node)
     if (!peer) throw new Error("it is not a mesh peer of this computer")
     if (!peer.healthy) throw new Error("it cannot be reached now")
-    const r = await fetch(`${peer.peerUrl}/sessions/receive`, {
+    const r = await fetch(`${peer.peerUrl}${path}`, {
       method: "POST",
       headers: { ...this.mesh!.authHeaders(node), "content-type": "application/json" },
-      body: JSON.stringify(parcel),
-      signal: AbortSignal.timeout(120_000),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(path === "/sessions/lease" || path === "/sessions/release" ? 15_000 : 300_000),
     })
-    if (r.ok) return
-    const { error } = (await r.json().catch(() => ({}))) as { error?: string }
-    throw new Error(error || `it answered ${r.status} (is it on a version that takes sessions?)`)
+    return { status: r.status, body: (await r.json().catch(() => ({}))) as Record<string, unknown> }
+  }
+
+  /** A transcript can hold anything said in a chat: a node with no mesh
+   *  token takes no session and gives out no lease. */
+  private refuseSessionsWithoutToken(req: IncomingMessage, res: ServerResponse): boolean {
+    if (isLoopback(req.socket?.remoteAddress || "") || (collectAcceptedMeshTokens(this.config).size && process.env.AGENTX_MESH_AUTH !== "off")) return false
+    this.json(res, 403, { error: "set a mesh token on this computer before it takes sessions" })
+    return true
   }
 
   private async handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -10636,31 +10675,57 @@ export class AgentXDaemon {
           }
           const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
           const reply = await moveSession(body, {
-            ...this.sessionMoveDeps(),
-            session: (agentId, channel, chatId) => {
-              const store = this.registry.getSessionStore()
-              return { sessionId: store.getClaudeSessionId(agentId, channel, chatId), model: store.getSessionModel(agentId, channel, chatId) }
-            },
-            sendParcel: (node, parcel) => this.sendSessionParcel(node, parcel),
+            ...this.sessionParcelDeps(),
+            self: this.selfNodeName(),
+            post: (n, p, b) => this.postToPeer(n, p, b),
           })
           this.log(`[sessions] move ${body.agent} ${body.channel} to ${body.to}: ${reply.status}${reply.body.error ? ` ${reply.body.error}` : ""}`)
           this.json(res, reply.status, reply.body)
           break
         }
 
-        case "POST /sessions/receive": {
-          // A written transcript is read by the next run, so the open door
-          // a mesh with no token keeps for old setups is shut here.
-          if (!isLoopback(req.socket?.remoteAddress || "") && (!collectAcceptedMeshTokens(this.config).size ||process.env.AGENTX_MESH_AUTH === "off")) {
-            this.json(res, 403, { error: "set a mesh token on this computer before it takes sessions" })
+        // A peer's parcel (#3261): a session to run here now (receive),
+        // or a copy to keep after its turn (stage). A written transcript is
+        // read by the next run, so the open door a mesh with no token keeps
+        // for old setups is shut here.
+        case "POST /sessions/receive":
+        case "POST /sessions/stage": {
+          if (this.refuseSessionsWithoutToken(req, res)) break
+          const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
+          const reply = path === "/sessions/receive"
+            ? await receiveSession(body, this.sessionReceiveDeps())
+            : stageSession(body, this.sessionReceiveDeps())
+          this.log(`[sessions] ${path.slice(10)} ${body.agentId} ${body.channel} ${body.sessionId} sha256=${body.sha256}${body.worktree ? " with its worktree" : ""}: ${reply.status}${reply.body.error ? ` ${reply.body.error}` : ""}`)
+          this.json(res, reply.status, reply.body)
+          break
+        }
+
+        // Who runs a chat this node keeps a copy of, and giving a moved
+        // chat back (#3261).
+        case "POST /sessions/lease":
+        case "POST /sessions/release": {
+          if (this.refuseSessionsWithoutToken(req, res)) break
+          const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
+          const reply = path === "/sessions/lease"
+            ? readLease(body)
+            : releaseSession(body, { self: this.selfNodeName(), busy: this.sessionMoveDeps().busy })
+          if (path === "/sessions/release") this.log(`[sessions] release ${body.agentId} ${body.channel} to ${body.to}: ${reply.status}${reply.body.error ? ` ${reply.body.error}` : ""}`)
+          this.json(res, reply.status, reply.body)
+          break
+        }
+
+        // The owner runs a staged chat here, its node asleep (#3261).
+        case "POST /sessions/take": {
+          if (!ownerPostAllowed(req.socket?.remoteAddress || "", operatorKeyMatches(this.operatorKey, req.headers[OPERATOR_HEADER]))) {
+            this.json(res, 403, { error: "Taking a session is the owner's: from this computer or with the operator key only." })
             break
           }
           const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
-          const reply = receiveSession(body, {
-            ...this.sessionMoveDeps(),
-            adopt: (agentId, channel, chatId, sessionId, model) => this.registry.getSessionStore().setClaudeSessionId(agentId, channel, chatId, sessionId, model),
+          const reply = await takeSession(body, {
+            ...this.sessionReceiveDeps(),
+            reachable: (node) => !!this.mesh?.directory().find((p) => p.peer === node)?.healthy,
           })
-          this.log(`[sessions] receive ${body.agentId} ${body.channel} ${body.sessionId} sha256=${body.sha256}: ${reply.status}`)
+          this.log(`[sessions] take ${body.agent} ${body.channel}${body.force === true ? " (forced)" : ""}: ${reply.status}${reply.body.error ? ` ${reply.body.error}` : ""}`)
           this.json(res, reply.status, reply.body)
           break
         }

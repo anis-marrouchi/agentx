@@ -349,12 +349,22 @@ Show whether a release passed its canary soak on this daemon. Without `sha`, the
 
 ### sessions move
 
-`agentx sessions move [options] <agent> <channel> <chatId>`: Move an idle chat's session to a mesh peer; its next runs happen there.
+`agentx sessions move [options] <agent> <channel> <chatId>`: Move an idle chat's session, and its task worktree, to a mesh peer; its next runs happen there.
 
 | Flag | Default | What it does |
 |---|---|---|
 | `--to <peer>` | — | Mesh peer to run the chat on. |
 | `--here` | — | Run the chat on this computer again (turns made on the peer stay there). |
+| `--force` | — | With `--here`: the peer is gone for good, do not ask it to give the chat back. |
+| `-c, --config <path>` | — | Daemon config file. |
+
+### sessions take
+
+`agentx sessions take [options] <agent> <channel> <chatId>`: Run a chat here from the copy another computer staged, when that computer is asleep.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--force` | — | Take it even though the other computer answers or ran it in the last 10 minutes. |
 | `-c, --config <path>` | — | Daemon config file. |
 
 ## queue

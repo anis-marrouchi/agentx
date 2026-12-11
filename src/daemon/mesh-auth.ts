@@ -165,8 +165,10 @@ export function isControlPost(path: string): boolean {
     path === "/send" || path === "/send/agent" || path === "/send/contact" ||
     // Heavy work books memory and disk on this node (#3026).
     path === "/api/queue/heavy" ||
-    // Moving a chat's session, and taking one from a peer (#3261).
-    path === "/sessions/move" || path === "/sessions/receive" ||
+    // Moving a chat's session, taking one from a peer, keeping a staged
+    // copy, and its lease (#3261).
+    path === "/sessions/move" || path === "/sessions/receive" || path === "/sessions/stage" ||
+    path === "/sessions/lease" || path === "/sessions/release" || path === "/sessions/take" ||
     // A note to the whole mesh, published in this node's name.
     path === "/mesh/announce" ||
     // A named event that can wake agents here (#1284).
@@ -200,7 +202,7 @@ export function isControlPost(path: string): boolean {
  *  read them, never write. Moving where an issue runs, or a chat's
  *  session (#3261), is the owner's. */
 export function isOwnerOnlyPost(path: string): boolean {
-  return path === "/issue-run-on" || path === "/sessions/move"
+  return path === "/issue-run-on" || path === "/sessions/move" || path === "/sessions/take"
 }
 
 /** An owner-only POST passes from this host, or with the operator key
