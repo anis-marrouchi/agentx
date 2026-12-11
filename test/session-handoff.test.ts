@@ -8,7 +8,7 @@ import { dirname, join } from "path"
 // each turn, and runs on one node only (#3261 PR 2).
 
 import {
-  LEASE_MS, leaseOf, moveOf, moveSession, readLease, receiveSession, releaseSession, runGate, stageAfterTurn, stageSession, takeSession, transcriptPath,
+  LEASE_MS, NotSentError, buildParcel, leaseOf, moveOf, moveSession, readLease, receiveSession, releaseSession, runGate, stageAfterTurn, stageSession, takeSession, transcriptPath,
   type PeerPost, type ReceiveDeps, type StageDeps,
 } from "../src/agents/session-moves"
 import { restoreWorktree, snapshotWorktree } from "../src/agents/session-worktree"
@@ -121,9 +121,10 @@ function mesh(opts: { worktree?: boolean } = {}) {
   const file = transcriptPath(m.claude, wt ?? mac, ID)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, transcript)
-  let serverUp = true
+  let serverUp = true, serverKnownDown = false
   const post: PeerPost = async (_node, path, body) => {
-    if (!serverUp) throw new Error("it cannot be reached now")
+    if (serverKnownDown) throw new NotSentError("it cannot be reached now")
+    if (!serverUp) throw new Error("the request timed out")
     if (path === "/sessions/receive") return receiveSession({ ...body }, s.receive)
     if (path === "/sessions/stage") return stageSession({ ...body }, s.receive)
     if (path === "/sessions/lease") return readLease(body, s.root)
@@ -146,7 +147,8 @@ function mesh(opts: { worktree?: boolean } = {}) {
   return {
     mac: m, server: s, wt, deps, gate, take,
     serverDown: () => { serverUp = false },
-    serverUpAgain: () => { serverUp = true },
+    serverUpAgain: () => { serverUp = true; serverKnownDown = false },
+    serverKnownDown: () => { serverKnownDown = true },
     later: (ms: number) => { now += ms },
   }
 }
@@ -201,6 +203,36 @@ describe("staging and the lease", () => {
     expect(await n.gate()).toEqual({ run: true })
     // Renewed: the next runs within the lease ask nothing.
     n.serverDown()
+    expect(await n.gate()).toEqual({ run: true })
+  })
+
+  it("refuses a worktree parcel whose branch is not a branch name", async () => {
+    const n = mesh({ worktree: true })
+    const parcel = await buildParcel(CHAT.agentId, CHAT.channel, CHAT.chatId, n.deps)
+    if (!("sessionId" in parcel)) throw new Error("no parcel")
+    for (const branch of ["--upload-pack=x", "a..b", "a b"]) {
+      const r = stageSession({ ...parcel, worktree: { ...parcel.worktree!, branch }, from: "mac" }, n.server.receive)
+      expect(r).toEqual({ status: 400, body: { error: "bad worktree branch" } })
+    }
+  })
+
+  it("keeps no staged row when the copy was never sent, so the chat still runs here", async () => {
+    const n = mesh()
+    n.serverKnownDown()
+    await stageAfterTurn("server", CHAT, n.deps)
+    expect(existsSync(join(n.mac.root, ".agentx", "session-staged.json")) ? JSON.parse(readFileSync(join(n.mac.root, ".agentx", "session-staged.json"), "utf-8")) : []).toEqual([])
+    expect(await n.gate()).toEqual({ run: true })
+    // A typo'd or retired peer name: the same, never sent.
+    await stageAfterTurn("nowhere", CHAT, { ...n.deps, post: async () => { throw new NotSentError("it is not a mesh peer of this computer") } })
+    expect(await n.gate()).toEqual({ run: true })
+  })
+
+  it("keeps the staged row when the copy was sent but no answer came, and refuses until the peer answers", async () => {
+    const n = mesh()
+    n.serverDown()
+    await stageAfterTurn("server", CHAT, n.deps)
+    expect(await n.gate()).toEqual({ error: expect.stringMatching(/could not be reached to check/) })
+    n.serverUpAgain()
     expect(await n.gate()).toEqual({ run: true })
   })
 

@@ -299,7 +299,7 @@ import { readCodexPlanUsageCached } from "@/agents/codex-plan-usage"
 import { readAgyPlanUsageCached } from "@/agents/antigravity-plan-usage"
 import { readAccountsPlanUsage } from "@/agents/plan-usage-accounts"
 import { activeCliDir } from "@/agents/cli-accounts"
-import { MAX_TRANSCRIPT_BYTES, listMoves, moveSession, readLease, receiveSession, releaseSession, runGate, stageAfterTurn, stageSession, takeSession, type MoveReply } from "@/agents/session-moves"
+import { MAX_TRANSCRIPT_BYTES, NotSentError, listMoves, moveSession, readLease, receiveSession, releaseSession, runGate, stageAfterTurn, stageSession, takeSession, type MoveReply } from "@/agents/session-moves"
 import { snapshotWorktree, type WorktreeParcel } from "@/agents/session-worktree"
 import { NodeEnvironment } from "@/node-env"
 import { runSensor } from "@/node-env/run-sensor"
@@ -6905,8 +6905,8 @@ export class AgentXDaemon {
   /** POSTs to a mesh peer's sessions endpoint. Throws when it cannot be reached. */
   private async postToPeer(node: string, path: string, body: Record<string, unknown>): Promise<MoveReply> {
     const peer = this.mesh?.directory().find((p) => p.peer === node)
-    if (!peer) throw new Error("it is not a mesh peer of this computer")
-    if (!peer.healthy) throw new Error("it cannot be reached now")
+    if (!peer) throw new NotSentError("it is not a mesh peer of this computer")
+    if (!peer.healthy) throw new NotSentError("it cannot be reached now")
     const r = await fetch(`${peer.peerUrl}${path}`, {
       method: "POST",
       headers: { ...this.mesh!.authHeaders(node), "content-type": "application/json" },

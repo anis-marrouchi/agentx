@@ -19,6 +19,7 @@
 //   session-staged.json   chats this node stages on a peer, and until when
 //                         its own lease is known to hold
 
+import { execFileSync } from "child_process"
 import { createHash } from "crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "fs"
 import { join, resolve } from "path"
@@ -172,6 +173,10 @@ const refuse = (status: number, error: string): MoveReply => ({ status, body: { 
 /** Posts to a peer: its status and JSON answer. Throws when it cannot be reached. */
 export type PeerPost = (node: string, path: string, body: Record<string, unknown>) => Promise<MoveReply>
 
+/** Thrown by a PeerPost that gave up before sending anything (the node is
+ *  no mesh peer, or is known to be down): nothing can have arrived there. */
+export class NotSentError extends Error {}
+
 export interface ParcelDeps {
   root?: string
   agent: (id: string) => LocalAgent | undefined
@@ -278,10 +283,21 @@ function parcelRefusal(p: Partial<SessionParcel>, deps: Pick<ReceiveDeps, "agent
   const w = p.worktree
   if (w && ![w.repo, w.leaf, w.branch, w.head, w.snapshot].every((v) => typeof v === "string" && v)) return refuse(400, "not a worktree parcel")
   if (w && (/[/\\]|^\.\.?$/.test(w.leaf) || !/^[0-9a-f]{40,64}$/.test(w.head) || !/^[0-9a-f]{40,64}$/.test(w.snapshot))) return refuse(400, "bad worktree name or commit")
+  if (w && !branchNameOk(w.branch)) return refuse(400, "bad worktree branch")
   const agent = deps.agent(p.agentId!)
   if (!agent) return refuse(404, `no agent "${p.agentId}" there`)
   if (agent.tier !== "claude-code" || !agent.workspace) return refuse(409, "the agent there is not a claude-code agent with a workspace")
   return null
+}
+
+function branchNameOk(branch: string): boolean {
+  if (branch.startsWith("-")) return false
+  try {
+    execFileSync("git", ["check-ref-format", "--branch", branch], { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** Makes a parcel live here: its worktree, its transcript in that folder,
@@ -415,12 +431,19 @@ export async function stageAfterTurn(node: string, chat: Chat, deps: StageDeps):
   }
   // Recorded before it is sent: a copy may arrive even when its answer
   // does not, and from then on the peer may take the chat.
-  if (!before || before.node !== node) putChat(root, "session-staged.json", { ...chat, node, fence: 0, validUntil: 0 })
+  const fresh = !before || before.node !== node
+  if (fresh) putChat(root, "session-staged.json", { ...chat, node, fence: 0, validUntil: 0 })
   const sentAt = (deps.now ?? Date.now)()
   let r: MoveReply
   try {
     r = await deps.post(node, "/sessions/stage", { ...parcel, from: deps.self })
   } catch (e) {
+    // Never sent: no copy can be there, so the new row would only stop
+    // this chat's runs. Sent with no answer: the row stays.
+    if (fresh && e instanceof NotSentError) {
+      if (before) putChat(root, "session-staged.json", before)
+      else dropChat(root, "session-staged.json", agentId, channel, chatId)
+    }
     deps.log?.(`[sessions] ${agentId} ${channel}: not staged on ${node}: ${(e as Error).message}`)
     return
   }

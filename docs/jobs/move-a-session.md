@@ -76,6 +76,11 @@ The server refuses while the laptop answers (move the chat from the laptop inste
 
 When the laptop wakes up, it asks the server before its next run of that chat. The server says it took the chat, so the run goes there. What the laptop said after its last copy is not on the server. If the laptop cannot reach the server more than 10 minutes after its last copy, it does not run the chat: the server may have taken it.
 
+Limits:
+
+- Once a chat is staged, the laptop stops answering it whenever the server has been unreachable for more than 10 minutes. If the laptop never managed to send a copy (the server was off, or `stageSessionsTo` names no peer), the chat keeps running on the laptop.
+- If the laptop sleeps in the middle of an answer that lasts longer than 10 minutes, and the server takes the chat meanwhile, the laptop can still finish that answer when it wakes. Its next message then goes to the server.
+
 ## If something is wrong
 
 | The command or the chat says | What to do |
