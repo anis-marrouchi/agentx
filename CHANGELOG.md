@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.430.0](https://github.com/anis-marrouchi/agentx/compare/v0.429.0...v0.430.0) (2026-12-11)
+
+
+### Features
+
+* **sessions:** a chat's task worktree moves with it, and a staged copy is taken under a lease ([#3261](https://github.com/anis-marrouchi/agentx/issues/3261) PR 2) ([#3338](https://github.com/anis-marrouchi/agentx/issues/3338)) ([01ba2a2](https://github.com/anis-marrouchi/agentx/commit/01ba2a24486ac197275c342050483d6df7955fee))
+
 ## [0.429.0](https://github.com/anis-marrouchi/agentx/compare/v0.428.0...v0.429.0) (2026-12-11)
 
 
