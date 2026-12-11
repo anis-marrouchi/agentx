@@ -66,3 +66,14 @@ describe("config", () => {
     expect(() => daemonConfigSchema.parse({ node: { id: "n", name: "n" }, mesh: { delegation: { coalesceSeconds: 3601 } } })).toThrow()
   })
 })
+
+describe("readUiAnswer (#2891 Haiku UI check)", () => {
+  it("reads YES/NO and nothing else", async () => {
+    const { readUiAnswer } = await import("../src/agents/codex-ui-check")
+    expect(readUiAnswer("YES")).toBe(true)
+    expect(readUiAnswer(" no.")).toBe(false)
+    expect(readUiAnswer("**Yes**")).toBe(true)
+    expect(readUiAnswer("Maybe")).toBeNull()
+    expect(readUiAnswer("")).toBeNull()
+  })
+})

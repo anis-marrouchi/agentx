@@ -33,6 +33,7 @@ import { cliMarkedFull, decideMove, smallerModel, type CliRoom, type PendingOutc
 import type { LimitSwitch } from "./limit-switch-store"
 import type { EngineMove } from "./sessions"
 import type { CliProvider } from "./conventions"
+import { matchModel } from "./conventions/model-match"
 import type { EngineUse, RunSensor } from "@/node-env/run-sensor"
 
 export interface TurnEngineArgs {
@@ -67,7 +68,14 @@ export interface TurnEngineDeps {
   codexAccounts?: () => Promise<{ name: string; fullest: number }[]>
   /** Make a Codex account the active one (spread, before a move to Codex). */
   useCodexAccount?: (name: string, why: string) => void
+  /** Codex trial gate (#2891, codex-gate.ts): asked on a cold start on
+   *  claude-code with no move. Absent or null: no trial. */
+  codexTrial?: () => Promise<{ codex: boolean; move: boolean; why: string } | null>
 }
+
+/** A move the Codex trial made: it lasts one session (see turnEngine). */
+export const CODEX_TRIAL_WHY = "codex trial"
+export const isCodexTrialMove = (m: EngineMove | undefined): boolean => Boolean(m?.why.startsWith(CODEX_TRIAL_WHY))
 
 export interface TurnEngine { move?: EngineMove; dropModel?: string }
 
@@ -83,6 +91,12 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
   const tag = `[${a.agentId}] cli switch ${a.channel}:${a.chatId}`
   let move = d.getMove()
   let heldNow: { window?: string; why?: string } | null | undefined
+  if (move && isCodexTrialMove(move) && !d.resumeId(move.tier)) {
+    // A Codex trial move covers one session: a new session is picked again.
+    d.endMove(); d.rotated("engine-return")
+    d.log(`${tag}: codex trial session over, picked again`)
+    move = undefined
+  }
   if (move) {
     const cli = providerOfTier(move.tier)
     if (cli && cliMarkedFull(cli, d.now)) {
@@ -106,6 +120,22 @@ export async function turnEngine(a: TurnEngineArgs, d: TurnEngineDeps): Promise<
     } else {
       return { move }
     }
+  }
+
+  if (a.tier === "claude-code" && d.codexTrial && !d.resumeId(a.tier)) {
+    const pick = await d.codexTrial().catch(() => null)
+    if (pick?.codex) {
+      const m = matchModel(a.model, a.tier, PROVIDER_TIER.codex)
+      if (!m) d.log(`${tag}: codex trial: no matching Codex model for ${a.model ?? "the default model"}, stays`)
+      else if (!pick.move) d.log(`${tag}: codex trial (shadow): would move to codex on ${m.model}: ${pick.why}`)
+      else if (cliMarkedFull("codex", d.now)) d.log(`${tag}: codex trial: codex is at its limit, stays`)
+      else {
+        const trial: EngineMove = { tier: PROVIDER_TIER.codex, model: m.model, why: `${CODEX_TRIAL_WHY}: ${pick.why}`, at: d.now }
+        d.setMove(trial); d.rotated("engine-move")
+        d.log(`${tag}: codex trial: moved to codex on ${m.model}: ${pick.why}`)
+        return { move: trial }
+      }
+    } else if (pick) d.log(`${tag}: codex trial: stays on claude: ${pick.why}`)
   }
 
   const ls = d.settings()

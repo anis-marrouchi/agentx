@@ -143,6 +143,8 @@ import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir,
 import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
 import { agyHold } from "./antigravity-guard"
 import { turnEngine, type TurnEngine } from "./limit-switch-turn"
+import { codexPick } from "./codex-gate"
+import { haikuIsUi } from "./codex-ui-check"
 import { fitLosses } from "./limit-switch-fit"
 import { cliMarkedFull, markCliFull } from "./limit-switch"
 import { moveMemo, type AgyWork } from "./agy-move-memo"
@@ -1699,6 +1701,12 @@ export class AgentRegistry {
       useCodexAccount: (name, why) => {
         const from = readCliAccounts().codex?.active ?? DEFAULT_PROFILE
         if (from !== name && autoUseCliAccount("codex", from, name, why, now)) this.log(`[${agentId}] codex account switch: ${from} → ${name} (${why})`)
+      },
+      // Codex trial gate (#2891): off unless decisions.routing.codexTrial.mode is set.
+      codexTrial: async () => {
+        const s = this.config.decisions?.routing?.codexTrial
+        if (!s || s.mode === "off") return null
+        return codexPick(s, { agentId, text: task.requestText ?? task.message }, haikuIsUi(def))
       },
     })
   }
