@@ -9,6 +9,7 @@ import {
 import { createProvider, type ProviderName, type AgentProvider } from "@/agent/providers"
 import { getSeatMode } from "@/decisions/seat"
 import { INTENT_PATH_SEAT, proposePathViaSeat } from "@/decisions/seats/intent-path"
+import { shortlistNodes } from "./shortlist"
 
 /** A path for a cache miss, with where it came from. */
 interface Proposal {
@@ -99,6 +100,8 @@ export class Classifier {
   private classifierProviderName: ProviderName
   private providerInstance?: AgentProvider
   private log: (...args: unknown[]) => void
+  /** Verb id → uses, for the prompt shortlist. Unset until first needed. */
+  private verbUse?: Map<string, number>
 
   constructor(opts: ClassifierOptions) {
     this.store = opts.store
@@ -149,6 +152,7 @@ export class Classifier {
         status: "approved",
         preview: input.text.slice(0, 200),
       })
+      this.countVerb(cached.path)
       return {
         path: cached.path,
         pathId: hashPath(cached.path),
@@ -241,6 +245,7 @@ export class Classifier {
     }
     classification.status = status
     this.store.appendClassification(classification)
+    this.countVerb(path)
 
     return {
       path,
@@ -307,6 +312,43 @@ export class Classifier {
     confidence?: number
     leaf: { input?: string; output?: string }
   } | null> {
+    const shortlist = shortlistNodes(input.text, nodes, { common: this.commonVerbs() })
+    if (shortlist.length > 0) {
+      const short = await this.proposeFrom(input, schema, shortlist, nodes.length)
+      // A verb outside the existing taxonomy may only mean the right one was
+      // not shortlisted; ask again with every node before growing the graph.
+      const known = new Set(nodes.map((n) => n.id))
+      if (!short || short.path.every((id) => known.has(id))) return short
+    }
+    return this.proposeFrom(input, schema, nodes, nodes.length)
+  }
+
+  /** Verb ids by use in recent classifications, most used first. Read once
+   *  from the log, then counted in memory as classifications are made. */
+  private commonVerbs(): string[] {
+    if (!this.verbUse) {
+      this.verbUse = new Map()
+      for (const c of this.store.readRecentClassifications(1000)) this.countVerb(c.path)
+    }
+    return [...this.verbUse].sort((a, b) => b[1] - a[1]).map(([id]) => id)
+  }
+
+  private countVerb(path: string[]): void {
+    const verb = path[1]
+    if (this.verbUse && verb) this.verbUse.set(verb, (this.verbUse.get(verb) ?? 0) + 1)
+  }
+
+  private async proposeFrom(
+    input: ClassifyInput,
+    schema: GraphSchema,
+    nodes: GraphNode[],
+    total: number,
+  ): Promise<{
+    path: string[]
+    proposedAxes: Record<string, Record<string, string>>
+    confidence?: number
+    leaf: { input?: string; output?: string }
+  } | null> {
     const nodesForPrompt = nodes.map((n) => ({
       id: n.id,
       level: n.level,
@@ -326,13 +368,13 @@ export class Classifier {
       ``,
       `SCHEMA (fixed levels — pick one node per level):`,
       "```json",
-      JSON.stringify(schema, null, 2),
+      JSON.stringify(schema),
       "```",
       ``,
       `EXISTING NODES (prefer reusing these; only invent a new node when no`,
       `existing one fits):`,
       "```json",
-      JSON.stringify(nodesForPrompt, null, 2),
+      JSON.stringify(nodesForPrompt),
       "```",
       ``,
       `MESSAGE:`,
@@ -376,6 +418,7 @@ export class Classifier {
     // Anthropic API key, etc.) — never opens a paid path the operator
     // didn't already opt into. The provider returns a plain JSON-text
     // GenerationResult, so we parse the same way as before.
+    this.log(`prompt nodes=${nodes.length}/${total} chars=${userPrompt.length}`)
     const text = await this.callProvider(userPrompt)
     const parsed = extractJson(text)
     if (!parsed || !Array.isArray(parsed.path)) return null
