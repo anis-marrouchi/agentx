@@ -1053,7 +1053,10 @@ export class AgentRegistry {
   private checkoutDirs?: () => string[]
   /** Set by the daemon: a Codex trial run ended in `cwd` (#2891). `redo`
    *  starts the same chat again on Claude. */
-  onCodexTrialRun?: (run: { agentId: string; cwd: string; redo: (message: string) => void }) => void
+  onCodexTrialRun?: (run: { id: string; agentId: string; cwd: string; redo: (message: string) => void }) => void
+  /** Set by the daemon: a Codex trial run started (#2891). Until the same
+   *  id comes back in onCodexTrialRun, a new PR is not passed by the gate. */
+  onCodexTrialStart?: (run: { id: string; agentId: string }) => void
   /** See setSessionStaging. */
   private sessionStaging?: {
     gate: (chat: { agentId: string; channel: string; chatId: string }) => Promise<RunGate>
@@ -5712,6 +5715,7 @@ export class AgentRegistry {
           ? []
           : (local.fresh || !resumeSessionId ? [own.autoMemory, agentMemoryStart] : [])
         runCwd = local.task.cwd ?? local.def.workspace
+        if (!outsideMovedSession && isCodexTrialMove(engineMove)) this.onCodexTrialStart?.({ id: runningTask.id, agentId: task.agentId })
         // A worktree in use is not removed when its target ends (#3260).
         const inWorktree = local.task !== taskWithSystemPrompt ? local.task.cwd : undefined
         return this.whileInWorktree(inWorktree, () => executeTask(local.def, own.task, this.providers, wrappedOnDeltaWithThinkingClose, [...startMemory, historyContext].filter(Boolean).join("\n\n") || undefined, local.fresh ? undefined : resumeSessionId, onEvent, abortController.signal, wrappedOnThinking))
@@ -5761,6 +5765,7 @@ export class AgentRegistry {
       // A failed run may still have pushed: its pull request is checked too.
       if (runCwd && !outsideMovedSession && isCodexTrialMove(engineMove)) {
         this.onCodexTrialRun?.({
+          id: runningTask.id,
           agentId: task.agentId,
           cwd: runCwd,
           redo: (message) => {
