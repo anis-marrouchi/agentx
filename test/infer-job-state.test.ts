@@ -1,6 +1,17 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import { INFER_MODEL, INFER_OPTIONS, inferJobState, INFERRED_MARK } from "../src/agents/infer-job-state"
 import { inferredDeclaration, recordRunState } from "../src/jobs/run-state-ledger"
+
+// The default call, offline: which provider it asks for and with what options.
+const providerCalls: Array<{ name: unknown; opts: Record<string, unknown> }> = []
+vi.mock("../src/agent/providers", () => ({
+  createProvider: (name: unknown) => ({
+    generate: async (_messages: unknown, opts: Record<string, unknown>) => {
+      providerCalls.push({ name, opts })
+      return { content: "State: done — PR #12 merged" }
+    },
+  }),
+}))
 
 describe("a job's state read from the run's own answer (#3264)", () => {
   it("is a small model", () => {
@@ -9,6 +20,15 @@ describe("a job's state read from the run's own answer (#3264)", () => {
 
   it("calls the model bare and without thinking, like the other one-line judgments", () => {
     expect(INFER_OPTIONS).toMatchObject({ model: INFER_MODEL, maxTokens: 200, bare: true, noThinking: true })
+  })
+
+  it("goes through the claude-code provider, which honours bare and noThinking, not the Messages API one", async () => {
+    providerCalls.length = 0
+    expect(await inferJobState("Merged #12.", [])).toEqual({ state: "done", proof: "PR #12 merged" })
+    expect(providerCalls).toHaveLength(1)
+    expect(providerCalls[0].name).toBe("claude-code")
+    expect(providerCalls[0].opts).toMatchObject({ bare: true, noThinking: true, model: INFER_MODEL })
+    expect(providerCalls[0].opts.abortSignal).toBeInstanceOf(AbortSignal)
   })
 
   it("sends only the answer and the tools, and reads the one line back", async () => {

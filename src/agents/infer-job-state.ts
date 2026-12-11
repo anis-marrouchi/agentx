@@ -36,12 +36,17 @@ export type Generate = (system: string, user: string) => Promise<string>
  *  the daemon. Non-bare took ~9 s and often gave no State: line (#3283 review). */
 export const INFER_OPTIONS = { model: INFER_MODEL, maxTokens: 200, bare: true, noThinking: true } as const
 
+/** The claude-code provider (or the one the node is set up with), as the
+ *  daemon's headline and promise calls use: it honours bare (no tools) and
+ *  noThinking. The Messages API provider ignores both and sends tools. */
+export const INFER_PROVIDER = "claude-code"
+
 async function haikuGenerate(system: string, user: string): Promise<string> {
   const { createProvider } = await import("@/agent/providers")
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS)
   try {
-    const result = await createProvider("claude").generate(
+    const result = await createProvider(INFER_PROVIDER).generate(
       [{ role: "system", content: system }, { role: "user", content: user }],
       { ...INFER_OPTIONS, abortSignal: ac.signal },
     )
