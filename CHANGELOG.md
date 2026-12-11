@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.431.0](https://github.com/anis-marrouchi/agentx/compare/v0.430.0...v0.431.0) (2026-12-11)
+
+
+### Features
+
+* **coord:** explain who may read, post, claim or complete on a home ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150) PR C) ([#3366](https://github.com/anis-marrouchi/agentx/issues/3366)) ([71a5072](https://github.com/anis-marrouchi/agentx/commit/71a5072c6d32f8ae65790cc9ba7be4b96478c12c))
+* **routing:** Codex trial gate ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3349](https://github.com/anis-marrouchi/agentx/issues/3349)) ([8a87a59](https://github.com/anis-marrouchi/agentx/commit/8a87a593ceda5ffeced7d79e24a638a9438a1621))
+
+
+### Bug Fixes
+
+* **voice:** say nothing for an agent result the running turn read ([#3369](https://github.com/anis-marrouchi/agentx/issues/3369)) ([#3371](https://github.com/anis-marrouchi/agentx/issues/3371)) ([914ac73](https://github.com/anis-marrouchi/agentx/commit/914ac7348390682c73d471d389d1770297aa83a0))
+
 ## [0.430.0](https://github.com/anis-marrouchi/agentx/compare/v0.429.0...v0.430.0) (2026-12-11)
 
 
