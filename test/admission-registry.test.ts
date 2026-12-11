@@ -156,10 +156,39 @@ describe("node admission queue in the registry", () => {
     const firstId = await first.started
     const waiting = start(r, "b", "cron")
     await settle()
-    expect(r.admission.close()).toEqual({ kept: 0, refused: 1 })
+    expect(r.admission.close()).toEqual({ kept: 0, refused: 1, parked: 0 })
     const res = await waiting.run
     expect(res.errorKind).toBe("interrupted")
+    expect(res.queueClosed).toBe(true)
+    expect(res.parked).toBeUndefined()
     expect(waiting.didStart()).toBe(false)
+    r.cancelRunningTask(firstId, "done")
+    await first.run
+  })
+
+  it("on close, parks a waiting agent-to-agent run for the next daemon, redacted, and not a schedule (#2436)", async () => {
+    const r = registry()
+    const rows: any[] = []
+    r.setParkHook((row) => { rows.push(row); return true })
+    const first = start(r, "a")
+    const firstId = await first.started
+    const a2a = r.execute({
+      message: "check the deploy, token: ghp_abcdefghijklmnopqrstuvwxyz0123456789", agentId: "b",
+      context: { channel: "a2a", chatId: "pm-agent", sender: "agent:pm-agent" } as any,
+    })
+    const cron = start(r, "b", "cron")
+    await settle()
+    expect(r.admission.close()).toEqual({ kept: 0, refused: 1, parked: 1 })
+    const res = await a2a
+    expect(res).toMatchObject({ errorKind: "interrupted", queueClosed: true, parked: true })
+    expect(res.error).toMatch(/starts on the new daemon/)
+    expect((await cron.run).parked).toBeUndefined()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ agentId: "b", channel: "a2a", chatId: "pm-agent" })
+    expect(rows[0].message).not.toMatch(/ghp_/)
+    expect(JSON.parse(rows[0].origin)).toMatchObject({ kind: "direct", context: { sender: "agent:pm-agent" } })
+    // maxWaitMinutes (default 60) is the parked run's time limit (C1).
+    expect(rows[0].expiresAt - rows[0].parkedAt).toBe(60 * 60_000)
     r.cancelRunningTask(firstId, "done")
     await first.run
   })

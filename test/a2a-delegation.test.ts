@@ -846,6 +846,8 @@ describe("a callback turn stopped by a restart (#846)", () => {
     })
     expect(stoppedByRestart({ content: "partial answer", error: "stopped mid-turn (registry-stop)" })).toBe(false)
     expect(stoppedByRestart(STOPPED)).toBe(true)
+    // Held by an upgrade's start hold and refused at the switch (#2436).
+    expect(stoppedByRestart({ content: "", error: 'Agent "pm-agent" not started: the daemon is restarting' })).toBe(true)
   })
 
   it("can be turned off", async () => {

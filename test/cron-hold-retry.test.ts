@@ -300,3 +300,52 @@ describe("held and missed runs in the views", () => {
     expect(wsLast({ status: "held" }, esc, () => "").html).toContain("Held, retry waiting")
   })
 })
+
+describe("a scheduled run the restart refused before it started (#2436)", () => {
+  const CLOSED = { error: 'Agent "sales-agent" not started: the daemon is restarting', errorKind: "interrupted", queueClosed: true }
+
+  it("is not a failure, and the next start fires the slot once, never twice", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+    vi.setSystemTime(new Date("2026-12-09T08:30:00.200Z"))
+    // The daemon stops while the run waits in the node queue: the scheduler
+    // stops first, then the queue's close answers the run.
+    let answer!: (r: Record<string, unknown>) => void
+    const { s, execute } = setup(job(), [])
+    execute.mockImplementationOnce(() => new Promise((r) => { answer = r as any }))
+    const run = s.executeJob("wake")
+    await vi.advanceTimersByTimeAsync(0)
+    await s.stop()
+    answer({ duration: 0, content: "", ...CLOSED })
+    await run
+    const state = s.jobs.get("wake")
+    expect(state.consecutiveErrors).toBe(0)
+    expect(runRecords().at(-1)).toMatchObject({ held: true, success: false })
+
+    vi.setSystemTime(new Date("2026-12-09T08:35:00Z"))
+    const { s: next, execute: nextExecute } = setup(job(), [{ content: "sent" }])
+    next.stillDue = async () => true
+    next.goalHold = async () => ({ skip: false, brief: "" })
+    const missed = next.detectMissedRuns()
+    expect(missed.map((m: any) => [m.jobId, m.missedAt.toISOString()])).toEqual([["wake", "2026-12-09T08:30:00.000Z"]])
+    await next.executeMissedRuns(missed)
+    expect(nextExecute).toHaveBeenCalledOnce()
+    // The slot is spent: a later start does not fire it again.
+    expect(next.detectMissedRuns()).toEqual([])
+    await next.stop()
+    const { s: third } = setup(job(), [])
+    expect(third.detectMissedRuns()).toEqual([])
+  })
+
+  it("a caught-up run refused again keeps its slot for the start after", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+    vi.setSystemTime(new Date("2026-12-09T09:00:00Z"))
+    const { s } = setup(job(), [CLOSED])
+    s.stillDue = async () => true
+    s.goalHold = async () => ({ skip: false, brief: "" })
+    await s.executeMissedRuns([{ jobId: "wake", missedAt: new Date("2026-12-09T08:30:00Z") }])
+    expect(s.jobs.get("wake").consecutiveErrors).toBe(0)
+    await s.stop()
+    const { s: next } = setup(job(), [])
+    expect(next.detectMissedRuns().map((m: any) => m.missedAt.toISOString())).toEqual(["2026-12-09T08:30:00.000Z"])
+  })
+})

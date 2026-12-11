@@ -35,15 +35,17 @@
 // delegationHeadroom over the cap: its parent holds a place while it
 // waits for the helper, so without headroom a full node deadlocks.
 //
-// Start hold (#2360): `agentx daemon upgrade` holds new chat message starts
-// while it waits for the running count to reach 0. Those stay queued, the
-// held time does not count toward maxWaitMinutes, and at the switch they
-// are kept for replay on boot (keepOnClose). Owner and critical chat runs
-// are held too. Every other run (agent-to-agent, schedules, workflow
-// steps, delegated helpers) is not held: close() would answer it
-// "restarting" and drop it, so it starts as it would without a hold. The hold ends when released or at its own
-// deadline, so a dead upgrade job cannot leave the queue shut. A repeat
-// hold never moves that deadline later, and the queue wakes at it.
+// Start hold (#2360, #2436): `agentx daemon upgrade` holds every new start
+// while it waits for the running count to reach 0, so a busy node gets
+// there without --force. Held runs stay queued and the held time does not
+// count toward maxWaitMinutes. Owner and critical runs are held too. Only
+// delegated helpers start: their parent is running and waits on them, so
+// holding them could never end. At the switch chat messages are kept for
+// replay on boot (keepOnClose); a run its caller can park (park) is stored
+// for the next daemon; every other one is answered "closed". The hold ends
+// when released or at its own deadline, so a dead upgrade job cannot leave
+// the queue shut. A repeat hold never moves that deadline later, and the
+// queue wakes at it.
 
 //
 // Idle sessions give their memory back (noqta/noqta#509): while a run waits
@@ -192,6 +194,10 @@ export interface AdmissionRequest {
   /** On close, leave this run unanswered (a chat message the router
    *  replays on boot) instead of answering "closed". */
   keepOnClose?: boolean
+  /** On close, store this run so the next daemon starts it (#2436), and
+   *  return true when stored. Called once, synchronously, before the run
+   *  is answered "closed". Not called for keepOnClose runs. */
+  park?: () => boolean
   /** Called once when the run has been held this long. Never awaited and
    *  never retried: a slow or failing caller cannot hold up the queue.
    *  No timer of its own: the re-check every sampleSeconds while work
@@ -207,10 +213,10 @@ export interface AdmissionRequest {
   signal?: AbortSignal
 }
 
-/** The runs a start hold keeps waiting (#2360): chat messages, which are
- *  replayed on boot. Delegated helpers start, their parent waits on them. */
+/** The runs a start hold keeps waiting (#2360, #2436): all but delegated
+ *  helpers, which start because their running parent waits on them. */
 function heldByStartHold(e: Entry): boolean {
-  return !!e.req.keepOnClose && !e.delegated
+  return !e.delegated
 }
 
 /** A start hold (#2360) as GET /daemon/restart and /api/queue show it. */
@@ -493,23 +499,30 @@ export class AdmissionQueue {
   /** The daemon is stopping: nothing starts any more. Runs marked
    *  keepOnClose (chat messages) are left unanswered on purpose, so they
    *  keep their unfinished entry in the router's inflight log and are
-   *  replayed on boot; every other waiting run is answered "closed", so a
-   *  scheduled job logs its run and a calling agent gets a reply. */
-  close(): { kept: number; refused: number } {
+   *  replayed on boot. A run whose caller parks it (#2436) is stored for
+   *  the next daemon, oldest first; it and every other waiting run are
+   *  answered "closed", so a scheduled job logs its run and a calling
+   *  agent gets a reply. */
+  close(): { kept: number; refused: number; parked: number } {
     this.closedAt = this.now()
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    let kept = 0, refused = 0
-    for (const e of [...this.waiting]) {
+    let kept = 0, refused = 0, parked = 0
+    for (const e of [...this.waiting].sort((a, b) => a.enqueuedAt - b.enqueuedAt || a.seq - b.seq)) {
       if (e.req.keepOnClose) {
         this.drop(e)
         kept++
-      } else {
-        this.refuse(e, "closed")
-        refused++
+        continue
       }
+      let stored = false
+      try { stored = !!e.req.park?.() } catch (err) {
+        this.log(`[admission] ${e.agentId} could not be parked for the next daemon: ${(err as Error)?.message ?? err}`)
+      }
+      if (stored) parked++
+      else refused++
+      this.refuse(e, "closed")
     }
-    return { kept, refused }
+    return { kept, refused, parked }
   }
 
   get waitingCount(): number {
@@ -668,8 +681,8 @@ export class AdmissionQueue {
     const hold = this.holding(now) ? this.hold : null
     for (const e of this.ordered()) {
       const waitedMs = now - e.enqueuedAt
-      // Start hold (#2360): a chat message, replayed on boot if the switch
-      // comes first, stays in the queue with its node clock stopped.
+      // Start hold (#2360, #2436): the run stays in the queue with its node
+      // clock stopped; if the switch comes first it is replayed or parked.
       if (hold && heldByStartHold(e)) {
         e.blockedBy = [`start hold: ${hold.by}`]
         this.noticeLongWait(e, waitedMs)

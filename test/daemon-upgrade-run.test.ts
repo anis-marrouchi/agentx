@@ -254,11 +254,12 @@ describe("daemon upgrade run: drain the queue instead of waiting for idle (#2360
     // The old daemon closes its queue on the way down (index.ts stop()).
     h.onReload = () => {
       mkdirSync(join(h.root, ".agentx/upgrade"), { recursive: true })
-      writeFileSync(join(h.root, ".agentx/upgrade/queue-at-close.json"), JSON.stringify({ at: new Date().toISOString(), kept: 40, refused: 0 }))
+      writeFileSync(join(h.root, ".agentx/upgrade/queue-at-close.json"), JSON.stringify({ at: new Date().toISOString(), kept: 40, refused: 0, parked: 3 }))
     }
     const { code, last } = await run()
     expect(code).toBe(0)
-    expect(last.drain).toMatchObject({ keptAtSwitch: 40, refusedAtSwitch: 0 })
+    // Parked runs are carried across to the new daemon (#2436).
+    expect(last.drain).toMatchObject({ keptAtSwitch: 40, carriedAtSwitch: 3, refusedAtSwitch: 0 })
   })
 
   it("ignores a queue record from an earlier stop", async () => {

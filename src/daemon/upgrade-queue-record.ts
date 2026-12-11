@@ -15,6 +15,9 @@ export interface QueueAtClose {
   kept: number
   /** Other waiting runs answered "the daemon is restarting". */
   refused: number
+  /** Waiting runs stored for the new daemon to start (#2436); absent from
+   *  daemons before it. */
+  parked?: number
 }
 
 export function writeQueueAtClose(agentxDir: string, rec: QueueAtClose): void {

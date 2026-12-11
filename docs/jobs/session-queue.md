@@ -63,7 +63,7 @@ Use it for alerts only. Any other value of `priority` is ignored, and a message 
 
 For the first five minutes after AgentX starts, at most two sessions start every 30 seconds (`admission.boot`). Any two starts are also at least 10 seconds apart (`admission.minStartGapSeconds`), so the machine's memory reading includes the last session before the next one starts. Owner work skips both.
 
-When AgentX stops, chat messages still waiting are not lost: they run again after the restart, through the queue. Other waiting work (a scheduled job, a message from another agent) is answered as interrupted, so the job's run is recorded and the other agent hears back.
+When AgentX stops, waiting work is not lost. Chat messages run again after the restart, through the queue. A message from another agent, or one another machine forwarded, is kept and runs once after the restart; the answer goes back to that agent or machine, and the log says `[parked] … started`. A workflow step that had not started pauses and runs again after the restart. A scheduled job's run that had not started is caught up once after the restart. A kept run that waited longer than `admission.maxWaitMinutes` (24 hours when that is 0) is logged and not run.
 
 ## Tell the person their message is waiting
 

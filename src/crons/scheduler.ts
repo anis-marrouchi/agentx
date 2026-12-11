@@ -586,6 +586,20 @@ export class CronScheduler {
     await this.reportMissed(job, `held by ${hold.cause}`, hold.until)
   }
 
+  /** A run the node queue refused because the daemon was stopping, before
+   *  it started (#2436). Not a failure and not retried here: saved as the
+   *  moment before its slot (the hold-retry save below), so the next
+   *  start's missed-run check fires the slot once, and the regular
+   *  schedule goes on from there. */
+  private giveSlotBack(job: CronJobState, result: CronRunResult): void {
+    result.held = true
+    this.logRun(result)
+    job.holdRetryPending = true
+    job.retryPending = true
+    this.saveLastRuns()
+    this.log(`Job "${job.id}" not started: the daemon is restarting; the next start runs this slot (${job.windowStart?.toISOString() ?? "now"})`)
+  }
+
   /** The last time a held run may be retried: up to the next regular run,
    *  or `retryWindowMinutes` after its scheduled time when sooner, and
    *  never past the job's `until` (#2247). */
@@ -938,6 +952,12 @@ export class CronScheduler {
       }
 
       if (error) {
+        // The daemon stopped before the run started (#2436): the slot is
+        // given back, so the next start catches it up once.
+        if (response.queueClosed && !fire) {
+          this.giveSlotBack(job, result)
+          return
+        }
         // Held by a plan or usage limit or a full machine: retried when the
         // hold ends, not on the ladder below (#2247).
         const hold = fire ? null : runHold(response)
@@ -1107,6 +1127,13 @@ export class CronScheduler {
           ...(!error && isQuietJobAnswer(job, response.content) ? { quiet: true } : {}),
         }
 
+        // Not started before the daemon stopped (#2436): the next start
+        // catches the slot up again.
+        if (response.queueClosed) {
+          job.windowStart = missedAt
+          this.giveSlotBack(job, result)
+          continue
+        }
         // A catch-up run held by a limit (a restart while the hold is still
         // on) is not a failure: like a scheduled run, it is retried when the
         // hold ends inside the slot's window, else reported missed (#2247).

@@ -378,6 +378,10 @@ export interface AgentResponse {
   /** The message was read by the run already going in its chat, which
    *  answers it; no turn of its own ran (mid-turn.ts). */
   midTurnDelivered?: boolean
+  /** The node queue closed for a restart before the run started (#2436):
+   *  nothing ran. `parked`: it was stored and starts on the next daemon. */
+  queueClosed?: boolean
+  parked?: boolean
   content: string
   /** The job's state the run stated when it ended, or "stalled" when it
    *  stated none, even asked once (run-state.ts, #1861). Unset: not an
