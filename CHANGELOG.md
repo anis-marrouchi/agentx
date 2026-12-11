@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.432.0](https://github.com/anis-marrouchi/agentx/compare/v0.431.0...v0.432.0) (2026-12-11)
+
+
+### Features
+
+* **coord:** durable home lease (coord_leases) and the guest coordination verbs ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150) PR D) ([#3370](https://github.com/anis-marrouchi/agentx/issues/3370)) ([b65760c](https://github.com/anis-marrouchi/agentx/commit/b65760cd1a730a1683137b7b77d04ab8dd8fa492))
+
+
+### Bug Fixes
+
+* **codex-gate:** hold PRs opened during a Codex trial run ([#2891](https://github.com/anis-marrouchi/agentx/issues/2891)) ([#3368](https://github.com/anis-marrouchi/agentx/issues/3368)) ([018a2b0](https://github.com/anis-marrouchi/agentx/commit/018a2b0f2375b33700ceb76d8cf40e5c15a9f900))
+
 ## [0.431.0](https://github.com/anis-marrouchi/agentx/compare/v0.430.0...v0.431.0) (2026-12-11)
 
 
