@@ -206,6 +206,8 @@ import { isOperatorTurn, isThisMachine, loadOperatorKey, OPERATOR_HEADER, operat
 import { WikiCurateApi } from "./wiki-curate-api"
 import { GUEST_PATHS, GUESTS_PATHS, handleGuestApi, type GuestApiDeps } from "@/guests/daemon-api"
 import { GuestStore } from "@/guests/store"
+import { settleGrant } from "@/guests/grants"
+import { explainAccess } from "@/coord/explain"
 import { GuestHostStore, askHost } from "@/guests/hosts"
 import { PairAttemptLimiter } from "@/daemon/app-pair-code"
 import { handleRequestsCall, type CallerProof as RequestCallerProof } from "@/requests/daemon-api"
@@ -8049,6 +8051,24 @@ export class AgentXDaemon {
           peer: local ? null : peerOfToken(String(req.headers["authorization"] || ""), this.config.mesh.peers ?? [], process.env.MESH_TOKEN),
         })
         this.json(res, a.status, a.body)
+        return
+      }
+
+      // Why an agent or a guest may or may not read, post, claim or complete
+      // on a home (#2150 explain). Read only: the same rule checks the
+      // coordination verbs run (coord/explain.ts). Gated by isMeshGatedPath.
+      if (path === "/api/coord/explain" && req.method === "GET") {
+        const deps = this.guestDeps()
+        const out = explainAccess(
+          { who: url.searchParams.get("who"), home: url.searchParams.get("home"), action: url.searchParams.get("action") ?? undefined },
+          {
+            hasAgent: (id) => !!this.registry.getAgent(id),
+            getGrant: (id) => { const g = this.guestStore.get(id); return g ? settleGrant(deps, g) : null },
+            holder: (agentId, home) => this.registry.homeHolder(agentId, home),
+          },
+        )
+        if (!out.ok) { this.json(res, out.status, { error: out.error }); return }
+        this.json(res, 200, out.explanation)
         return
       }
 

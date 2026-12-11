@@ -86,6 +86,16 @@ From the terminal:
 
 Every turn the guest takes shows in your normal activity as channel `guest`, and in `agentx mesh guests show` with the first words of the message. Usage is counted per grant (turns and tokens) and shown to you; nothing is billed between the two organisations.
 
+## Check what a guest may do on a request home
+
+A grant lists the request homes (`group/project#12`) its guest may coordinate on. A grant with no homes listed gives no coordination access. To see why a guest, or one of your own agents, may or may not act on a home, ask the daemon:
+
+```bash
+agentx coord explain guest:g-abc12 o/r#5 --action claim
+```
+
+It prints the verdict and one line per rule: the grant is known and active, the home is listed, the grant's level is enough for the action (`read` needs report, `post` needs propose, `claim` and `complete` need act), and whether another run holds the home. `ask` shows as not checked until #2116. `--json` prints the daemon's answer; the command exits with 2 when the action is not allowed. The same answer is at `GET /api/coord/explain?who=<agent or guest:<grantId>>&home=<home>&action=<verb>`, on this machine or with a mesh token.
+
 ## What each side sees
 
 - You see everything the guest asks and everything your agent does for it.
