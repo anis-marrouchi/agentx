@@ -30,6 +30,16 @@ describe("posting a queued turn's reply", () => {
     expect(sendOutbound).toHaveBeenCalledWith(expect.objectContaining({ channel: "telegram", chatId: "c1", text: "done" }), { countsAsReply: true })
   })
 
+  // The running turn read the queued message (#3369).
+  it("posts the \"Got it\" for a person's message only, never for an agent's", () => {
+    const { r, sendOutbound } = setup()
+    const resp = { content: "Got it.", midTurnDelivered: true }
+    r.postQueuedResponseToChannel("ops", { channel: "telegram", chatId: "c1", sender: "agent:worker" }, resp)
+    expect(sendOutbound).not.toHaveBeenCalled()
+    r.postQueuedResponseToChannel("ops", { channel: "telegram", chatId: "c1", sender: "Sam" }, resp)
+    expect(sendOutbound).toHaveBeenCalledTimes(1)
+  })
+
   it("skips a requests pick-up, which has no adapter", () => {
     const { r, sendOutbound, logs } = setup()
     r.postQueuedResponseToChannel("ops", { channel: "requests", chatId: "req-1" }, { content: "done" })

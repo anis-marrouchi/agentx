@@ -14,6 +14,8 @@ Now a message you send in the **same conversation** while the agent is working r
 
 On the phone app, a message read this way gets the reply "Delivered into the run that was already working in this chat". In AgentX Voice (the desktop widget), or when you speak in the phone app, the agent says "Got it, I passed that on to the work in progress." The answer you are waiting for comes from the run that was working.
 
+Only a person gets that reply. When another agent's result arrives while the run is working, the run reads it and nothing is said or posted for it.
+
 ## What it applies to
 
 - Agents that run on Claude Code (tier `claude-code`).

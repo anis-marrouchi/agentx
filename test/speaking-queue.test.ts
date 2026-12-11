@@ -250,16 +250,35 @@ describe("the door and the queue", () => {
     return { svc, ...q }
   }
 
-  it("hush pauses a queued answer and names it; the listener's words resume it", async () => {
+  it("hush cuts a queued answer for good; the listener's words resume the rest (#3369)", async () => {
     const { svc, s, plays } = service()
     const a = s.say(line("Your build is green.", "coder-agent"))
+    const b = s.say(line("The deploy is next.", "coder-agent"))
     await sleep(5)
     expect(svc.handle("POST", "/voice/hush", {}).body).toEqual({ active: false, kind: "queue", agentId: "coder-agent" })
     expect(s.paused).toBe(true)
+    expect(await a).toBe(false)
     expect(svc.handle("POST", "/voice/door", { text: "and the tests?" }).status).toBe(409)
     expect(s.paused).toBe(false)
-    expect(await a).toBe(true)
-    expect(plays()).toEqual(["play Your build is green.", "play Your build is green."])
+    expect(await b).toBe(true)
+    expect(plays()).toEqual(["play Your build is green.", "play The deploy is next."])
+  })
+
+  it("the same line from the same agent queued twice in a row is said once (#3369)", async () => {
+    const { s, plays } = queue()
+    const first = s.say(line("Got it.", "coder-agent"))
+    const second = s.say(line("Got it.", "coder-agent"))
+    const third = s.say(line("Got it.", "coder-agent"))
+    expect(await Promise.all([first, second, third])).toEqual([true, true, true])
+    expect(plays()).toEqual(["play Got it."])
+  })
+
+  it("says both when another agent, or another line, comes between", async () => {
+    const { s, plays } = queue()
+    s.say(line("Done.", "coder-agent"))
+    s.say(line("Done.", "pm-agent"))
+    await s.say(line("Done.", "coder-agent"))
+    expect(plays()).toHaveLength(3)
   })
 
   it("a bare stop through the door empties the held queue", async () => {

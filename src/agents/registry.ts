@@ -118,7 +118,7 @@ import { randomUUID } from "crypto"
 import { ProcedureStore } from "@/procedures"
 import { matchProcedures, renderProcedureContext } from "@/procedures/match"
 import { onAgentReply, onUserMessage, startTurnWatch } from "./turn-seats"
-import { isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
+import { isAgentSender, isHumanFacingTurn, isInsideDelegation } from "@/a2a/initiator"
 import { isPickup, senderOf } from "@/requests/tracker"
 import { wakeKindOf, wokenJobId } from "@/jobs/wake"
 import { leanWakeNoteFor } from "@/jobs/lean-wake"
@@ -6494,6 +6494,8 @@ export class AgentRegistry {
     // Operator-cancelled / queued-marker — nothing to deliver
     if (resp.errorKind === "cancelled" || resp.errorKind === "interrupted" || resp.errorKind === "stopped") return
     if (isQueued(resp.error)) return
+    // The running turn read an agent's message: no person to say "Got it" to (#3369).
+    if (resp.midTurnDelivered && isAgentSender(ctx?.sender)) return
     const text = resp.error
       ? `Error: ${resp.error}`
       : (resp.content || "").trim()

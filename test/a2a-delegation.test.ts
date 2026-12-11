@@ -400,6 +400,23 @@ describe("errors, timeouts and duplicates", () => {
     expect(h.delivered).toHaveLength(0)
   })
 
+  it.each(["voice", "telegram"])("sends nothing on %s when the running turn read the callbacks (#3369)", async (channel) => {
+    let read = 0
+    const h = harness({
+      canDeliver: () => true,
+      injectTurn: async () => { read++; return { content: "Got it, I passed that on to the work in progress.", midTurnDelivered: true } },
+    })
+    const caller = { ...HUMAN_TURN, context: { ...HUMAN_TURN.context, channel } }
+    for (let i = 0; i < 4; i++) {
+      const { taskId } = h.mgr.start({ caller, callee: "worker", message: `job ${i}` })
+      await h.mgr.complete(taskId, { status: "done", text: `result ${i}` })
+      await flush()
+    }
+    expect(read).toBeGreaterThan(0)
+    expect(h.delivered).toHaveLength(0)
+    expect(h.logs.some((l) => l.includes("read by the running turn"))).toBe(true)
+  })
+
   it("times out, stops the local run, and drops the late answer", async () => {
     vi.useFakeTimers()
     const h = harness({ timeoutMs: 1000 })
