@@ -2277,10 +2277,13 @@ export class AgentXDaemon {
         void this.mergeReady?.release(repo, number).catch((e: any) => this.log(`[merge-ready] release failed: ${e?.message ?? e}`))
       },
     })
-    this.registry.onCodexTrialRun = ({ agentId, cwd, redo }) => {
+    this.registry.onCodexTrialStart = ({ id }) => trial.runStarted(id)
+    this.registry.onCodexTrialRun = ({ id, agentId, cwd, redo }) => {
       void branchOf(cwd)
-        .then((at) => at ? trial.onRun({ agentId, ...at, redo }) : log(`${cwd}: not on a GitHub branch, nothing to check`))
+        .then((at) => at ? trial.onRun({ id, agentId, ...at, redo }) : log(`${cwd}: not on a GitHub branch, nothing to check`))
         .catch((e: any) => log(`check after the run failed: ${e?.message ?? e}`))
+        // onRun ends the run itself once its PR is claimed; this covers no PR and errors.
+        .finally(() => trial.runEnded(id))
     }
     return trial
   }

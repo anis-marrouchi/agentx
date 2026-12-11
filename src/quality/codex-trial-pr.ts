@@ -16,11 +16,19 @@ import type { CiCheck } from "./review-gate"
 // `agentx/codex-gate` = success, "not a Codex trial PR", the way
 // `agentx/merge-policy` passes edge-only PRs. The merge-ready cue holds a
 // trial PR until its gate is green on the head (`heldReason`).
+//
+// The row is written only when a Codex run ends, so a PR the run opens or
+// pushes to has no row yet. While a trial run is in flight, a PR with no row
+// gets `pending` and is held; when the run ends, its own PR is claimed and
+// every other held PR passes (Hakim's review of #3349, 2026-12-11).
 
 export const CODEX_GATE_CONTEXT = "agentx/codex-gate"
 export const CODEX_TRIAL_LABEL = "codex-trial"
 export const CODEX_BLOCKED_LABEL = "codex-ui-blocked"
 
+/** A trial run not heard from for this long no longer holds other PRs: a
+ *  run that died without its end must not hold the repository forever. */
+export const MAX_RUN_MS = 3 * 60 * 60_000
 const CI_WAIT_MS = 45 * 60_000
 const CI_POLL_MS = 60_000
 /** The diff is cut to this many characters in the review prompt. */
@@ -97,6 +105,8 @@ export interface CodexTrialDeps {
 }
 
 export interface CodexRun {
+  /** The run's id, as given to runStarted. */
+  id?: string
   agentId: string
   repo: string
   branch: string
@@ -126,6 +136,10 @@ const short = (s: string) => (s.length > 140 ? `${s.slice(0, 137)}...` : s)
 export class CodexTrialPRs {
   /** Commits being checked now, by repo#n@sha. */
   private checking = new Set<string>()
+  /** Codex trial runs in flight: id → start time. */
+  private inFlight = new Map<string, number>()
+  /** PRs with no row held pending during a run: repo#n → [repo, n]. */
+  private held = new Map<string, [string, number]>()
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
 
@@ -144,7 +158,8 @@ export class CodexTrialPRs {
    *  (not a trial PR, or its gate is green on this head). */
   heldReason(repo: string, number: number, sha: string): string | undefined {
     const row = this.get(repo, number)
-    if (!row || row.greenSha === sha) return undefined
+    if (!row) return this.held.has(`${repo}#${number}`) ? "a Codex trial run is in progress; checked when it ends" : undefined
+    if (row.greenSha === sha) return undefined
     return `a Codex trial PR: ${CODEX_GATE_CONTEXT} is not green on ${sha.slice(0, 8)}`
   }
 
@@ -155,6 +170,39 @@ export class CodexTrialPRs {
 
   private status(repo: string, sha: string, state: "success" | "failure" | "pending", text: string): Promise<void> {
     return this.deps.github.setStatus(repo, sha, state, short(text), CODEX_GATE_CONTEXT)
+  }
+
+  /** A Codex trial run started: new PRs wait for its end. */
+  runStarted(id: string): void {
+    this.inFlight.set(id, this.now())
+  }
+
+  /** True while a trial run that is not too old is in flight. */
+  private running(): boolean {
+    for (const [id, at] of this.inFlight) {
+      if (this.now() - at < MAX_RUN_MS) return true
+      this.deps.log(`codex trial run ${id} gave no end in ${MAX_RUN_MS / 60_000} min; no longer holding PRs`)
+      this.inFlight.delete(id)
+    }
+    return false
+  }
+
+  /** A Codex trial run ended (its PR, if any, already claimed). Once no run
+   *  is in flight, every held PR that is still not a trial PR passes. */
+  async runEnded(id: string | undefined): Promise<void> {
+    if (id) this.inFlight.delete(id)
+    if (this.running()) return
+    const held = [...this.held.values()]
+    this.held.clear()
+    for (const [repo, number] of held) {
+      if (this.get(repo, number)) continue
+      try {
+        const pr = await this.deps.github.getPullRequest(repo, number)
+        if (pr.state === "open") await this.status(repo, pr.headSha, "success", "not a Codex trial PR")
+      } catch (e: any) {
+        this.deps.log(`${repo}#${number}: could not pass after the run: ${e?.message ?? e}`)
+      }
+    }
   }
 
   /** After a Codex trial run: record its PR, check its files, then gate it. */
@@ -174,6 +222,9 @@ export class CodexTrialPRs {
       INSERT INTO codex_trial_prs (repo, number, agent, codex_sha, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (repo, number) DO UPDATE SET codex_sha = excluded.codex_sha, updated_at = excluded.updated_at
     `).run(run.repo, number, run.agentId, headSha, at, at)
+    // Claimed: the other PRs held during this run may pass now.
+    this.held.delete(`${run.repo}#${number}`)
+    void this.runEnded(run.id)
     await gh.addLabel(run.repo, number, CODEX_TRIAL_LABEL)
 
     const touched = codexUiTouched(await gh.getChangedFiles(run.repo, number), s.uiPaths)
@@ -255,10 +306,17 @@ export class CodexTrialPRs {
     }
     const row = this.get(e.repo, e.number)
     if (!row) {
-      // Not a trial PR: pass the gate, so it can be required on main.
+      // Not a trial PR: pass the gate, so it can be required on main. While
+      // a trial run is in flight it may be that run's PR: hold it.
       if (this.deps.settings()?.mode === "active" && HEAD_ACTIONS.has(e.action) && e.headSha) {
-        await this.status(e.repo, e.headSha, "success", "not a Codex trial PR")
+        if (this.running()) {
+          this.held.set(`${e.repo}#${e.number}`, [e.repo, e.number])
+          await this.status(e.repo, e.headSha, "pending", "a Codex trial run is in progress; checked when it ends")
+        } else {
+          await this.status(e.repo, e.headSha, "success", "not a Codex trial PR")
+        }
       }
+      if (e.action === "closed") this.held.delete(`${e.repo}#${e.number}`)
       return
     }
     if (e.action === "closed") {

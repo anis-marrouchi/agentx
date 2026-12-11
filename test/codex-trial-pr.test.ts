@@ -1,6 +1,6 @@
 import Database from "better-sqlite3"
 import { describe, expect, it, vi } from "vitest"
-import { CodexTrialPRs, listCodexTrialPRs, readVerdict, revertedNumber, type CodexTrialDeps } from "../src/quality/codex-trial-pr"
+import { CodexTrialPRs, listCodexTrialPRs, MAX_RUN_MS, readVerdict, revertedNumber, type CodexTrialDeps } from "../src/quality/codex-trial-pr"
 import { githubRepoOf } from "../src/quality/codex-trial-github"
 import { MergeReadyCue, type PublishedCue } from "../src/quality/merge-ready"
 
@@ -42,7 +42,7 @@ function setup(over: { files?: string[]; checks?: { name: string; state: string 
   const run = () => trial.onRun({ agentId: "coder", repo: REPO, branch: "fix/parser", redo })
   const event = (action: string, more: { merged?: boolean; number?: number; body?: string } = {}) =>
     trial.onPullRequest({ action, repo: REPO, number: 7, headSha: pr.headSha, merged: false, body: "", ...more })
-  return { pr, statuses, labels, comments, redo, review, reply, onGreen, db, trial, run, event }
+  return { pr, statuses, labels, comments, redo, review, reply, onGreen, db, trial, run, event, advance: (ms: number) => { now += ms } }
 }
 
 const outcome = (db: Database.Database) => listCodexTrialPRs(db)[0]?.outcome
@@ -129,6 +129,44 @@ describe("codex trial pull requests", () => {
     expect(t.trial.heldReason(REPO, 7, "aaa")).toBeUndefined()
     await t.event("closed", { merged: true })
     expect(t.statuses).toHaveLength(2)
+  })
+
+  it("does not pass a PR opened during a Codex run; claims it when the run ends", async () => {
+    const t = setup()
+    t.trial.runStarted("run-1")
+    await t.event("opened")
+    expect(t.statuses).toEqual(["aaa:pending"])
+    expect(t.trial.heldReason(REPO, 7, "aaa")).toContain("in progress")
+    // The run's end claims the PR: it is gated, not passed.
+    await t.trial.onRun({ id: "run-1", agentId: "coder", repo: REPO, branch: "fix/parser", redo: t.redo })
+    expect(t.statuses.at(-1)).toBe("aaa:success") // CI passed and the reviewer approved
+    expect(t.review).toHaveBeenCalledTimes(1)
+    expect(t.labels).toEqual(["codex-trial"])
+    expect(listCodexTrialPRs(t.db)).toHaveLength(1)
+  })
+
+  it("passes the other PRs held during a run once it ends", async () => {
+    const t = setup()
+    t.trial.runStarted("run-1")
+    t.trial.runStarted("run-2")
+    await t.event("opened")
+    expect(t.statuses).toEqual(["aaa:pending"])
+    await t.trial.runEnded("run-1")
+    expect(t.statuses).toEqual(["aaa:pending"])
+    await t.trial.runEnded("run-2")
+    expect(t.statuses).toEqual(["aaa:pending", "aaa:success"])
+    expect(t.trial.heldReason(REPO, 7, "aaa")).toBeUndefined()
+    expect(listCodexTrialPRs(t.db)).toEqual([])
+  })
+
+  it("stops holding PRs for a run that never ended", async () => {
+    const t = setup()
+    t.trial.runStarted("lost")
+    await t.event("opened")
+    expect(t.statuses).toEqual(["aaa:pending"])
+    t.advance(MAX_RUN_MS)
+    await t.event("synchronize")
+    expect(t.statuses.at(-1)).toBe("aaa:success")
   })
 
   it("posts nothing on other pull requests unless the trial is active", async () => {
