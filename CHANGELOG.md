@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.426.0](https://github.com/anis-marrouchi/agentx/compare/v0.425.0...v0.426.0) (2026-12-11)
+
+
+### Features
+
+* **requests:** step dependencies and proof schemas for plans ([#2150](https://github.com/anis-marrouchi/agentx/issues/2150) PR B) ([#3326](https://github.com/anis-marrouchi/agentx/issues/3326)) ([05da432](https://github.com/anis-marrouchi/agentx/commit/05da432097847ea14aff4a5971abf531096f9b51))
+
 ## [0.425.0](https://github.com/anis-marrouchi/agentx/compare/v0.424.0...v0.425.0) (2026-12-10)
 
 
