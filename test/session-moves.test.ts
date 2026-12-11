@@ -11,7 +11,7 @@ vi.mock("../src/agents/runtime", async (importOriginal) => {
   return { ...real, executeTask: () => { seen.ran++; return Promise.resolve({ content: "ran here", duration: 1 }) } }
 })
 
-import { listMoves, moveOf, moveSession, receiveSession, recordMove, transcriptPath, type MoveDeps, type ReceiveDeps, type SessionParcel } from "../src/agents/session-moves"
+import { listMoves, moveOf, moveSession, readLease, receiveSession, recordMove, releaseSession, stageSession, transcriptPath, type MoveDeps, type PeerPost, type ReceiveDeps, type SessionParcel } from "../src/agents/session-moves"
 import { AgentRegistry } from "../src/agents/registry"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { getEventBus } from "../src/events/bus"
@@ -32,8 +32,22 @@ function node(name: string) {
   mkdirSync(workspace, { recursive: true })
   const agent = () => ({ tier: "claude-code", workspace })
   const adopted: unknown[][] = []
-  const receive: ReceiveDeps = { root, agent, claudeDir: () => claude, busy: () => false, adopt: (...a) => { adopted.push(a) } }
+  const receive: ReceiveDeps = {
+    root, self: name, agent, claudeDir: () => claude, busy: () => false, adopt: (...a) => { adopted.push(a) },
+    restore: async () => ({ error: "no worktrees in this test" }),
+  }
   return { root, claude, workspace, agent, adopted, receive }
+}
+
+/** The server's sessions endpoints, as the daemon routes them. */
+function peer(server: ReturnType<typeof node>, parcels: SessionParcel[] = []): PeerPost {
+  return async (_node, path, body) => {
+    if (path === "/sessions/receive") { parcels.push(body as unknown as SessionParcel); return receiveSession({ ...body }, server.receive) }
+    if (path === "/sessions/stage") { parcels.push(body as unknown as SessionParcel); return stageSession({ ...body }, server.receive) }
+    if (path === "/sessions/lease") return readLease(body, server.root)
+    if (path === "/sessions/release") return releaseSession(body, { root: server.root, self: "server", busy: () => false })
+    return { status: 404, body: { error: "no such path" } }
+  }
 }
 
 function setup(over: Partial<MoveDeps> = {}) {
@@ -43,13 +57,10 @@ function setup(over: Partial<MoveDeps> = {}) {
   writeFileSync(file, LINES)
   const parcels: SessionParcel[] = []
   const deps: MoveDeps = {
-    root: mac.root, agent: mac.agent, claudeDir: () => mac.claude, busy: () => false,
+    root: mac.root, self: "mac", agent: mac.agent, claudeDir: () => mac.claude, busy: () => false,
     session: () => ({ sessionId: ID, model: "sonnet" }),
-    sendParcel: async (_node, p) => {
-      parcels.push(p)
-      const r = receiveSession({ ...p }, server.receive)
-      if (r.status !== 200) throw new Error(String(r.body.error))
-    },
+    snapshot: async () => ({ error: "no worktrees in this test" }),
+    post: peer(server, parcels),
     ...over,
   }
   return { mac, server, deps, parcels }
@@ -76,9 +87,10 @@ describe("moving a session", () => {
   it.each([
     ["a run is going", { busy: () => true }, /run is going/],
     ["there is no session", { session: () => ({}) }, /no Claude Code session/],
-    ["the transcript is somewhere else", { session: () => ({ sessionId: ID.replace("0f", "aa") }) }, /not in the agent's workspace folder/],
+    ["the transcript is not here", { session: () => ({ sessionId: ID.replace("0f", "aa") }) }, /transcript was not found/],
     ["the agent is not claude-code", { agent: () => ({ tier: "codex-cli", workspace: "/tmp" }) }, /only a claude-code agent/],
-    ["the other node refuses", { sendParcel: async () => { throw new Error("no agent there") } }, /did not take the session: no agent there/],
+    ["the other node is off", { post: async () => { throw new Error("it cannot be reached now") } }, /did not take the session: it cannot be reached now/],
+    ["the other node refuses", { post: async () => ({ status: 404, body: { error: "no agent there" } }) }, /did not take the session: no agent there/],
   ] as Array<[string, Partial<MoveDeps>, RegExp]>)("moves nothing when %s", async (_why, over, error) => {
     const { mac, deps } = setup(over)
     const r = await moveSession(ASK, deps)
@@ -91,8 +103,8 @@ describe("moving a session", () => {
     const { server, deps, parcels } = setup()
     await moveSession(ASK, deps)
     const good = parcels[0]
-    expect(receiveSession({ ...good, sessionId: "../../x" }, server.receive).status).toBe(400)
-    expect(receiveSession({ ...good, transcript: "other" }, server.receive).body.error).toMatch(/sha256/)
+    expect((await receiveSession({ ...good, sessionId: "../../x" }, server.receive)).status).toBe(400)
+    expect((await receiveSession({ ...good, transcript: "other" }, server.receive)).body.error).toMatch(/sha256/)
     expect(existsSync(join(server.claude, "x.jsonl"))).toBe(false)
   })
 
@@ -100,14 +112,15 @@ describe("moving a session", () => {
     const { server, deps, parcels } = setup()
     await moveSession(ASK, deps)
     recordMove({ agentId: "coder", channel: "github", chatId: "acme/api#9", node: "mac", movedAt: new Date().toISOString() }, server.root)
-    expect(receiveSession({ ...parcels[0] }, server.receive).status).toBe(200)
+    expect((await receiveSession({ ...parcels[0] }, server.receive)).status).toBe(200)
     expect(listMoves(server.root)).toEqual([])
   })
 
   it("is the owner's to ask for", () => {
     expect(isOwnerOnlyPost("/sessions/move")).toBe(true)
     expect(isControlPost("/sessions/move")).toBe(true)
-    expect(isControlPost("/sessions/receive")).toBe(true)
+    expect(isOwnerOnlyPost("/sessions/take")).toBe(true)
+    for (const p of ["/sessions/receive", "/sessions/stage", "/sessions/lease", "/sessions/release", "/sessions/take"]) expect(isControlPost(p)).toBe(true)
   })
 })
 
@@ -165,5 +178,48 @@ describe("a run of a moved chat", () => {
     await run("acme/api#10")
     expect(sent).toEqual([])
     expect(seen.ran).toBeGreaterThan(0)
+  })
+})
+
+describe("a run of a chat with a session lease (#3261 PR 2)", () => {
+  const prevCwd = process.cwd()
+  let sent: any[]
+  const registry = (stage?: string) => {
+    const r = new AgentRegistry(daemonConfigSchema.parse({
+      node: { id: "test", name: "test" },
+      agents: { coder: { name: "Coder", tier: "claude-code", workspace: dir, ...(stage ? { stageSessionsTo: stage } : {}) } },
+    }), () => {})
+    r.setMeshFallback({
+      findPeerWithSkill: () => undefined, directory: () => [],
+      sendTask: (peer, text, agentId, opts) => { sent.push({ peer, text, agentId, opts }); return Promise.resolve("done there") },
+    })
+    return r
+  }
+  beforeEach(() => { process.chdir(dir); getEventBus().removeAllListeners(); seen.ran = 0; sent = [] })
+  afterEach(() => { process.chdir(prevCwd) })
+  const run = (r: AgentRegistry) => r.execute({ agentId: "coder", message: "go on", context: { channel: "github", chatId: "acme/api#9" } })
+
+  it("is staged on the agent's peer once it ran here", async () => {
+    const r = registry("server")
+    const staged: unknown[] = []
+    r.setSessionStaging({ gate: async () => ({ run: true }), afterTurn: async (node, chat) => { staged.push([node, chat]) } })
+    await run(r)
+    expect(seen.ran).toBeGreaterThan(0)
+    expect(staged).toEqual([["server", { agentId: "coder", channel: "github", chatId: "acme/api#9" }]])
+  })
+
+  it("goes to the node that took the chat, and is not run here", async () => {
+    const r = registry("server")
+    r.setSessionStaging({ gate: async () => ({ movedTo: "server" }), afterTurn: async () => { throw new Error("not staged") } })
+    expect(await run(r)).toMatchObject({ content: "done there", viaMesh: "server" })
+    expect(seen.ran).toBe(0)
+  })
+
+  it("is refused when nobody can say where it runs", async () => {
+    const r = registry()
+    r.setSessionStaging({ gate: async () => ({ error: "This chat runs on server, not on this computer." }), afterTurn: async () => {} })
+    expect((await run(r)).error).toMatch(/runs on server/)
+    expect(seen.ran).toBe(0)
+    expect(sent).toEqual([])
   })
 })

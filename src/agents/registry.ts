@@ -21,7 +21,8 @@ import {
 } from "@/decisions/seats/session-continuity"
 import { executeTask, warmProcessChat, withCallerEnv, type AgentTask, type AgentResponse, type StreamCallback, type ThinkingCallback, type AgentPeer } from "./runtime"
 import { friendlyModelError, renderFriendlyError } from "./error-map"
-import { moveOf } from "./session-moves"
+import { moveOf, type RunGate } from "./session-moves"
+import { restoreWorktree, type WorktreeParcel } from "./session-worktree"
 import { SessionStore, detectLongMemoryHint, priorUserMessage, priorUserRequests, type EngineMove } from "./sessions"
 import { shouldCaptureEntry } from "@/wiki/capture-filter"
 import { CAPTURE_RUNS_FILE, recordCaptureSkip, recordCaptureWrite } from "@/wiki/capture-runs"
@@ -104,7 +105,7 @@ import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
 import { THIN_WIKI_LINE } from "./thin-start"
 import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, isSpokenChannel, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, SPOKEN_HISTORY_CAP, startTools } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
-import { resolve } from "path"
+import { join, resolve } from "path"
 import { homedir } from "os"
 import { changedBetween, snapshotFolders, type ChangedFile, type FolderSnapshot } from "./run-file-snapshot"
 import { findProjectRoot } from "@/daemon/project-files-api"
@@ -136,7 +137,7 @@ import { MemberStore } from "@/members/store"
 import { abortReason, untilAborted, withBudget, StepBudgetExceeded } from "./until-aborted"
 import { CLOUD_SESSIONS_DEFAULTS, CloudSessionStore, decideCloudRoute, dispatchCloudSession, launchCloudSession, originRemoteOf, parseGitHubChatId as parseCloudTarget, type CloudRoute } from "./cloud-sessions"
 import { SPEC_TESTS_DEFAULTS, SpecTestStore, claudeSpecAgent, commentOnIssueWithGh, execProcess, fetchIssueWithGh, planSpecTests, previousRunBlocks, runSpecTests, specTestAuthorInstructions, type SpecTestInput } from "./spec-tests"
-import { TASK_WORKTREE_DEFAULTS, endedWorktreeDirs, forgeOfRemote, githubPullOf, hasTargetWorktree, homeWorktreeTarget, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, removeEndedWorktree, requestMarkerInstruction, seedNodeModules, worktreeBranch, worktreeInstructions, worktreeTarget, type WorktreeTarget } from "./task-worktrees"
+import { TASK_WORKTREE_DEFAULTS, endedWorktreeDirs, forgeOfRemote, githubPullOf, hasTargetWorktree, homeWorktreeTarget, pickCheckout, prepareChangeWorktree, prepareTaskWorktree, pruneTaskWorktrees, removeEndedWorktree, requestMarkerInstruction, seedNodeModules, worktreeBranch, worktreeInstructions, worktreeRoot, worktreeTarget, type WorktreeTarget } from "./task-worktrees"
 import { buildAgentEnv, claudeBillingEnv, cliAccountOfWorkspace } from "@/utils/workspace-env"
 import { activeCliDir, autoUseCliAccount, changeLimitSwitch, claudeSessionInDir, DEFAULT_PROFILE, readCliAccounts } from "@/agents/cli-accounts"
 import { readAgyPlanUsageCached } from "./antigravity-plan-usage"
@@ -1048,6 +1049,11 @@ export class AgentRegistry {
   private openRequestOnIssue?: (provider: "github" | "gitlab", project: string, number: number, agentId: string) => boolean
   /** See setCheckoutDirs. */
   private checkoutDirs?: () => string[]
+  /** See setSessionStaging. */
+  private sessionStaging?: {
+    gate: (chat: { agentId: string; channel: string; chatId: string }) => Promise<RunGate>
+    afterTurn: (node: string, chat: { agentId: string; channel: string; chatId: string }) => Promise<void>
+  }
   /** See setPlacements. */
   private placements?: RunNodeDeps
   private dueTimeGate?: (
@@ -1533,6 +1539,28 @@ export class AgentRegistry {
    *  own runbook path means nothing on this machine. */
   setCheckoutDirs(fn: () => string[]): void {
     this.checkoutDirs = fn
+  }
+
+  /** The session lease (#3261): `gate` says before a chat's run whether it
+   *  may run here; `afterTurn` stages the chat on the agent's
+   *  `stageSessionsTo` peer. Set by the daemon once the mesh is up. */
+  setSessionStaging(staging: NonNullable<AgentRegistry["sessionStaging"]>): void {
+    this.sessionStaging = staging
+  }
+
+  /** Makes a moved or taken session's worktree here (#3261): in the
+   *  agent's checkout of its repository, at the same folder name under its
+   *  worktree root. Needs worktrees on, so the chat's runs use that folder. */
+  async restoreSessionWorktree(agentId: string, parcel: WorktreeParcel): Promise<{ dir: string } | { error: string }> {
+    const def = this.agents.get(agentId)?.def
+    if (!def) return { error: `no agent "${agentId}"` }
+    const settings = { ...TASK_WORKTREE_DEFAULTS, ...(def.worktrees ?? {}) }
+    if (!settings.enabled) return { error: `turn on worktrees for ${agentId} on this computer (worktrees.enabled)` }
+    const picked = pickCheckout({ source: "github", repo: parcel.repo, id: "" }, [def.workspace, ...(this.checkoutDirs?.() ?? [])].filter((d): d is string => !!d))
+    if ("reason" in picked) return { error: picked.reason }
+    const dir = join(worktreeRoot(picked.dir, settings), parcel.leaf)
+    if (this.worktreesInUse.get(dir)) return { error: `a run is working in ${dir}` }
+    return restoreWorktree(parcel, picked.dir, dir)
   }
 
   setWorkflowAutoRunner(runner: NonNullable<AgentRegistry["workflowAutoRunner"]> | undefined): void {
@@ -2420,16 +2448,34 @@ export class AgentRegistry {
     }
     // A chat the owner moved to another node (#3261) runs there only. An
     // isolated run reads no chat session, so it stays here.
+    let staged: { node: string; chat: { agentId: string; channel: string; chatId: string } } | undefined
     if (!task.isolated && this.agents.has(task.agentId)) {
       const { channel: movedChannel, chatId } = warmProcessChat(task.context)
       const move = moveOf(task.agentId, movedChannel, chatId)
       if (move) return this.executeMoved(move.node, task)
+      // A chat staged on a peer, or taken here from one, runs where its
+      // lease says: never on both nodes.
+      const chat = { agentId: task.agentId, channel: movedChannel, chatId }
+      if (this.sessionStaging && movedChannel && chatId) {
+        const gate = await this.sessionStaging.gate(chat)
+        if ("movedTo" in gate) return this.executeMoved(gate.movedTo, task)
+        if ("error" in gate) return { content: "", error: gate.error }
+        const node = this.agents.get(task.agentId)!.def.stageSessionsTo
+        if (node) staged = { node, chat }
+      }
     }
     // One run at a time per agent and named home (#2084): admitted, then
     // the home's lane, then the request's lane (always in that order).
     const home = this.leaseHomeOfTask(task)
-    if (home) return this.executeOnHome(home, key, task, onDelta, onThinking, onEvent)
-    return this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent, task.message)
+    const ran = home
+      ? this.executeOnHome(home, key, task, onDelta, onThinking, onEvent)
+      : this.executeInLane(key, this.prepareRun(task), onDelta, onThinking, onEvent, task.message)
+    if (!staged) return ran
+    const response = await ran
+    // Sent after the answer: the chat's next message waits for nothing.
+    const { node, chat } = staged
+    void this.sessionStaging!.afterTurn(node, chat).catch((e) => this.log(`[sessions] ${chat.agentId}: staging on ${node} failed: ${(e as Error).message}`))
+    return response
   }
 
   /** A run of a moved chat: sent to the node that has its session. Never
