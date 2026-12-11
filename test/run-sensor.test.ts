@@ -149,3 +149,36 @@ describe("usage sensor: This run", () => {
     expect(text).toContain("switch   accounts: claude on; CLI: off")
   })
 })
+
+describe("run sensor forecast (#3137)", () => {
+  const now = Date.parse("2026-12-09T20:00:00Z")
+  const sensor = (runsOut: boolean) => runSensor("coder", { coder: { tier: "claude-code" } } as any, {
+    now,
+    accounts: () => ({}) as any,
+    claude: () => ({ enabled: true, reading: { windows: [{ window: "five_hour", utilization: 0.7, resetsAt: now + 7_200_000 }], readAt: now } }) as any,
+    codex: async () => null, codexLogin: async () => "unknown", agy: async () => null,
+    runway: (cli, _a, w) => cli === "claude-code" && w === "five_hour"
+      ? { status: "ok", usedPercent: 70, readAt: now, resetsAt: now + 7_200_000, burnPerHour: 30.04, hoursToLimit: runsOut ? 0.99 : 9, hoursToReset: 2, runsOutBeforeReset: runsOut }
+      : null,
+  })
+  const text = (run: any) => formatNode({
+    checkedAt: new Date(now).toISOString(),
+    node: { id: "n", name: "n", version: null, commit: null, startedAt: new Date(now).toISOString() },
+    host: null, tools: { checkedAt: null, nextCheckAt: null, items: [] },
+    account: { provider: "claude", checkedAt: null, billing: { subscription: [], api: [] }, lastSession: null, windows: [], holds: [], accounts: [], lifted: [], dispatches: { lastHour: 0, last5h: 0, maxPerHour: null, maxPer5h: null, checkedAt: new Date(now).toISOString() } },
+    work: null, run,
+  } as NodeReport, now)
+
+  it("adds each window's burn and runway, rounded", async () => {
+    const s = (await sensor(true))!
+    expect(s.current.windows[0].forecast).toEqual({ status: "ok", burnPerHour: 30, hoursToLimit: 1, runsOutBeforeReset: true })
+    expect(text(s)).toContain("five hour 70% used")
+    expect(text(s)).toContain("burning 30 pts/h, full in 1 h (BEFORE the reset)")
+  })
+
+  it("says no more than the burn when it lasts to the reset", async () => {
+    const t = text((await sensor(false))!)
+    expect(t).toContain("burning 30 pts/h, full in 9 h")
+    expect(t).not.toContain("BEFORE")
+  })
+})

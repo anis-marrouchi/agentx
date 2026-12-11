@@ -54,6 +54,15 @@ A plain name runs `<name> --version`. Use the longer form for a program that pri
 3. For the same data as JSON, run `agentx node --json`, or open `/api/node` on the daemon (by default `http://localhost:18800/api/node`).
 4. **Chat:** ask one of your agents "What machine are you on?". It answers with the system name and the time it checked.
 5. **One agent's usage:** open `/api/node?agent=<agent id>&format=text`. A **This run** section shows the CLI, account and model that agent runs on, how much of its plan is used and when it resets. It also lists every other CLI: installed or not, signed in or not, its use and how old that reading is, and the model the agent would use there. When an agent calls `agentx_node`, it gets its own **This run** section. A CLI with no usage reader says "no reading" and why.
+6. **Will it last to the reset:** in the same **This run** section, each window also shows how fast it is being used up, for example `five hour 70% used, resets in 2 h, burning 30 pts/h, full in 1 h (BEFORE the reset)`. Until there are 15 minutes of readings it says `no burn yet (insufficient)`.
+
+## Warnings before a limit
+
+Every 5 minutes the daemon saves each account's plan readings: Claude Code, Codex and Antigravity, for the account in use and for any accounts you added. It keeps them for 8 days. From the last 3 hours of readings it works out how many percentage points of each window are used per hour.
+
+When an agent with a run going is on an account that will reach 100% before the window resets at that rate, the agent and `pm-agent` each get one notice at the start of their next run. The notice names the other account or CLI with the most room left. It skips accounts that are held, not read, read more than 30 minutes ago, or running out themselves, and it leaves 15 points on each account for the agents already using it. If no account qualifies, the notice says there is no safe fallback. The notice comes once per window: the next warning for that account comes only after the window resets.
+
+The notice recommends; it does not move the agent. Switching still happens the usual way, through the account switch and the CLI switch.
 
 ## If something is wrong
 

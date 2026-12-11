@@ -40,6 +40,8 @@ export interface UsageWindowPart {
   /** New runs use this account. */
   active: boolean
   signedOut?: boolean
+  /** Points per hour measured from the readings of the last hours (#3137); else the pace since the window began. */
+  burnPerHour?: number
 }
 
 /** One day's tokens, split by kind. */

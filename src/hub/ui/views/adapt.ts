@@ -83,7 +83,7 @@ export interface UsageAccountLike {
   name: string
   active: boolean
   signedOut?: true
-  rows: { window: string; utilization?: number; resetsAt?: number }[]
+  rows: { window: string; utilization?: number; resetsAt?: number; burnPerHour?: number }[]
 }
 
 /** Every window with a percentage and a reset, one row each. A window the
@@ -98,7 +98,7 @@ export function usageParts(accounts: UsageAccountLike[]): UsageWindowPart[] {
       const w = WINDOW[r.window]
       if (!w || r.utilization === undefined || !r.resetsAt) continue
       // "In use" once per account, on its first window.
-      out.push({ id: a.name + ":" + r.window, label: a.name + ", " + w.words, used: Math.min(1, Math.max(0, r.utilization)), startAt: r.resetsAt - w.ms, resetsAt: r.resetsAt, active: a.active && first })
+      out.push({ id: a.name + ":" + r.window, label: a.name + ", " + w.words, used: Math.min(1, Math.max(0, r.utilization)), startAt: r.resetsAt - w.ms, resetsAt: r.resetsAt, active: a.active && first, ...(r.burnPerHour !== undefined && { burnPerHour: r.burnPerHour }) })
       first = false
     }
   }

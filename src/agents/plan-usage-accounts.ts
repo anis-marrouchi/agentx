@@ -21,6 +21,7 @@ import { activeCliDir, CLI_PROVIDERS, DEFAULT_PROFILE, readCliAccounts, withCliA
 import { PlanUsageReader, readStoredLogin, type PlanUsageErrorKind, type PlanUsageReading, type PlanWindowReading } from "./claude-plan-usage"
 import { readCodexPlanUsageCached, type CodexPlanUsage } from "./codex-plan-usage"
 import { readCodexLoginState, type CodexLoginState } from "./codex-login"
+import { readAgyPlanUsageCached, type AgyPlanUsage } from "./antigravity-plan-usage"
 
 export interface AccountPlanReading {
   name: string
@@ -54,6 +55,8 @@ export interface AccountsReadDeps {
   codex?: (dir: string) => Promise<CodexPlanUsage | null>
   /** Whether a Codex folder has a login (codex-login.ts; tests pass a fake). */
   codexLogin?: (dir: string) => Promise<CodexLoginState>
+  /** An Antigravity account's `agy /usage`, cached 5 minutes per folder (tests pass a fake). */
+  agy?: (dir: string) => Promise<AgyPlanUsage | null>
   /**
    * session.planUsage.enabled, read per call so a settings change applies
    * without a restart. Off: no added Claude account is read, as the main
@@ -131,6 +134,7 @@ export async function readAccountsPlanUsage(deps: AccountsReadDeps = {}): Promis
   const make = deps.claudeReader ?? ((e: NodeJS.ProcessEnv) => new PlanUsageReader({ readLogin: () => readStoredLogin({ env: e }) }))
   const codex = deps.codex ?? ((dir: string) => readCodexPlanUsageCached(dir, now))
   const codexLogin = deps.codexLogin ?? readCodexLoginState
+  const agy = deps.agy ?? ((dir: string) => readAgyPlanUsageCached(dir, now))
   const enabled = deps.enabled ?? true
   const log = deps.log ?? (() => {})
   const out: AccountsPlanUsage = {}
@@ -152,7 +156,11 @@ export async function readAccountsPlanUsage(deps: AccountsReadDeps = {}): Promis
         dirByName.set(name, dir)
         return { name, active: false, ...(await readClaudeAccount(dir, withCliAccountEnv({ ...env }, [], as), now, make)) }
       }
-      // Antigravity has no plan reading (#2348 box 2: its bar item counts tokens).
+      // Antigravity: the same `agy /usage` the guard reads for the account in use (#3137).
+      if (p === "antigravity") {
+        const r = await agy(dir).catch((e) => { log(`[plan-usage] Antigravity account "${name}" not read: ${e?.message ?? e}`); return null })
+        return { name, active: false, ...(r && { windows: r.windows, readAt: r.readAt }) }
+      }
       if (p !== "codex") return { name, active: false }
       const [r, login] = await Promise.all([
         codex(dir).catch((e) => { log(`[plan-usage] Codex account "${name}" not read: ${e?.message ?? e}`); return null }),
