@@ -25,6 +25,10 @@ import type { MergePolicyGitHub, PolicyPullRequest } from "./merge-policy"
 // When the PR is merged, the time from the review pass to the merge is
 // written next to the cue, in `.agentx/quality/merge-ready.jsonl`, so the
 // before/after the item asks for can be measured.
+//
+// A head that `held` names a reason for (a Codex trial PR whose
+// `agentx/codex-gate` is not green, #2891) gets no cue: the pass is kept and
+// `release` sends the cue once the hold is gone on the same head.
 
 export type MergeReadyConfig = z.infer<typeof mergeReadyConfigSchema>
 
@@ -107,6 +111,8 @@ export interface MergeReadyDeps {
   isAgentLogin: (login: string) => boolean
   publish: (cue: PublishedCue) => void
   journal: MergeReadyJournal
+  /** Why this head may not merge yet; undefined when nothing holds it. */
+  held?: (repo: string, number: number, sha: string) => string | undefined
   now?: () => number
   log?: (msg: string) => void
 }
@@ -190,6 +196,16 @@ export class MergeReadyCue {
     return true
   }
 
+  /** The hold on a PR may be gone (its Codex gate turned green): send the
+   *  cue for a pass kept on the current head. */
+  async release(repo: string, number: number): Promise<boolean> {
+    if (!this.deps.config().enabled) return false
+    const p = this.passes.get(`${repo}#${number}`)
+    if (!p) return false
+    const pr = await this.deps.github.getPullRequest(repo, number)
+    return pr.headSha === p.sha ? this.passed(repo, pr, p.by, p.at) : false
+  }
+
   /** Record the pass; send the cue when the PR is Ready and this head has
    *  none yet. */
   private passed(repo: string, pr: PolicyPullRequest, by: string, at = this.now()): boolean {
@@ -197,6 +213,11 @@ export class MergeReadyCue {
     this.passes.set(key, { sha: pr.headSha, by, at })
     if (pr.state !== "open" || pr.draft) return false
     if (this.sent.get(key)?.sha === pr.headSha) return false
+    const hold = this.deps.held?.(repo, pr.number, pr.headSha)
+    if (hold) {
+      this.log(`${key}@${pr.headSha.slice(0, 7)}: pass by ${by} kept, no cue: ${hold}`)
+      return false
+    }
     const pass = { sha: pr.headSha, by, at }
     this.sent.set(key, pass)
     this.deps.publish({

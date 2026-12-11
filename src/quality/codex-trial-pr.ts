@@ -10,6 +10,12 @@ import type { CiCheck } from "./review-gate"
 // The status `agentx/codex-gate` is green only when CI passed and the
 // reviewer agent (on Claude, run here, so the author cannot write its own
 // approval) approved that commit.
+//
+// So the status can be a required check on main (Hakim's review of #3349):
+// while the trial is active, every other pull request the daemon sees gets
+// `agentx/codex-gate` = success, "not a Codex trial PR", the way
+// `agentx/merge-policy` passes edge-only PRs. The merge-ready cue holds a
+// trial PR until its gate is green on the head (`heldReason`).
 
 export const CODEX_GATE_CONTEXT = "agentx/codex-gate"
 export const CODEX_TRIAL_LABEL = "codex-trial"
@@ -29,6 +35,8 @@ export interface CodexTrialRow {
   /** The commit that touched UI files, if one did. */
   blockedSha: string | null
   changesAsked: boolean
+  /** The commit whose gate is green; any other head is held. */
+  greenSha: string | null
   /** Null while the PR is open, or when it was closed without a merge. */
   outcome: CodexTrialOutcome | null
   createdAt: number
@@ -44,6 +52,7 @@ export function ensureCodexTrialTable(db: Database.Database): void {
       codex_sha TEXT NOT NULL,
       blocked_sha TEXT,
       changes_asked INTEGER NOT NULL DEFAULT 0,
+      green_sha TEXT,
       outcome TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
@@ -55,7 +64,7 @@ export function ensureCodexTrialTable(db: Database.Database): void {
 function toRow(r: any): CodexTrialRow {
   return {
     repo: r.repo, number: r.number, agent: r.agent, codexSha: r.codex_sha, blockedSha: r.blocked_sha ?? null,
-    changesAsked: !!r.changes_asked, outcome: r.outcome ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
+    changesAsked: !!r.changes_asked, greenSha: r.green_sha ?? null, outcome: r.outcome ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
   }
 }
 
@@ -81,6 +90,8 @@ export interface CodexTrialDeps {
   github: CodexTrialGitHub
   review: (agentId: string, prompt: string, chatId: string) => Promise<{ content: string; error?: string }>
   log: (msg: string) => void
+  /** The gate turned green on this head: a held merge-ready cue may go. */
+  onGreen?: (repo: string, number: number, sha: string) => void
   now?: () => number
   sleep?: (ms: number) => Promise<void>
 }
@@ -107,6 +118,9 @@ export function revertedNumber(repo: string, body: string): number | null {
   return Number(m[2])
 }
 
+/** Pull request actions that put a new head up for a merge. */
+const HEAD_ACTIONS = new Set(["opened", "reopened", "synchronize", "ready_for_review"])
+
 const short = (s: string) => (s.length > 140 ? `${s.slice(0, 137)}...` : s)
 
 export class CodexTrialPRs {
@@ -126,7 +140,15 @@ export class CodexTrialPRs {
     return r ? toRow(r) : null
   }
 
-  private set(repo: string, number: number, column: "blocked_sha" | "changes_asked" | "outcome", value: string | number): void {
+  /** Why this head of a trial PR may not merge yet; undefined when it may
+   *  (not a trial PR, or its gate is green on this head). */
+  heldReason(repo: string, number: number, sha: string): string | undefined {
+    const row = this.get(repo, number)
+    if (!row || row.greenSha === sha) return undefined
+    return `a Codex trial PR: ${CODEX_GATE_CONTEXT} is not green on ${sha.slice(0, 8)}`
+  }
+
+  private set(repo: string, number: number, column: "blocked_sha" | "changes_asked" | "green_sha" | "outcome", value: string | number): void {
     this.deps.db.prepare(`UPDATE codex_trial_prs SET ${column} = ?, updated_at = ? WHERE repo = ? AND number = ?`)
       .run(value, this.now(), repo, number)
   }
@@ -207,7 +229,12 @@ export class CodexTrialPRs {
       const verdict = res.error ? null : readVerdict(res.content)
       // A push or a UI block while the review ran: this answer is stale.
       if ((await gh.getPullRequest(repo, number)).headSha !== sha || this.get(repo, number)?.blockedSha === sha) return
-      if (verdict === "approve") return await this.status(repo, sha, "success", `CI passed and ${s.reviewer} approved`)
+      if (verdict === "approve") {
+        await this.status(repo, sha, "success", `CI passed and ${s.reviewer} approved`)
+        this.set(repo, number, "green_sha", sha)
+        this.deps.onGreen?.(repo, number, sha)
+        return
+      }
       if (verdict === "changes") {
         this.set(repo, number, "changes_asked", 1)
         await gh.comment(repo, number, `Review by ${s.reviewer}: changes needed.\n\n${res.content}`)
@@ -227,7 +254,13 @@ export class CodexTrialPRs {
       if (undone !== null && this.get(e.repo, undone)) this.set(e.repo, undone, "outcome", "reverted")
     }
     const row = this.get(e.repo, e.number)
-    if (!row) return
+    if (!row) {
+      // Not a trial PR: pass the gate, so it can be required on main.
+      if (this.deps.settings()?.mode === "active" && HEAD_ACTIONS.has(e.action) && e.headSha) {
+        await this.status(e.repo, e.headSha, "success", "not a Codex trial PR")
+      }
+      return
+    }
     if (e.action === "closed") {
       if (e.merged && !row.outcome) {
         this.set(e.repo, e.number, "outcome", row.changesAsked || e.headSha !== row.codexSha ? "fixed" : "merged-clean")

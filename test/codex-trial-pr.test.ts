@@ -2,23 +2,27 @@ import Database from "better-sqlite3"
 import { describe, expect, it, vi } from "vitest"
 import { CodexTrialPRs, listCodexTrialPRs, readVerdict, revertedNumber, type CodexTrialDeps } from "../src/quality/codex-trial-pr"
 import { githubRepoOf } from "../src/quality/codex-trial-github"
+import { MergeReadyCue, type PublishedCue } from "../src/quality/merge-ready"
 
 // #2891: label, gate and count the pull requests the Codex trial made.
 const REPO = "acme/app"
 const settings = { mode: "active" as const, agents: ["coder"], uiWords: ["ui"], uiPaths: ["**/*.css"], reviewer: "reviewer" }
 
-function setup(over: { files?: string[]; checks?: { name: string; state: string }[]; reply?: string } = {}) {
+function setup(over: { files?: string[]; checks?: { name: string; state: string }[]; reply?: string; mode?: "off" | "shadow" | "active" } = {}) {
   const pr = { headSha: "aaa", state: "open", title: "Fix the parser" }
   const statuses: string[] = []
   const labels: string[] = []
   const comments: string[] = []
   const redo = vi.fn()
-  const review = vi.fn(async () => ({ content: over.reply ?? "Fine.\nVERDICT: APPROVE" }))
+  const reply = { text: over.reply ?? "Fine.\nVERDICT: APPROVE" }
+  const review = vi.fn(async () => ({ content: reply.text }))
+  const onGreen = vi.fn()
   const db = new Database(":memory:")
   let now = 0
   const deps: CodexTrialDeps = {
-    settings: () => settings,
+    settings: () => ({ ...settings, mode: over.mode ?? settings.mode }),
     db,
+    onGreen,
     review,
     log: () => {},
     now: () => now,
@@ -38,7 +42,7 @@ function setup(over: { files?: string[]; checks?: { name: string; state: string 
   const run = () => trial.onRun({ agentId: "coder", repo: REPO, branch: "fix/parser", redo })
   const event = (action: string, more: { merged?: boolean; number?: number; body?: string } = {}) =>
     trial.onPullRequest({ action, repo: REPO, number: 7, headSha: pr.headSha, merged: false, body: "", ...more })
-  return { pr, statuses, labels, comments, redo, review, db, run, event }
+  return { pr, statuses, labels, comments, redo, review, reply, onGreen, db, trial, run, event }
 }
 
 const outcome = (db: Database.Database) => listCodexTrialPRs(db)[0]?.outcome
@@ -116,10 +120,62 @@ describe("codex trial pull requests", () => {
     expect(outcome(t.db)).toBe("reverted")
   })
 
-  it("ignores pull requests the trial did not make", async () => {
+  it("passes the gate on pull requests the trial did not make, so it can be required", async () => {
     const t = setup()
+    await t.event("opened")
     await t.event("synchronize")
-    expect(t.statuses).toEqual([])
+    expect(t.statuses).toEqual(["aaa:success", "aaa:success"])
+    expect(t.review).not.toHaveBeenCalled()
+    expect(t.trial.heldReason(REPO, 7, "aaa")).toBeUndefined()
+    await t.event("closed", { merged: true })
+    expect(t.statuses).toHaveLength(2)
+  })
+
+  it("posts nothing on other pull requests unless the trial is active", async () => {
+    for (const mode of ["off", "shadow"] as const) {
+      const t = setup({ mode })
+      await t.event("opened")
+      expect(t.statuses).toEqual([])
+    }
+  })
+
+  it("holds a trial PR until its gate is green on the head", async () => {
+    const t = setup({ reply: "Bug.\nVERDICT: CHANGES" })
+    await t.run()
+    expect(t.trial.heldReason(REPO, 7, "aaa")).toContain("agentx/codex-gate")
+    expect(t.onGreen).not.toHaveBeenCalled()
+    t.reply.text = "VERDICT: APPROVE"
+    t.pr.headSha = "bbb"
+    await t.event("synchronize")
+    expect(t.statuses.at(-1)).toBe("bbb:success")
+    expect(t.trial.heldReason(REPO, 7, "bbb")).toBeUndefined()
+    expect(t.onGreen).toHaveBeenCalledWith(REPO, 7, "bbb")
+    // A later push is held again until its own review.
+    expect(t.trial.heldReason(REPO, 7, "ccc")).toBeDefined()
+  })
+
+  it("is not mergeable through the merge-ready cue while the gate is red or pending", async () => {
+    const t = setup({ checks: [{ name: "test", state: "failure" }] })
+    await t.run()
+    expect(t.statuses.at(-1)).toBe("aaa:failure")
+    const sent: PublishedCue[] = []
+    const head = { number: 7, headSha: "aaa", authorLogin: "acme-agentx", draft: false, state: "open", labels: ["codex-trial"] }
+    const cue = new MergeReadyCue({
+      config: () => ({ enabled: true, reviewers: ["pm-agent"] }),
+      github: { getPullRequest: async () => ({ ...head }), getReviews: async () => [] },
+      isAgentLogin: (l) => l === "acme-agentx",
+      publish: (c) => { sent.push(c) },
+      journal: { append: () => {}, load: () => [] },
+      held: (repo, n, sha) => t.trial.heldReason(repo, n, sha),
+    })
+    const pass = { action: "created", repo: REPO, number: 7, body: "PASS on `aaa0000`\n<!-- agentx:pm-agent -->", login: "acme-agentx", isPullRequest: true }
+    head.headSha = "aaa0000"
+    expect(await cue.onComment(pass)).toBe(false)
+    expect(sent).toEqual([])
+    // The gate goes green on that head: the kept pass now sends the cue.
+    t.trial["set"](REPO, 7, "green_sha", "aaa0000")
+    expect(await cue.release(REPO, 7)).toBe(true)
+    expect(sent).toHaveLength(1)
   })
 
   it("reads verdicts, reverts and remotes", () => {

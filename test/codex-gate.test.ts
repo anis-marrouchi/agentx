@@ -65,6 +65,14 @@ describe("config", () => {
     expect(join.mesh.delegation.coalesceSeconds).toBe(3600)
     expect(() => daemonConfigSchema.parse({ node: { id: "n", name: "n" }, mesh: { delegation: { coalesceSeconds: 3601 } } })).toThrow()
   })
+
+  it("default uiPaths block screens and leave API routes to Codex", () => {
+    const { uiPaths } = daemonConfigSchema.parse({ node: { id: "n", name: "n" } }).decisions.routing.codexTrial
+    expect(codexUiTouched([
+      "app/page.tsx", "src/app/jobs/layout.tsx", "src/components/Card.tsx", "components/ui/Button.tsx", "web/a.module.css",
+      "app/api/jobs/route.ts", "src/app/api/x/route.ts", "src/lib/a.ts",
+    ], uiPaths)).toEqual(["app/page.tsx", "src/app/jobs/layout.tsx", "src/components/Card.tsx", "components/ui/Button.tsx", "web/a.module.css"])
+  })
 })
 
 describe("readUiAnswer (#2891 Haiku UI check)", () => {

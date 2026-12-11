@@ -1644,7 +1644,7 @@ const decisionsConfigSchema = z.object({
       /** Paths a Codex diff may not touch: the PR gets `codex-ui-blocked`. */
       uiPaths: z.array(z.string()).default([
         "**/*.css", "**/*.scss", "**/tokens/**", "**/*tokens*.*", "**/tailwind.config.*",
-        "**/components/**/layout*", "src/hub/**", "app/**",
+        "**/components/**/*.tsx", "**/app/**/page.tsx", "**/app/**/layout.tsx", "src/hub/**",
       ]),
     }).default({}),
   }).default({}),

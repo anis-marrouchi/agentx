@@ -523,6 +523,8 @@ export class AgentXDaemon {
   /** Core vs edge paths (#1047); does nothing while
    *  quality.mergePolicy.enabled is false. */
   private mergePolicy?: MergePolicy
+  /** The Codex trial's pull requests (#2891); unset without a database. */
+  private codexTrial?: CodexTrialPRs
   private mergeReady?: MergeReadyCue
   private reviewLedger = new FileReviewLedger(reviewLedgerPath(), (m) => this.log(`[review-gate] ${m}`))
   private webrtc?: WebRtcSignalBroker
@@ -2193,6 +2195,8 @@ export class AgentXDaemon {
         if (!r.ok) this.log(`[merge-ready] event not published: ${r.error}`)
       },
       journal: new FileMergeReadyJournal(mergeReadyJournalPath(process.cwd()), (m) => this.log(`[merge-ready] ${m}`)),
+      // A Codex trial PR merges only once agentx/codex-gate is green (#2891).
+      held: (repo, number, sha) => this.codexTrial?.heldReason(repo, number, sha),
       log: (m) => this.log(`[merge-ready] ${m}`),
     })
   }
@@ -2267,6 +2271,9 @@ export class AgentXDaemon {
         return { content: res.content, error: res.error }
       },
       log,
+      onGreen: (repo, number) => {
+        void this.mergeReady?.release(repo, number).catch((e: any) => this.log(`[merge-ready] release failed: ${e?.message ?? e}`))
+      },
     })
     this.registry.onCodexTrialRun = ({ agentId, cwd, redo }) => {
       void branchOf(cwd)
@@ -5176,7 +5183,7 @@ export class AgentXDaemon {
       this.reviewGate = this.buildReviewGate(this.github)
       this.mergePolicy = this.buildMergePolicy(this.github)
       this.mergeReady = this.buildMergeReady(this.github)
-      const codexTrial = this.buildCodexTrial(this.github)
+      const codexTrial = this.codexTrial = this.buildCodexTrial(this.github)
       const cueFailed = (e: any) => this.log(`[merge-ready] check failed: ${e?.message ?? e}`)
       this.github.onPullRequestEvent((event) => {
         void codexTrial?.onPullRequest(event).catch((e: any) => this.log(`[codex-gate] check failed: ${e?.message ?? e}`))
