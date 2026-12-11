@@ -181,7 +181,7 @@ async function goalTool(args: Record<string, unknown>, deps: RequestToolDeps, ba
 
 /** One line per plan step. */
 export function describeSteps(steps: any[]): string[] {
-  return (steps ?? []).map((s) => `${s.idx}. ${s.name} (${s.agentId}, ${s.kind}) [${s.state}]${s.needsApproval ? ` approval: ${s.approval}` : ""}${waitsText(s)}`)
+  return (steps ?? []).map((s) => `${s.idx}. ${s.name} (${s.agentId}, ${s.kind}) [${s.state}]${s.dependsOn ? ` after: ${s.dependsOn.join(", ") || "nothing"}` : ""}${s.proofSchema ? ` proof: ${s.proofSchema}` : ""}${s.needsApproval ? ` approval: ${s.approval}` : ""}${waitsText(s)}`)
 }
 
 /** Returns the text the agent sees. Every refusal is text, never a throw. */
@@ -255,7 +255,8 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
         // 400, not quietly move the request to No project.
         ...(action === "project" && args.project !== undefined ? { project: args.project } : {}),
       }),
-      signal: AbortSignal.timeout(action === "done" ? DONE_TIMEOUT_MS : 10_000),
+      // A step done with a proof waits for its check too (#2150).
+      signal: AbortSignal.timeout(action === "done" || (action === "step" && args.proof) ? DONE_TIMEOUT_MS : 10_000),
     })
     const data = await res.json().catch(() => ({})) as any
     if (!res.ok) return `Error: ${data?.error || `HTTP ${res.status}`}`
@@ -265,7 +266,7 @@ export async function runRequestTool(args: Record<string, unknown>, deps: Reques
     const due = data.due ? `\n${describeDue(data.due)} Tell the requester this time.` : ""
     if (action === "accept" && data.plan) {
       return [
-        `Request ${r.id} is open with a plan of ${data.steps.length} steps.${serves} The daemon hands each step to its agent in order, nudges a step that goes quiet, and tells the owner when it is finished or blocked.`,
+        `Request ${r.id} is open with a plan of ${data.steps.length} steps.${serves} The daemon hands each step to its agent once the steps it depends on are finished (in order, unless a step has depends_on), nudges a step that goes quiet, and tells the owner when it is finished or blocked.`,
         ...describeSteps(data.steps),
         `Steps the owner approves get a decision card now; an approved message is sent by the daemon itself. Report your own steps with {action:"step", id:"${r.id}", step:<n>, status:"progress"|"done"|"blocked"}.`,
       ].join("\n") + due

@@ -4,11 +4,12 @@ import { CLOSED_STATES, firstLink, type RequestRecord, type RequestStore } from 
 import { isRefusedLink, normLink } from "./close-proof"
 import { checkUrl } from "./checkers/url"
 import type { ForgeCounter } from "./checkers/count"
-import { refreshCount } from "./plan-continue"
+import { moveRequest, refreshCount } from "./plan-continue"
 import { cardWords } from "./card-view"
 import { closingRecord, uncoveredText, type BeforeCloseCtx } from "./before-close"
 import { PLAN_BY, type OwnerVerdict } from "./owner-check"
-import { FINISHED_STEP_STATES, type PlanRecord, type PlanStep, type PlanStore } from "./plan-store"
+import { FINISHED_STEP_STATES, unmetDeps, type PlanRecord, type PlanStep, type PlanStore } from "./plan-store"
+import { matchProof } from "./proof-schemas"
 import type { WakeKind } from "@/jobs/wake"
 import {
   approvalCardInput, blockedText, dispatchText, MESSAGE_KIND, nudgeText, planEvidence, summaryText, type PlanSettings,
@@ -21,11 +22,14 @@ import {
 //      gets one decision card when the plan is new. A yes approves it (with
 //      the owner's edit of a message); a no skips it; an expired card
 //      blocks it.
-//   2. The current step (the first one not done or skipped):
+//   2. Every ready step (not done or skipped, and every step it depends
+//      on is; without depends_on, every earlier one), so several may be
+//      active at once (#2150):
 //        - a work step is handed to its owner agent as a turn, once;
 //        - a message step is sent by the daemon, once it is approved;
 //        - a step with a URL check is marked done when the address answers.
-//      A step that finishes here lets the next one start in the same check.
+//      A step that finishes here lets those waiting on it start in the
+//      same check. A blocked step holds only the steps that depend on it.
 //   3. Stall: a work step with no progress for its stall time gets a
 //      nudge, logged, up to maxNudges. One more stall and it is blocked.
 //   4. Blocked: the request needs attention. The requests check tells the
@@ -201,7 +205,7 @@ function restartStep(requests: RequestStore, plans: PlanStore, step: PlanStep, n
     state: "active", note: null, nudges: 0, lastNudgeAt: null, backoff: 0, notifiedAt: null, updatedAt: now,
     ...(redispatch ? { dispatchedAt: null } : {}),
   })
-  requests.progress(step.requestId, now)
+  moveRequest(requests, plans, step.requestId, now)
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
@@ -247,6 +251,8 @@ export function reportStep(
      *  not the agent moving the step: a reset there on every run would
      *  keep the step from ever being blocked (#2320 review C1). */
     keepNudges?: boolean
+    /** done only: the typed proof a step with a proof schema takes (#2150). */
+    proof?: unknown
   },
   now: number,
 ): string | null {
@@ -262,8 +268,14 @@ export function reportStep(
   const step = plans.step(input.requestId, input.step)
   if (!step) return `the plan of "${input.requestId}" has no step ${input.step}`
   if (step.agentId !== input.agentId && plan.createdBy !== input.agentId) return `step ${step.idx} belongs to ${step.agentId}`
-  const evidence = (input.evidence ?? "").trim()
+  let evidence = (input.evidence ?? "").trim()
   const note = (input.note ?? "").trim()
+  if (input.status === "done" && step.proofSchema) {
+    const matched = matchProof(step.proofSchema, input.proof)
+    if ("error" in matched) return matched.error
+    // The proof's own words come first: its link is the step's proof.
+    evidence = evidence && evidence !== matched.evidence ? `${matched.evidence} · ${evidence}` : matched.evidence
+  }
   // The step's first link is its proof (planDeliverables). The request's
   // home or its check's own issue proves nothing (refusedLinks), so a step
   // whose proof would be one of them is refused here, while it can still be
@@ -289,11 +301,13 @@ export function reportStep(
     return `step ${step.idx} is already ${step.state}` + (step.state === "done" ? ": to give it a new proof, report done again with evidence that starts with the new link" : "")
   }
   if (input.status === "done") {
+    const waits = unmetDeps(plans.steps(step.requestId), step)
+    if (waits.length) return `step ${step.idx} waits for step ${waits.map((w) => w.idx).join(", ")}: it cannot be finished before`
     if (!evidence) return `a finished step needs evidence: what shows "${step.doneWhen}"`
     if (step.kind === MESSAGE_KIND) return "the daemon sends a message step itself once the earlier steps are done"
     plans.updateStep(step.requestId, step.idx, { state: "done", evidence: evidence.slice(0, 1000), note: null, updatedAt: now })
     plans.event(step.requestId, step.idx, "done", `${input.agentId}: ${evidence}`, now)
-    requests.progress(step.requestId, now)
+    moveRequest(requests, plans, step.requestId, now)
     return null
   }
   if (input.status === "blocked") {
@@ -356,7 +370,7 @@ export function ownerStepAction(
     plans.updateStep(step.requestId, step.idx, { state: "done", evidence: detail || "marked done by the owner", note: null, updatedAt: now })
     plans.event(step.requestId, step.idx, "done", `owner${detail ? `: ${detail}` : ""}`, now)
   }
-  requests.progress(step.requestId, now)
+  moveRequest(requests, plans, step.requestId, now)
   return null
 }
 
@@ -389,7 +403,7 @@ export function reassignStep(
   })
   const note = (input.note ?? "").trim()
   plans.event(step.requestId, step.idx, "reassigned", `${step.agentId} → ${to} (by ${input.by})${note ? `: ${note}` : ""}`, now)
-  if (step.state === "blocked" && handOver) requests.progress(step.requestId, now)
+  if (step.state === "blocked" && handOver) moveRequest(requests, plans, step.requestId, now)
   else requests.touch(step.requestId, now)
   return null
 }
@@ -483,7 +497,7 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
       const evidence = `sent to ${s.toChannel} chat ${s.toChat} at ${new Date(now).toISOString().slice(0, 16).replace("T", " ")} UTC`
       plans.updateStep(r.id, s.idx, { state: "done", evidence, updatedAt: now })
       plans.event(r.id, s.idx, "sent", evidence, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       result.sent++
       log(`[plans] ${r.id} step ${s.idx}: message ${evidence}`)
       return true
@@ -505,7 +519,7 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
     if (res.verdict === "met") {
       plans.updateStep(r.id, s.idx, { state: "done", evidence: res.detail, updatedAt: now })
       plans.event(r.id, s.idx, "done", `check: ${res.detail}`, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       return true
     }
     // Not live yet, or not reachable: the step stays as it is.
@@ -517,7 +531,7 @@ async function advance(deps: PlanSweepDeps, r: RequestRecord, steps: PlanStep[],
     if (res?.verdict === "met") {
       plans.updateStep(r.id, s.idx, { state: "done", evidence: res.detail, updatedAt: now })
       plans.event(r.id, s.idx, "done", `check: ${res.detail}`, now)
-      requests.progress(r.id, now)
+      moveRequest(requests, plans, r.id, now)
       return true
     }
     if (res?.verdict === "unverifiable") log(`[plans] ${r.id} step ${s.idx}: count check failed: ${res.detail}`)
@@ -596,10 +610,13 @@ async function followPlan(deps: PlanSweepDeps, plan: PlanRecord, now: number, re
   }
   await tellReassigned(deps, r, now)
   settleApprovals(deps, r, plans.steps(r.id), now)
+  // Every step whose dependencies are finished is advanced, once per check
+  // (#2150). advance() returns true when it finished the step, which may
+  // free others, so the steps are read again.
+  const visited = new Set<number>()
   for (let guard = 0; guard <= 2 * plans.steps(r.id).length; guard++) {
     const steps = plans.steps(r.id)
-    const current = steps.find((s) => !isFinished(s))
-    if (!current) {
+    if (steps.every(isFinished)) {
       // Read again: advance() awaited, so `r` may be stale (#2047 review B3).
       const fresh = requests.get(r.id)
       if (!fresh || CLOSED_STATES.includes(fresh.state as any)) {
@@ -634,7 +651,10 @@ async function followPlan(deps: PlanSweepDeps, plan: PlanRecord, now: number, re
       }
       return
     }
-    if (!(await advance(deps, r, steps, current, now, result))) return
+    const next = steps.find((s) => !isFinished(s) && !visited.has(s.idx) && unmetDeps(steps, s).length === 0)
+    if (!next) return
+    visited.add(next.idx)
+    await advance(deps, r, steps, next, now, result)
   }
 }
 

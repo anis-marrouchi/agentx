@@ -11,13 +11,42 @@ A plan is part of [open requests](./open-requests.md), so open requests must be 
 1. You ask an agent for work that takes two or more steps.
 2. The agent takes the request on and writes a **plan**: the steps in order. Each step has a name, an **owner** (the agent that does it) and a **done check** (what proves the step is finished, like "pull request merged" or "the site shows version 2.4.1").
 3. Some steps need your yes before they run. By default these are **message** steps: a message the daemon sends for you, for example to a client. When the plan is made, each of these steps raises one [decision card](../dashboard/approvals.md). The message is on the card and you can edit it before you say yes.
-4. The steps run one after the other. When a step starts, the daemon gives it to its owner agent. The agent reports progress, and reports the step as done with the proof. When the agent is busy, the hand-off waits in its queue. Just before it runs, the daemon checks the step again. If the step is done, skipped or blocked by then, or a running session of the same agent has already reported progress on it, the hand-off does not run. The plan's log shows `dropped` with the step and the reason. When the hand-off was dropped because of reported progress, the step still waits for its done report: the next plan turn (when the agent's turn ends) or the nudge after 30 minutes (point 7) asks for it.
+4. The steps run one after the other, unless the plan says some can [run side by side](#steps-side-by-side). When a step starts, the daemon gives it to its owner agent. The agent reports progress, and reports the step as done with the proof. When the agent is busy, the hand-off waits in its queue. Just before it runs, the daemon checks the step again. If the step is done, skipped or blocked by then, or a running session of the same agent has already reported progress on it, the hand-off does not run. The plan's log shows `dropped` with the step and the reason. When the hand-off was dropped because of reported progress, the step still waits for its done report: the next plan turn (when the agent's turn ends) or the nudge after 30 minutes (point 7) asks for it.
 5. A step can carry an address to check. The daemon reads that address every minute and marks the step done as soon as it answers (and shows the expected text, when one is given). Only public addresses are read: an address on this computer or its local network, such as `localhost` or `192.168.1.10`, is never opened, so such a step is reported as done by its agent instead. This daemon's own address (for example its `/health`) and the mesh peers' addresses are read, on their exact port only.
 6. When the steps before an approved message are done, the daemon sends the message itself. It does not ask you again.
 7. When a step shows no progress for a while (30 minutes by default), the daemon **nudges** its agent: it reminds the agent of the step and asks for a report. Every nudge is written to the plan's log. A nudge that has to wait (the agent is busy on the same request, or the computer has no room) is checked again just before it runs, like a hand-off in point 4: when the request was closed or the step finished meanwhile, it does not run, and the plan's log shows `dropped` with the reason. After the last nudge (3 by default), the step counts as **blocked**. When the agent reports new progress (words that differ from its last report), the nudges count from zero again. The plan's log marks that report with **(nudges reset from N)**, where N is how many nudges the step had. A report that only repeats the last one keeps the count, so a step that has stopped moving is still blocked. Nudges back off: when the agent only answers a nudge (a report within an hour of it), the next nudge waits 60 quiet minutes, then 120, then at most 240. A progress report the agent makes on its own, with no nudge in the hour before, ends the back-off, and the next nudge comes after the usual 30 minutes again.
 8. You hear about a plan only twice at most: once when a step is blocked and needs you, and once at the end, with one summary of every step and its proof. Then the request closes as done.
 
 Plans are on as soon as open requests are on. Agents make a plan only for work of two or more steps. One-step work stays an ordinary request.
+
+## Steps side by side
+
+A step can name the earlier steps it waits for, with `depends_on`. It starts as soon as those are done or skipped, so several steps can be in progress at once, each with its own agent.
+
+```json
+[
+  { "name": "Write the fix", "done": "pushed" },
+  { "name": "Run the tests", "done": "tests pass", "agent": "qa", "depends_on": [1], "proof": "test-pass@1" },
+  { "name": "Update the docs", "done": "page updated", "agent": "writer", "depends_on": [1] },
+  { "name": "Merge", "done": "merged", "depends_on": [2, 3], "proof": "pr-merged@1" }
+]
+```
+
+- Without `depends_on`, a step waits for every earlier step.
+- `[]` means the step waits for nothing.
+- A step cannot be marked done before the steps it waits for.
+- A blocked step holds only the steps that wait for it. The others go on. The plan finishes when every step is done or skipped.
+
+## Ask for a proof of a set shape
+
+A step with `proof` is marked done only with a proof that matches. Anything else is refused, and the answer names what is wrong.
+
+| `proof` | The done report carries | Checked |
+| --- | --- | --- |
+| `pr-merged@1` | `proof: {kind: "link", url: "<pull or merge request>"}` | The daemon opens the link and looks for it merged. This follows `requests.proofCheck.mode`: `block` refuses, `warn` records the proof as unverified, `off` does not look. |
+| `test-pass@1` | `proof: {kind: "test", passed: 12, failed: 0, command: "npm test"}` | `passed` is 1 or more, `failed` is 0, `command` is at most 300 characters. |
+
+A message step, or a step with a `check`, takes no `proof`: the daemon finishes it itself.
 
 ## Keep a moving step going
 
@@ -40,7 +69,7 @@ agentx config set requests.plans.continue.maxTurnsPerDay 10
 agentx config set requests.plans.continue.maxCostUsdPerDay 5
 ```
 
-A plan follows one chain of steps. To work through a list of issues with several agents at once, the lead runs them as a sprint instead: see [Run a sprint in lanes](./sprint-lanes.md).
+A plan follows the steps of one request. To work through a list of issues with several agents at once, the lead runs them as a sprint instead: see [Run a sprint in lanes](./sprint-lanes.md).
 
 ## Plan before starting
 
