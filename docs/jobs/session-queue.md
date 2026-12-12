@@ -165,6 +165,23 @@ Each run is one row:
 
 Select a row, or move to it with Tab and press **Enter**, to open the run's own page, where you can watch and steer it. A run that is still waiting has not started, so its row opens the request it works on, or the agent's chat when it has none.
 
+![Queue showing who asked for each run, its issue, step and start time](/screenshots/queue/light-1180.png)
+
+<details>
+<summary>See the Queue on other screens and in dark mode</summary>
+
+![Queue in light mode at 1440 pixels](/screenshots/queue/light-1440.png)
+
+![Queue in dark mode at 1440 pixels](/screenshots/queue/dark-1440.png)
+
+![Queue in dark mode at 1180 pixels](/screenshots/queue/dark-1180.png)
+
+![Queue in light mode at 390 pixels](/screenshots/queue/light-390.png)
+
+![Queue in dark mode at 390 pixels](/screenshots/queue/dark-390.png)
+
+</details>
+
 ## If something is wrong
 
 - **Work waits a long time.** Run `agentx queue` and read the "held by" line under each waiting item. If swap stays high long after the machine is quiet, raise `admission.maxSwapUsedMB`.

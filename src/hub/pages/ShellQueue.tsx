@@ -98,7 +98,7 @@ function Incidents({ incidents, error, onRetry, nameOf, now }: { incidents?: Inc
 function RowLink({ r, when }: { r: QueueWaiting | QueueRunning; when: string }) {
   const at = Date.parse(when)
   return (
-    <a href={rowHref(r)} data-slot="queue-open" title={Number.isFinite(at) ? `${runTitle(r)}\n${stamp(at)}` : runTitle(r)} className="truncate text-[13px] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
+    <a href={rowHref(r)} data-slot="queue-open" title={Number.isFinite(at) ? `${runTitle(r)}\n${stamp(at)}` : runTitle(r)} className="truncate text-[13px] after:absolute after:inset-0 focus-visible:shadow-none focus-visible:outline-none focus-visible:after:ring-[3px] focus-visible:after:ring-inset focus-visible:after:ring-ring/50">
       {runTitle(r)}
     </a>
   )
