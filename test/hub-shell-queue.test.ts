@@ -9,7 +9,7 @@ import { parseHash } from "../src/hub/router"
 import { shellPane } from "../src/hub/tasks"
 import { hubMenuCatalog } from "../src/daemon/ui/pages/wall"
 import { SideMenu } from "../src/hub/shell/SideMenu"
-import { heldWords, incidentOwnerWords, incidentsInOrder, openIncidentCount, queueHolds, runTitle, waitedWords, type QueueIncident, type QueueReply } from "../src/hub/queue"
+import { heldWords, incidentOwnerWords, incidentsInOrder, openIncidentCount, queueHolds, rowHref, runTitle, shortHome, sinceWords, waitedWords, type QueueIncident, type QueueReply } from "../src/hub/queue"
 import { QueueBody } from "../src/hub/pages/ShellQueue"
 import { TooltipProvider } from "../src/hub/ui"
 import { resolveHubLayout } from "../src/hub/layout"
@@ -27,7 +27,7 @@ const reply = (o: Partial<QueueReply> = {}): QueueReply => ({
 
 const waiting = (id: string, o: Partial<QueueReply["waiting"][number]> = {}): QueueReply["waiting"][number] => ({
   position: 1, id, agentId: "devops-agent", channel: "whatsapp", chatId: null, priority: "normal", class: null,
-  label: "Restart the mail relay", waitingSeconds: 3900, blockedBy: ["disk: 800 MB free, needs 2048 MB"], ...o,
+  label: "Restart the mail relay", queuedAt: "2026-12-09T13:55:00.000Z", waitingSeconds: 3900, blockedBy: ["disk: 800 MB free, needs 2048 MB"], ...o,
 })
 
 describe("Queue in the menu", () => {
@@ -72,8 +72,52 @@ describe("the queue in plain words", () => {
     expect(queueHolds(reply())).toEqual([])
     expect(queueHolds(reply({ gate: { open: false, reasons: ["disk: 800 MB free, needs 2048 MB"] } }))).toEqual(["Not enough free disk (800 MB free, needs 2048 MB)"])
   })
-  it("names a run with no label by where it came from", () => {
-    expect(runTitle({ label: "", channel: "telegram" })).toBe("A telegram run")
+  it("never names a run by its channel", () => {
+    expect(runTitle({ label: " Restart the mail relay " })).toBe("Restart the mail relay")
+    expect(runTitle({ label: "" })).toBe("A run with no headline")
+  })
+  it("says since when, with the day when it was not today", () => {
+    expect(sinceWords(now - 600_000, now)).toMatch(/^since \d\d:\d\d$/)
+    expect(sinceWords(now - 3 * 86_400_000, now)).toMatch(/^since 6 Dec \d\d:\d\d$/)
+  })
+  it("names an issue or PR in short", () => {
+    expect(shortHome("acme/shop#12")).toBe("shop#12")
+    expect(shortHome("shop!7")).toBe("shop!7")
+  })
+})
+
+describe("where a row goes", () => {
+  it("a started run opens its own view", () => {
+    expect(rowHref({ agentId: "devops-agent", runId: "t-1", requestId: "r-1" })).toBe("#page=task&task=t-1&agent=devops-agent&node=")
+  })
+  it("a waiting run opens the request it works on, else the agent's chat", () => {
+    expect(rowHref({ agentId: "devops-agent", requestId: "r-1" })).toContain("r-1")
+    expect(rowHref({ agentId: "devops-agent" })).toBe("#page=home&agent=devops-agent")
+  })
+})
+
+describe("a row says what the run is", () => {
+  const run = (o: Partial<QueueReply["running"][number]> = {}): QueueReply["running"][number] => ({
+    id: "x1", agentId: "devops-agent", channel: "a2a", priority: "normal", class: null,
+    label: "Fix the checkout total", startedAt: "2026-12-09T14:48:00.000Z",
+    runId: "t-1", requester: "pm-agent", home: { ref: "acme/shop#12", url: "https://github.com/acme/shop/issues/12" }, step: "Run the tests", ...o,
+  } as QueueReply["running"][number])
+
+  it("headline as the link, then agent, requester, home, step and start", () => {
+    const out = html(createElement(QueueBody, { q: reply({ running: [run()] }), now }))
+    expect(out).toMatch(/<a href="#page=task&amp;task=t-1&amp;agent=devops-agent&amp;node=" data-slot="queue-open"[^>]*>Fix the checkout total<\/a>/)
+    expect(out).toContain("asked by pm-agent")
+    expect(out).toContain('href="https://github.com/acme/shop/issues/12"')
+    expect(out).toContain("shop#12")
+    expect(out).toContain("Run the tests")
+    expect(out).toContain("12 min")
+    expect(out).toMatch(/since \d\d:\d\d/)
+  })
+  it("leaves out what is not known, and a home with no link is text", () => {
+    const out = html(createElement(QueueBody, { q: reply({ running: [run({ requester: undefined, step: undefined, home: { ref: "shop#12" } })] }), now }))
+    expect(out).not.toContain("asked by")
+    expect(out).toContain("shop#12")
+    expect(out).not.toContain("target=\"_blank\"")
   })
 })
 
@@ -98,7 +142,10 @@ describe("the pane's states", () => {
     expect(out).toContain("devops-agent")
     expect(out).toContain("1 h 5 min")
     expect(out).toContain("Not enough free disk")
-    expect(out).toContain("A telegram run")
+    expect(out).toContain("A run with no headline")
+    expect(out).not.toContain("telegram")
+    expect(out).toContain("since ")
+    expect(out).toContain('href="#page=home&amp;agent=devops-agent"')
     expect(out).toContain("Waiting its turn")
   })
 })
