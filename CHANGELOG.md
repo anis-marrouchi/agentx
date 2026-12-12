@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.433.0](https://github.com/anis-marrouchi/agentx/compare/v0.432.0...v0.433.0) (2026-12-12)
+
+
+### Features
+
+* **notify:** agents write into their app chats; record desktop presence ([#3375](https://github.com/anis-marrouchi/agentx/issues/3375)) ([4f16159](https://github.com/anis-marrouchi/agentx/commit/4f16159ded882974ff390b840fbfc52c15e40dc4))
+* **voice:** offer local Whisper in Voice settings with Mac installation help ([#3377](https://github.com/anis-marrouchi/agentx/issues/3377)) ([8a4460e](https://github.com/anis-marrouchi/agentx/commit/8a4460e49dd6e6ea199c4ffd1819d4b364e1c0a6))
+
 ## [0.432.0](https://github.com/anis-marrouchi/agentx/compare/v0.431.0...v0.432.0) (2026-12-11)
 
 
