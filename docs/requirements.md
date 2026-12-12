@@ -175,12 +175,14 @@ This is an optional local transcription setup for Apple Silicon. It needs Python
 
    ```sh
    mkdir -p ~/.local/bin
+   if [ ! -e ~/.local/bin/mlx_whisper ] && [ ! -L ~/.local/bin/mlx_whisper ]; then
    cat > ~/.local/bin/mlx_whisper <<'SH'
    #!/bin/sh
    export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
    exec "$HOME/.agentx/whisper-env/bin/mlx_whisper" "$@"
    SH
    chmod +x ~/.local/bin/mlx_whisper
+   fi
    ~/.local/bin/mlx_whisper --help
    ```
 
