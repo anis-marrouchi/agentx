@@ -41,7 +41,7 @@ export function runtimeGuardCommand(agentId: string, kind: RuntimeGuardKind, roo
 
 /** One tool call, in Claude Code's PreToolUse names. */
 export interface GuardCall {
-  tool: "Bash" | "Write" | "Edit" | "Read" | "Grep"
+  tool: "Bash" | "Write" | "Edit" | "Read" | "Grep" | `mcp__${string}`
   input: Record<string, unknown>
   cwd?: string
 }

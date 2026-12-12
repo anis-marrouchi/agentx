@@ -26,8 +26,9 @@ interface Options {
 }
 /** One call Codex asks to run, in Claude Code's PreToolUse names. */
 export interface CodexGuardCall {
-  tool: "Bash" | "Write"
-  input: { command?: string; file_path?: string }
+  /** Bash, Write, or an MCP tool as `mcp__<server>__<tool>`. */
+  tool: "Bash" | "Write" | `mcp__${string}`
+  input: Record<string, unknown>
   cwd: string
 }
 interface Result {
@@ -40,6 +41,10 @@ interface Result {
   error?: string
   duration: number
 }
+/** Codex runs commands in the login shell, zsh on a Mac, where `path` is
+ *  PATH as an array: `for path in ...` left every later command "not found"
+ *  (9 of 10 such failures, 2026-12-12). Sent once per new thread. */
+export const SHELL_NOTE = "Commands run in zsh. Never name a shell variable `path` (zsh ties it to PATH); use `p` or `item`."
 /** Only this error permits CLI fallback: no turn has been submitted. */
 export class CodexUnavailable extends Error {}
 type Spawn = (options: Options) => ChildProcessWithoutNullStreams
@@ -124,6 +129,20 @@ export function codexGuardCalls(
     if (typeof p?.command !== "string" || !p.command.trim()) return { tool: "Bash", calls: [], reason: "Codex did not say which command" }
     return { tool: "Bash", calls: [{ tool: "Bash", input: { command: p.command }, cwd: p.cwd || cwd }] }
   }
+  // Under approvalPolicy "untrusted" Codex asks before an MCP tool runs that
+  // does not say it is read-only. Unanswered, it reported "user rejected MCP
+  // tool call" (agentx_workflow, 2026-12-12). The guard checks it under the
+  // name Claude Code uses, so both runtimes follow one policy.
+  if (method === "mcpServer/elicitation/request") {
+    const meta = p?._meta
+    if (meta?.codex_approval_kind !== "mcp_tool_call") return { tool: "MCP", calls: [], reason: "only a person can answer this; AgentX runs unattended" }
+    const server = typeof p?.serverName === "string" ? p.serverName : ""
+    const tool = typeof meta.tool_name === "string" ? meta.tool_name : ""
+    if (!server || !tool) return { tool: "MCP", calls: [], reason: "Codex did not say which tool" }
+    const input = meta.tool_params && typeof meta.tool_params === "object" ? meta.tool_params : {}
+    const name = `mcp__${server}__${tool}` as const
+    return { tool: name, calls: [{ tool: name, input, cwd }] }
+  }
   if (method === "item/fileChange/requestApproval") {
     const paths = changePaths.get(p?.itemId) ?? []
     if (!paths.length) return { tool: "Write", calls: [], reason: "Codex did not say which files" }
@@ -164,6 +183,16 @@ export class CodexProcessPool {
       this.entries.delete(o.key)
       entry = undefined
     }
+    // A thread has one writer. An idle process of another chat that still
+    // holds the thread we resume makes Codex refuse ("already has an active
+    // writer"), so let it go first.
+    if (o.resume && !o.fresh) {
+      for (const [key, other] of this.entries) {
+        if (key === o.key || other.connection.busy || other.connection.threadId !== o.resume) continue
+        other.connection.close()
+        this.entries.delete(key)
+      }
+    }
     const reused = !!entry
     if (!entry) {
       if (this.entries.size >= this.capacity) {
@@ -203,8 +232,21 @@ export class CodexProcessPool {
       }
       const params = { cwd: o.cwd, model: o.model, approvalPolicy: o.guard ? "untrusted" : "never",
         sandbox: o.bypass ? "danger-full-access" : "workspace-write" }
-      const thread = await c.rpc(o.resume && !o.fresh ? "thread/resume" : "thread/start",
-        { ...params, ...(o.resume && !o.fresh ? { threadId: o.resume } : {}) })
+      let thread: any
+      if (o.resume && !o.fresh) {
+        try { thread = await c.rpc("thread/resume", { ...params, threadId: o.resume }) }
+        catch (e: any) {
+          // The saved thread is gone (no rollout: another account or a
+          // cleaned Codex home) or held by a process outside this pool.
+          // Retrying it fails every turn, so start a new thread; its ID
+          // replaces the saved one when the turn succeeds. A dead process
+          // fails thread/start too and is still reported as unavailable.
+          if (c.dead) throw e
+          o.onEvent?.({ type: "codex.resume_failed", threadId: o.resume, reason: e.message })
+          process.stderr.write(`[codex-process] resume of ${o.resume} failed (${e.message}); starting a new thread\n`)
+        }
+      }
+      thread ??= await c.rpc("thread/start", { ...params, developerInstructions: SHELL_NOTE })
       threadId = thread.thread.id
       c.threadId = threadId
       clearTimeout(startup)
@@ -217,18 +259,22 @@ export class CodexProcessPool {
         const ask = codexGuardCalls(method, p, changePaths, o.cwd)
         if (!ask) return undefined
         return (async () => {
+          // An MCP approval is an elicitation and wants its own answer shape.
+          const answer = (accept: boolean) => method === "mcpServer/elicitation/request"
+            ? { action: accept ? "accept" : "decline", content: accept ? {} : null, _meta: null }
+            : { decision: accept ? "accept" : "decline" }
           for (const call of ask.calls) {
             const verdict = await o.guard!(call)
             if (!verdict.allow) {
               o.onEvent?.({ type: "codex.guard_refused", tool: call.tool, reason: verdict.reason })
-              return { decision: "decline" }
+              return answer(false)
             }
           }
           if (!ask.calls.length && !ask.accept) {
             o.onEvent?.({ type: "codex.guard_refused", tool: ask.tool, reason: ask.reason })
-            return { decision: "decline" }
+            return answer(false)
           }
-          return { decision: "accept" }
+          return answer(true)
         })()
       }
       const completed = new Promise<void>((resolve, reject) => {

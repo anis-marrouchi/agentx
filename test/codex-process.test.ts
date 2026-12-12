@@ -5,6 +5,7 @@ import { CodexProcessPool, CodexUnavailable } from "../src/agents/codex-process"
 
 function fixture(mode = "ok") {
   let spawned = 0
+  let killed = 0
   const requests: any[] = []
   const launch = () => {
     spawned++
@@ -12,7 +13,7 @@ function fixture(mode = "ok") {
     child.stdout = new PassThrough()
     child.stderr = new PassThrough()
     child.exitCode = null
-    child.kill = () => { child.exitCode = 0; child.emit("exit", 0) }
+    child.kill = () => { if (child.exitCode === null) killed++; child.exitCode = 0; child.emit("exit", 0) }
     const send = (v: any) => child.stdout.write(JSON.stringify(v) + "\n")
     child.stdin = new Writable({ write(data, _, done) {
       const m = JSON.parse(data.toString())
@@ -21,6 +22,13 @@ function fixture(mode = "ok") {
         if (!m.id) return
         if (mode === "init-error" && m.method === "initialize") { child.emit("exit", 1); return }
         if (m.method === "turn/start" && mode === "turn-error") { child.emit("exit", 1); return }
+        // The two resume errors Codex sent in production (2026-12-12).
+        if (m.method === "thread/resume" && mode === "resume-lost") {
+          send({ id: m.id, error: { code: -32600, message: `no rollout found for thread id ${m.params.threadId}` } }); return
+        }
+        if (m.method === "thread/resume" && mode === "resume-locked") {
+          send({ id: m.id, error: { code: -32600, message: `thread ${m.params.threadId} already has an active writer` } }); return
+        }
         send({ id: m.id, result: m.method.startsWith("thread/") ? { thread: { id: m.params.threadId || "thread-new" } } : {} })
         if (m.method === "turn/start" && mode === "slow") {
           setTimeout(() => {
@@ -51,7 +59,7 @@ function fixture(mode = "ok") {
   }
   const pool = new CodexProcessPool(launch, 2, 10)
   const options = { key: "agent/chat", cwd: "/tmp", env: {}, args: [], bypass: false, prompt: "test", timeoutMs: 2000 }
-  return { pool, options, requests, spawned: () => spawned }
+  return { pool, options, requests, spawned: () => spawned, killed: () => killed }
 }
 
 describe("Codex persistent processes", () => {
@@ -65,6 +73,9 @@ describe("Codex persistent processes", () => {
       expect(f.requests.find(r => r.method === "thread/resume").params.threadId).toBe("thread-new")
       await f.pool.run(f.options)
       expect(f.requests.filter(r => r.method === "thread/start")).toHaveLength(2)
+      // The zsh note goes with a new thread only, never with a resume.
+      expect(f.requests.find(r => r.method === "thread/start").params.developerInstructions).toMatch(/`path`/)
+      expect(f.requests.find(r => r.method === "thread/resume").params.developerInstructions).toBeUndefined()
     } finally { f.pool.stop() }
   })
   it("isolates chats and rotates on permission, model, environment and fresh-session changes", async () => {
@@ -77,6 +88,30 @@ describe("Codex persistent processes", () => {
       await f.pool.run({ ...f.options, env: { AGENTX_CHAT_ID: "changed" } })
       await f.pool.run({ ...f.options, fresh: true })
       expect(f.spawned()).toBe(6)
+    } finally { f.pool.stop() }
+  })
+  it("starts a fresh thread when the saved thread cannot be resumed", async () => {
+    for (const mode of ["resume-lost", "resume-locked"]) {
+      const f = fixture(mode)
+      const events: any[] = []
+      try {
+        const result = await f.pool.run({ ...f.options, resume: "thread-gone", onEvent: (e) => events.push(e) })
+        expect(result.error).toBeUndefined()
+        expect(result.content).toBe("hello")
+        // The new thread replaces the stale one in the saved session.
+        expect(result.codexSessionId).toBe("thread-new")
+        expect(f.requests.map(r => r.method).filter(m => m?.startsWith("thread/"))).toEqual(["thread/resume", "thread/start"])
+        expect(events.find(e => e.type === "codex.resume_failed")).toMatchObject({ threadId: "thread-gone" })
+      } finally { f.pool.stop() }
+    }
+  })
+  it("releases the thread from another idle chat before resuming it", async () => {
+    const f = fixture()
+    try {
+      await f.pool.run({ ...f.options, key: "first" })
+      await f.pool.run({ ...f.options, key: "second", resume: "thread-new" })
+      expect(f.killed()).toBe(1)
+      expect(f.spawned()).toBe(2)
     } finally { f.pool.stop() }
   })
   it("allows fallback only before turn submission", async () => {
