@@ -59,7 +59,7 @@ describe("the guard hook runner", () => {
 
 /** A fake `codex app-server` that, on turn/start, starts a file change and
  *  asks to run `cmd` and to apply that change, then records the answers. */
-function codexFixture(cmd: string, file: string) {
+function codexFixture(cmd: string, file: string, mcpTool?: string) {
   const requests: any[] = []
   const launch = () => {
     const child: any = new EventEmitter()
@@ -85,6 +85,12 @@ function codexFixture(cmd: string, file: string) {
         await ask(9001, "item/commandExecution/requestApproval", { itemId: "c1", command: cmd, cwd: "/w" })
         await ask(9002, "item/fileChange/requestApproval", { itemId: "f1" })
         await ask(9003, "item/permissions/requestApproval", { itemId: "p1" })
+        // The shape Codex 0.177 sent for agentx_workflow (2026-12-12).
+        if (mcpTool) await ask(9004, "mcpServer/elicitation/request", {
+          serverName: "agentx", environmentId: null, mode: "form", message: `Allow the agentx MCP server to run tool "${mcpTool}"?`,
+          requestedSchema: { type: "object", properties: {} },
+          _meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: mcpTool, tool_params: { action: "match", request: "probe" } },
+        })
         send({ method: "turn/completed", params: { threadId: "t1", turn: { status: "completed" } } })
       })
       done()
@@ -129,6 +135,26 @@ describe("Codex runs ask the guard before each command and file change", () => {
       expect(f.requests.find((r) => r.method === "thread/start").params.approvalPolicy).toBe("never")
       expect(f.answer(9001).error).toBeDefined()
     } finally { f.pool.stop() }
+  })
+
+  it("asks the guard before an MCP tool runs, under its Claude Code name", async () => {
+    const seen: any[] = []
+    const mcpGuard = async (call: any) => { seen.push(call); return { allow: call.tool !== "mcp__agentx__agentx_forbidden", reason: "no" } }
+    const allowed = codexFixture("ls", "/w/a", "agentx_workflow")
+    const refused = codexFixture("ls", "/w/a", "agentx_forbidden")
+    try {
+      await allowed.pool.run({ ...base, guard: mcpGuard })
+      expect(allowed.answer(9004).result).toEqual({ action: "accept", content: {}, _meta: null })
+      expect(seen.find((c) => c.tool.startsWith("mcp__"))).toEqual({ tool: "mcp__agentx__agentx_workflow", input: { action: "match", request: "probe" }, cwd: "/w" })
+      await refused.pool.run({ ...base, guard: mcpGuard })
+      expect(refused.answer(9004).result).toEqual({ action: "decline", content: null, _meta: null })
+    } finally { allowed.pool.stop(); refused.pool.stop() }
+  })
+
+  it("declines an MCP question that is not a tool approval", () => {
+    const ask = codexGuardCalls("mcpServer/elicitation/request", { serverName: "x", mode: "form", _meta: null }, new Map(), "/w")!
+    expect(ask.calls).toEqual([])
+    expect(ask.accept).toBeUndefined()
   })
 
   it("refuses network, human-checkpoint and pathless requests", () => {
