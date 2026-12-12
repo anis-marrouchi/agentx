@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.433.1](https://github.com/anis-marrouchi/agentx/compare/v0.433.0...v0.433.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **codex:** stop refusing turns and tool calls Codex asked AgentX about ([#3378](https://github.com/anis-marrouchi/agentx/issues/3378)) ([efdd20a](https://github.com/anis-marrouchi/agentx/commit/efdd20ac53e4c2f08ee0fb24962acaf4dc92aa59)), closes [#3135](https://github.com/anis-marrouchi/agentx/issues/3135)
+
 ## [0.433.0](https://github.com/anis-marrouchi/agentx/compare/v0.432.0...v0.433.0) (2026-12-12)
 
 
