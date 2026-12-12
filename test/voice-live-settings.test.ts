@@ -167,14 +167,23 @@ describe("Settings › Voice pane", () => {
   }
   const unset = (provider: string, model: string) => ({ provider, model, set: false })
   const jobs = { live: unset("system", "classic"), stt: unset("elevenlabs", "scribe_v1"), tts: unset("elevenlabs", "eleven_flash_v2_5") }
-  const base = { provider: "elevenlabs", engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
+  const base = { stt: "auto", localStt: "mlx-whisper", provider: "elevenlabs", engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
   const claude = { ...base, engine: "claude", jobs: { ...jobs, live: unset("claude", "agent") } }
   const rowsOf = (html: string) => [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
+
+  it("offers local Whisper and setup help only for turn-by-turn speech", () => {
+    const html = render({ ...base, stt: "local" })
+    expect(html).toContain("Whisper on this Mac")
+    expect(html).toContain('data-disclosure="whisper-setup"')
+    for (const engine of ["claude", "qwen"]) {
+      expect(render({ ...base, engine })).not.toContain("vo-classic-stt")
+    }
+  })
 
   it("draws only rows search knows, under Connections, found by 'integrations'", () => {
     const html = render(base)
     const drawn = rowsOf(html)
-    expect(drawn).toEqual(["talk", "vo-engine", "vo-provider", "keys", "key-elevenlabs", "key-openai", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
+    expect(drawn).toEqual(["talk", "vo-engine", "vo-classic-stt", "vo-provider", "keys", "key-elevenlabs", "key-openai", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
     const index = buildSettingsIndex()
     for (const id of drawn) expect(index.some((e) => e.pane === "voice" && e.row === id), id).toBe(true)
     expect(paneDef("voice").group).toBe("connections")

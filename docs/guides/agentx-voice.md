@@ -226,6 +226,8 @@ A shortcut needs **Control**, **Option** or **Command** (a function key such as 
 
 ### Speech tab
 
+For local transcription on Apple silicon, follow the [Whisper installation and audio test](../requirements.md#option-b-local-whisper). In the Hub, choose **Settings › Voice › Talk engine › This computer**, then **Speech to text › Whisper on this Mac**. In the Mac app, choose **On this Mac** and **Whisper** in the Speech tab. Both controls save the same choice. Ask a short question to check the transcript. Choose **Automatic** to let the orb try ElevenLabs again.
+
 ![The Speech tab, light mode: Speech to text set to Automatic, the On-this-Mac engine set to Whisper, End of a hands-free turn set to Voice detection, and Default voice provider set to Mac voices](/screenshots/voice/settings-speech-light.png)
 
 ![The Speech tab in dark mode](/screenshots/voice/settings-speech.png)

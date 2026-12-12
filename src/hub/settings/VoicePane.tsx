@@ -21,6 +21,8 @@ const KEY = ["settings", "voice"] as const
 
 interface VoiceView {
   general: {
+    stt: "auto" | "elevenlabs" | "local"
+    localStt: "mlx-whisper" | "parakeet"
     provider: "system" | "elevenlabs"
     engine: "classic" | "qwen" | "claude"
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
@@ -63,6 +65,29 @@ export default function VoicePane() {
           <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
             {job("live")}
+            {g.engine === "classic" && <>
+              <SettingsRow pane={PANE} row="vo-classic-stt" control={
+                <Choice label={rowDef(PANE, "vo-classic-stt").label}
+                  value={g.stt === "local" ? g.localStt : g.stt}
+                  options={[
+                    { value: "auto", label: "Automatic" },
+                    { value: "elevenlabs", label: "ElevenLabs" },
+                    { value: "mlx-whisper", label: "Whisper on this Mac" },
+                    { value: "parakeet", label: "Parakeet on this Mac" },
+                  ]}
+                  disabled={off} className="h-8 w-[220px]"
+                  onChange={(value) => save(value === "mlx-whisper" || value === "parakeet"
+                    ? { stt: "local", localStt: value } : { stt: value })} />
+              } />
+              <Disclosure id="whisper-setup" label="Set up Whisper on this Mac">
+                <p className="py-2.5 text-xs text-muted-foreground">
+                  On the Apple silicon Mac running the orb, install Python, FFmpeg and mlx-whisper.
+                  The first run downloads the model. Then choose Whisper on this Mac and try a short question.
+                  No API key is needed.{" "}
+                  <a className="underline" href="https://github.com/anis-marrouchi/agentx/blob/main/docs/requirements.md#option-b-local-whisper" target="_blank" rel="noreferrer">Installation steps and test command</a>
+                </p>
+              </Disclosure>
+            </>}
             {g.engine === "claude" && <>{job("stt")}{job("tts")}</>}
             <div data-mirage-step="3" data-mirage-label={rowDef(PANE, "vo-provider").label}>
               <SettingsRow
