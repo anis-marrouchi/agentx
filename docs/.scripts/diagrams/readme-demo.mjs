@@ -1,7 +1,7 @@
 // The silent looping demo at the top of the README: converted from the
-// rendered Mirage Studio Hub demo (fictional tasks) into a self-contained
-// pure-CSS + inline WebP delta-patch SVG so GitHub's <img> tag plays it
-// without JavaScript or external requests.
+// rendered Mirage "AgentX on Mirage" scene (hero-video.json, fictional task)
+// into a self-contained pure-CSS + inline WebP delta-patch SVG so GitHub's
+// <img> tag plays it without JavaScript or external requests.
 //
 // Checked in directly at docs/public/diagrams/readme-demo.svg so CI does not
 // need ffmpeg or the Mirage video repo to run `pnpm docs:diagrams --check`.
