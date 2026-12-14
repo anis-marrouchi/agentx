@@ -8,9 +8,9 @@
 
 **Put the coding agent you already use on call: it answers in chat and on issues, runs on a schedule, and asks you before anything that matters, on a machine you own.**
 
-<img src="docs/public/diagrams/readme-demo.svg" alt="A silent loop of the AgentX Hub in three steps: give an agent a job, it works in your tools, you check the result and decide" width="920" />
+<img src="docs/public/diagrams/readme-demo.svg" alt="A silent looping demo of the AgentX Hub made with Mirage: browse chats, inspect scheduled automations, ask an agent to schedule a weekly Friday summary, and see the new automation in the list" width="920" />
 
-*The Hub in the isolated demo. All displayed tasks are fictional.*
+*The AgentX Hub demo (fictional tasks). Made with [Mirage](https://mirage.noqta.tn/early-access.html?ref=agentx-readme) — demo videos built from your real app that update when your UI changes (coming soon · [get early access](https://mirage.noqta.tn/early-access.html?ref=agentx-readme)).*
 
 [![npm](https://img.shields.io/npm/v/agentix-cli?label=npm%20%C2%B7%20agentix-cli)](https://www.npmjs.com/package/agentix-cli)
 [![CI](https://github.com/anis-marrouchi/agentx/actions/workflows/ci.yml/badge.svg)](https://github.com/anis-marrouchi/agentx/actions/workflows/ci.yml)
