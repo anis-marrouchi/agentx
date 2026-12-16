@@ -27,6 +27,7 @@ import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, isSpokenYes, riskyClick, riskyKey, type RiskKind } from "./safety"
 import type { ActionClocks } from "./action-clocks"
+import { SCREEN_DONE_SEAT, screenDone, type ScreenDoneInput } from "@/decisions/seats/screen-done"
 import { SCREEN_RISK_SEAT, screenRisk, type ScreenRiskInput } from "@/decisions/seats/screen-risk"
 import { getSeatMode } from "@/decisions/seat"
 
@@ -63,6 +64,8 @@ export interface TeachDeps {
   /** A model's second look at a step the fixed words let through; it can
    *  only ask for a confirmation. Default: the screen-risk seat. */
   risky?(input: ScreenRiskInput): Promise<boolean>
+  /** Is the task over, after an action? Default: the screen-done seat. */
+  done?(input: ScreenDoneInput): Promise<boolean>
 }
 
 export interface LiveTeachOpts {
@@ -273,6 +276,7 @@ export class LiveTeach {
   async run(): Promise<void> {
     const max = this.opts.maxSteps ?? 12
     let replans = 0
+    let acted = false
     // Seen from the first second: the first plan takes a few seconds.
     this.deps.presence.say(`Looking at ${this.opts.app ?? "the screen"}…\n${bubbleText(null, this.opts.goal)}`)
     try {
@@ -282,9 +286,17 @@ export class LiveTeach {
         const t0 = Date.now()
         const screen = await this.onLessonApp()
         if (!screen) continue
+        if (acted && await this.finished(screen)) break
+        acted = false
+        const before = this.step
         const outcome = await this.carryOut(screen, Date.now() - t0, max)
         if (outcome === "done" || outcome === "stopped") break
-        if (outcome === "next") { replans = 0; continue }
+        if (outcome === "next") {
+          replans = 0
+          // `lastAct` is null only when the last step acted and it worked.
+          acted = this.step > before && this.lastAct === null
+          continue
+        }
         if (!this.replanned(outcome.stale, ++replans)) break
       }
       await this.speaking // let the last line finish
@@ -296,6 +308,26 @@ export class LiveTeach {
   }
 
   // --- internals ---
+
+  /** After an action of a hands-free task: does the screen already show the
+   *  goal met? Then say so and save the planner turn. */
+  private async finished(screen: ScreenView): Promise<boolean> {
+    if (this.opts.mode !== "act" || !this.opts.actionsAllowed || !this.is("running") || this.doorQueue.length) return false
+    // Nothing to wait for when the seat is off.
+    if (!this.deps.done && getSeatMode(SCREEN_DONE_SEAT) === "off") return false
+    const input = {
+      goal: this.opts.goal, app: screen.app, window: screen.window,
+      done: this.history.join("\n"), screen: screen.candidates.slice(0, 60).map((c) => c.shown ?? c.label).join("\n"),
+    }
+    const yes = await (this.deps.done ?? screenDone)(input).catch(() => false)
+    // Cut in or stopped while it was asked: the listener decides.
+    if (!yes || !this.is("running") || this.doorQueue.length) return false
+    const say = "Done."
+    this.deps.presence.say(say)
+    this.emit({ type: "step", n: this.step, action: "done", target: null, say })
+    await this.deps.speech.say({ voice: this.opts.speaker.voice, text: say, agentId: this.opts.speaker.agentId, kind: "lesson" })
+    return true
+  }
 
   /** The screen, once the lesson's app has focus. Anything else in front
    *  (the terminal that started this, a browser) is not what the lesson

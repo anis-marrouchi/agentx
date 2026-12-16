@@ -859,3 +859,29 @@ describe("action clocks (#3382)", () => {
     expect(formatActionClocks(rows)).toContain("median")
   })
 })
+
+describe("screen-done check (#3382)", () => {
+  const run = async (answer: boolean) => {
+    const h = setup("act", [STEP1, DONE], { actionsAllowed: true })
+    const asked: string[] = []
+    ;(h.t as any).deps.done = async (input: { goal: string }) => { asked.push(input.goal); return answer }
+    const said: string[] = []
+    h.t.on((e) => { if (e.type === "step") said.push(e.action) })
+    await h.t.run()
+    return { asked, said, planned: ((h.t as any).deps.model as PlanModel).prompts.length }
+  }
+
+  it("ends the task after an action when the screen shows it is met", async () => {
+    const { asked, said, planned } = await run(true)
+    expect(asked).toHaveLength(1)
+    expect(said).toEqual(["click", "done"])
+    expect(planned).toBe(1)
+  })
+
+  it("asks the planner as before when it does not", async () => {
+    const { asked, said, planned } = await run(false)
+    expect(asked).toHaveLength(1)
+    expect(said).toEqual(["click", "done"])
+    expect(planned).toBe(2)
+  })
+})
