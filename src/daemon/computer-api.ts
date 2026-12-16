@@ -113,8 +113,13 @@ export async function handleComputer(
 
   const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
   const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
-  const front = await deps.frontApp?.()
+  const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded)) return off(front)
+  // Key, open and a point or scroll that brings its own rect never read
+  // the screen, so the front app is their only check: unknown is a no.
+  const given = asRect(body.rect)
+  const unread = action === "key" || action === "open" || (action === "point" && given) || (action === "scroll" && (given || !target))
+  if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
   if (action === "open") {
     if (!target) return refuse("target: the web address or file path to open", 400)
@@ -122,6 +127,9 @@ export async function handleComputer(
     if (isExcludedApp(app, excluded)) return off(app)
     const r = await deps.open(target)
     if (r.error) return refuse(r.error, 400)
+    // A link scheme (onepassword://…) can bring an excluded app forward.
+    const opened = deps.frontApp ? await deps.frontApp() : undefined
+    if (opened && isExcludedApp(opened, excluded)) return off(opened)
     return done({ opened: r.opened }, { openMs: now() - t0 })
   }
 
@@ -140,7 +148,6 @@ export async function handleComputer(
 
   // look, point, scroll, click, type: a read of the front window, unless
   // point or scroll came with the rect itself (the fastest path).
-  const given = asRect(body.rect)
   if (action === "point" && given) {
     const p = deps.pointer(agentId)
     p.moveTo(given, { highlight: true })

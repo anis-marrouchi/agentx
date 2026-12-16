@@ -146,7 +146,7 @@ export class PresenceHost {
       this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
     }
-    const r =cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
+    const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
       : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
       : cmd.kind === "scroll" ? await act({ action: "scroll", text: cmd.text, rect: null })
       : await act({ action: "open", target: cmd.target })
