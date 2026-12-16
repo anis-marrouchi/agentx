@@ -22,9 +22,12 @@ import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
 import type { Presence, Rect } from "./presence"
 import { DEFAULT_LISTENER, isStop } from "./talk"
-import { actsOnScreen, bubbleText, closesByKeys, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
+import { END_HINT, actsOnScreen, bubbleText,closesByKeys, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
+import { DEFAULT_EXCLUDED_APPS, isExcludedApp, isSpokenYes, riskyClick, riskyKey, type RiskKind } from "./safety"
+import { SCREEN_RISK_SEAT, screenRisk, type ScreenRiskInput } from "@/decisions/seats/screen-risk"
+import { getSeatMode } from "@/decisions/seat"
 
 export { closesByKeys, leavesApp, parsePlan, screenSignature, teachSystemPrompt, type Plan } from "./live-teach-plan"
 
@@ -56,6 +59,9 @@ export interface TeachDeps {
     | { action: "key"; keys: string }
     | { action: "scroll"; text: string; rect: Rect | null }
     | { action: "open"; target: string }): Promise<{ error: string | null }>
+  /** A model's second look at a step the fixed words let through; it can
+   *  only ask for a confirmation. Default: the screen-risk seat. */
+  risky?(input: ScreenRiskInput): Promise<boolean>
 }
 
 export interface LiveTeachOpts {
@@ -79,6 +85,8 @@ export interface LiveTeachOpts {
   /** Steps in a row the listener left undone (nothing changed, nothing
    *  said) before the lesson ends itself: it was not wanted, or not now. */
   maxIdleSteps?: number
+  /** Apps nothing is read or done in (`voice.excludedApps`). */
+  excludedApps?: string[]
 }
 
 export type TeachEvent =
@@ -134,9 +142,15 @@ export class LiveTeach {
   /** A step is waiting on the listener, and whether they pressed Skip. */
   private waiting = false
   private skipped = false
+  /** Set while a risky step waits for the listener's yes. */
+  private asking: ((yes: boolean) => void) | null = null
+  /** The field the last step typed into; null after anything else. */
+  private typedIn: string | null = null
+  private readonly excluded: string[]
 
   constructor(private opts: LiveTeachOpts, private deps: TeachDeps) {
     this.listener = opts.listener ?? DEFAULT_LISTENER
+    this.excluded = opts.excludedApps ?? DEFAULT_EXCLUDED_APPS
     // The × on the agent's name tag ends the lesson, like saying "stop".
     deps.presence.onDismiss?.(() => this.stop("dismissed on screen"))
     // Skip on the tag ends the wait for this step: on to the next one.
@@ -148,6 +162,18 @@ export class LiveTeach {
   door(text: string): void {
     if (this.state === "ended") return
     if (isStop(text)) return this.stop("stopped by the listener")
+    // An answer to "shall I?": a yes is only that; anything else is a no,
+    // and is then heard as usual.
+    if (this.asking) {
+      const yes = isSpokenYes(text)
+      this.asking(yes)
+      if (yes) {
+        this.silence()
+        this.state = "running"
+        this.emit({ type: "door", text })
+        return
+      }
+    }
     if (this.instant(text)) return
     this.silence()
     this.doorQueue.push(text.trim())
@@ -180,7 +206,12 @@ export class LiveTeach {
     const step = cmd.kind === "key" ? { action: "key" as const, keys: cmd.keys }
       : cmd.kind === "scroll" ? { action: "scroll" as const, text: cmd.text, rect: null }
       : { action: "open" as const, target: cmd.target }
-    void this.deps.act(step).then((r) => {
+    // It goes to whatever is in front, so that is looked at first.
+    const act = async () => {
+      const front = (await this.deps.readScreen()).app
+      return isExcludedApp(front, this.excluded) ? { error: `${front} is an excluded app` } : this.deps.act(step)
+    }
+    void act().then((r) => {
       this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0, instant: cmd.what })
       this.history.push(r.error ? `${this.listener} asked to ${cmd.what}; it failed: ${r.error}` : `${this.listener} asked to ${cmd.what}, and you did.`)
       if (!r.error && cmd.kind === "open") this.opts.app = undefined
@@ -191,6 +222,7 @@ export class LiveTeach {
   /** Stop waiting for the listener to do this step and plan the next. */
   skip(): void {
     if (this.state !== "running" || !this.waiting) return
+    this.asking?.(false)
     this.skipped = true
     this.poke()
   }
@@ -198,6 +230,7 @@ export class LiveTeach {
   stop(reason = "stopped"): void {
     if (this.state === "ended") return
     this.state = "ended"
+    this.asking?.(false)
     this.silence()
     this.deps.presence.say("")
     this.deps.presence.close()
@@ -241,6 +274,14 @@ export class LiveTeach {
     const deadline = Date.now() + (this.opts.waitMs ?? 45_000)
     for (;;) {
       const screen = await this.deps.readScreen()
+      // Nothing of it goes to the planner, in any mode.
+      if (isExcludedApp(screen.app, this.excluded)) {
+        const line = `I don't work in ${screen.app}, so I'll stop here.`
+        this.deps.presence.say(line)
+        await this.deps.speech.say({ voice: this.opts.speaker.voice, text: line, agentId: this.opts.speaker.agentId, kind: "lesson" })
+        this.stop(`${screen.app} is an excluded app`)
+        return null
+      }
       this.opts.app ??= screen.app
       if (screen.app.toLowerCase() === this.opts.app.toLowerCase()) return screen
       if (!asked) {
@@ -414,6 +455,26 @@ export class LiveTeach {
     }
     if (action === "done") return "done"
 
+    if (mayAct && (action === "key" && plan.text || (action === "click" || action === "type") && rect)) {
+      const role = screen.candidates.find((c) => c.id === target)?.role
+      let risk = this.namedRisk(action, plan.text, label, role)
+      // Waited for only when there is a model to ask: a seat that is off
+      // must not cost the step a turn of the event loop.
+      if (!risk && action !== "type" && (this.deps.risky || getSeatMode(SCREEN_RISK_SEAT) !== "off")) {
+        const input = { app: screen.app, window: screen.window, action, target: action === "key" ? plan.text! : label, goal: this.opts.goal }
+        if (await (this.deps.risky ?? screenRisk)(input).catch(() => true)) risk = "confirm"
+      }
+      if (risk) {
+        const go = await this.confirm(n, risk, action === "key" ? plan.text! : label)
+        if (go !== "yes") return go
+        // The wait took a while: act only on what is still there.
+        const again = await this.recheck(plan, screen)
+        if ("stale" in again) return again
+        return this.press(n, plan, action, again)
+      }
+      return this.press(n, plan, action, fresh)
+    }
+
     // Acting, nothing was waited for since `fresh` was read: it is the
     // screen as it is now, and a second read would only add its 0.1 s.
     if (navigates && plan.text) {
@@ -427,30 +488,7 @@ export class LiveTeach {
         if (action === "open") this.opts.app = undefined
         await this.settle()
       }
-      this.idleSteps = 0
-      return "next"
-    }
-
-    if (action === "key" && plan.text) {
-      const r = await this.deps.act({ action: "key", keys: plan.text })
-      this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
-      this.history.push(r.error ? `Step ${n}: you tried to press ${plan.text} and it failed: ${r.error}` : `Step ${n}: you pressed ${plan.text}.`)
-      if (!r.error) await this.settle()
-      this.idleSteps = 0
-      return "next"
-    }
-
-    if ((action === "click" || action === "type") && rect) {
-      // Press only what is there now (`fresh`), not what was planned against.
-      const role = screen.candidates.find((c) => c.id === target)?.role
-      const r = await this.deps.act({ action, rect, label, role, text: plan.text ?? undefined })
-      this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
-      this.history.push(r.error
-        ? `Step ${n}: you tried to ${action} "${label}" and it failed: ${r.error}`
-        : `Step ${n}: you ${action === "click" ? "clicked" : `typed "${plan.text}" into`} "${label}".`)
-      // Let the app react before the next read: a window that opens late
-      // would otherwise be planned against as if it were not there.
-      if (!r.error) await this.settle()
+      this.typedIn = null
       this.idleSteps = 0
       return "next"
     }
@@ -473,6 +511,70 @@ export class LiveTeach {
     this.idleSteps = idle ? this.idleSteps + 1 : 0
     if (this.idleSteps >= (this.opts.maxIdleSteps ?? 2)) return this.stepBack()
     return "next"
+  }
+
+  /** Press keys, click or type: the steps that change something. */
+  private async press(n: number, plan: Plan, action: "key" | "click" | "type", { screen, target }: Fresh): Promise<"next"> {
+    const control = screen.candidates.find((c) => c.id === target)
+    const label = control?.label ?? ""
+    // Press only what is there now, not what was planned against.
+    const r = await this.deps.act(action === "key"
+      ? { action, keys: plan.text! }
+      : { action, rect: screen.rectOf(target!)!, label, role: control?.role, text: plan.text ?? undefined })
+    this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
+    const did = action === "key" ? `pressed ${plan.text}` : action === "click" ? `clicked "${label}"` : `typed "${plan.text}" into "${label}"`
+    const tried = action === "key" ? `press ${plan.text}` : `${action} "${label}"`
+    this.history.push(r.error ? `Step ${n}: you tried to ${tried} and it failed: ${r.error}` : `Step ${n}: you ${did}.`)
+    this.typedIn = !r.error && action === "type" ? `${control?.role === "AXSearchField" ? "search " : ""}${label}` : null
+    // Let the app react before the next read: a window that opens late
+    // would otherwise be planned against as if it were not there.
+    if (!r.error) await this.settle()
+    this.idleSteps = 0
+    return "next"
+  }
+
+  /** What this step would commit, by the fixed words. */
+  private namedRisk(action: "key" | "click" | "type", text: string | null, label: string, role: string | undefined): RiskKind | null {
+    if (action === "key") return riskyKey(text!, this.typedIn)
+    if (action === "click") return riskyClick(label, role)
+    // Typing clicks its target first, and a new line in the text may send.
+    if (/[\r\n]|\\n/.test(text ?? "")) return "send"
+    return role === "AXButton" ? riskyClick(label, role) : null
+  }
+
+  /** Ask out loud and wait for a yes. No answer, Skip or "stop" is a no;
+   *  other words are a no too, and the next plan answers them. */
+  private async confirm(n: number, kind: RiskKind, target: string): Promise<"yes" | "next" | "stopped"> {
+    const what = kind === "confirm" ? "may not be undone" : `would ${kind}`
+    const line = `“${target}” ${what}. Say yes and I'll do it.`
+    let answer!: (yes: boolean) => void
+    const answered = new Promise<boolean>((r) => { answer = r })
+    this.asking = answer
+    const waitMs = this.opts.waitMs ?? 45_000
+    const timer = setTimeout(() => answer(false), waitMs)
+    this.waiting = true
+    this.deps.presence.say(`${line}\n${END_HINT}`)
+    this.deps.presence.waiting?.(waitMs / 1000)
+    this.emit({ type: "step", n, action: "wait_for_user", target, say: line })
+    this.speaking = this.speaking.then(() => this.asking === answer
+      ? this.deps.speech.say({ voice: this.opts.speaker.voice, text: line, agentId: this.opts.speaker.agentId, kind: "lesson" })
+      : true)
+    try {
+      const yes = await answered
+      if (this.is("ended")) return "stopped"
+      if (yes) return "yes"
+      this.history.push(`Step ${n}: you asked before "${target}" and ${this.listener} did not say yes. Do not do it.`)
+      if (this.doorQueue.length) return "next"
+      this.deps.presence.say("Okay, I won't.")
+      await this.deps.speech.say({ voice: this.opts.speaker.voice, text: "Okay, I won't.", agentId: this.opts.speaker.agentId, kind: "lesson" })
+      this.stop("not confirmed")
+      return "stopped"
+    } finally {
+      clearTimeout(timer)
+      this.asking = null
+      this.waiting = false
+      if (!this.is("ended")) this.deps.presence.waiting?.(0)
+    }
   }
 
   /** The listener has not followed the last steps: say so and end, rather

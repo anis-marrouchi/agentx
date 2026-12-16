@@ -3253,6 +3253,9 @@ export const daemonConfigSchema = z.object({
    *  opt-in upgrade. Each agent's `voice` block can override the provider
    *  and pick its voice; see src/voice/agent-voice.ts. */
   voice: z.object({
+    /** Apps no agent reads for a lesson, clicks, types or presses keys in.
+     *  Replaces the default list (password managers). */
+    excludedApps: z.array(z.string()).optional(),
     provider: voiceProviderSchema.default("system"),
     /** When ElevenLabs cannot speak (no key, an error): the system voice,
      *  or silence. */

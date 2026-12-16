@@ -29,6 +29,7 @@ import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
+import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 
 export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
@@ -51,10 +52,12 @@ export interface ComputerDeps {
   press(step: { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string } | { action: "key"; keys: string }): Promise<{ error: string | null }>
   log(msg: string): void
   now?(): number
+  /** The app in front, when it can be told. */
+  frontApp?(): Promise<string | null>
+  /** `voice.excludedApps`; unset: the default list. */
+  excludedApps?(): string[] | undefined
 }
 
-/** Words that commit something: they need the person's spoken yes. */
-const COMMITS = /\b(send|submit|pay|buy|purchase|order|checkout|check out|delete|remove|erase|trash|publish|post|merge|deploy|transfer|confirm|sign)\b/i
 const ENTER = /^(enter|return)$/i
 
 const MAX_ITEMS = 120
@@ -108,8 +111,15 @@ export async function handleComputer(
       "Point at it with action point and let the person do it, or ask the owner to allow actions.", 403)
   }
 
+  const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
+  const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
+  const front = await deps.frontApp?.()
+  if (front && isExcludedApp(front, excluded)) return off(front)
+
   if (action === "open") {
     if (!target) return refuse("target: the web address or file path to open", 400)
+    const app = target.replace(/\/+$/, "").split("/").pop() ?? ""
+    if (isExcludedApp(app, excluded)) return off(app)
     const r = await deps.open(target)
     if (r.error) return refuse(r.error, 400)
     return done({ opened: r.opened }, { openMs: now() - t0 })
@@ -121,6 +131,8 @@ export async function handleComputer(
     if (leavesApp(keys)) return refuse(`${keys} would leave the app in front; open what you need with action open instead.`)
     if (closesByKeys(keys) && !asksToClose(target || text)) return refuse(`${keys} closes a tab or window; only when the person asked to close it (say so in target).`)
     if (ENTER.test(keys.split("+").pop() ?? "") && !confirmed) return refuse("Enter may submit or send: ask the person, and call again with confirmed: true once they said yes.")
+    const risk = riskyKey(keys)
+    if (risk && !confirmed) return refuse(`${keys} may ${risk}: ask the person, and call again with confirmed: true once they said yes.`)
     const r = await deps.press({ action: "key", keys })
     if (r.error) return refuse(r.error, 502)
     return done({ pressed: keys }, { keyMs: now() - t0 })
@@ -143,6 +155,7 @@ export async function handleComputer(
 
   let screen = await deps.read({ ocr: action === "look" && body.ocr === true, request: target || undefined })
   const readMs = now() - t0
+  if (isExcludedApp(screen.app, excluded)) return off(screen.app)
   if (action === "look") {
     return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items: screen.items.slice(0, MAX_ITEMS) }, { readMs })
   }
@@ -181,7 +194,8 @@ export async function handleComputer(
     return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
   }
   if (closeBlocked(found, `${target} ${text}`)) return refuse(`"${found.label}" closes a window, tab or app; only when the person asked to close it.`)
-  if (action === "click" && COMMITS.test(found.label) && !confirmed) {
+  // Typing clicks its target first, so a button typed "into" is pressed.
+  if ((action === "click" || found.role === "AXButton") && riskyClick(found.label, found.role) && !confirmed) {
     return refuse(`"${found.label}" commits something: ask the person, and call again with confirmed: true once they said yes.`)
   }
   // Show where first, so the person sees what is about to be pressed.

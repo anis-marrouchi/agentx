@@ -7092,6 +7092,8 @@ export class AgentXDaemon {
           scroll: (text, rect) => helperAct({ action: "scroll", text, rect }).then((r) => r.error),
           open: (target) => openOnScreen(target),
           press: helperAct,
+          frontApp: helperFrontmostApp,
+          excludedApps: () => this.config.voice?.excludedApps,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)

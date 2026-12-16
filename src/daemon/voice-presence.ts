@@ -15,6 +15,7 @@ import { HELPER } from "@/computer-use/screen"
 import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import type { InstantCommand } from "@/voice/instant"
+import { isExcludedApp } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook } from "@/voice/presence"
 import type { SpeechOut } from "@/voice/speaking-queue"
 import type { LineModel } from "@/voice/talk-model"
@@ -138,7 +139,14 @@ export class PresenceHost {
     if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
     const t0 = Date.now()
     const act = this.deps.screen?.act ?? helperAct
-    const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
+    const excluded = this.deps.voiceSettings?.().excludedApps
+    const front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
+    const off = [front, cmd.kind === "app" ? cmd.name : null].find((a) => isExcludedApp(a, excluded))
+    if (off) {
+      this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
+      return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
+    }
+    const r =cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
       : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
       : cmd.kind === "scroll" ? await act({ action: "scroll", text: cmd.text, rect: null })
       : await act({ action: "open", target: cmd.target })
@@ -166,7 +174,7 @@ export class PresenceHost {
     const listener = settings?.listener ?? DEFAULT_LISTENER
     const look = presenceLook(agentId, agents[agentId])
     return new LiveTeach(
-      { goal, mode, speaker, actionsAllowed: look.allowActions, app, listener },
+      { goal, mode, speaker, actionsAllowed: look.allowActions, app, listener, excludedApps: settings?.excludedApps },
       {
         readScreen: this.deps.screen?.readScreen ?? readScreenView,
         act: this.deps.screen?.act ?? helperAct,
