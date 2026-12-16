@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { LiveTeach, closesByKeys, leavesApp, parsePlan, type ScreenView, type TeachDeps, type TeachMode } from "../src/voice/live-teach"
-import { END_HINT, bubbleText, findControl, teachSystemPrompt } from "../src/voice/live-teach-plan"
+import { END_HINT, bubbleText, findControl, firstStepEnd,teachSystemPrompt } from "../src/voice/live-teach-plan"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
 import { asksToBeShown, toPresence, type PresenceModeAnswers } from "../src/decisions/seats/presence-mode"
@@ -647,6 +647,49 @@ describe("LiveTeach: the screen changes between planning and acting", () => {
     expect(s.events.at(-1)).toEqual({ type: "end", reason: "the screen kept changing" })
     expect(s.rects).toEqual([])
     expect(s.log.filter((l) => l.startsWith("move"))).toEqual([])
+  })
+})
+
+describe("LiveTeach: several steps from one plan (#3382)", () => {
+  const step = (action: string, target: string, say = "Doing it.") => `TARGET: ${target}\nACTION: ${action}\nSAY: ${say}\n`
+
+  it("runs each step of one plan without planning again", async () => {
+    const s = setup("act", [step("click", "1") + step("key", "none").replace("SAY", "TEXT: return\nSAY")], { actionsAllowed: true })
+    // The fake app's window changes on the first act, so keep it still.
+    const view = fakeApp().view()
+    ;(s.t as any).deps.readScreen = async () => view
+    await s.t.run()
+    expect(s.acted).toEqual(["click New", "key return"])
+    expect(s.model.prompts).toHaveLength(2) // the batch, then "done"
+  })
+
+  it("drops the rest when the window changes, and plans again", async () => {
+    const s = setup("act", [step("click", "1") + step("click", "1")], { actionsAllowed: true })
+    await s.t.run()
+    expect(s.acted).toEqual(["click New"])
+    expect(s.model.prompts[1]).toContain("Your remaining steps no longer fit")
+  })
+
+  it("never takes a done planned before the screen was seen", async () => {
+    const s = setup("act", [step("click", "1") + step("done", "none", "All set.")], { actionsAllowed: true })
+    const view = fakeApp().view()
+    ;(s.t as any).deps.readScreen = async () => view
+    await s.t.run()
+    expect(s.said).not.toContain("All set.")
+    expect(s.model.prompts).toHaveLength(2)
+  })
+
+  it("takes only the first step when teaching", async () => {
+    const s = setup("teach", [step("click", "1") + step("click", "1")])
+    await s.t.run()
+    expect(s.acted).toEqual([])
+    expect(s.model.prompts.length).toBeGreaterThan(1)
+  })
+
+  it("ends a step at its SAY line", () => {
+    expect(firstStepEnd("TARGET: 1\nACTION: click\nSAY: Clic")).toBe(0)
+    expect(firstStepEnd("TARGET: 1\nSAY:\n")).toBe(0)
+    expect(firstStepEnd("SAY: Hi.\nTARGET: 2")).toBe(9)
   })
 })
 

@@ -1366,7 +1366,7 @@ To switch presence mode on:
 In a live lesson, an agent teaches you how to do something in an app, one step at a time, with no script written in advance:
 
 1. The agent reads the app's window: the buttons and fields macOS lists for accessibility tools, or the text it can read from a screenshot when that list is short.
-2. A fast model plans the next single step.
+2. A fast model plans the next step. In `act` mode with `allowActions` set, one plan may hold up to five steps that follow for sure from what is on screen, such as filling several fields. Each runs as soon as the model has written it, after a fresh read of the window; if a step fails or the screen no longer fits, the rest is dropped and planned again.
 3. The agent's pointer moves to the right control, or outlines it, while the agent says the step.
 4. The agent waits for the screen to change (you did the step). In `act` mode with `allowActions` set, it does the step itself. Scrolling and opening a web page or a file it does itself in `teach` and `act` mode, with or without `allowActions`: they change nothing.
 5. The window is read again, and the next step starts from what is really there.

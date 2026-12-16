@@ -13,7 +13,7 @@ export function teachSystemPrompt(persona: string, listener: string): string {
     persona,
     "",
     `[LIVE TEACH] You are teaching ${listener} an app on ${listener}'s screen, one step at a time, out loud. ` +
-      "Each turn you get what is on screen now (id, role, label) and what happened so far. Give exactly ONE next step. " +
+      "Each turn you get what is on screen now (id, role, label) and what happened so far. Give exactly ONE next step, unless the Mode line lets you give several. " +
       "Pick TARGET only from the ids listed; if what is needed is not on screen, pick none and say where to look. " +
       "For a keyboard shortcut use ACTION key with TEXT like shift+. or cmd+d (the target can be none). " +
       "In a drawing app, clicking the canvas with a shape or text tool places one there. " +
@@ -73,6 +73,19 @@ export function parsePlan(reply: string, ids: Set<number>): Plan {
     text: text && !/^(none|n\/a|-)$/i.test(text) ? text : null,
     say: speakable(field("SAY")) || speakable(reply.replace(/^\s*(TARGET|ACTION|TEXT)\s*:.*$|^[ \t]*SAY[ \t]*:/gim, "")),
   }
+}
+
+/** Where the first step of a streaming reply ends (SAY is its last line),
+ *  or 0 while it is still being written. */
+export function firstStepEnd(reply: string): number {
+  const say = /^[ \t]*SAY[ \t]*:[ \t]*\S.*\n/im.exec(reply)
+  return say ? say.index + say[0].length : 0
+}
+
+/** Whether a step presses or moves something itself. */
+export function actsOnScreen(p: Plan): boolean {
+  if (p.action === "click" || p.action === "type") return p.target !== null
+  return (p.action === "key" || p.action === "scroll" || p.action === "open") && p.text !== null
 }
 
 /** How the bubble says the lesson can be ended. */
