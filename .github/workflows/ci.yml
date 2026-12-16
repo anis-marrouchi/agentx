@@ -31,9 +31,11 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     # A real IMAP/SMTP server for test/email-roundtrip.test.ts (#1287).
+    # Pulled through Google's Docker Hub mirror: Docker Hub answered CI's
+    # anonymous pulls with "429 Too Many Requests".
     services:
       greenmail:
-        image: greenmail/standalone:2.1.3
+        image: mirror.gcr.io/greenmail/standalone:2.1.3
         ports: ["3025:3025", "3143:3143"]
         env:
           GREENMAIL_OPTS: >-
