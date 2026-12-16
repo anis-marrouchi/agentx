@@ -1439,6 +1439,7 @@ Some rules always apply:
 - It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
+- After the screen changes (a page opens, a scroll, a click, a key, or you switch to another app), the outline on the old spot goes away. The agent's next step waits until the screen stops moving, up to 3 seconds, and then reads it again. So the pointer lands where things are now, not where they were. The step's timing shows this wait as `settle`.
 
 To let an agent click, type and press keys:
 

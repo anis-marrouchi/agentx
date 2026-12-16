@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../src/daemon/computer-api"
-import { matchByLabel, openTarget, scrollDelta } from "../src/computer-use/act"
+import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
+import { matchByLabel, narrowToWords, openTarget, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
@@ -238,5 +238,110 @@ describe("wantsScreen: live talk asks for the presence check again (#2955)", () 
     for (const said of ["how are you", "where are we on the HeyGen test", "is the PR open", "what did Hakim say", "tell me about the deploy"]) {
       expect(wantsScreen(said), said).toBe(false)
     }
+  })
+})
+
+describe("the screen moved on since the last step (#3407)", () => {
+  function watched(over: Partial<ComputerDeps> = {}, front: { app: string | null } = { app: "Safari" }) {
+    const events: string[] = []
+    const state: ComputerState = {}
+    const pointer: Presence = {
+      moveTo: (r) => events.push(`move ${r.x},${r.y}`), say: () => {}, clear: () => events.push("clear"), park() {}, close() {},
+    }
+    const s = setup({
+      allow: true, state, pointer: () => pointer, frontApp: async () => front.app,
+      settle: async (since) => { events.push(`settle ${since}`); return { stable: true } },
+      read: async () => { events.push("read"); return TREE },
+      open: async (t) => { events.push("open"); return { opened: t, error: null } },
+      scroll: async () => { events.push("scroll"); return null },
+      press: async (p) => { events.push(p.action); return { error: null } },
+      ...over,
+    })
+    return { ...s, events, state, front }
+  }
+
+  it("after open, the next point waits for the screen, then reads it", async () => {
+    const s = watched()
+    await s.call({ action: "open", target: "https://example.com/" })
+    const r = await s.call({ action: "point", target: "people" })
+    expect(s.events).toEqual(["clear", "open", "settle 0", "read", "move 100,200"])
+    expect((r.body as any).ms).toHaveProperty("settleMs")
+  })
+
+  it("nothing changed: no wait, the read goes at once", async () => {
+    const s = watched()
+    await s.call({ action: "point", target: "people" })
+    await s.call({ action: "point", target: "people" })
+    expect(s.events).toEqual(["read", "move 100,200", "read", "move 100,200"])
+  })
+
+  it("scroll and click drop the highlight and make the next read wait", async () => {
+    const s = watched()
+    await s.call({ action: "scroll", text: "down" })
+    await s.call({ action: "click", target: "people" })
+    await s.call({ action: "point", target: "people" })
+    expect(s.events).toEqual([
+      "clear", "scroll",
+      "settle 0", "read", "move 100,200", "click", "clear",
+      "settle 0", "read", "move 100,200",
+    ])
+  })
+
+  it("another app in front: the old highlight goes and the read waits", async () => {
+    const s = watched()
+    await s.call({ action: "look" })
+    s.front.app = "Finder"
+    await s.call({ action: "look" })
+    expect(s.events).toEqual(["read", "clear", "settle 0", "read"])
+  })
+
+  it("a settle that fails does not block the read", async () => {
+    const s = watched({ settle: async () => { throw new Error("no permission") } })
+    await s.call({ action: "open", target: "https://example.com/" })
+    const r = await s.call({ action: "point", target: "people" })
+    expect(r.status).toBe(200)
+  })
+
+  it("names a value-labelled control by what it shows, not \"0\"", async () => {
+    const screen = { ...TREE, items: [{ id: 5, role: "AXSlider", label: "0", shown: "Service keys", rect: { x: 10, y: 20, width: 30, height: 40 } }] }
+    const s = watched({ read: async () => screen })
+    const r = await s.call({ action: "scroll", target: "service keys", text: "down" })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Scrolled down over "Service keys"/)
+  })
+
+  it("points at the words, not an icon read into the line", async () => {
+    const hit = { id: 9, role: "OCRText", label: "E Files changed", rect: { x: 0, y: 0, width: 150, height: 20 } }
+    const s = watched({ read: async ({ ocr }) => (ocr ? { ...TREE, ocr: true, items: [hit] } : { ...TREE, items: [] }) })
+    const r = await s.call({ action: "point", target: "Files changed" })
+    expect((r.body as any).pointed.rect).toEqual({ x: 20, y: 0, width: 130, height: 20 })
+  })
+})
+
+describe("narrowToWords", () => {
+  const rect = { x: 100, y: 5, width: 100, height: 10 }
+  it("keeps a line that is just the words", () => {
+    expect(narrowToWords("Files changed", rect, "files changed")).toBe(rect)
+  })
+  it("drops a count after the words", () => {
+    expect(narrowToWords("Commits 12345", rect, "commits").width).toBeCloseTo(100 * 7 / 13)
+  })
+  it("keeps the rect when the words are not on the line", () => {
+    expect(narrowToWords("Settings", rect, "Talk engine")).toBe(rect)
+  })
+})
+
+describe("settleScreen", () => {
+  it("waits the floor after a change, then until the screen is still", async () => {
+    const slept: number[] = []
+    const r = await settleScreen(200, undefined, {
+      sleep: async (ms) => { slept.push(ms) },
+      capture: (async () => ({ path: "/nonexistent/x.png", region: { x: 0, y: 0, width: 1, height: 1 }, bytes: 0, stable: true })) as any,
+    })
+    expect(slept).toEqual([300])
+    expect(r).toEqual({ stable: true })
+  })
+  it("no Screen Recording permission: null, the read goes ahead", async () => {
+    const r = await settleScreen(5_000, undefined, { capture: (async () => { throw new Error("denied") }) as any })
+    expect(r).toBeNull()
   })
 })

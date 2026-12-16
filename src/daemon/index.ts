@@ -356,8 +356,8 @@ import { handleGuide, isGuidePath } from "@/daemon/voice-guide-api"
 import { handleFloor, isFloorPath } from "@/daemon/voice-floor-api"
 import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
-import { handleComputer, isComputerPath } from "@/daemon/computer-api"
-import { openOnScreen, readFront } from "@/computer-use/act"
+import { handleComputer, isComputerPath, type ComputerState } from "@/daemon/computer-api"
+import { openOnScreen, readFront, settleScreen } from "@/computer-use/act"
 import { helperAct } from "@/voice/live-teach-screen"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
@@ -653,6 +653,8 @@ export class AgentXDaemon {
   /** Words as the voice says them (voice.pronunciations, people[].say). */
   private sayAs = pronouncer(() => ({ pairs: this.config?.voice?.pronunciations, people: this.config?.people }))
   private screenBuffer?: ScreenBuffer
+  /** agentx_computer between calls: the last change and app in front (#3407). */
+  private computerState: ComputerState = {}
   /** Voice for agents on mesh peers: see src/daemon/voice-mesh-proxy.ts. */
   private voiceMesh!: VoiceMeshProxy
   private voiceHealth?: VoiceHealth
@@ -7096,6 +7098,8 @@ export class AgentXDaemon {
           press: helperAct,
           frontApp: helperFrontmostApp,
           excludedApps: () => this.config.voice?.excludedApps,
+          settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),
+          state: this.computerState,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)
