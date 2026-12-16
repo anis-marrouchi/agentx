@@ -1,4 +1,5 @@
 import { gitlabServers, workspaceMcpServers } from "@/gates/gitlab-mcp"
+import { actionLogPath } from "@/voice/action-clocks"
 import { ClaimHold } from "@/gates/claim-hold"
 import { hookOutput as midTurnHookOutput } from "@/agents/mid-turn"
 import { heldLine } from "@/admission/wait-notice"
@@ -701,6 +702,7 @@ export class AgentXDaemon {
     this.voiceTalk = new VoiceTalkService(() => this.config?.agents ?? {}, this.voiceIntros, (m) => this.log(m), {
       remote: (id, introduce) => this.voiceMesh.voices.speaker(id, introduce),
       voiceSettings: () => this.config?.voice ?? {},
+      actionLog: actionLogPath(),
       // Who is speaking and who waits, live for the menu and any client.
       onQueue: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:queue", ...view })),
       onFloor: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:floor", ...view })),

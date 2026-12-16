@@ -26,6 +26,7 @@ import { END_HINT, actsOnScreen, bubbleText, closesByKeys, findControl, firstSte
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, isSpokenYes, riskyClick, riskyKey, type RiskKind } from "./safety"
+import type { ActionClocks } from "./action-clocks"
 import { SCREEN_RISK_SEAT, screenRisk, type ScreenRiskInput } from "@/decisions/seats/screen-risk"
 import { getSeatMode } from "@/decisions/seat"
 
@@ -97,6 +98,9 @@ export type TeachEvent =
   | { type: "acted"; n: number; error: string | null; ms?: number; instant?: string }
   | { type: "replanned"; n: number; reason: string }
   | { type: "door"; text: string }
+  /** Where the time of one action went. Comes once the next request is
+   *  sent, or when the lesson ends. */
+  | { type: "timing"; row: ActionClocks }
   | { type: "end"; reason: string }
   | { type: "error"; error: string }
 
@@ -112,6 +116,10 @@ const POLL_MS = 400
  *  settled. Each look is a read, so short is cheap, and every step waits
  *  at least one of these (#3382). */
 const SETTLE_POLL_MS = 150
+
+/** A posted action still waiting for its feedback clock. */
+type Posted = { row: ActionClocks; postedAt: number; changedAt: number | null }
+const since = (from: number) => Math.round(performance.now() - from)
 
 export class LiveTeach {
   readonly id = `teach-${Date.now().toString(36)}`
@@ -134,6 +142,11 @@ export class LiveTeach {
   private readonly listener: string
   /** How long the last screen read and plan took, for the step's log line. */
   private took = { readMs: 0, planMs: 0 }
+  /** Marks of the step under way, for its action clocks. `whole` is when
+   *  the step was written; a later step of a reply has no `observation`
+   *  or `inference`. */
+  private mark = { read: 0, whole: 0, asked: 0, observation: null as number | null, inference: null as number | null }
+  private posted: Posted[] = []
   /** The error of the step just carried out: null when it worked,
    *  undefined when nothing was pressed. */
   private lastAct: string | null | undefined
@@ -216,11 +229,18 @@ export class LiveTeach {
       : cmd.kind === "scroll" ? { action: "scroll" as const, text: cmd.text, rect: null }
       : { action: "open" as const, target: cmd.target }
     // It goes to whatever is in front, so that is looked at first.
+    const heard = performance.now()
+    let front = ""
     const act = async () => {
-      const front = (await this.deps.readScreen()).app
+      front = (await this.deps.readScreen()).app
       return isExcludedApp(front, this.excluded) ? { error: `${front} is an excluded app` } : this.deps.act(step)
     }
     void act().then((r) => {
+      // No model and no settle: only the time from the words to the action.
+      this.emit({ type: "timing", row: {
+        at: new Date().toISOString(), lesson: this.id, n, action: step.action, app: front, failed: !!r.error, asked: 0, total: since(heard),
+        observation: null, transport: null, inference: null, dispatch: since(heard), app_response: null, feedback: null,
+      } })
       this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0, instant: cmd.what })
       this.history.push(r.error ? `${this.listener} asked to ${cmd.what}; it failed: ${r.error}` : `${this.listener} asked to ${cmd.what}, and you did.`)
       if (!r.error && cmd.kind === "open") this.opts.app = undefined
@@ -246,6 +266,7 @@ export class LiveTeach {
     this.deps.presence.close()
     this.deps.model.close()
     this.emit({ type: "end", reason })
+    this.flushClocks()
     this.poke()
   }
 
@@ -283,6 +304,7 @@ export class LiveTeach {
     let asked = false
     const deadline = Date.now() + (this.opts.waitMs ?? 45_000)
     for (;;) {
+      this.mark.read = performance.now()
       const screen = await this.deps.readScreen()
       // Nothing of it goes to the planner, in any mode.
       if (isExcludedApp(screen.app, this.excluded)) {
@@ -375,15 +397,28 @@ export class LiveTeach {
     const ids = new Set(screen.candidates.map((c) => c.id))
     let reply = ""
     let yielded = false
+    const sent = performance.now()
+    this.flushClocks(sent)
+    let observation: number | null = Math.round(sent - this.mark.read)
+    let inference: number | null = null
+    const written = () => {
+      Object.assign(this.mark, { whole: performance.now(), asked: 0, observation, inference })
+      observation = inference = null
+    }
     for await (const d of this.deps.model.reply(prompt, signal)) {
+      if (!yielded && !reply) inference = since(sent)
       reply += d
       for (let end; several && (end = firstStepEnd(reply)) > 0; reply = reply.slice(end)) {
         yielded = true
+        written()
         yield parsePlan(reply.slice(0, end), ids)
       }
     }
     stream.finished = true
-    if (!signal.aborted && (!yielded || reply.trim())) yield parsePlan(reply, ids)
+    if (!signal.aborted && (!yielded || reply.trim())) {
+      written()
+      yield parsePlan(reply, ids)
+    }
   }
 
   /**
@@ -475,7 +510,9 @@ export class LiveTeach {
         if (await (this.deps.risky ?? screenRisk)(input).catch(() => true)) risk = "confirm"
       }
       if (risk) {
+        const asked = performance.now()
         const go = await this.confirm(n, risk, action === "key" ? plan.text! : label)
+        this.mark.asked = since(asked)
         if (go !== "yes") return go
         // The wait took a while: act only on what is still there.
         const again = await this.recheck(plan, screen)
@@ -490,13 +527,14 @@ export class LiveTeach {
     if (navigates && plan.text) {
       const r = await this.deps.act(action === "open" ? { action: "open", target: plan.text } : { action: "scroll", text: plan.text, rect })
       this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
+      const posted = this.clock(n, action, screen.app, !!r.error)
       this.history.push(r.error
         ? `Step ${n}: you tried to ${action} ${plan.text} and it failed: ${r.error}`
         : action === "open" ? `Step ${n}: you opened ${plan.text}; the lesson follows the app it opened in.` : `Step ${n}: you scrolled ${plan.text}.`)
       if (!r.error) {
         // What opened comes to the front: the lesson goes on there.
         if (action === "open") this.opts.app = undefined
-        await this.settle()
+        await this.settle(posted, screen)
       }
       this.typedIn = null
       this.idleSteps = 0
@@ -534,13 +572,14 @@ export class LiveTeach {
       ? { action, keys: plan.text! }
       : { action, rect: screen.rectOf(target!)!, label, role: control?.role, text: plan.text ?? undefined })
     this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
+    const posted = this.clock(n, action, screen.app, !!r.error)
     const did = action === "key" ? `pressed ${plan.text}` : action === "click" ? `clicked "${label}"` : `typed "${plan.text}" into "${label}"`
     const tried = action === "key" ? `press ${plan.text}` : `${action} "${label}"`
     this.history.push(r.error ? `Step ${n}: you tried to ${tried} and it failed: ${r.error}` : `Step ${n}: you ${did}.`)
     this.typedIn = !r.error && action === "type" ? `${control?.role === "AXSearchField" ? "search " : ""}${label}` : null
     // Let the app react before the next read: a window that opens late
     // would otherwise be planned against as if it were not there.
-    if (!r.error) await this.settle()
+    if (!r.error) await this.settle(posted, screen)
     this.idleSteps = 0
     return "next"
   }
@@ -671,13 +710,46 @@ export class LiveTeach {
     }
   }
 
-  /** After acting: wait until two reads in a row agree, at most 3 s. */
-  private async settle(): Promise<void> {
+  /** The action was just posted: keep its clocks until the next request
+   *  says when the planner heard of it. */
+  private clock(n: number, action: string, app: string, failed: boolean): Posted {
+    const { read, whole, asked, observation, inference } = this.mark
+    const posted: Posted = {
+      postedAt: performance.now(), changedAt: null,
+      row: {
+        at: new Date().toISOString(), lesson: this.id, n, action, app, failed, asked, total: since(read) - asked,
+        observation, transport: null, inference, dispatch: since(whole) - asked, app_response: null, feedback: null,
+      },
+    }
+    this.posted.push(posted)
+    // Stopped while the action was going out: nothing else will write it.
+    if (this.is("ended")) this.flushClocks()
+    return posted
+  }
+
+  private flushClocks(requestAt?: number): void {
+    for (const p of this.posted.splice(0)) {
+      if (requestAt !== undefined && p.changedAt !== null) p.row.feedback = Math.round(requestAt - p.changedAt)
+      this.emit({ type: "timing", row: p.row })
+    }
+  }
+
+  /** After acting: wait until two reads in a row agree, at most 3 s. The
+   *  first read that differs from `before` is the app's response. */
+  private async settle(posted: Posted, before: ScreenView): Promise<void> {
     const deadline = Date.now() + 3_000
+    const was = screenSignature(before)
+    const seen = (now: string | null) => {
+      if (posted.changedAt !== null || now === null || now === was) return
+      posted.changedAt = performance.now()
+      posted.row.app_response = Math.round(posted.changedAt - posted.postedAt)
+    }
     let last = await this.signature()
+    seen(last)
     while (Date.now() < deadline && this.is("running")) {
       await this.sleep(Math.min(SETTLE_POLL_MS, this.opts.pollMs ?? SETTLE_POLL_MS))
       const now = await this.signature()
+      seen(now)
       if (now === last) return
       last = now
     }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { LiveTeach, closesByKeys, leavesApp, parsePlan, type ScreenView, type TeachDeps, type TeachMode } from "../src/voice/live-teach"
 import { END_HINT, bubbleText, findControl, firstStepEnd,teachSystemPrompt } from "../src/voice/live-teach-plan"
+import { CLOCKS, formatActionClocks, readActionClocks, type ActionClocks } from "../src/voice/action-clocks"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
 import { asksToBeShown, toPresence, type PresenceModeAnswers } from "../src/decisions/seats/presence-mode"
@@ -839,5 +840,22 @@ describe("presence look and mode policy", () => {
       expect(asksToBeShown(request), request).toBe(true)
       expect(toPresence(answers("teach", 0.9, "highlight"), false, request), request).toMatchObject({ mode: "teach" })
     }
+  })
+})
+
+describe("action clocks (#3382)", () => {
+  it("logs six clocks for an action, with no typed text or control name", async () => {
+    const h = setup("act", [STEP1, DONE], { actionsAllowed: true })
+    const rows: ActionClocks[] = []
+    h.t.on((e) => { if (e.type === "timing") rows.push(e.row) })
+    await h.t.run()
+    expect(rows).toHaveLength(1)
+    const [row] = rows
+    for (const clock of CLOCKS.filter((c) => c !== "transport")) expect(row[clock], clock).toBeGreaterThanOrEqual(0)
+    expect(row.transport).toBeNull()
+    expect(row).toMatchObject({ n: 1, action: "click", app: "Notes", failed: false, asked: 0 })
+    expect(JSON.stringify(row)).not.toContain('"New"')
+    expect(readActionClocks(JSON.stringify(row) + "\n{cut")).toEqual(rows)
+    expect(formatActionClocks(rows)).toContain("median")
   })
 })

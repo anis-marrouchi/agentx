@@ -1552,6 +1552,33 @@ Each check line starts with one of four words. **ok**: the log shows it. **not o
 
 The command reads the log and changes nothing. A lesson started from the terminal is listed too, as **started by the terminal or the API**.
 
+### See where the time of an action went
+
+A lesson, spoken or started from the terminal, writes one line per action to `~/.agentx/logs/voice-actions.jsonl`: each click, typed text, key press, scroll or open. The line holds times, the kind of action and the app. It never holds what was typed or the name of what was clicked.
+
+```sh
+agentx voice clocks
+```
+
+It prints the last 20 actions and the median of each clock, in milliseconds.
+
+| Clock | From → to |
+|---|---|
+| `observation` | The screen read starts → the request is sent to the planner |
+| `transport` | Request sent → response headers. Always `-`: the planner runs as a command-line program, which shows no headers |
+| `inference` | Request sent → first words of the reply |
+| `dispatch` | The step is written → the action is posted. Waiting for your "yes" is left out, and kept as `asked` in the log |
+| `app_response` | Action posted → the screen first looks different |
+| `feedback` | That change → the next request to the planner |
+
+`total` runs from the start of the screen read to the posted action. When one reply holds several steps, only the first has `observation` and `inference`. A spoken command that needs no model has only `dispatch` and `total`. The six clocks follow [Freefall](https://github.com/walidboulanouar/freefall) (MIT).
+
+| Option | What it does |
+|---|---|
+| `--log <path>` | The file to read |
+| `-n, --last <n>` | How many actions to show (default 20) |
+| `--json` | Print the rows as JSON |
+
 ## For automations (Siri, Shortcuts, scripts)
 
 The daemon offers these addresses for talks, lessons and narration. Requests from the same Mac need nothing more. Requests from another computer need the mesh token, the same as `/ask`.
