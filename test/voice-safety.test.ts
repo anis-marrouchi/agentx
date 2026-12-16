@@ -104,6 +104,18 @@ describe("the gate in a live lesson (#3382)", () => {
     expect(s.said).toContain("“Send” would send. Say yes and I'll do it.")
   })
 
+  it("one yes heard after the question performs one send, and the step's own line is not said first", async () => {
+    const s = lesson({ speakMs: 30, reply: "TARGET: 1\nACTION: click\nSAY: Sending it now." })
+    await s.asked()
+    await sleep(60) // the question has played
+    s.t.door("Yes.")
+    await s.run
+    expect(s.acted).toEqual(["click"])
+    expect(s.said.filter((l) => l.includes("Say yes"))).toHaveLength(1)
+    expect(s.said).not.toContain("Sending it now.")
+    expect(s.model.prompts).toHaveLength(2) // the plan, then done: not the same click again
+  })
+
   it("does not take a yes said before the question was spoken", async () => {
     const s = lesson({ speakMs: 50 })
     await s.asked() // the question is still being spoken

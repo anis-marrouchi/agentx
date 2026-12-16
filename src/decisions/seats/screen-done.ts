@@ -39,6 +39,8 @@ export async function screenDone(input: ScreenDoneInput): Promise<boolean> {
   const asked = askSeat(SCREEN_DONE_SEAT, { ...input }, screenDoneQuestions, {
     timeoutMs: TIMEOUT_MS,
     signal: AbortSignal.timeout(TIMEOUT_MS),
+    // A decision model: the default "local" chat model does not answer in 0.8 s.
+    fallbackBackend: "typesafe",
   })
   if (mode === "shadow") return false
   const result = await asked

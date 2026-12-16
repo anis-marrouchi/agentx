@@ -38,6 +38,8 @@ export async function screenRisk(input: ScreenRiskInput): Promise<boolean> {
     timeoutMs: TIMEOUT_MS,
     signal: AbortSignal.timeout(TIMEOUT_MS),
     incumbent: { commits: "no" },
+    // A decision model: the default "local" chat model does not answer in 0.8 s.
+    fallbackBackend: "typesafe",
   })
   return result?.mode === "active" && (result.answers.commits as NoulAnswer).noul >= ASK_ABOVE
 }
