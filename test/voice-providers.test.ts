@@ -46,8 +46,9 @@ describe("the registry", () => {
     expect(providersFor("stt").map((p) => p.id)).toEqual(["system", "elevenlabs", "openai"])
     expect(providersFor("tts").map((p) => p.id)).toEqual(["system", "elevenlabs", "openai"])
   })
-  it("every provider that hears or speaks in a live talk has a key name", () => {
-    for (const p of VOICE_PROVIDERS) if (p.transcriber || p.pcmSpeaker) expect(p.keyEnv).toMatch(/^[A-Z_]+$/)
+  it("every cloud provider that hears or speaks in a live talk has a key name; this computer needs none", () => {
+    for (const p of VOICE_PROVIDERS) if (p.id !== "system" && (p.transcriber || p.pcmSpeaker)) expect(p.keyEnv).toMatch(/^[A-Z_]+$/)
+    expect(voiceProvider("system")?.keyEnv).toBeUndefined()
   })
 })
 
@@ -115,9 +116,9 @@ describe("voice.jobs picks the provider, model and voice", () => {
     await io.speak("x", signal(), () => {})
     expect(calls[0].url).toContain("/text-to-speech/mark-voice/stream")
   })
-  it("refuses a provider that cannot stream into a live talk, and a missing key, with a reason", () => {
-    const sys = parse({ jobs: { live: { provider: "claude" }, tts: { provider: "system" } } })
-    expect(claudeVoiceIo(sys, "pm", keys({ elevenlabs: "xi" }))).toEqual({ refuse: expect.stringContaining("cannot speak through This computer") })
+  it("this computer hears and speaks in a live talk with no key (#3396); a missing key is refused with a reason", () => {
+    const sys = parse({ jobs: { live: { provider: "claude" }, stt: { provider: "system" }, tts: { provider: "system" } } })
+    expect(claudeVoiceIo(sys, "pm", keys({}))).toEqual({ transcribe: expect.any(Function), speak: expect.any(Function) })
     const noKey = parse({ jobs: { live: { provider: "claude" }, stt: { provider: "openai" } } })
     expect(claudeVoiceIo(noKey, "pm", keys({ elevenlabs: "xi" }))).toEqual({ refuse: "Claude voice needs the OpenAI key (OPENAI_API_KEY)." })
   })
@@ -245,7 +246,7 @@ describe("/voice/settings: jobs and providers", () => {
     const view = voiceSettingsView(cfg, [])
     expect(JSON.stringify(view)).not.toContain("sk-shown-never")
     expect(view.providers.find((p) => p.id === "openai")).toEqual({ id: "openai", label: "OpenAI", jobs: ["stt", "tts"], inTalk: ["stt", "tts"], keyEnv: "OPENAI_API_KEY", keySet: true })
-    expect(view.providers.find((p) => p.id === "system")).toEqual({ id: "system", label: "This computer", jobs: ["live", "stt", "tts"], inTalk: [] })
+    expect(view.providers.find((p) => p.id === "system")).toEqual({ id: "system", label: "This computer", jobs: ["live", "stt", "tts"], inTalk: ["stt", "tts"] })
     expect(view.general.jobs.live).toMatchObject({ provider: "qwen", set: false })
     expect(view.general.jobs.stt).toEqual({ provider: "elevenlabs", model: "scribe_v1", set: false })
     expect(view.general.jobs.tts).toEqual({ provider: "openai", model: "gpt-4o-mini-tts", voice: "nova", set: true })

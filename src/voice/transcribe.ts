@@ -140,13 +140,13 @@ export async function elevenLabsScribe(file: string, mime: string, key: string, 
 /** A Whisper CLI on this computer. Both write <name>.txt into `outDir`;
  *  stdout is never taken as the words (mlx_whisper prints "Skipping …" there
  *  and exits 0 when it fails). */
-export async function localWhisper(engine: "mlx-whisper" | "whisper", bin: string, file: string, ffmpeg: string, outDir: string): Promise<string> {
+export async function localWhisper(engine: "mlx-whisper" | "whisper", bin: string, file: string, ffmpeg: string, outDir: string, signal?: AbortSignal): Promise<string> {
   const args = engine === "mlx-whisper"
     ? ["--model", process.env.AGENTX_MLX_MODEL || "mlx-community/whisper-large-v3-turbo", "--output-format", "txt", "--output-dir", outDir, file]
     : [file, "--model", process.env.AGENTX_WHISPER_MODEL || "base", "--output_format", "txt", "--output_dir", outDir, "--fp16", "False"]
   // Both read the recording through ffmpeg, found by PATH.
   const env = { ...process.env, PATH: `${dirname(ffmpeg)}${delimiter}${process.env.PATH ?? ""}` }
-  await run(bin, args, 120_000, env)
+  await run(bin, args, 120_000, env, signal)
   try {
     return readFileSync(join(outDir, basename(file, extname(file)) + ".txt"), "utf8").trim()
   } catch {
@@ -166,9 +166,9 @@ function runStderr(cmd: string, args: string[], timeoutMs: number): Promise<stri
   })
 }
 
-function run(cmd: string, args: string[], timeoutMs: number, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+function run(cmd: string, args: string[], timeoutMs: number, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], env })
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], env, ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}) })
     let out = ""
     let err = ""
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`${basename(cmd)} took longer than ${timeoutMs / 1000}s`)) }, timeoutMs)
