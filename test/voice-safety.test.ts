@@ -63,7 +63,7 @@ class Plans implements LineModel {
   close() {}
 }
 
-function lesson(opts: { label?: string; role?: string; app?: string; excludedApps?: string[]; risky?: boolean; reply?: string; replies?: string[] } = {}) {
+function lesson(opts: { label?: string; role?: string; app?: string; excludedApps?: string[]; risky?: boolean; reply?: string; replies?: string[]; speakMs?: number } = {}) {
   const acted: string[] = []
   const said: string[] = []
   const ends: string[] = []
@@ -77,7 +77,7 @@ function lesson(opts: { label?: string; role?: string; app?: string; excludedApp
   const deps: TeachDeps = {
     readScreen: async () => view,
     presence, model,
-    speech: { busy: false, say: async (u: { text: string }) => { said.push(u.text); return true }, cancel() {} } as any,
+    speech: { busy: false, say: async (u: { text: string }) => { said.push(u.text); await sleep(opts.speakMs ?? 0); return true }, cancel() {} } as any,
     act: async (s) => { acted.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } },
     risky: async () => !!opts.risky,
   }
@@ -102,6 +102,15 @@ describe("the gate in a live lesson (#3382)", () => {
     await s.run
     expect(s.acted).toEqual(["click"])
     expect(s.said).toContain("“Send” would send. Say yes and I'll do it.")
+  })
+
+  it("does not take a yes said before the question was spoken", async () => {
+    const s = lesson({ speakMs: 50 })
+    await s.asked() // the question is still being spoken
+    s.t.door("Yes.")
+    await s.run
+    expect(s.acted).toEqual([])
+    expect(s.model.prompts[1]).toContain("did not say yes")
   })
 
   it("presses nothing on silence", async () => {
@@ -182,5 +191,41 @@ describe("excluded apps on the computer tool", () => {
       expect((await handleComputer(deps, "POST", { agentId: "a", ...body })).status).toBe(403)
     }
     expect(touched).toEqual([])
+  })
+
+  const computer = (fronts: (string | null)[], touched: string[]) => ({
+    isRunningTurn: () => true, allowActions: () => true, floorHeldByOther: () => null, log() {},
+    frontApp: async () => fronts.length > 1 ? fronts.shift()! : fronts[0],
+    open: async (t: string) => { touched.push(`open ${t}`); return { opened: t, error: null } },
+    press: async () => { touched.push("press"); return { error: null } },
+    scroll: async () => { touched.push("scroll"); return null },
+    pointer: () => { touched.push("point"); return { moveTo() {}, say() {} } },
+    read: async () => { touched.push("read"); return { app: "Mail", window: "", ocr: false, items: [] } },
+  }) as unknown as ComputerDeps
+
+  it("does not open an excluded app", async () => {
+    const touched: string[] = []
+    const r = await handleComputer(computer(["Finder"], touched), "POST", { agentId: "a", action: "open", target: "/Applications/1Password.app" })
+    expect(r.status).toBe(403)
+    expect(touched).toEqual([])
+  })
+
+  it("says no when a link brings an excluded app forward", async () => {
+    const touched: string[] = []
+    const r = await handleComputer(computer(["Finder", "1Password 7"], touched), "POST", { agentId: "a", action: "open", target: "onepassword://search" })
+    expect(r.status).toBe(403)
+    expect((r.body as any).error).toContain("1Password 7")
+  })
+
+  it("does nothing unread when the front app is unknown", async () => {
+    const touched: string[] = []
+    const deps = computer([null], touched)
+    const rect = { x: 1, y: 2, width: 3, height: 4 }
+    for (const body of [{ action: "key", keys: "tab" }, { action: "open", target: "https://x.co" }, { action: "point", rect }, { action: "scroll", rect }, { action: "scroll" }]) {
+      expect((await handleComputer(deps, "POST", { agentId: "a", ...body })).status, body.action).toBe(409)
+    }
+    expect(touched).toEqual([])
+    // A look still reads the window, and the read checks the app.
+    expect((await handleComputer(deps, "POST", { agentId: "a", action: "look" })).status).toBe(200)
   })
 })

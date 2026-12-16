@@ -22,7 +22,7 @@ import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
 import type { Presence, Rect } from "./presence"
 import { DEFAULT_LISTENER, isStop } from "./talk"
-import { END_HINT, actsOnScreen, bubbleText,closesByKeys, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
+import { END_HINT, actsOnScreen, bubbleText, closesByKeys, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, isSpokenYes, riskyClick, riskyKey, type RiskKind } from "./safety"
@@ -144,6 +144,8 @@ export class LiveTeach {
   private skipped = false
   /** Set while a risky step waits for the listener's yes. */
   private asking: ((yes: boolean) => void) | null = null
+  /** The question has been spoken, so a yes now answers it. */
+  private armed = false
   /** The field the last step typed into; null after anything else. */
   private typedIn: string | null = null
   private readonly excluded: string[]
@@ -164,7 +166,7 @@ export class LiveTeach {
     if (isStop(text)) return this.stop("stopped by the listener")
     // An answer to "shall I?": a yes is only that; anything else is a no,
     // and is then heard as usual.
-    if (this.asking) {
+    if (this.asking && this.armed) {
       const yes = isSpokenYes(text)
       this.asking(yes)
       if (yes) {
@@ -560,9 +562,17 @@ export class LiveTeach {
     this.deps.presence.say(`${line}\n${END_HINT}`)
     this.deps.presence.waiting?.(waitMs / 1000)
     this.emit({ type: "step", n, action: "wait_for_user", target, say: line })
+    // Only a yes heard after the question counts: words said over it
+    // (a late yes to something earlier) are a no, and the next plan
+    // answers them.
+    const arm = () => {
+      if (this.asking !== answer) return
+      if (this.doorQueue.length) answer(false)
+      else this.armed = true
+    }
     this.speaking = this.speaking.then(() => this.asking === answer
       ? this.deps.speech.say({ voice: this.opts.speaker.voice, text: line, agentId: this.opts.speaker.agentId, kind: "lesson" })
-      : true)
+      : true).then(arm, arm)
     try {
       const yes = await answered
       if (this.is("ended")) return "stopped"
@@ -576,6 +586,7 @@ export class LiveTeach {
     } finally {
       clearTimeout(timer)
       this.asking = null
+      this.armed = false
       this.waiting = false
       if (!this.is("ended")) this.deps.presence.waiting?.(0)
     }
