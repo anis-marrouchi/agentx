@@ -2,6 +2,16 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.435.0](https://github.com/anis-marrouchi/agentx/compare/v0.434.0...v0.435.0) (2026-12-16)
+
+
+### Features
+
+* **mac-helper:** agent cursor and point highlight in the Orca look ([#3268](https://github.com/anis-marrouchi/agentx/issues/3268)) ([1f62b73](https://github.com/anis-marrouchi/agentx/commit/1f62b731c18cf634fadf32aded0198268e2db0da))
+* **voice:** confirm before send, delete, pay or post; excluded apps ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382), PR3) ([#3386](https://github.com/anis-marrouchi/agentx/issues/3386)) ([76a7097](https://github.com/anis-marrouchi/agentx/commit/76a7097055f70f91770a4e41a9abe2928d5b0b28))
+* **voice:** run several steps from one plan in act mode ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3385](https://github.com/anis-marrouchi/agentx/issues/3385)) ([b3b76f1](https://github.com/anis-marrouchi/agentx/commit/b3b76f163f0cce5ebfbb6615892f2616e4dfaf04))
+* **voice:** stop a lesson with Esc twice or a touch of the mouse ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3388](https://github.com/anis-marrouchi/agentx/issues/3388)) ([2e332b9](https://github.com/anis-marrouchi/agentx/commit/2e332b93072cf4a4881f31de737a092e2a77d00a))
+
 ## [0.434.0](https://github.com/anis-marrouchi/agentx/compare/v0.433.1...v0.434.0) (2026-12-16)
 
 
