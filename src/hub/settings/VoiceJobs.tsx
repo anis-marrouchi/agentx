@@ -52,7 +52,7 @@ export function JobRows({ job, pick, providers, disabled, onSave }: {
     <Mark on={job === "live"} step={1} focus label={rowDef(PANE, rows.provider).label}>
       <SettingsRow
         pane={PANE} row={rows.provider}
-        control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={able.map((p) => ({ value: p.id, label: p.label }))} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
+        control={<Choice label={rowDef(PANE, rows.provider).label} value={pick.provider} options={able.map((p) => ({ value: p.id, label: providerLabel(p, job) }))} disabled={disabled} className="h-8 w-[220px]" onChange={(provider) => onSave({ provider })} />}
       />
     </Mark>
     {keyMissing && job !== "live" && <Note text={`${provider!.label} needs its key under Service keys.`} />}
@@ -72,6 +72,12 @@ export function JobRows({ job, pick, providers, disabled, onSave }: {
       </Mark>
     )}
   </>
+}
+
+/** A provider as the list names it: "needs a key" when its key is not
+ *  saved yet, so the missing step shows before it is picked (#3396). */
+export function providerLabel(p: ProviderView, job: VoiceJob): string {
+  return job !== "live" && p.keyEnv && !p.keySet ? `${p.label} (needs a key)` : p.label
 }
 
 /** "Default" first (naming what it is), then the list; a saved id the list

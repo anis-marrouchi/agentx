@@ -238,7 +238,7 @@ Voice does three jobs: the **live talk**, **speech to text** (writing down what 
 
 | Provider | Jobs | Key in `.env` | Where its models and voices come from |
 |---|---|---|---|
-| This computer (`system`) | live talk (turn by turn), speech to text (Whisper or Parakeet), text to speech (Mac voices) | none | the installed voices |
+| This computer (`system`) | live talk (turn by turn), speech to text (Whisper; Parakeet outside a Claude voice talk), text to speech (Mac voices, Windows voices in a Claude voice talk) | none | the installed voices |
 | Claude voice (`claude`) | live talk | none | the agent's own model, or a lighter model to talk (Sonnet 5.5, Haiku 5.5) that hands real work to the agent's model; it hears and speaks through the other two jobs |
 | Qwen Live (`qwen`) | live talk | `QWEN_LIVE_API_KEY` | a fixed list |
 | ElevenLabs (`elevenlabs`) | speech to text, text to speech | `ELEVENLABS_API_KEY` | its API (models and voices); Scribe is fixed |
@@ -247,7 +247,9 @@ Voice does three jobs: the **live talk**, **speech to text** (writing down what 
 In the Hub, open **Settings › Voice**:
 
 1. **Talk engine** picks the live talk's provider. When the engine has more than one model or any voices (Qwen Live, Claude voice), **Engine model** and **Engine voice** appear under it.
-2. With **Claude voice**, two more rows appear: **Hears with** (speech to text) and **Speaks with** (text to speech). They list only the providers that can hear or speak inside a live talk. Under each, pick a model and, for speaking, a **Voice**. **Default** names the provider's own default. For speaking, the default is each agent's own voice.
+2. With **Claude voice**, two more rows appear: **Hears with** (speech to text) and **Speaks with** (text to speech). They list only the providers that can hear or speak inside a live talk: **ElevenLabs**, **OpenAI** and **This computer**. Under each, pick a model and, for speaking, a **Voice**. **Default** names the provider's own default. For speaking, the default is each agent's own voice. A provider whose key is not saved yet shows **(needs a key)** in the list.
+   - **This computer** for **Hears with** writes your words down with Whisper running on this computer (speech-to-text software that works offline): nothing is sent to an online service. It needs mlx-whisper and ffmpeg (an audio tool Whisper uses to read the recording) installed. It is slower than the online services, often several seconds per turn.
+   - **This computer** for **Speaks with** uses the computer's own voices: the Mac voices, including Siri voices, or on Windows the voices Windows ships with. On Windows the agent speaks with the default Windows voice unless you name one. Other systems must pick ElevenLabs or OpenAI.
 3. **Service keys** has a row for each provider that needs a key: paste it and press Enter or **Save**. A key that is set shows **Set** and **Replace**. Qwen Live keeps its key in its own group.
 
 The model and voice lists come from the provider. A provider with no key says so instead of listing anything. Changes apply at the next talk, with no restart.
@@ -265,7 +267,7 @@ The picks are saved in `agentx.json` as `voice.jobs`:
 }
 ```
 
-A job you leave out keeps what the older settings give: the live talk follows **Talk engine** (`voice.live.engine`), and a Claude voice talk hears and speaks through ElevenLabs. So a setup made before this works as it did. With Claude voice, an agent that has its own ElevenLabs voice keeps it when ElevenLabs speaks; the voice picked for the job is for the other agents. Only ElevenLabs and OpenAI can hear and speak inside a live talk, so with Claude voice, picking **This computer** for either job is refused with a reason.
+A job you leave out keeps what the older settings give: the live talk follows **Talk engine** (`voice.live.engine`), and a Claude voice talk hears and speaks through ElevenLabs. So a setup made before this works as it did. With Claude voice, an agent that has its own ElevenLabs voice keeps it when ElevenLabs speaks; the voice picked for the job is for the other agents. With Claude voice, an agent with its own Mac voice keeps it when **This computer** speaks. When **This computer** hears, a turn Whisper cannot write down is not sent to an online service instead.
 
 A key is never written in `agentx.json`: it goes to `.env`, and `agentx.json` refers to it as `${NAME}`. A key already in `.env` or in a key file (`~/.elevenlabs/key`) is still used. Speech outside a live talk (narration, the turn-by-turn talk, phone and WhatsApp voice notes) still follows **Default voice provider** and **Speech to text**.
 
@@ -411,4 +413,5 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 - **Saving the Qwen key says it is already set:** select **Replace** first. The old key is overwritten.
 - **Voice says a provider needs its key under Service keys:** paste that provider's key in **Service keys**. Its models and voices are listed once the key is saved.
 - **Voice says it could not list a provider's models and voices:** the provider refused the key or could not be reached. Paste the key again with **Replace**, then reopen **Settings › Voice**.
+- **A Claude voice talk with This computer hearing writes nothing down:** the daemon's error log says what is missing, such as `This computer has no Whisper: install mlx-whisper.` or `no ffmpeg`. **Terminal:** install the missing one (`pipx install mlx-whisper`, `brew install ffmpeg`), then start a new talk.
 - **Lost a token:** it can't be shown again. Make a new one, then select **Revoke** on the old one.

@@ -135,6 +135,8 @@ export const SIRI_SAY = `#!/bin/sh
 #   siri-say.sh --stop           silence the line speaking, drop the queue.
 #   siri-say.sh --restore        put back a voice a killed line left switched.
 #   AGENTX_SAY_RATE=<words a minute> sets the speed; unset, say's own.
+#   AGENTX_SAY_OUT=<file> writes the line there (24 kHz mono PCM16 WAV)
+#                                instead of playing it (a live talk's voice).
 D=com.apple.Accessibility K=SpokenContentDefaultVoiceSelectionsByLanguage
 dir="$HOME/.agentx/voice" lock="$HOME/.agentx/voice/siri.lock" saved="$HOME/.agentx/voice/siri-saved.plist"
 stops="$dir/stop"
@@ -154,6 +156,7 @@ mode=speak
 case "$1" in com.apple.ttsbundle.gryphon-neural_*) siri=$1 voice= ;; *) siri= voice=$1 ;; esac
 rate=\${AGENTX_SAY_RATE:-}
 case "$rate" in *[!0-9]*) rate= ;; esac
+out=\${AGENTX_SAY_OUT:-}
 case "$siri" in *[!A-Za-z0-9._-]*) echo "bad voice id" >&2; exit 2;; esac
 # Not macOS, or no pref tools: speak as is and never touch a pref.
 if [ "$(uname)" != Darwin ] || ! command -v defaults >/dev/null || ! command -v plutil >/dev/null; then
@@ -225,7 +228,7 @@ fi
 # held the lock for minutes), capped at max_s.
 limit=$((5 + $(wc -w < "$txt") * 6 / 10))
 [ $limit -gt $max_s ] && limit=$max_s
-if [ -n "$voice" ]; then say \${rate:+-r "$rate"} -v "$voice" -f "$txt" & else say \${rate:+-r "$rate"} -f "$txt" & fi
+if [ -n "$voice" ]; then say \${rate:+-r "$rate"} -v "$voice" -f "$txt" \${out:+-o "$out" --file-format=WAVE --data-format=LEI16@24000} & else say \${rate:+-r "$rate"} -f "$txt" \${out:+-o "$out" --file-format=WAVE --data-format=LEI16@24000} & fi
 say_pid=$!
 ( sleep "$limit"; echo "say ran past \${limit}s; stopped" >&2; kill "$say_pid" 2>/dev/null ) & dog=$!
 wait "$say_pid"

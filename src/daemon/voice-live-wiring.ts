@@ -286,10 +286,11 @@ export function claudeVoiceRuns(o: {
 
 /** The voice a Claude voice talk speaks with: the voice picked in Settings
  *  for the job, else the agent's own ElevenLabs voice when ElevenLabs
- *  speaks, else the provider's default. */
+ *  speaks (its own Mac voice when this computer speaks), else the
+ *  provider's default. */
 export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice): { id: string; rate?: number } {
   const v = resolveAgentVoice(agent, cfg.agents, cfg.voice)
-  const own = tts.provider === "elevenlabs" ? v.elevenlabsVoiceId : null
+  const own = tts.provider === "elevenlabs" ? v.elevenlabsVoiceId : tts.provider === "system" ? v.systemVoice : null
   const fallback = tts.provider === "elevenlabs" ? DEFAULT_VOICE_ID : voiceProvider(tts.provider)?.defaultVoice?.tts ?? ""
   return { id: tts.voice || own || fallback, ...(v.rate ? { rate: v.rate } : {}) }
 }
@@ -329,12 +330,16 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
   const tts = liveTtsJob(cfg.voice)
   const ears = voiceProvider(stt.provider)
   const mouth = voiceProvider(tts.provider)
-  if (!ears?.transcriber) return { refuse: `Claude voice cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs or OpenAI for speech to text.` }
-  if (!mouth?.pcmSpeaker) return { refuse: `Claude voice cannot speak through ${mouth?.label ?? tts.provider}: pick ElevenLabs or OpenAI for text to speech.` }
+  if (!ears?.transcriber) return { refuse: `Claude voice cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs, OpenAI or This computer for speech to text.` }
+  if (!mouth?.pcmSpeaker) return { refuse: `Claude voice cannot speak through ${mouth?.label ?? tts.provider}: pick ElevenLabs, OpenAI or This computer for text to speech.` }
   for (const p of [ears, mouth]) {
     if (p.keyEnv && !keyOf(p.id)) return { refuse: `Claude voice needs the ${p.label} key (${p.keyEnv}).` }
   }
-  const spare = VOICE_PROVIDERS.find((p) => p.id !== ears.id && p.transcriber && (!p.keyEnv || keyOf(p.id)))
+  // The spare is the other cloud ear. Hearing on this computer keeps the
+  // words here (no cloud spare), and a slow local Whisper is never a hidden
+  // spare for a cloud turn (#3396).
+  const spare = ears.id === "system" ? undefined
+    : VOICE_PROVIDERS.find((p) => p.id !== ears.id && p.id !== "system" && p.transcriber && (!p.keyEnv || keyOf(p.id)))
   return {
     transcribe: sturdyTranscriber(
       { label: ears.label, run: ears.transcriber({ key: keyOf(ears.id) }, stt.model) },

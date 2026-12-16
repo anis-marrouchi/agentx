@@ -226,7 +226,8 @@ describe("Settings › Voice pane", () => {
     const html = render(claude, { keys: { elevenlabs: true } })
     expect(rowsOf(html).slice(0, 4)).toEqual(["talk", "vo-engine", "vo-stt", "vo-tts"])
     const ask = VOICE_PROVIDERS.filter((p) => p.transcriber).map((p) => p.id)
-    expect(ask).toEqual(["elevenlabs", "openai"])
+    // This computer hears and speaks in a talk too (#3396).
+    expect(ask).toEqual(["system", "elevenlabs", "openai"])
     expect(html).not.toContain("needs its key")
   })
 
