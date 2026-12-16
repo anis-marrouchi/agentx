@@ -74,6 +74,8 @@ export interface DeskDeps {
   displays(): Promise<Display[]>
   /** Windows of the running apps named (exact, else a name holding it). */
   windows(apps: string[]): Promise<WindowInfo[]>
+  /** Notification banners on screen: any app's preview may be private. */
+  banners(): Promise<WindowInfo[]>
   place(app: string, index: number, rect: Rect): Promise<{ rect: Rect | null; error: string | null }>
   /** Start an installed app by name, or bring it forward. */
   launch(app: string): Promise<{ app: string | null; error: string | null }>
@@ -166,10 +168,11 @@ export async function handleComputer(
   if (action === "screenshot") return screenshot(deps.desk!, body, excluded, refuse, done, now)
   const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
-  // Key, open and a point or scroll that brings its own rect never read
-  // the screen, so the front app is their only check: unknown is a no.
+  // Key, open and a point, scroll or drag that brings its own rects never
+  // read the screen, so the front app is their only check: unknown is a no.
   const given = asRect(body.rect)
-  const unread = action === "key" || action === "open" || (action === "point" && given) || (action === "scroll" && (given || !target))
+  const unread = action === "key" || action === "open" || (action === "point" && given) || (action === "scroll" && (given || !target)) ||
+    (action === "drag" && !!given && !!asRect(body.toRect))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
   if (action === "open") {
@@ -208,6 +211,9 @@ export async function handleComputer(
       if (!app === !url) return refuse(`items[${i}]: give app or url, one of them`, 400)
       if (!isTile(it.tile) && !asRect(it.rect)) return refuse(`items[${i}]: tile is one of ${TILES.join(", ")} (or give rect)`, 400)
       if (app && isExcludedApp(app, excluded)) return off(app)
+      // The same pre-check as open: a path's app name before it opens.
+      const named = url.replace(/\/+$/, "").split("/").pop() ?? ""
+      if (url && isExcludedApp(named, excluded)) return off(named)
     }
     const placed: Placed[] = []
     const failed: string[] = []
@@ -437,10 +443,12 @@ async function screenshot(desk: DeskDeps, body: Record<string, unknown>, exclude
       region = { x, y, width: Math.max(...xs.map((f) => f.x + f.width)) - x, height: Math.max(...xs.map((f) => f.y + f.height)) - y }
     }
   }
-  // List the private windows before the shot, so a failure leaves no file.
+  // List the private windows and banners before the shot, so a failure
+  // leaves no file. Banners belong to Notification Center, not to the app
+  // whose message they preview, so all of them are covered.
   let privateWins: WindowInfo[]
-  try { privateWins = await desk.windows(hidden) } catch (e: any) {
-    return refuse(`No screenshot: the private apps' windows could not be listed (${e?.message ?? e}), so they could not be covered.`, 502)
+  try { privateWins = [...await desk.windows(hidden), ...await desk.banners()] } catch (e: any) {
+    return refuse(`No screenshot: the private apps' windows or notification banners could not be listed (${e?.message ?? e}), so they could not be covered.`, 502)
   }
   let shot: { path: string; region: Rect }
   try { shot = await desk.capture(region) } catch (e: any) { return refuse(`No screenshot: ${e?.message ?? e}`, 502) }

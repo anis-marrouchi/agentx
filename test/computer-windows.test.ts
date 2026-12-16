@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest"
 import { describeComputer, handleComputer, type ComputerDeps, type DeskDeps } from "../src/daemon/computer-api"
-import { maskBoxes, pickDisplay, tileRect, type Display, type WindowInfo } from "../src/computer-use/windows"
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { maskBoxes, pickDisplay, sweepShots, tileRect, type Display, type WindowInfo } from "../src/computer-use/windows"
 import type { Presence, Rect } from "../src/voice/presence"
 
 // #3412: window placement, layout, drag and screenshots for agentx_computer.
@@ -8,7 +11,7 @@ import type { Presence, Rect } from "../src/voice/presence"
 const MAIN: Display = { index: 0, name: "Built-in Retina Display", primary: true, frame: { x: 0, y: 0, width: 1440, height: 900 }, visible: { x: 0, y: 25, width: 1440, height: 800 } }
 const SIDE: Display = { index: 1, name: "DELL U2720Q", primary: false, frame: { x: 1440, y: 0, width: 1920, height: 1080 }, visible: { x: 1440, y: 25, width: 1920, height: 1055 } }
 
-function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean; maskFails?: boolean; front?: string } = {}) {
+function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean; maskFails?: boolean; front?: string | null; banners?: WindowInfo[]; bannersFail?: boolean } = {}) {
   const log: string[] = [], moves: string[] = [], did: string[] = []
   let running = [...(o.running ?? [])]
   const pointer: Presence = {
@@ -22,6 +25,7 @@ function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean
       if (o.listFails) throw new Error("System Events said no")
       return running.filter((w) => apps.some((a) => w.app.toLowerCase().includes(a.toLowerCase())))
     },
+    banners: async () => { if (o.bannersFail) throw new Error("Notification Center said no"); return o.banners ?? [] },
     place: async (app, index, rect) => { did.push(`place ${app}#${index} ${rect.x},${rect.y} ${rect.width}x${rect.height}`); return { rect, error: null } },
     launch: async (app) => {
       did.push(`launch ${app}`)
@@ -46,7 +50,7 @@ function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean
     scroll: async () => null,
     open: async (t) => { did.push(`open ${t}`); return { opened: t, error: null } },
     press: async () => ({ error: null }),
-    frontApp: async () => o.front ?? "Google Chrome",
+    frontApp: async () => ("front" in o ? o.front ?? null : "Google Chrome"),
     log: (m) => log.push(m),
     now: () => clock,
     desk,
@@ -157,6 +161,22 @@ describe("POST /computer window, layout, drag (#3412)", () => {
     expect(s.did).toEqual(["drag 10,10 -> 300,300"])
     expect(s.moves).toEqual(["move 10,10 highlight", "say Dragging report.pdf to Archive", "move 300,300 highlight"])
   })
+
+  it("drag with both rects reads nothing, so an unknown front app is a no", async () => {
+    const s = setup({ front: null })
+    const r = await s.call({ action: "drag", rect: { x: 1, y: 1, width: 2, height: 2 }, toRect: { x: 9, y: 9, width: 2, height: 2 }, confirmed: true })
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toContain("could not be read")
+    expect(s.did).toEqual([])
+  })
+
+  it("layout refuses a url item that names an excluded app before anything opens", async () => {
+    const s = setup()
+    const r = await s.call({ action: "layout", confirmed: true, items: [{ app: "Maps", tile: "left" }, { url: "/Applications/1Password.app/", tile: "right" }] })
+    expect(r.status).toBe(403)
+    expect((r.body as any).error).toContain("1Password")
+    expect(s.did).toEqual([])
+  })
 })
 
 describe("POST /computer screenshot (#3412)", () => {
@@ -166,6 +186,26 @@ describe("POST /computer screenshot (#3412)", () => {
     expect(r.status).toBe(200)
     expect(s.did).toEqual(["capture 0,0 3360x1080", "mask Notes,1Password"])
     expect(describeComputer(r.body, 200)).toMatch(/^Screenshot of the screen at 0,0 3360x1080, 2 private windows covered \(shot 0 ms, mask 0 ms, total 0 ms\):\n\/tmp\/shot.png\n/)
+  })
+
+  it("covers notification banners too, whatever app they preview", async () => {
+    const banner = win("Notification Center", { x: 1080, y: 40, width: 344, height: 89 }, { title: "banner" })
+    const s = setup({ banners: [banner] })
+    expect((await s.call({ action: "screenshot" })).status).toBe(200)
+    expect(s.did).toEqual(["capture 0,0 3360x1080", "mask Notification Center"])
+    const fail = setup({ bannersFail: true })
+    expect((await fail.call({ action: "screenshot" })).status).toBe(502)
+    expect(fail.did).toEqual([])
+  })
+
+  it("old screenshots in the temp folder are swept, others kept", () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentx-sweep-"))
+    try {
+      const now = 10 * 3600_000
+      for (const n of [`agentx-screenshot-${now - 2 * 3600_000}-1.png`, `agentx-screenshot-${now - 60_000}-1.png`, "other.png"]) writeFileSync(join(dir, n), "x")
+      expect(sweepShots(dir, now)).toBe(1)
+      expect(readdirSync(dir).sort()).toEqual([`agentx-screenshot-${now - 60_000}-1.png`, "other.png"])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 
   it("one display, one app's window, or a framed region", async () => {

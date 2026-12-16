@@ -1428,7 +1428,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `click` | Clicks a control | Yes |
 | `type` | Types into a field | Yes |
 | `key` | Presses a key or shortcut | Yes |
-| `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail and your excluded apps are always painted over | No |
+| `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
 | `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
 | `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |

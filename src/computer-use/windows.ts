@@ -7,11 +7,12 @@
 // in screen points with a top-left origin, as the helper's.
 //
 // Screenshots go through the helper's `capture` verb, then the windows of
-// private apps are painted over before the path is handed back. A shot
-// whose private windows cannot be listed is deleted, never returned.
+// private apps and every notification banner are painted over before the
+// path is handed back. A shot whose private windows or banners cannot be
+// listed is never taken; shots older than an hour are swept.
 
 import { execFile } from "child_process"
-import { unlinkSync } from "fs"
+import { readdirSync, unlinkSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import type { Rect } from "@/voice/presence"
@@ -121,17 +122,47 @@ function run(argv) {
     // The exact process name first, else one holding it ("Chrome").
     let ps = se.processes.whose({ name: name })
     if (!ps.length) ps = se.processes.whose({ name: { _contains: name } })
-    if (!ps.length) continue
-    const real = ps[0].name()
-    const ws = ps[0].windows
-    for (let i = 0; i < ws.length; i++) {
-      const w = ws[i]
-      let min = false
-      try { min = w.attributes.byName('AXMinimized').value() === true } catch (e) {}
-      const p = w.position(), s = w.size()
-      out.push({ app: real, index: i + 1, title: String(w.name() || ''), rect: { x: p[0], y: p[1], width: s[0], height: s[1] }, minimized: min })
+    // Every matching process: a second one may be private too.
+    for (let j = 0; j < ps.length; j++) {
+      const real = ps[j].name()
+      const ws = ps[j].windows
+      for (let i = 0; i < ws.length; i++) {
+        const w = ws[i]
+        let min = false
+        try { min = w.attributes.byName('AXMinimized').value() === true } catch (e) {}
+        const p = w.position(), s = w.size()
+        out.push({ app: real, index: i + 1, title: String(w.name() || ''), rect: { x: p[0], y: p[1], width: s[0], height: s[1] }, minimized: min })
+      }
     }
   }
+  return JSON.stringify(out)
+}`
+
+// Notification banners and alerts. Notification Center's own window spans
+// the whole display on macOS 15 (1440x900 on the owner's Mac, 2026-12-16),
+// so covering it would blank the shot; each banner inside it is an element
+// whose subrole starts with AXNotificationCenter (Alert, Banner, ...).
+const BANNERS_JS = `
+function run() {
+  const se = Application('System Events'), out = []
+  const ps = se.processes.whose({ name: 'NotificationCenter' })
+  if (!ps.length) return '[]'
+  function walk(el, d) {
+    if (d > 7) return
+    const kids = el.uiElements
+    for (let i = 0; i < kids.length; i++) {
+      const k = kids[i]
+      let sr = ''
+      try { sr = String(k.subrole() || '') } catch (e) {}
+      if (sr.indexOf('AXNotificationCenter') === 0) {
+        const p = k.position(), s = k.size()
+        if (s[0] > 0 && s[1] > 0) { out.push({ x: p[0], y: p[1], width: s[0], height: s[1] }); continue }
+      }
+      walk(k, d + 1)
+    }
+  }
+  const ws = ps[0].windows
+  for (let i = 0; i < ws.length; i++) walk(ws[i], 1)
   return JSON.stringify(out)
 }`
 
@@ -159,6 +190,12 @@ export async function macDisplays(): Promise<Display[]> {
 export async function macWindows(apps: string[]): Promise<WindowInfo[]> {
   if (!apps.length) return []
   return JSON.parse(await jxa(WINDOWS_JS, [JSON.stringify(apps)]))
+}
+
+/** Notification banners and alerts on screen, as windows to cover. */
+export async function macBanners(): Promise<WindowInfo[]> {
+  const rects: Rect[] = JSON.parse(await jxa(BANNERS_JS, []))
+  return rects.map((rect, i) => ({ app: "Notification Center", index: i + 1, title: "banner", rect, minimized: false }))
 }
 
 /** Move and size one window; the rect it ended at (apps may clamp). */
@@ -229,8 +266,25 @@ export async function pngSize(path: string): Promise<{ width: number; height: nu
   return { width: meta.width ?? 0, height: meta.height ?? 0 }
 }
 
-export function shotPath(): string {
-  return join(tmpdir(), `agentx-screenshot-${Date.now()}-${process.pid}.png`)
+/** Screenshots older than this are removed when the next one is taken. */
+const SHOT_KEEP_MS = 60 * 60_000
+
+export function shotPath(now = Date.now()): string {
+  sweepShots(tmpdir(), now)
+  return join(tmpdir(), `agentx-screenshot-${now}-${process.pid}.png`)
+}
+
+/** Remove agentx screenshots in `dir` older than SHOT_KEEP_MS. */
+export function sweepShots(dir: string, now = Date.now()): number {
+  let removed = 0
+  let names: string[] = []
+  try { names = readdirSync(dir) } catch { return 0 }
+  for (const name of names) {
+    const m = /^agentx-screenshot-(\d+)-\d+\.png$/.exec(name)
+    if (!m || now - Number(m[1]) < SHOT_KEEP_MS) continue
+    try { unlinkSync(join(dir, name)); removed++ } catch { /* gone or not ours */ }
+  }
+  return removed
 }
 
 export function removeQuietly(path: string): void {
