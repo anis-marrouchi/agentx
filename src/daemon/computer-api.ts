@@ -10,6 +10,15 @@
 //   scroll  `text` "down 5" / "up" / "page down", over `target` when given
 //   open    `target` a web address or a file or folder path
 //   click   `target`; type: `target` (the field) and `text`; key: `keys`
+//   window  `app` (and `title`) to a `tile`, a `rect` or a `display` (#3412)
+//   layout  `items` [{app or url, tile, display?}]: several windows at once
+//   drag    from `target` or `rect` to `to` or `toRect`, the real mouse
+//   screenshot  all displays, a `display`, an `app`'s window or a framed
+//           `rect`; Notes, Messages, Mail and excluded apps painted over
+//
+// window, layout, drag and an open with `display` or `tile` move things on
+// the owner's screen: they need allowActions and `confirmed` (the owner
+// said yes in this turn), and say what moves in the agent's bubble first.
 //
 // look, point, scroll and open change nothing, so any agent may. click,
 // type and key need agents.<id>.presence.allowActions, the switch the old
@@ -30,8 +39,9 @@ import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
+import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
@@ -56,7 +66,30 @@ export interface ComputerDeps {
   frontApp?(): Promise<string | null>
   /** `voice.excludedApps`; unset: the default list. */
   excludedApps?(): string[] | undefined
+  /** Windows, displays and screenshots (#3412); unset: not on this computer. */
+  desk?: DeskDeps
 }
+
+export interface DeskDeps {
+  displays(): Promise<Display[]>
+  /** Windows of the running apps named (exact, else a name holding it). */
+  windows(apps: string[]): Promise<WindowInfo[]>
+  place(app: string, index: number, rect: Rect): Promise<{ rect: Rect | null; error: string | null }>
+  /** Start an installed app by name, or bring it forward. */
+  launch(app: string): Promise<{ app: string | null; error: string | null }>
+  drag(from: Rect, to: Rect): Promise<{ error: string | null }>
+  /** A PNG of the region (points), or of the focused window when null. */
+  capture(region: Rect | null): Promise<{ path: string; region: Rect }>
+  /** Cover these windows in the shot; how many were covered. */
+  mask(path: string, region: Rect, windows: WindowInfo[]): Promise<number>
+  remove(path: string): void
+  sleep?(ms: number): Promise<void>
+}
+
+/** At most this many windows in one layout. */
+const MAX_LAYOUT = 6
+/** How long a started app has to show a window. */
+const LAUNCH_WAIT_MS = 6_000
 
 const ENTER = /^(enter|return)$/i
 
@@ -101,7 +134,7 @@ export async function handleComputer(
     return { status: 200, body: { ok: true, action, ...out, ms } }
   }
 
-  if (action !== "look") {
+  if (action !== "look" && action !== "screenshot") {
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
@@ -111,10 +144,28 @@ export async function handleComputer(
       "Point at it with action point and let the person do it, or ask the owner to allow actions.", 403)
   }
 
+  // Moving windows changes the owner's screen: allowed actions, and their
+  // yes in this turn before anything moves (Anis, #3412).
+  const display = body.display
+  const moves = action === "window" || action === "layout" || action === "drag" ||
+    (action === "open" && ((display !== undefined && display !== "") || body.tile !== undefined))
+  if (moves && !deps.allowActions(agentId)) {
+    return refuse(`Moving windows and dragging are off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
+      "Tell the person what to move where, or ask the owner to allow actions.", 403)
+  }
+  if (moves && !confirmed) {
+    return refuse("This moves things on the owner's screen. Say what you will open or move, ask them, and call again with confirmed: true once they said yes.")
+  }
+  if ((moves || action === "screenshot") && !deps.desk) return refuse("Windows and screenshots are not available on this computer.", 501)
+
   const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
   const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
+
+  // A screenshot masks private and excluded apps itself, so whatever is in
+  // front does not stop it.
+  if (action === "screenshot") return screenshot(deps.desk!, body, excluded, refuse, done, now)
   const front = deps.frontApp ? await deps.frontApp() : undefined
-  if (front && isExcludedApp(front, excluded)) return off(front)
+  if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
   // Key, open and a point or scroll that brings its own rect never read
   // the screen, so the front app is their only check: unknown is a no.
   const given = asRect(body.rect)
@@ -130,7 +181,51 @@ export async function handleComputer(
     // A link scheme (onepassword://…) can bring an excluded app forward.
     const opened = deps.frontApp ? await deps.frontApp() : undefined
     if (opened && isExcludedApp(opened, excluded)) return off(opened)
-    return done({ opened: r.opened }, { openMs: now() - t0 })
+    const openMs = now() - t0
+    if (!moves) return done({ opened: r.opened }, { openMs })
+    // Open on a named display: then move what opened there.
+    if (!opened) return refuse(`Opened ${r.opened}, but the app it opened in could not be told, so it was not moved.`)
+    const t1 = now()
+    const placed = await placeWindow(deps, agentId, { app: opened, tile: body.tile, display, rect: body.rect }, excluded)
+    if ("error" in placed) return refuse(`Opened ${r.opened}, not moved: ${placed.error}`, placed.status)
+    return done({ opened: r.opened, moved: placed }, { openMs, placeMs: now() - t1 })
+  }
+
+  if (action === "window") {
+    const placed = await placeWindow(deps, agentId, { app: body.app, title: body.title, tile: body.tile, display, rect: body.rect }, excluded)
+    if ("error" in placed) return refuse(placed.error, placed.status)
+    return done({ moved: placed }, { placeMs: now() - t0 })
+  }
+
+  if (action === "layout") {
+    const items = Array.isArray(body.items) ? body.items as Record<string, unknown>[] : []
+    if (!items.length || items.length > MAX_LAYOUT) return refuse(`items: 1 to ${MAX_LAYOUT} of {app or url, tile, display?}`, 400)
+    // Check every item before anything moves.
+    for (const [i, it] of items.entries()) {
+      if (!it || typeof it !== "object") return refuse(`items[${i}]: {app or url, tile}`, 400)
+      const app = typeof it.app === "string" ? it.app.trim() : ""
+      const url = typeof it.url === "string" ? it.url.trim() : ""
+      if (!app === !url) return refuse(`items[${i}]: give app or url, one of them`, 400)
+      if (!isTile(it.tile) && !asRect(it.rect)) return refuse(`items[${i}]: tile is one of ${TILES.join(", ")} (or give rect)`, 400)
+      if (app && isExcludedApp(app, excluded)) return off(app)
+    }
+    const placed: Placed[] = []
+    const failed: string[] = []
+    for (const it of items) {
+      let app = typeof it.app === "string" ? it.app.trim() : ""
+      if (!app) {
+        const r = await deps.open(String(it.url))
+        if (r.error) { failed.push(`${it.url}: ${r.error}`); continue }
+        app = (deps.frontApp ? await deps.frontApp() : null) ?? ""
+        if (!app) { failed.push(`${it.url}: opened, but the app it opened in could not be told`); continue }
+        if (isExcludedApp(app, excluded)) return off(app)
+      }
+      const p = await placeWindow(deps, agentId, { app, title: it.title, tile: it.tile, display: it.display ?? display, rect: it.rect }, excluded)
+      if ("error" in p) failed.push(`${app}: ${p.error}`)
+      else placed.push(p)
+    }
+    if (!placed.length) return refuse(`Nothing placed. ${failed.join("; ")}`, 502)
+    return done({ placed, failed }, { layoutMs: now() - t0 })
   }
 
   if (action === "key") {
@@ -158,6 +253,33 @@ export async function handleComputer(
     const err = await deps.scroll(text || "down", given)
     if (err) return refuse(err, 400)
     return done({ scrolled: text || "down" }, { scrollMs: now() - t0 })
+  }
+
+  if (action === "drag") {
+    const fromRect = given
+    const toRect = asRect(body.toRect)
+    const toWords = typeof body.to === "string" ? body.to.trim().slice(0, 300) : ""
+    if (!fromRect && !target) return refuse("target (the words on what to drag) or rect: where the drag starts", 400)
+    if (!toRect && !toWords) return refuse("to (the words on where it goes) or toRect: where the drag ends", 400)
+    let from = fromRect, to = toRect, readMs = 0
+    if (!from || !to) {
+      const screen = await deps.read({ ocr: true, request: target || toWords })
+      readMs = now() - t0
+      if (isExcludedApp(screen.app, excluded)) return off(screen.app)
+      const items = screen.items.filter((i) => i.rect)
+      if (!from) from = matchByLabel(target, items)?.rect ?? null
+      if (!to) to = matchByLabel(toWords, items)?.rect ?? null
+      if (!from) return refuse(`Nothing in ${screen.app} reads "${target}". Look first.`, 404)
+      if (!to) return refuse(`Nothing in ${screen.app} reads "${toWords}". Look first.`, 404)
+    }
+    const p = deps.pointer(agentId)
+    p.moveTo(from, { highlight: true })
+    p.say(text || `Dragging ${target || "this"} to ${toWords || "here"}`)
+    const t1 = now()
+    const r = await deps.desk!.drag(from, to)
+    p.moveTo(to, { highlight: true })
+    if (r.error) return refuse(r.error, 502)
+    return done({ dragged: { from, to } }, { ...(readMs ? { readMs } : {}), dragMs: now() - t1 })
   }
 
   let screen = await deps.read({ ocr: action === "look" && body.ocr === true, request: target || undefined })
@@ -213,6 +335,124 @@ export async function handleComputer(
   return done({ [action === "click" ? "clicked" : "typed"]: { label: found.label, rect } }, { ...timings, actMs: now() - t3 })
 }
 
+type Refuse = (error: string, status?: number) => Reply
+type Done = (out: Record<string, unknown>, timings: Record<string, number>) => Reply
+
+export interface Placed { app: string; title: string; display: string; tile: string | null; rect: Rect }
+
+/** The window an app has, waiting for one when the app is started here. */
+async function windowOf(desk: DeskDeps, app: string, title: string, now: () => number): Promise<WindowInfo | { error: string }> {
+  const pick = (ws: WindowInfo[]) => {
+    const t = title.toLowerCase()
+    const named = t ? ws.filter((w) => w.title.toLowerCase().includes(t)) : ws
+    return named.find((w) => !w.minimized) ?? named[0] ?? null
+  }
+  let found = pick(await desk.windows([app]))
+  if (found) return found
+  if (title && (await desk.windows([app])).length) return { error: `${app} has no window titled "${title}".` }
+  const started = await desk.launch(app)
+  if (started.error) return { error: started.error }
+  const sleep = desk.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const until = now() + LAUNCH_WAIT_MS
+  do {
+    await sleep(250)
+    found = pick(await desk.windows([started.app ?? app]))
+  } while (!found && now() < until)
+  return found ?? { error: `${app} started but showed no window${title ? ` titled "${title}"` : ""}.` }
+}
+
+/** Move one app's window to a tile, a rect or a named display, saying so
+ *  in the agent's bubble first. */
+async function placeWindow(
+  deps: ComputerDeps,
+  agentId: string,
+  want: { app: unknown; title?: unknown; tile?: unknown; display?: unknown; rect?: unknown },
+  excluded: string[],
+): Promise<Placed | { error: string; status: number }> {
+  const desk = deps.desk!
+  const now = deps.now ?? Date.now
+  const app = typeof want.app === "string" ? want.app.trim().slice(0, 80) : ""
+  if (!app) return { error: "app: the app whose window to move", status: 400 }
+  if (isExcludedApp(app, excluded)) return { error: `${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, status: 403 }
+  const rect = asRect(want.rect)
+  const tile = want.tile === undefined || want.tile === null || want.tile === "" ? null : want.tile
+  if (tile !== null && !isTile(tile)) return { error: `tile is one of ${TILES.join(", ")}`, status: 400 }
+  const hasDisplay = want.display !== undefined && want.display !== null && want.display !== ""
+  if (!rect && tile === null && !hasDisplay) return { error: `tile (${TILES.join(", ")}), rect {x, y, width, height} or display: where the window goes`, status: 400 }
+  const title = typeof want.title === "string" ? want.title.trim().slice(0, 120) : ""
+
+  const win = await windowOf(desk, app, title, now)
+  if ("error" in win) return { error: win.error, status: 404 }
+  if (isExcludedApp(win.app, excluded)) return { error: `${win.app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, status: 403 }
+  const displays = await desk.displays()
+  const disp = pickDisplay(displays, want.display, win.rect)
+  if (!disp) return { error: `No display "${String(want.display)}". Displays: ${displays.map((d) => `${d.index} ${d.name}${d.primary ? " (main)" : ""}`).join(", ")}.`, status: 404 }
+  const goal: Rect = rect ?? (tile !== null ? tileRect(tile as never, disp.visible) : keepSize(win.rect, disp.visible))
+  const where = rect ? `${goal.x},${goal.y}` : `${tile ?? "the middle"} of ${disp.name}`
+  const p = deps.pointer(agentId)
+  p.moveTo(goal)
+  p.say(`Moving ${win.app} to ${where}`)
+  const r = await desk.place(win.app, win.index, goal)
+  if (r.error || !r.rect) return { error: r.error ?? "the window did not move", status: 502 }
+  return { app: win.app, title: win.title, display: disp.name, tile: rect ? null : (tile as string | null), rect: r.rect }
+}
+
+/** The same size, centered on a display's visible frame (shrunk to fit). */
+function keepSize(w: Rect, v: Rect): Rect {
+  const width = Math.min(w.width, v.width), height = Math.min(w.height, v.height)
+  return { x: Math.round(v.x + (v.width - width) / 2), y: Math.round(v.y + (v.height - height) / 2), width, height }
+}
+
+/** A screenshot of all displays, one display, one app's window or a framed
+ *  region, with the windows of private and excluded apps painted over. A
+ *  shot whose private windows cannot be listed or covered is deleted. */
+async function screenshot(desk: DeskDeps, body: Record<string, unknown>, excluded: string[], refuse: Refuse, done: Done, now: () => number): Promise<Reply> {
+  const t0 = now()
+  const hidden = [...new Set([...PRIVATE_SHOT_APPS, ...excluded])]
+  const app = typeof body.app === "string" ? body.app.trim().slice(0, 80) : ""
+  const framed = asRect(body.rect)
+  const has = (v: unknown) => v !== undefined && v !== null && v !== ""
+  if (app && (isExcludedApp(app, hidden))) return refuse(`${app} is private: screenshots always cover it.`, 403)
+  let region: Rect | null = framed
+  let what = framed ? "region" : "screen"
+  if (!region && app) {
+    const ws = (await desk.windows([app])).filter((w) => !w.minimized)
+    const t = typeof body.title === "string" ? body.title.trim().toLowerCase() : ""
+    const w = ws.find((x) => !t || x.title.toLowerCase().includes(t))
+    if (!w) return refuse(`${app} shows no window${t ? ` titled "${body.title}"` : ""} on screen.`, 404)
+    if (isExcludedApp(w.app, hidden)) return refuse(`${w.app} is private: screenshots always cover it.`, 403)
+    region = w.rect
+    what = "window"
+  }
+  if (!region) {
+    const displays = await desk.displays()
+    if (has(body.display)) {
+      const d = pickDisplay(displays, body.display)
+      if (!d) return refuse(`No display "${String(body.display)}". Displays: ${displays.map((x) => `${x.index} ${x.name}`).join(", ")}.`, 404)
+      region = d.frame
+      what = d.name
+    } else if (displays.length) {
+      const xs = displays.map((d) => d.frame)
+      const x = Math.min(...xs.map((f) => f.x)), y = Math.min(...xs.map((f) => f.y))
+      region = { x, y, width: Math.max(...xs.map((f) => f.x + f.width)) - x, height: Math.max(...xs.map((f) => f.y + f.height)) - y }
+    }
+  }
+  // List the private windows before the shot, so a failure leaves no file.
+  let privateWins: WindowInfo[]
+  try { privateWins = await desk.windows(hidden) } catch (e: any) {
+    return refuse(`No screenshot: the private apps' windows could not be listed (${e?.message ?? e}), so they could not be covered.`, 502)
+  }
+  let shot: { path: string; region: Rect }
+  try { shot = await desk.capture(region) } catch (e: any) { return refuse(`No screenshot: ${e?.message ?? e}`, 502) }
+  const shotMs = now() - t0
+  let masked: number
+  try { masked = await desk.mask(shot.path, shot.region, privateWins) } catch (e: any) {
+    desk.remove(shot.path)
+    return refuse(`No screenshot: the private windows could not be covered (${e?.message ?? e}), so the picture was deleted.`, 502)
+  }
+  return done({ path: shot.path, of: what, region: shot.region, masked }, { shotMs, maskMs: now() - t0 - shotMs })
+}
+
 /** The tool's answer, for the agent: what happened, or why not. */
 export function describeComputer(data: any, status: number): string {
   if (!data || data.ok !== true) return `Not done (${status}): ${data?.error ?? "no answer from the daemon"}`
@@ -226,10 +466,20 @@ export function describeComputer(data: any, status: number): string {
     }
     case "point": return `Pointing at ${data.pointed?.label ? `"${data.pointed.label}"` : r(data.pointed.rect)}${ms}.`
     case "scroll": return `Scrolled ${data.scrolled}${data.over ? ` over "${data.over}"` : ""}${ms}.`
-    case "open": return `Opened ${data.opened}${ms}.`
+    case "open": return `Opened ${data.opened}${data.moved ? `, ${placedLine(data.moved)}` : ""}${ms}.`
+    case "window": return `Moved ${placedLine(data.moved)}${ms}.`
+    case "layout": return [`Placed ${data.placed.length} window${data.placed.length === 1 ? "" : "s"}${ms}:`,
+      ...data.placed.map((p: Placed) => `- ${placedLine(p)}`),
+      ...(data.failed?.length ? [`Not placed: ${data.failed.join("; ")}`] : [])].join("\n")
+    case "drag": return `Dragged from ${r(data.dragged.from)} to ${r(data.dragged.to)}${ms}.`
+    case "screenshot": return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
     case "click": return `Clicked "${data.clicked?.label}"${ms}.`
     case "type": return `Typed into "${data.typed?.label}"${ms}.`
     case "key": return `Pressed ${data.pressed}${ms}.`
     default: return JSON.stringify(data)
   }
+}
+
+function placedLine(p: Placed): string {
+  return `${p.app}${p.title ? ` "${p.title.slice(0, 60)}"` : ""} to ${p.tile ? `${p.tile} of ` : ""}${p.display} (${p.rect.x},${p.rect.y} ${p.rect.width}x${p.rect.height})`
 }

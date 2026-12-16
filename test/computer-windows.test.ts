@@ -1,0 +1,189 @@
+import { describe, it, expect } from "vitest"
+import { describeComputer, handleComputer, type ComputerDeps, type DeskDeps } from "../src/daemon/computer-api"
+import { maskBoxes, pickDisplay, tileRect, type Display, type WindowInfo } from "../src/computer-use/windows"
+import type { Presence, Rect } from "../src/voice/presence"
+
+// #3412: window placement, layout, drag and screenshots for agentx_computer.
+
+const MAIN: Display = { index: 0, name: "Built-in Retina Display", primary: true, frame: { x: 0, y: 0, width: 1440, height: 900 }, visible: { x: 0, y: 25, width: 1440, height: 800 } }
+const SIDE: Display = { index: 1, name: "DELL U2720Q", primary: false, frame: { x: 1440, y: 0, width: 1920, height: 1080 }, visible: { x: 1440, y: 25, width: 1920, height: 1055 } }
+
+function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean; maskFails?: boolean; front?: string } = {}) {
+  const log: string[] = [], moves: string[] = [], did: string[] = []
+  let running = [...(o.running ?? [])]
+  const pointer: Presence = {
+    moveTo: (r, opt) => moves.push(`move ${r.x},${r.y}${opt?.highlight ? " highlight" : ""}`),
+    say: (t) => moves.push(`say ${t}`), clear() {}, park() {}, close() {},
+  }
+  let clock = 0
+  const desk: DeskDeps = {
+    displays: async () => [MAIN, SIDE],
+    windows: async (apps) => {
+      if (o.listFails) throw new Error("System Events said no")
+      return running.filter((w) => apps.some((a) => w.app.toLowerCase().includes(a.toLowerCase())))
+    },
+    place: async (app, index, rect) => { did.push(`place ${app}#${index} ${rect.x},${rect.y} ${rect.width}x${rect.height}`); return { rect, error: null } },
+    launch: async (app) => {
+      did.push(`launch ${app}`)
+      running.push({ app, index: 1, title: app, rect: { x: 100, y: 100, width: 800, height: 600 }, minimized: false })
+      return { app, error: null }
+    },
+    drag: async (f, t) => { did.push(`drag ${f.x},${f.y} -> ${t.x},${t.y}`); return { error: null } },
+    capture: async (region) => { did.push(`capture ${region ? `${region.x},${region.y} ${region.width}x${region.height}` : "window"}`); return { path: "/tmp/shot.png", region: region ?? { x: 0, y: 0, width: 10, height: 10 } } },
+    mask: async (_p, _r, ws) => { if (o.maskFails) throw new Error("sharp broke"); did.push(`mask ${ws.map((w) => w.app).join(",")}`); return ws.length },
+    remove: (p) => { did.push(`remove ${p}`) },
+    sleep: async (ms) => { clock += ms },
+  }
+  const deps: ComputerDeps = {
+    isRunningTurn: () => true,
+    allowActions: () => o.allow ?? true,
+    floorHeldByOther: () => null,
+    pointer: () => pointer,
+    read: async () => ({ app: "Finder", window: "Downloads", ocr: true, items: [
+      { id: 1, role: "AXImage", label: "report.pdf", rect: { x: 10, y: 10, width: 40, height: 40 } },
+      { id: 2, role: "AXRow", label: "Archive", rect: { x: 300, y: 300, width: 100, height: 20 } },
+    ] }),
+    scroll: async () => null,
+    open: async (t) => { did.push(`open ${t}`); return { opened: t, error: null } },
+    press: async () => ({ error: null }),
+    frontApp: async () => o.front ?? "Google Chrome",
+    log: (m) => log.push(m),
+    now: () => clock,
+    desk,
+  }
+  const call = (body: Record<string, unknown>) => handleComputer(deps, "POST", { agentId: "coder-agent", ...body }, { taskId: "t1" })
+  return { call, log, moves, did }
+}
+
+const win = (app: string, rect: Rect, extra: Partial<WindowInfo> = {}): WindowInfo => ({ app, index: 1, title: app, rect, minimized: false, ...extra })
+
+describe("tiles and displays", () => {
+  it("tiles split the visible frame, never under the menu bar", () => {
+    expect(tileRect("top-left", MAIN.visible)).toEqual({ x: 0, y: 25, width: 720, height: 400 })
+    expect(tileRect("bottom-right", MAIN.visible)).toEqual({ x: 720, y: 425, width: 720, height: 400 })
+    expect(tileRect("right", SIDE.visible)).toEqual({ x: 2400, y: 25, width: 960, height: 1055 })
+  })
+
+  it("a display is named by index, main, or words of its name; unset follows the window", () => {
+    expect(pickDisplay([MAIN, SIDE], "1")).toBe(SIDE)
+    expect(pickDisplay([MAIN, SIDE], "main")).toBe(MAIN)
+    expect(pickDisplay([MAIN, SIDE], "dell")).toBe(SIDE)
+    expect(pickDisplay([MAIN, SIDE], "projector")).toBeNull()
+    expect(pickDisplay([MAIN, SIDE], undefined, { x: 2000, y: 100, width: 50, height: 50 })).toBe(SIDE)
+  })
+
+  it("mask boxes land in image pixels, also when the shot was scaled down", () => {
+    const boxes = maskBoxes([win("Notes", { x: 100, y: 50, width: 200, height: 100 }), win("Mail", { x: 0, y: 0, width: 50, height: 50 }, { minimized: true })],
+      { x: 0, y: 0, width: 1440, height: 900 }, { width: 720, height: 450 })
+    expect(boxes).toEqual([{ x: 50, y: 25, width: 100, height: 50 }])
+  })
+})
+
+describe("POST /computer window, layout, drag (#3412)", () => {
+  it("refuses without allowActions, and without the owner's yes; nothing moves", async () => {
+    const off = setup({ allow: false, running: [win("Safari", { x: 0, y: 0, width: 500, height: 500 })] })
+    for (const body of [{ action: "window", app: "Safari", tile: "left", confirmed: true }, { action: "drag", rect: { x: 1, y: 1, width: 2, height: 2 }, toRect: { x: 9, y: 9, width: 2, height: 2 }, confirmed: true }, { action: "layout", items: [{ app: "Safari", tile: "left" }], confirmed: true }]) {
+      const r = await off.call(body)
+      expect(r.status).toBe(403)
+      expect((r.body as any).error).toContain("allowActions")
+    }
+    const on = setup({ running: [win("Safari", { x: 0, y: 0, width: 500, height: 500 })] })
+    const r = await on.call({ action: "window", app: "Safari", tile: "left" })
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toContain("confirmed: true")
+    expect([...off.did, ...on.did]).toEqual([])
+  })
+
+  it("moves a window to a tile of a named display, saying so in the bubble first", async () => {
+    const s = setup({ running: [win("Google Chrome", { x: 10, y: 30, width: 800, height: 600 })] })
+    const r = await s.call({ action: "window", app: "Chrome", tile: "top-right", display: "dell", confirmed: true })
+    expect(r.status).toBe(200)
+    expect(s.did).toEqual(["place Google Chrome#1 2400,25 960x527"])
+    expect(s.moves).toEqual(["move 2400,25", "say Moving Google Chrome to top-right of DELL U2720Q"])
+    expect(describeComputer(r.body, 200)).toMatch(/^Moved Google Chrome "Google Chrome" to top-right of DELL U2720Q \(2400,25 960x527\) \(place 0 ms, total 0 ms\)\.$/)
+  })
+
+  it("a display alone keeps the window's size, centered; an unknown display lists them", async () => {
+    const s = setup({ running: [win("Safari", { x: 0, y: 30, width: 800, height: 600 })] })
+    expect((await s.call({ action: "window", app: "Safari", display: "1", confirmed: true })).status).toBe(200)
+    expect(s.did).toEqual(["place Safari#1 2000,253 800x600"])
+    const bad = await s.call({ action: "window", app: "Safari", display: "projector", confirmed: true })
+    expect(bad.status).toBe(404)
+    expect((bad.body as any).error).toContain("0 Built-in Retina Display (main), 1 DELL U2720Q")
+  })
+
+  it("starts an app that is not running, and never touches an excluded app", async () => {
+    const s = setup()
+    expect((await s.call({ action: "window", app: "Maps", tile: "top-left", confirmed: true })).status).toBe(200)
+    expect(s.did).toEqual(["launch Maps", "place Maps#1 0,25 720x400"])
+    expect((await s.call({ action: "window", app: "1Password", tile: "left", confirmed: true })).status).toBe(403)
+  })
+
+  it("layout places four windows in the four quarters in one call", async () => {
+    const s = setup({ running: [win("Notes", { x: 0, y: 0, width: 300, height: 300 })] })
+    const r = await s.call({ action: "layout", confirmed: true, items: [
+      { app: "Maps", tile: "top-left" }, { app: "Music", tile: "top-right" },
+      { url: "weather.com", tile: "bottom-left" }, { app: "Notes", tile: "bottom-right" },
+    ] })
+    expect(r.status).toBe(200)
+    expect(s.did).toEqual([
+      "launch Maps", "place Maps#1 0,25 720x400",
+      "launch Music", "place Music#1 720,25 720x400",
+      "open weather.com", "launch Google Chrome", "place Google Chrome#1 0,425 720x400",
+      "place Notes#1 720,425 720x400",
+    ])
+    expect(describeComputer(r.body, 200).split("\n")[0]).toBe("Placed 4 windows (layout 750 ms, total 750 ms):")
+  })
+
+  it("layout checks every item before anything moves", async () => {
+    const s = setup()
+    const r = await s.call({ action: "layout", confirmed: true, items: [{ app: "Maps", tile: "top-left" }, { app: "Music", tile: "middle-ish" }] })
+    expect(r.status).toBe(400)
+    expect(s.did).toEqual([])
+  })
+
+  it("open on a named display moves what opened there", async () => {
+    const s = setup({ running: [win("Google Chrome", { x: 0, y: 30, width: 800, height: 600 })] })
+    const r = await s.call({ action: "open", target: "meet.google.com", display: "dell", tile: "full", confirmed: true })
+    expect(r.status).toBe(200)
+    expect(s.did).toEqual(["open meet.google.com", "place Google Chrome#1 1440,25 1920x1055"])
+    expect(describeComputer(r.body, 200)).toContain("Opened meet.google.com, Google Chrome")
+  })
+
+  it("drag by words shows the drawn cursor at both ends", async () => {
+    const s = setup()
+    const r = await s.call({ action: "drag", target: "report.pdf", to: "Archive", confirmed: true })
+    expect(r.status).toBe(200)
+    expect(s.did).toEqual(["drag 10,10 -> 300,300"])
+    expect(s.moves).toEqual(["move 10,10 highlight", "say Dragging report.pdf to Archive", "move 300,300 highlight"])
+  })
+})
+
+describe("POST /computer screenshot (#3412)", () => {
+  it("works with actions off, and covers Notes, Messages, Mail and excluded apps", async () => {
+    const s = setup({ allow: false, front: "1Password", running: [win("Notes", { x: 0, y: 0, width: 100, height: 100 }), win("1Password", { x: 0, y: 0, width: 50, height: 50 }), win("Safari", { x: 0, y: 0, width: 50, height: 50 })] })
+    const r = await s.call({ action: "screenshot" })
+    expect(r.status).toBe(200)
+    expect(s.did).toEqual(["capture 0,0 3360x1080", "mask Notes,1Password"])
+    expect(describeComputer(r.body, 200)).toMatch(/^Screenshot of the screen at 0,0 3360x1080, 2 private windows covered \(shot 0 ms, mask 0 ms, total 0 ms\):\n\/tmp\/shot.png\n/)
+  })
+
+  it("one display, one app's window, or a framed region", async () => {
+    const s = setup({ running: [win("Safari", { x: 40, y: 60, width: 500, height: 400 })] })
+    await s.call({ action: "screenshot", display: "dell" })
+    await s.call({ action: "screenshot", app: "Safari" })
+    await s.call({ action: "screenshot", rect: { x: 5, y: 6, width: 70, height: 80 } })
+    expect(s.did.filter((d) => d.startsWith("capture"))).toEqual(["capture 1440,0 1920x1080", "capture 40,60 500x400", "capture 5,6 70x80"])
+  })
+
+  it("never shoots a private app's own window; no shot when private windows cannot be listed or covered", async () => {
+    expect((await setup().call({ action: "screenshot", app: "Messages" })).status).toBe(403)
+    const list = setup({ listFails: true })
+    expect((await list.call({ action: "screenshot" })).status).toBe(502)
+    expect(list.did).toEqual([])
+    const mask = setup({ maskFails: true })
+    const r = await mask.call({ action: "screenshot" })
+    expect(r.status).toBe(502)
+    expect(mask.did).toEqual(["capture 0,0 3360x1080", "remove /tmp/shot.png"])
+  })
+})
