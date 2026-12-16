@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.434.0](https://github.com/anis-marrouchi/agentx/compare/v0.433.1...v0.434.0) (2026-12-16)
+
+
+### Features
+
+* **voice:** faster act-mode lessons and instant voice commands ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3383](https://github.com/anis-marrouchi/agentx/issues/3383)) ([2243888](https://github.com/anis-marrouchi/agentx/commit/2243888d2a82821fcb9e36d0c0e1a3e05c428ff3))
+
 ## [0.433.1](https://github.com/anis-marrouchi/agentx/compare/v0.433.0...v0.433.1) (2026-12-12)
 
 
