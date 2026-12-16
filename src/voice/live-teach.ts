@@ -2,7 +2,8 @@
 //
 // `agentx teach <lesson>` plays a script someone wrote in advance. This is
 // the unscripted version: read the screen (accessibility tree, OCR when
-// the tree is thin), let a fast model plan ONE step toward the goal, say
+// the tree is thin), let a fast model plan the next step toward the goal
+// (several at once when it acts and they follow for sure, #3382), say
 // it in the agent's voice while the agent's own cursor points at or
 // outlines the control, then either wait for the person to do it (teach, watch)
 // or do it itself (act, only when the agent is allowed to). The screen is
@@ -21,7 +22,7 @@ import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
 import type { Presence, Rect } from "./presence"
 import { DEFAULT_LISTENER, isStop } from "./talk"
-import { bubbleText, closesByKeys, findControl, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
+import { actsOnScreen, bubbleText, closesByKeys, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
 
@@ -125,6 +126,9 @@ export class LiveTeach {
   private readonly listener: string
   /** How long the last screen read and plan took, for the step's log line. */
   private took = { readMs: 0, planMs: 0 }
+  /** The error of the step just carried out: null when it worked,
+   *  undefined when nothing was pressed. */
+  private lastAct: string | null | undefined
   /** Steps in a row the listener left undone. */
   private idleSteps = 0
   /** A step is waiting on the listener, and whether they pressed Skip. */
@@ -214,12 +218,7 @@ export class LiveTeach {
         const t0 = Date.now()
         const screen = await this.onLessonApp()
         if (!screen) continue
-        const t1 = Date.now()
-        const plan = await this.plan(screen)
-        if (!plan) continue // interrupted while planning: plan again with what was said
-        this.took = { readMs: t1 - t0, planMs: Date.now() - t1 }
-        const fresh = await this.recheck(plan, screen)
-        const outcome = "stale" in fresh ? fresh : await this.perform(++this.step, plan, fresh)
+        const outcome = await this.carryOut(screen, Date.now() - t0, max)
         if (outcome === "done" || outcome === "stopped") break
         if (outcome === "next") { replans = 0; continue }
         if (!this.replanned(outcome.stale, ++replans)) break
@@ -257,14 +256,61 @@ export class LiveTeach {
     }
   }
 
-  private async plan(screen: ScreenView): Promise<Plan | null> {
+  /**
+   * Plan from `screen` and carry the plan out. When acting, one plan may
+   * hold several steps (#3382): each runs as soon as it has streamed in,
+   * on a fresh read, and the rest is dropped when a step does not act,
+   * fails, opens something, no longer fits the screen or is cut off.
+   * "next" also when the listener cut in while planning.
+   */
+  private async carryOut(screen: ScreenView, readMs: number, max: number): Promise<"done" | "next" | "stopped" | Stale> {
+    const several = this.opts.mode === "act" && this.opts.actionsAllowed
+    const turn = this.ac.signal
+    const batch = new AbortController()
+    const cut = () => batch.abort()
+    turn.addEventListener("abort", cut, { once: true })
+    const stream = { finished: false }
+    let t = Date.now()
+    let done = 0
+    try {
+      for await (const plan of this.plans(screen, several, batch.signal, stream)) {
+        // A later step was planned without seeing what the earlier ones
+        // did: only one that acts is taken, never a "done" or a wait.
+        if (done && (!actsOnScreen(plan) || this.step >= max)) break
+        this.took = { readMs: done ? 0 : readMs, planMs: Date.now() - t }
+        const fresh = await this.recheck(plan, screen)
+        if ("stale" in fresh) {
+          if (!done) return fresh
+          this.history.push(`Your remaining steps no longer fit (${fresh.stale}).`)
+          break
+        }
+        this.lastAct = undefined
+        const outcome = await this.perform(++this.step, plan, fresh)
+        if (outcome !== "next") return outcome
+        done++
+        // `lastAct` is null only when this step acted and it worked.
+        if (!several || this.lastAct !== null || plan.action === "open" || !this.is("running") || this.doorQueue.length) break
+        t = Date.now()
+      }
+      return "next"
+    } finally {
+      turn.removeEventListener("abort", cut)
+      // Stop a reply that is still being written; a finished one is left be.
+      if (!stream.finished) batch.abort()
+    }
+  }
+
+  /** The planner's steps, each as soon as it is whole when `several` may
+   *  come; otherwise the one step, once the reply has ended. */
+  private async *plans(screen: ScreenView, several: boolean, signal: AbortSignal, stream: { finished: boolean }): AsyncGenerator<Plan> {
     const said = this.doorQueue.splice(0)
     if (said.length) this.history.push(`${this.listener} said: "${said.join(" / ")}" — answer that first.`)
     const modeLine = {
       teach: `You lead: say the next step, show where, and ${this.listener} does it.`,
       watch: `${this.listener} is driving. Coach briefly: where things are and what to try next. Prefer wait_for_user.`,
       act: this.opts.actionsAllowed
-        ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for in a few words: 'filling in your name'. Keep SAY under twelve words: the voice must keep up with the clicks.`
+        ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for in a few words: 'filling in your name'. Keep SAY under twelve words: the voice must keep up with the clicks. ` +
+          "When several steps already follow for sure from what is on screen now (filling several fields, typing then pressing return), give up to five, in order, each as its own TARGET, ACTION, TEXT and SAY lines. End the list before a step that depends on what an earlier one shows; never put done or wait_for_user after another step."
         : `You may not click or type here; show where and let ${this.listener} do it.`,
     }[this.opts.mode]
     const prompt = [
@@ -275,11 +321,18 @@ export class LiveTeach {
       ...screen.candidates.slice(0, 80).map((c) => `${c.id} ${c.role} "${(c.shown ?? c.label).slice(0, 60)}"${c.value ? ` = "${String(c.value).slice(0, 40)}"` : ""}`),
       this.history.length ? `So far:\n${this.history.slice(-8).join("\n")}` : "This is the first step.",
     ].join("\n")
-    const signal = this.ac.signal
+    const ids = new Set(screen.candidates.map((c) => c.id))
     let reply = ""
-    for await (const d of this.deps.model.reply(prompt, signal)) reply += d
-    if (signal.aborted) return null
-    return parsePlan(reply, new Set(screen.candidates.map((c) => c.id)))
+    let yielded = false
+    for await (const d of this.deps.model.reply(prompt, signal)) {
+      reply += d
+      for (let end; several && (end = firstStepEnd(reply)) > 0; reply = reply.slice(end)) {
+        yielded = true
+        yield parsePlan(reply.slice(0, end), ids)
+      }
+    }
+    stream.finished = true
+    if (!signal.aborted && (!yielded || reply.trim())) yield parsePlan(reply, ids)
   }
 
   /**
@@ -531,6 +584,7 @@ export class LiveTeach {
   private poke(): void { const w = this.wake; this.wake = null; w?.() }
   private poked(): Promise<void> { return new Promise((r) => { this.wake = r }) }
   private emit(e: TeachEvent): void {
+    if (e.type === "acted" && !e.instant) this.lastAct = e.error
     for (const fn of this.listeners) { try { fn(e) } catch { /* never break the lesson */ } }
   }
 }
