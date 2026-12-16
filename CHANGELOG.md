@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.438.0](https://github.com/anis-marrouchi/agentx/compare/v0.437.1...v0.438.0) (2026-12-16)
+
+
+### Features
+
+* **computer:** window, layout, drag and screenshot actions ([#3412](https://github.com/anis-marrouchi/agentx/issues/3412)) ([#3421](https://github.com/anis-marrouchi/agentx/issues/3421)) ([5a98e8a](https://github.com/anis-marrouchi/agentx/commit/5a98e8a7c588935eb197c6438cd3477c564ec51c))
+
 ## [0.437.1](https://github.com/anis-marrouchi/agentx/compare/v0.437.0...v0.437.1) (2026-12-16)
 
 
