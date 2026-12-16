@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.436.0](https://github.com/anis-marrouchi/agentx/compare/v0.435.1...v0.436.0) (2026-12-16)
+
+
+### Features
+
+* **voice:** six-clock timing log for lesson actions, and `agentx voice clocks` ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3394](https://github.com/anis-marrouchi/agentx/issues/3394)) ([53f66a7](https://github.com/anis-marrouchi/agentx/commit/53f66a7573b423df49c557cd950a1ebdf2deb8cd))
+* **voice:** talk mode hears and speaks with this computer ([#3396](https://github.com/anis-marrouchi/agentx/issues/3396)) ([#3398](https://github.com/anis-marrouchi/agentx/issues/3398)) ([20b1b40](https://github.com/anis-marrouchi/agentx/commit/20b1b40a5008237072837a4990de751ab2e2ef3a))
+
+
+### Bug Fixes
+
+* **voice:** an older lesson ending keeps the newer one's Esc and mouse stop ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3391](https://github.com/anis-marrouchi/agentx/issues/3391)) ([38e8bd6](https://github.com/anis-marrouchi/agentx/commit/38e8bd6a9c194d56ed68843843c574964b77bf94))
+* **voice:** refuse instant commands with an unknown front app, and take no yes to a question not heard ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3393](https://github.com/anis-marrouchi/agentx/issues/3393)) ([7d81ad6](https://github.com/anis-marrouchi/agentx/commit/7d81ad68c58044f397e93e65a9b87395304a4216))
+
 ## [0.435.1](https://github.com/anis-marrouchi/agentx/compare/v0.435.0...v0.435.1) (2026-12-16)
 
 
