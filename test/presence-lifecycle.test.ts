@@ -11,13 +11,15 @@ const agents: any = { "secretary-agent": { name: "Secretary", systemPrompt: "You
 
 /** Every overlay the host creates, and what was sent to it. */
 function overlays() {
-  const made: Array<{ agentId: string; log: string[]; alive: boolean }> = []
+  const made: Array<{ agentId: string; log: string[]; alive: boolean; stop: (by: "esc" | "mouse") => void }> = []
   const factory = (_look: any, agentId: string): Presence => {
-    const o = { agentId, log: [] as string[], alive: true }
+    const stops: Array<(by: "esc" | "mouse") => void> = []
+    const o = { agentId, log: [] as string[], alive: true, stop: (by: "esc" | "mouse") => stops.forEach((fn) => fn(by)) }
     made.push(o)
     return {
       moveTo: () => o.log.push("move"), say: (t) => o.log.push(`say ${t}`), clear: () => o.log.push("clear"),
       park: () => o.log.push("park"), ping: () => o.log.push("ping"),
+      guard: (on) => o.log.push(`guard esc=${on.esc} mouse=${on.mouse}`), onStop: (fn) => { stops.push(fn) },
       close: () => { o.log.push("close"); o.alive = false },
       get alive() { return o.alive },
     }
@@ -75,6 +77,36 @@ describe("PresenceHost: one overlay per agent", () => {
     lesson(host)
     expect(made).toHaveLength(2)
     host.close()
+    expect(made[1].alive).toBe(false)
+  })
+
+  it("a lesson that takes the overlay keeps its Esc stop when the older one ends (#3382)", () => {
+    const { made, factory } = overlays()
+    const host = new PresenceHost(() => agents, () => {}, { overlay: factory })
+    const first = lesson(host)
+    const second = lesson(host)
+    first.stop("stopped by the listener")
+    expect(made[0].log.filter((l) => l.startsWith("guard"))).toEqual(["guard esc=true mouse=false", "guard esc=true mouse=false"])
+    expect(made[0].alive).toBe(true)
+    expect(host.onScreen).toEqual(["secretary-agent"])
+    const third = lesson(host)
+    made[0].stop("esc")
+    // Only the lesson holding the overlay hears Esc.
+    expect(third.state).toBe("ended")
+    expect(second.state).toBe("running")
+    expect(made[0].log.at(-3)).toBe("guard esc=false mouse=false")
+  })
+
+  it("a helper redrawn mid-lesson gets the lesson's guard again (#3382)", () => {
+    const { made, factory } = overlays()
+    const host = new PresenceHost(() => agents, () => {}, { overlay: factory })
+    const l = lesson(host)
+    made[0].alive = false // crashed mid-lesson
+    host.pointer("secretary-agent")
+    expect(made).toHaveLength(2)
+    expect(made[1].log).toContain("guard esc=true mouse=false")
+    made[1].stop("esc")
+    expect(l.state).toBe("ended")
     expect(made[1].alive).toBe(false)
   })
 
