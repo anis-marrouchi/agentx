@@ -1449,6 +1449,8 @@ To let an agent click, type and press keys:
 
 Each use is written to the daemon log with its time, for example `[computer] helper point "People" readMs=298 overlayMs=0 totalMs=298`. The agent's pointer stays for 20 seconds after its last move.
 
+When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent.
+
 ### Start a lesson from the terminal
 
 1. **Terminal:** run the lesson. This example opens Numbers and teaches in your assistant agent's voice:

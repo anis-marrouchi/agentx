@@ -56,6 +56,15 @@ describe("VoiceTalkService", () => {
     expect((svc.handle("GET", "/talk", {}).body as any).active).toBe(false)
   })
 
+  it("says the pointer's line only in a live talk with nothing else to say (#3397)", () => {
+    const { svc } = service()
+    expect(svc.sayPointed("secretary-agent", "Here")).toBe(false)
+    svc.handle("POST", "/talk", { agents: ["secretary-agent", "marketing-agent"], topic: "the demo" })
+    expect(svc.sayPointed("secretary-agent", "Here")).toBe(true)
+    expect(svc.sayPointed("secretary-agent", "And here")).toBe(false)
+    svc.close()
+  })
+
   it("switches narration per agent or task", () => {
     const { svc } = service()
     expect(svc.handle("POST", "/narration", { agentId: "marketing-agent" }).status).toBe(400)

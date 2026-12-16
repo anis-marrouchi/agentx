@@ -51,11 +51,26 @@ export interface ComputerDeps {
   open(target: string): Promise<{ opened: string | null; error: string | null }>
   press(step: { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string } | { action: "key"; keys: string }): Promise<{ error: string | null }>
   log(msg: string): void
+  /** The pointer's line, to be said aloud if a voice talk is live (#3397). */
+  speak?(agentId: string, line: string): void
   now?(): number
   /** The app in front, when it can be told. */
   frontApp?(): Promise<string | null>
   /** `voice.excludedApps`; unset: the default list. */
   excludedApps?(): string[] | undefined
+}
+
+/** Says the pointer's line only inside a live voice talk, and never over
+ *  speech (#3397): an open live talk with this agent says it at its next
+ *  pause, else talk mode says it when nothing else is being said. */
+export function speakPointed(agentId: string, line: string, voice: {
+  talks(): { agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }[]
+  talkMode(agentId: string, line: string): boolean
+}): void {
+  const live = voice.talks().find((t) => t.agentId === agentId)
+  if (!live) { voice.talkMode(agentId, line); return }
+  live.relay("[Pointer] You are pointing at something on their screen, with this line beside the pointer:\n" + line +
+    "\nWhen there is room, say that line in its own language. Skip it if you already said it.", () => {})
 }
 
 const ENTER = /^(enter|return)$/i
@@ -152,6 +167,7 @@ export async function handleComputer(
     const p = deps.pointer(agentId)
     p.moveTo(given, { highlight: true })
     p.say(text || target)
+    if (text) deps.speak?.(agentId, text)
     return done({ pointed: { rect: given } }, { overlayMs: now() - t0 })
   }
   if (action === "scroll" && (given || !target)) {
@@ -187,6 +203,7 @@ export async function handleComputer(
     const p = deps.pointer(agentId)
     p.moveTo(rect, { highlight: true })
     p.say(text || found.label)
+    if (text) deps.speak?.(agentId, text)
     return done({ pointed: { label: found.label, rect, at: center(rect) } }, { ...timings, overlayMs: now() - t2 })
   }
   if (action === "scroll") {
