@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.435.1](https://github.com/anis-marrouchi/agentx/compare/v0.435.0...v0.435.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **voice:** fail closed on an unknown front app, re-check after open, arm the yes after the question ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3390](https://github.com/anis-marrouchi/agentx/issues/3390)) ([6e1fb31](https://github.com/anis-marrouchi/agentx/commit/6e1fb3160b152468edb9e1506acbb5737709a242))
+
 ## [0.435.0](https://github.com/anis-marrouchi/agentx/compare/v0.434.0...v0.435.0) (2026-12-16)
 
 
