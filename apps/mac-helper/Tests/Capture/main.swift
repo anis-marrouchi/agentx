@@ -115,6 +115,53 @@ do {
           "an unnamed layer still checks the window")
 }
 
+// #3403: the Hub's Settings links sit under a 1-px-tall group in the
+// Electron tree (shape read from the live Hub window, 0.437.0).
+do {
+    final class N {
+        let d: String, f: CGRect?, kids: [N]
+        init(_ d: String, _ f: CGRect?, _ kids: [N] = []) { self.d = d; self.f = f; self.kids = kids }
+    }
+    func shows(_ want: String, _ p: CGPoint, _ root: N, budget: Int = 3000) -> Bool {
+        ClickGuard.treeShows(want, at: p, root: root, budget: budget,
+                             describe: { $0.d }, frame: { $0.f }, children: { $0.kids })
+    }
+    let link = N("AXLink Actions", CGRect(x: 11, y: 377, width: 258, height: 34),
+                 [N("AXStaticText Actions", CGRect(x: 40, y: 385, width: 45, height: 17))])
+    let other = N("AXLink Agent", CGRect(x: 11, y: 192, width: 258, height: 34))
+    let hub = N("AXWindow Run · Hub", CGRect(x: 0, y: 25, width: 1440, height: 804), [
+        N("AXWebArea Run · Hub", CGRect(x: 0, y: 25, width: 1440, height: 804), [
+            N("AXGroup ", CGRect(x: 307, y: 25, width: 1132, height: 1), [
+                N("AXGroup Settings sections", CGRect(x: 11, y: 131, width: 258, height: 668), [other, link]),
+            ]),
+        ]),
+    ])
+    let onActions = CGPoint(x: 140, y: 394)
+    check(shows("Actions", onActions, hub), "a link under a container with a bogus frame is found")
+    check(ClickGuard.allows(expected: "Actions", role: "AXWebArea", label: "Run · Hub", ancestors: [],
+                            windowShows: { shows("Actions", onActions, hub) }),
+          "a Hub web-area hit on a listed link is allowed")
+    check(!shows("Agent", onActions, hub), "a link elsewhere in the window does not count at this point")
+    check(!shows("Actions", CGPoint(x: 700, y: 500), hub), "the link must cover the point")
+    // Another app's window is in front: the search runs in its tree, which
+    // has no such link, so the click is refused.
+    let cover = N("AXWindow Notes", CGRect(x: 0, y: 25, width: 800, height: 700),
+                  [N("AXGroup ", CGRect(x: 0, y: 25, width: 800, height: 700))])
+    check(!ClickGuard.allows(expected: "Actions", role: "AXGroup", label: "", ancestors: ["AXWindow Notes"],
+                             windowShows: { shows("Actions", onActions, cover) }),
+          "a click covered by another app's window is refused")
+    check(!ClickGuard.allows(expected: "Actions", role: "AXSheet", label: "Save changes?", ancestors: [],
+                             windowShows: { true }),
+          "a named sheet on top is refused")
+    // Subtrees that cover the point are searched before off-point ones.
+    let late = N("AXWebArea Page", CGRect(x: 0, y: 0, width: 1000, height: 1000), [
+        N("AXGroup ", CGRect(x: 0, y: 0, width: 1000, height: 1000), [link]),
+        N("AXGroup ", CGRect(x: 0, y: 900, width: 10, height: 10),
+          (0..<50).map { _ in N("AXGroup ", nil) }),
+    ])
+    check(shows("Actions", onActions, late, budget: 5), "containing nodes are searched before off-point ones")
+}
+
 // #3093: with the orb in front, read the window under it.
 do {
     let orbFrame = CGRect(x: 1700, y: 900, width: 120, height: 120)

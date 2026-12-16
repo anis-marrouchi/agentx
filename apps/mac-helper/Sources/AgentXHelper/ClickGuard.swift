@@ -1,3 +1,5 @@
+import CoreGraphics
+
 /// Whether `click --expect` may press: is the named control what a click at
 /// the cursor would land on?
 ///
@@ -18,5 +20,25 @@ enum ClickGuard {
         if seen.contains(where: { $0.contains(want) }) { return true }
         guard label.isEmpty || pageRoles.contains(role) else { return false }
         return windowShows()
+    }
+
+    /// Whether the tree under `root` has a node named `expected` whose frame
+    /// covers `p`. Subtrees whose frame misses the point are searched last,
+    /// not skipped: Chromium nests whole pages under a container with a
+    /// bogus frame (the Hub's Settings links sit under a 1-px-tall group,
+    /// #3403). A match must still cover the point itself.
+    static func treeShows<Node>(_ expected: String, at p: CGPoint, root: Node, budget: Int = 3000,
+                                describe: (Node) -> String, frame: (Node) -> CGRect?,
+                                children: (Node) -> [Node]) -> Bool {
+        let want = expected.lowercased()
+        var near = [root], far: [Node] = []
+        var left = budget
+        while left > 0, let node = near.popLast() ?? far.popLast() {
+            left -= 1
+            let covers = frame(node).map { $0.contains(p) || $0.width < 1 } ?? true
+            if covers, describe(node).lowercased().contains(want) { return true }
+            if covers { near.append(contentsOf: children(node)) } else { far.append(contentsOf: children(node)) }
+        }
+        return false
     }
 }

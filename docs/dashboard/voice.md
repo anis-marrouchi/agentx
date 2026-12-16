@@ -1375,6 +1375,8 @@ To switch presence mode on:
 
 A control whose name says nothing, such as an icon button, is not recognised by the words. To have a small model also judge those steps, set the `screen-risk` [seat](../architecture/jev.md) to `active`. It can only add a question.
 
+**End a task sooner.** After an action, the planner is normally asked once more, only to say it is done. With the `screen-done` seat set to `active`, a small model looks at the control names on screen first. When it is sure the goal is met, the agent says "Done." and stops. The seat is off by default, and it sends the goal, what was done and the names of the controls on screen to its model. With `shadow`, it only records its answers.
+
 **Excluded apps.** While one of these is in front, nothing is read for a lesson, clicked, typed or pressed. If a link opens one of them, the agent stops there. If it can't tell which app is in front, it presses no keys and opens nothing. The default is 1Password, Bitwarden, Keychain Access and Passwords. Your own list replaces it:
 
 ```json
@@ -1434,8 +1436,12 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `click` | Clicks a control | Yes |
 | `type` | Types into a field | Yes |
 | `key` | Presses a key or shortcut | Yes |
+| `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
+| `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
+| `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
+| `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |
 
-So with `allowActions` off, an agent can find, show, scroll and open, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields and submit forms.
+So with `allowActions` off, an agent can find, show, scroll, open and take screenshots, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields, submit forms and arrange windows.
 
 Some rules always apply:
 
@@ -1445,6 +1451,9 @@ Some rules always apply:
 - It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
+- Before it moves or opens a window, or drags, the agent tells you what will go where and asks you. It goes ahead only after you said yes, and its bubble says what it is moving.
+- Window places use the free part of the screen, without the menu bar and the Dock. Screens are named by number (`0` is the main one), `main`, or words of their name, such as `dell`.
+- A screenshot that cannot cover the private apps is deleted, never handed over.
 
 To let an agent click, type and press keys:
 
@@ -1677,6 +1686,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 - **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or during a live talk.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
+- **An agent cannot move a window or take a screenshot:** moving needs `allowActions` and your yes in the same turn. A window that does not move needs AgentX in **System Settings › Privacy & Security › Accessibility**. A screenshot that fails needs **Screen Recording** for AgentX Helper; run `agentx desktop install` if the helper is older than the daemon.
 - **The pill shows File not available for a file the agent made:** the file must be in the agent's workspace (for example `.agentx/outbox/`), of a type listed in [Files and pictures in the answer](#files-and-pictures-in-the-answer), and 20 MB or less. Check the path the agent declared with `ls` in its workspace. A file from an agent on another computer is not shown on this Mac.
 - **A request sent during an upgrade never got an answer:** look for `[upgrade-keep]` in the daemon log. `kept widget request` means the old daemon kept it; `replayed` or `replay of … failed` says what the new daemon did. No `kept` line means the request reached neither daemon: the widget log (`~/Library/Logs/agentx-voice.log`) says `waits for AgentX` and then `AgentX is back, sending it`.
 - **No recording:** check the microphone permission in System Settings › Privacy & Security › Microphone, and hold the shortcut while speaking.

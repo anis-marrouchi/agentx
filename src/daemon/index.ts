@@ -358,6 +358,7 @@ import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed } from "@/daemon/computer-api"
 import { openOnScreen, readFront } from "@/computer-use/act"
+import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { helperAct } from "@/voice/live-teach-screen"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
@@ -7100,6 +7101,10 @@ export class AgentXDaemon {
           press: helperAct,
           frontApp: helperFrontmostApp,
           excludedApps: () => this.config.voice?.excludedApps,
+          desk: process.platform === "darwin" ? {
+            displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
+            drag: macDrag, capture: macCapture, mask: maskShot, remove: removeQuietly,
+          } : undefined,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)
