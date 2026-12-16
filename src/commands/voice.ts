@@ -12,6 +12,7 @@ import { findMissingVoices, REINSTALL_HINT, voiceDisplayName } from "@/voice/voi
 import { CARD_LIMITS, applyVoiceSettings, checkVoiceSettings, type VoiceSettingsPatch } from "@/daemon/voice-settings-api"
 import type { Pronunciation } from "@/voice/pronounce"
 import { formatLesson, gradeLesson, readLessons, type Verdict } from "@/voice/lesson-log"
+import { actionLogPath, formatActionClocks, readActionClocks } from "@/voice/action-clocks"
 import { floor } from "@/commands/voice-floor"
 
 // --- agentx voice: which voice each agent speaks with ---
@@ -333,6 +334,25 @@ voice
       for (const p of pairs) console.log(`  ${p.written.padEnd(24)} said "${p.spoken}"${p.languages?.length ? chalk.dim(` (${p.languages.join(", ")} lines only)`) : ""}`)
       for (const p of people) console.log(`  ${p.name.padEnd(24)} said "${p.say}" ${chalk.dim(`(people: ${p.id})`)}`)
       if (written !== undefined) console.log(chalk.dim("  A running daemon uses this on its next spoken line."))
+    } catch (e: any) {
+      console.log(chalk.red(`  ${e.message}`))
+      process.exit(1)
+    }
+  })
+
+voice
+  .command("clocks")
+  .description("where the time of the last live-lesson actions went: six clocks per action, in ms")
+  .option("--log <path>", "the action log to read (default: ~/.agentx/logs/voice-actions.jsonl)")
+  .option("-n, --last <n>", "how many actions to show, oldest first", "20")
+  .option("--json", "print the rows as JSON")
+  .action((opts) => {
+    try {
+      const file = opts.log ? resolve(opts.log) : actionLogPath()
+      const rows = existsSync(file) ? readActionClocks(readFileSync(file, "utf8")).slice(-Math.max(1, Number(opts.last) || 20)) : []
+      if (opts.json) console.log(JSON.stringify(rows, null, 2))
+      else if (!rows.length) console.log(chalk.yellow(`  No action in ${file}. A live lesson that does something writes one line per action.`))
+      else console.log("\n" + formatActionClocks(rows) + "\n")
     } catch (e: any) {
       console.log(chalk.red(`  ${e.message}`))
       process.exit(1)

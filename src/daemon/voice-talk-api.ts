@@ -28,6 +28,7 @@
 //
 // Same gate as /ask: each of these makes the host speak.
 
+import { appendActionClocks } from "@/voice/action-clocks"
 import type { DaemonConfig } from "@/daemon/config"
 import { Talk, isStop, type TalkSpeaker } from "@/voice/talk"
 import { Narrator } from "@/voice/narrator"
@@ -57,6 +58,8 @@ export interface VoiceTalkDeps {
   /** The global voice settings (agentx.json `voice`), read per line so a
    *  change applies to the next one. */
   voiceSettings?: () => VoiceSettings
+  /** Where each lesson action's six clocks are kept (#3382); none without it. */
+  actionLog?: string
   /** Silence every speaker on the host, not only this daemon's. */
   stopSpeakers?: () => void
   /** Told of every change to the speaking queue. */
@@ -97,6 +100,8 @@ export class VoiceTalkService {
   private settings: () => VoiceSettings
   private stopSpeakers: () => void
 
+  private actionLog?: string
+
   constructor(
     private agents: () => Agents,
     private intros: VoiceIntroTracker,
@@ -104,6 +109,7 @@ export class VoiceTalkService {
     deps: VoiceTalkDeps = {},
   ) {
     this.speech = deps.speech ?? new SpeechOut()
+    this.actionLog = deps.actionLog
     if (deps.onQueue) this.speech.events.onChange = deps.onQueue
     // Every end of a spoken line, with its reason: a line that stops early
     // is otherwise indistinguishable from one that was short (#357).
@@ -342,6 +348,8 @@ export class VoiceTalkService {
       if (e.type === "step") {
         const took = e.planMs === undefined ? "" : ` (screen ${e.readMs} ms, plan ${e.planMs} ms)`
         log(`${e.n}. ${e.action}${e.target ? ` "${e.target.slice(0, 60)}"` : ""}: ${e.say}${took}`)
+      } else if (e.type === "timing") {
+        if (this.actionLog) appendActionClocks(e.row, this.actionLog, log)
       } else if (e.type === "acted" && e.error) log(`action refused: ${e.error}`)
       else if (e.type === "replanned") log(`replanning: ${e.reason}`)
       else if (e.type === "error") log(`error: ${e.error}`)

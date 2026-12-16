@@ -1,4 +1,5 @@
 import chalk from "chalk"
+import { actionLogPath, appendActionClocks } from "@/voice/action-clocks"
 import { execFile } from "child_process"
 import { promisify } from "util"
 import { createInterface } from "readline"
@@ -69,6 +70,7 @@ export async function runLiveTeach(goal: string, opts: { agent?: string; mode?: 
     },
   )
   t.on(print)
+  t.on((e) => { if (e.type === "timing") appendActionClocks(e.row, actionLogPath(), (m) => console.log(chalk.dim(`  ${m}`))) })
   console.log(chalk.bold(`\n  ${look.name} teaches: ${goal}`) + chalk.dim(`  (${mode}${mode === "act" && !look.allowActions ? ", actions not allowed" : ""}; type to cut in, "stop" to end)\n`))
   const rl = createInterface({ input: process.stdin })
   rl.on("line", (l) => { if (l.trim()) t.door(l) })
