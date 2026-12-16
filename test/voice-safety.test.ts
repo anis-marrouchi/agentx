@@ -21,6 +21,15 @@ describe("what needs a yes", () => {
     expect(riskyKey("return")).toBe("send")
     expect(riskyKey("return", "Message")).toBe("send")
     expect(riskyKey("return", "Address and Search")).toBeNull()
+    expect(riskyKey("return", "Address and search bar")).toBeNull()
+    expect(riskyKey("return", "search Smart Search Field")).toBeNull()
+    expect(riskyKey("return", "URL")).toBeNull()
+    // Form fields named like an address still submit on Return.
+    expect(riskyKey("return", "Email address")).toBe("send")
+    expect(riskyKey("return", "Shipping address")).toBe("send")
+    expect(riskyKey("return", "Location")).toBe("send")
+    expect(riskyKey("return", "Adresse e-mail")).toBe("send")
+    expect(riskyKey("return", "عنوان البريد")).toBe("send")
     expect(riskyKey("cmd+return", "Search")).toBe("send")
     expect(riskyKey("delete")).toBe("delete")
     expect(riskyKey("backspace", "Body")).toBeNull()
@@ -54,17 +63,17 @@ class Plans implements LineModel {
   close() {}
 }
 
-function lesson(opts: { label?: string; app?: string; excludedApps?: string[]; risky?: boolean; reply?: string } = {}) {
+function lesson(opts: { label?: string; role?: string; app?: string; excludedApps?: string[]; risky?: boolean; reply?: string; replies?: string[] } = {}) {
   const acted: string[] = []
   const said: string[] = []
   const ends: string[] = []
   const view: ScreenView = {
     app: opts.app ?? "Mail", window: "Draft",
-    candidates: [{ id: 1, role: "AXButton", label: opts.label ?? "Send" }],
+    candidates: [{ id: 1, role: opts.role ?? "AXButton", label: opts.label ?? "Send" }],
     rectOf: () => ({ x: 1, y: 2, width: 30, height: 10 }),
   }
   const presence: Presence = { moveTo() {}, say() {}, clear() {}, park() {}, close() {} }
-  const model = new Plans([opts.reply ?? "TARGET: 1\nACTION: click\nSAY: Pressing it."])
+  const model = new Plans(opts.replies ?? [opts.reply ?? "TARGET: 1\nACTION: click\nSAY: Pressing it."])
   const deps: TeachDeps = {
     readScreen: async () => view,
     presence, model,
@@ -125,6 +134,20 @@ describe("the gate in a live lesson (#3382)", () => {
     await s.run
     expect(s.acted).toEqual([])
     expect(s.said.join()).toContain("would send")
+  })
+
+  it("asks before Return after typing in a form field named like an address", async () => {
+    const typeThenReturn = (label: string, role: string) => lesson({ label, role, replies: [
+      "TARGET: 1\nACTION: type\nTEXT: a@b.co\nSAY: Typing it.",
+      "TARGET: none\nACTION: key\nTEXT: return\nSAY: Next.",
+    ] })
+    const form = typeThenReturn("Email address", "AXTextField")
+    await form.run
+    expect(form.acted).toEqual(["type"])
+    expect(form.said.join()).toContain("would send")
+    const search = typeThenReturn("Search", "AXSearchField")
+    await search.run
+    expect(search.acted).toEqual(["type", "key return"])
   })
 
   it("lets the seat add a question, and asks nothing otherwise", async () => {

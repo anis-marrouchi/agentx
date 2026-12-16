@@ -202,6 +202,8 @@ export class LiveTeach {
     const allowed = cmd.kind === "key" ? this.opts.mode === "act" && this.opts.actionsAllowed && !leavesApp(cmd.keys) : this.opts.mode !== "watch"
     if (!allowed) return false
     this.emit({ type: "door", text })
+    // What was typed last may no longer have the cursor.
+    this.typedIn = null
     const n = this.step
     const step = cmd.kind === "key" ? { action: "key" as const, keys: cmd.keys }
       : cmd.kind === "scroll" ? { action: "scroll" as const, text: cmd.text, rect: null }
@@ -495,6 +497,8 @@ export class LiveTeach {
 
     // Everything else waits for the listener to act on the step.
     const result = await this.waitForChange()
+    // The listener may have moved the cursor: the field typed in is unknown.
+    this.typedIn = null
     const changed = result === true
     const skipped = result === "skipped"
     // Hand control back: the cursor returns to the listener's own pointer,

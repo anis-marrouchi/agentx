@@ -43,8 +43,10 @@ export function riskyClick(label: string, role?: string): RiskKind | null {
   return RISKY.find(([, re]) => re.test(l))?.[0] ?? null
 }
 
-/** Fields where Return only looks something up. */
-const LOOKUP_FIELD = words("search|find|address|url|location|filter|recherche|rechercher|adresse|بحث|ابحث|عنوان")
+/** Fields where Return only looks something up: search fields and the
+ *  browser's address bar. Not "address" or "location" alone: "Email
+ *  address" and "Shipping address" are form fields, and Return there submits. */
+const LOOKUP_FIELD = words("search|find|url|address bar|recherche|rechercher|barre d'adresse|بحث|ابحث|شريط العنوان")
 
 /** What a key press would commit. `typedIn` names the field the last step
  *  typed into (null when the last step was not typing): Return in a search
