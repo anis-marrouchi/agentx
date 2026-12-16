@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.437.1](https://github.com/anis-marrouchi/agentx/compare/v0.437.0...v0.437.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **computer:** click finds Hub links nested under a bogus-sized container ([#3403](https://github.com/anis-marrouchi/agentx/issues/3403)) ([#3404](https://github.com/anis-marrouchi/agentx/issues/3404)) ([040319f](https://github.com/anis-marrouchi/agentx/commit/040319fee1975fdcb2b7a5d1f7f3e8ce2ccd7516))
+
 ## [0.437.0](https://github.com/anis-marrouchi/agentx/compare/v0.436.0...v0.437.0) (2026-12-16)
 
 
