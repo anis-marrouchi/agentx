@@ -1361,6 +1361,18 @@ To switch presence mode on:
    Use `"mode": "shadow"` to try it first: the daemon log records what the seat would choose, without acting on it.
 3. **Terminal:** restart the daemon so the seat is set up with its backend.
 
+## Safety on your screen
+
+**Ask before it commits.** Before a click or key that would send, delete, pay or publish, the agent says what it would do and waits: "“Send” would send. Say yes and I'll do it." Only a plain yes counts ("yes", "go ahead", "oui", "نعم"). Silence, Skip, "stop" or any other words mean no. This is decided by the control's name (English, French, Arabic) and the keys, so no model can switch it off. Return asks too, except right after typing in a search or address field. The `computer` tool refuses the same steps until the agent asked you.
+
+A control whose name says nothing, such as an icon button, is not recognised by the words. To have a small model also judge those steps, set the `screen-risk` [seat](../architecture/jev.md) to `active`. It can only add a question.
+
+**Excluded apps.** While one of these is in front, nothing is read for a lesson, clicked, typed or pressed. The default is 1Password, Bitwarden, Keychain Access and Passwords. Your own list replaces it:
+
+```json
+{ "voice": { "excludedApps": ["1Password", "Passwords", "Banking"] } }
+```
+
 ## Live lessons
 
 In a live lesson, an agent teaches you how to do something in an app, one step at a time, with no script written in advance:

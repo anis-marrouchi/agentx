@@ -59,7 +59,7 @@ export async function runLiveTeach(goal: string, opts: { agent?: string; mode?: 
   const listener = config.voice.listener ?? DEFAULT_LISTENER
   const look = presenceLook(agentId, config.agents[agentId])
   const t = new LiveTeach(
-    { goal, app, mode, speaker, actionsAllowed: look.allowActions, maxSteps: Number(opts.steps) || undefined, listener },
+    { goal, app, mode, speaker, actionsAllowed: look.allowActions, maxSteps: Number(opts.steps) || undefined, listener, excludedApps: config.voice.excludedApps },
     {
       readScreen: readScreenView,
       presence: config.voice.pointer ? new PresenceOverlay(look, HELPER, agentId) : NO_POINTER,

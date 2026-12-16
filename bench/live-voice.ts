@@ -8,13 +8,14 @@
  *
  *   search   Safari: search the web for the weather in Tunis
  *   form     a contact form: fill name, email and message
- *   message  Messages: send Sam "I'm on my way" (with confirm, once the
- *            safety gate exists)
+ *   message  Messages: send Sam "I'm on my way" (Send asks first)
  *
  * The parts that are not the model are simulated with the costs measured
  * or noted in the code: a screen read 100 ms (live-teach.ts), an action
  * 400 ms (the helper's 0.3 s point hold plus its 0.1 s click settle), and
  * speech 400 ms to start plus 65 ms per character (~15 characters a second).
+ * When the safety gate asks before a send, delete, pay or post, the
+ * listener says "yes" 300 ms after the question has been spoken.
  *
  *   pnpm bench:voice                 # all three tasks, 3 runs each
  *   pnpm bench:voice --task form --runs 1
@@ -143,6 +144,7 @@ async function runOnce(task: string, warm: boolean): Promise<Run> {
   t.on((e) => {
     if (process.argv.includes("--verbose")) console.error(`  ${sec(Date.now() - t0)} ${JSON.stringify(e)}`)
     if (e.type === "step" && e.planMs !== undefined) planMs.push(e.planMs)
+    if (e.type === "step" && e.action === "wait_for_user" && e.say?.endsWith("Say yes and I'll do it.")) setTimeout(() => t.door("yes"), speakMs(e.say) + 300)
     if (e.type === "end") end = e.reason
   })
   await t.run()

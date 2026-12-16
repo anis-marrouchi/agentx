@@ -654,12 +654,12 @@ describe("LiveTeach: several steps from one plan (#3382)", () => {
   const step = (action: string, target: string, say = "Doing it.") => `TARGET: ${target}\nACTION: ${action}\nSAY: ${say}\n`
 
   it("runs each step of one plan without planning again", async () => {
-    const s = setup("act", [step("click", "1") + step("key", "none").replace("SAY", "TEXT: return\nSAY")], { actionsAllowed: true })
+    const s = setup("act", [step("click", "1") + step("key", "none").replace("SAY", "TEXT: tab\nSAY")], { actionsAllowed: true })
     // The fake app's window changes on the first act, so keep it still.
     const view = fakeApp().view()
     ;(s.t as any).deps.readScreen = async () => view
     await s.t.run()
-    expect(s.acted).toEqual(["click New", "key return"])
+    expect(s.acted).toEqual(["click New", "key tab"])
     expect(s.model.prompts).toHaveLength(2) // the batch, then "done"
   })
 
