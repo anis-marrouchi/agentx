@@ -1373,6 +1373,8 @@ A control whose name says nothing, such as an icon button, is not recognised by 
 { "voice": { "excludedApps": ["1Password", "Passwords", "Banking"] } }
 ```
 
+**Stop it with your hands.** Press **Esc** twice quickly to end any live lesson. While the agent does the steps itself (`act` mode with `allowActions`), moving, clicking or scrolling your own mouse also ends it: the screen is yours again. In `teach` and `watch` mode the mouse is yours to use and does not stop anything. Talking over the agent mid-task still redirects it: it stops what it planned and starts again from your words. Esc and the mouse need the Accessibility permission of AgentX Helper.
+
 ## Live lessons
 
 In a live lesson, an agent teaches you how to do something in an app, one step at a time, with no script written in advance:

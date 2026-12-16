@@ -238,6 +238,23 @@ describe("PresenceOverlay process", () => {
     overlay.close()
   })
 
+  it.skipIf(process.platform === "win32")("the guard is sent to the helper and its stops reach the owner (#3382)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "presence-"))
+    const helper = join(dir, "agentx-mac-helper")
+    const got = join(dir, "stdin")
+    writeFileSync(helper, `#!/bin/sh\nprintf '{"event":"stop","by":"esc"}\\n{"event":"stop","by":"mouse"}\\n{"event":"stop"}\\n'\ncat >"${got}"\n`)
+    chmodSync(helper, 0o755)
+    const overlay = new PresenceOverlay(presenceLook("secretary-agent", agents["secretary-agent"]), helper, "secretary-agent", dir)
+    const by: string[] = []
+    overlay.onStop((g) => by.push(g))
+    overlay.guard({ esc: true, mouse: false })
+    for (let i = 0; i < 100 && by.length < 2; i++) await new Promise((r) => setTimeout(r, 20))
+    expect(by).toEqual(["esc", "mouse"])
+    overlay.close()
+    for (let i = 0; i < 100 && !readFileSync(got, "utf8").includes("guard"); i++) await new Promise((r) => setTimeout(r, 20))
+    expect(JSON.parse(readFileSync(got, "utf8").trim())).toEqual({ cmd: "guard", esc: true, mouse: false })
+  })
+
   it("a lesson whose overlay is closed on screen ends (#1493)", () => {
     let dismiss = () => {}
     const host = new PresenceHost(() => agents, () => {}, {

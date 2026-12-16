@@ -64,7 +64,14 @@ export interface Presence {
   waiting?(seconds: number): void
   /** Called each time the person presses Skip. */
   onSkip?(fn: () => void): void
+  /** Which of the person's own gestures stop the owner (#3382): Esc
+   *  twice, or touching the mouse. Both false turns them off. */
+  guard?(on: { esc: boolean; mouse: boolean }): void
+  /** Called when a guarded gesture happens. */
+  onStop?(fn: (by: StopGesture) => void): void
 }
+
+export type StopGesture = "esc" | "mouse"
 
 /** Nothing on screen: what a lesson gets when `voice.pointer` is off. */
 export const NO_POINTER: Presence = { moveTo() {}, say() {}, clear() {}, park() {}, close() {} }
@@ -97,6 +104,8 @@ export function withControls(pointer: Presence, controls: Presence): Presence {
     close: () => { pointer.close(); controls.close() },
     onDismiss: (fn) => controls.onDismiss?.(fn),
     onSkip: (fn) => controls.onSkip?.(fn),
+    guard: (on) => controls.guard?.(on),
+    onStop: (fn) => controls.onStop?.(fn),
     get alive() { return up(pointer) && (!tagStarted || up(controls)) },
   }
 }
@@ -172,11 +181,13 @@ export function reapPresence(dir = presenceDir(), ps: ProcessOps = systemProcess
   return n
 }
 
-/** The event in one line of the helper's stdout, or null. */
+/** The event in one line of the helper's stdout, or null. A stop names
+ *  its gesture: "stop:esc", "stop:mouse". */
 export function presenceEvent(line: string): string | null {
   try {
     const o = JSON.parse(line)
-    return o && typeof o.event === "string" ? o.event : null
+    if (!o || typeof o.event !== "string") return null
+    return o.event === "stop" && typeof o.by === "string" ? `stop:${o.by}` : o.event
   } catch { return null }
 }
 
@@ -185,6 +196,7 @@ export class PresenceOverlay implements Presence {
   private child: ChildProcessWithoutNullStreams | null
   private dismissed: Array<() => void> = []
   private skipped: Array<() => void> = []
+  private stopped: Array<(by: StopGesture) => void> = []
 
   /** `tagOnly`: no arrow, only the name tag with its × and Skip. */
   constructor(look: PresenceLook, helper: string, agentId: string, dir = presenceDir(), opts: { tagOnly?: boolean } = {}) {
@@ -211,7 +223,8 @@ export class PresenceOverlay implements Presence {
     child.stdin.on("error", () => {})
     // The helper reports the person's own gestures on stdout, one JSON
     // object per line: {"event":"dismiss"} when the × is pressed,
-    // {"event":"skip"} when Skip is.
+    // {"event":"skip"} when Skip is, {"event":"stop","by":"esc"|"mouse"}
+    // when a guarded gesture happens.
     let pending = ""
     child.stdout?.on("data", (d: Buffer) => {
       pending += d.toString("utf8")
@@ -221,12 +234,18 @@ export class PresenceOverlay implements Presence {
         const event = presenceEvent(line)
         if (event === "dismiss") this.fireDismiss()
         else if (event === "skip") for (const fn of this.skipped) { try { fn() } catch { /* as for dismiss */ } }
+        else if (event === "stop:esc" || event === "stop:mouse") {
+          const by = event.slice(5) as StopGesture
+          for (const fn of this.stopped) { try { fn(by) } catch { /* as for dismiss */ } }
+        }
       }
     })
   }
 
   onDismiss(fn: () => void): void { this.dismissed.push(fn) }
   onSkip(fn: () => void): void { this.skipped.push(fn) }
+  onStop(fn: (by: StopGesture) => void): void { this.stopped.push(fn) }
+  guard(on: { esc: boolean; mouse: boolean }): void { this.send({ cmd: "guard", esc: on.esc, mouse: on.mouse }) }
 
   private fireDismiss(): void {
     for (const fn of this.dismissed.splice(0)) {

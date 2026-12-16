@@ -206,6 +206,11 @@ export class PresenceHost {
         this.log(`[presence] ${agentId} step skipped on screen`)
         fn()
       }),
+      guard: (on) => slot.presence.guard?.(on),
+      onStop: (fn) => slot.presence.onStop?.((by) => {
+        this.log(`[presence] ${agentId} stopped by ${by === "esc" ? "Esc twice" : "the mouse"}`)
+        fn(by)
+      }),
     }
   }
 
