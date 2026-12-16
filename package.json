@@ -76,6 +76,7 @@
     "bench:required": "tsx bench/workflow-required.ts",
     "bench:catch": "tsx bench/catch-promise.ts",
     "bench:browser": "tsx bench/browser-drive.ts",
+    "bench:voice": "tsx bench/live-voice.ts",
     "bench:leann": "tsx bench/leann-1390/cli.ts",
     "bench:football": "tsx bench/football/cli.ts",
     "test": "vitest run",

@@ -8,6 +8,7 @@ against the cheap ones; use the expensive ones to confirm.
 | 0 | `pnpm bench:context` | free | How much context does agentx add before the model starts? |
 | 0 | `pnpm bench:profiles` | free | What does the lean session profile save per channel and prompt section? |
 | 1 | `bench/harbor/dev.sh` | ~$8 per run on Haiku | Does a change make agentx cheaper or worse on real tasks? |
+| 1 | `pnpm bench:voice` (`--warm`, `--task search\|form\|message`) | cents per run on Haiku | How fast does a live voice lesson in `act` mode reach its first action, and each next one? Fake apps, the real planner; nothing on your screen is clicked |
 | 1 | `pnpm bench:browser` | cents per run on Haiku and Sonnet; free with `--backend oracle` | Where does the time go when an agent drives the browser? |
 | 1 | `bench/wiki-absorb.sh <wiki snapshot>` | one absorb backlog per variant | Is a wiki absorb change faster, cheaper or worse? |
 | 1 | `pnpm bench:catch <labelled.jsonl>` | about $0.002 per reply on Haiku | How well does the promise catch read replies? |

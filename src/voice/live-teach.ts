@@ -23,6 +23,7 @@ import type { Presence, Rect } from "./presence"
 import { DEFAULT_LISTENER, isStop } from "./talk"
 import { bubbleText, closesByKeys, findControl, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
+import { instantCommand } from "./instant"
 
 export { closesByKeys, leavesApp, parsePlan, screenSignature, teachSystemPrompt, type Plan } from "./live-teach-plan"
 
@@ -82,7 +83,9 @@ export interface LiveTeachOpts {
 export type TeachEvent =
   | { type: "step"; n: number; action: StepAction; target: string | null; say: string; readMs?: number; planMs?: number }
   | { type: "changed"; n: number; changed: boolean; skipped?: boolean }
-  | { type: "acted"; n: number; error: string | null }
+  /** `ms`: since the lesson started (the end of the spoken request);
+   *  `instant` when a cut-in ran it with no model (#3382). */
+  | { type: "acted"; n: number; error: string | null; ms?: number; instant?: string }
   | { type: "replanned"; n: number; reason: string }
   | { type: "door"; text: string }
   | { type: "end"; reason: string }
@@ -96,6 +99,10 @@ type Stale = { stale: string }
 
 /** A read costs about 0.1 s, so a done step is noticed within a second. */
 const POLL_MS = 400
+/** After the agent's own action: how often to look whether the app has
+ *  settled. Each look is a read, so short is cheap, and every step waits
+ *  at least one of these (#3382). */
+const SETTLE_POLL_MS = 150
 
 export class LiveTeach {
   readonly id = `teach-${Date.now().toString(36)}`
@@ -104,6 +111,7 @@ export class LiveTeach {
   get mode(): TeachMode { return this.opts.mode }
   get goal(): string { return this.opts.goal }
   readonly startedAt = new Date().toISOString()
+  private readonly t0 = Date.now()
   state: "running" | "held" | "ended" = "running"
   step = 0
   lastSay = ""
@@ -136,6 +144,7 @@ export class LiveTeach {
   door(text: string): void {
     if (this.state === "ended") return
     if (isStop(text)) return this.stop("stopped by the listener")
+    if (this.instant(text)) return
     this.silence()
     this.doorQueue.push(text.trim())
     this.state = "running"
@@ -148,6 +157,31 @@ export class LiveTeach {
     this.silence()
     this.state = "held"
     this.poke()
+  }
+
+  /** A short spoken command ("scroll down", "next tab", "arrête") runs at
+   *  once with no model, by the same rules as a planned step: keys only
+   *  when acting is allowed, scroll and open except while the listener
+   *  drives (#3382). The plan under way goes on; it is re-checked against
+   *  the screen before it acts, as always. False when it is not one. */
+  private instant(text: string): boolean {
+    const cmd = instantCommand(text, () => null) // opening another app is the planner's call: the lesson stays in its app
+    if (!cmd) return false
+    if (cmd.kind === "stop") { this.stop("stopped by the listener"); return true }
+    if (cmd.kind === "app") return false
+    const allowed = cmd.kind === "key" ? this.opts.mode === "act" && this.opts.actionsAllowed && !leavesApp(cmd.keys) : this.opts.mode !== "watch"
+    if (!allowed) return false
+    this.emit({ type: "door", text })
+    const n = this.step
+    const step = cmd.kind === "key" ? { action: "key" as const, keys: cmd.keys }
+      : cmd.kind === "scroll" ? { action: "scroll" as const, text: cmd.text, rect: null }
+      : { action: "open" as const, target: cmd.target }
+    void this.deps.act(step).then((r) => {
+      this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0, instant: cmd.what })
+      this.history.push(r.error ? `${this.listener} asked to ${cmd.what}; it failed: ${r.error}` : `${this.listener} asked to ${cmd.what}, and you did.`)
+      if (!r.error && cmd.kind === "open") this.opts.app = undefined
+    }, () => {})
+    return true
   }
 
   /** Stop waiting for the listener to do this step and plan the next. */
@@ -230,7 +264,7 @@ export class LiveTeach {
       teach: `You lead: say the next step, show where, and ${this.listener} does it.`,
       watch: `${this.listener} is driving. Coach briefly: where things are and what to try next. Prefer wait_for_user.`,
       act: this.opts.actionsAllowed
-        ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for and where: 'to fill it in, I'm clicking solid on the right'.`
+        ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for in a few words: 'filling in your name'. Keep SAY under twelve words: the voice must keep up with the clicks.`
         : `You may not click or type here; show where and let ${this.listener} do it.`,
     }[this.opts.mode]
     const prompt = [
@@ -308,24 +342,30 @@ export class LiveTeach {
     // The voice carries the sentence; the bubble only names what is pointed at.
     presence.say(bubbleText(rect ? label : null, this.opts.goal))
     this.lastSay = plan.say
-    await this.speaking
-    const spoken = plan.say ? speech.say({ voice: this.opts.speaker.voice, text: plan.say, agentId: this.opts.speaker.agentId, kind: "lesson" }) : Promise.resolve(true)
     // Act mode does the step while saying it, and plans the next one while
     // the line plays out, instead of speaking, then pressing, then thinking.
+    // It does not wait for the last line to finish either (#3382): the line
+    // is queued behind it, and dropped when a later step has started by
+    // the time its turn comes, so the voice never falls steps behind.
     const acts = navigates || mayAct && (action === "key" ? !!plan.text : (action === "click" || action === "type") && !!rect)
-    if (acts) this.speaking = spoken
-    else await Promise.race([spoken, this.poked()])
+    const say = () => plan.say ? speech.say({ voice: this.opts.speaker.voice, text: plan.say, agentId: this.opts.speaker.agentId, kind: "lesson" }) : Promise.resolve(true)
+    if (acts) {
+      this.speaking = this.speaking.then(() => this.step === n && this.is("running") ? say() : true)
+    } else {
+      await this.speaking
+      await Promise.race([say(), this.poked()])
+    }
     if (!this.is("running") || this.doorQueue.length) {
       this.history.push(`Step ${n}: you started "${plan.say}" and were cut off.`)
       return this.is("ended") ? "stopped" : "next"
     }
     if (action === "done") return "done"
 
+    // Acting, nothing was waited for since `fresh` was read: it is the
+    // screen as it is now, and a second read would only add its 0.1 s.
     if (navigates && plan.text) {
-      const now = await this.recheck({ ...plan, target: null }, screen)
-      if ("stale" in now) return now
       const r = await this.deps.act(action === "open" ? { action: "open", target: plan.text } : { action: "scroll", text: plan.text, rect })
-      this.emit({ type: "acted", n, error: r.error })
+      this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
       this.history.push(r.error
         ? `Step ${n}: you tried to ${action} ${plan.text} and it failed: ${r.error}`
         : action === "open" ? `Step ${n}: you opened ${plan.text}; the lesson follows the app it opened in.` : `Step ${n}: you scrolled ${plan.text}.`)
@@ -339,10 +379,8 @@ export class LiveTeach {
     }
 
     if (action === "key" && plan.text) {
-      const now = await this.recheck({ ...plan, target: null }, screen)
-      if ("stale" in now) return now
       const r = await this.deps.act({ action: "key", keys: plan.text })
-      this.emit({ type: "acted", n, error: r.error })
+      this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
       this.history.push(r.error ? `Step ${n}: you tried to press ${plan.text} and it failed: ${r.error}` : `Step ${n}: you pressed ${plan.text}.`)
       if (!r.error) await this.settle()
       this.idleSteps = 0
@@ -350,14 +388,10 @@ export class LiveTeach {
     }
 
     if ((action === "click" || action === "type") && rect) {
-      // Press only what is there now, not what was planned against.
-      const now = await this.recheck({ ...plan, target }, screen)
-      if ("stale" in now) return now
-      const at = now.target !== null ? now.screen.rectOf(now.target) : null
-      if (!at) return { stale: `"${label}" is no longer on screen` }
+      // Press only what is there now (`fresh`), not what was planned against.
       const role = screen.candidates.find((c) => c.id === target)?.role
-      const r = await this.deps.act({ action, rect: at, label, role, text: plan.text ?? undefined })
-      this.emit({ type: "acted", n, error: r.error })
+      const r = await this.deps.act({ action, rect, label, role, text: plan.text ?? undefined })
+      this.emit({ type: "acted", n, error: r.error, ms: Date.now() - this.t0 })
       this.history.push(r.error
         ? `Step ${n}: you tried to ${action} "${label}" and it failed: ${r.error}`
         : `Step ${n}: you ${action === "click" ? "clicked" : `typed "${plan.text}" into`} "${label}".`)
@@ -466,7 +500,7 @@ export class LiveTeach {
     const deadline = Date.now() + 3_000
     let last = await this.signature()
     while (Date.now() < deadline && this.is("running")) {
-      await this.sleep(Math.min(POLL_MS, this.opts.pollMs ?? POLL_MS))
+      await this.sleep(Math.min(SETTLE_POLL_MS, this.opts.pollMs ?? SETTLE_POLL_MS))
       const now = await this.signature()
       if (now === last) return
       last = now

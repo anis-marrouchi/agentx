@@ -12,8 +12,9 @@ import {
   type PresenceDecision, type PresenceMode, type PresenceModeAnswers,
 } from "@/decisions/seats/presence-mode"
 import { HELPER } from "@/computer-use/screen"
-import { LiveTeach, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
-import { helperAct, readScreenView } from "@/voice/live-teach-screen"
+import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
+import { helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
+import type { InstantCommand } from "@/voice/instant"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook } from "@/voice/presence"
 import type { SpeechOut } from "@/voice/speaking-queue"
 import type { LineModel } from "@/voice/talk-model"
@@ -47,6 +48,7 @@ export interface PresenceHostDeps {
   controls?: (look: PresenceLook, agentId: string) => Presence
   screen?: Pick<TeachDeps, "readScreen" | "act">
   frontmostApp?: () => Promise<string | null>
+  openApp?: (name: string) => Promise<{ error: string | null }>
 }
 
 export interface PresenceTurn extends PresenceDecision {
@@ -120,6 +122,39 @@ export class PresenceHost {
     this.log(`[presence] ${agentId} seat=${seat} chose=${decision.chose ?? "-"} p=${decision.probability.toFixed(2)} → ${decision.mode}` +
       ` next=${decision.nextAction}${decision.persist ? " persist" : ""}${decision.override ? ` (${decision.override})` : ""}`)
     return { ...decision, seat, app }
+  }
+
+  /**
+   * An instant command (src/voice/instant.ts) run on this screen with no
+   * seat and no model (#3382). Scroll and opening a web address change
+   * nothing, so any agent may; keys and opening an app only for an agent
+   * allowed to act (`presence.allowActions`), and never a key that leaves
+   * the app or closes a window. Null when this agent may not: the turn
+   * goes on as usual.
+   */
+  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" }>): Promise<{ error: string | null; ms: number } | null> {
+    const look = presenceLook(agentId, this.agents()[agentId])
+    if ((cmd.kind === "key" || cmd.kind === "app") && !look.allowActions) return null
+    if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
+    const t0 = Date.now()
+    const act = this.deps.screen?.act ?? helperAct
+    const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
+      : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
+      : cmd.kind === "scroll" ? await act({ action: "scroll", text: cmd.text, rect: null })
+      : await act({ action: "open", target: cmd.target })
+    const ms = Date.now() - t0
+    this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
+    return { error: r.error, ms }
+  }
+
+  /** Whether a voice turn may become a lesson at all: the seat is active. */
+  get lessonsOn(): boolean { return getSeatMode(PRESENCE_MODE_SEAT) === "active" }
+
+  /** The planner's instructions for this agent's lessons. */
+  lessonSystem(agentId: string): string {
+    const settings = this.deps.voiceSettings?.()
+    const speaker = talkSpeaker(agentId, this.agents(), false, settings)
+    return teachSystemPrompt(speaker.persona, settings?.listener ?? DEFAULT_LISTENER)
   }
 
   /** A live lesson on this screen, in the agent's voice and cursor, about

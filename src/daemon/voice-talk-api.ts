@@ -67,6 +67,8 @@ export interface VoiceTalkDeps {
 }
 
 type VoiceSession = Talk | LiveTeach
+/** How long a planner started ahead of a lesson waits for one. */
+const WARM_MS = 30_000
 
 export class VoiceTalkService {
   readonly speech: SpeechOut
@@ -89,6 +91,8 @@ export class VoiceTalkService {
   /** Early lines queued for a turn still running: the next cut drops them. */
   private turnLines = new Set<string>()
   private model: (system: string) => LineModel
+  /** A lesson planner started while the presence seat decides (#3382). */
+  private warm: { system: string; model: LineModel; timer: NodeJS.Timeout } | null = null
   private remote: NonNullable<VoiceTalkDeps["remote"]>
   private settings: () => VoiceSettings
   private stopSpeakers: () => void
@@ -279,6 +283,7 @@ export class VoiceTalkService {
   }
 
   close(): void {
+    this.dropWarm()
     this.session?.stop("daemon stopping")
     this.floor.close()
     this.narrator.close()
@@ -290,13 +295,45 @@ export class VoiceTalkService {
     return this.session && this.session.state !== "ended" ? this.session : null
   }
 
+  /**
+   * Start the planner a lesson for this agent would use, while the
+   * presence seat decides whether the turn is one (#3382): a cold planner
+   * took seconds before its first word, and the seat's wait hides them. An
+   * unused one is closed after WARM_MS; it costs a process, not a model call.
+   */
+  warmLesson(agentId: string): void {
+    if (this.live) return
+    const system = this.presence.lessonSystem(agentId)
+    if (this.warm?.system === system) return
+    this.dropWarm()
+    const timer = setTimeout(() => this.dropWarm(), WARM_MS)
+    timer.unref?.()
+    this.warm = { system, model: this.model(system), timer }
+  }
+
+  private dropWarm(): void {
+    if (!this.warm) return
+    clearTimeout(this.warm.timer)
+    this.warm.model.close()
+    this.warm = null
+  }
+
+  /** The warm planner when it was started for this prompt, else a new one. */
+  private takeModel(system: string): LineModel {
+    const w = this.warm
+    if (w?.system !== system) return this.model(system)
+    clearTimeout(w.timer)
+    this.warm = null
+    return w.model
+  }
+
   /** Start a live lesson; used by POST /teach/live and by voice turns the
    *  presence-mode seat routes to teach, watch or act (with the turn's app). */
   startLesson(agentId: string, goal: string, mode: TeachMode, app?: string): Reply {
     if (this.live) return { status: 409, body: { error: "A talk or lesson is already running", ...this.view(this.live) } }
     const held = this.floorHeld()
     if (held) return held
-    const lesson = this.presence.lesson(agentId, goal, mode, this.speech, this.model, app)
+    const lesson = this.presence.lesson(agentId, goal, mode, this.speech, (system) => this.takeModel(system), app)
     // The daemon log has no times of its own, and a lesson that shows
     // nothing for 40 s needs them: each line is stamped, and a step says
     // how long its screen read and its plan took.

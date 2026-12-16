@@ -1465,6 +1465,26 @@ To end the lesson, say **stop** the same way. A short "okay, stop now", "please 
 
 Pressing **Command–Option–.** also ends a lesson. So does clicking the **×** on the agent's name tag, beside its pointer (or at the top of the screen with the character look): the tag fades out and the lesson stops. In the terminal where it runs, type `stop` and press Return, or press Control–C.
 
+### Instant commands
+
+Some short commands go straight to the Mac, with no model in between, so they happen in well under a second. Say them through the widget, or during a lesson with **Option–Space**:
+
+| Say | What happens | Needs `allowActions` |
+|---|---|---|
+| "back", "forward", "next tab", "previous tab", "new tab", "reload", "zoom in", "zoom out", "go to top", "go to bottom" | Presses the matching shortcut in the app in front | Yes |
+| "scroll down", "scroll up 3" | Scrolls the window in front | No |
+| "open github.com" | Opens the web page in your browser | No |
+| "open Safari" | Opens an installed app (outside a lesson only) | Yes |
+| "stop" | Ends the lesson | No |
+
+French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used in a live talk or for an agent on another computer. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
+
+During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
+
+Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`.
+
+In `act` mode, the agent now does each step first and says it while it moves on, so its voice never holds up the clicks. With [presence mode](#presence-mode) on, the fast model is also started while the seat decides, so the first step comes sooner.
+
 ### Check a running lesson in the browser
 
 1. **Browser:** open the dashboard's [Live](./live.md) tab.
@@ -1589,6 +1609,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 32. **Mac:** ask an agent "Make a small PNG chart, save it in your outbox and show it to me." The pill shows the picture under the answer, with no `agentx-artifact` text. Ask for a file that doesn't exist: the pill says **File not available**.
 33. **Terminal:** after a lesson (see [Check a hands-free lesson](#check-a-hands-free-lesson)), run `agentx voice lessons`. It prints that lesson with its steps, what it heard, and an **ok** on every check line but **by eye**.
 34. **Mac:** with a web page in front, ask an agent "highlight the search box on my screen". Its pointer moves to the box and outlines it, and your own mouse does not move. **Terminal:** run `grep '\[computer\]' ~/.agentx/logs/daemon-stderr.log | tail -3`: the line names `point` and its time in ms.
+35. **Mac:** with a web page in front, hold **Option–Space** and say "scroll down". The page scrolls within a second, and the pill says **Scroll down.** **Terminal:** run `grep 'instant' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line names `scroll down` and its time in ms.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
@@ -1603,6 +1624,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 ## If something is wrong
 
+- **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or during a live talk.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
 - **The pill shows File not available for a file the agent made:** the file must be in the agent's workspace (for example `.agentx/outbox/`), of a type listed in [Files and pictures in the answer](#files-and-pictures-in-the-answer), and 20 MB or less. Check the path the agent declared with `ls` in its workspace. A file from an agent on another computer is not shown on this Mac.
 - **A request sent during an upgrade never got an answer:** look for `[upgrade-keep]` in the daemon log. `kept widget request` means the old daemon kept it; `replayed` or `replay of … failed` says what the new daemon did. No `kept` line means the request reached neither daemon: the widget log (`~/Library/Logs/agentx-voice.log`) says `waits for AgentX` and then `AgentX is back, sending it`.

@@ -166,7 +166,7 @@ describe("LiveTeach", () => {
     expect(denied.log).toContain("move 10 highlight")
   })
 
-  it("act: clicks while the line is said, and the next line waits for it to end", async () => {
+  it("act: clicks first, then says the line, and the next line waits for it to end", async () => {
     const s = setup("act", [STEP1, DONE], { actionsAllowed: true, speakMs: 80 })
     const order: string[] = []
     const deps = (s.t as any).deps as TeachDeps
@@ -176,9 +176,25 @@ describe("LiveTeach", () => {
     deps.act = async (a) => { order.push("click"); return act(a) }
     await s.t.run()
     expect(order).toEqual([
-      "start Click New to start a note.", "click", "end Click New to start a note.",
+      "click", "start Click New to start a note.", "end Click New to start a note.",
       "start There's your note.", "end There's your note.",
     ])
+  })
+
+  it("act: does not wait for the last line before the next action, and drops a line a later step overtook (#3382)", async () => {
+    const STEP2 = "TARGET: 1\nACTION: click\nSAY: And once more."
+    const s = setup("act", [STEP1, STEP2, DONE], { actionsAllowed: true, speakMs: 300 })
+    const order: string[] = []
+    const deps = (s.t as any).deps as TeachDeps
+    const speak = deps.speech.say.bind(deps.speech)
+    deps.speech.say = async (u: any) => { order.push(`say ${u.text}`); return speak(u) }
+    const act = deps.act
+    deps.act = async (a) => { order.push("click"); return act(a) }
+    await s.t.run()
+    // Both clicks happen while the first line is still being said; the
+    // second line, overtaken by the end of the lesson's steps, is dropped.
+    expect(order.slice(0, 3)).toEqual(["click", "say Click New to start a note.", "click"])
+    expect(order).not.toContain("say And once more.")
   })
 
   it("key: presses a shortcut in act mode, and only there", async () => {
@@ -503,9 +519,12 @@ describe("LiveTeach", () => {
     await run
     expect(events.at(-1)).toEqual({ type: "end", reason: "stopped by the listener" })
     // The planner never saw the words, so nothing was clicked after them:
-    // the one click is step 1's, made before the stop.
+    // the clicks are those made before the stop (acting does not wait for
+    // the spoken line, so step 2's may be among them).
+    const clicks = s.acted.length
     expect(s.model.prompts.join("\n")).not.toContain("said:")
-    expect(s.acted).toEqual(["click New"])
+    expect(clicks).toBeGreaterThanOrEqual(1)
+    expect(s.acted.every((a) => a === "click New")).toBe(true)
   })
 
   it("a question that contains the word is not a stop: it reaches the planner", async () => {
@@ -613,13 +632,12 @@ describe("LiveTeach: the screen changes between planning and acting", () => {
     expect(s.log.filter((l) => l.startsWith("move"))).toEqual([])
   })
 
-  it("does not click when the window changed while the step was being said", async () => {
+  it("act: clicks before the line is said, so a window the line would outlast cannot change under it (#3382)", async () => {
     const s = lesson("act", [STEP1, END], () => {})
     const speak = (s.t as any).deps.speech.say
     ;(s.t as any).deps.speech.say = async (u: any) => { s.scr.st.window = "Other"; return speak(u) }
     await s.t.run()
-    expect(s.rects).toEqual([])
-    expect(s.events.find((e) => e.type === "replanned")?.reason).toContain('to "Other"')
+    expect(s.rects).toEqual([10])
   })
 
   it("gives up after too many replans in a row instead of looping", async () => {

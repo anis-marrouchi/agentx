@@ -4,6 +4,8 @@
 
 import { HELPER, readScreen, rectFor } from "@/computer-use/screen"
 import { helperScroll, helperVerb, openOnScreen } from "@/computer-use/act"
+import { execFile } from "child_process"
+import { promisify } from "util"
 import type { ScreenView, TeachDeps } from "./live-teach"
 
 
@@ -53,4 +55,18 @@ export const helperAct: TeachDeps["act"] = async (step) => {
   const clicked = await helper(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : [])])
   if (clicked || action === "click") return { error: clicked }
   return { error: await helper(["type", "--text", text ?? ""]) }
+}
+
+const run = promisify(execFile)
+
+/** Bring an installed app to the front, launching it when it is not
+ *  running. `name` comes from findApp (src/voice/instant.ts): a name found
+ *  in an Applications folder, never a path. */
+export async function openApp(name: string): Promise<{ error: string | null }> {
+  try {
+    await run("open", ["-a", name], { timeout: 5_000 })
+    return { error: null }
+  } catch (e: any) {
+    return { error: String(e?.stderr || e?.message || "open failed").trim() }
+  }
 }
