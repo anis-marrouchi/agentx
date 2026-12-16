@@ -1,0 +1,156 @@
+import { describe, it, expect } from "vitest"
+import { findApp, instantCommand } from "../src/voice/instant"
+import { LiveTeach, type TeachDeps } from "../src/voice/live-teach"
+import { NO_POINTER } from "../src/voice/presence"
+import { Channel, type LineModel } from "../src/voice/talk-model"
+
+const apps = (name: string) => (["Safari", "Messages", "Notes"].find((a) => a.toLowerCase() === (name === "سفاري" ? "safari" : name)) ?? null)
+
+describe("instantCommand (#3382)", () => {
+  it.each([
+    ["scroll down", { kind: "scroll", text: "down 8" }],
+    ["Scroll up 3, please.", { kind: "scroll", text: "up 3" }],
+    ["descends", { kind: "scroll", text: "down 8" }],
+    ["انزل", { kind: "scroll", text: "down 8" }],
+    ["طلع لفوق", { kind: "scroll", text: "up 8" }],
+    ["go back", { kind: "key", keys: "cmd+[" }],
+    ["reviens s'il te plaît", { kind: "key", keys: "cmd+[" }],
+    ["ارجع عافاك", { kind: "key", keys: "cmd+[" }],
+    ["next tab", { kind: "key", keys: "ctrl+tab" }],
+    ["onglet précédent", { kind: "key", keys: "ctrl+shift+tab" }],
+    ["new tab", { kind: "key", keys: "cmd+t" }],
+    ["refresh the page", { kind: "key", keys: "cmd+r" }],
+    ["zoom in", { kind: "key", keys: "cmd+=" }],
+    ["open github.com", { kind: "open", target: "github.com" }],
+    ["ouvre Safari", { kind: "app", name: "Safari" }],
+    ["افتح سفاري", { kind: "app", name: "Safari" }],
+    ["open the messages app", { kind: "app", name: "Messages" }],
+    ["stop", { kind: "stop" }],
+    ["arrête", { kind: "stop" }],
+    ["بركة", { kind: "stop" }],
+  ])("%s", (said, want) => {
+    expect(instantCommand(said, apps)).toMatchObject(want)
+  })
+
+  it.each([
+    "scroll down to the pricing table and click buy",
+    "go back to the inbox and reply to Sam",
+    "open the report I sent yesterday",
+    "open Photoshop", // not installed
+    "what is on my screen",
+    "back up my files",
+    "",
+  ])("leaves a task to the planner: %s", (said) => {
+    expect(instantCommand(said, apps)).toBeNull()
+  })
+
+  it("finds an installed app by name, any case, never by a path", () => {
+    const have = new Set(["/Applications/Safari.app", "/System/Applications/Notes.app"])
+    const exists = (p: string) => have.has(p)
+    expect(findApp("safari", ["/Applications", "/System/Applications"], exists)).toBe("Safari")
+    expect(findApp("Notes", ["/Applications", "/System/Applications"], exists)).toBe("Notes")
+    expect(findApp("../Safari", ["/Applications"], exists)).toBeNull()
+    expect(findApp("Photoshop", ["/Applications"], exists)).toBeNull()
+  })
+})
+
+class SlowModel implements LineModel {
+  prompts: string[] = []
+  constructor(private replies: string[]) {}
+  reply(message: string, signal?: AbortSignal): AsyncIterable<string> {
+    this.prompts.push(message)
+    const text = this.replies.shift() ?? "TARGET: none\nACTION: done\nSAY: Done."
+    const c = new Channel<string>()
+    setTimeout(() => { c.push(text); c.end() }, 60)
+    return c.read(signal)
+  }
+  close() {}
+}
+
+function lesson(mode: "act" | "teach" | "watch", actionsAllowed: boolean) {
+  const acted: string[] = []
+  const model = new SlowModel(["TARGET: none\nACTION: wait_for_user\nSAY: Look around.", "TARGET: none\nACTION: done\nSAY: Done."])
+  const deps: TeachDeps = {
+    readScreen: async () => ({ app: "Safari", window: "Start", candidates: [{ id: 1, role: "AXButton", label: "Back" }], rectOf: () => ({ x: 1, y: 1, width: 10, height: 10 }) }),
+    presence: NO_POINTER,
+    speech: { say: async () => true, cancel: () => {} } as any,
+    model,
+    act: async (s) => { acted.push(s.action === "key" ? `key ${s.keys}` : s.action === "scroll" ? `scroll ${s.text}` : s.action); return { error: null } },
+  }
+  const t = new LiveTeach({ goal: "look around", mode, speaker: { name: "Coder", voice: { provider: "system", elevenlabs: "roger", system: null, fallback: true } }, actionsAllowed, app: "Safari", waitMs: 200, pollMs: 10 }, deps)
+  return { t, acted, model }
+}
+
+describe("LiveTeach: instant commands on a cut-in (#3382)", () => {
+  it("runs a spoken key at once with no model call, in act mode with actions allowed", async () => {
+    const s = lesson("act", true)
+    const events: any[] = []
+    s.t.on((e) => events.push(e))
+    const run = s.t.run()
+    await new Promise((r) => setTimeout(r, 20))
+    const prompts = s.model.prompts.length
+    s.t.door("next tab")
+    await new Promise((r) => setTimeout(r, 5))
+    expect(s.acted).toEqual(["key ctrl+tab"])
+    expect(s.model.prompts.length).toBe(prompts) // the words never went to the planner
+    expect(events.find((e) => e.type === "acted" && e.instant)?.instant).toBe("next tab")
+    s.t.stop()
+    await run
+  })
+
+  it("scrolls in teach mode, but presses no key there", async () => {
+    const s = lesson("teach", false)
+    const run = s.t.run()
+    await new Promise((r) => setTimeout(r, 20))
+    s.t.door("scroll down")
+    s.t.door("next tab") // a key: left to the planner, which may only show it
+    await new Promise((r) => setTimeout(r, 5))
+    expect(s.acted).toEqual(["scroll down 8"])
+    s.t.stop()
+    await run
+  })
+
+  it("ends on a stop in French or Darija", async () => {
+    for (const word of ["arrête", "بركة"]) {
+      const s = lesson("act", true)
+      const ends: string[] = []
+      s.t.on((e) => { if (e.type === "end") ends.push(e.reason) })
+      const run = s.t.run()
+      s.t.door(word)
+      await run
+      expect(ends).toEqual(["stopped by the listener"])
+    }
+  })
+})
+
+describe("PresenceHost.instant (#3382)", () => {
+  const host = async (allowActions: boolean) => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const done: string[] = []
+    const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions } } }) as any, () => {}, {
+      screen: { readScreen: async () => { throw new Error("unused") }, act: async (s) => { done.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } } },
+      openApp: async (name) => { done.push(`app ${name}`); return { error: null } },
+    })
+    return { h, done }
+  }
+
+  it("scrolls and opens addresses for any agent; keys and apps only for one allowed to act", async () => {
+    const off = await host(false)
+    expect(await off.h.instant("a", { kind: "scroll", text: "down 8", what: "scroll down" })).toMatchObject({ error: null })
+    expect(await off.h.instant("a", { kind: "key", keys: "ctrl+tab", what: "next tab" })).toBeNull()
+    expect(await off.h.instant("a", { kind: "app", name: "Safari", what: "open Safari" })).toBeNull()
+    expect(off.done).toEqual(["scroll"])
+
+    const on = await host(true)
+    await on.h.instant("a", { kind: "key", keys: "ctrl+tab", what: "next tab" })
+    await on.h.instant("a", { kind: "app", name: "Safari", what: "open Safari" })
+    expect(on.done).toEqual(["key ctrl+tab", "app Safari"])
+  })
+
+  it("never presses a key that leaves the app or closes a window", async () => {
+    const on = await host(true)
+    expect(await on.h.instant("a", { kind: "key", keys: "cmd+q", what: "quit" })).toBeNull()
+    expect(await on.h.instant("a", { kind: "key", keys: "cmd+w", what: "close" })).toBeNull()
+    expect(on.done).toEqual([])
+  })
+})

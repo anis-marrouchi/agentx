@@ -359,6 +359,7 @@ import { handleComputer, isComputerPath } from "@/daemon/computer-api"
 import { openOnScreen, readFront } from "@/computer-use/act"
 import { helperAct } from "@/voice/live-teach-screen"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
+import { instantCommand } from "@/voice/instant"
 import { CallService, SUMMARY_PROMPT } from "@/calls/service"
 import { callAppPath, type CallRing, type OutgoingMessage } from "@/channels/types"
 import { phonePublicUrl } from "@/notify/phone-link"
@@ -11398,13 +11399,31 @@ export class AgentXDaemon {
               break
             }
 
+            // "Scroll down", "next tab", "open Safari": the words already
+            // say what to press, so it is pressed now, with no seat and no
+            // model (#3382). Only on this screen, and not while a talk or a
+            // lesson runs (its door takes the words). An agent not allowed
+            // to act gets the usual turn.
+            const instant = remote || this.voiceTalk.live ? null : instantCommand(message)
+            if (instant && instant.kind !== "stop") {
+              const done = await this.voiceTalk.presence.instant(agentId, instant)
+              if (done) {
+                const text = done.error ? `I couldn't ${instant.what}.` : `${instant.what[0].toUpperCase()}${instant.what.slice(1)}.`
+                this.voiceIntros.spoke(session, agentId)
+                reply(200, { agentId, voice: voiceForText(voice, text), presence: null, text, full: done.error ? `${text} ${done.error}` : text, ui: null, instant: { what: instant.what, ms: done.ms, error: done.error } })
+                break
+              }
+            }
+
             // How the agent shows up on screen this turn (the presence-mode
             // seat, decided on every voice turn). When the seat is active and
             // says teach, watch or act, a live lesson on this screen answers
             // instead of a full agent turn; the app only speaks the hand-off.
             // Remote agents have no presence on this screen. A live talk
             // turn skips the check unless it asks for the screen (#2955).
-            const presence = remote || (liveTask && !wantsScreen(message)) ? null : await this.voiceTalk.presence.decide(agentId, message)
+            const decides = !(remote || (liveTask && !wantsScreen(message)))
+            if (decides && this.voiceTalk.presence.lessonsOn) this.voiceTalk.warmLesson(agentId)
+            const presence = decides ? await this.voiceTalk.presence.decide(agentId, message) : null
             if (presence?.seat === "active" && (presence.mode === "teach" || presence.mode === "watch" || presence.mode === "act")) {
               const started = this.voiceTalk.startLesson(agentId, message, presence.mode, presence.app ?? undefined)
               if (started.status === 201) {

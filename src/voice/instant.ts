@@ -1,0 +1,100 @@
+// --- Instant commands: short spoken requests that need no model (#3382) ---
+//
+// "Scroll down", "next tab", "go back", "open github.com", "open Safari":
+// the words already say which key or verb to send, so they go straight to
+// the screen with no presence seat and no planner, in well under a second.
+// Only a whole short request counts ("scroll down a bit please"); anything
+// longer ("scroll down to the pricing table and click Buy") is a task for
+// the planner. English, French and Arabic (with common Darija words).
+
+import { existsSync } from "fs"
+import { join } from "path"
+
+export type InstantCommand =
+  | { kind: "stop" }
+  | { kind: "key"; keys: string; what: string }
+  | { kind: "scroll"; text: string; what: string }
+  | { kind: "open"; target: string; what: string }
+  | { kind: "app"; name: string; what: string }
+
+/** Politeness and fillers that do not change the command. */
+const FILLER = /(?<=^|\s)(please|now|again|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
+
+function clean(text: string): string {
+  return text.toLowerCase().replace(/[\u2019`]/g, "'")
+    // Sentence marks, not the dots of an address ("github.com").
+    .replace(/["«»]+|[.!?,;:،؟]+(?=\s|$)/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(FILLER, " ")
+    .replace(/\s+/g, " ").trim()
+}
+
+/** One whole request: any of the phrasings, nothing before or after. */
+const whole = (...ps: string[]) => new RegExp(`^(?:${ps.join("|")})$`, "u")
+
+/** Whole-request patterns, each with what it sends. */
+const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
+  { re: whole("(go )?back", "reviens", "retour", "retourne", "page précédente", "ارجع", "رجع", "إرجع", "ارجع للخلف"), keys: "cmd+[", what: "back" },
+  { re: whole("(go )?forward", "avance", "page suivante", "تقدم", "قدام"), keys: "cmd+]", what: "forward" },
+  { re: whole("(go to )?(the )?next tab", "onglet suivant", "التبويب التالي", "التاب الجاي", "التاب اللي بعدو"), keys: "ctrl+tab", what: "next tab" },
+  { re: whole("(go to )?(the )?previous tab", "onglet précédent", "التبويب السابق", "التاب اللي قبل", "التاب اللي قبلو"), keys: "ctrl+shift+tab", what: "previous tab" },
+  { re: whole("(open )?(a )?new tab", "(ouvre )?(un )?nouvel onglet", "(افتح )?(تبويب جديد|تاب جديد)"), keys: "cmd+t", what: "new tab" },
+  { re: whole("(reload|refresh)( the page)?", "(actualise|recharge|rafraîchis)( la page)?", "حدث الصفحة", "عاود حمل", "ريفريش"), keys: "cmd+r", what: "reload" },
+  { re: whole("zoom in", "zoome", "agrandis", "zoom avant", "كبر", "كبّر", "زوم"), keys: "cmd+=", what: "zoom in" },
+  { re: whole("zoom out", "dézoome", "rétrécis", "zoom arrière", "صغر", "صغّر"), keys: "cmd+-", what: "zoom out" },
+  { re: whole("(go to )?(the )?top( of the page)?", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
+  { re: whole("(go to )?(the )?bottom( of the page)?", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
+]
+
+const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
+  { re: whole("(scroll|page|move) down( \\d+)?( lines)?", "scroll", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
+  { re: whole("(scroll|page|move) up( \\d+)?( lines)?", "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
+]
+
+const STOPS = whole("stop( it| now)?", "cancel", "halt", "enough", "arr[eê]te(z)?", "stop[ -]toi", "annule", "ça suffit", "قف", "وقف", "توقف", "بركة", "يزي", "خلاص", "حبس")
+
+/** "open github.com" / "ouvre Safari" / "افتح سفاري" → what to open. */
+const OPEN = /^(open|launch|start|go to|ouvre|ouvrir|lance|va sur|افتح|إفتح|حل|طلق)\s+(.+)$/u
+
+/** Apps named in Arabic script, by their usual spoken names. */
+const APP_ALIASES: Record<string, string> = { "سفاري": "Safari", "كروم": "Google Chrome", "الرسائل": "Messages", "ميساجات": "Messages", "الملاحظات": "Notes", "الخرائط": "Maps", "الحاسبة": "Calculator", "التقويم": "Calendar", "البريد": "Mail", "واتساب": "WhatsApp", "فايندر": "Finder", "الإعدادات": "System Settings" }
+
+const APP_DIRS = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities"]
+
+/** The installed app with this name (any case), or null. Exported for tests. */
+export function findApp(name: string, dirs = APP_DIRS, exists: (p: string) => boolean = existsSync): string | null {
+  const n = (APP_ALIASES[name] ?? name).trim()
+  if (!n || /[/\\]|\.\./.test(n)) return null
+  const variants = [n, n.replace(/\b\p{L}/gu, (c) => c.toUpperCase())]
+  for (const dir of dirs) for (const v of variants) if (exists(join(dir, `${v}.app`))) return v
+  return null
+}
+
+const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t)
+
+/**
+ * The instant command a spoken request is, or null when it needs the
+ * planner. `app` finds an installed app by name (tests pass their own).
+ */
+export function instantCommand(text: string, app: (name: string) => string | null = findApp): InstantCommand | null {
+  const said = clean(text)
+  if (!said || said.split(" ").length > 6) return null
+  if (STOPS.test(said)) return { kind: "stop" }
+  for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
+  for (const s of SCROLL) {
+    const m = s.re.exec(said)
+    if (m) {
+      const n = Number.parseInt(/\d+/.exec(said)?.[0] ?? "", 10)
+      const lines = Number.isFinite(n) ? Math.min(n, 50) : 8
+      return { kind: "scroll", text: `${s.dir} ${lines}`, what: `scroll ${s.dir}` }
+    }
+  }
+  const o = OPEN.exec(said)
+  if (o) {
+    const target = o[2].replace(/^(the|l'|le|la|تطبيق|برنامج)\s*/u, "").replace(/\s+(app|application)$/u, "").trim()
+    if (looksLikeAddress(target)) return { kind: "open", target, what: `open ${target}` }
+    const name = app(target)
+    if (name) return { kind: "app", name, what: `open ${name}` }
+  }
+  return null
+}
