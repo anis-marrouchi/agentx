@@ -929,17 +929,29 @@ const TOOLS = [
       "point: your own drawn cursor glides to target (the words on it) and highlights it, text in its bubble; it never moves the owner's mouse. " +
       "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
       "click: target. type: target (the field) and text. key: keys like cmd+l, tab, down. " +
-      "look, point, scroll and open always work; click, type and key only when the owner allowed actions for you, else point and let them do it. " +
+      "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
+      "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
+      "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect. " +
+      "screenshot: all displays, a display, an app's window or a framed rect; returns a PNG path, Notes, Messages, Mail and excluded apps covered. " +
+      "look, point, scroll, open and screenshot always work; click, type, key, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
+      "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "Asked to show, find, scroll, open, click or fill something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot"] },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type), or the address or path (open)." },
         text: { type: "string", description: "type: what to type. scroll: up/down/left/right and lines. point: the bubble line." },
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
-        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest)." },
+        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). window: where the window goes. drag: where it starts. screenshot: the framed region." },
+        app: { type: "string", description: "window or screenshot: the app, like Safari or Chrome." },
+        title: { type: "string", description: "window or screenshot: words in the window's title, when the app has several." },
+        tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
+        display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
+        items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },
+        to: { type: "string", description: "drag: the words on where it goes." },
+        toRect: { type: "object", description: "drag: {x, y, width, height} where it goes." },
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
         confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
       },
