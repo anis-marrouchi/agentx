@@ -1298,7 +1298,15 @@ An agent can appear on your screen as its own pointer: an AgentX blue arrow with
 
 The pointer appears only during a lesson (see [Live lessons](#live-lessons)) and goes when the lesson ends. A spoken answer shows no pointer: the answer is in the pill, or in the character's bubble.
 
-![An agent's on-screen pointer beside the Numbers sidebar: an arrow, a circle with its initial C, its name CX, and a speech bubble with what it is saying](/screenshots/voice/presence-pointer.png)
+![The pointer in light mode on the AgentX message box: a blue arrow on the recipient chip, a ring around the chip, and a card with the initial C, the name Coder and the line "This message goes to Nadia."](/screenshots/voice/presence-pointer.png)
+
+![The same pointer in dark mode](/screenshots/voice/presence-pointer-dark.png)
+
+While the agent types, presses keys or scrolls, a small card beside the mouse says so:
+
+![A card beside the mouse reading Scrolling down, in light mode](/screenshots/voice/act-scroll-light.png)
+
+![The same card in dark mode](/screenshots/voice/act-scroll-dark.png)
 
 To change how an agent's pointer looks:
 
@@ -1403,13 +1411,13 @@ A lesson also ends by itself when you have not done two steps in a row: the scre
 
 While a step waits for you, the name tag shows **Skip** and the seconds left, for example **Skip · 38s**. Click **Skip** to leave that step and go on to the next one; a skipped step does not count as one you did not do. The arrow itself fades out 6 seconds after it last moved, so it does not sit on your screen while you work. It comes back when the agent points at the next thing. The name tag stays, with **Skip** and **×**.
 
-![A step waiting for you, 6 seconds after the arrow last moved: the arrow has faded out, and the name tag with Skip · 38s, × and the bubble "New is up here. Say stop or press × to end." is still there](/screenshots/voice/lesson-skip-rested.png)
+![A step waiting for you, 6 seconds after the arrow last moved: the arrow has faded out, and the name tag with Skip · 38s, × and the bubble "New is up here. Say stop or press × to end." is still there (an older picture of the card)](/screenshots/voice/lesson-skip-rested.png)
 
-![The agent points again: its arrow is back, and the name tag still counts down, Skip · 36s](/screenshots/voice/lesson-skip-pointing.png)
+![The agent points again: its arrow is back, and the name tag still counts down, Skip · 36s (an older picture of the pointer)](/screenshots/voice/lesson-skip-pointing.png)
 
 With `voice.look` set to `character`, the character points instead of the arrow. The same name tag, with **Skip**, **×** and the lesson's bubble, sits at the top centre of your screen. Drag it elsewhere and it stays there.
 
-![The name tag shown with the character look: Coder, Skip · 44s, × and the bubble "You asked: open the pulls page", with no arrow](/screenshots/voice/lesson-character-tag.png)
+![The name tag shown with the character look: Coder, Skip · 44s, × and the bubble "You asked: open the pulls page", with no arrow (an older picture of the card)](/screenshots/voice/lesson-character-tag.png)
 
 A lesson starts in one of two ways: when presence mode chooses `teach`, `watch` or `act` for your question, or from a terminal. In a live talk (the orb's Claude voice or Qwen Live), presence mode is only asked when your words are about the screen ("show me…", "teach me…", "scroll down", "open github.com", "click…", "fill…", "highlight…", "on my screen"), so plain talk does not wait for it.
 
@@ -1459,7 +1467,7 @@ When an agent points with its own line of text during a live voice talk, the lin
    ```
 2. **Mac:** follow the spoken steps in the app. The terminal prints each step as it happens.
 
-![A live lesson in progress: a Numbers table on the left, the agent's pointer labelled C and CX between the windows, and the terminal on the right printing each step as it happens](/screenshots/voice/live-lesson.png)
+![A live lesson in progress: a Numbers table on the left, the agent's pointer labelled C and CX between the windows, and the terminal on the right printing each step as it happens (an older picture of the pointer)](/screenshots/voice/live-lesson.png)
 
 | Option | What it does |
 |---|---|
