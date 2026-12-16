@@ -885,3 +885,16 @@ describe("screen-done check (#3382)", () => {
     expect(planned).toBe(2)
   })
 })
+
+describe("screen-done check after a batch (#3382)", () => {
+  it("says Done. only after the batch's lines have played", async () => {
+    const step = (target: string, say: string, keys = "") => `TARGET: ${target}\nACTION: ${keys ? "key" : "click"}\n${keys ? `TEXT: ${keys}\n` : ""}SAY: ${say}\n`
+    const s = setup("act", [step("1", "First line.") + step("none", "Second line.", "tab")], { actionsAllowed: true, speakMs: 40 })
+    const view = fakeApp().view()
+    ;(s.t as any).deps.readScreen = async () => view
+    ;(s.t as any).deps.done = async () => true
+    await s.t.run()
+    expect(s.acted).toEqual(["click New", "key tab"])
+    expect(s.said).toEqual(["First line.", "Second line.", "Done."])
+  })
+})

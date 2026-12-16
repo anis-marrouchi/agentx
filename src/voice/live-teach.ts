@@ -320,8 +320,11 @@ export class LiveTeach {
       done: this.history.join("\n"), screen: screen.candidates.slice(0, 60).map((c) => c.shown ?? c.label).join("\n"),
     }
     const yes = await (this.deps.done ?? screenDone)(input).catch(() => false)
-    // Cut in or stopped while it was asked: the listener decides.
-    if (!yes || !this.is("running") || this.doorQueue.length) return false
+    if (!yes) return false
+    // The batch's queued lines play first, so "Done." comes last.
+    await this.speaking
+    // Cut in or stopped while it was asked or spoken: the listener decides.
+    if (!this.is("running") || this.doorQueue.length) return false
     const say = "Done."
     this.deps.presence.say(say)
     this.emit({ type: "step", n: this.step, action: "done", target: null, say })
