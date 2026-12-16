@@ -21,6 +21,7 @@ final class PresenceTag: NSView {
     let bubble = NSTextField(wrappingLabelWithString: "")
     /// The bubble's background, so the text gets padding.
     let box = NSView()
+    private var accentRule: CALayer?
 
     static let rowHeight: CGFloat = 24
     static let gap: CGFloat = 8
@@ -52,14 +53,22 @@ final class PresenceTag: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         bubble.font = Brand.body(size: 13)
-        bubble.textColor = Brand.ink
+        bubble.textColor = NSColor.white.withAlphaComponent(0.92)
         // A lesson's bubble says what is pointed at, why, and how to end it.
         bubble.maximumNumberOfLines = 6
+        // The same quiet surface as the point label: dark, hairline edge,
+        // the agent's colour as a thin left rule rather than a thick frame.
         box.wantsLayer = true
-        box.layer?.backgroundColor = Brand.paper.cgColor
+        box.layer?.backgroundColor = Brand.surface.cgColor
         box.layer?.cornerRadius = Brand.Radius.md
-        box.layer?.borderWidth = 2
-        box.layer?.borderColor = color.cgColor
+        box.layer?.borderWidth = 1
+        box.layer?.borderColor = Brand.hairline.cgColor
+        let rule = CALayer()
+        rule.backgroundColor = color.cgColor
+        rule.cornerRadius = 1
+        rule.frame = CGRect(x: 0, y: 8, width: 2, height: 0)
+        box.layer?.addSublayer(rule)
+        accentRule = rule
         box.isHidden = true
         box.addSubview(bubble)
         addSubview(box)
@@ -104,8 +113,9 @@ final class PresenceTag: NSView {
         bubble.preferredMaxLayoutWidth = textW
         let fit = bubble.sizeThatFits(NSSize(width: textW, height: 120))
         let w = min(textW, ceil(fit.width)), h = min(120, ceil(fit.height))
-        bubble.frame = NSRect(x: 10, y: 6, width: w, height: h)
-        box.frame = NSRect(x: 0, y: 0, width: w + 20, height: h + 12)
+        bubble.frame = NSRect(x: 12, y: 6, width: w, height: h)
+        box.frame = NSRect(x: 0, y: 0, width: w + 22, height: h + 12)
+        accentRule?.frame = CGRect(x: 5, y: 7, width: 2, height: max(0, h - 2))
         refit()
     }
 
@@ -120,29 +130,34 @@ final class PresenceTag: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // The badge keeps the agent's colour: it is who this is. Everything
+        // else sits on the quiet surface with a hairline, like the point
+        // label, so the row reads as one calm object.
         let badge = NSRect(x: 0, y: bounds.maxY - 24, width: 24, height: 24)
         color.setFill(); NSBezierPath(ovalIn: badge).fill()
-        NSColor.white.setStroke()
-        let ring = NSBezierPath(ovalIn: badge.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.5; ring.stroke()
+        NSColor.white.withAlphaComponent(0.9).setStroke()
+        let ring = NSBezierPath(ovalIn: badge.insetBy(dx: 0.5, dy: 0.5)); ring.lineWidth = 1; ring.stroke()
         draw(initial, in: badge, size: 11, weight: .bold)
 
         let pill = NSRect(x: badge.maxX + 4, y: badge.minY + 3, width: nameWidth, height: 18)
-        color.setFill(); NSBezierPath(roundedRect: pill, xRadius: 9, yRadius: 9).fill()
-        draw(name, in: pill, size: 11, weight: .semibold)
+        chip(NSBezierPath(roundedRect: pill, xRadius: 9, yRadius: 9))
+        draw(name, in: pill, size: 11, weight: .semibold, color: NSColor.white.withAlphaComponent(0.92))
 
         if skipShown {
             let skip = skipRect
-            Brand.paper.setFill(); NSBezierPath(roundedRect: skip, xRadius: 9, yRadius: 9).fill()
-            color.setStroke()
-            let edge = NSBezierPath(roundedRect: skip.insetBy(dx: 0.75, dy: 0.75), xRadius: 8.25, yRadius: 8.25); edge.lineWidth = 1.5; edge.stroke()
-            draw("Skip · \(secondsLeft)s", in: skip, size: 11, weight: .semibold, color: color)
+            chip(NSBezierPath(roundedRect: skip, xRadius: 9, yRadius: 9))
+            draw("Skip · \(secondsLeft)s", in: skip, size: 11, weight: .semibold, color: NSColor.white.withAlphaComponent(0.92))
         }
 
         let close = closeRect
-        Brand.paper.setFill(); NSBezierPath(ovalIn: close).fill()
-        color.setStroke()
-        let edge = NSBezierPath(ovalIn: close.insetBy(dx: 0.75, dy: 0.75)); edge.lineWidth = 1.5; edge.stroke()
-        draw("\u{00D7}", in: close, size: 13, weight: .bold, color: color)
+        chip(NSBezierPath(ovalIn: close.insetBy(dx: 0.5, dy: 0.5)))
+        draw("\u{00D7}", in: close, size: 13, weight: .medium, color: NSColor.white.withAlphaComponent(0.8))
+    }
+
+    /// The quiet surface with a hairline edge.
+    private func chip(_ shape: NSBezierPath) {
+        Brand.surface.setFill(); shape.fill()
+        Brand.hairline.setStroke(); shape.lineWidth = 1; shape.stroke()
     }
 
     private func draw(_ s: String, in r: NSRect, size: CGFloat, weight: NSFont.Weight, color: NSColor = .white) {

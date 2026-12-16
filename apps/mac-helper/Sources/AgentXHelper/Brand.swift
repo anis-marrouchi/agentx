@@ -43,6 +43,74 @@ enum Brand {
     static let ease = CAMediaTimingFunction(controlPoints: 0.65, 0, 0.35, 1)
     static let durFast: CFTimeInterval = 0.15
 
+    // MARK: Overlay look (orca-design motion.md, tokens.md)
+
+    /// Enter: ease-out, quick to arrive and soft to settle. Exit: ease-in,
+    /// about a fifth shorter, so the thing leaves without a tail.
+    static let easeOut = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
+    static let easeIn = CAMediaTimingFunction(controlPoints: 0.7, 0, 0.84, 0)
+    static let durEnter: CFTimeInterval = 0.2
+    static let durExit: CFTimeInterval = 0.16
+
+    /// macOS Reduce Motion: no scale, rise or pulse; short fades only.
+    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// The quiet surface overlay chrome sits on: Orca's dark popover
+    /// (#171717), with a white hairline. Reads on light and dark wallpaper.
+    static let surface = NSColor(srgbRed: 0.090, green: 0.090, blue: 0.090, alpha: 0.94)
+    static let hairline = NSColor.white.withAlphaComponent(0.12)
+
+    /// Lift a layer off the screen: Orca's floating shadow.
+    static func float(_ layer: CALayer?) {
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.22
+        layer?.shadowRadius = 10
+        layer?.shadowOffset = CGSize(width: 0, height: -4)
+    }
+
+    /// A target highlight: a 1px accent hairline, a faint fill and a soft
+    /// glow of the same accent. No dashes, no second outline.
+    static func halo(_ path: CGPath, color: NSColor, in bounds: CGRect) -> CAShapeLayer {
+        let l = CAShapeLayer()
+        // Scale about the target, not the layer's corner.
+        l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        l.frame = bounds
+        l.path = path
+        l.fillColor = color.withAlphaComponent(0.07).cgColor
+        l.strokeColor = color.withAlphaComponent(0.95).cgColor
+        l.lineWidth = 1
+        l.shadowColor = color.cgColor
+        l.shadowOpacity = 0.6
+        l.shadowRadius = 8
+        l.shadowOffset = .zero
+        return l
+    }
+
+    /// Ease a layer in from 95% (Emil Kowalski: never from 0), or only
+    /// fade it under Reduce Motion. `delay` is from now.
+    static func enter(_ layer: CALayer, delay: CFTimeInterval = 0, rise: CGFloat = 0) {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0; fade.toValue = 1
+        var parts: [CAAnimation] = [fade]
+        if !reduceMotion {
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 0.95; scale.toValue = 1
+            parts.append(scale)
+            if rise != 0 {
+                let move = CABasicAnimation(keyPath: "position.y")
+                move.fromValue = layer.position.y - rise; move.toValue = layer.position.y
+                parts.append(move)
+            }
+        }
+        let group = CAAnimationGroup()
+        group.animations = parts
+        group.duration = reduceMotion ? durFast : durEnter
+        group.timingFunction = easeOut
+        group.beginTime = CACurrentMediaTime() + delay
+        group.fillMode = .backwards
+        layer.add(group, forKey: "enter")
+    }
+
     /// Meta type: mono, uppercase, tracked. Eyebrows and status only.
     static func meta(size: CGFloat = 10.5) -> [NSAttributedString.Key: Any] {
         [

@@ -56,12 +56,14 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `notify`, `notify-status` | Posts a banner, and says whether banners are allowed | banners |
 | `trusted` | Says whether the helper may read and act | setup checks |
 
+On a Mac, `point` and the agent's cursor take the AgentX look: the control gets a thin accent outline with a soft glow that eases in, glows once when it lands and fades out. Its label is a dark pill with an accent dot, above the control, or below it near the top of the screen. A click shows the same outline with a small press. With **Reduce motion** on in macOS settings, everything only fades.
+
 The full list, with what each system uses underneath, is kept in `src/computer-use/contract.ts`. A test checks that this list and the Mac helper answer the same verbs.
 
 ## Check it worked
 
 1. **Terminal:** run `agentx point "the search field"` while a search field is on screen.
-2. On a Mac with the helper installed, the cursor moves to the field and it is highlighted.
+2. On a Mac with the helper installed, the cursor moves to the field and it is highlighted: a thin accent outline with a soft glow and a dark label pill.
 3. On Windows or Linux today, the command prints a line saying the helper is not found or computer use is not available yet, and does nothing else.
 4. **Terminal:** run `agentx doctor`. On Windows it lists banners and sounds as available.
 
