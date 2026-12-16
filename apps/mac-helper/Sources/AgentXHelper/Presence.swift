@@ -17,11 +17,15 @@ import AppKit
 ///   {"cmd":"wait","seconds":45}  the owner waits on the person: Skip and
 ///                     a countdown on the tag; 0 takes them away
 ///   {"cmd":"ping"}    nothing; keeps an idle overlay alive
+///   {"cmd":"guard","esc":true,"mouse":true}  stop on Esc twice and/or on
+///                     the person touching the mouse (InputGuard, #3382)
 ///
 /// and reports on stdout what the person did to it, one JSON object per line:
 ///
 ///   {"event":"dismiss"}  the × on the name tag was clicked; it then fades out
 ///   {"event":"skip"}     Skip was clicked: the owner stops waiting
+///   {"event":"stop","by":"esc"}    Esc pressed twice (when guarded)
+///   {"event":"stop","by":"mouse"}  the person moved, clicked or scrolled
 ///
 /// The arrow rests (#1591): `--rest` seconds after its last move or wait
 /// it fades out with its highlight, and comes back on the next move. A
@@ -351,13 +355,21 @@ enum Presence {
         ctl.tag.onSkip = {
             FileHandle.standardOutput.write("{\"event\":\"skip\"}\n".data(using: .utf8)!)
         }
+        let guardInput = InputGuard { by in
+            FileHandle.standardOutput.write("{\"event\":\"stop\",\"by\":\"\(by)\"}\n".data(using: .utf8)!)
+        }
         // Checked often enough that the rest lands close to its second.
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in ctl.restIfIdle() }
         DispatchQueue(label: "tn.acme.agentx.presence.stdin").async {
             while let line = readLine(strippingNewline: true) {
                 guard let data = line.data(using: .utf8),
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-                DispatchQueue.main.async { lastCommand = Date(); ctl.handle(obj) }
+                DispatchQueue.main.async {
+                    lastCommand = Date()
+                    if obj["cmd"] as? String == "guard" {
+                        guardInput.set(esc: obj["esc"] as? Bool ?? false, mouse: obj["mouse"] as? Bool ?? false)
+                    } else { ctl.handle(obj) }
+                }
             }
             DispatchQueue.main.async { quit() }
         }

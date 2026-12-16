@@ -142,5 +142,24 @@ do {
           "nothing under the orb gives nil, not the orb")
 }
 
+// #3382: Esc twice or the person's hand on the mouse stops the agent.
+do {
+    var r = StopRule(esc: true, mouse: true)
+    check(r.feed(.escape(repeat: false), at: 0) == nil, "one Esc does not stop")
+    check(r.feed(.escape(repeat: false), at: 0.4) == "esc", "a second Esc within the window stops")
+    check(r.feed(.escape(repeat: false), at: 0.5) == nil, "the pair is used up: a third Esc starts over")
+    check(r.feed(.escape(repeat: false), at: 2) == nil, "a late second Esc does not stop")
+    check(r.feed(.escape(repeat: true), at: 2.1) == nil, "a held Esc (auto-repeat) does not stop")
+    check(r.feed(.moved(dx: 3, dy: 4), at: 3) == nil, "a small knock does not stop")
+    check(r.feed(.moved(dx: 30, dy: 0), at: 3.2) == nil, "still under the distance")
+    check(r.feed(.moved(dx: 10, dy: 0), at: 3.3) == "mouse", "a hand's travel within the window stops")
+    check(r.feed(.moved(dx: 30, dy: 0), at: 5) == nil, "travel starts over after a stop")
+    check(r.feed(.moved(dx: 30, dy: 0), at: 6) == nil, "travel spread out over time is not a touch")
+    check(r.feed(.pressed, at: 7) == "mouse", "a click or scroll stops at once")
+    var off = StopRule()
+    check(off.feed(.escape(repeat: false), at: 0) == nil && off.feed(.escape(repeat: false), at: 0.1) == nil, "Esc off: no stop")
+    check(off.feed(.pressed, at: 1) == nil, "mouse off: no stop")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

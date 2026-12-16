@@ -44,7 +44,10 @@ function setup(mode: TeachMode, replies: string[], opts: { actionsAllowed?: bool
     onDismiss: (fn) => { dismiss = fn },
     waiting: (s) => { waitingNow = s > 0; log.push(`wait ${s}`) },
     onSkip: (fn) => { skip = fn },
+    guard: (on) => log.push(`guard esc=${on.esc} mouse=${on.mouse}`),
+    onStop: (fn) => { gesture = fn },
   }
+  let gesture: (by: "esc" | "mouse") => void = () => {}
   let dismiss = () => {}
   let skip = () => {}
   let waitingNow = false
@@ -72,7 +75,7 @@ function setup(mode: TeachMode, replies: string[], opts: { actionsAllowed?: bool
     goal: "start a new note", mode, speaker: { name: "Coder", voice: { provider: "system", elevenlabs: "roger", system: null, fallback: true } },
     actionsAllowed: !!opts.actionsAllowed, waitMs: 300, pollMs: 10, holdMs: 100,
   }, deps)
-  return { t, log, said, acted, model, get stopped() { return stopped }, dismiss: () => dismiss(), skip: () => skip() }
+  return { t, log, said, acted, model, get stopped() { return stopped }, dismiss: () => dismiss(), skip: () => skip(), gesture: (by: "esc" | "mouse") => gesture(by) }
 }
 
 const STEP1 = "TARGET: 1\nACTION: click\nSAY: Click New to start a note."
@@ -376,6 +379,24 @@ describe("LiveTeach", () => {
     expect(s.log.at(-1)).toBe("close")
   })
 
+  it("Esc twice ends any lesson; the mouse is guarded only when the agent acts (#3382)", async () => {
+    const teach = setup("teach", [STEP1, DONE])
+    expect(teach.log[0]).toBe("guard esc=true mouse=false")
+    const act = setup("act", [STEP1, DONE], { actionsAllowed: true, planMs: 200 })
+    expect(act.log[0]).toBe("guard esc=true mouse=true")
+    const events: any[] = []
+    act.t.on((e) => events.push(e))
+    const run = act.t.run()
+    await sleep(20)
+    act.gesture("mouse")
+    await run
+    expect(events.at(-1)).toEqual({ type: "end", reason: "the listener took the mouse" })
+    expect(act.acted).toEqual([])
+    expect(act.log).toContain("guard esc=false mouse=false")
+    teach.gesture("esc")
+    expect(teach.t.state).toBe("ended")
+  })
+
   it("a step that waits shows Skip with its seconds, and takes them away after (#1591)", async () => {
     const WAIT = "TARGET: 1\nACTION: point\nSAY: New is up here."
     const s = setup("teach", [WAIT, DONE], { userActsAfter: 100 })
@@ -549,7 +570,7 @@ describe("LiveTeach", () => {
     const events: any[] = []
     s.t.on((e) => events.push(e))
     await s.t.run()
-    expect(s.log[0]).toBe(`bubble Looking at the screen…\nYou asked: start a new note\n${END_HINT}`)
+    expect(s.log[1]).toBe(`bubble Looking at the screen…\nYou asked: start a new note\n${END_HINT}`)
     const step = events.find((e) => e.type === "step")
     expect(step.readMs).toBeGreaterThanOrEqual(0)
     expect(step.planMs).toBeGreaterThanOrEqual(20)

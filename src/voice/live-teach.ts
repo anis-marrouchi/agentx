@@ -155,6 +155,11 @@ export class LiveTeach {
     deps.presence.onDismiss?.(() => this.stop("dismissed on screen"))
     // Skip on the tag ends the wait for this step: on to the next one.
     deps.presence.onSkip?.(() => this.skip())
+    // Esc twice stops any lesson; touching the mouse stops one that acts,
+    // as the listener taking the screen back (#3382). In teach and watch
+    // the mouse is theirs to use.
+    deps.presence.onStop?.((by) => this.stop(by === "esc" ? "Esc pressed twice" : "the listener took the mouse"))
+    deps.presence.guard?.({ esc: true, mouse: this.acts() })
   }
 
   on(fn: (e: TeachEvent) => void): void { this.listeners.push(fn) }
@@ -234,6 +239,7 @@ export class LiveTeach {
     this.state = "ended"
     this.asking?.(false)
     this.silence()
+    this.deps.presence.guard?.({ esc: false, mouse: false })
     this.deps.presence.say("")
     this.deps.presence.close()
     this.deps.model.close()
@@ -685,6 +691,7 @@ export class LiveTeach {
     this.ac = new AbortController()
   }
 
+  private acts(): boolean { return this.opts.mode === "act" && this.opts.actionsAllowed }
   private is(s: LiveTeach["state"]): boolean { return this.state === s }
   private sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, Math.max(0, ms))) }
   private poke(): void { const w = this.wake; this.wake = null; w?.() }
