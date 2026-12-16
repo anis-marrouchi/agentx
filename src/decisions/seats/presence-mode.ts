@@ -15,6 +15,9 @@ import type { AnswersFor, ChoiceAnswer, NoulAnswer, StateValue } from "../types"
 //   - act only when the agent's config allows actions, else talk: a
 //     request to do something is answered and done by the agent's turn,
 //     never turned into a lesson the listener did not ask for;
+//   - act not for work (an issue, a PR, merge, deploy, implement) unless
+//     the screen is named (asksToAct), else talk: the agent's turn does
+//     the work, a screen session would only end with nothing done (#3405);
 //   - teach and watch only when the listener asked to be shown or
 //     coached (asksToBeShown), else talk: a lesson takes the screen
 //     and the door, so it is never the seat's guess alone;
@@ -91,7 +94,7 @@ export interface PresenceDecision {
   chose: PresenceMode | null
   probability: number
   /** Why the seat's choice was not used as is, when it was not. */
-  override?: "no-decision" | "low-confidence" | "actions-not-allowed" | "not-asked-to-show"
+  override?: "no-decision" | "low-confidence" | "actions-not-allowed" | "not-asked-to-show" | "not-asked-to-act"
 }
 
 export const TALK: PresenceDecision = { mode: "talk", persist: false, nextAction: "speak", chose: null, probability: 0, override: "no-decision" }
@@ -140,6 +143,22 @@ export function asksToBeShown(request: string): boolean {
   return SHOW_ME.test(said) || (HOW_OR_WHERE.test(said) && ON_SCREEN.test(said))
 }
 
+/** Work for the agent's own turn, not for the screen: "implement the
+ *  issue on my clipboard", "open a pull request", "merge then deploy". */
+const WORK_FOR_AGENT = /\b(pull|merge)\s+requests?\b|\bimplement\w*\b|\bclipboard\b/i
+
+/** Names the screen outright: "do it on my screen", "in this window". */
+const NAMES_SCREEN =
+  /\bon\s+(the\s+|my\s+|this\s+)?screen\b|\b(in|on)\s+this\s+(app|window|page|tab)\b|\b[àa]\s+l'[ée]cran\b|\bsur\s+l'[ée]cran\b/i
+
+/** The seat's act stands unless the words are about work and do not name
+ *  the screen: "go merge and deploy 40" is the agent's turn (#3405). */
+export function asksToAct(request: string): boolean {
+  const said = request.replace(/[‘’]/g, "'")
+  if (SHOW_ON_SCREEN.test(said) || NAMES_SCREEN.test(said)) return true
+  return !(ABOUT_WORK.test(said) || WORK_FOR_AGENT.test(said))
+}
+
 /** Apply the policy to the seat's answers; null answers mean talk.
  *  `request` is what the listener said; teach and watch need it to ask. */
 export function toPresence(answers: PresenceModeAnswers | null, actionsAllowed: boolean, request: string, min = MIN_CONFIDENCE): PresenceDecision {
@@ -154,6 +173,7 @@ export function toPresence(answers: PresenceModeAnswers | null, actionsAllowed: 
   let nextAction = next.choice
   let override: PresenceDecision["override"]
   if (chosen === "act" && !actionsAllowed) { chosen = "talk"; override = "actions-not-allowed" }
+  if (chosen === "act" && !asksToAct(request)) { chosen = "talk"; override = "not-asked-to-act" }
   if ((chosen === "teach" || chosen === "watch") && !asksToBeShown(request)) { chosen = "talk"; override = "not-asked-to-show" }
   if ((nextAction === "click" || nextAction === "type") && chosen !== "act") nextAction = "highlight"
   if (chosen === "talk" || chosen === "quiet") nextAction = "speak"
