@@ -124,10 +124,11 @@ describe("LiveTeach: instant commands on a cut-in (#3382)", () => {
 })
 
 describe("PresenceHost.instant (#3382)", () => {
-  const host = async (allowActions: boolean) => {
+  const host = async (allowActions: boolean, front: string | null = "Safari") => {
     const { PresenceHost } = await import("../src/daemon/voice-presence")
     const done: string[] = []
     const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions } } }) as any, () => {}, {
+      frontmostApp: async () => front,
       screen: { readScreen: async () => { throw new Error("unused") }, act: async (s) => { done.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } } },
       openApp: async (name) => { done.push(`app ${name}`); return { error: null } },
     })
@@ -151,6 +152,15 @@ describe("PresenceHost.instant (#3382)", () => {
     const on = await host(true)
     expect(await on.h.instant("a", { kind: "key", keys: "cmd+q", what: "quit" })).toBeNull()
     expect(await on.h.instant("a", { kind: "key", keys: "cmd+w", what: "close" })).toBeNull()
+    expect(on.done).toEqual([])
+  })
+
+  it("does nothing when the app in front is unknown", async () => {
+    const on = await host(true, null)
+    for (const cmd of [
+      { kind: "key", keys: "ctrl+tab", what: "next tab" }, { kind: "app", name: "Safari", what: "open Safari" },
+      { kind: "scroll", text: "down 8", what: "scroll down" }, { kind: "open", target: "https://x.co", what: "open x.co" },
+    ] as const) expect(await on.h.instant("a", cmd as any), cmd.kind).toMatchObject({ error: "the app in front could not be read" })
     expect(on.done).toEqual([])
   })
 })

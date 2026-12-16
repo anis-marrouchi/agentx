@@ -141,7 +141,13 @@ export class PresenceHost {
     const act = this.deps.screen?.act ?? helperAct
     const excluded = this.deps.voiceSettings?.().excludedApps
     const front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
-    const off = [front, cmd.kind === "app" ? cmd.name : null].find((a) => isExcludedApp(a, excluded))
+    // No instant command reads the screen, so the front app is its only
+    // check: unknown is a no, as in the computer API.
+    if (front === null) {
+      this.log(`[presence] ${agentId} instant ${cmd.what} refused: the app in front could not be read`)
+      return { error: "the app in front could not be read", ms: Date.now() - t0 }
+    }
+    const off =[front, cmd.kind === "app" ? cmd.name : null].find((a) => isExcludedApp(a, excluded))
     if (off) {
       this.log(`[presence] ${agentId} instant ${cmd.what} refused: ${off} is an excluded app`)
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }

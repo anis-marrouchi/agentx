@@ -63,7 +63,7 @@ class Plans implements LineModel {
   close() {}
 }
 
-function lesson(opts: { label?: string; role?: string; app?: string; excludedApps?: string[]; risky?: boolean; reply?: string; replies?: string[]; speakMs?: number } = {}) {
+function lesson(opts: { label?: string; role?: string; app?: string; excludedApps?: string[]; risky?: boolean; reply?: string; replies?: string[]; speakMs?: number; cutOff?: boolean } = {}) {
   const acted: string[] = []
   const said: string[] = []
   const ends: string[] = []
@@ -77,7 +77,7 @@ function lesson(opts: { label?: string; role?: string; app?: string; excludedApp
   const deps: TeachDeps = {
     readScreen: async () => view,
     presence, model,
-    speech: { busy: false, say: async (u: { text: string }) => { said.push(u.text); await sleep(opts.speakMs ?? 0); return true }, cancel() {} } as any,
+    speech: { busy: false, say: async (u: { text: string }) => { said.push(u.text); await sleep(opts.speakMs ?? 0); return !(opts.cutOff && u.text.includes("Say yes")) }, cancel() {} } as any,
     act: async (s) => { acted.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } },
     risky: async () => !!opts.risky,
   }
@@ -111,6 +111,16 @@ describe("the gate in a live lesson (#3382)", () => {
     await s.run
     expect(s.acted).toEqual([])
     expect(s.model.prompts[1]).toContain("did not say yes")
+  })
+
+  it("does not take a yes when the question was cut off or not played", async () => {
+    const s = lesson({ cutOff: true })
+    await s.asked()
+    await sleep(20)
+    s.t.door("Yes.")
+    await s.run
+    expect(s.acted).toEqual([])
+    expect(s.said).toContain("Okay, I won't.")
   })
 
   it("presses nothing on silence", async () => {

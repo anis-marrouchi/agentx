@@ -570,15 +570,15 @@ export class LiveTeach {
     this.emit({ type: "step", n, action: "wait_for_user", target, say: line })
     // Only a yes heard after the question counts: words said over it
     // (a late yes to something earlier) are a no, and the next plan
-    // answers them.
-    const arm = () => {
+    // answers them. A question cut off or not played was not heard: no.
+    const arm = (played: boolean) => {
       if (this.asking !== answer) return
-      if (this.doorQueue.length) answer(false)
+      if (!played || this.doorQueue.length) answer(false)
       else this.armed = true
     }
     this.speaking = this.speaking.then(() => this.asking === answer
       ? this.deps.speech.say({ voice: this.opts.speaker.voice, text: line, agentId: this.opts.speaker.agentId, kind: "lesson" })
-      : true).then(arm, arm)
+      : true).then(arm, () => arm(false))
     try {
       const yes = await answered
       if (this.is("ended")) return "stopped"
