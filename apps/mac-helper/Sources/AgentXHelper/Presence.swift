@@ -81,9 +81,9 @@ enum Presence {
     /// The arrow alone: the system cursor's silhouette, in AgentX blue.
     private final class ArrowView: NSView {
         /// Room around the arrow so its shadow is not clipped.
-        static let size = NSSize(width: 38, height: 48)
+        static let size = NSSize(width: 30, height: 38)
         /// The arrow tip, in view coordinates (bottom-left origin).
-        static let tip = NSPoint(x: 8, y: size.height - 8)
+        static let tip = NSPoint(x: 6, y: size.height - 6)
 
         init() {
             super.init(frame: NSRect(origin: .zero, size: ArrowView.size))
@@ -94,25 +94,26 @@ enum Presence {
             let t = ArrowView.tip
             let arrow = NSBezierPath()
             arrow.move(to: t)
-            arrow.line(to: NSPoint(x: t.x, y: t.y - 26))
-            arrow.line(to: NSPoint(x: t.x + 7, y: t.y - 20))
-            arrow.line(to: NSPoint(x: t.x + 12, y: t.y - 30))
-            arrow.line(to: NSPoint(x: t.x + 16, y: t.y - 28))
-            arrow.line(to: NSPoint(x: t.x + 11, y: t.y - 18))
-            arrow.line(to: NSPoint(x: t.x + 20, y: t.y - 18))
+            // The system arrow's size, not larger (#3407: "bulky").
+            arrow.line(to: NSPoint(x: t.x, y: t.y - 21))
+            arrow.line(to: NSPoint(x: t.x + 5.5, y: t.y - 16))
+            arrow.line(to: NSPoint(x: t.x + 9.5, y: t.y - 24))
+            arrow.line(to: NSPoint(x: t.x + 13, y: t.y - 22.5))
+            arrow.line(to: NSPoint(x: t.x + 9, y: t.y - 14.5))
+            arrow.line(to: NSPoint(x: t.x + 16, y: t.y - 14.5))
             arrow.close()
-            // A soft lift, then a surface-coloured hairline edge so it reads
+            // A faint lift, then a surface-coloured hairline edge so it reads
             // on light and dark alike.
             NSGraphicsContext.current?.saveGraphicsState()
             let shadow = NSShadow()
-            shadow.shadowBlurRadius = 6
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+            shadow.shadowBlurRadius = 3
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.2)
             shadow.set()
             Brand.accent.setFill(); arrow.fill()
             NSGraphicsContext.current?.restoreGraphicsState()
             arrow.lineJoinStyle = .round
-            Brand.onAccent.setStroke(); arrow.lineWidth = 1.25; arrow.stroke()
+            Brand.onAccent.setStroke(); arrow.lineWidth = 1; arrow.stroke()
         }
     }
 

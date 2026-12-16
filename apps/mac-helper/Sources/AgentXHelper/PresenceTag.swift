@@ -22,10 +22,10 @@ final class PresenceTag: NSView {
     /// True when the line reads right to left.
     private(set) var rtl = false
 
-    static let padX: CGFloat = 12
-    static let padY: CGFloat = 8
-    static let row: CGFloat = 18
-    static let gap: CGFloat = 6
+    static let padX: CGFloat = 10
+    static let padY: CGFloat = 6
+    static let row: CGFloat = 16
+    static let gap: CGFloat = 4
 
     /// Called with the window's new top-left once a drag ends.
     var onPin: ((NSPoint) -> Void)?

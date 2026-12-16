@@ -30,7 +30,7 @@ enum Brand {
     }
 
     /// The widest a line of bubble text runs; the card is this plus padding.
-    static let textWidth: CGFloat = 236
+    static let textWidth: CGFloat = 220
 
     // MARK: Motion (orca-design motion.md): a 150 ms fade.
 
@@ -42,24 +42,24 @@ enum Brand {
     /// macOS Reduce Motion: no glide, scale or rise; short fades only.
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    static func body(size: CGFloat = 13, weight: NSFont.Weight = .regular) -> NSFont {
+    static func body(size: CGFloat = 12, weight: NSFont.Weight = .regular) -> NSFont {
         NSFont.systemFont(ofSize: size, weight: weight)
     }
 
     // MARK: Shapes
 
-    /// The Hub's focus ring around a target: 3px of the ring colour at half
+    /// The Hub's focus ring around a target: 2px of the ring colour at 60%
     /// strength. No glow, no fill, no dashes.
     static func focusRing(around rect: CGRect, in bounds: CGRect) -> CAShapeLayer {
         let l = CAShapeLayer()
         // Scale about the target, not the layer's corner.
         l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         l.frame = bounds
-        l.path = CGPath(roundedRect: rect.insetBy(dx: -2.5, dy: -2.5),
+        l.path = CGPath(roundedRect: rect.insetBy(dx: -2, dy: -2),
                         cornerWidth: Radius.base, cornerHeight: Radius.base, transform: nil)
         l.fillColor = nil
-        l.strokeColor = ring.withAlphaComponent(0.5).cgColor
-        l.lineWidth = 3
+        l.strokeColor = ring.withAlphaComponent(0.6).cgColor
+        l.lineWidth = 2
         return l
     }
 
@@ -73,8 +73,8 @@ enum Brand {
         field.alignment = .natural
         field.sizeToFit()
         let w = min(textWidth, ceil(field.frame.width)), h = ceil(field.frame.height)
-        field.frame = NSRect(x: 12, y: 6, width: w, height: h)
-        let card = NSView(frame: NSRect(x: 0, y: 0, width: w + 24, height: h + 12))
+        field.frame = NSRect(x: 10, y: 4, width: w, height: h)
+        let card = NSView(frame: NSRect(x: 0, y: 0, width: w + 20, height: h + 8))
         card.wantsLayer = true
         card.layer?.backgroundColor = surface.cgColor
         card.layer?.cornerRadius = Radius.base
@@ -85,12 +85,13 @@ enum Brand {
         return card
     }
 
-    /// Lift a layer off the screen: the Hub's floating shadow.
+    /// Lift a layer off the screen: a light popover shadow, so the card
+    /// floats without weighing on what it points at (#3407).
     static func float(_ layer: CALayer?) {
         layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = dark ? 0.7 : 0.18
-        layer?.shadowRadius = 12
-        layer?.shadowOffset = CGSize(width: 0, height: -8)
+        layer?.shadowOpacity = dark ? 0.45 : 0.12
+        layer?.shadowRadius = 6
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
     }
 
     /// Ease a layer in from 95% (never from 0), or only fade it under
