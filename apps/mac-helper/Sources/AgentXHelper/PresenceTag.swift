@@ -1,7 +1,7 @@
 import AppKit
 
-/// The part of an agent's presence the person can touch: the initial
-/// badge, the name, and the speech bubble under them.
+/// The part of an agent's presence the person can touch: one card holding
+/// the initial badge, the name and the line it is saying.
 ///
 /// It sits in its own panel, apart from the click-through arrow, so it can
 /// take the mouse without the arrow ever stealing a click:
@@ -9,27 +9,28 @@ import AppKit
 ///   drag anywhere        move it; it stays there (pinned) for this agent
 ///   click ×              close: the owner ends what it was showing
 ///   click Skip           while the owner waits on the person: stop waiting
-///   double-click bubble  dismiss the bubble for the rest of this overlay
+///   double-click line    dismiss the line for the rest of this overlay
 ///   double-click name    unpin; it rides next to the arrow again
 ///
-/// The view is top-anchored: the badge row stays put as the bubble comes
-/// and goes, and the window grows or shrinks underneath it.
+/// The view is top-anchored: the name row stays put as the line comes and
+/// goes, and the window grows or shrinks underneath it. A line that starts
+/// in a right-to-left script mirrors the card.
 final class PresenceTag: NSView {
-    let color: NSColor
     let initial: String
     let name: String
     let bubble = NSTextField(wrappingLabelWithString: "")
-    /// The bubble's background, so the text gets padding.
-    let box = NSView()
-    private var accentRule: CALayer?
+    /// True when the line reads right to left.
+    private(set) var rtl = false
 
-    static let rowHeight: CGFloat = 24
-    static let gap: CGFloat = 8
+    static let padX: CGFloat = 12
+    static let padY: CGFloat = 8
+    static let row: CGFloat = 18
+    static let gap: CGFloat = 6
 
     /// Called with the window's new top-left once a drag ends.
     var onPin: ((NSPoint) -> Void)?
     var onUnpin: (() -> Void)?
-    /// Called when the × in the badge row is clicked.
+    /// Called when the × in the name row is clicked.
     var onClose: (() -> Void)?
     /// Called when Skip is clicked, while there is a wait to skip.
     var onSkip: (() -> Void)?
@@ -37,55 +38,53 @@ final class PresenceTag: NSView {
     private var pressingClose = false
     private var pressingSkip = false
     /// While the owner waits on the person: when the wait runs out. Skip
-    /// and the seconds left show in the badge row until then.
+    /// and the seconds left show in the name row until then.
     private var waitUntil: Date?
     private var countdown: Timer?
-    /// A double-click on the bubble hides it; later lines stay hidden too.
+    /// A double-click on the line hides it; later lines stay hidden too.
     private(set) var dismissed = false
 
     private var dragFrom: NSPoint?
     private var windowFrom: NSPoint = .zero
-    /// True mid-drag, so a glide doesn't pull the tag out of the hand.
+    /// True mid-drag, so a glide doesn't pull the card out of the hand.
     private(set) var dragged = false
 
-    init(color: NSColor, initial: String, name: String) {
-        self.color = color; self.initial = initial; self.name = name
+    init(initial: String, name: String) {
+        self.initial = initial; self.name = name
         super.init(frame: .zero)
         wantsLayer = true
-        bubble.font = Brand.body(size: 13)
-        bubble.textColor = NSColor.white.withAlphaComponent(0.92)
-        // A lesson's bubble says what is pointed at, why, and how to end it.
-        bubble.maximumNumberOfLines = 6
-        // The same quiet surface as the point label: dark, hairline edge,
-        // the agent's colour as a thin left rule rather than a thick frame.
-        box.wantsLayer = true
-        box.layer?.backgroundColor = Brand.surface.cgColor
-        box.layer?.cornerRadius = Brand.Radius.md
-        box.layer?.borderWidth = 1
-        box.layer?.borderColor = Brand.hairline.cgColor
-        let rule = CALayer()
-        rule.backgroundColor = color.cgColor
-        rule.cornerRadius = 1
-        rule.frame = CGRect(x: 0, y: 8, width: 2, height: 0)
-        box.layer?.addSublayer(rule)
-        accentRule = rule
-        box.isHidden = true
-        box.addSubview(bubble)
-        addSubview(box)
+        bubble.font = Brand.body()
+        bubble.wantsLayer = true
+        bubble.cell?.truncatesLastVisibleLine = true
+        bubble.isHidden = true
+        addSubview(bubble)
         setFrameSize(fittingSize)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private static let nameAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)]
-    private var nameWidth: CGFloat { (name as NSString).size(withAttributes: PresenceTag.nameAttrs).width + 14 }
+    private static let nameFont = Brand.body(size: 12, weight: .medium)
+    private static func width(of s: String) -> CGFloat {
+        ceil((s as NSString).size(withAttributes: [.font: nameFont]).width)
+    }
+    private var nameWidth: CGFloat { PresenceTag.width(of: name) }
     /// "Skip · 45s" is measured at its widest, so the row does not jitter.
-    private static let skipWidth: CGFloat = ("Skip · 88s" as NSString).size(withAttributes: nameAttrs).width + 14
+    private static let skipWidth: CGFloat = width(of: "Skip · 88s") + 12
     private var skipShown: Bool { waitUntil != nil }
-    private var rowWidth: CGFloat { 24 + 4 + nameWidth + 4 + (skipShown ? PresenceTag.skipWidth + 4 : 0) + 18 }
-    /// Skip, right of the name pill, while there is a wait.
-    private var skipRect: NSRect { NSRect(x: 24 + 4 + nameWidth + 4, y: bounds.maxY - 24 + 3, width: PresenceTag.skipWidth, height: 18) }
-    /// The close button, at the end of the row.
-    private var closeRect: NSRect { NSRect(x: rowWidth - 18, y: bounds.maxY - 24 + 3, width: 18, height: 18) }
+    /// Badge, name, Skip while there is a wait, ×.
+    private var rowWidth: CGFloat {
+        PresenceTag.row + 6 + nameWidth + (skipShown ? 8 + PresenceTag.skipWidth : 0) + 8 + PresenceTag.row
+    }
+
+    /// A rect in the name row, `x` from the card's leading edge.
+    private func rowRect(_ x: CGFloat, _ width: CGFloat) -> NSRect {
+        NSRect(x: rtl ? bounds.width - PresenceTag.padX - x - width : PresenceTag.padX + x,
+               y: bounds.maxY - PresenceTag.padY - PresenceTag.row, width: width, height: PresenceTag.row)
+    }
+    private var skipRect: NSRect { rowRect(PresenceTag.row + 6 + nameWidth + 8, PresenceTag.skipWidth) }
+    /// The close button, at the trailing end of the row.
+    private var closeRect: NSRect { rowRect(bounds.width - 2 * PresenceTag.padX - PresenceTag.row, PresenceTag.row) }
+    /// The name row and its padding, from the top.
+    private var rowBottom: CGFloat { bounds.maxY - PresenceTag.padY - PresenceTag.row }
 
     /// Show Skip and count down `seconds`; 0 or less hides them.
     func setWait(_ seconds: Double) {
@@ -101,21 +100,41 @@ final class PresenceTag: NSView {
     private var secondsLeft: Int { max(0, Int((waitUntil?.timeIntervalSinceNow ?? 0).rounded(.up))) }
 
     override var fittingSize: NSSize {
-        guard !box.isHidden else { return NSSize(width: rowWidth, height: PresenceTag.rowHeight) }
-        return NSSize(width: max(rowWidth, box.frame.width),
-                      height: PresenceTag.rowHeight + PresenceTag.gap + box.frame.height)
+        let w = max(rowWidth, bubble.isHidden ? 0 : bubble.frame.width) + 2 * PresenceTag.padX
+        let h = 2 * PresenceTag.padY + PresenceTag.row + (bubble.isHidden ? 0 : PresenceTag.gap + bubble.frame.height)
+        return NSSize(width: w, height: h)
+    }
+
+    /// The direction of the first letter that has one (Hebrew, Arabic and
+    /// their presentation forms are right to left).
+    static func isRightToLeft(_ text: String) -> Bool {
+        for s in text.unicodeScalars where s.properties.isAlphabetic {
+            let v = s.value
+            return (0x0590...0x08FF).contains(v) || (0xFB1D...0xFDFF).contains(v) || (0xFE70...0xFEFF).contains(v)
+        }
+        return false
     }
 
     func setBubble(_ text: String) {
-        box.isHidden = text.isEmpty || dismissed
+        let changed = text != bubble.stringValue
+        bubble.isHidden = text.isEmpty || dismissed
+        rtl = PresenceTag.isRightToLeft(text)
         bubble.stringValue = text
-        let textW: CGFloat = 300
-        bubble.preferredMaxLayoutWidth = textW
-        let fit = bubble.sizeThatFits(NSSize(width: textW, height: 120))
-        let w = min(textW, ceil(fit.width)), h = min(120, ceil(fit.height))
-        bubble.frame = NSRect(x: 12, y: 6, width: w, height: h)
-        box.frame = NSRect(x: 0, y: 0, width: w + 22, height: h + 12)
-        accentRule?.frame = CGRect(x: 5, y: 7, width: 2, height: max(0, h - 2))
+        bubble.textColor = Brand.text
+        bubble.alignment = rtl ? .right : .left
+        bubble.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
+        // A sentence runs two lines. A lesson's bubble is several short lines
+        // (what, why, how to end it), and the way out must not be cut.
+        bubble.maximumNumberOfLines = text.contains("\n") ? 6 : 2
+        bubble.preferredMaxLayoutWidth = Brand.textWidth
+        let fit = bubble.sizeThatFits(NSSize(width: Brand.textWidth, height: 120))
+        bubble.setFrameSize(NSSize(width: min(Brand.textWidth, ceil(fit.width)), height: min(120, ceil(fit.height))))
+        if changed, let layer = bubble.layer {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = Brand.durEnter
+            layer.add(fade, forKey: "line")
+        }
         refit()
     }
 
@@ -123,45 +142,47 @@ final class PresenceTag: NSView {
     private func refit() {
         let size = fittingSize
         setFrameSize(size)
+        // Right to left, a short line hugs the card's right edge.
+        bubble.setFrameOrigin(NSPoint(x: rtl ? size.width - PresenceTag.padX - bubble.frame.width : PresenceTag.padX,
+                                      y: PresenceTag.padY))
         needsDisplay = true
         guard let w = window else { return }
         let top = NSPoint(x: w.frame.minX, y: w.frame.maxY)
         w.setFrame(NSRect(x: top.x, y: top.y - size.height, width: size.width, height: size.height), display: true)
+        // The window's shadow follows what was drawn.
+        w.invalidateShadow()
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // The badge keeps the agent's colour: it is who this is. Everything
-        // else sits on the quiet surface with a hairline, like the point
-        // label, so the row reads as one calm object.
-        let badge = NSRect(x: 0, y: bounds.maxY - 24, width: 24, height: 24)
-        color.setFill(); NSBezierPath(ovalIn: badge).fill()
-        NSColor.white.withAlphaComponent(0.9).setStroke()
-        let ring = NSBezierPath(ovalIn: badge.insetBy(dx: 0.5, dy: 0.5)); ring.lineWidth = 1; ring.stroke()
-        draw(initial, in: badge, size: 11, weight: .bold)
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                                xRadius: Brand.Radius.base, yRadius: Brand.Radius.base)
+        Brand.surface.setFill(); card.fill()
+        Brand.hairline.setStroke(); card.lineWidth = 1; card.stroke()
+        bubble.textColor = Brand.text
 
-        let pill = NSRect(x: badge.maxX + 4, y: badge.minY + 3, width: nameWidth, height: 18)
-        chip(NSBezierPath(roundedRect: pill, xRadius: 9, yRadius: 9))
-        draw(name, in: pill, size: 11, weight: .semibold, color: NSColor.white.withAlphaComponent(0.92))
+        let badge = rowRect(0, PresenceTag.row)
+        Brand.accent.setFill(); NSBezierPath(ovalIn: badge).fill()
+        draw(initial, in: badge, size: 10, color: Brand.onAccent)
+        draw(name, in: rowRect(PresenceTag.row + 6, nameWidth), size: 12, color: Brand.text)
 
         if skipShown {
-            let skip = skipRect
-            chip(NSBezierPath(roundedRect: skip, xRadius: 9, yRadius: 9))
-            draw("Skip · \(secondsLeft)s", in: skip, size: 11, weight: .semibold, color: NSColor.white.withAlphaComponent(0.92))
+            let pill = NSBezierPath(roundedRect: skipRect, xRadius: 6, yRadius: 6)
+            Brand.hairline.setStroke(); pill.lineWidth = 1; pill.stroke()
+            draw("Skip · \(secondsLeft)s", in: skipRect, size: 12, color: Brand.text)
         }
 
-        let close = closeRect
-        chip(NSBezierPath(ovalIn: close.insetBy(dx: 0.5, dy: 0.5)))
-        draw("\u{00D7}", in: close, size: 13, weight: .medium, color: NSColor.white.withAlphaComponent(0.8))
+        // Lucide `x`: two round-capped strokes.
+        let x = closeRect.insetBy(dx: 5, dy: 5)
+        let cross = NSBezierPath()
+        cross.move(to: NSPoint(x: x.minX, y: x.minY)); cross.line(to: NSPoint(x: x.maxX, y: x.maxY))
+        cross.move(to: NSPoint(x: x.minX, y: x.maxY)); cross.line(to: NSPoint(x: x.maxX, y: x.minY))
+        cross.lineWidth = 1.5
+        cross.lineCapStyle = .round
+        Brand.muted.setStroke(); cross.stroke()
     }
 
-    /// The quiet surface with a hairline edge.
-    private func chip(_ shape: NSBezierPath) {
-        Brand.surface.setFill(); shape.fill()
-        Brand.hairline.setStroke(); shape.lineWidth = 1; shape.stroke()
-    }
-
-    private func draw(_ s: String, in r: NSRect, size: CGFloat, weight: NSFont.Weight, color: NSColor = .white) {
-        let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color]
+    private func draw(_ s: String, in r: NSRect, size: CGFloat, color: NSColor) {
+        let a: [NSAttributedString.Key: Any] = [.font: Brand.body(size: size, weight: .medium), .foregroundColor: color]
         let sz = (s as NSString).size(withAttributes: a)
         (s as NSString).draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2), withAttributes: a)
     }
@@ -176,19 +197,18 @@ final class PresenceTag: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2 {
-            let p = convert(event.locationInWindow, from: nil)
-            if !box.isHidden && box.frame.contains(p) {
-                dismissed = true
-                box.isHidden = true
-                refit()
-            } else if p.y >= bounds.maxY - PresenceTag.rowHeight {
+            if p.y >= rowBottom {
                 onUnpin?()
+            } else if !bubble.isHidden {
+                dismissed = true
+                bubble.isHidden = true
+                refit()
             }
             dragFrom = nil
             return
         }
-        let p = convert(event.locationInWindow, from: nil)
         pressingClose = closeRect.insetBy(dx: -3, dy: -3).contains(p)
         pressingSkip = skipShown && skipRect.insetBy(dx: -2, dy: -3).contains(p)
         dragFrom = NSEvent.mouseLocation

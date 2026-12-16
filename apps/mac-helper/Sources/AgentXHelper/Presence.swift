@@ -1,6 +1,6 @@
 import AppKit
 
-/// An agent's own cursor on screen: its colour, its initial, its name.
+/// An agent's own cursor on screen: an AgentX blue arrow, its initial, its name.
 ///
 /// Drawn, never driven. `point` moves the person's real mouse, which is
 /// right for a lesson the person watches and wrong for one they take part
@@ -78,16 +78,14 @@ enum Presence {
         return p
     }
 
-    /// The arrow alone: the system cursor's silhouette, in the agent's colour.
+    /// The arrow alone: the system cursor's silhouette, in AgentX blue.
     private final class ArrowView: NSView {
-        let color: NSColor
-        /// Room around the arrow so its glow is not clipped.
+        /// Room around the arrow so its shadow is not clipped.
         static let size = NSSize(width: 38, height: 48)
         /// The arrow tip, in view coordinates (bottom-left origin).
         static let tip = NSPoint(x: 8, y: size.height - 8)
 
-        init(color: NSColor) {
-            self.color = color
+        init() {
             super.init(frame: NSRect(origin: .zero, size: ArrowView.size))
         }
         required init?(coder: NSCoder) { fatalError() }
@@ -103,26 +101,18 @@ enum Presence {
             arrow.line(to: NSPoint(x: t.x + 11, y: t.y - 18))
             arrow.line(to: NSPoint(x: t.x + 20, y: t.y - 18))
             arrow.close()
-            // A soft lift and a faint glow of its own colour, then a white
-            // hairline edge so it reads on light and dark alike.
+            // A soft lift, then a surface-coloured hairline edge so it reads
+            // on light and dark alike.
             NSGraphicsContext.current?.saveGraphicsState()
             let shadow = NSShadow()
             shadow.shadowBlurRadius = 6
             shadow.shadowOffset = NSSize(width: 0, height: -2)
             shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
             shadow.set()
-            color.setFill(); arrow.fill()
-            NSGraphicsContext.current?.restoreGraphicsState()
-            NSGraphicsContext.current?.saveGraphicsState()
-            let glow = NSShadow()
-            glow.shadowBlurRadius = 5
-            glow.shadowOffset = .zero
-            glow.shadowColor = color.withAlphaComponent(0.45)
-            glow.set()
-            color.setFill(); arrow.fill()
+            Brand.accent.setFill(); arrow.fill()
             NSGraphicsContext.current?.restoreGraphicsState()
             arrow.lineJoinStyle = .round
-            NSColor.white.withAlphaComponent(0.95).setStroke(); arrow.lineWidth = 1.25; arrow.stroke()
+            Brand.onAccent.setStroke(); arrow.lineWidth = 1.25; arrow.stroke()
         }
     }
 
@@ -160,7 +150,6 @@ enum Presence {
         let tagPanel: NSPanel
         let tag: PresenceTag
         let ring: NSPanel
-        let color: NSColor
         let posFile: String?
         let tagOnly: Bool
         /// Seconds after the last move or wait before the arrow rests; 0 never.
@@ -172,16 +161,16 @@ enum Presence {
         var pinned: NSPoint?
         var timer: Timer?
 
-        init(color: NSColor, initial: String, name: String, posFile: String?, tagOnly: Bool = false, rest: TimeInterval = 0) {
-            self.color = color
+        init(initial: String, name: String, posFile: String?, tagOnly: Bool = false, rest: TimeInterval = 0) {
             self.posFile = posFile
             self.tagOnly = tagOnly
             self.rest = rest
             arrow = Presence.panel(NSRect(origin: .zero, size: ArrowView.size))
-            arrow.contentView = ArrowView(color: color)
-            tag = PresenceTag(color: color, initial: initial, name: name)
+            arrow.contentView = ArrowView()
+            tag = PresenceTag(initial: initial, name: name)
             tagPanel = Presence.panel(NSRect(origin: .zero, size: tag.frame.size), clickThrough: false)
             tagPanel.contentView = tag
+            tagPanel.hasShadow = true
             ring = Presence.panel(.zero)
             let ringView = NSView()
             ringView.wantsLayer = true
@@ -259,9 +248,13 @@ enum Presence {
             }
             var top = pinned ?? NSPoint(x: tip.x + 20, y: tip.y - 26)
             if pinned == nil {
-                // Near the right edge the tag sits to the left of the arrow.
+                // Below and right of the tip; left of it for a right-to-left
+                // line, or when the right edge of the screen is too near.
                 let screen = NSScreen.screens.first(where: { $0.frame.contains(tip) }) ?? NSScreen.main
-                if let edge = screen?.visibleFrame.maxX, top.x + size.width > edge { top.x = tip.x - 4 - size.width }
+                if let v = screen?.visibleFrame {
+                    let left = tip.x - 4 - size.width
+                    if tag.rtl ? left >= v.minX : top.x + size.width > v.maxX { top.x = left }
+                }
             }
             tagPanel.setFrameOrigin(NSPoint(x: top.x, y: top.y - size.height))
         }
@@ -270,6 +263,7 @@ enum Presence {
         /// Pointer, so a long move reads as a reach and a short one as a nudge.
         func glide(to target: CGPoint) {
             timer?.invalidate()
+            if Brand.reduceMotion { at = target; place(at); return }
             let from = at
             let d = hypot(target.x - from.x, target.y - from.y)
             let duration = min(0.9, max(0.2, 0.12 + d / 2200))
@@ -284,18 +278,15 @@ enum Presence {
             }
         }
 
-        /// The same halo as `point`: hairline, faint fill, soft glow, eased
-        /// in from 95%. The panel has room around the target for the glow.
+        /// The same focus ring as `point`, eased in from 95%.
         func highlight(_ rect: CGRect?) {
             guard let rect else { ring.orderOut(nil); return }
-            let glow: CGFloat = 16
-            ring.setFrame(Presence.toAppKit(rect).insetBy(dx: -4 - glow, dy: -4 - glow), display: true)
+            let pad: CGFloat = 8
+            ring.setFrame(Presence.toAppKit(rect).insetBy(dx: -pad, dy: -pad), display: true)
             if let host = ring.contentView?.layer {
                 host.sublayers?.forEach { $0.removeFromSuperlayer() }
                 let bounds = CGRect(origin: .zero, size: ring.frame.size)
-                let path = CGPath(roundedRect: bounds.insetBy(dx: glow, dy: glow),
-                                  cornerWidth: Brand.Radius.base, cornerHeight: Brand.Radius.base, transform: nil)
-                let halo = Brand.halo(path, color: color, in: bounds)
+                let halo = Brand.focusRing(around: bounds.insetBy(dx: pad, dy: pad), in: bounds)
                 host.addSublayer(halo)
                 Brand.enter(halo)
             }
@@ -346,20 +337,12 @@ enum Presence {
         }
     }
 
-    static func color(hex: String?) -> NSColor {
-        guard let hex, hex.count == 7, hex.hasPrefix("#"), let v = UInt32(hex.dropFirst(), radix: 16) else {
-            return Brand.primaryBright
-        }
-        return NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255,
-                       blue: CGFloat(v & 0xff) / 255, alpha: 1)
-    }
-
     /// Read commands until stdin closes, the owner dies, or it goes idle.
-    static func run(name: String, initial: String, colorHex: String?, parent: pid_t?, idle: TimeInterval,
+    static func run(name: String, initial: String, parent: pid_t?, idle: TimeInterval,
                     posFile: String? = nil, tagOnly: Bool = false, rest: TimeInterval = 0) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let ctl = Controller(color: color(hex: colorHex), initial: initial, name: name, posFile: posFile,
+        let ctl = Controller(initial: initial, name: name, posFile: posFile,
                              tagOnly: tagOnly, rest: rest)
         var lastCommand = Date()
         var quitting = false

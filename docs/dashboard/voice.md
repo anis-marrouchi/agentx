@@ -362,7 +362,7 @@ Each agent's orb flows through a gradient drawn from nature. There are seven:
 | `dusk` | indigo to rose | violet and purple |
 | `blossom` | rose to blush | pink |
 
-Without a choice, an agent that has a [colour](#presence-on-screen) of its own (`presence.color`) gets the palette nearest it, so its orb still matches its on-screen pointer. An agent with neither gets the default palette, `lagoon` (teal). To change the default for every such agent, set `voice.palette` in `agentx.json` to one of the seven ids. The pointer of an agent with no colour keeps the colour picked from its id. To pick a palette for one agent:
+Without a choice, an agent that has a [colour](#presence-on-screen) of its own (`presence.color`) gets the palette nearest it. An agent with neither gets the default palette, `lagoon` (teal). To change the default for every such agent, set `voice.palette` in `agentx.json` to one of the seven ids. To pick a palette for one agent:
 
 1. **Mac:** open **Settings…** from the AgentX menu, pick the agent on the **Agents** tab, and choose an **Orb palette**. **Match the colour** goes back to the default.
 2. **Mac:** choose **Save**.
@@ -1294,11 +1294,11 @@ To silence a narrating task by voice:
 
 ## Presence on screen
 
-An agent can appear on your screen as its own pointer: an arrow in its colour, with its initial, its name, and a speech bubble showing what it says. The **AgentX Helper** app draws it. You can click straight through it, and it never moves your own mouse.
+An agent can appear on your screen as its own pointer: an AgentX blue arrow with one card beside it that holds its initial, its name and what it is saying. The card follows the Mac's light or dark appearance, and Arabic or Hebrew text is aligned to the right. The **AgentX Helper** app draws it. You can click straight through it, and it never moves your own mouse.
 
 The pointer appears only during a lesson (see [Live lessons](#live-lessons)) and goes when the lesson ends. A spoken answer shows no pointer: the answer is in the pill, or in the character's bubble.
 
-![An agent's on-screen pointer beside the Numbers sidebar: an arrow in the agent's colour, a circle with its initial C, its name CX, and a speech bubble with what it is saying](/screenshots/voice/presence-pointer.png)
+![An agent's on-screen pointer beside the Numbers sidebar: an arrow, a circle with its initial C, its name CX, and a speech bubble with what it is saying](/screenshots/voice/presence-pointer.png)
 
 To change how an agent's pointer looks:
 
@@ -1313,7 +1313,7 @@ To change how an agent's pointer looks:
 
 | Field | Meaning |
 |---|---|
-| `color` | The pointer's colour, also used for the [orb](#the-pill-and-its-orb). Default: a colour picked from the agent's id, out of eight (two AgentX blues, pink, orange, teal, blue, green and cyan; no purple) |
+| `color` | The colour of the agent's [orb](#the-pill-and-its-orb). The Mac pointer is AgentX blue for every agent. Default: a colour picked from the agent's id, out of eight (two AgentX blues, pink, orange, teal, blue, green and cyan; no purple) |
 | `initial` | The letter on the pointer. Default: the first letter of the label |
 | `label` | The name shown. Default: the agent's `name`, else its id |
 | `allowActions` | `true` lets the agent click and type for you in `act` mode. Default `false` |

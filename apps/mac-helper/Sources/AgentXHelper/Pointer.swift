@@ -130,8 +130,13 @@ enum Pointer {
         panel.contentView = host
 
         let box = CGRect(x: r - 15, y: r - 15, width: 30, height: 30)
-        let ring = Brand.halo(CGPath(ellipseIn: box, transform: nil), color: Brand.accent, in: host.bounds)
+        let ring = CAShapeLayer()
+        ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        ring.frame = host.bounds
+        ring.path = CGPath(ellipseIn: box, transform: nil)
         ring.fillColor = Brand.accent.withAlphaComponent(0.16).cgColor
+        ring.strokeColor = Brand.accent.cgColor
+        ring.lineWidth = 1.5
         host.layer?.addSublayer(ring)
 
         // Press then release, a little past rest — the shape of a
@@ -168,16 +173,66 @@ enum Pointer {
         panel.orderOut(nil)
     }
 
+    // MARK: Act mode
+
+    /// The typing, key or scroll chip, up while the action runs.
+    struct Chip {
+        let panel: NSPanel
+        /// The process is a one-shot CLI: it must be gone before a caller
+        /// looks at the screen again.
+        func close(after seconds: Double = 0) {
+            Pointer.pump(seconds)
+            panel.orderOut(nil)
+        }
+    }
+
+    /// Just below and right of the pointer, inside its screen. Click-through
+    /// and non-activating, so focus stays where the typing goes.
+    static func chip(_ text: String) -> Chip? {
+        let m = NSEvent.mouseLocation
+        guard let v = (NSScreen.screens.first(where: { $0.frame.contains(m) }) ?? NSScreen.main)?.visibleFrame
+        else { return nil }
+        let card = Brand.chip(text)
+        let pad: CGFloat = 24  // room for the shadow
+        let size = card.frame.size
+        let x = min(m.x + 16, v.maxX - size.width), y = max(m.y - 20 - size.height, v.minY)
+        let panel = overlay(NSRect(x: x - pad, y: y - pad, width: size.width + 2 * pad, height: size.height + 2 * pad))
+        card.setFrameOrigin(NSPoint(x: pad, y: pad))
+        panel.contentView?.addSubview(card)
+        if let layer = card.layer { Brand.enter(layer) }
+        panel.orderFrontRegardless()
+        pump(0.05)
+        return Chip(panel: panel)
+    }
+
+    private static func overlay(_ frame: NSRect) -> NSPanel {
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.level = .screenSaver
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        let host = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        host.wantsLayer = true
+        panel.contentView = host
+        return panel
+    }
+
+    /// Without a running app the window never renders unless the run loop turns.
+    private static func pump(_ seconds: Double) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.012))
+        }
+    }
+
     // MARK: Annotation
 
-    /// A soft halo on the target and a quiet label naming it.
-    ///
-    /// The first version used a marching-ants border and a double radar
-    /// ping: loud, and still moving after the eye had found the target.
-    /// Now the halo eases in from 95% around the target, glows once as it
-    /// lands, and then holds still. It is Core Animation, so it stays
-    /// smooth while the process is otherwise blocked. Under Reduce Motion
-    /// it only fades.
+    /// The Hub's focus ring on the target and a small card naming it. The
+    /// ring eases in from 95% and then holds still; under Reduce Motion it
+    /// only fades.
     private static func annotate(_ rect: CGRect, label: String, holdSeconds: Double) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(
             CGPoint(x: rect.midX, y: $0.frame.maxY - rect.midY)) }) ?? NSScreen.main else { return }
@@ -186,127 +241,36 @@ enum Pointer {
         let flipped = CGRect(x: rect.origin.x,
                              y: screen.frame.maxY - rect.origin.y - rect.height,
                              width: rect.width, height: rect.height)
-        let pad: CGFloat = 60  // room for the glow and the label
-        let panel = NSPanel(contentRect: flipped.insetBy(dx: -pad, dy: -pad),
-                            styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.level = .screenSaver
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.ignoresMouseEvents = true
-        panel.hasShadow = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        let pad: CGFloat = 64  // room for the label and its shadow
+        let width = max(rect.width + 2 * pad, Brand.textWidth + 2 * pad)
+        let panel = overlay(NSRect(x: flipped.midX - width / 2, y: flipped.minY - pad,
+                                   width: width, height: flipped.height + 2 * pad))
+        guard let host = panel.contentView else { return }
 
-        let host = NSView(frame: panel.contentView!.bounds)
-        host.wantsLayer = true
-        panel.contentView = host
-
-        let box = CGRect(x: pad, y: pad, width: rect.width, height: rect.height)
-        let accent = Brand.accent
-
-        let halo = Brand.halo(CGPath(roundedRect: box.insetBy(dx: -4, dy: -4),
-                                     cornerWidth: Brand.Radius.base, cornerHeight: Brand.Radius.base,
-                                     transform: nil),
-                              color: accent, in: host.bounds)
-        host.layer?.addSublayer(halo)
-        Brand.enter(halo)
-
-        // One glow as it lands, then still: says "here" once, not on a loop.
-        if !Brand.reduceMotion {
-            let glow = CAKeyframeAnimation(keyPath: "shadowRadius")
-            glow.values = [8, 16, 8]
-            let bright = CAKeyframeAnimation(keyPath: "shadowOpacity")
-            bright.values = [0.6, 0.9, 0.6]
-            let pulse = CAAnimationGroup()
-            pulse.animations = [glow, bright]
-            pulse.duration = 0.9
-            pulse.beginTime = CACurrentMediaTime() + Brand.durEnter
-            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            halo.add(pulse, forKey: "pulse")
-        }
+        let box = CGRect(x: (width - rect.width) / 2, y: pad, width: rect.width, height: rect.height)
+        let ring = Brand.focusRing(around: box, in: host.bounds)
+        host.layer?.addSublayer(ring)
+        Brand.enter(ring)
 
         if !label.isEmpty {
-            addLabel(label, to: host, above: box, accent: accent,
-                     headroom: screen.visibleFrame.maxY - flipped.maxY)
+            // Above the target, or below it when the screen has no room there.
+            let card = Brand.chip(label)
+            let h = card.frame.height
+            let above = screen.visibleFrame.maxY - flipped.maxY >= h + 8
+            card.setFrameOrigin(NSPoint(x: box.midX - card.frame.width / 2,
+                                        y: above ? box.maxY + 8 : box.minY - h - 8))
+            host.addSubview(card)
+            if let layer = card.layer { Brand.enter(layer) }
         }
 
         panel.orderFrontRegardless()
-
-        // The process is a one-shot CLI: without pumping the run loop the
-        // window would never render before it exits.
-        let deadline = Date().addingTimeInterval(holdSeconds)
-        while Date() < deadline {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
-        }
+        pump(holdSeconds)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = Brand.durExit
             ctx.timingFunction = Brand.easeIn
             panel.animator().alphaValue = 0
         }
-        if !Brand.reduceMotion {
-            let shrink = CABasicAnimation(keyPath: "transform.scale")
-            shrink.fromValue = 1; shrink.toValue = 0.97
-            shrink.duration = Brand.durExit
-            shrink.timingFunction = Brand.easeIn
-            shrink.fillMode = .forwards
-            shrink.isRemovedOnCompletion = false
-            halo.add(shrink, forKey: "exit")
-        }
-        let fadeEnd = Date().addingTimeInterval(Brand.durExit + 0.04)
-        while Date() < fadeEnd {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
-        }
+        pump(Brand.durExit + 0.04)
         panel.orderOut(nil)
-    }
-
-    /// A pill above the target naming what was chosen, so a wrong pick is
-    /// obvious rather than merely mysterious. Quiet surface, hairline edge,
-    /// and the accent only as a dot: colour says "agent", not "alarm".
-    private static func addLabel(_ text: String, to host: NSView, above box: CGRect, accent: NSColor,
-                                 headroom: CGFloat) {
-        // Meta type — mono, uppercase, tracked — because this names a
-        // thing rather than saying something about it.
-        let field = NSTextField(labelWithString: "")
-        field.attributedStringValue = Brand.metaString(text, size: 10.5,
-                                                       color: NSColor.white.withAlphaComponent(0.92))
-        field.alignment = .center
-        field.sizeToFit()
-
-        let dot: CGFloat = 6, padX: CGFloat = 10, gap: CGFloat = 7
-        let w = padX + dot + gap + field.frame.width + padX, h = field.frame.height + 10
-        // Below the target when there is no room above, so a control near
-        // the top of the screen still gets a readable label.
-        // Measured on the screen: the panel is padded, so it always has room.
-        let above = headroom >= h + 10
-        let y = above ? box.maxY + 10 : box.minY - h - 10
-        let pill = NSView(frame: NSRect(x: box.midX - w / 2, y: y, width: w, height: h))
-        pill.wantsLayer = true
-        pill.layer?.backgroundColor = Brand.surface.cgColor
-        pill.layer?.cornerRadius = h / 2
-        pill.layer?.borderWidth = 1
-        pill.layer?.borderColor = Brand.hairline.cgColor
-        Brand.float(pill.layer)
-
-        let mark = CALayer()
-        mark.frame = CGRect(x: padX, y: (h - dot) / 2, width: dot, height: dot)
-        mark.cornerRadius = dot / 2
-        mark.backgroundColor = accent.cgColor
-        mark.shadowColor = accent.cgColor
-        mark.shadowOpacity = 0.8
-        mark.shadowRadius = 3
-        mark.shadowOffset = .zero
-        pill.layer?.addSublayer(mark)
-
-        field.frame = NSRect(x: padX + dot + gap, y: 5, width: field.frame.width, height: field.frame.height)
-        pill.addSubview(field)
-        host.addSubview(pill)
-
-        // Rises 4px toward the target's side, just after the halo lands.
-        // Scale about the pill's centre, not the view's corner.
-        if let layer = pill.layer {
-            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.position = CGPoint(x: pill.frame.midX, y: pill.frame.midY)
-            Brand.enter(layer, delay: 0.06, rise: above ? 4 : -4)
-        }
     }
 }
