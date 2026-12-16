@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.437.0](https://github.com/anis-marrouchi/agentx/compare/v0.436.0...v0.437.0) (2026-12-16)
+
+
+### Features
+
+* **voice:** screen-done seat ends a task without another planner turn ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3395](https://github.com/anis-marrouchi/agentx/issues/3395)) ([6f80edf](https://github.com/anis-marrouchi/agentx/commit/6f80edfc3b60cf58a11d2f09d7e79b1ee7d2ccb9))
+
 ## [0.436.0](https://github.com/anis-marrouchi/agentx/compare/v0.435.1...v0.436.0) (2026-12-16)
 
 
