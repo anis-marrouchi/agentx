@@ -280,7 +280,8 @@ describe("a lesson's pointer", () => {
     const host = new PresenceHost(() => agents, () => {}, { character: (id) => new CharacterPresence(feed, id), controls: c.controls })
     const l = host.lesson("coder-agent", "open the pulls page", "teach",
       { say: async () => true, cancel: () => {} } as any, () => ({ reply: () => (async function* () {})(), close() {} }))
-    const pointer = (host as any).lessonPointer("coder-agent")
+    // The lesson's own pointer: a second one would stand for a newer lesson.
+    const pointer = (l as any).deps.presence
     pointer.moveTo(rect)
     pointer.say("You asked: open the pulls page")
     pointer.waiting(45)
