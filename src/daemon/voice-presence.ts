@@ -16,7 +16,7 @@ import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, 
 import { helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import type { InstantCommand } from "@/voice/instant"
 import { isExcludedApp } from "@/voice/safety"
-import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook } from "@/voice/presence"
+import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
 import type { SpeechOut } from "@/voice/speaking-queue"
 import type { LineModel } from "@/voice/talk-model"
 import { talkSpeaker, type VoiceSettings } from "@/voice/agent-voice"
@@ -35,6 +35,13 @@ type Agents = DaemonConfig["agents"]
 interface Slot {
   presence: Presence
   ping: NodeJS.Timeout
+}
+
+/** The lesson that holds an agent's overlay (#3382): the guard it asked
+ *  for, and what its stop calls. A newer lesson replaces it. */
+interface LessonClaim {
+  guard: { esc: boolean; mouse: boolean } | null
+  onStop: ((by: StopGesture) => void) | null
 }
 
 export interface PresenceHostDeps {
@@ -88,8 +95,8 @@ export class PresenceHost {
   /** At most one overlay per agent. */
   private slots = new Map<string, Slot>()
   private lastMode = new Map<string, PresenceMode>()
-  /** Agents whose overlay a lesson holds: the tool's idle fade leaves it. */
-  private inLesson = new Set<string>()
+  /** The lesson holding each agent's overlay: the tool's idle fade leaves it. */
+  private lessons = new Map<string, LessonClaim>()
   private toolIdle = new Map<string, NodeJS.Timeout>()
 
   constructor(
@@ -188,16 +195,19 @@ export class PresenceHost {
 
   private lessonPointer(agentId: string): Presence {
     const slot = this.acquire(agentId)
-    this.inLesson.add(agentId)
+    const claim: LessonClaim = { guard: null, onStop: null }
+    this.lessons.set(agentId, claim)
+    const holds = () => this.lessons.get(agentId) === claim
     // The lesson ends by closing its presence: that releases the slot,
-    // unless a newer lesson has already taken it over.
+    // unless a newer lesson has already taken it over. So does its guard:
+    // an older lesson ending leaves the newer one's Esc and mouse on.
     return {
       moveTo: (r, o) => slot.presence.moveTo(r, o),
       say: (t) => slot.presence.say(t),
       clear: () => slot.presence.clear(),
       park: () => slot.presence.park(),
       waiting: (s) => slot.presence.waiting?.(s),
-      close: () => { if (this.slots.get(agentId) === slot) this.hide(agentId) },
+      close: () => { if (holds()) this.hide(agentId) },
       onDismiss: (fn) => slot.presence.onDismiss?.(() => {
         this.log(`[presence] ${agentId} closed on screen`)
         fn()
@@ -206,11 +216,12 @@ export class PresenceHost {
         this.log(`[presence] ${agentId} step skipped on screen`)
         fn()
       }),
-      guard: (on) => slot.presence.guard?.(on),
-      onStop: (fn) => slot.presence.onStop?.((by) => {
-        this.log(`[presence] ${agentId} stopped by ${by === "esc" ? "Esc twice" : "the mouse"}`)
-        fn(by)
-      }),
+      guard: (on) => {
+        if (!holds()) return
+        claim.guard = on
+        this.slots.get(agentId)?.presence.guard?.(on)
+      },
+      onStop: (fn) => { claim.onStop = fn },
     }
   }
 
@@ -225,7 +236,7 @@ export class PresenceHost {
     clearTimeout(this.toolIdle.get(agentId))
     const t = setTimeout(() => {
       this.toolIdle.delete(agentId)
-      if (this.slots.get(agentId) === slot && !this.inLesson.has(agentId)) this.hide(agentId)
+      if (this.slots.get(agentId) === slot && !this.lessons.has(agentId)) this.hide(agentId)
     }, TOOL_IDLE_MS)
     t.unref?.()
     this.toolIdle.set(agentId, t)
@@ -236,7 +247,7 @@ export class PresenceHost {
   hide(agentId: string): void {
     const slot = this.slots.get(agentId)
     if (!slot) return
-    this.inLesson.delete(agentId)
+    this.lessons.delete(agentId)
     clearTimeout(this.toolIdle.get(agentId))
     this.toolIdle.delete(agentId)
     clearInterval(slot.ping)
@@ -260,6 +271,7 @@ export class PresenceHost {
   /** The agent's overlay: the one already on screen, or a new one. Never a second. */
   private acquire(agentId: string): Slot {
     const cur = this.slots.get(agentId)
+    const held = this.lessons.get(agentId)
     // Its helper may have exited on its own (idle, crash): draw afresh.
     if (cur && cur.presence.alive === false) this.hide(agentId)
     else if (cur) return cur
@@ -268,6 +280,18 @@ export class PresenceHost {
     ping.unref?.()
     const slot: Slot = { presence, ping }
     this.slots.set(agentId, slot)
+    // One stop listener per overlay, passed to the lesson holding it now (#3382).
+    presence.onStop?.((by) => {
+      const fn = this.lessons.get(agentId)?.onStop
+      if (!fn) return
+      this.log(`[presence] ${agentId} stopped by ${by === "esc" ? "Esc twice" : "the mouse"}`)
+      fn(by)
+    })
+    // Redrawn mid-lesson: the lesson still holds it, and its guard is sent again.
+    if (held) {
+      this.lessons.set(agentId, held)
+      if (held.guard) presence.guard?.(held.guard)
+    }
     return slot
   }
 
