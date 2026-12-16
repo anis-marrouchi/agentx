@@ -32,7 +32,8 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     # Linux runs in a plain Node 22 container: nothing AgentX-related on it.
-    container: ${{ matrix.os == 'ubuntu-latest' && 'node:22-bookworm' || '' }}
+    # Images come through mirror.gcr.io, not Docker Hub, which rate-limits CI.
+    container: ${{ matrix.os == 'ubuntu-latest' && 'mirror.gcr.io/library/node:22-bookworm' || '' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +66,7 @@ jobs:
   install-without-node:
     # install.sh on a machine with no Node and no nvm: it must bring its own.
     runs-on: ubuntu-latest
-    container: debian:12
+    container: mirror.gcr.io/library/debian:12
     timeout-minutes: 10
     steps:
       - run: apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
