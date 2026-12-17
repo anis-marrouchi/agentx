@@ -63,11 +63,24 @@ export class ProgressFeed {
 
   /** The text written so far goes as a step: a tool call follows it. */
   private flushText(): void {
-    const t = this.text.replace(/\s+/g, " ").trim()
+    const t = withoutPaths(this.text).replace(/\s+/g, " ").trim()
     this.text = ""
     if (!/\w/.test(t)) return
     this.emit({ kind: "text", text: t.length > PROGRESS_TEXT_MAX ? t.slice(0, PROGRESS_TEXT_MAX - 1) + "…" : t })
   }
+}
+
+/** The agent's own words are spoken as written, so a path or link it wrote
+ *  would be read out (#3481 review). Each becomes "a file" / "a link":
+ *  an absolute or home path, a relative one with two or more slashes,
+ *  or one that ends in a file name. "and/or" stays. */
+export function withoutPaths(text: string): string {
+  return text
+    // A segment never ends on ".", so the sentence's full stop stays.
+    .replace(/\b(?:https?:\/\/|www\.)\S*[^\s.,;:!?)'"]/g, "a link")
+    .replace(/(?<![\w/])(?:~|\.{1,2})?(?:\/[\w.@+-]*[\w@+-])+\/?/g, "a file")
+    .replace(/(?<![\w/])[\w.@+-]*[\w@+-](?:\/[\w.@+-]*[\w@+-]){2,}\/?/g, "a file")
+    .replace(/(?<![\w/])[\w.@+-]+\/[\w@+-]*\.\w{1,5}\b/g, "a file")
 }
 
 /** Tool calls an event starts, with their plain line. A partial message
