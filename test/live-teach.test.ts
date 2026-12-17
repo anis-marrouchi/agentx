@@ -4,7 +4,7 @@ import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd,te
 import { CLOCKS, formatActionClocks, readActionClocks, type ActionClocks } from "../src/voice/action-clocks"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
-import { asksToBeShown, toPresence, type PresenceModeAnswers } from "../src/decisions/seats/presence-mode"
+import { asksToAct, asksToBeShown, toPresence, type PresenceModeAnswers } from "../src/decisions/seats/presence-mode"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -757,6 +757,20 @@ describe("presence look and mode policy", () => {
   it("an instruction the agent may not act on is answered, never turned into a lesson", () => {
     expect(toPresence(answers("act", 0.9), false, "Go merge and deploy 40"))
       .toMatchObject({ mode: "talk", nextAction: "speak", chose: "act", override: "actions-not-allowed" })
+  })
+
+  it("work for the agent is its turn, not a screen session (#3405)", () => {
+    for (const request of [
+      "okay i see this issue on my clipboard please do me a favor and complete it implement it and ask dev",
+      "okay see this thing on my clipboard let's finish that ask for pull request merge then deploy it",
+      "I think you got it wrong. Just this issue, it's my clipboard. This needs to be implemented fully",
+    ]) {
+      expect(asksToAct(request), request).toBe(false)
+      expect(toPresence(answers("act", 0.96, "wait_for_user"), true, request), request)
+        .toMatchObject({ mode: "talk", nextAction: "speak", chose: "act", override: "not-asked-to-act" })
+    }
+    for (const request of ["click Sign in", "fill in the name field", "scroll down", "do it", "merge it on my screen", "open the PR in this tab"])
+      expect(toPresence(answers("act", 0.9), true, request), request).toMatchObject({ mode: "act" })
   })
 
   it("a lesson or coaching only when the listener asked to be shown", () => {
