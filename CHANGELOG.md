@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.442.0](https://github.com/anis-marrouchi/agentx/compare/v0.441.0...v0.442.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** customizable highlight and labelled marks for teaching on screen ([#3446](https://github.com/anis-marrouchi/agentx/issues/3446)) ([#3448](https://github.com/anis-marrouchi/agentx/issues/3448)) ([7df22b4](https://github.com/anis-marrouchi/agentx/commit/7df22b4c4b632a5deddfd591a2df1e12f9b6d531))
+
 ## [0.441.0](https://github.com/anis-marrouchi/agentx/compare/v0.440.3...v0.441.0) (2026-12-17)
 
 
