@@ -8,10 +8,11 @@ import type { VoiceProvider } from "./types"
 import { system } from "./system"
 import { claude } from "./claude"
 import { qwen } from "./qwen"
+import { gemini } from "./gemini"
 import { elevenlabs } from "./elevenlabs"
 import { openai } from "./openai"
 
-export const VOICE_PROVIDERS: readonly VoiceProvider[] = [system, claude, qwen, elevenlabs, openai]
+export const VOICE_PROVIDERS: readonly VoiceProvider[] = [system, claude, qwen, gemini, elevenlabs, openai]
 
 const byId = new Map(VOICE_PROVIDERS.map((p) => [p.id, p]))
 

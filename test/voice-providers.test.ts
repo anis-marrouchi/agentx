@@ -42,7 +42,7 @@ describe("the registry", () => {
     expect(VOICE_PROVIDER_IDS).toEqual(expect.arrayContaining(["claude", "qwen", "elevenlabs", "openai", "system"]))
   })
   it("says which provider can do which job", () => {
-    expect(providersFor("live").map((p) => p.id)).toEqual(["system", "claude", "qwen"])
+    expect(providersFor("live").map((p) => p.id)).toEqual(["system", "claude", "qwen", "gemini"])
     expect(providersFor("stt").map((p) => p.id)).toEqual(["system", "elevenlabs", "openai"])
     expect(providersFor("tts").map((p) => p.id)).toEqual(["system", "elevenlabs", "openai"])
   })
@@ -127,7 +127,7 @@ describe("voice.jobs picks the provider, model and voice", () => {
     expect(liveConfigOf(cfg)).toMatchObject({ voiceModel: "qwen-audio-4.0-realtime-preview", voice: "hannah" })
   })
   it("a live job on a provider that cannot talk is refused", async () => {
-    expect(() => parse({ jobs: { live: { provider: "gemini" } } })).toThrow()
+    expect(() => parse({ jobs: { live: { provider: "nosuch" } } })).toThrow()
     const cfg = parse({ jobs: { live: { provider: "system" } } })
     expect(liveConfigOf(cfg)).toEqual({ refuse: expect.stringMatching(/classic engine/) })
     expect(await testLive(parse({ jobs: { live: { provider: "claude" } } }), undefined, () => null)).toEqual({ ok: false, error: expect.stringContaining("ElevenLabs key") })
@@ -163,7 +163,7 @@ describe("models and voices for Settings", () => {
   })
   it("refuses an unknown provider, a job it cannot do, and a missing key", async () => {
     const err = (p: Promise<unknown>) => p.then(() => null, (e: ProviderOptionsError) => [e.status, e.message])
-    expect(await err(providerOptions(parse(), "gemini", "tts"))).toEqual([404, 'There is no voice provider "gemini".'])
+    expect(await err(providerOptions(parse(), "nosuch", "tts"))).toEqual([404, 'There is no voice provider "nosuch".'])
     expect(await err(providerOptions(parse(), "qwen", "tts", keys({ qwen: KEY })))).toEqual([400, "Qwen Live cannot do text to speech."])
     expect(await err(providerOptions(parse(), "openai", "tts", keys({})))).toEqual([409, "Save the OpenAI key first."])
   })

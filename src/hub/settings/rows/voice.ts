@@ -4,7 +4,7 @@ import type { SettingsRowDef } from "../panes"
 
 export const VOICE_ROWS = [
   { id: "talk", label: "Talking with the orb", help: "How the orb listens and answers. Applies at the next talk, no restart.", words: "voice orb talk integrations engine provider" },
-  { id: "vo-engine", label: "Talk engine", help: "This computer waits for your turn. Qwen Live and Claude voice listen while they speak.", words: "voice engine duplex qwen live classic claude provider integrations switch" },
+  { id: "vo-engine", label: "Talk engine", help: "This computer waits for your turn. Qwen Live, Gemini Live and Claude voice listen while they speak.", words: "voice engine duplex qwen gemini google live classic claude provider integrations switch" },
   { id: "vo-live-model", label: "Engine model", words: "voice live model qwen realtime claude talk model sonnet haiku lighter" },
   { id: "vo-live-voice", label: "Engine voice", words: "voice live speaker qwen" },
   { id: "vo-classic-stt", label: "Speech to text", help: "Automatic tries ElevenLabs when a key is set, then uses the local engine.", words: "whisper mlx local install mac parakeet transcription stt elevenlabs" },
@@ -17,6 +17,7 @@ export const VOICE_ROWS = [
   { id: "keys", label: "Service keys", help: "Kept in this machine's .env and never shown again.", words: "voice keys secret token credentials api integrations" },
   { id: "key-elevenlabs", label: "ElevenLabs", words: "elevenlabs key secret token credentials integrations" },
   { id: "key-openai", label: "OpenAI", words: "openai key secret token credentials integrations" },
+  { id: "key-gemini", label: "Gemini Live", help: "A Google AI Studio key. Live Duplex bills each second of the talk.", words: "gemini google ai studio live duplex key secret token credentials integrations" },
   { id: "qwen", label: "Qwen Live", help: "Alibaba Cloud Model Studio. Qwen bills each second of audio.", words: "qwen alibaba model studio live duplex integrations" },
   { id: "qw-key", label: "API key", help: "Kept in this machine's .env and never shown again.", words: "qwen key secret token credentials integrations" },
   { id: "qw-workspace", label: "Workspace", help: "The first part of your Model Studio endpoint's address, such as llm-… or ws-….", words: "qwen workspace endpoint host" },

@@ -183,7 +183,7 @@ To change how often peers are checked:
 
 **Settings › Voice** (under **Connections**) sets how the orb talks with you:
 
-- **Talk engine:** **Classic, turn by turn** (you speak, then the agent answers) **Qwen Live, full duplex** (it listens while it speaks, and keeps talking while an agent works), or **Claude voice, hands-free** (your agent answers, each sentence spoken in its ElevenLabs voice as soon as it is written). Saved as `voice.live.engine`.
+- **Talk engine:** **Classic, turn by turn** (you speak, then the agent answers) **Qwen Live, full duplex** (it listens while it speaks, and keeps talking while an agent works), **Gemini Live, full duplex** (Google's Live Duplex 1, opt-in; see below), or **Claude voice, hands-free** (your agent answers, each sentence spoken in its ElevenLabs voice as soon as it is written). Saved as `voice.live.engine`.
 - **Speaking voice:** **Mac voices** or **ElevenLabs**, for classic answers, narration and calls. Saved as `voice.provider`.
 - **Qwen Live:** the **API key**, the **Workspace** (the first part of your Model Studio endpoint address, such as `llm-…` or `ws-…`; copy it as it is) and the **Region**. **Model** is under **Advanced**.
 
@@ -206,6 +206,15 @@ During a live talk, with either engine, the line under the orb says whether it i
 If you leave a talk open while the agent is still working on something you asked, and say nothing for two minutes (muted counts as saying nothing), the agent ends the talk itself. The orb says "I'm closing the talk and carrying on with the work. You'll get the answer in the chat." and closes. The work is not stopped: when it is done, its answer is added to the agent's Hub chat and sent to you as a notification. Pressing **End** yourself still stops the work, as before. With no work running, an open talk stays open. The daemon's log says `[voice-live] … owner quiet … the agent ends the talk, the work goes on`, and the talk's usage row has the reason `agent_ended` ([#3076](https://github.com/anis-marrouchi/agentx/issues/3076)).
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
+
+**Gemini Live** ([#3449](https://github.com/anis-marrouchi/agentx/issues/3449)) is opt-in: pick it in **Talk engine**, then paste a Google AI Studio key under **Service keys** (saved to `.env` as `GEMINI_API_KEY`). Until the key is saved, the orb talks turn by turn. It talks the same way as Qwen Live, with these differences:
+
+- The model is **Live Duplex 1** (`gemini-live-duplex-1`); **Live 1** (`gemini-live-1`) is under **Engine model**. The voice is `Fola`.
+- A task the voice hands to the agent comes back as one whole answer, not sentence by sentence. Words that come later (more of a result, a call to relay) wait until the voice asks for news.
+- Its voice runs 2–3 seconds ahead of what you hear, so the orb drops what it has queued as soon as you start speaking.
+- Google bills each minute of the talk ($0.09 a minute on the paid tier). The free tier allows one talk at a time and five a day.
+
+`pnpm bench:voice:gemini` measures the time from the end of a spoken question to Gemini's first word, and with `--cut`, how long its audio keeps coming after you cut in. `--out <dir>` saves each answer as a WAV file.
 
 Each agent speaks with its own live voice: a man's voice (`daniel`), or a woman's (`hannah`) when the agent's `voice.gender` is `female`. To pick another, set `voice.qwen` on the agent in `agentx.json`, such as `"qwen": "eric_v3.1"`. Other men's voices are `david_v3.1` and `andy_v3.1`. If Qwen does not accept the name, the talk does not start, and the daemon's error log lists the voices Qwen accepts.
 
@@ -241,6 +250,7 @@ Voice does three jobs: the **live talk**, **speech to text** (writing down what 
 | This computer (`system`) | live talk (turn by turn), speech to text (Whisper; Parakeet outside a Claude voice talk), text to speech (Mac voices, Windows voices in a Claude voice talk) | none | the installed voices |
 | Claude voice (`claude`) | live talk | none | the agent's own model, or a lighter model to talk (Sonnet 5.5, Haiku 5.5) that hands real work to the agent's model; it hears and speaks through the other two jobs |
 | Qwen Live (`qwen`) | live talk | `QWEN_LIVE_API_KEY` | a fixed list |
+| Gemini Live (`gemini`) | live talk | `GEMINI_API_KEY` | a fixed list |
 | ElevenLabs (`elevenlabs`) | speech to text, text to speech | `ELEVENLABS_API_KEY` | its API (models and voices); Scribe is fixed |
 | OpenAI (`openai`) | speech to text, text to speech | `OPENAI_API_KEY` | its API (models); its voices are a fixed list |
 
@@ -411,6 +421,8 @@ The keys are `dashboard.hub.layout` and `dashboard.hub.show` in the [configurati
 - **Voice says Qwen Live needs its key and workspace:** paste the key from Model Studio and type the workspace. The line goes away once both are saved.
 - **Test says Qwen Live refused the key:** the key must come from the same region as the one picked. Paste it again with **Replace**, or change the region.
 - **Saving the Qwen key says it is already set:** select **Replace** first. The old key is overwritten.
+- **Voice says Gemini Live needs its key:** paste a Google AI Studio key under **Service keys**. The line goes away once it is saved.
+- **Gemini Live says it is at its request limit:** the free tier allows five talks a day and one at a time. Wait, or use a key from a paid project.
 - **Voice says a provider needs its key under Service keys:** paste that provider's key in **Service keys**. Its models and voices are listed once the key is saved.
 - **Voice says it could not list a provider's models and voices:** the provider refused the key or could not be reached. Paste the key again with **Replace**, then reopen **Settings › Voice**.
 - **A Claude voice talk with This computer hearing writes nothing down:** the daemon's error log says what is missing, such as `This computer has no Whisper: install mlx-whisper.` or `no ffmpeg`. **Terminal:** install the missing one (`pipx install mlx-whisper`, `brew install ffmpeg`), then start a new talk.

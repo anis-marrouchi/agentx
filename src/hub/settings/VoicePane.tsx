@@ -48,6 +48,9 @@ export default function VoicePane() {
   const off = !g || w.busy
   const save = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. The orb uses it from its next talk.")
   const qwenMissing = g?.engine === "qwen" && (!g.qwen.keySet || !g.qwen.workspace)
+  // Gemini Live (#3449) is a live engine of its own, not the classic loop.
+  const onGemini = g?.jobs.live.provider === "gemini"
+  const geminiMissing = onGemini && !providers.find((p) => p.id === "gemini")?.keySet
   const job = (j: VoiceJob) => g && (
     <JobRows job={j} pick={g.jobs[j]} providers={providers} disabled={off} onSave={(pick) => save({ jobs: { [j]: pick } })} />
   )
@@ -65,7 +68,7 @@ export default function VoicePane() {
           <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
             {job("live")}
-            {g.engine === "classic" && <>
+            {g.engine === "classic" && !onGemini && <>
               <SettingsRow pane={PANE} row="vo-classic-stt" control={
                 <Choice label={rowDef(PANE, "vo-classic-stt").label}
                   value={g.stt === "local" ? g.localStt : g.stt}
@@ -98,6 +101,11 @@ export default function VoicePane() {
             {qwenMissing && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
                 Qwen Live needs its key and workspace below. Until then the orb talks turn by turn.
+              </p>
+            )}
+            {geminiMissing && (
+              <p role="status" className="py-2.5 text-xs text-muted-foreground">
+                Gemini Live needs its key below. Until then the orb talks turn by turn.
               </p>
             )}
             {g.engine === "claude" && (

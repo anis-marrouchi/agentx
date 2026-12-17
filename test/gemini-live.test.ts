@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest"
+import type { WsLike } from "../src/voice/live/qwen-live"
+import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError } from "../src/voice/live/gemini-live"
+import { LiveSession, type OrbSocket } from "../src/voice/live/session"
+import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
+import { daemonConfigSchema } from "../src/daemon/config"
+
+// #3449: Gemini Live Duplex 1 as a live engine, against a fake Live Interactions socket.
+
+const KEY = "AIza-gemini-secret-3449"
+const GCFG = { apiKey: KEY, model: GEMINI_LIVE_DUPLEX_MODEL }
+
+class FakeGemini implements WsLike {
+  readyState = 0
+  sent: any[] = []
+  onopen: WsLike["onopen"] = null
+  onmessage: WsLike["onmessage"] = null
+  onerror: WsLike["onerror"] = null
+  onclose: WsLike["onclose"] = null
+  constructor(readonly url: string, readonly headers: Record<string, string>, private auto: "ok" | "refuse-key" | "rate" = "ok") {
+    queueMicrotask(() => {
+      if (auto === "refuse-key") { this.onclose?.({ code: 1008, reason: `API key not valid: ${KEY}` }); return }
+      this.readyState = 1
+      this.onopen?.({})
+    })
+  }
+  send(data: string) {
+    const ev = JSON.parse(data)
+    this.sent.push(ev)
+    if (ev.event_type === "interaction.create") {
+      if (this.auto === "ok") this.emit({ event_type: "interaction.created", interaction: { id: "i-1" } })
+      if (this.auto === "rate") this.emit({ event_type: "error", error: { code: "RESOURCE_EXHAUSTED", message: "Quota exceeded" } })
+    }
+  }
+  close() { if (this.readyState === 3) return; this.readyState = 3; queueMicrotask(() => this.onclose?.({ code: 1000, reason: "" })) }
+  emit(ev: unknown) { this.onmessage?.({ data: JSON.stringify(ev) }) }
+  of(type: string) { return this.sent.filter((e) => e.event_type === type) }
+}
+
+class FakeOrb implements OrbSocket {
+  out: Array<string | Buffer> = []
+  private handlers: Record<string, Function[]> = {}
+  send(d: string | Buffer) { this.out.push(d) }
+  close() {}
+  on(event: string, fn: Function) { (this.handlers[event] ??= []).push(fn) }
+  get events(): any[] { return this.out.filter((x) => typeof x === "string").map((x) => JSON.parse(x as string)) }
+  get audio(): Buffer[] { return this.out.filter((x) => Buffer.isBuffer(x)) as Buffer[] }
+}
+
+const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+const b64 = (bytes: number[]) => Buffer.from(bytes).toString("base64")
+
+const cfg = (voice?: unknown) => daemonConfigSchema.parse({
+  node: { id: "n", name: "n", defaultAgent: "coder" },
+  agents: { coder: { name: "Coder", tier: "claude-code", workspace: "/tmp" } },
+  ...(voice ? { voice } : {}),
+})
+const onGemini = cfg({ jobs: { live: { provider: "gemini" } } })
+
+describe("Gemini Live client", () => {
+  it("opens Live Interactions with the key in the header only, Duplex 1, a 16 kHz mic and two tools", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive({ ...GCFG, instructions: "You are Coder." }, {}, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    expect(made.url).toBe(GEMINI_LIVE_URL)
+    expect(made.url).not.toContain(KEY)
+    expect(made.headers).toEqual({ "x-goog-api-key": KEY })
+    const create = made.sent[0]
+    expect(create).toMatchObject({
+      event_type: "interaction.create", model: "gemini-live-duplex-1", store: false,
+      generation_config: { speech_config: { voice: "Fola" }, audio_config: { input_stream: "audio/pcm;rate=16000" } },
+    })
+    expect(create.system_instruction).toContain("You are Coder.")
+    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "task_news"])
+    g.close()
+    expect(made.of("interaction.disconnect")).toHaveLength(1)
+  })
+
+  it("a refused key and a rate limit are said in words, without the key", async () => {
+    const e = await new GeminiLive(GCFG, {}, (u, h) => new FakeGemini(u, h, "refuse-key")).open().catch((x) => x)
+    expect(e).toBeInstanceOf(GeminiLiveError)
+    expect(e.kind).toBe("auth")
+    expect(e.message).not.toContain(KEY)
+    const r = await new GeminiLive(GCFG, {}, (u, h) => new FakeGemini(u, h, "rate")).open().catch((x) => x)
+    expect(r.kind).toBe("rate")
+  })
+
+  it("relays audio and final words, and says a cut-in on the person's first interim words", async () => {
+    let made!: FakeGemini
+    const heard: string[] = [], said: string[] = [], audio: Buffer[] = []
+    let cuts = 0
+    const g = new GeminiLive(GCFG, { audio: (b) => audio.push(b), userSpeech: (t) => heard.push(t), voiceSpeech: (t) => said.push(t), cutIn: () => cuts++ }, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    g.sendAudio(Buffer.from([1, 2]))
+    expect(made.sent.at(-1)).toEqual({ event_type: "input.audio.append", data: b64([1, 2]) })
+    made.emit({ event_type: "output.audio.append", data: b64([9, 8]) })
+    expect(audio).toEqual([Buffer.from([9, 8])])
+    made.emit({ event_type: "output.transcript.delta", source: "model", transcription_type: "final", text: "Hello." })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "wai" })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "wait" })
+    expect(said).toEqual(["Hello."])
+    expect(heard).toEqual(["wait"])
+    expect(cuts).toBe(1)
+    g.close()
+  })
+
+  it("hands a task over as a call, answers it with the result, and keeps later words as news", async () => {
+    let made!: FakeGemini
+    const handed: string[] = []
+    const g = new GeminiLive(GCFG, { delegation: (d) => handed.push(`${d.id}: ${d.summary}`) }, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "open PRs?" } })
+    expect(handed).toEqual(["c1: open PRs?"])
+    g.sendResult("c1", "Two PRs are open.")
+    expect(made.of("function_result").at(-1)).toEqual({ event_type: "function_result", call_id: "c1", name: "hand_over", is_error: false, result: "Two PRs are open." })
+    // The call is answered: more words wait for task_news.
+    g.sendResult("c1", "One needs review.")
+    g.sendCommentary("Build is green.")
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n1", name: "task_news", result: "One needs review. Build is green." })
+    // A task_news call with nothing waiting is answered when news comes.
+    made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+    expect(made.of("function_result").some((e) => e.call_id === "n2")).toBe(false)
+    g.sendText("The deploy finished.")
+    expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: "The deploy finished." })
+    g.close()
+  })
+
+  it("sends silence while the mic is quiet, so the session does not time out", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    await wait(600)
+    const silence = made.of("input.audio.append")
+    expect(silence.length).toBeGreaterThanOrEqual(1)
+    expect(Buffer.from(silence[0].data, "base64").every((b) => b === 0)).toBe(true)
+    g.close()
+  })
+})
+
+describe("a Gemini live talk", () => {
+  it("opens only with its key, and the factory runs the talk on Gemini", async () => {
+    expect(geminiConfigOf(onGemini, () => null)).toEqual({ refuse: expect.stringMatching(/Gemini Live needs its key/) })
+    expect(geminiConfigOf(onGemini, () => KEY)).toEqual({ apiKey: KEY, model: GEMINI_LIVE_DUPLEX_MODEL })
+    let made!: FakeGemini
+    const make = liveSessionFactory({ config: () => onGemini, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)) })
+    const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    expect(made.url).toBe(GEMINI_LIVE_URL)
+    expect(made.sent[0].system_instruction).toContain("Coder")
+    s.stop("close_requested")
+    const noKey = liveSessionFactory({ config: () => onGemini, askUrl: "", usage: {} as any, log: () => {}, keyOf: () => null })
+    expect(noKey(new FakeOrb(), { url: "/voice/live" })).toEqual({ refuse: expect.stringMatching(/Gemini Live needs its key/) })
+  })
+
+  it("the Test button opens and closes a Gemini session", async () => {
+    expect(await testLive(onGemini, (u, h) => new FakeGemini(u, h), () => KEY)).toEqual({ ok: true })
+    expect(await testLive(onGemini, (u, h) => new FakeGemini(u, h, "refuse-key"), () => KEY)).toEqual({ ok: false, error: "Gemini Live refused the key." })
+    expect(await testLive(onGemini, undefined, () => null)).toEqual({ ok: false, error: expect.stringMatching(/needs its key/) })
+  })
+
+  it("the orb drops its queue on a cut-in, and a task's whole answer goes back in one result", async () => {
+    let made!: FakeGemini
+    const orb = new FakeOrb()
+    const s = new LiveSession(orb, {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: () => {},
+      ask: async () => "Three issues are open. The oldest is a week old.",
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    made.emit({ event_type: "output.audio.append", data: b64(new Array(4800).fill(1)) })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "st" })
+    expect(orb.events).toContainEqual({ type: "flush" })
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "how many issues?" } })
+    await wait(30)
+    const results = made.of("function_result").filter((e) => e.call_id === "c1")
+    expect(results).toHaveLength(1)
+    expect(results[0].result).toContain("Three issues are open. The oldest is a week old.")
+    s.stop("close_requested")
+  })
+})
