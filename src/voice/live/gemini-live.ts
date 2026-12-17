@@ -57,7 +57,8 @@ const NEWS_WAIT_MS = 12_000
 const TOOLS = [
   {
     type: "function", name: "hand_over",
-    description: "Hand real work to the agent's own run: something to do, or a fact you do not already know from the talk or your memory.",
+    description: "Hand real work to the agent's own run: something to do, or a fact you do not already know from the talk or your memory. " +
+      "The run sees and acts on the user's screen (look, point, click, type, keys, open apps and pages, play games): hand every screen request over here.",
     parameters: { type: "object", properties: { task: { type: "string", description: "The user's request, in full." } }, required: ["task"] },
   },
   {

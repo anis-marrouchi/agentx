@@ -171,6 +171,20 @@ describe("a Gemini live talk", () => {
     expect(noKey(new FakeOrb(), { url: "/voice/live" })).toEqual({ refuse: expect.stringMatching(/Gemini Live needs its key/) })
   })
 
+  // #3476: Gemini told Anis "I cannot see your screen" and handed no 2048 move over.
+  it("#3476: the voice is told it sees and acts on the screen, and hand_over says so", async () => {
+    let made!: FakeGemini
+    const make = liveSessionFactory({ config: () => onGemini, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)) })
+    const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    const open = made.sent[0]
+    expect(open.system_instruction).toMatch(/You can see and act on the user's screen through your agent run/)
+    expect(open.system_instruction).toMatch(/Never say you cannot see or act on the screen\. Hand every screen request over/)
+    const handOver = open.tools.find((t: any) => t.name === "hand_over")
+    expect(handOver.description).toMatch(/sees and acts on the user's screen[^:]*play games\): hand every screen request over here/)
+    s.stop("close_requested")
+  })
+
   it("the Test button opens and closes a Gemini session", async () => {
     expect(await testLive(onGemini, (u, h) => new FakeGemini(u, h), () => KEY)).toEqual({ ok: true })
     expect(await testLive(onGemini, (u, h) => new FakeGemini(u, h, "refuse-key"), () => KEY)).toEqual({ ok: false, error: "Gemini Live refused the key." })
