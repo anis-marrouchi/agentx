@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.444.0](https://github.com/anis-marrouchi/agentx/compare/v0.443.2...v0.444.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** click variants, hover, full key map and leave-app keys ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457), PR 1) ([#3462](https://github.com/anis-marrouchi/agentx/issues/3462)) ([2363c3e](https://github.com/anis-marrouchi/agentx/commit/2363c3eb3ed9cbd70ab1f1d0ff5aa52a51061fa7))
+
 ## [0.443.2](https://github.com/anis-marrouchi/agentx/compare/v0.443.1...v0.443.2) (2026-12-17)
 
 
