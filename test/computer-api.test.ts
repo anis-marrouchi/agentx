@@ -184,7 +184,8 @@ describe("POST /computer (#2955)", () => {
     await s.call({ action: "hover", rect: { x: 5, y: 6, width: 10, height: 10 } })
     await s.call({ action: "hover", text: "a bit left" })
     await s.call({ action: "hover", text: "up and right 100" })
-    expect(s.pressed).toEqual(["hover @100,200", "hover @5,6", "hover by -20,0", "hover by 100,-100"])
+    await s.call({ action: "hover", text: "up 10 and right 200" })
+    expect(s.pressed).toEqual(["hover @100,200", "hover @5,6", "hover by -20,0", "hover by 100,-100", "hover by 200,-10"])
     expect((await s.call({ action: "hover", text: "over there" })).status).toBe(400)
   })
 

@@ -1453,7 +1453,7 @@ Some rules always apply:
 - Send, submit, pay, delete, buy and Enter, and typing text with a new line in it, happen only after you said yes in the same turn. The agent itself reports that you said yes, so keep `allowActions` off for an agent you do not trust with this.
 - Opening never runs anything: no apps, scripts, installers or bundles, also when a link points at one.
 - It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
-- A shortcut that leaves the app in front happens only after you said yes: switching apps (⌘Tab), Spotlight (⌘Space), hide (⌘H), minimise (⌘M), quit (⌘Q), Force Quit, Mission Control, Show Desktop and Spaces (Control with an arrow). Live lessons never press these.
+- A shortcut that leaves the app in front happens only after you said yes: switching apps (⌘Tab), Spotlight (⌘Space), hide (⌘H), minimise (⌘M), quit (⌘Q), Force Quit, Mission Control, Show Desktop, Spaces (Control with an arrow) and Globe (fn) with a letter. Live lessons never press these. A hover also stays off the screen corners, so it cannot set off a hot corner.
 - Keys are written for a US or ABC keyboard layout. With another layout, such as French, some letters and punctuation press a different key.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - When several things on screen have the same words, for example **See more** under each post of a feed, the agent does not guess which one to click or type into. It looks again and names the one it means by its place on the screen.

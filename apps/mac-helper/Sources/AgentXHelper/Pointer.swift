@@ -39,11 +39,30 @@ enum Pointer {
     /// event: a warp alone opens no tooltip or hover menu.
     static func nudge(dx: Double, dy: Double) {
         guard let from = CGEvent(source: nil)?.location else { return }
-        let to = CGPoint(x: from.x + dx, y: from.y + dy)
+        let to = awayFromCorners(CGPoint(x: from.x + dx, y: from.y + dy), from: from)
         CGEvent(mouseEventSource: CGEventSource(stateID: .combinedSessionState), mouseType: .mouseMoved,
                 mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
         CGAssociateMouseAndMouseCursorPosition(1)
         Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    /// A hover keeps off the screen corners: a hot corner there opens
+    /// Mission Control or the desktop, which needs the person's yes.
+    private static func awayFromCorners(_ p: CGPoint, from: CGPoint) -> CGPoint {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(16, &ids, &count)
+        let screens = ids.prefix(Int(count)).map(CGDisplayBounds)
+        guard let s = screens.first(where: { $0.contains(p) })
+            ?? screens.first(where: { $0.contains(from) }) else { return p }
+        // Past the edge of every screen, macOS stops at the edge.
+        var x = min(max(p.x, s.minX), s.maxX - 1), y = min(max(p.y, s.minY), s.maxY - 1)
+        let margin: CGFloat = 10
+        if min(x - s.minX, s.maxX - x) < margin, min(y - s.minY, s.maxY - y) < margin {
+            x = min(max(x, s.minX + margin), s.maxX - margin)
+            y = min(max(y, s.minY + margin), s.maxY - margin)
+        }
+        return CGPoint(x: x, y: y)
     }
 
     /// Move the way a hand would.

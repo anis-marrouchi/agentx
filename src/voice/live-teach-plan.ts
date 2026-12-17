@@ -49,6 +49,8 @@ export function leavesApp(keys: string): boolean {
   const mods = new Set(parts.map((m) => alias[m] ?? m))
   if (key === "space") return mods.has("cmd") || mods.has("ctrl") || mods.has("alt")
   if (mods.has("cmd") && ["tab", "h", "q", "m"].includes(key)) return true
+  // Globe shortcuts: Show Desktop, the Dock, Notification Center, Quick Note.
+  if (mods.has("fn") && /^[a-z]$/.test(key)) return true
   // Mission Control and Show Desktop on their own keys.
   if (key === "f3" || key === "f11") return true
   // Force Quit.

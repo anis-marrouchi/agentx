@@ -50,10 +50,15 @@ const MAX_NUDGE = 2000
  *  points, y down). Null when no direction is named. */
 export function nudge(text: string): { dx: number; dy: number } | null {
   const t = text.toLowerCase()
-  const said = Number(/\d+/.exec(t)?.[0] ?? NUDGE)
-  const by = Math.min(MAX_NUDGE, said)
-  const has = (word: string) => (new RegExp(`\\b${word}\\b`).test(t) ? 1 : 0)
-  const dx = (has("right") - has("left")) * by
-  const dy = (has("down") - has("up")) * by
+  const first = /\d+/.exec(t)?.[0]
+  const clauses = t.split(/,|\band\b|\bthen\b/)
+  // Each direction takes the number said with it, else the first one said.
+  const by = (word: string) => {
+    const clause = clauses.find((c) => new RegExp(`\\b${word}\\b`).test(c))
+    if (clause === undefined) return 0
+    return Math.min(MAX_NUDGE, Number(/\d+/.exec(clause)?.[0] ?? first ?? NUDGE))
+  }
+  const dx = by("right") - by("left")
+  const dy = by("down") - by("up")
   return dx || dy ? { dx, dy } : null
 }
