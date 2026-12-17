@@ -29,7 +29,8 @@ class FakeAnnotator implements Annotator {
 function setup(over: Partial<ComputerDeps> = {}) {
   const a = new FakeAnnotator()
   const reads: boolean[] = []
-  const pointer: Presence = { moveTo() {}, say() {}, clear() {}, park() {}, close() {} }
+  const cleared: string[] = []
+  const pointer: Presence = { moveTo() {}, say() {}, clear: () => cleared.push("square"), park() {}, close() {} }
   const deps: ComputerDeps = {
     isRunningTurn: (id, p) => id === "coder-agent" && p.taskId === "t1",
     allowActions: () => false,
@@ -45,7 +46,7 @@ function setup(over: Partial<ComputerDeps> = {}) {
     ...over,
   }
   const call = (body: Record<string, unknown>) => handleComputer(deps, "POST", { agentId: "coder-agent", ...body }, { taskId: "t1" })
-  return { call, a, reads }
+  return { call, a, reads, cleared }
 }
 
 describe("parseShape (#3414)", () => {
@@ -124,6 +125,18 @@ describe("draw and clear (#3414)", () => {
     await s.call({ action: "clear" })
     await s.call({ action: "clear", id: "sun" })
     expect(s.a.lines).toEqual(["clear all", "clear sun"])
+  })
+
+  it("clear of everything takes the point square too, even with no drawing helper", async () => {
+    const s = setup()
+    await s.call({ action: "clear", id: "sun" })
+    expect(s.cleared).toEqual([])
+    await s.call({ action: "clear" })
+    expect(s.cleared).toEqual(["square"])
+    const bare = setup({ annotate: undefined })
+    expect((await bare.call({ action: "clear" })).status).toBe(200)
+    expect(bare.cleared).toEqual(["square"])
+    expect((await bare.call({ action: "clear", id: "sun" })).status).toBe(501)
   })
 
   it("not on this computer: 501", async () => {

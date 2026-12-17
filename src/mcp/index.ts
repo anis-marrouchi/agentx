@@ -926,7 +926,7 @@ const TOOLS = [
     name: "agentx_computer",
     description:
       "Use this computer's screen with the owner, live (#2955). look: the controls and text in the front window (the window under the AgentX orb when the orb is in front). " +
-      "point: your own drawn cursor glides to target (the words on it) and highlights it, text in its bubble; it never moves the owner's mouse. " +
+      "point: your own drawn cursor glides to target (the words on it) or rect and puts an animated green square on it, text in its bubble; it never moves the owner's mouse or blocks clicks. The square stays until the next point, clear, or 60 s. " +
       "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
       "click: target. type: target (the field) and text. key: keys like cmd+l, tab, down. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
@@ -958,7 +958,7 @@ const TOOLS = [
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
         shapes: { type: "array", items: { type: "object" }, description: "draw: up to 50 of {kind, points?, rect?, text?, color?, width?, fill?, size?, id?}. Colours: #RRGGBB or red, orange, yellow, green, blue, purple, pink, white, black." },
         fade: { type: "number", description: "draw: seconds until these marks go by themselves. Default: they stay." },
-        id: { type: "string", description: "clear: only the mark with this id. Default: every mark." },
+        id: { type: "string", description: "clear: only the mark with this id. Default: every mark and the point square." },
         marks: { type: "boolean", description: "screenshot: include the drawn marks (they are left out by default)." },
         confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
       },
