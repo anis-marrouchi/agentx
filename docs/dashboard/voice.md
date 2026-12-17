@@ -1430,7 +1430,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | Action | What it does | Needs `allowActions` |
 |---|---|---|
 | `look` | Lists the buttons, fields, links and text of the window in front, with where each sits | No |
-| `point` | Moves the agent's own drawn pointer to a control and outlines it, with a line in its bubble. Your mouse does not move | No |
+| `point` | Moves the agent's own drawn pointer to a control and puts a green square on it, with a line in its bubble. The square's border turns and its glow pulses (still under Reduce Motion), and your clicks go through it. It stays until the agent points somewhere else, clears it, you close the pointer with ×, or 60 seconds pass. Your mouse does not move | No |
 | `scroll` | Scrolls up, down, left or right, a number of lines or a page | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
 | `click` | Clicks a control | Yes |
@@ -1441,7 +1441,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
 | `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |
 | `draw` | Draws lines, arrows, boxes, circles, highlights, freehand lines and words over your screen, to show you something. See [The agent draws on your screen](#the-agent-draws-on-your-screen) | No |
-| `clear` | Removes what the agent drew: everything, or one mark | No |
+| `clear` | Removes what the agent drew: everything (the point square too), or one mark | No |
 
 So with `allowActions` off, an agent can find, show, scroll, open and take screenshots, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields, submit forms and arrange windows.
 
