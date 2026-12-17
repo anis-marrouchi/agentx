@@ -135,7 +135,8 @@ export interface ProcessOps {
   orphans(): number[]
 }
 
-const isPresenceHelper = (cmd: string | null) => !!cmd && /agentx-mac-helper\S*\s+presence\b/.test(cmd)
+// The marks overlay (`annotate`, #3414) is kept in the same registry.
+const isPresenceHelper = (cmd: string | null) => !!cmd && /agentx-mac-helper\S*\s+(presence|annotate)\b/.test(cmd)
 
 export const systemProcesses: ProcessOps = {
   command(pid) {

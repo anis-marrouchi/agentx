@@ -328,6 +328,12 @@ case "presence":
                  posFile: flag("pos-file"), tagOnly: args.contains("--tag-only"),
                  rest: flag("rest").flatMap { TimeInterval($0) } ?? 0)
 
+case "annotate":
+    // Long-lived: marks drawn over the live screen (#3414). Click-through;
+    // never moves the mouse or touches the app underneath.
+    Annotate.run(parent: flag("parent").flatMap { pid_t($0) },
+                 idle: flag("idle").flatMap { TimeInterval($0) } ?? 600)
+
 case "notify":
     // A banner under AgentX Helper's name and icon. Exit 2 means macOS has
     // not allowed it (yet), so the caller can fall back to osascript.
@@ -351,5 +357,5 @@ case "trusted":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, buffer, notify, notify-status or trusted")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, buffer, notify, notify-status or trusted")
 }

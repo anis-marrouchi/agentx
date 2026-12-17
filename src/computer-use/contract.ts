@@ -52,6 +52,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "key", tier: "act", does: "press one key with modifiers", macos: "CGEvent", windows: "SendInput" },
   { verb: "hud", tier: "overlay", does: "the lesson heads-up display", longLived: true, macos: "NSPanel", windows: "layered WS_EX_TRANSPARENT top-most window" },
   { verb: "presence", tier: "overlay", does: "the agent's own drawn cursor and name tag", longLived: true, macos: "NSPanel", windows: "layered WS_EX_TRANSPARENT top-most window" },
+  { verb: "annotate", tier: "overlay", does: "marks drawn over the live screen, click-through, hidden from capture", longLived: true, macos: "NSPanel per display, sharingType none", windows: "layered WS_EX_TRANSPARENT top-most window per monitor, WDA_EXCLUDEFROMCAPTURE" },
   { verb: "notify", tier: "notify", does: "a banner under the helper's name", macos: "UNUserNotificationCenter", windows: "toast notification" },
   { verb: "notify-status", tier: "notify", does: "whether banners are allowed", macos: "UNUserNotificationCenter", windows: "ToastNotifier.Setting" },
   { verb: "trusted", tier: "check", does: "whether the helper may read and act", macos: "Accessibility grant", windows: "always true at the same integrity level; elevated targets are refused (UIPI)" },
