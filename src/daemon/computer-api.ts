@@ -32,14 +32,16 @@
 //
 // The screen moves on after a step (#3407): a page loads after open, a
 // scroll coasts, a click navigates, the person switches windows. So open,
-// scroll, click, type and key drop the drawn highlight (it marks where
-// things were), and the next read waits for the screen to stop changing
-// first: a point lands where things are, not where they were.
+// scroll, click, type and key drop the drawn highlight and the line said
+// with it (they mark where things were), and the next read waits for the
+// screen to stop changing first: a point lands where things are, not where
+// they were. A page still loading can look still, so words not found soon
+// after an open are read again until they show (OPEN_LOAD_MS).
 //
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversRequest, matchByLabel, narrowToWords } from "@/computer-use/act"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, wordsOf } from "@/computer-use/act"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
@@ -79,6 +81,8 @@ export interface ComputerDeps {
   settle?(sinceMs: number): Promise<{ stable: boolean } | null>
   /** Kept between calls: see ComputerState. */
   state?: ComputerState
+  /** Waits between reads of a page that is still loading; unset: a timer. */
+  sleep?(ms: number): Promise<void>
   /** Windows, displays and screenshots (#3412); unset: not on this computer. */
   desk?: DeskDeps
 }
@@ -88,8 +92,23 @@ export interface ComputerState {
   /** When open, scroll, click, type, key, window, layout or drag last changed
    *  the screen; null once a read has waited for it. */
   changedAt?: number | null
+  /** When open last opened a page or file; null once anything else changed
+   *  the screen. A point soon after waits for the page to load. */
+  openedAt?: number | null
   /** The app in front at the last call. */
   front?: string | null
+}
+
+/** How long after `open` a point waits for the page to show its words. */
+export const OPEN_LOAD_MS = 10_000
+/** Between reads of a page that is still loading. */
+export const LOAD_POLL_MS = 750
+
+/** The control the request names, only when it carries most of the
+ *  request's words: a single shared word is a different control. */
+function pick<C extends { id: number; label: string; shown?: string; rect: Rect | null }>(request: string, items: C[]): C | null {
+  const c = matchByLabel(request, items.filter((i) => i.rect))
+  return c && coversMost(request, c) ? c : null
 }
 
 /** The name to say: a label with no letters ("0", a value) says little,
@@ -205,7 +224,14 @@ export async function handleComputer(
   const state = deps.state
   let switched = false
   const changed = () => {
-    if (state) state.changedAt = now()
+    if (state) { state.changedAt = now(); state.openedAt = null }
+  }
+  // The drawn highlight and the line said with it mark where things were:
+  // both go when the screen moves on.
+  const drop = () => {
+    const p = deps.pointer(agentId)
+    p.clear()
+    p.say("")
   }
   // Wait for the screen to stop changing before it is read or pointed at.
   const settle = async (): Promise<Record<string, number>> => {
@@ -236,16 +262,18 @@ export async function handleComputer(
   // something no longer there, and the new window may still be drawing.
   switched = !!(state?.front && front && front !== state.front)
   if (state && front) state.front = front
-  if (switched) deps.pointer(agentId).clear()
+  if (switched) drop()
 
   if (action === "open") {
     if (!target) return refuse("target: the web address or file path to open", 400)
     const app = target.replace(/\/+$/, "").split("/").pop() ?? ""
     if (isExcludedApp(app, excluded)) return off(app)
-    deps.pointer(agentId).clear()
+    drop()
     const r = await deps.open(target)
     if (r.error) return refuse(r.error, 400)
     changed()
+    const openedAt = now()
+    if (state) state.openedAt = openedAt
     // A link scheme (onepassword://…) can bring an excluded app forward.
     const opened = deps.frontApp ? await deps.frontApp() : undefined
     if (state && opened) state.front = opened
@@ -256,16 +284,19 @@ export async function handleComputer(
     if (!opened) return refuse(`Opened ${r.opened}, but the app it opened in could not be told, so it was not moved.`)
     const t1 = now()
     const placed = await placeWindow(deps, agentId, { app: opened, tile: body.tile, display, rect: body.rect }, excluded)
+    // The outline goes; the line saying what moved stays until the next step.
     deps.pointer(agentId).clear()
     changed()
+    if (state) state.openedAt = openedAt
     if ("error" in placed) return refuse(`Opened ${r.opened}, not moved: ${placed.error}`, placed.status)
     return done({ opened: r.opened, moved: placed }, { openMs, placeMs: now() - t1 })
   }
 
   if (action === "window") {
-    deps.pointer(agentId).clear()
+    drop()
     const placed = await placeWindow(deps, agentId, { app: body.app, title: body.title, tile: body.tile, display, rect: body.rect }, excluded)
-    // Moved or not, an app may have been started or brought forward.
+    // Moved or not, an app may have been started or brought forward. The
+    // line saying what moved stays until the next step.
     deps.pointer(agentId).clear()
     changed()
     if ("error" in placed) return refuse(placed.error, placed.status)
@@ -289,7 +320,7 @@ export async function handleComputer(
     }
     const placed: Placed[] = []
     const failed: string[] = []
-    deps.pointer(agentId).clear()
+    drop()
     for (const it of items) {
       let app = typeof it.app === "string" ? it.app.trim() : ""
       if (!app) {
@@ -318,7 +349,7 @@ export async function handleComputer(
     if (ENTER.test(keys.split("+").pop() ?? "") && !confirmed) return refuse("Enter may submit or send: ask the person, and call again with confirmed: true once they said yes.")
     const risk = riskyKey(keys)
     if (risk && !confirmed) return refuse(`${keys} may ${risk}: ask the person, and call again with confirmed: true once they said yes.`)
-    deps.pointer(agentId).clear()
+    drop()
     const r = await deps.press({ action: "key", keys })
     if (r.error) return refuse(r.error, 502)
     changed()
@@ -337,7 +368,7 @@ export async function handleComputer(
     return done({ pointed: { rect: given } }, { ...waited, overlayMs: now() - t1 })
   }
   if (action === "scroll" && (given || !target)) {
-    deps.pointer(agentId).clear()
+    drop()
     const err = await deps.scroll(text || "down", given)
     if (err) return refuse(err, 400)
     changed()
@@ -359,8 +390,8 @@ export async function handleComputer(
       readMs = now() - tRead
       if (isExcludedApp(screen.app, excluded)) return off(screen.app)
       const items = screen.items.filter((i) => i.rect)
-      if (!from) from = matchByLabel(target, items)?.rect ?? null
-      if (!to) to = matchByLabel(toWords, items)?.rect ?? null
+      if (!from) from = pick(target, items)?.rect ?? null
+      if (!to) to = pick(toWords, items)?.rect ?? null
       if (!from) return refuse(`Nothing in ${screen.app} reads "${target}". Look first.`, 404)
       if (!to) return refuse(`Nothing in ${screen.app} reads "${toWords}". Look first.`, 404)
     }
@@ -386,7 +417,7 @@ export async function handleComputer(
     return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items: screen.items.slice(0, MAX_ITEMS) }, { ...waited, readMs })
   }
   if (!target) return refuse("target: the words on the control or text to find", 400)
-  let found = matchByLabel(target, screen.items.filter((i) => i.rect))
+  let found = pick(target, screen.items)
   let ocrMs = 0
   // Not all in the accessibility tree: read the words off the window
   // (web pages and canvases publish little), and keep the better match.
@@ -394,15 +425,33 @@ export async function handleComputer(
     const t1 = now()
     const read = await deps.read({ ocr: true, request: target })
     ocrMs = now() - t1
-    const again = matchByLabel(target, read.items.filter((i) => i.rect))
+    const again = pick(target, read.items)
     if (again && (!found || coversRequest(target, again))) { screen = read; found = again }
   }
+  // A page opened moments ago may still be loading (#3407): the settle
+  // check passes a blank or half-drawn page. Read again until the words
+  // show or the load wait is over.
+  let loadMs = 0
+  const loadUntil = state?.openedAt != null ? state.openedAt + OPEN_LOAD_MS : 0
+  if (!found && now() < loadUntil) {
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    const t1 = now()
+    while (!found && now() < loadUntil) {
+      await sleep(LOAD_POLL_MS)
+      const read = await deps.read({ ocr: true, request: target })
+      if (isExcludedApp(read.app, excluded)) return off(read.app)
+      screen = read
+      found = pick(target, read.items)
+    }
+    loadMs = now() - t1
+  }
+  if (found && state) state.openedAt = null
   if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
   // Text read off the window often carries an icon read as a letter ("E
   // Files changed"): aim at the words asked for, not the whole line.
   const rect = found.role === "OCRText" ? narrowToWords(found.label, found.rect, target) : found.rect
   const name = nameOf(found)
-  const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}) }
+  const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}), ...(loadMs ? { loadMs } : {}) }
 
   if (action === "point") {
     const t2 = now()
@@ -413,7 +462,7 @@ export async function handleComputer(
     return done({ pointed: { label: name, rect, at: center(rect) } }, { ...timings, overlayMs: now() - t2 })
   }
   if (action === "scroll") {
-    deps.pointer(agentId).clear()
+    drop()
     const err = await deps.scroll(text || "down", rect)
     if (err) return refuse(err, 400)
     changed()
@@ -433,9 +482,12 @@ export async function handleComputer(
   // Show where first, so the person sees what is about to be pressed.
   deps.pointer(agentId).moveTo(rect, { highlight: true })
   const t3 = now()
-  const r = await deps.press({ action, rect, label: found.label, role: found.role, ...(action === "type" ? { text } : {}) })
+  // The hit check (`--expect`) names the words asked for too: the control
+  // under the point is "Files changed", not the OCR line "E Files changed".
+  const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
+  const r = await deps.press({ action, rect, label, role: found.role, ...(action === "type" ? { text } : {}) })
   // Pressed or not, the press may have changed the screen.
-  deps.pointer(agentId).clear()
+  drop()
   changed()
   if (r.error) return refuse(r.error, 502)
   return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect } }, { ...timings, actMs: now() - t3 })

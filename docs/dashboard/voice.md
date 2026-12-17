@@ -1451,7 +1451,9 @@ Some rules always apply:
 - It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
-- After the screen changes (a page opens, a scroll, a click, a key, a window is moved, something is dragged, or you switch to another app), the outline on the old spot goes away. The agent's next step waits until the screen stops moving, up to 3 seconds, and then reads it again. So the pointer lands where things are now, not where they were. The step's timing shows this wait as `settle`.
+- After the screen changes (a page opens, a scroll, a click, a key, a window is moved, something is dragged, or you switch to another app), the outline on the old spot and the line the agent said with it go away. The agent's next step waits until the screen stops moving, up to 3 seconds, and then reads it again. So the pointer lands where things are now, not where they were. The step's timing shows this wait as `settle`.
+- A page the agent just opened may still be loading. If the words it wants to point at are not there yet, it reads the page again every moment, for up to 10 seconds after opening, before it says they are missing. The step's timing shows this wait as `load`.
+- The agent points only at something that carries most of the words it was asked for. One shared word is not enough: it says the words are not there instead of pointing at something else.
 - Before it moves or opens a window, or drags, the agent tells you what will go where and asks you. It goes ahead only after you said yes, and its bubble says what it is moving.
 - Window places use the free part of the screen, without the menu bar and the Dock. Screens are named by number (`0` is the main one), `main`, or words of their name, such as `dell`.
 - A screenshot that cannot cover the private apps is deleted, never handed over.

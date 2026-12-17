@@ -85,7 +85,23 @@ export function wantsScreen(message: string): boolean {
 export async function helperFrontmostApp(): Promise<string | null> {
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
-    return (JSON.parse(stdout).app as string) || null
+    const app = (JSON.parse(stdout).app as string) || null
+    if (app) return app
+  } catch {
+    // `focused` fails when nothing in the app has keyboard focus, as on a
+    // web page after a point or scroll (#3407): ask Launch Services instead.
+  }
+  return lsFrontApp()
+}
+
+/** The front app's shown name from Launch Services, which needs no
+ *  permission and no focused control. Null when it cannot be told. */
+async function lsFrontApp(): Promise<string | null> {
+  try {
+    const { stdout: asn } = await run("lsappinfo", ["front"], { timeout: 1000 })
+    if (!asn.trim()) return null
+    const { stdout } = await run("lsappinfo", ["info", "-only", "name", asn.trim()], { timeout: 1000 })
+    return /"LSDisplayName"="([^"]+)"/.exec(stdout)?.[1] ?? null
   } catch {
     return null
   }
