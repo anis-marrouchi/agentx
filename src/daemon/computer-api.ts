@@ -253,14 +253,18 @@ export async function handleComputer(
 
   // Marks over the screen (#3414). They read nothing and touch no app, so
   // any agent may, and they skip the front-app check: the fastest path.
-  if (action === "draw" || action === "clear") {
+  if (action === "clear") {
+    const id = typeof body.id === "string" ? body.id.trim().slice(0, 60) : ""
+    // A clear of everything takes the point square too; it stays up
+    // otherwise until the next point or its timeout.
+    if (!id) deps.pointer(agentId).clear()
+    if (deps.annotate) deps.annotate().clear(id || undefined)
+    else if (id) return refuse("Drawing on the screen is not available on this computer.", 501)
+    return done({ cleared: id || "all" }, {})
+  }
+  if (action === "draw") {
     if (!deps.annotate) return refuse("Drawing on the screen is not available on this computer.", 501)
     const a = deps.annotate()
-    if (action === "clear") {
-      const id = typeof body.id === "string" ? body.id.trim().slice(0, 60) : ""
-      a.clear(id || undefined)
-      return done({ cleared: id || "all" }, {})
-    }
     const list = Array.isArray(body.shapes) ? body.shapes : body.shape ? [body.shape] : []
     if (!list.length) return refuse("shapes: [{kind, points or rect, color?, width?, text?, id?}]", 400)
     if (list.length > MAX_SHAPES) return refuse(`At most ${MAX_SHAPES} shapes in one draw.`, 400)

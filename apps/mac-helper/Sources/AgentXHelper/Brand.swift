@@ -3,7 +3,8 @@ import AppKit
 /// The Hub's tokens (`src/daemon/ui/tokens.ts`), transcribed for AppKit, so
 /// the cursor and its bubble look like the app they come from (#3397).
 ///
-/// One AgentX blue for the arrow, the highlight and the badge; neutral
+/// One AgentX blue for the arrow and the badge, a green square on what the
+/// cursor points at (`pointSquare`); neutral
 /// surfaces; light or dark as the Mac is; sentence case; no emoji.
 enum Brand {
 
@@ -62,6 +63,76 @@ enum Brand {
         l.lineWidth = 2
         return l
     }
+
+    /// What the agent's cursor points at: a square with a green gradient
+    /// border that turns slowly, with a soft green glow that pulses (Anis,
+    /// 2026-12-17: "make it an animated square, make the color green or
+    /// gradient"). It moves so the eye finds it on a busy screen, and it
+    /// stays up until it is cleared. Under Reduce Motion it holds still.
+    static func pointSquare(around rect: CGRect, in bounds: CGRect) -> CALayer {
+        let shape = CGPath(roundedRect: rect.insetBy(dx: -2, dy: -2), cornerWidth: 4, cornerHeight: 4, transform: nil)
+        let width: CGFloat = 3
+        let root = CALayer()
+        root.frame = bounds
+
+        // The glow: the same outline, blurred green behind the gradient.
+        let glow = CAShapeLayer()
+        glow.frame = bounds
+        glow.path = shape
+        glow.fillColor = nil
+        glow.strokeColor = green.cgColor
+        glow.lineWidth = width
+        glow.shadowColor = green.cgColor
+        glow.shadowOffset = .zero
+        glow.shadowOpacity = 0.9
+        glow.shadowRadius = 3
+        root.addSublayer(glow)
+
+        // The border: a conic gradient seen only through the outline. The
+        // gradient is a square as wide as the diagonal, so it covers the
+        // outline at every angle while it turns.
+        let border = CALayer()
+        border.frame = bounds
+        let mask = CAShapeLayer()
+        mask.frame = bounds
+        mask.path = shape
+        mask.fillColor = nil
+        mask.strokeColor = NSColor.black.cgColor
+        mask.lineWidth = width
+        border.mask = mask
+        let side = hypot(bounds.width, bounds.height)
+        let gradient = CAGradientLayer()
+        gradient.type = .conic
+        gradient.frame = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
+        gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0)
+        gradient.colors = [rgb(0x16a34a), rgb(0x86efac), rgb(0x22c55e), rgb(0x15803d), rgb(0x16a34a)].map(\.cgColor)
+        border.addSublayer(gradient)
+        root.addSublayer(border)
+
+        if !reduceMotion {
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.fromValue = 0
+            turn.toValue = -2 * Double.pi
+            turn.duration = 2.4
+            turn.repeatCount = .infinity
+            gradient.add(turn, forKey: "turn")
+
+            let pulse = CABasicAnimation(keyPath: "shadowRadius")
+            pulse.fromValue = 2
+            pulse.toValue = 8
+            pulse.duration = 0.9
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            glow.add(pulse, forKey: "pulse")
+        }
+        return root
+    }
+
+    /// The point square's green (Tailwind green-500): the one place the
+    /// cursor leaves AgentX blue, on Anis's word.
+    static var green: NSColor { rgb(0x22c55e) }
 
     /// A small popover card holding one line: the point label and the
     /// typing, key and scroll chips. Arabic aligns right by itself.
