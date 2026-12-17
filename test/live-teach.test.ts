@@ -773,6 +773,23 @@ describe("presence look and mode policy", () => {
       expect(toPresence(answers("act", 0.9), true, request), request).toMatchObject({ mode: "act" })
   })
 
+  it("a screen command acts even when it names a work word (#3459)", () => {
+    for (const request of [
+      "click the Update button",
+      "click Merge",
+      "click the Deploy button",
+      "open the Issues tab",
+      "scroll to the status column",
+      "type test in the search field",
+      "okay, click the Release button",
+    ]) {
+      expect(asksToAct(request), request).toBe(true)
+      expect(toPresence(answers("act", 0.9, "click"), true, request), request).toMatchObject({ mode: "act", nextAction: "click" })
+    }
+    for (const request of ["fix the click handler issue", "what type of test is failing", "open a pull request for the tab redesign", "draft the press release"])
+      expect(asksToAct(request), request).toBe(false)
+  })
+
   it("a lesson or coaching only when the listener asked to be shown", () => {
     for (const request of ["finish the Reddit drafts right now", "Go merge and deploy 40", "what's on my calendar"])
       expect(toPresence(answers("teach", 0.9), false, request)).toMatchObject({ mode: "talk", nextAction: "speak", override: "not-asked-to-show" })
