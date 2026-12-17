@@ -1448,6 +1448,8 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `clear` | Removes what the agent drew: everything (the point square too), one mark, or one group of marks | No |
 | `zoom` | Makes the app in front bigger, smaller or back to its normal size, up to 5 steps at once. It uses the app's own **View › Zoom In**, **Zoom Out** or **Actual Size**, or ⌘=, ⌘− and ⌘0 when the app has none | Yes |
 | `select` | Selects words on the screen by what they say, then reads the selection back. Once the read-back matches, it can replace the words with new ones or delete them | Yes, and your yes to delete |
+| `menu` | Chooses a menu item in the app in front by its path, like **Image › Adjustments › Gradient Map**, read from the menu bar. If the path is not found it lists what that menu holds. Quit, Close and Delete items need your yes | Yes, and your yes for Quit, Close and Delete |
+| `undo` | Presses ⌘Z in the app the agent last acted in and says what it undid. It refuses when another app is in front, so a wrong app is caught | Yes |
 
 So with `allowActions` off, an agent can find, show, scroll, open and take screenshots, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields, submit forms and arrange windows.
 

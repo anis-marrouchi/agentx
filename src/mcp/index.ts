@@ -947,14 +947,15 @@ const TOOLS = [
       "with target, a shape without points or rect goes at it. Marks stay until clear (all, an id, or a group), their fade, or 10 minutes; they never touch the app or the mouse and are left out of screenshots unless marks: true. " +
       "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +
       "zoom: text in, out or reset on the front app, steps up to 5. select: target the words as they read on screen; they are selected and read back, then edit replace (with text) or delete changes them; delete needs confirmed. " +
-      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hover, app, zoom, select, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
+      "menu: target a menu path in the front app like Image > Adjustments > Gradient Map, with app the one you mean (refused if another is in front); an unknown path lists what the menu holds; Quit, Close and Delete items need confirmed. undo: cmd+z in the app you last acted in, and it says what it undid; refused in another app. " +
+      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "Asked to show, find, scroll, open, click, fill or draw something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo"] },
         do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"], description: "app: what to do to it. Default open." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right"], description: "click: right for a right-click." },

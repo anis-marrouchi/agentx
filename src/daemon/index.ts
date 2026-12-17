@@ -364,6 +364,7 @@ import { macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPl
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
+import { macMenu } from "@/computer-use/menu"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
 import { CallService, SUMMARY_PROMPT } from "@/calls/service"
@@ -7125,6 +7126,7 @@ export class AgentXDaemon {
             under: (p) => macHitTest(p, HELPER),
           } : undefined,
           annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
+          menu: process.platform === "darwin" ? macMenu : undefined,
           apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
