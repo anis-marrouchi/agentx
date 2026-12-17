@@ -386,6 +386,14 @@ describe("helpers", () => {
     expect((handleWallApi("/api/admin/wall/thread", new URLSearchParams({ id: "r2" }), deps(), "n").body as any).plan).toEqual([])
   })
 
+  it("sends each open post's current plan step, the list's stage (#3466)", () => {
+    const posts = (handleWallApi("/api/admin/wall", new URLSearchParams(), deps(), "n").body as any).posts
+    expect(posts.find((p: any) => p.id === "r1").step).toEqual({ n: 1, of: 2, name: "Write the fix", state: expect.any(String), agentId: "coder" })
+    expect(posts.find((p: any) => p.id === "r2").step).toBeNull()
+    plans.updateStep("r1", 1, { state: "done", updatedAt: T0 + 9000 } as any)
+    const thread = (handleWallApi("/api/admin/wall/thread", new URLSearchParams({ id: "r1" }), deps(), "n").body as any).post
+    expect(thread.step).toMatchObject({ n: 2, of: 2, name: "Review", agentId: "pm" })
+  })
   it("keeps a proof URL whole and clamps a long proof text (#1377)", () => {
     plans.updateStep("r1", 1, { evidence: "https://gitlab.example.com/acme/web/-/merge_requests/9", updatedAt: T0 + 9000 } as any)
     plans.updateStep("r1", 2, { evidence: "x".repeat(5000), updatedAt: T0 + 9000 } as any)

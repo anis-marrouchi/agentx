@@ -13,7 +13,7 @@ import { buildHash, navigate } from "../router"
 import { taskHash } from "../task/old-links"
 import {
   FORGE_TASKS_URL, NO_PROJECT, NO_PROJECT_LABEL, REQUEST_PROJECT_URL, TASKS_URL, countsBy, forgePosts, forgeUnread, itemsBy, mergeTasks, projectLabel, shortAgo,
-  taskOwner, taskProjectCounts, taskProjects, taskTone, taskPosts, taskStateLabel, tasksByLane, tasksOfProject, typedProjectKey,
+  stepStage, taskLane, taskOwner, taskProjectCounts, taskProjects, taskTone, taskPosts, taskStateLabel, tasksByLane, tasksOfProject, typedProjectKey,
   type TaskLane, type TaskPost, type TasksReply, type TasksView,
 } from "../tasks"
 import type { ForgeTasksReply } from "../../daemon/hub-forge-tasks"
@@ -204,6 +204,22 @@ function TaskOwner({ id }: { id: string }) {
     : <Tip label={"@" + id}><span data-task-owner={id} className="truncate">{name}</span></Tip>
 }
 
+/** The stage an open request is in (#3466): its current plan step, red
+ *  when blocked. Always shown, as Anis asked ("If there's an intermediate
+ *  stage, that should be also visible on the page"); nothing without a plan. */
+function TaskStage({ post }: { post: TaskPost }) {
+  const words = isOpenState(post.state) ? stepStage(post.step) : ""
+  if (!words) return null
+  return (
+    <span data-task-stage={post.step!.state} title={words} className={cn("truncate text-xs text-muted-foreground", post.step!.state === "blocked" && "text-err-ink")}>
+      {words}
+    </span>
+  )
+}
+
+/** Open: any state but the closed ones (taskLane). */
+const isOpenState = (state: string) => taskLane(state) !== "closed"
+
 function TaskMeta({ post }: { post: TaskPost }) {
   return (
     <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
@@ -235,7 +251,10 @@ export function TaskList({ posts }: { posts: TaskPost[] }) {
                 <a {...taskLink(p)} data-task={p.id} className="flex items-center gap-3 px-3 py-2 can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                   <StatusDot state={taskTone(p.state)} label={taskStateLabel(p.state)} />
                   <TaskKind post={p} />
-                  <span className="min-w-0 flex-1 truncate text-[13px]">{p.headline || p.id}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[13px]">{p.headline || p.id}</span>
+                    <TaskStage post={p} />
+                  </span>
                   <span className="hidden w-[40%] max-w-[280px] sm:flex"><TaskMeta post={p} /></span>
                 </a>
               </li>
@@ -264,6 +283,7 @@ export function TaskBoard({ posts }: { posts: TaskPost[] }) {
             ) : cards.map((p) => (
               <a key={p.id} {...taskLink(p)} data-task={p.id} className="flex flex-col gap-1.5 rounded-md border border-border bg-background px-2.5 py-2 shadow-xs can-hover:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <span className="flex items-start gap-1.5"><span className="mt-0.5"><TaskKind post={p} /></span><span className="line-clamp-2 text-[13px]">{p.headline || p.id}</span></span>
+                <TaskStage post={p} />
                 {lane.id === "closed" && p.state !== "done" ? <Badge variant="outline" className="self-start text-[11px]">{taskStateLabel(p.state)}</Badge> : null}
                 <TaskMeta post={p} />
               </a>

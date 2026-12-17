@@ -206,10 +206,13 @@ describe("status line and panel tabs (#2101 R18)", () => {
   it("names the next step and who holds it (#2557 W3)", () => {
     const nameOf = (id: string) => ({ coder: "Coder", devops: "DevOps" } as Record<string, string>)[id] || id
     const plan = [step({ idx: 1, name: "Build", state: "done" }), step({ idx: 2, name: "Deploy", agentId: "devops", state: "pending" })]
-    expect(nextStepLine(post(), plan, nameOf)).toBe("Next: Deploy · DevOps")
+    // The Tasks list's words for the stage (#3466), shown while it waits too.
+    expect(nextStepLine(post(), plan, nameOf)).toBe("Step 2 of 2 · Deploy · DevOps")
     expect(nextStepLine(post(), [], nameOf)).toBe("Next: Coder works on it")
     expect(nextStepLine(post({ state: "done" }), plan, nameOf)).toBe("")
-    expect(nextStepLine(post({ state: "waiting_owner" }), plan, nameOf)).toBe("")
+    expect(nextStepLine(post({ state: "waiting_owner" }), plan, nameOf)).toBe("Step 2 of 2 · Deploy · DevOps")
+    expect(nextStepLine(post({ state: "waiting_owner" }), [], nameOf)).toBe("")
+    expect(nextStepLine(post(), [step({ state: "done" })], nameOf)).toBe("The one step is done")
   })
   it("tabs that have something, in order; Run opens first once there is a run, else the result, else the first", () => {
     const r = (over: Partial<TaskPost> = {}, plan: TaskPlanStep[] = []) => ({ post: post(over), plan })
