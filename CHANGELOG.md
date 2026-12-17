@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.439.0](https://github.com/anis-marrouchi/agentx/compare/v0.438.0...v0.439.0) (2026-12-17)
+
+
+### Features
+
+* **mac-helper:** restyle show and act modes ([#3400](https://github.com/anis-marrouchi/agentx/issues/3400)) ([8d3e764](https://github.com/anis-marrouchi/agentx/commit/8d3e7647977ab0112f73d5f61e74c04a42b850ba))
+
 ## [0.438.0](https://github.com/anis-marrouchi/agentx/compare/v0.437.1...v0.438.0) (2026-12-16)
 
 
