@@ -53,21 +53,31 @@ export function liveUrlOf(daemonUrl: string, agent: string, call?: string): stri
 export const CALL_LIVE_LIMIT_MS = LIVE_OPEN_LIMIT_MS + 3_000
 
 /** True when GET /voice/settings says the orb talks live: engine qwen with
- *  its key and workspace set, or engine claude (the daemon says why when
- *  it cannot open, e.g. no ElevenLabs key, and the orb goes turn by turn). */
+ *  its key and workspace set, engine gemini with its key set (#3463), or
+ *  engine claude (the daemon says why when it cannot open, e.g. no
+ *  ElevenLabs key, and the orb goes turn by turn). */
 export function liveIsOn(settings: unknown): boolean {
   return liveEngineOf(settings) !== null
 }
 
+export type LiveEngine = "qwen" | "claude" | "gemini"
+
 /** The live engine GET /voice/settings names and can open, or null. */
-export function liveEngineOf(settings: unknown): "qwen" | "claude" | null {
-  const g = (settings as { general?: { engine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } } } | null)?.general
+export function liveEngineOf(settings: unknown): LiveEngine | null {
+  const s = settings as { general?: { engine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } }; providers?: unknown } | null
+  const g = s?.general
   if (g?.engine === "claude") return "claude"
+  if (g?.engine === "gemini") {
+    const list = s?.providers
+    const p = Array.isArray(list) ? list.find((x: { id?: unknown }) => x?.id === "gemini") : undefined
+    return p?.keySet === true ? "gemini" : null
+  }
   return g?.engine === "qwen" && g.qwen?.keySet === true && typeof g.qwen.workspace === "string" && g.qwen.workspace.length > 0 ? "qwen" : null
 }
 
 /** The pill's title for a live talk. */
-export const liveTitle = (engine: "qwen" | "claude"): string => (engine === "claude" ? "Claude voice" : "Qwen Live")
+export const liveTitle = (engine: LiveEngine): string =>
+  engine === "claude" ? "Claude voice" : engine === "gemini" ? "Gemini Live" : "Qwen Live"
 
 /** What the pill says during a live talk. `doing`: the step the agent is
  *  on, in plain words (#2838); a daemon without it gives none. With no

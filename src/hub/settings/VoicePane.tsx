@@ -24,7 +24,7 @@ interface VoiceView {
     stt: "auto" | "elevenlabs" | "local"
     localStt: "mlx-whisper" | "parakeet"
     provider: "system" | "elevenlabs"
-    engine: "classic" | "qwen" | "claude"
+    engine: "classic" | "qwen" | "claude" | "gemini"
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
     jobs: Record<VoiceJob, JobChoice>
   }

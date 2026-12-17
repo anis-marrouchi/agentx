@@ -13,7 +13,7 @@
 // on turn by turn as before.
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
-import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveStart } from "./orb-live-flow.js"
+import { CALL_LIVE_LIMIT_MS, LiveLink, liveEngineOf, liveText, liveTitle, liveUrlOf, type LiveEngine, type LiveStart } from "./orb-live-flow.js"
 import { chosenAgent, newTurn, note, ownerToken, showView, stopVoice } from "./orb-voice.js"
 
 /** An agent's call as a live talk, for orb-calls. */
@@ -57,7 +57,7 @@ export interface OrbLiveOptions {
 const OFF: LiveStart = { ok: false, note: "" }
 
 export function setupOrbLive(o: OrbLiveOptions): void {
-  // The engine of the talk now (Qwen Live or Claude voice), and the pill's
+  // The engine of the talk now (Qwen Live, Claude voice or Gemini Live), and the pill's
   // title: the agent's name before it when the owner opened the talk (#2721).
   let engineTitle = liveTitle("qwen")
   let title = engineTitle
@@ -141,8 +141,8 @@ export function setupOrbLive(o: OrbLiveOptions): void {
   /** The engine the daemon's voice settings last named (null: classic);
    *  undefined until one answer came. A press uses it when the daemon is
    *  too busy to answer in time (its main thread stalls for seconds, #3106). */
-  let known: "qwen" | "claude" | null | undefined
-  async function readEngine(): Promise<"qwen" | "claude" | null> {
+  let known: LiveEngine | null | undefined
+  async function readEngine(): Promise<LiveEngine | null> {
     const r = await fetch(`${o.daemonUrl}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
     if (!r.ok) throw new Error(`voice settings answered ${r.status}`)
     known = liveEngineOf(await r.json())
@@ -159,7 +159,7 @@ export function setupOrbLive(o: OrbLiveOptions): void {
       o.log("orb live: not used (the daemon is on another machine); talking turn by turn")
       return { on: false, note: "" }
     }
-    let engine: "qwen" | "claude" | null
+    let engine: LiveEngine | null
     try {
       engine = await readEngine()
     } catch (err) {

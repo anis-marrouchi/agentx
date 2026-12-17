@@ -290,6 +290,13 @@ describe("voiceSettingsView", () => {
     expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
+
+  it("names Gemini Live as the orb's engine when the live job picks it (#3463)", () => {
+    const raw: any = rawConfig()
+    applyVoiceSettings(raw, { general: { jobs: { live: { provider: "gemini" } } } })
+    expect(raw.voice.live.engine).toBe("gemini")
+    expect(voiceSettingsView(daemonConfigSchema.parse(raw), []).general.engine).toBe("gemini")
+  })
 })
 
 describe("previewLine", () => {

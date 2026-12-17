@@ -258,7 +258,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.readySound !== undefined && !VOICE_READY_SOUNDS.includes(g.readySound)) err("general.readySound", `Soft sound must be one of ${VOICE_READY_SOUNDS.join(", ")}`)
   if (g.listOnHover !== undefined && typeof g.listOnHover !== "boolean") err("general.listOnHover", "Open the list on hover must be on or off")
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
-  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen or claude")
+  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen, claude or gemini")
   if (g.turnPause !== undefined && !(Number.isInteger(g.turnPause) && g.turnPause >= TURN_PAUSE_MIN_MS && g.turnPause <= TURN_PAUSE_MAX_MS)) err("general.turnPause", `The pause that ends a turn is ${TURN_PAUSE_MIN_MS} to ${TURN_PAUSE_MAX_MS} ms`)
   if (g.qwen !== undefined) {
     if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")

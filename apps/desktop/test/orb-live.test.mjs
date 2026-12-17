@@ -62,6 +62,14 @@ test("live is on only with engine qwen, a key and a workspace", () => {
   assert.equal(flow.liveTitle("qwen"), "Qwen Live")
 })
 
+test("live is on for engine gemini once its key is set (#3463)", () => {
+  const gemini = (keySet) => ({ general: { engine: "gemini" }, providers: [{ id: "qwen", keySet: true }, { id: "gemini", keySet }] })
+  assert.equal(flow.liveEngineOf(gemini(true)), "gemini")
+  assert.equal(liveIsOn(gemini(false)), false)
+  assert.equal(liveIsOn({ general: { engine: "gemini" } }), false)
+  assert.equal(flow.liveTitle("gemini"), "Gemini Live")
+})
+
 test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   const { l, ws, seen } = link()
   const started = l.start("ws://x/voice/live", TOKEN)
