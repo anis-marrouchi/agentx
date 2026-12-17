@@ -17,7 +17,7 @@ class FakeGemini implements WsLike {
   onmessage: WsLike["onmessage"] = null
   onerror: WsLike["onerror"] = null
   onclose: WsLike["onclose"] = null
-  constructor(readonly url: string, readonly headers: Record<string, string>, private auto: "ok" | "refuse-key" | "rate" = "ok") {
+  constructor(readonly url: string, readonly headers: Record<string, string>, private auto: "ok" | "refuse-key" | "rate" | "binary" = "ok") {
     queueMicrotask(() => {
       if (auto === "refuse-key") { this.onclose?.({ code: 1008, reason: `API key not valid: ${KEY}` }); return }
       this.readyState = 1
@@ -29,6 +29,10 @@ class FakeGemini implements WsLike {
     this.sent.push(ev)
     if (ev.event_type === "interaction.create") {
       if (this.auto === "ok") this.emit({ event_type: "interaction.created", interaction: { id: "i-1" } })
+      if (this.auto === "binary") {
+        const bytes = new TextEncoder().encode(JSON.stringify({ event_type: "interaction.created", interaction: { id: "i-1" } }))
+        this.onmessage?.({ data: bytes.buffer })
+      }
       if (this.auto === "rate") this.emit({ event_type: "error", error: { code: "RESOURCE_EXHAUSTED", message: "Quota exceeded" } })
     }
   }
@@ -68,12 +72,26 @@ describe("Gemini Live client", () => {
     const create = made.sent[0]
     expect(create).toMatchObject({
       event_type: "interaction.create", model: "gemini-live-duplex-1", store: false,
-      generation_config: { speech_config: { voice: "Fola" }, audio_config: { input_stream: "audio/pcm;rate=16000" } },
+      generation_config: { audio_config: { input_stream: "audio/pcm;rate=16000" } },
     })
+    // The live endpoint takes the voice only as a one-element list (a flat object is refused).
+    expect(create.generation_config.speech_config).toEqual([{ voice: "Fola" }])
+    expect((made as any).binaryType).toBe("arraybuffer")
     expect(create.system_instruction).toContain("You are Coder.")
     expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "task_news"])
     g.close()
     expect(made.of("interaction.disconnect")).toHaveLength(1)
+  })
+
+  it("opens when Gemini sends its events as binary frames", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive(GCFG, {}, (u, h) => {
+      made = new FakeGemini(u, h, "binary")
+      return made
+    })
+    await g.open()
+    expect(made.of("interaction.create")).toHaveLength(1)
+    g.close()
   })
 
   it("a refused key and a rate limit are said in words, without the key", async () => {
