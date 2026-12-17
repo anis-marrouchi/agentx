@@ -286,8 +286,14 @@ export async function handleComputer(
     }
     const fade = typeof body.fade === "number" && Number.isFinite(body.fade) ? body.fade : 0
     const t1 = now()
-    const ids = a.draw(shapes, { fade })
-    return done({ drawn: ids, ...(at ? { at } : {}) }, { ...timings, overlayMs: now() - t1 })
+    // Waits for the helper's word that the marks are on screen: a missing,
+    // old or failing helper is a refusal, never "Drew".
+    const res = await a.draw(shapes, { fade })
+    if ("error" in res) {
+      const part = res.ids.length ? ` Drawn before it: ${res.ids.join(", ")}.` : " Nothing was drawn."
+      return refuse(`${res.error}${part}`, 502)
+    }
+    return done({ drawn: res.ids, ...(at ? { at } : {}) }, { ...timings, overlayMs: now() - t1 })
   }
 
   // A screenshot masks private and excluded apps itself, so whatever is in

@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest"
-import { MAX_SHAPES, parseShape, shapeLine, type Annotator, type Shape } from "../../src/computer-use/annotate"
+import { describe, it, expect, afterEach } from "vitest"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { AnnotateOverlay, MAX_SHAPES, parseShape, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../../src/daemon/computer-api"
 import { HELPER_VERBS } from "../../src/computer-use/contract"
 import type { Presence } from "../../src/voice/presence"
@@ -13,8 +16,10 @@ class FakeAnnotator implements Annotator {
   lines: string[] = []
   alive = true
   private n = 0
-  draw(shapes: Shape[], opts: { fade?: number } = {}) {
-    return shapes.map((s) => { const id = s.id ?? `m${++this.n}`; this.lines.push(`draw ${id} ${s.kind}${opts.fade ? ` fade ${opts.fade}` : ""}`); return id })
+  answer: DrawResult | null = null
+  async draw(shapes: Shape[], opts: { fade?: number } = {}): Promise<DrawResult> {
+    if (this.answer) return this.answer
+    return { ids: shapes.map((s) => { const id = s.id ?? `m${++this.n}`; this.lines.push(`draw ${id} ${s.kind}${opts.fade ? ` fade ${opts.fade}` : ""}`); return id }) }
   }
   clear(id?: string) { this.lines.push(`clear ${id ?? "all"}`) }
   share(on: boolean) { this.lines.push(`share ${on}`) }
@@ -105,6 +110,15 @@ describe("draw and clear (#3414)", () => {
     expect((await s.call({ action: "draw", shapes: Array(MAX_SHAPES + 1).fill({ kind: "rect" }) })).status).toBe(400)
   })
 
+  it("a helper that could not draw is a refusal, never \"Drew\"", async () => {
+    const s = setup()
+    s.a.answer = { error: "The AgentX Helper on this computer is too old to draw.", ids: [] }
+    const r = await s.call({ action: "draw", shapes: [{ kind: "rect", rect: { x: 1, y: 1, width: 5, height: 5 } }] })
+    expect(r.status).toBe(502)
+    expect(JSON.stringify(r.body)).toMatch(/too old to draw\. Nothing was drawn/)
+    expect(describeComputer(r.body, r.status)).not.toMatch(/^Drew/)
+  })
+
   it("clear takes every mark, or one id", async () => {
     const s = setup()
     await s.call({ action: "clear" })
@@ -125,5 +139,42 @@ describe("draw and clear (#3414)", () => {
     expect(s.a.lines).toEqual([])
     await s.call({ action: "screenshot", marks: true }).catch(() => {})
     expect(s.a.lines).toEqual(["share true", "share false"])
+  })
+})
+
+describe("AnnotateOverlay waits for the helper (#3414)", () => {
+  const dirs: string[] = []
+  const overlays: AnnotateOverlay[] = []
+  afterEach(() => { overlays.splice(0).forEach((o) => o.close()); dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })) })
+
+  function helper(script: string | null) {
+    const dir = mkdtempSync(join(tmpdir(), "annotate-"))
+    dirs.push(dir)
+    const path = join(dir, "agentx-mac-helper")
+    if (script !== null) { writeFileSync(path, `#!/bin/sh\n${script}\n`); chmodSync(path, 0o755) }
+    const o = new AnnotateOverlay(path, () => {}, join(dir, "presence"), { cold: 300, warm: 300 })
+    overlays.push(o)
+    return o
+  }
+  const box: Shape = { kind: "rect", rect: { x: 1, y: 1, width: 5, height: 5 } }
+
+  it("no helper: refused, nothing drawn", async () => {
+    expect(await helper(null).draw([box])).toEqual({ error: expect.stringMatching(/not installed/), ids: [] })
+  })
+
+  it("an old helper without annotate exits at once: refused as too old", async () => {
+    const r = await helper(`echo 'unknown verb "annotate"' >&2; exit 1`).draw([box])
+    expect(r).toEqual({ error: expect.stringMatching(/too old to draw/), ids: [] })
+  })
+
+  it("a helper that never answers: refused at the time limit", async () => {
+    const r = await helper("cat >/dev/null").draw([box])
+    expect(r).toEqual({ error: expect.stringMatching(/did not show mark m1 within 300 ms/), ids: [] })
+  })
+
+  it("shown answers the draw; refused names the mark", async () => {
+    const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); case "$l" in *bad*) echo "{\\"event\\":\\"refused\\",\\"id\\":\\"$id\\"}";; *) echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done`)
+    expect(await o.draw([box, { ...box, id: "sun" }])).toEqual({ ids: ["m1", "sun"] })
+    expect(await o.draw([box, { ...box, id: "bad" }])).toEqual({ error: expect.stringMatching(/refused mark bad/), ids: ["m2"] })
   })
 })

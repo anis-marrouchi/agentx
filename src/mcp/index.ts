@@ -939,7 +939,7 @@ const TOOLS = [
       "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
-      "Asked to show, find, scroll, open, click or fill something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
+      "Asked to show, find, scroll, open, click, fill or draw something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
