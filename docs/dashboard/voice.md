@@ -1371,7 +1371,7 @@ To switch presence mode on:
 
 ## Safety on your screen
 
-**Ask before it commits.** Before a click or key that would send, delete, pay or publish, the agent says what it would do and waits: "“Send” would send. Say yes and I'll do it." Only a plain yes said after the question counts ("yes", "go ahead", "oui", "نعم"). Silence, Skip, "stop" or any other words mean no. This is decided by the control's name (English, French, Arabic) and the keys, so no model can switch it off. Return asks too, except right after typing in a search or address field. The `computer` tool refuses the same steps until the agent asked you.
+**Ask before it commits.** Before a click or key that would send, delete, pay or publish, the agent says what it would do and waits: "“Send” would send. Yes?" Only a plain yes said after the question counts ("yes", "go ahead", "oui", "نعم"). Silence, Skip, "stop" or any other words mean no. This is decided by the control's name (English, French, Arabic) and the keys, so no model can switch it off. Return asks too, except right after typing in a search or address field. The `computer` tool refuses the same steps until the agent asked you.
 
 A control whose name says nothing, such as an icon button, is not recognised by the words. To have a small model also judge those steps, set the `screen-risk` [seat](../architecture/jev.md) to `active`. It can only add a question.
 
