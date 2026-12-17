@@ -252,6 +252,14 @@ export class VoiceTalkService {
     return true
   }
 
+  /** The pointer's line in talk mode (#3397): only while a talk or lesson
+   *  is live and nothing else is being said or waiting to be. */
+  sayPointed(agentId: string, text: string): boolean {
+    if (!this.live || this.speech.busy || this.speech.paused || !this.agents()[agentId]) return false
+    void this.speech.say({ agentId, text, voice: voiceRef(resolveAgentVoice(agentId, this.agents(), this.settings())), kind: "line" })
+    return true
+  }
+
   private cut(): void {
     this.cutCount++
     for (const id of this.turnLines) this.speech.skip(id)

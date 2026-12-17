@@ -56,14 +56,16 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `notify`, `notify-status` | Posts a banner, and says whether banners are allowed | banners |
 | `trusted` | Says whether the helper may read and act | setup checks |
 
-On a Mac, `point` and the agent's cursor take the AgentX look: the control gets a thin accent outline with a soft glow that eases in, glows once when it lands and fades out. Its label is a dark pill with an accent dot, above the control, or below it near the top of the screen. A click shows the same outline with a small press. With **Reduce motion** on in macOS settings, everything only fades.
+On a Mac, `point` and the agent's cursor take the AgentX look and follow the Mac's light or dark appearance. The control gets the same focus ring as the dashboard, and its label is a small card above the control, or below it near the top of the screen. A click shows the ring with a small press.
+
+While an agent acts, a small card beside your mouse says what is happening: **Typing**, the keys pressed, or **Scrolling down**. Typed text shows only when the focus is in a text field, search field or combo box that is not a password field. Everywhere else, including terminals, it shows as dots. Pass `--quiet` to show no card. With **Reduce motion** on in macOS settings, everything only fades.
 
 The full list, with what each system uses underneath, is kept in `src/computer-use/contract.ts`. A test checks that this list and the Mac helper answer the same verbs.
 
 ## Check it worked
 
 1. **Terminal:** run `agentx point "the search field"` while a search field is on screen.
-2. On a Mac with the helper installed, the cursor moves to the field and it is highlighted: a thin accent outline with a soft glow and a dark label pill.
+2. On a Mac with the helper installed, the cursor moves to the field and it is highlighted: a blue focus ring and a small label card.
 3. On Windows or Linux today, the command prints a line saying the helper is not found or computer use is not available yet, and does nothing else.
 4. **Terminal:** run `agentx doctor`. On Windows it lists banners and sounds as available.
 
@@ -74,4 +76,4 @@ The full list, with what each system uses underneath, is kept in `src/computer-u
 - **`AGENTX_MAC_HELPER` is ignored on Windows:** that name only works on a Mac. Use `AGENTX_DESKTOP_HELPER`.
 - **No banner appears on Windows:** open **Settings → System → Notifications** and check that notifications are on, and that **Windows PowerShell** is allowed to show them.
 - **A sound name is not accepted on Windows:** use the name of a `.wav` file in `C:\Windows\Media` without the `.wav`, for example `tada`.
-- **`refusing to click: … something is covering it`** (macOS): a click names the control it expects (`--expect`), and the helper checks what is on top at that spot first. When the spot shows a layer with no name, or a browser's page area (`AXWebArea`, named after the page title), the helper looks in the front window for a control with the expected name that covers the spot, and clicks if it finds one. It still refuses when another named control or another app's window is on top, or when no control with that name is at the spot. A see-through overlay on a web page that the browser leaves out of the accessibility tree also looks like the page area, so the click goes through; the click's reply then says whether the screen `changed`.
+- **`refusing to click: … something is covering it`** (macOS): a click names the control it expects (`--expect`), and the helper checks what is on top at that spot first. When the spot shows a layer with no name, or a browser's page area (`AXWebArea`, named after the page title), the helper looks in the front window for a control with the expected name that covers the spot, and clicks if it finds one. It also finds a control that the page nests inside a container reporting the wrong size, such as the links in the Hub's Settings menu. It still refuses when another named control or another app's window is on top, or when no control with that name is at the spot. A see-through overlay on a web page that the browser leaves out of the accessibility tree also looks like the page area, so the click goes through; the click's reply then says whether the screen `changed`.

@@ -362,7 +362,7 @@ Each agent's orb flows through a gradient drawn from nature. There are seven:
 | `dusk` | indigo to rose | violet and purple |
 | `blossom` | rose to blush | pink |
 
-Without a choice, an agent that has a [colour](#presence-on-screen) of its own (`presence.color`) gets the palette nearest it, so its orb still matches its on-screen pointer. An agent with neither gets the default palette, `lagoon` (teal). To change the default for every such agent, set `voice.palette` in `agentx.json` to one of the seven ids. The pointer of an agent with no colour keeps the colour picked from its id. To pick a palette for one agent:
+Without a choice, an agent that has a [colour](#presence-on-screen) of its own (`presence.color`) gets the palette nearest it. An agent with neither gets the default palette, `lagoon` (teal). To change the default for every such agent, set `voice.palette` in `agentx.json` to one of the seven ids. To pick a palette for one agent:
 
 1. **Mac:** open **Settings…** from the AgentX menu, pick the agent on the **Agents** tab, and choose an **Orb palette**. **Match the colour** goes back to the default.
 2. **Mac:** choose **Save**.
@@ -1294,11 +1294,19 @@ To silence a narrating task by voice:
 
 ## Presence on screen
 
-An agent can appear on your screen as its own pointer: an arrow in its colour, with its initial, its name, and a speech bubble showing what it says. The **AgentX Helper** app draws it. You can click straight through it, and it never moves your own mouse.
+An agent can appear on your screen as its own pointer: an AgentX blue arrow with one card beside it that holds its initial, its name and what it is saying. The card follows the Mac's light or dark appearance, and Arabic or Hebrew text is aligned to the right. The **AgentX Helper** app draws it. You can click straight through it, and it never moves your own mouse.
 
 The pointer appears only during a lesson (see [Live lessons](#live-lessons)) and goes when the lesson ends. A spoken answer shows no pointer: the answer is in the pill, or in the character's bubble.
 
-![An agent's on-screen pointer beside the Numbers sidebar: an arrow in the agent's colour, a circle with its initial C, its name CX, and a speech bubble with what it is saying](/screenshots/voice/presence-pointer.png)
+![The pointer in light mode on the AgentX message box: a blue arrow on the recipient chip, a ring around the chip, and a card with the initial C, the name Coder and the line "This message goes to Nadia."](/screenshots/voice/presence-pointer.png)
+
+![The same pointer in dark mode](/screenshots/voice/presence-pointer-dark.png)
+
+While the agent types, presses keys or scrolls, a small card beside the mouse says so:
+
+![A card beside the mouse reading Scrolling down, in light mode](/screenshots/voice/act-scroll-light.png)
+
+![The same card in dark mode](/screenshots/voice/act-scroll-dark.png)
 
 To change how an agent's pointer looks:
 
@@ -1313,7 +1321,7 @@ To change how an agent's pointer looks:
 
 | Field | Meaning |
 |---|---|
-| `color` | The pointer's colour, also used for the [orb](#the-pill-and-its-orb). Default: a colour picked from the agent's id, out of eight (two AgentX blues, pink, orange, teal, blue, green and cyan; no purple) |
+| `color` | The colour of the agent's [orb](#the-pill-and-its-orb). The Mac pointer is AgentX blue for every agent. Default: a colour picked from the agent's id, out of eight (two AgentX blues, pink, orange, teal, blue, green and cyan; no purple) |
 | `initial` | The letter on the pointer. Default: the first letter of the label |
 | `label` | The name shown. Default: the agent's `name`, else its id |
 | `allowActions` | `true` lets the agent click and type for you in `act` mode. Default `false` |
@@ -1405,13 +1413,13 @@ A lesson also ends by itself when you have not done two steps in a row: the scre
 
 While a step waits for you, the name tag shows **Skip** and the seconds left, for example **Skip · 38s**. Click **Skip** to leave that step and go on to the next one; a skipped step does not count as one you did not do. The arrow itself fades out 6 seconds after it last moved, so it does not sit on your screen while you work. It comes back when the agent points at the next thing. The name tag stays, with **Skip** and **×**.
 
-![A step waiting for you, 6 seconds after the arrow last moved: the arrow has faded out, and the name tag with Skip · 38s, × and the bubble "New is up here. Say stop or press × to end." is still there](/screenshots/voice/lesson-skip-rested.png)
+![A step waiting for you, 6 seconds after the arrow last moved: the arrow has faded out, and the name tag with Skip · 38s, × and the bubble "New is up here. Say stop or press × to end." is still there (an older picture of the card)](/screenshots/voice/lesson-skip-rested.png)
 
-![The agent points again: its arrow is back, and the name tag still counts down, Skip · 36s](/screenshots/voice/lesson-skip-pointing.png)
+![The agent points again: its arrow is back, and the name tag still counts down, Skip · 36s (an older picture of the pointer)](/screenshots/voice/lesson-skip-pointing.png)
 
 With `voice.look` set to `character`, the character points instead of the arrow. The same name tag, with **Skip**, **×** and the lesson's bubble, sits at the top centre of your screen. Drag it elsewhere and it stays there.
 
-![The name tag shown with the character look: Coder, Skip · 44s, × and the bubble "You asked: open the pulls page", with no arrow](/screenshots/voice/lesson-character-tag.png)
+![The name tag shown with the character look: Coder, Skip · 44s, × and the bubble "You asked: open the pulls page", with no arrow (an older picture of the card)](/screenshots/voice/lesson-character-tag.png)
 
 A lesson starts in one of two ways: when presence mode chooses `teach`, `watch` or `act` for your question, or from a terminal. In a live talk (the orb's Claude voice or Qwen Live), presence mode is only asked when your words are about the screen ("show me…", "teach me…", "scroll down", "open github.com", "click…", "fill…", "highlight…", "on my screen"), so plain talk does not wait for it.
 
@@ -1428,8 +1436,12 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `click` | Clicks a control | Yes |
 | `type` | Types into a field | Yes |
 | `key` | Presses a key or shortcut | Yes |
+| `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
+| `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
+| `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
+| `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |
 
-So with `allowActions` off, an agent can find, show, scroll and open, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields and submit forms.
+So with `allowActions` off, an agent can find, show, scroll, open and take screenshots, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields, submit forms and arrange windows.
 
 Some rules always apply:
 
@@ -1439,7 +1451,10 @@ Some rules always apply:
 - It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
-- After the screen changes (a page opens, a scroll, a click, a key, or you switch to another app), the outline on the old spot goes away. The agent's next step waits until the screen stops moving, up to 3 seconds, and then reads it again. So the pointer lands where things are now, not where they were. The step's timing shows this wait as `settle`.
+- After the screen changes (a page opens, a scroll, a click, a key, a window is moved, something is dragged, or you switch to another app), the outline on the old spot goes away. The agent's next step waits until the screen stops moving, up to 3 seconds, and then reads it again. So the pointer lands where things are now, not where they were. The step's timing shows this wait as `settle`.
+- Before it moves or opens a window, or drags, the agent tells you what will go where and asks you. It goes ahead only after you said yes, and its bubble says what it is moving.
+- Window places use the free part of the screen, without the menu bar and the Dock. Screens are named by number (`0` is the main one), `main`, or words of their name, such as `dell`.
+- A screenshot that cannot cover the private apps is deleted, never handed over.
 
 To let an agent click, type and press keys:
 
@@ -1452,6 +1467,8 @@ To let an agent click, type and press keys:
 
 Each use is written to the daemon log with its time, for example `[computer] helper point "People" readMs=298 overlayMs=0 totalMs=298`. The agent's pointer stays for 20 seconds after its last move.
 
+When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent.
+
 ### Start a lesson from the terminal
 
 1. **Terminal:** run the lesson. This example opens Numbers and teaches in your assistant agent's voice:
@@ -1460,7 +1477,7 @@ Each use is written to the daemon log with its time, for example `[computer] hel
    ```
 2. **Mac:** follow the spoken steps in the app. The terminal prints each step as it happens.
 
-![A live lesson in progress: a Numbers table on the left, the agent's pointer labelled C and CX between the windows, and the terminal on the right printing each step as it happens](/screenshots/voice/live-lesson.png)
+![A live lesson in progress: a Numbers table on the left, the agent's pointer labelled C and CX between the windows, and the terminal on the right printing each step as it happens (an older picture of the pointer)](/screenshots/voice/live-lesson.png)
 
 | Option | What it does |
 |---|---|
@@ -1670,6 +1687,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 - **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or during a live talk.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
+- **An agent cannot move a window or take a screenshot:** moving needs `allowActions` and your yes in the same turn. A window that does not move needs AgentX in **System Settings › Privacy & Security › Accessibility**. A screenshot that fails needs **Screen Recording** for AgentX Helper; run `agentx desktop install` if the helper is older than the daemon.
 - **The pill shows File not available for a file the agent made:** the file must be in the agent's workspace (for example `.agentx/outbox/`), of a type listed in [Files and pictures in the answer](#files-and-pictures-in-the-answer), and 20 MB or less. Check the path the agent declared with `ls` in its workspace. A file from an agent on another computer is not shown on this Mac.
 - **A request sent during an upgrade never got an answer:** look for `[upgrade-keep]` in the daemon log. `kept widget request` means the old daemon kept it; `replayed` or `replay of … failed` says what the new daemon did. No `kept` line means the request reached neither daemon: the widget log (`~/Library/Logs/agentx-voice.log`) says `waits for AgentX` and then `AgentX is back, sending it`.
 - **No recording:** check the microphone permission in System Settings › Privacy & Security › Microphone, and hold the shortcut while speaking.

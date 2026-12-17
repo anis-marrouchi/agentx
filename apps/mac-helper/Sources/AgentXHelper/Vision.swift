@@ -215,18 +215,16 @@ enum Vision {
                   let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
             w = up as! AXUIElement
         }
-        let want = expected.lowercased()
-        var stack = [w]
-        var budget = 3000
-        while let node = stack.popLast(), budget > 0 {
-            budget -= 1
-            if let f = frame(node), !f.contains(p), f.width >= 1 { continue }
-            if "\(attr(node, kAXRoleAttribute) ?? "") \(name(node))".lowercased().contains(want) { return true }
-            var kids: CFTypeRef?
-            if AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &kids) == .success,
-               let children = kids as? [AXUIElement] { stack.append(contentsOf: children) }
-        }
-        return false
+        return ClickGuard.treeShows(
+            expected, at: p, root: w,
+            describe: { "\(attr($0, kAXRoleAttribute) ?? "") \(name($0))" },
+            frame: { frame($0) },
+            children: { node in
+                var kids: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &kids) == .success
+                else { return [] }
+                return (kids as? [AXUIElement]) ?? []
+            })
     }
 
     private static func name(_ node: AXUIElement) -> String {

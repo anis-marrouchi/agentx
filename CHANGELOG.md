@@ -2,6 +2,27 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.439.0](https://github.com/anis-marrouchi/agentx/compare/v0.438.0...v0.439.0) (2026-12-17)
+
+
+### Features
+
+* **mac-helper:** restyle show and act modes ([#3400](https://github.com/anis-marrouchi/agentx/issues/3400)) ([8d3e764](https://github.com/anis-marrouchi/agentx/commit/8d3e7647977ab0112f73d5f61e74c04a42b850ba))
+
+## [0.438.0](https://github.com/anis-marrouchi/agentx/compare/v0.437.1...v0.438.0) (2026-12-16)
+
+
+### Features
+
+* **computer:** window, layout, drag and screenshot actions ([#3412](https://github.com/anis-marrouchi/agentx/issues/3412)) ([#3421](https://github.com/anis-marrouchi/agentx/issues/3421)) ([5a98e8a](https://github.com/anis-marrouchi/agentx/commit/5a98e8a7c588935eb197c6438cd3477c564ec51c))
+
+## [0.437.1](https://github.com/anis-marrouchi/agentx/compare/v0.437.0...v0.437.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **computer:** click finds Hub links nested under a bogus-sized container ([#3403](https://github.com/anis-marrouchi/agentx/issues/3403)) ([#3404](https://github.com/anis-marrouchi/agentx/issues/3404)) ([040319f](https://github.com/anis-marrouchi/agentx/commit/040319fee1975fdcb2b7a5d1f7f3e8ce2ccd7516))
+
 ## [0.437.0](https://github.com/anis-marrouchi/agentx/compare/v0.436.0...v0.437.0) (2026-12-16)
 
 

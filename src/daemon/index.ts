@@ -356,8 +356,9 @@ import { handleGuide, isGuidePath } from "@/daemon/voice-guide-api"
 import { handleFloor, isFloorPath } from "@/daemon/voice-floor-api"
 import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
-import { handleComputer, isComputerPath, type ComputerState } from "@/daemon/computer-api"
+import { handleComputer, isComputerPath, speakPointed, type ComputerState } from "@/daemon/computer-api"
 import { openOnScreen, readFront, settleScreen } from "@/computer-use/act"
+import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { helperAct } from "@/voice/live-teach-screen"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
@@ -7092,6 +7093,10 @@ export class AgentXDaemon {
             return f.held && f.agentId !== id ? f.holder ?? "someone" : null
           },
           pointer: (id) => this.voiceTalk.presence.pointer(id),
+          speak: (id, line) => speakPointed(id, line, {
+            talks: () => this.voiceLive?.talks() ?? [],
+            talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
+          }),
           read: readFront,
           scroll: (text, rect) => helperAct({ action: "scroll", text, rect }).then((r) => r.error),
           open: (target) => openOnScreen(target),
@@ -7100,6 +7105,10 @@ export class AgentXDaemon {
           excludedApps: () => this.config.voice?.excludedApps,
           settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),
           state: this.computerState,
+          desk: process.platform === "darwin" ? {
+            displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
+            drag: macDrag, capture: macCapture, mask: maskShot, remove: removeQuietly,
+          } : undefined,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)

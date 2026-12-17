@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
+import { describeComputer, handleComputer, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
 import { matchByLabel, narrowToWords, openTarget, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
@@ -68,6 +68,28 @@ describe("POST /computer (#2955)", () => {
     expect(r.body).toMatchObject({ ok: true, pointed: { label: "People", at: "130,210" } })
     expect(s.moves).toEqual(["move 100,200 highlight", "say People"])
     expect(s.pressed).toEqual([])
+  })
+
+  it("says the pointer's own line aloud, never a bare label (#3397)", async () => {
+    const spoken: string[] = []
+    const s = setup({ speak: (_id, line) => spoken.push(line) })
+    await s.call({ action: "point", target: "people" })
+    await s.call({ action: "point", target: "people", text: "Your team is here" })
+    expect(spoken).toEqual(["Your team is here"])
+  })
+
+  it("speakPointed uses the agent's live talk, else talk mode (#3397)", () => {
+    const relayed: string[] = []
+    const talkMode: string[] = []
+    const voice = {
+      talks: () => [{ agentId: "coder-agent", relay: (m: string) => { relayed.push(m); return true } }],
+      talkMode: (id: string, line: string) => { talkMode.push(`${id}: ${line}`); return true },
+    }
+    speakPointed("coder-agent", "Voici", voice)
+    speakPointed("devops-agent", "Here", voice)
+    expect(relayed).toHaveLength(1)
+    expect(relayed[0]).toContain("\nVoici\n")
+    expect(talkMode).toEqual(["devops-agent: Here"])
   })
 
   it("point with a rect skips the read: the fastest path", async () => {
