@@ -178,4 +178,33 @@ describe("a Gemini live talk", () => {
     expect(results[0].result).toContain("Three issues are open. The oldest is a week old.")
     s.stop("close_requested")
   })
+
+  it("AC5: Gemini talks, the chosen agent does the work on its own Claude model", async () => {
+    const two = daemonConfigSchema.parse({
+      node: { id: "n", name: "n", defaultAgent: "coder" },
+      agents: { coder: { name: "Coder", tier: "claude-code", workspace: "/tmp" }, pm: { name: "Pm", tier: "claude-code", workspace: "/tmp" } },
+      voice: { jobs: { live: { provider: "gemini" } } },
+    })
+    const runs: Array<{ agent: string; message: string; opts?: { model?: string } }> = []
+    const claude = {
+      ask: async (agent: string, message: string, on: { onText: (d: string) => void }, _s: AbortSignal, opts?: { model?: string }) => {
+        runs.push({ agent, message, opts })
+        on.onText("Pm says two PRs wait for review.")
+        return "Pm says two PRs wait for review."
+      },
+    } as any
+    let made!: FakeGemini
+    const make = liveSessionFactory({ config: () => two, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, claude, ws: (u, h) => (made = new FakeGemini(u, h)) })
+    const s = make(new FakeOrb(), { url: "/voice/live?agent=pm" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    expect(made.url).toBe(GEMINI_LIVE_URL)
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "which PRs wait for review?" } })
+    await wait(30)
+    expect(runs).toHaveLength(1)
+    expect(runs[0].agent).toBe("pm")
+    expect(runs[0].message).toContain("which PRs wait for review?")
+    expect(runs[0].opts?.model).toBeUndefined()
+    expect(made.of("function_result").find((e) => e.call_id === "c1")?.result).toContain("two PRs wait for review")
+    s.stop("close_requested")
+  })
 })
