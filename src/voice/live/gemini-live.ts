@@ -88,6 +88,8 @@ export class GeminiLive {
 
   open(): Promise<void> {
     const ws = this.makeWs(GEMINI_LIVE_URL, { "x-goog-api-key": this.cfg.apiKey })
+    // Gemini sends its events as binary frames: read them as bytes, not Blobs.
+    ;(ws as { binaryType?: string }).binaryType = "arraybuffer"
     this.ws = ws
     return new Promise((resolve, reject) => {
       let settled = false
@@ -101,7 +103,8 @@ export class GeminiLive {
         tools: TOOLS,
         generation_config: {
           thinking_level: "low",
-          speech_config: { voice: this.cfg.voice || GEMINI_DEFAULT_VOICE },
+          // A one-element list: the live endpoint rejects the flat { voice } object (checked 2026-12-17).
+          speech_config: [{ voice: this.cfg.voice || GEMINI_DEFAULT_VOICE }],
           audio_config: { input_stream: "audio/pcm;rate=16000" },
         },
       }))
