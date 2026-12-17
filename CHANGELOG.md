@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.446.0](https://github.com/anis-marrouchi/agentx/compare/v0.445.1...v0.446.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** zoom the front app and select, replace or delete words ([#3416](https://github.com/anis-marrouchi/agentx/issues/3416)) ([#3473](https://github.com/anis-marrouchi/agentx/issues/3473)) ([100b04a](https://github.com/anis-marrouchi/agentx/commit/100b04af63f3aaec1403b166b4731b63e758b6e7))
+
 ## [0.445.1](https://github.com/anis-marrouchi/agentx/compare/v0.445.0...v0.445.1) (2026-12-17)
 
 
