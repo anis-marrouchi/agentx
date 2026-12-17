@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.442.1](https://github.com/anis-marrouchi/agentx/compare/v0.442.0...v0.442.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** a click with rect presses what is at that rect or nothing ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3433](https://github.com/anis-marrouchi/agentx/issues/3433)) ([8c1cbd5](https://github.com/anis-marrouchi/agentx/commit/8c1cbd5816c5bca4bb479a083d568e2c49cdcfbe))
+
+
+### Performance Improvements
+
+* **computer:** watch the screen settle from the change, not from the next step ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3434](https://github.com/anis-marrouchi/agentx/issues/3434)) ([f3227f2](https://github.com/anis-marrouchi/agentx/commit/f3227f2e3fd7d032d679ad819068f76d2ab5e49a))
+
 ## [0.442.0](https://github.com/anis-marrouchi/agentx/compare/v0.441.0...v0.442.0) (2026-12-17)
 
 
