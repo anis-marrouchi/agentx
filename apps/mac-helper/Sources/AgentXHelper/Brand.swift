@@ -64,14 +64,57 @@ enum Brand {
         return l
     }
 
-    /// What the agent's cursor points at: a square with a green gradient
-    /// border that turns slowly, with a soft green glow that pulses (Anis,
-    /// 2026-12-17: "make it an animated square, make the color green or
-    /// gradient"). It moves so the eye finds it on a busy screen, and it
+    /// How a point square or focus mark looks (#3446): Anis, 2026-12-17,
+    /// "that shall be customizable". From the JSON `style` object; what is
+    /// left out is the green square below.
+    struct FocusStyle {
+        var shape = "square"            // square, rounded, circle
+        var colors: [NSColor] = []      // empty: the greens
+        var animate = "both"            // spin, pulse, both, none
+        var width: CGFloat = 3
+        /// nil: the caller's default; 0: until cleared.
+        var seconds: TimeInterval?
+
+        init() {}
+        init(_ o: Any?) {
+            guard let o = o as? [String: Any] else { return }
+            if let v = o["shape"] as? String, ["square", "rounded", "circle"].contains(v) { shape = v }
+            colors = (o["colors"] as? [Any] ?? []).prefix(6).map { Annotate.color($0) }
+            if let v = o["animate"] as? String, ["spin", "pulse", "both", "none"].contains(v) { animate = v }
+            if let v = o["width"] as? NSNumber { width = max(1, min(12, CGFloat(v.doubleValue))) }
+            if let v = o["seconds"] as? NSNumber { seconds = max(0, v.doubleValue) }
+        }
+
+        /// The colours round the border, first again last so the turn is seamless.
+        var ring: [NSColor] {
+            switch colors.count {
+            case 0: return [rgb(0x16a34a), rgb(0x86efac), rgb(0x22c55e), rgb(0x15803d), rgb(0x16a34a)]
+            case 1:
+                let c = colors[0]
+                return [c, c.blended(withFraction: 0.55, of: .white) ?? c, c, c.blended(withFraction: 0.3, of: .black) ?? c, c]
+            default: return colors + [colors[0]]
+            }
+        }
+        var glow: NSColor { colors.first ?? Brand.green }
+    }
+
+    /// What the agent's cursor points at: by default a square with a green
+    /// gradient border that turns slowly, with a soft green glow that pulses
+    /// (Anis, 2026-12-17: "make it an animated square, make the color green
+    /// or gradient"). It moves so the eye finds it on a busy screen, and it
     /// stays up until it is cleared. Under Reduce Motion it holds still.
-    static func pointSquare(around rect: CGRect, in bounds: CGRect) -> CALayer {
-        let shape = CGPath(roundedRect: rect.insetBy(dx: -2, dy: -2), cornerWidth: 4, cornerHeight: 4, transform: nil)
-        let width: CGFloat = 3
+    /// `style` changes its shape, colours, motion and border (#3446).
+    static func pointSquare(around rect: CGRect, in bounds: CGRect, style: FocusStyle = FocusStyle()) -> CALayer {
+        let r = rect.insetBy(dx: -2, dy: -2)
+        let shape: CGPath
+        switch style.shape {
+        case "circle": shape = CGPath(ellipseIn: r, transform: nil)
+        case "rounded":
+            let c = min(16, min(r.width, r.height) * 0.25)
+            shape = CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)
+        default: shape = CGPath(roundedRect: r, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        }
+        let width = style.width
         let root = CALayer()
         root.frame = bounds
 
@@ -80,9 +123,9 @@ enum Brand {
         glow.frame = bounds
         glow.path = shape
         glow.fillColor = nil
-        glow.strokeColor = green.cgColor
+        glow.strokeColor = style.glow.cgColor
         glow.lineWidth = width
-        glow.shadowColor = green.cgColor
+        glow.shadowColor = style.glow.cgColor
         glow.shadowOffset = .zero
         glow.shadowOpacity = 0.9
         glow.shadowRadius = 3
@@ -106,18 +149,19 @@ enum Brand {
         gradient.frame = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
         gradient.endPoint = CGPoint(x: 0.5, y: 0)
-        gradient.colors = [rgb(0x16a34a), rgb(0x86efac), rgb(0x22c55e), rgb(0x15803d), rgb(0x16a34a)].map(\.cgColor)
+        gradient.colors = style.ring.map(\.cgColor)
         border.addSublayer(gradient)
         root.addSublayer(border)
 
-        if !reduceMotion {
+        if !reduceMotion && (style.animate == "spin" || style.animate == "both") {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = 0
             turn.toValue = -2 * Double.pi
             turn.duration = 2.4
             turn.repeatCount = .infinity
             gradient.add(turn, forKey: "turn")
-
+        }
+        if !reduceMotion && (style.animate == "pulse" || style.animate == "both") {
             let pulse = CABasicAnimation(keyPath: "shadowRadius")
             pulse.fromValue = 2
             pulse.toValue = 8

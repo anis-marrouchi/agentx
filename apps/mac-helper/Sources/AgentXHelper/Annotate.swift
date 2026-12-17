@@ -15,15 +15,22 @@ import AppKit
 ///   {"cmd":"shape","id":"road","kind":"line","points":[[100,700],[1200,640]]}
 ///   {"cmd":"shape","kind":"text","x":120,"y":40,"text":"Home","size":28}
 ///   {"cmd":"clear"}            every mark
+///   {"cmd":"shape","id":"penalty","kind":"focus","x":600,"y":300,"w":220,"h":60,
+///    "style":{"shape":"rounded","colors":["#8B5CF6","#EC4899"],"animate":"spin"},
+///    "label":"penalty λ‖w‖²","labelAt":"below","group":"l2"}
 ///   {"cmd":"clear","id":"sun"} one mark
+///   {"cmd":"clear","group":"l2"} every mark of a group
 ///   {"cmd":"share","on":true}  show the marks to screen capture (a recording
 ///                              or a screenshot that asks for them)
 ///   {"cmd":"ping"}             nothing; keeps an idle overlay alive
 ///
 /// Kinds: line, arrow (head at the last point), path (freehand), rect,
 /// ellipse, underline (under the rect), highlight (a marker wash over the
-/// rect), text (top-left at x, y). A shape with an id already drawn
-/// replaces it. `fade` seconds > 0 takes the mark away on its own.
+/// rect), focus (the animated square of `point`, `style` as there; #3446),
+/// text (top-left at x, y). rect, ellipse, highlight and focus take a
+/// `label`: its words sit beside the area in a small card, with a short
+/// arrow to it, on `labelAt` or the first side with room (above, below,
+/// right, left). A shape with an id already drawn replaces it. `fade` seconds > 0 takes the mark away on its own.
 ///
 /// Reports on stdout, one JSON object per line: {"event":"shown","id":…}
 /// once a mark is on screen, so its owner can time call to screen.
@@ -50,6 +57,56 @@ enum Annotate {
         let fill: Bool
         let text: String
         let size: CGFloat
+        let style: Brand.FocusStyle
+        let group: String
+        /// Tells a redrawn mark from the one it replaced (its focus layer).
+        let serial: Int
+        /// The label's card and its arrow, AppKit global; nil: no label.
+        let label: Label?
+    }
+
+    struct Label {
+        let text: NSAttributedString
+        let frame: CGRect
+        let from: CGPoint
+        let to: CGPoint
+    }
+
+    /// Where a label goes: on `side`, or the first side with room on the
+    /// display under the area. `rect` and the answer are AppKit global.
+    static func place(_ words: String, by rect: CGRect, side: String?) -> Label {
+        let text = NSAttributedString(string: words, attributes: [
+            .font: NSFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: Brand.text,
+        ])
+        let size = CGSize(width: ceil(text.size().width) + 16, height: ceil(text.size().height) + 8)
+        let gap: CGFloat = 28, edge: CGFloat = 4
+        let mid = CGPoint(x: rect.midX, y: rect.midY)
+        let screen = (NSScreen.screens.first { $0.frame.contains(mid) } ?? NSScreen.main)?.frame ?? rect
+        let room: [String: Bool] = [
+            "above": rect.maxY + gap + size.height <= screen.maxY - edge,
+            "below": rect.minY - gap - size.height >= screen.minY + edge,
+            "right": rect.maxX + gap + size.width <= screen.maxX - edge,
+            "left": rect.minX - gap - size.width >= screen.minX + edge,
+        ]
+        let chosen = side ?? ["above", "below", "right", "left"].first { room[$0] == true } ?? "above"
+        let clampX = { (x: CGFloat) in min(max(x, screen.minX + edge), screen.maxX - edge - size.width) }
+        let clampY = { (y: CGFloat) in min(max(y, screen.minY + edge), screen.maxY - edge - size.height) }
+        var frame: CGRect, from: CGPoint, to: CGPoint
+        switch chosen {
+        case "below":
+            frame = CGRect(origin: CGPoint(x: clampX(rect.midX - size.width / 2), y: rect.minY - gap - size.height), size: size)
+            from = CGPoint(x: frame.midX, y: frame.maxY); to = CGPoint(x: min(max(frame.midX, rect.minX + 6), rect.maxX - 6), y: rect.minY - 4)
+        case "right":
+            frame = CGRect(origin: CGPoint(x: rect.maxX + gap, y: clampY(rect.midY - size.height / 2)), size: size)
+            from = CGPoint(x: frame.minX, y: frame.midY); to = CGPoint(x: rect.maxX + 4, y: min(max(frame.midY, rect.minY + 6), rect.maxY - 6))
+        case "left":
+            frame = CGRect(origin: CGPoint(x: rect.minX - gap - size.width, y: clampY(rect.midY - size.height / 2)), size: size)
+            from = CGPoint(x: frame.maxX, y: frame.midY); to = CGPoint(x: rect.minX - 4, y: min(max(frame.midY, rect.minY + 6), rect.maxY - 6))
+        default:
+            frame = CGRect(origin: CGPoint(x: clampX(rect.midX - size.width / 2), y: rect.maxY + gap), size: size)
+            from = CGPoint(x: frame.midX, y: frame.minY); to = CGPoint(x: min(max(frame.midX, rect.minX + 6), rect.maxX - 6), y: rect.maxY + 4)
+        }
+        return Label(text: text, frame: frame, from: from, to: to)
     }
 
     static let named: [String: UInt32] = [
@@ -85,20 +142,58 @@ enum Annotate {
         }
         switch kind {
         case "line", "arrow", "path": if pts.count < 2 { return nil }
-        case "rect", "ellipse", "underline", "highlight": if rect.width <= 0 || rect.height <= 0 { return nil }
+        case "rect", "ellipse", "underline", "highlight", "focus": if rect.width <= 0 || rect.height <= 0 { return nil }
         case "text": if (o["text"] as? String ?? "").isEmpty || (num("x") == nil) { return nil }
         default: return nil
         }
+        let style = Brand.FocusStyle(o["style"])
+        let tint = kind == "focus" ? style.glow : color(o["color"])
+        let words = (o["label"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let side = (o["labelAt"] as? String).flatMap { ["above", "below", "left", "right"].contains($0) ? $0 : nil }
+        let label = !words.isEmpty && ["rect", "ellipse", "highlight", "focus"].contains(kind)
+            ? place(words, by: rect, side: side) : nil
         return Mark(id: o["id"] as? String ?? "m\(serial)", kind: kind, points: pts, rect: rect,
-                    color: color(o["color"]), width: max(1, min(40, num("width") ?? 4)),
+                    color: tint, width: max(1, min(40, num("width") ?? 4)),
                     fill: o["fill"] as? Bool ?? false, text: o["text"] as? String ?? "",
-                    size: max(8, min(200, num("size") ?? 24)))
+                    size: max(8, min(200, num("size") ?? 24)), style: style,
+                    group: o["group"] as? String ?? "", serial: serial, label: label)
     }
 
     /// One display's marks, drawn in its own coordinates.
     final class Canvas: NSView {
-        var marks: [Mark] = []
+        var marks: [Mark] = [] { didSet { syncFocus() } }
+        /// The animated focus marks, as layers above the drawing, by serial.
+        private var focus: [Int: CALayer] = [:]
+        /// Their own layer-hosting view above the drawing: sublayers added to
+        /// the drawn view's backing layer can take its drawing with them.
+        private lazy var focusHost: CALayer = {
+            let v = NSView(frame: bounds)
+            v.autoresizingMask = [.width, .height]
+            let l = CALayer()
+            v.layer = l
+            v.wantsLayer = true
+            addSubview(v)
+            return l
+        }()
         override var isFlipped: Bool { false }
+
+        /// Add the focus marks that are new, drop the ones that went: a
+        /// mark already up keeps turning instead of starting over.
+        private func syncFocus() {
+            guard let screen = window?.frame.origin else { return }
+            let live = Dictionary(uniqueKeysWithValues: marks.filter { $0.kind == "focus" }.map { ($0.serial, $0) })
+            for (serial, l) in focus where live[serial] == nil { l.removeFromSuperlayer(); focus[serial] = nil }
+            for (serial, m) in live where focus[serial] == nil {
+                let pad = 9 + m.style.width
+                let frame = m.rect.offsetBy(dx: -screen.x, dy: -screen.y).insetBy(dx: -pad, dy: -pad)
+                let bounds = CGRect(origin: .zero, size: frame.size)
+                let l = Brand.pointSquare(around: bounds.insetBy(dx: pad, dy: pad), in: bounds, style: m.style)
+                l.frame = frame
+                focusHost.addSublayer(l)
+                Brand.enter(l)
+                focus[serial] = l
+            }
+        }
 
         override func draw(_ dirtyRect: NSRect) {
             guard let screen = window?.frame.origin else { return }
@@ -140,7 +235,29 @@ enum Annotate {
                     s.draw(at: CGPoint(x: r.minX, y: r.minY - s.size().height))
                 default: break
                 }
+                if let label = m.label { draw(label, shift: shift, color: m.color) }
             }
+        }
+
+        /// A label: a small card with the words, and an arrow to the area.
+        private func draw(_ label: Label, shift: (CGPoint) -> CGPoint, color: NSColor) {
+            let a = shift(label.from), b = shift(label.to)
+            let line = NSBezierPath()
+            line.lineWidth = 2.5
+            line.lineCapStyle = .round
+            color.set()
+            line.move(to: a)
+            line.line(to: b)
+            line.stroke()
+            arrowHead(from: a, to: b, width: 2.5).fill()
+            let o = shift(label.frame.origin)
+            let card = NSBezierPath(roundedRect: CGRect(origin: o, size: label.frame.size), xRadius: 8, yRadius: 8)
+            Brand.surface.withAlphaComponent(0.95).setFill()
+            card.fill()
+            card.lineWidth = 2
+            color.setStroke()
+            card.stroke()
+            label.text.draw(at: CGPoint(x: o.x + 8, y: o.y + 4))
         }
 
         private func arrowHead(from a: CGPoint, to b: CGPoint, width: CGFloat) -> NSBezierPath {
@@ -219,7 +336,9 @@ enum Annotate {
                 }
             case "clear":
                 if let id = o["id"] as? String, !id.isEmpty { remove(id) }
-                else { fades.values.forEach { $0.cancel() }; fades = [:]; marks = [] }
+                else if let group = o["group"] as? String, !group.isEmpty {
+                    marks.filter { $0.group == group }.forEach { remove($0.id) }
+                } else { fades.values.forEach { $0.cancel() }; fades = [:]; marks = [] }
                 redraw()
             case "share":
                 shared = o["on"] as? Bool ?? false
