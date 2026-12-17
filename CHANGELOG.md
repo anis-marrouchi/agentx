@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.445.0](https://github.com/anis-marrouchi/agentx/compare/v0.444.1...v0.445.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** open, switch, minimize and quit apps by name ([#3413](https://github.com/anis-marrouchi/agentx/issues/3413)) ([#3471](https://github.com/anis-marrouchi/agentx/issues/3471)) ([30368bf](https://github.com/anis-marrouchi/agentx/commit/30368bf411578e8392e687254c9fe9148761e534))
+* **hub:** tasks show an open request's current plan step ([#3466](https://github.com/anis-marrouchi/agentx/issues/3466)) ([#3469](https://github.com/anis-marrouchi/agentx/issues/3469)) ([0de5e0c](https://github.com/anis-marrouchi/agentx/commit/0de5e0ca6cfdc831ee579a1cb34706f10cbadfa5))
+
 ## [0.444.1](https://github.com/anis-marrouchi/agentx/compare/v0.444.0...v0.444.1) (2026-12-17)
 
 
