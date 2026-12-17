@@ -1177,6 +1177,88 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(t.work).toBe("")
   })
 
+  it("starts the work when the brief's block ends, once, and logs the hand-off timings (#3410)", async () => {
+    const briefs: string[] = []
+    let endTalk: () => void = () => {}
+    const { s, orb, said, logs } = session({
+      talkModel: "claude-haiku-5-5",
+      ask: async (_a, _m, on) => {
+        on.onTextEnd?.() // a thinking block ends first: nothing to hand over
+        on.onText("On it. HANDOFF: open the page")
+        on.onTextEnd?.()
+        await new Promise<void>((r) => { endTalk = r })
+        return ""
+      },
+      work: async (_a, brief, _step, onMark) => {
+        briefs.push(brief)
+        onMark?.("ready"); onMark?.("tool"); onMark?.("computer"); onMark?.("computer")
+        return ""
+      },
+    })
+    await s.start()
+    talk(orb)
+    // The talk run is still going.
+    await until(() => logs.some((l) => l.includes("hand-off timings")))
+    expect(briefs).toEqual(["open the page"])
+    expect(logs.find((l) => l.includes("hand-off timings"))).toMatch(/from end of speech: handed off \d+ ms, agent process ready \d+ ms, first tool call \d+ ms, first computer action \d+ ms/)
+    endTalk()
+    await until(() => logs.some((l) => l.includes("timings after")))
+    expect(briefs).toHaveLength(1)
+    expect(said).toEqual(["On it."])
+  })
+
+  it("a cut-in after the hand-off, before any word is said, does not send the request again (#3410)", async () => {
+    const asks: string[] = []
+    const briefs: string[] = []
+    let n = 0
+    const { s, orb } = session({
+      talkModel: "claude-haiku-5-5",
+      transcribe: async () => (++n === 1 ? "open the page" : "and the budget"),
+      ask: async (_a, m, on, signal) => {
+        asks.push(m)
+        if (asks.length > 1) return "Okay."
+        on.onTextEnd?.()
+        // Handed over, then nothing said until the owner cuts in.
+        on.onText("HANDOFF: open the page")
+        on.onTextEnd?.()
+        await new Promise<void>((r) => signal.addEventListener("abort", () => r()))
+        throw new Error("aborted")
+      },
+      work: async (_a, brief) => { briefs.push(brief); return new Promise<string>(() => {}) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => briefs.length === 1)
+    talk(orb)
+    await until(() => asks.length === 2)
+    expect(asks[1]).not.toContain("open the page and the budget")
+    expect(asks[1].split("\n").pop()).toBe("and the budget")
+    expect(briefs).toEqual(["open the page"])
+  })
+
+  it("tells the text block's end and the work's first steps from the run's events (#3410)", async () => {
+    const tool = (name: string) => ({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", name } } })
+    const r = claudeVoiceRuns({
+      registry: {
+        execute: async (_task, _onDelta, _t, onEvent) => {
+          onEvent?.({ type: "system", subtype: "init" })
+          onEvent?.({ type: "stream_event", event: { type: "content_block_stop" } })
+          onEvent?.(tool("Read"))
+          onEvent?.(tool("mcp__agentx__agentx_computer"))
+          return { content: "" }
+        },
+        cancelChatTasks: () => 0,
+      },
+      append: () => "", owner: (c) => c, isQueued: () => false,
+    })
+    let ends = 0
+    await r.ask("a", "m", { onText: () => {}, onTool: () => {}, onTextEnd: () => ends++ }, new AbortController().signal)
+    expect(ends).toBe(1)
+    const marks: string[] = []
+    await r.work!("a", "brief", undefined, (m) => marks.push(m))
+    expect(marks).toEqual(["ready", "ready", "ready", "tool", "ready", "tool", "computer"])
+  })
+
   it("the spoken turn runs on the talk model; the brief is never said, runs as work, and its answer is said then told to the next turn", async () => {
     const asks: Array<{ m: string; model?: string }> = []
     const briefs: string[] = []
