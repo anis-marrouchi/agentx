@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.445.1](https://github.com/anis-marrouchi/agentx/compare/v0.445.0...v0.445.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** marks sit on their words; screenshot takes the app's whole window ([#3475](https://github.com/anis-marrouchi/agentx/issues/3475)) ([#3477](https://github.com/anis-marrouchi/agentx/issues/3477)) ([c99d153](https://github.com/anis-marrouchi/agentx/commit/c99d1536a4cf396f780dd04d9876e140e8f75d9b))
+
 ## [0.445.0](https://github.com/anis-marrouchi/agentx/compare/v0.444.1...v0.445.0) (2026-12-17)
 
 
