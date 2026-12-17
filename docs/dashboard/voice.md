@@ -1375,7 +1375,7 @@ To switch presence mode on:
 
 A control whose name says nothing, such as an icon button, is not recognised by the words. To have a small model also judge those steps, set the `screen-risk` [seat](../architecture/jev.md) to `active`. It can only add a question.
 
-**End a task sooner.** After an action, the planner is normally asked once more, only to say it is done. With the `screen-done` seat set to `active`, a small model looks at the control names on screen first. When it is sure the goal is met, the agent says "Done." and stops. The seat is off by default, and it sends the goal, what was done and the names of the controls on screen to its model. With `shadow`, it only records its answers.
+**End a task sooner.** After an action, the planner is normally asked once more, only to say it is done. With the `screen-done` seat set to `active`, a small model looks at the control names on screen first. When it is sure the goal is met, the agent says "Done." and stops. The seat is off by default, and it sends the goal, what was done and the names of the controls on screen to its model. That model is the TypeSafe decision model unless `decisions.seats.screen-done.backend` names another, because it has 0.8 s to answer. The `screen-risk` seat works the same way. With `shadow`, it only records its answers.
 
 **Excluded apps.** While one of these is in front, nothing is read for a lesson, clicked, typed or pressed. If a link opens one of them, the agent stops there. If it can't tell which app is in front, it presses no keys and opens nothing. The default is 1Password, Bitwarden, Keychain Access and Passwords. Your own list replaces it:
 

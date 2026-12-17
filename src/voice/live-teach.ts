@@ -524,7 +524,9 @@ export class LiveTeach {
     const acts = navigates || mayAct && (action === "key" ? !!plan.text : (action === "click" || action === "type") && !!rect)
     const say = () => plan.say ? speech.say({ voice: this.opts.speaker.voice, text: plan.say, agentId: this.opts.speaker.agentId, kind: "lesson" }) : Promise.resolve(true)
     if (acts) {
-      this.speaking = this.speaking.then(() => this.step === n && this.is("running") ? say() : true)
+      // A step that asks first says its question instead: "Sending it now"
+      // before "shall I?" is not true, and only delays the question.
+      this.speaking = this.speaking.then(() => this.step === n && this.is("running") && !this.asking ? say() : true)
     } else {
       await this.speaking
       await Promise.race([say(), this.poked()])

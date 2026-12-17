@@ -1,4 +1,4 @@
-import { getDecisionBackend } from "./backend"
+import { getDecisionBackend, listDecisionBackends } from "./backend"
 import { DecisionStore, type DecisionAction, type SeatMode } from "./store"
 import type { AnswersFor, Questions, StateValue } from "./types"
 
@@ -141,6 +141,17 @@ function ensureConfigured(): void {
   }
 }
 
+/** No decisions config: seats stay off, but one switched on by its env var
+ *  (a bench, a one-off run) must still find a backend to answer with
+ *  (#3382). A registry that already has backends, a test's mock or the
+ *  configured ones, is left as it is. Imported on use: `require` does not
+ *  exist under ESM, and ./index imports this module. */
+async function registerDefaultBackends(): Promise<void> {
+  if (listDecisionBackends().length) return
+  const { registerBuiltinDecisionBackends } = await import("./index")
+  registerBuiltinDecisionBackends()
+}
+
 export function decisionsRuntime(): DecisionsRuntime {
   return runtime
 }
@@ -203,6 +214,9 @@ export interface AskSeatOptions<Q extends Questions> {
   signal?: AbortSignal
   timeoutMs?: number
   backend?: string
+  /** The backend when neither the caller nor the config names one: a seat
+   *  with a short budget cannot wait for the default "local" model. */
+  fallbackBackend?: string
   model?: string
 }
 
@@ -259,10 +273,11 @@ export async function askSeat<Q extends Questions>(
   if (mode === "off") return null
 
   const settings = runtime.seats[seat] ?? { mode }
-  const backendName = opts.backend ?? settings.backend ?? runtime.defaultBackend
+  const backendName = opts.backend ?? settings.backend ?? opts.fallbackBackend ?? runtime.defaultBackend
   const started = Date.now()
 
   try {
+    await registerDefaultBackends()
     const backend = getDecisionBackend(backendName)
     const response = await backend.decide({
       state,

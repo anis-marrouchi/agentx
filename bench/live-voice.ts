@@ -15,7 +15,8 @@
  * 400 ms (the helper's 0.3 s point hold plus its 0.1 s click settle), and
  * speech 400 ms to start plus 65 ms per character (~15 characters a second).
  * When the safety gate asks before a send, delete, pay or post, the
- * listener says "yes" 300 ms after the question has been spoken.
+ * listener says "yes" 300 ms after the question has finished playing.
+ * AGENTX_DECISION_SEAT_SCREEN_DONE=active turns the done check on.
  *
  *   pnpm bench:voice                 # all three tasks, 3 runs each
  *   pnpm bench:voice --task form --runs 1
@@ -129,7 +130,14 @@ async function runOnce(task: string, warm: boolean): Promise<Run> {
   const deps: TeachDeps = {
     readScreen: async () => { await sleep(READ_MS); return view() },
     presence: NO_POINTER,
-    speech: { say: async (u: { text: string }) => { await sleep(speakMs(u.text)); return true }, cancel: () => {} } as any,
+    // The listener answers once the question has been heard, as a person
+    // would: it plays behind the lines still queued, so the time it was
+    // asked says nothing about when it ends.
+    speech: { say: async (u: { text: string }) => {
+      await sleep(speakMs(u.text))
+      if (u.text.endsWith("Say yes and I'll do it.")) setTimeout(() => t.door("yes"), 300)
+      return true
+    }, cancel: () => {} } as any,
     model,
     act: async (s) => {
       await sleep(ACT_MS)
@@ -144,7 +152,6 @@ async function runOnce(task: string, warm: boolean): Promise<Run> {
   t.on((e) => {
     if (process.argv.includes("--verbose")) console.error(`  ${sec(Date.now() - t0)} ${JSON.stringify(e)}`)
     if (e.type === "step" && e.planMs !== undefined) planMs.push(e.planMs)
-    if (e.type === "step" && e.action === "wait_for_user" && e.say?.endsWith("Say yes and I'll do it.")) setTimeout(() => t.door("yes"), speakMs(e.say) + 300)
     if (e.type === "end") end = e.reason
   })
   await t.run()
