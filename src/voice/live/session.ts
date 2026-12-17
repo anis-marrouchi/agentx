@@ -451,7 +451,8 @@ export class LiveSession {
   private async drain(): Promise<void> {
     try {
       while (this.parts.length && !this.ended) {
-        await this.floorFree(this.parts[0].task)
+        // Gemini takes a result without cutting itself (#3476).
+        if (!("ownsFloor" in this.q)) await this.floorFree(this.parts[0].task)
         if (this.ended) break
         const p = this.parts.shift()!
         let content = p.content
