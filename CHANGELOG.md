@@ -2,6 +2,27 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.443.0](https://github.com/anis-marrouchi/agentx/compare/v0.442.2...v0.443.0) (2026-12-17)
+
+
+### Features
+
+* **voice:** Gemini Live Duplex 1 as an opt-in live talk engine ([#3451](https://github.com/anis-marrouchi/agentx/issues/3451)) ([7c534c6](https://github.com/anis-marrouchi/agentx/commit/7c534c69c15ef6e2f56f58229181b0bd15aabe38))
+
+
+### Bug Fixes
+
+* **voice:** keep work requests out of on-screen act sessions ([#3406](https://github.com/anis-marrouchi/agentx/issues/3406)) ([66ae828](https://github.com/anis-marrouchi/agentx/commit/66ae8281b3b988b4199fc83e9d958e6216d79b6b)), closes [#3405](https://github.com/anis-marrouchi/agentx/issues/3405)
+
+
+### Performance Improvements
+
+* **voice:** a lesson ends at its last action, not after its voice ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3440](https://github.com/anis-marrouchi/agentx/issues/3440)) ([f7d2656](https://github.com/anis-marrouchi/agentx/commit/f7d265645fbe4a8d7ca203e971c25619f881e63d))
+* **voice:** cap each cloud speech-to-text try at 10 s in a live talk ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3455](https://github.com/anis-marrouchi/agentx/issues/3455)) ([2bffad1](https://github.com/anis-marrouchi/agentx/commit/2bffad10cc204bf776a1294bfc8372b04fb2cfb9))
+* **voice:** next step uses the settle's last read ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3443](https://github.com/anis-marrouchi/agentx/issues/3443)) ([cc0e60e](https://github.com/anis-marrouchi/agentx/commit/cc0e60ea9f7ae488377e7f8448ba07412d9638e8))
+* **voice:** no click right before typing into the same field ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3441](https://github.com/anis-marrouchi/agentx/issues/3441)) ([ac9080d](https://github.com/anis-marrouchi/agentx/commit/ac9080de723216fbbb175565ee6c4d1b88449566))
+* **voice:** shorter confirm question ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3442](https://github.com/anis-marrouchi/agentx/issues/3442)) ([b453b74](https://github.com/anis-marrouchi/agentx/commit/b453b7417eaa99f728c5619ca19b25f74bf00fff))
+
 ## [0.442.2](https://github.com/anis-marrouchi/agentx/compare/v0.442.1...v0.442.2) (2026-12-17)
 
 
