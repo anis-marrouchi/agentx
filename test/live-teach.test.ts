@@ -179,6 +179,8 @@ describe("LiveTeach", () => {
     const act = deps.act
     deps.act = async (a) => { order.push("click"); return act(a) }
     await s.t.run()
+    // The lesson ends at its last action; its closing line plays on.
+    await (s.t as any).speaking
     expect(order).toEqual([
       "click", "start Click New to start a note.", "end Click New to start a note.",
       "start There's your note.", "end There's your note.",
@@ -531,15 +533,16 @@ describe("LiveTeach", () => {
   })
 
   it.each(["Okay, stop now.", "please stop", "stop it"])("a spoken stop with filler ends the lesson in code: %s", async (words) => {
-    const s = setup("act", [STEP1, "TARGET: 1\nACTION: click\nSAY: I'll click New now.", DONE], { speakMs: 200, actionsAllowed: true })
+    // The lesson ends at its last action, so the stop comes right after the first one.
+    const s = setup("act", [STEP1, "TARGET: 1\nACTION: click\nSAY: I'll click New now.", DONE], { speakMs: 200, planMs: 20, actionsAllowed: true })
     const events: any[] = []
     s.t.on((e) => events.push(e))
     const run = s.t.run()
-    await sleep(40)
+    while (!s.acted.length) await sleep(1)
     s.t.hush()
     s.t.door(words)
     await run
-    expect(events.at(-1)).toEqual({ type: "end", reason: "stopped by the listener" })
+    expect(events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "stopped by the listener" })
     // The planner never saw the words, so nothing was clicked after them:
     // the clicks are those made before the stop (acting does not wait for
     // the spoken line, so step 2's may be among them).
@@ -887,7 +890,7 @@ describe("screen-done check (#3382)", () => {
 })
 
 describe("screen-done check after a batch (#3382)", () => {
-  it("says Done. only after the batch's lines have played", async () => {
+  it("says Done. after the line playing, drops the rest of the queue and does not wait for it", async () => {
     const step = (target: string, say: string, keys = "") => `TARGET: ${target}\nACTION: ${keys ? "key" : "click"}\n${keys ? `TEXT: ${keys}\n` : ""}SAY: ${say}\n`
     const s = setup("act", [step("1", "First line.") + step("none", "Second line.", "tab")], { actionsAllowed: true, speakMs: 40 })
     const view = fakeApp().view()
@@ -895,6 +898,8 @@ describe("screen-done check after a batch (#3382)", () => {
     ;(s.t as any).deps.done = async () => true
     await s.t.run()
     expect(s.acted).toEqual(["click New", "key tab"])
-    expect(s.said).toEqual(["First line.", "Second line.", "Done."])
+    expect(s.said).toEqual(["First line."])
+    await (s.t as any).speaking
+    expect(s.said).toEqual(["First line.", "Done."])
   })
 })
