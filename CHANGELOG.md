@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.440.0](https://github.com/anis-marrouchi/agentx/compare/v0.439.1...v0.440.0) (2026-12-17)
+
+
+### Features
+
+* **voice:** start handed-over work earlier and log hand-off timings ([#3425](https://github.com/anis-marrouchi/agentx/issues/3425)) ([b3df00c](https://github.com/anis-marrouchi/agentx/commit/b3df00cfe6034937c1300c897bae0fd03171a671))
+
 ## [0.439.1](https://github.com/anis-marrouchi/agentx/compare/v0.439.0...v0.439.1) (2026-12-17)
 
 
