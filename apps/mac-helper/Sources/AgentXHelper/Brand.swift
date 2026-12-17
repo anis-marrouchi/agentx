@@ -1,94 +1,102 @@
 import AppKit
 
-/// Acme design tokens, transcribed for AppKit.
+/// The Hub's tokens (`src/daemon/ui/tokens.ts`), transcribed for AppKit, so
+/// the cursor and its bubble look like the app they come from (#3397).
 ///
-/// Copied from the design system's `tokens/` rather than eyeballed, so the
-/// widget belongs to the same product as example.com instead of merely
-/// looking tidy. Two rules from that system shape most of what follows:
-///
-///   - Mono is UPPERCASE with 0.06–0.08em tracking, and is reserved for
-///     eyebrows, status and meta. Body stays sentence case.
-///   - No emoji, ever. Texture comes from Unicode punctuation — · → ● ✓ —
-///     and from a single accent colour, not from decoration.
-///
-/// System colours were the obvious default and the wrong one: .systemRed
-/// and .systemGreen are macOS's voice, not Acme's, and they shift under
-/// the user's accent-colour setting.
+/// One AgentX blue for the arrow, the highlight and the badge; neutral
+/// surfaces; light or dark as the Mac is; sentence case; no emoji.
 enum Brand {
 
-    // Teal accent and deep blue primary — the two colours the whole
-    // identity rests on.
-    static let accent = NSColor(srgbRed: 0.078, green: 0.722, blue: 0.651, alpha: 1)      // #14b8a6
-    static let accentDeep = NSColor(srgbRed: 0.059, green: 0.463, blue: 0.431, alpha: 1)  // #0f766e
-    static let primary = NSColor(srgbRed: 0.118, green: 0.227, blue: 0.541, alpha: 1)     // #1e3a8a
-    static let primaryBright = NSColor(srgbRed: 0.114, green: 0.306, blue: 0.847, alpha: 1) // #1d4ed8
+    /// Read from defaults rather than `NSApp`: the one-shot verbs run no
+    /// app, and `-AppleInterfaceStyle Dark` on the command line forces it.
+    static var dark: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
 
-    static let ink = NSColor(srgbRed: 0.043, green: 0.078, blue: 0.075, alpha: 1)         // #0b1413
-    static let paper = NSColor(srgbRed: 0.980, green: 0.980, blue: 0.976, alpha: 1)       // #fafaf9
+    private static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+                blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+    }
 
-    /// Amber and rose for states the palette has no token for. Muted to
-    /// sit beside the teal rather than fight it.
-    static let warn = NSColor(srgbRed: 0.851, green: 0.596, blue: 0.180, alpha: 1)
-    static let alert = NSColor(srgbRed: 0.804, green: 0.400, blue: 0.376, alpha: 1)
+    static var accent: NSColor { dark ? rgb(0x4d94ff) : rgb(0x1f66e5) }        // --ax-blue
+    static var onAccent: NSColor { dark ? rgb(0x0a0a0a) : rgb(0xffffff) }      // --ax-on-accent
+    static var surface: NSColor { dark ? rgb(0x171717) : rgb(0xffffff) }       // --ax-surface
+    static var hairline: NSColor { dark ? rgb(0xffffff, 0.08) : rgb(0xe5e5e5) } // --ax-border
+    static var text: NSColor { dark ? rgb(0xf0f0f0) : rgb(0x0a0a0a) }          // --ax-text
+    static var muted: NSColor { dark ? rgb(0xacacac) : rgb(0x696969) }         // --ax-muted
+    static var ring: NSColor { dark ? rgb(0x4d94ff) : rgb(0x2979ff) }          // --ax-ring
+    static var warn: NSColor { dark ? rgb(0xfbbf24) : rgb(0xf59e0b) }          // --ax-amber
 
     enum Radius {
-        static let sm: CGFloat = 6
-        static let base: CGFloat = 10
-        static let md: CGFloat = 12
-        static let lg: CGFloat = 18
-        static let pill: CGFloat = 999
+        static let base: CGFloat = 10   // --ax-radius
     }
 
-    /// `--nq-ease` — the single easing curve the system uses everywhere.
-    static let ease = CAMediaTimingFunction(controlPoints: 0.65, 0, 0.35, 1)
-    static let durFast: CFTimeInterval = 0.15
+    /// The widest a line of bubble text runs; the card is this plus padding.
+    static let textWidth: CGFloat = 220
 
-    // MARK: Overlay look (orca-design motion.md, tokens.md)
+    // MARK: Motion (orca-design motion.md): a 150 ms fade.
 
-    /// Enter: ease-out, quick to arrive and soft to settle. Exit: ease-in,
-    /// about a fifth shorter, so the thing leaves without a tail.
     static let easeOut = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
     static let easeIn = CAMediaTimingFunction(controlPoints: 0.7, 0, 0.84, 0)
-    static let durEnter: CFTimeInterval = 0.2
-    static let durExit: CFTimeInterval = 0.16
+    static let durEnter: CFTimeInterval = 0.15
+    static let durExit: CFTimeInterval = 0.12
 
-    /// macOS Reduce Motion: no scale, rise or pulse; short fades only.
+    /// macOS Reduce Motion: no glide, scale or rise; short fades only.
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    /// The quiet surface overlay chrome sits on: Orca's dark popover
-    /// (#171717), with a white hairline. Reads on light and dark wallpaper.
-    static let surface = NSColor(srgbRed: 0.090, green: 0.090, blue: 0.090, alpha: 0.94)
-    static let hairline = NSColor.white.withAlphaComponent(0.12)
-
-    /// Lift a layer off the screen: Orca's floating shadow.
-    static func float(_ layer: CALayer?) {
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.22
-        layer?.shadowRadius = 10
-        layer?.shadowOffset = CGSize(width: 0, height: -4)
+    static func body(size: CGFloat = 12, weight: NSFont.Weight = .regular) -> NSFont {
+        NSFont.systemFont(ofSize: size, weight: weight)
     }
 
-    /// A target highlight: a 1px accent hairline, a faint fill and a soft
-    /// glow of the same accent. No dashes, no second outline.
-    static func halo(_ path: CGPath, color: NSColor, in bounds: CGRect) -> CAShapeLayer {
+    // MARK: Shapes
+
+    /// The Hub's focus ring around a target: 2px of the ring colour at 60%
+    /// strength. No glow, no fill, no dashes.
+    static func focusRing(around rect: CGRect, in bounds: CGRect) -> CAShapeLayer {
         let l = CAShapeLayer()
         // Scale about the target, not the layer's corner.
         l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         l.frame = bounds
-        l.path = path
-        l.fillColor = color.withAlphaComponent(0.07).cgColor
-        l.strokeColor = color.withAlphaComponent(0.95).cgColor
-        l.lineWidth = 1
-        l.shadowColor = color.cgColor
-        l.shadowOpacity = 0.6
-        l.shadowRadius = 8
-        l.shadowOffset = .zero
+        l.path = CGPath(roundedRect: rect.insetBy(dx: -2, dy: -2),
+                        cornerWidth: Radius.base, cornerHeight: Radius.base, transform: nil)
+        l.fillColor = nil
+        l.strokeColor = ring.withAlphaComponent(0.6).cgColor
+        l.lineWidth = 2
         return l
     }
 
-    /// Ease a layer in from 95% (Emil Kowalski: never from 0), or only
-    /// fade it under Reduce Motion. `delay` is from now.
-    static func enter(_ layer: CALayer, delay: CFTimeInterval = 0, rise: CGFloat = 0) {
+    /// A small popover card holding one line: the point label and the
+    /// typing, key and scroll chips. Arabic aligns right by itself.
+    static func chip(_ text: String) -> NSView {
+        let field = NSTextField(labelWithString: text)
+        field.font = body()
+        field.textColor = Brand.text
+        field.lineBreakMode = .byTruncatingTail
+        field.alignment = .natural
+        field.sizeToFit()
+        let w = min(textWidth, ceil(field.frame.width)), h = ceil(field.frame.height)
+        field.frame = NSRect(x: 10, y: 4, width: w, height: h)
+        let card = NSView(frame: NSRect(x: 0, y: 0, width: w + 20, height: h + 8))
+        card.wantsLayer = true
+        card.layer?.backgroundColor = surface.cgColor
+        card.layer?.cornerRadius = Radius.base
+        card.layer?.borderWidth = 1
+        card.layer?.borderColor = hairline.cgColor
+        float(card.layer)
+        card.addSubview(field)
+        return card
+    }
+
+    /// Lift a layer off the screen: a light popover shadow, so the card
+    /// floats without weighing on what it points at (#3407).
+    static func float(_ layer: CALayer?) {
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = dark ? 0.45 : 0.12
+        layer?.shadowRadius = 6
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+    }
+
+    /// Ease a layer in from 95% (never from 0), or only fade it under
+    /// Reduce Motion. `delay` is from now.
+    static func enter(_ layer: CALayer, delay: CFTimeInterval = 0) {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0; fade.toValue = 1
         var parts: [CAAnimation] = [fade]
@@ -96,36 +104,13 @@ enum Brand {
             let scale = CABasicAnimation(keyPath: "transform.scale")
             scale.fromValue = 0.95; scale.toValue = 1
             parts.append(scale)
-            if rise != 0 {
-                let move = CABasicAnimation(keyPath: "position.y")
-                move.fromValue = layer.position.y - rise; move.toValue = layer.position.y
-                parts.append(move)
-            }
         }
         let group = CAAnimationGroup()
         group.animations = parts
-        group.duration = reduceMotion ? durFast : durEnter
+        group.duration = durEnter
         group.timingFunction = easeOut
         group.beginTime = CACurrentMediaTime() + delay
         group.fillMode = .backwards
         layer.add(group, forKey: "enter")
-    }
-
-    /// Meta type: mono, uppercase, tracked. Eyebrows and status only.
-    static func meta(size: CGFloat = 10.5) -> [NSAttributedString.Key: Any] {
-        [
-            .font: NSFont.monospacedSystemFont(ofSize: size, weight: .semibold),
-            .kern: size * 0.07,
-        ]
-    }
-
-    static func metaString(_ text: String, size: CGFloat = 10.5, color: NSColor) -> NSAttributedString {
-        var attrs = meta(size: size)
-        attrs[.foregroundColor] = color
-        return NSAttributedString(string: text.uppercased(), attributes: attrs)
-    }
-
-    static func body(size: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSFont {
-        NSFont.systemFont(ofSize: size, weight: weight)
     }
 }

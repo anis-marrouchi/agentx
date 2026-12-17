@@ -42,6 +42,26 @@ enum Focus {
         "tweeter", "message", "commentaire",
     ]
 
+    /// Typed text as the screen may show it: itself only in a single-line
+    /// field that is not secure, dots anywhere else. A terminal's password
+    /// prompt cannot be told apart from its other text (it is a text area),
+    /// so whatever we cannot be sure of is dotted.
+    static func shown(_ text: String) -> String {
+        if let app = NSWorkspace.shared.frontmostApplication {
+            var ref: CFTypeRef?
+            let axApp = AXUIElementCreateApplication(app.processIdentifier)
+            if AXUIElementCopyAttributeValue(axApp, kAXFocusedUIElementAttribute as CFString, &ref) == .success,
+               CFGetTypeID(ref) == AXUIElementGetTypeID() {
+                let element = unsafeBitCast(ref, to: AXUIElement.self)
+                if ["AXTextField", "AXSearchField", "AXComboBox"].contains(string(element, kAXRoleAttribute) ?? ""),
+                   string(element, kAXSubroleAttribute) != kAXSecureTextFieldSubrole {
+                    return text
+                }
+            }
+        }
+        return String(repeating: "•", count: min(text.count, 12))
+    }
+
     static func current() -> Focused? {
         // Ask the frontmost application directly, the way AXTree does.
         //

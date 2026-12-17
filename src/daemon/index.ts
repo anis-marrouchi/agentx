@@ -356,7 +356,7 @@ import { handleGuide, isGuidePath } from "@/daemon/voice-guide-api"
 import { handleFloor, isFloorPath } from "@/daemon/voice-floor-api"
 import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
-import { handleComputer, isComputerPath } from "@/daemon/computer-api"
+import { handleComputer, isComputerPath, speakPointed } from "@/daemon/computer-api"
 import { openOnScreen, readFront } from "@/computer-use/act"
 import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { helperAct } from "@/voice/live-teach-screen"
@@ -7091,6 +7091,10 @@ export class AgentXDaemon {
             return f.held && f.agentId !== id ? f.holder ?? "someone" : null
           },
           pointer: (id) => this.voiceTalk.presence.pointer(id),
+          speak: (id, line) => speakPointed(id, line, {
+            talks: () => this.voiceLive?.talks() ?? [],
+            talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
+          }),
           read: readFront,
           scroll: (text, rect) => helperAct({ action: "scroll", text, rect }).then((r) => r.error),
           open: (target) => openOnScreen(target),

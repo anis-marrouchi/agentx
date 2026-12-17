@@ -50,7 +50,7 @@ enum HUD {
             blur.blendingMode = .behindWindow
             blur.state = .active
             blur.wantsLayer = true
-            blur.layer?.cornerRadius = Brand.Radius.lg
+            blur.layer?.cornerRadius = Brand.Radius.base
             blur.layer?.masksToBounds = true
             blur.autoresizingMask = [.width, .height]
             contentView = blur
@@ -61,8 +61,7 @@ enum HUD {
             blur.addSubview(dot)
 
             titleField.frame = NSRect(x: 38, y: 58, width: 400, height: 18)
-            // Eyebrow: mono, uppercase, tracked — "STEP 2 OF 9".
-            titleField.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
+            titleField.font = Brand.body(size: 12, weight: .medium)
             titleField.textColor = .secondaryLabelColor
             blur.addSubview(titleField)
 
@@ -114,16 +113,6 @@ enum HUD {
         override var canBecomeKey: Bool { false }
     }
 
-    // Teal for the agent acting on the screen, blue while it speaks,
-    // amber when it is blocked. One accent family, not a traffic light.
-    private static let colours: [String: NSColor] = [
-        "talking": Brand.primaryBright,
-        "pointing": Brand.accent,
-        "typing": Brand.accentDeep,
-        "waiting": Brand.warn,
-        "done": Brand.accent,
-    ]
-
     /// Read update lines until stdin closes.
     static func run() {
         let app = NSApplication.shared
@@ -144,8 +133,7 @@ enum HUD {
                 else { continue }
                 DispatchQueue.main.async {
                     if let t = obj["title"] as? String {
-                        window.titleField.attributedStringValue =
-                            Brand.metaString(t, size: 10, color: .secondaryLabelColor)
+                        window.titleField.stringValue = t
                     }
                     if let b = obj["body"] as? String { window.bodyField.stringValue = b }
                     if let a = obj["avoid"] as? [String: Any],
@@ -156,12 +144,8 @@ enum HUD {
                         window.moveToDefault()
                     }
                     let state = (obj["state"] as? String) ?? "talking"
-                    let c = colours[state] ?? Brand.primaryBright
-                    window.dot.layer?.backgroundColor = c.cgColor
-                    window.dot.layer?.shadowColor = c.cgColor
-                    window.dot.layer?.shadowOpacity = 0.6
-                    window.dot.layer?.shadowRadius = 5
-                    window.dot.layer?.shadowOffset = .zero
+                    // The accent, or amber while it is blocked on the person.
+                    window.dot.layer?.backgroundColor = (state == "waiting" ? Brand.warn : Brand.accent).cgColor
                 }
             }
             // EOF: the lesson ended.

@@ -221,7 +221,9 @@ case "type":
             fail("refusing to type: focus looks like a compose or send field (\(f.role) \"\(f.label)\") — pass --force only if publishing is intended")
         }
     }
+    let typing = args.contains("--quiet") ? nil : Pointer.chip("Typing \(Focus.shown(text))")
     Typer.type(text, wpm: Double(flag("wpm") ?? "") ?? 260)
+    typing?.close()
     FileHandle.standardOutput.write(#"{"ok":true,"typed":true}"#.data(using: .utf8)!)
 
 case "key":
@@ -232,7 +234,12 @@ case "key":
         fail("refusing to press \(name): focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
     }
     let mods = (flag("mod") ?? "").split(separator: "+").map(String.init)
+    // A lone letter or digit is typing, so it is dotted like typing.
+    let key = name.count == 1 && mods.isEmpty ? Focus.shown(name) : name.prefix(1).uppercased() + name.dropFirst()
+    let pressing = args.contains("--quiet")
+        ? nil : Pointer.chip((mods.map { $0.prefix(1).uppercased() + $0.dropFirst() } + [key]).joined(separator: " + "))
     guard Typer.press(name, modifiers: mods) else { fail("unknown key \"\(name)\"") }
+    pressing?.close(after: 0.35)
     FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
 
 case "click":
@@ -290,9 +297,12 @@ case "click":
         (try? JSONSerialization.data(withJSONObject: payload)) ?? Data())
 
 case "scroll":
-    Typer.scroll(dx: Int32(flag("dx") ?? "0") ?? 0,
-                 dy: Int32(flag("dy") ?? "0") ?? 0,
-                 steps: Int(flag("steps") ?? "10") ?? 10)
+    let dx = Int32(flag("dx") ?? "0") ?? 0, dy = Int32(flag("dy") ?? "0") ?? 0
+    // Negative is down and right, as the wheel reports it.
+    let way = abs(dy) >= abs(dx) ? (dy < 0 ? "down" : "up") : (dx < 0 ? "right" : "left")
+    let scrolling = args.contains("--quiet") ? nil : Pointer.chip("Scrolling \(way)")
+    Typer.scroll(dx: dx, dy: dy, steps: Int(flag("steps") ?? "10") ?? 10)
+    scrolling?.close(after: 0.35)
     FileHandle.standardOutput.write(#"{"ok":true,"scrolled":true}"#.data(using: .utf8)!)
 
 case "drag":
@@ -310,8 +320,10 @@ case "hud":
 case "presence":
     // Long-lived: the agent's own drawn cursor. Never moves the real mouse.
     let name = flag("name") ?? "Agent"
+    // `--color` is still sent (the orb uses the agent's colour); the pointer
+    // is AgentX blue for every agent.
     Presence.run(name: name, initial: flag("initial") ?? String(name.prefix(1)).uppercased(),
-                 colorHex: flag("color"), parent: flag("parent").flatMap { pid_t($0) },
+                 parent: flag("parent").flatMap { pid_t($0) },
                  idle: flag("idle").flatMap { TimeInterval($0) } ?? 60,
                  posFile: flag("pos-file"), tagOnly: args.contains("--tag-only"),
                  rest: flag("rest").flatMap { TimeInterval($0) } ?? 0)
