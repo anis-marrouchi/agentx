@@ -21,6 +21,7 @@ import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/provide
 import { providerKey } from "@/voice/providers/keys"
 import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
+import { ProgressFeed } from "@/voice/live/work-progress"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 
 /** A talk on /voice/live, whichever engine runs it. */
@@ -266,6 +267,8 @@ export function claudeVoiceRuns(o: {
   return {
     ask: async (agent, message, on, signal, opts) => {
       let started = false
+      // Its steps as they land, for a Gemini talk's hand-over (#3476).
+      const feed = on.onProgress ? new ProgressFeed(on.onProgress) : null
       const r = await o.registry.execute({
         agentId: agent, message,
         // A talk model talks and hands real work over (#2902).
@@ -279,9 +282,10 @@ export function claudeVoiceRuns(o: {
         // the agent's other runs nor the work it handed over (#2902 step 5:
         // a turn waited 48 s behind handed-over work in the one extra slot).
         liveTalk: true,
-      }, on.onText, undefined, (event) => {
+      }, feed ? (d) => { feed.delta(d); on.onText(d) } : on.onText, undefined, (event) => {
         // The first event of the run: the steps before it and the process are done.
         if (!started) { started = true; on.onStart?.() }
+        feed?.event(event)
         if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined)
         const e = event as { type?: string; parent_tool_use_id?: string; event?: { type?: string } }
         if (e.type === "stream_event" && !e.parent_tool_use_id && e.event?.type === "content_block_stop") on.onTextEnd?.()
@@ -294,13 +298,16 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep, onMark) => {
+    work: async (agent, brief, onStep, onMark, onProgress) => {
+      // Its steps as they land, said by the voice while it works (#3476).
+      const feed = onProgress ? new ProgressFeed(onProgress) : null
       const r = await o.registry.execute({
         agentId: agent, message: brief,
         systemPromptAppend: o.append(agent),
         context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
         extraSlot: true,
-      }, undefined, undefined, (event) => {
+      }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
+        feed?.event(event)
         // Its steps, so a talk turn meanwhile can say where it is (#2902).
         // Its first event: the queue and the process are behind it (#3410).
         onMark?.("ready")

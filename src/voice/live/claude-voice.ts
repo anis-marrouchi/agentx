@@ -56,6 +56,7 @@ import { SentenceCutter, speakable } from "../sentences"
 import { isLiveNoise } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
 import type { Addressable } from "../address"
+import { progressLine, progressLog, type WorkProgress } from "./work-progress"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -87,6 +88,9 @@ export const FILLER_LINES: readonly string[] = [
   "Hold on, I'm on it.",
   "Just a moment.",
 ]
+
+/** Most pieces of handed-over work's own text waiting to be said (#3476). */
+const PROGRESS_TEXTS_MAX = 3
 
 /** Starts the line a talk model writes to hand real work over (#2902). */
 export const HANDOFF = "HANDOFF:"
@@ -197,14 +201,15 @@ export interface ClaudeVoiceDeps {
    *  plain words when known (#2838), `onRead` the tokens the run read
    *  (input and cache, #2902), `onTextEnd` each time a block of the answer
    *  is complete (#3410). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void }, signal: AbortSignal, opts?: { model?: string }) => Promise<string>
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal, opts?: { model?: string }) => Promise<string>
   /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
   talkModel?: string
   /** Runs handed-over work on the agent's own model, outside the talk's
    *  chat; resolves with its answer (#2902). `onStep` gets each step it
    *  takes, in plain words, while it runs, `onMark` the steps its timings
-   *  line reports (#3410). */
-  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void) => Promise<string>
+   *  line reports (#3410), `onProgress` each step started or finished and
+   *  the text it wrote before a step, to say while it works (#3476). */
+  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -283,6 +288,9 @@ export class ClaudeVoiceSession {
   private results: Array<{ agent: string; text: string }> = []
   /** Handed-over work still running, by the turn that handed it over. */
   private running = new Map<number, { agent: string; brief: string; at: number; doing?: string }>()
+  /** Steps of handed-over work waiting for the voice to be free (#3476). */
+  private progressLines: Array<{ n: number; agent: string; line: string; step: boolean; at: number }> = []
+  private progressSaying = false
   /** Agents that joined the talk, by id (#3075). */
   private guests = new Map<string, VoiceGuest>()
   /** What was said, while guests are in, so each agent hears what it missed. */
@@ -873,13 +881,16 @@ export class ClaudeVoiceSession {
     let answer: string
     const job: { agent: string; brief: string; at: number; doing?: string } = { agent, brief, at }
     this.running.set(n, job)
+    const progress = (p: WorkProgress): void => this.workProgress(n, agent, at, p)
     try {
-      answer = (await this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from })).trim()
+      answer = (await this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress)).trim()
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work failed after ${this.now() - at} ms: ${String(e?.message ?? e).slice(0, 160)}`)
       answer = "Sorry, the work I started failed. Ask me again."
     } finally {
       this.running.delete(n)
+      // Steps not said yet are stale: the answer comes next.
+      this.progressLines = this.progressLines.filter((l) => l.n !== n)
       this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}`)
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
@@ -901,6 +912,48 @@ export class ClaudeVoiceSession {
       if (line) await this.say(t, line)
     }
     if (this.turn === t) this.turn = null
+  }
+
+  /** A step of handed-over work landed (#3476, Anis 12-17: "the stream of
+   *  the agent response while it's acting"): logged, shown on the pill, and
+   *  said once the voice is free. A newer step replaces one not said yet,
+   *  so the voice never falls behind the work; a finished step is said
+   *  only when it failed. */
+  private workProgress(n: number, agent: string, at: number, p: WorkProgress): void {
+    if (this.ended || this.detached || !this.running.has(n)) return
+    this.d.log(`[voice-live] ${this.id} turn ${n} work step +${this.now() - at} ms: ${progressLog(p)}`)
+    if (p.kind === "step") this.text({ type: "working", tasks: this.running.size, doing: p.doing })
+    if (p.kind === "done" && !p.failed) return
+    const line = speakable(progressLine(p))
+    if (!line) return
+    const step = p.kind !== "text"
+    if (step) this.progressLines = this.progressLines.filter((l) => !(l.n === n && l.step))
+    this.progressLines.push({ n, agent, line, step, at: this.now() })
+    // Text piles up only while the voice is busy: the newest few are kept.
+    const texts = this.progressLines.filter((l) => !l.step)
+    if (texts.length > PROGRESS_TEXTS_MAX) this.progressLines = this.progressLines.filter((l) => l.step || texts.indexOf(l) >= texts.length - PROGRESS_TEXTS_MAX)
+    void this.sayProgress()
+  }
+
+  /** Says waiting steps one by one, each when no turn runs and the voice is quiet. */
+  private async sayProgress(): Promise<void> {
+    if (this.progressSaying) return
+    this.progressSaying = true
+    try {
+      while (this.progressLines.length && !this.ended && !this.detached) {
+        if (this.turn || this.playing) { await new Promise((r) => setTimeout(r, HOLD_POLL_MS)); continue }
+        const l = this.progressLines.shift()!
+        if (!this.running.has(l.n)) continue
+        const t: Turn = { n: l.n, agent: l.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+        this.turn = t
+        this.d.log(`[voice-live] ${this.id} turn ${l.n} work step said ${this.now() - l.at} ms after it landed`)
+        // A step line is like a filler: the pill shows the step, not the words.
+        await this.say(t, l.line, undefined, l.step)
+        if (this.turn === t) this.turn = null
+      }
+    } finally {
+      this.progressSaying = false
+    }
   }
 
   /** Waits while the person speaks, or what they just said is still being
