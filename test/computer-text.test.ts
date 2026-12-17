@@ -1,23 +1,24 @@
 import { describe, it, expect } from "vitest"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../src/daemon/computer-api"
-import { firstWordAim, parseZoom, sameWords, ZOOM_KEYS, ZOOM_MENU } from "../src/computer-use/text"
+import { firstWordAim, notText, parseZoom, sameWords, ZOOM_KEYS, ZOOM_MENU, type Hit } from "../src/computer-use/text"
 import type { Presence } from "../src/voice/presence"
 
 // Zoom and text selection (#3416), in the three apps the issue names.
 
 const LINE = "The quick brown fox jumps over the lazy dog."
 // Each app shows the line at its own place; OCR gives one rect per line.
-const APPS: Record<string, { menu: string | null; at: { x: number; y: number } }> = {
-  "Google Chrome": { menu: "View > Zoom In", at: { x: 220, y: 340 } },
-  Notes: { menu: "View > Zoom In", at: { x: 480, y: 160 } },
-  TextEdit: { menu: "View > Zoom In", at: { x: 141, y: 91 } },
+// What the accessibility hit test reports on the words in each app.
+const APPS: Record<string, { menu: string | null; at: { x: number; y: number }; hit: Omit<Hit, "app"> }> = {
+  "Google Chrome": { menu: "View > Zoom In", at: { x: 220, y: 340 }, hit: { role: "AXStaticText", label: "", ancestors: ["AXGroup ", "AXWebArea demo"] } },
+  Notes: { menu: "View > Zoom In", at: { x: 480, y: 160 }, hit: { role: "AXTextArea", label: "", ancestors: ["AXScrollArea "] } },
+  TextEdit: { menu: "View > Zoom In", at: { x: 141, y: 91 }, hit: { role: "AXTextArea", label: "", ancestors: ["AXScrollArea "] } },
 }
 
-function setup(app: string, over: { allow?: boolean; noMenu?: boolean; readBack?: string | null; lines?: string[] } = {}) {
+function setup(app: string, over: { allow?: boolean; noMenu?: boolean; readBack?: string | null; lines?: string[]; hit?: Omit<Hit, "app"> | null; closes?: boolean } = {}) {
   const at = APPS[app].at
   const lines = over.lines ?? [LINE]
   const per = 296 / LINE.length
-  const items = lines.map((label, i) => ({ id: i + 1, role: "OCRText", label, rect: { x: at.x, y: at.y + i * 20, width: label.length * per, height: 13 } }))
+  const items = lines.map((label, i) => ({ id: i + 1, role: "OCRText", label, rect: { x: at.x, y: at.y + i * 20, width: label.length * per, height: 13 }, ...(over.closes ? { closes: true as const } : {}) }))
   const screen: ComputerScreen = { app, window: "demo", ocr: true, items }
   const pressed: string[] = []
   // The app's selection: a double-click picks the word under it, each
@@ -68,6 +69,10 @@ function setup(app: string, over: { allow?: boolean; noMenu?: boolean; readBack?
         return { text: sel ? sel.line.slice(sel.start, sel.end) : "", role: "AXTextArea" }
       },
       typeHere: async (t) => { pressed.push(`type ${t}`); return { error: null } },
+      under: async () => {
+        const h = over.hit === undefined ? APPS[app].hit : over.hit
+        return h ? { ...h, app } : null
+      },
     },
   }
   const call = (body: Record<string, unknown>) => handleComputer(deps, "POST", { agentId: "coder-agent", ...body })
@@ -129,7 +134,7 @@ describe("select (#3416)", () => {
       const s = setup(app)
       const r = await s.call({ action: "select", target: "quick brown fox" })
       expect(r.body).toMatchObject({ ok: true, selected: "quick brown fox", app })
-      expect(Object.keys((r.body as any).ms)).toEqual(["readMs", "selectMs", "readBackMs", "totalMs"])
+      expect(Object.keys((r.body as any).ms)).toEqual(["readMs", "hitMs", "selectMs", "readBackMs", "totalMs"])
       expect(s.pressed).toEqual(["click quick x2", "key shift+alt+right", "key shift+alt+right"])
       expect(describeComputer(r.body, 200)).toMatch(new RegExp(`^Selected "quick brown fox" in ${app} \\(read 300 ms`))
     })
@@ -179,5 +184,54 @@ describe("select (#3416)", () => {
     expect((await setup("Notes").call({ action: "select", target: "purple elephant" })).status).toBe(404)
     expect((await setup("Notes").call({ action: "select", target: "lazy dog", edit: "replace" })).status).toBe(400)
     expect((await setup("Notes", { allow: false }).call({ action: "select", target: "lazy dog" })).status).toBe(403)
+  })
+
+  // A double-click presses what is under it (#3416 review): each of these
+  // must refuse before anything is pressed.
+  it("refuses a risky button without the yes, and presses nothing", async () => {
+    const button = { role: "AXButton", label: "Pay now", ancestors: ["AXGroup ", "AXWebArea shop"] }
+    const s = setup("Google Chrome", { lines: ["Pay now"], hit: button })
+    const r = await s.call({ action: "select", target: "Pay now" })
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toMatch(/"Pay now" may commit something/)
+    expect(s.pressed).toEqual([])
+    // Even with the yes, a button is not text to select.
+    const yes = await s.call({ action: "select", target: "Pay now", confirmed: true })
+    expect((yes.body as any).error).toMatch(/not text to select: it is a AXButton/)
+    expect(s.pressed).toEqual([])
+  })
+
+  it("refuses a close control, and presses nothing", async () => {
+    // A tab's close control read off the window as its title.
+    const s = setup("TextEdit", { lines: ["Untitled"], closes: true, hit: { role: "AXButton", label: "close button", ancestors: ["AXTabGroup "] } })
+    const r = await s.call({ action: "select", target: "Untitled" })
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toMatch(/closes a window, tab or app/)
+    expect(s.pressed).toEqual([])
+    // Asked to close, it is still a button, not text.
+    const asked = setup("TextEdit", { lines: ["Close"], closes: true, hit: { role: "AXButton", label: "close button", ancestors: ["AXWindow demo"] } })
+    expect(((await asked.call({ action: "select", target: "Close" })).body as any).error).toMatch(/it is a AXButton/)
+    expect(asked.pressed).toEqual([])
+  })
+
+  it("refuses a Finder item, and presses nothing", async () => {
+    const s = setup("Notes", { lines: ["report.pdf"], hit: { role: "AXTextField", label: "report.pdf", ancestors: ["AXCell ", "AXRow ", "AXOutline "] } })
+    const r = await s.call({ action: "select", target: "report.pdf" })
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toMatch(/not text to select: it is inside a AXCell/)
+    expect(s.pressed).toEqual([])
+    expect(notText({ role: "AXStaticText", label: "report.pdf", app: "Finder", ancestors: [] })).toMatch(/Finder/)
+  })
+
+  it("refuses link text in Chrome, and when the point cannot be read", async () => {
+    const link = await setup("Google Chrome", { hit: { role: "AXStaticText", label: "", ancestors: ["AXLink quick brown fox", "AXWebArea demo"] } }).call({ action: "select", target: "quick brown fox" })
+    expect((link.body as any).error).toMatch(/inside a AXLink/)
+    const none = setup("TextEdit", { hit: null })
+    expect((await none.call({ action: "select", target: "lazy dog" })).status).toBe(409)
+    expect(none.pressed).toEqual([])
+  })
+
+  it("allows text in a table on a web page", () => {
+    expect(notText({ role: "AXStaticText", label: "", app: "Google Chrome", ancestors: ["AXCell ", "AXRow ", "AXTable ", "AXWebArea demo"] })).toBeNull()
   })
 })

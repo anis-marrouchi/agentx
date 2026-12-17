@@ -9,6 +9,7 @@
 
 import { execFile } from "child_process"
 import { wordsOf } from "@/computer-use/act"
+import { HELPER } from "@/computer-use/screen"
 
 export const ZOOMS = ["in", "out", "reset"] as const
 export type Zoom = (typeof ZOOMS)[number]
@@ -55,6 +56,50 @@ export function firstWordAim(label: string, rect: { x: number; y: number; width:
     first,
     extend: Math.max(0, list.length - 1),
   }
+}
+
+/** What an accessibility hit test finds at a point: its role and name,
+ *  the app that owns it, and "role name" of its parents, nearest first. */
+export interface Hit { role: string; label: string; app: string; ancestors: string[] }
+
+/** Roles that hold words to select. */
+const TEXT_ROLES = new Set(["AXStaticText", "AXTextArea", "AXTextField", "AXGroup", "AXWebArea"])
+/** Controls a double-click presses or follows, anywhere. */
+const PRESSED = new Set(["AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox",
+  "AXRadioButton", "AXDisclosureTriangle", "AXImage", "AXSlider", "AXIncrementor", "AXDockItem", "AXMenuBarItem"])
+/** Rows and icon views a double-click opens (Finder, file pickers);
+ *  inside a web page they are only a table's layout. */
+const OPENED = new Set(["AXRow", "AXCell", "AXOutline", "AXList", "AXBrowser"])
+
+/** Why a double-click at the hit would do more than select words, else
+ *  null (#3416 review): a button is pressed, a link followed, a file
+ *  opened. Parents are walked up to the document the text sits in. */
+export function notText(hit: Hit | null): string | null {
+  if (!hit) return "nothing could be read at that point"
+  if (hit.app === "Finder") return "Finder shows files, and a double-click opens them"
+  if (!TEXT_ROLES.has(hit.role)) return `it is a ${hit.role}, not text`
+  const chain = [hit.role, ...hit.ancestors.map((a) => a.split(" ")[0] ?? "")]
+  const onPage = chain.includes("AXWebArea")
+  for (const role of chain) {
+    if (role === "AXTextArea" || role === "AXWebArea") return null
+    if (PRESSED.has(role) || (!onPage && OPENED.has(role))) return `it is inside a ${role}`
+  }
+  return null
+}
+
+/** The helper's accessibility hit test at a point; null when it fails. */
+export function macHitTest(p: { x: number; y: number }, helper = HELPER): Promise<Hit | null> {
+  return new Promise((resolve) => {
+    execFile(helper, ["hittest", "--x", String(Math.round(p.x)), "--y", String(Math.round(p.y))], { timeout: 3_000 }, (err, stdout) => {
+      if (err) return resolve(null)
+      try {
+        const h = JSON.parse(String(stdout)) as Partial<Hit>
+        resolve(typeof h.role === "string"
+          ? { role: h.role, label: String(h.label ?? ""), app: String(h.app ?? ""), ancestors: Array.isArray(h.ancestors) ? h.ancestors.map(String) : [] }
+          : null)
+      } catch { resolve(null) }
+    })
+  })
 }
 
 // --- macOS: System Events through osascript ---

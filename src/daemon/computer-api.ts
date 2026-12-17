@@ -65,7 +65,7 @@ import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
-import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, parseZoom, sameWords, type Zoom } from "@/computer-use/text"
+import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
 export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] as const
@@ -128,6 +128,8 @@ export interface TextDeps {
   selected(): Promise<{ text: string | null; role: string }>
   /** Type into whatever has focus, the selection replaced. */
   typeHere(text: string): Promise<{ error: string | null }>
+  /** What is under a point, by accessibility; null when it cannot be told. */
+  under(point: { x: number; y: number }): Promise<Hit | null>
 }
 
 /** What the last call left behind, so the next one knows to wait. */
@@ -720,7 +722,18 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
   if (!found?.rect || !coversMost(target, found)) {
     return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
   }
+  // A double-click presses what is under it: the same gates as click,
+  // then only on text, never a button, link or file (#3416 review).
+  const words = wordsOf(found.label, target)
+  if (closeBlocked(found, `${target} ${text}`)) return refuse(`"${words}" closes a window, tab or app; only when the person asked to close it.`)
+  if (riskyClick(words, found.role) && !c.confirmed) {
+    return refuse(`"${words}" may commit something when pressed: ask the person, and call again with confirmed: true once they said yes.`)
+  }
   const aim = firstWordAim(found.label, found.rect, target)
+  const t0 = now()
+  const why = notText(await deps.text!.under({ x: aim.rect.x + aim.rect.width / 2, y: aim.rect.y + aim.rect.height / 2 }))
+  const hitMs = now() - t0
+  if (why) return refuse(`"${words}" in ${screen.app} is not text to select: ${why}. Nothing was pressed; use click for a control.`)
   const shown = narrowToWords(found.label, found.rect, target)
   deps.pointer(c.agentId).moveTo(shown, { highlight: true })
   // Double-click the first word, then extend a word at a time: the
@@ -738,7 +751,7 @@ async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: 
   const readBackMs = now() - t3
   c.drop()
   c.changed()
-  const timings = { ...waited, readMs, selectMs, readBackMs }
+  const timings = { ...waited, readMs, hitMs, selectMs, readBackMs }
   if (sel.text === null) {
     return refuse(`The selection in ${screen.app} could not be read back, so nothing is changed. Point at it and let the person do it.`, 502)
   }
