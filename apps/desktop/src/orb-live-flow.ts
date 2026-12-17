@@ -64,15 +64,17 @@ export type LiveEngine = "qwen" | "claude" | "gemini"
 
 /** The live engine GET /voice/settings names and can open, or null. */
 export function liveEngineOf(settings: unknown): LiveEngine | null {
-  const s = settings as { general?: { engine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } }; providers?: unknown } | null
+  const s = settings as { general?: { engine?: unknown; liveEngine?: unknown; qwen?: { keySet?: unknown; workspace?: unknown } }; providers?: unknown } | null
   const g = s?.general
-  if (g?.engine === "claude") return "claude"
-  if (g?.engine === "gemini") {
+  // liveEngine names Gemini; a daemon before #3463 gives only engine.
+  const engine = g?.liveEngine ?? g?.engine
+  if (engine === "claude") return "claude"
+  if (engine === "gemini") {
     const list = s?.providers
     const p = Array.isArray(list) ? list.find((x: { id?: unknown }) => x?.id === "gemini") : undefined
     return p?.keySet === true ? "gemini" : null
   }
-  return g?.engine === "qwen" && g.qwen?.keySet === true && typeof g.qwen.workspace === "string" && g.qwen.workspace.length > 0 ? "qwen" : null
+  return engine === "qwen" && g?.qwen?.keySet === true && typeof g.qwen.workspace === "string" && g.qwen.workspace.length > 0 ? "qwen" : null
 }
 
 /** The pill's title for a live talk. */

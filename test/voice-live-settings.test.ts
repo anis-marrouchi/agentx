@@ -167,8 +167,8 @@ describe("Settings › Voice pane", () => {
   }
   const unset = (provider: string, model: string) => ({ provider, model, set: false })
   const jobs = { live: unset("system", "classic"), stt: unset("elevenlabs", "scribe_v1"), tts: unset("elevenlabs", "eleven_flash_v2_5") }
-  const base = { stt: "auto", localStt: "mlx-whisper", provider: "elevenlabs", engine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
-  const claude = { ...base, engine: "claude", jobs: { ...jobs, live: unset("claude", "agent") } }
+  const base = { stt: "auto", localStt: "mlx-whisper", provider: "elevenlabs", engine: "classic", liveEngine: "classic", qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs }
+  const claude = { ...base, engine: "claude", liveEngine: "claude", jobs: { ...jobs, live: unset("claude", "agent") } }
   const rowsOf = (html: string) => [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1])
 
   it("offers local Whisper and setup help only for turn-by-turn speech", () => {
@@ -176,15 +176,17 @@ describe("Settings › Voice pane", () => {
     expect(html).toContain("Whisper on this Mac")
     expect(html).toContain('data-disclosure="whisper-setup"')
     for (const engine of ["claude", "qwen"]) {
-      expect(render({ ...base, engine })).not.toContain("vo-classic-stt")
+      expect(render({ ...base, engine, liveEngine: engine })).not.toContain("vo-classic-stt")
     }
   })
 
   it("Gemini Live (#3449) hides the turn-by-turn speech rows and asks for its key until it has one", () => {
-    const gemini = { ...base, jobs: { ...jobs, live: unset("gemini", "gemini-live-duplex-1") } }
+    const gemini = { ...base, engine: "claude", liveEngine: "gemini", jobs: { ...jobs, live: unset("gemini", "gemini-live-duplex-1") } }
     const html = render(gemini)
     expect(html).not.toContain("vo-classic-stt")
     expect(html).toContain("Gemini Live needs its key below.")
+    // engine reads "claude" for older desktop apps (#3463); the page follows liveEngine.
+    expect(html).not.toContain("Claude voice listens hands-free")
     expect(render(gemini, { keys: { gemini: true } })).not.toContain("Gemini Live needs its key")
     expect(render(base)).not.toContain("Gemini Live needs its key")
   })
@@ -210,8 +212,8 @@ describe("Settings › Voice pane", () => {
 
   it("says what is missing; once set, no note: the orb talks live", () => {
     expect(render(base)).not.toContain("needs its key")
-    expect(render({ ...base, engine: "qwen" })).toContain("Qwen Live needs its key and workspace below.")
-    const ready = render({ ...base, engine: "qwen", qwen: { ...base.qwen, keySet: true, workspace: "llm-cqa1example" } })
+    expect(render({ ...base, engine: "qwen", liveEngine: "qwen" })).toContain("Qwen Live needs its key and workspace below.")
+    const ready = render({ ...base, engine: "qwen", liveEngine: "qwen", qwen: { ...base.qwen, keySet: true, workspace: "llm-cqa1example" } })
     expect(ready).not.toContain("needs its key")
     expect(ready).not.toContain("next release")
   })

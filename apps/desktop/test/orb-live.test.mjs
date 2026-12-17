@@ -63,10 +63,12 @@ test("live is on only with engine qwen, a key and a workspace", () => {
 })
 
 test("live is on for engine gemini once its key is set (#3463)", () => {
-  const gemini = (keySet) => ({ general: { engine: "gemini" }, providers: [{ id: "qwen", keySet: true }, { id: "gemini", keySet }] })
+  const gemini = (keySet) => ({ general: { engine: keySet ? "claude" : "classic", liveEngine: "gemini" }, providers: [{ id: "qwen", keySet: true }, { id: "gemini", keySet }] })
   assert.equal(flow.liveEngineOf(gemini(true)), "gemini")
   assert.equal(liveIsOn(gemini(false)), false)
-  assert.equal(liveIsOn({ general: { engine: "gemini" } }), false)
+  assert.equal(liveIsOn({ general: { engine: "classic", liveEngine: "gemini" } }), false)
+  // A daemon before liveEngine: engine alone decides.
+  assert.equal(flow.liveEngineOf({ general: { engine: "claude" } }), "claude")
   assert.equal(flow.liveTitle("gemini"), "Gemini Live")
 })
 

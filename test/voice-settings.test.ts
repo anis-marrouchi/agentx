@@ -287,7 +287,7 @@ describe("voiceSettingsView", () => {
     expect(writer.colorSet).toBe(false)
     expect(writer.color).toMatch(/^#[0-9A-F]{6}$/)
     expect(researcher).toMatchObject({ color: "#123456", colorSet: true })
-    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
+    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
 
@@ -295,7 +295,16 @@ describe("voiceSettingsView", () => {
     const raw: any = rawConfig()
     applyVoiceSettings(raw, { general: { jobs: { live: { provider: "gemini" } } } })
     expect(raw.voice.live.engine).toBe("gemini")
-    expect(voiceSettingsView(daemonConfigSchema.parse(raw), []).general.engine).toBe("gemini")
+    const view = (key?: string) => {
+      const r = structuredClone(raw)
+      if (key) r.voice.providers = { ...(r.voice.providers ?? {}), gemini: { apiKey: key } }
+      return voiceSettingsView(daemonConfigSchema.parse(r), []).general
+    }
+    expect(view("test-key")).toMatchObject({ liveEngine: "gemini", engine: "claude" })
+    // Without the key: apps before #3463 talk turn by turn, as the new one does.
+    const saved = process.env.GEMINI_API_KEY
+    delete process.env.GEMINI_API_KEY
+    try { expect(view()).toMatchObject({ liveEngine: "gemini", engine: "classic" }) } finally { if (saved !== undefined) process.env.GEMINI_API_KEY = saved }
   })
 })
 
