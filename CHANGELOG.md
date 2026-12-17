@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.443.2](https://github.com/anis-marrouchi/agentx/compare/v0.443.1...v0.443.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **voice:** send Gemini Live voice as a one-element speech_config list ([#3465](https://github.com/anis-marrouchi/agentx/issues/3465)) ([69873b0](https://github.com/anis-marrouchi/agentx/commit/69873b0b763b7e6d3bd599899742fea97cd53cf2))
+
 ## [0.443.1](https://github.com/anis-marrouchi/agentx/compare/v0.443.0...v0.443.1) (2026-12-17)
 
 
