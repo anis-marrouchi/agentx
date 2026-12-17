@@ -804,6 +804,8 @@ describe("who the live voice is and what it already heard", () => {
     expect(text).toMatch(/YOU: Three PRs, all merged\.\n\nThat was the past[^\n]*Hand every question over as a new task, also one that was asked and answered above/)
     expect(liveInstructions({ name: "Coder", persona: personaOf("Coder", undefined) })).toMatch(/^You are Coder\./)
     expect(liveInstructions({ name: "Coder", persona: "You are Coder." })).not.toContain("EARLIER")
+    // #3476: the voice never says it cannot see or act on the screen.
+    expect(text).toContain("Never say you cannot see or act on the screen.")
   })
 
   it("keeps only the last turns, each cut short", () => {
