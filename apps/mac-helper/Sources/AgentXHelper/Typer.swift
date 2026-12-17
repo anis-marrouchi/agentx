@@ -50,16 +50,24 @@ enum Typer {
         "return": 36, "enter": 36, "tab": 48, "space": 49,
         "delete": 51, "escape": 53, "esc": 53,
         "left": 123, "right": 124, "down": 125, "up": 126,
+        "home": 115, "pageup": 116, "forwarddelete": 117, "end": 119, "pagedown": 121,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+        "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+        // Punctuation by its place on a US/ABC keyboard. "plus" is = with shift.
+        "=": 24, "plus": 24, "-": 27, "]": 30, "[": 33, "'": 39, ";": 41,
+        "\\": 42, "/": 44, "`": 50,
     ]
 
-    static func press(_ name: String) -> Bool {
-        guard let code = keyCodes[name.lowercased()] else { return false }
-        let source = CGEventSource(stateID: .combinedSessionState)
-        CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)?.post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.035)
-        CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)?.post(tap: .cghidEventTap)
-        return true
-    }
+    /// Keys a real keyboard marks as function keys; system shortcuts such
+    /// as ctrl+arrow (Spaces) are not seen without the mark.
+    private static let functionKeys: Set<CGKeyCode> = [
+        96, 97, 98, 99, 100, 101, 103, 109, 111, 115, 116, 117, 118, 119, 120, 121, 122,
+        123, 124, 125, 126,
+    ]
+
+    private static let modifierCodes: [(CGEventFlags, CGKeyCode)] = [
+        (.maskCommand, 55), (.maskShift, 56), (.maskAlternate, 58), (.maskControl, 59),
+    ]
 
     /// Modifier names accepted by `key` and the click verbs.
     static let modifierFlags: [String: CGEventFlags] = [
@@ -80,14 +88,26 @@ enum Typer {
     static func press(_ name: String, modifiers: [String] = []) -> Bool {
         guard let code = keyCodes[name.lowercased()] ?? letterCode(name) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
-        let mods = flags(from: modifiers)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
-        down?.flags = mods
-        up?.flags = mods
-        down?.post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.035)
-        up?.post(tap: .cghidEventTap)
+        var mods = flags(from: modifiers)
+        if name.lowercased() == "plus" { mods.insert(.maskShift) }
+        func post(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
+            let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+            e?.flags = flags
+            e?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.012)
+        }
+        // The modifiers go down and up as keys of their own: the app
+        // switcher waits to see cmd released.
+        var held = CGEventFlags()
+        let used = modifierCodes.filter { mods.contains($0.0) }
+        for (flag, key) in used { held.insert(flag); post(key, true, held) }
+        var own = mods
+        if functionKeys.contains(code) { own.insert(.maskSecondaryFn) }
+        if (123...126).contains(code) { own.insert(.maskNumericPad) }
+        post(code, true, own)
+        Thread.sleep(forTimeInterval: 0.025)
+        post(code, false, own)
+        for (flag, key) in used.reversed() { held.remove(flag); post(key, false, held) }
         return true
     }
 

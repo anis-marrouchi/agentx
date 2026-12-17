@@ -15,6 +15,20 @@ describe("act: how the real mouse reaches a click (#3410)", () => {
     expect(click).toEqual(["click", "--settle", "0.1", "--expect", "Equals"])
   })
 
+  it("passes the kind of click to the helper, and hovers without clicking (#3457)", async () => {
+    const seen: string[][] = []
+    const act = actWith(async (argv) => { seen.push(argv); return null }, true)
+    await act({ ...step, button: "right", clicks: 2, modifiers: ["cmd", "shift"] })
+    expect(seen[1]!.slice(-6)).toEqual(["--button", "right", "--clicks", "2", "--mod", "cmd+shift"])
+    seen.length = 0
+    await act({ action: "hover", dx: -20, dy: 0 })
+    await act({ action: "hover", rect: step.rect })
+    expect(seen).toEqual([
+      ["point", "--dx", "-20", "--dy", "0", "--hover", "--instant", "--hold", "0"],
+      ["point", "--x", "1", "--y", "2", "--w", "30", "--h", "20", "--hover", "--instant", "--hold", "0"],
+    ])
+  })
+
   it("travels and holds in a lesson, as before", async () => {
     const [point] = await calls(false)
     expect(point).toContain("--label")

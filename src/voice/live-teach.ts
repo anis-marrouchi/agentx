@@ -57,8 +57,10 @@ export interface TeachDeps {
    *  address or a file) change nothing, so they run in teach mode too
    *  (#2955). */
   act(step:
-    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string }
+    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; button?: "right"; clicks?: number; modifiers?: string[] }
     | { action: "key"; keys: string }
+    /** The real pointer, onto a rect or by so many points (#3457). */
+    | { action: "hover"; rect?: Rect; dx?: number; dy?: number }
     | { action: "scroll"; text: string; rect: Rect | null }
     | { action: "open"; target: string }): Promise<{ error: string | null }>
   /** A model's second look at a step the fixed words let through; it can

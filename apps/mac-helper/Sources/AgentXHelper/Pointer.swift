@@ -35,6 +35,17 @@ enum Pointer {
 
     // MARK: Movement
 
+    /// Move the real pointer by screen points and send the move as an
+    /// event: a warp alone opens no tooltip or hover menu.
+    static func nudge(dx: Double, dy: Double) {
+        guard let from = CGEvent(source: nil)?.location else { return }
+        let to = CGPoint(x: from.x + dx, y: from.y + dy)
+        CGEvent(mouseEventSource: CGEventSource(stateID: .combinedSessionState), mouseType: .mouseMoved,
+                mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
+        CGAssociateMouseAndMouseCursorPosition(1)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
     /// Move the way a hand would.
     private static func humanMove(to target: CGPoint, targetSize: Double) {
         let from = CGEvent(source: nil)?.location ?? target
