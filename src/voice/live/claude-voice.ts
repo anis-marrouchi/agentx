@@ -137,6 +137,10 @@ export class HandoffTap {
   get work(): string { return (this.brief ?? "").trim() }
 }
 
+/** A step of handed-over work, for its timings line (#3410): the run's first
+ *  event, its first tool call, its first `agentx_computer` call. */
+export type WorkMark = "ready" | "tool" | "computer"
+
 /** Longest result of handed-over work told to the next turn. */
 const RESULT_NOTE_MAX = 1_500
 /** Longest brief of still-running work told to a turn. */
@@ -191,14 +195,16 @@ export interface ClaudeVoiceDeps {
    *  (its steps and its process are ready), `onText` gets the answer's text
    *  as it is written, `onTool` each tool call, with what it is doing in
    *  plain words when known (#2838), `onRead` the tokens the run read
-   *  (input and cache, #2902). Resolves with the whole answer. */
-  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void }, signal: AbortSignal, opts?: { model?: string }) => Promise<string>
+   *  (input and cache, #2902), `onTextEnd` each time a block of the answer
+   *  is complete (#3410). Resolves with the whole answer. */
+  ask: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: (doing?: string) => void; onStart?: () => void; onRead?: (tokens: number) => void; onTextEnd?: () => void }, signal: AbortSignal, opts?: { model?: string }) => Promise<string>
   /** The lighter model the spoken turn runs on (#2902); absent: the agent's own. */
   talkModel?: string
   /** Runs handed-over work on the agent's own model, outside the talk's
    *  chat; resolves with its answer (#2902). `onStep` gets each step it
-   *  takes, in plain words, while it runs. */
-  work?: (agent: string, brief: string, onStep?: (doing: string) => void) => Promise<string>
+   *  takes, in plain words, while it runs, `onMark` the steps its timings
+   *  line reports (#3410). */
+  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -248,6 +254,10 @@ interface Turn {
   /** The call's opener (or work told back): not the owner's words. An
    *  opener cut before any of it was said goes ahead of their next words. */
   opener?: boolean
+  /** When the owner stopped speaking; absent on turns they did not speak. */
+  speechEnd?: number
+  /** Its work was handed over: once per turn. */
+  handed?: boolean
 }
 
 export class ClaudeVoiceSession {
@@ -546,7 +556,7 @@ export class ClaudeVoiceSession {
 
   private async run(audio: Buffer, level = 0, early: { words: Promise<string>; ac: AbortController } | null = null): Promise<void> {
     const endAt = this.now()
-    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, ...(early ? { fromPause: true } : {}) }
+    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - this.ep.endMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
     const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
@@ -708,6 +718,12 @@ export class ClaudeVoiceSession {
       ...room.notes,
     ]
     const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
+    const handWork = (): void => {
+      if (!tap?.work || t.handed) return
+      t.handed = true
+      mark("handed work over")
+      void this.handOver(t, withOwnerWords(tap.work, room.owner))
+    }
     try {
       const answer = await this.d.ask(t.agent, message, {
         onStart: () => { if (live()) mark("agent started") },
@@ -718,7 +734,10 @@ export class ClaudeVoiceSession {
           const say = tap ? tap.push(delta) : delta
           if (say) for (const s of cutter.push(say)) queue(s)
         },
-        onTool: (doing) => {
+        // The brief is whole once its text block ends: the work starts then,
+        // not when the talk run is over (#3410).
+        onTextEnd: () => { if (live()) handWork() },
+        onTool:(doing) => {
           if (!live()) return
           // A frame only when something changed: the first tool call, or a
           // new step line for the orb's pill (#2838).
@@ -741,23 +760,22 @@ export class ClaudeVoiceSession {
         const said = tap ? tap.push(answer) + tap.flush() : answer
         for (const s of new SentenceCutter().push(said + "\n")) queue(s)
       }
-      if (tap?.work) {
-        mark("handed work over")
-        void this.handOver(t.agent, t.n, withOwnerWords(tap.work, room.owner))
-      }
+      handWork()
       if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
     } catch (e: any) {
       t.asking = false
       if (this.kept === t) {
         this.d.log(`[voice-live] ${this.id} turn ${t.n} agent run failed after the talk ended: ${String(e?.message ?? e).slice(0, 160)}`)
         this.deliverKept(t, "Sorry, the agent's run from your voice talk failed, so there is no answer. Ask again.", false)
+        // (Handed-over work delivers its own answer: deliverKept says nothing.)
         return
       }
       if (!live()) return
       // A run started right after a cancel may find the old one still in the chat.
       const after = this.cancelledAt ? `, ${this.now() - this.cancelledAt} ms after the last cancel` : ""
       this.d.log(`[voice-live] ${this.id} turn ${t.n} agent run failed${after}: ${String(e?.message ?? e).slice(0, 160)}`)
-      queue("Sorry, the agent's run failed, so I have no answer. Ask me again.")
+      // Work already handed over goes on and says its own answer.
+      if (!t.handed) queue("Sorry, the agent's run failed, so I have no answer. Ask me again.")
     } finally {
       if (working && !this.ended) this.text({ type: "working", tasks: 0 })
     }
@@ -835,7 +853,8 @@ export class ClaudeVoiceSession {
     const tap = tapped ? new HandoffTap() : null
     const text = (tap ? tap.push(answer) + tap.flush() : answer).trim()
     this.d.log(`[voice-live] ${this.id} turn ${t.n} finished after the talk ended`)
-    if (tap?.work) { void this.handOver(t.agent, t.n, tap.work); return }
+    if (t.handed) return
+    if (tap?.work) { void this.handOver(t, tap.work); return }
     try { this.d.deliver?.(t.agent, text || "The agent finished the work from your voice talk but gave no answer.") } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} answer not delivered: ${e?.message ?? e}`)
     }
@@ -844,19 +863,23 @@ export class ClaudeVoiceSession {
   /** Handed-over work (#2902): the agent's own model does it in the
    *  background; its answer is said once the voice is free, and the next
    *  turn is told it. A cut-in stops the saying, not the work. */
-  private async handOver(agent: string, n: number, brief: string): Promise<void> {
+  private async handOver({ agent, n, speechEnd }: Turn, brief: string): Promise<void> {
     const at = this.now()
+    const from = speechEnd ?? at
+    const marks: Partial<Record<WorkMark, number>> = {}
+    const ms = (v?: number): string => (v === undefined ? "none" : `${v} ms`)
     this.d.log(`[voice-live] ${this.id} turn ${n} handed work to the agent's model`)
     let answer: string
     const job: { agent: string; brief: string; at: number; doing?: string } = { agent, brief, at }
     this.running.set(n, job)
     try {
-      answer = (await this.d.work!(agent, brief, (doing) => { job.doing = doing })).trim()
+      answer = (await this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from })).trim()
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work failed after ${this.now() - at} ms: ${String(e?.message ?? e).slice(0, 160)}`)
       answer = "Sorry, the work I started failed. Ask me again."
     } finally {
       this.running.delete(n)
+      this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}`)
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
     if (this.detached) {

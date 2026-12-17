@@ -48,6 +48,14 @@ export function startsToolCall(event: unknown): boolean {
   return e.type === "tool_call"
 }
 
+/** True when a raw run event starts a call of `agentx_computer` (#3410). */
+export function startsComputerCall(event: unknown): boolean {
+  if (!startsToolCall(event)) return false
+  const e = event as Record<string, any>
+  const names = [e.event?.content_block?.name, e.item?.tool, e.name, ...(e.message?.content ?? []).map((b: any) => b?.name)]
+  return names.some((n) => typeof n === "string" && n.endsWith("agentx_computer"))
+}
+
 /** The first one or two sentences of `text`, ready to be spoken; "" when
  *  there is nothing worth saying. */
 export function firstLineOf(text: string, max = FIRST_LINE_MAX_CHARS): string {

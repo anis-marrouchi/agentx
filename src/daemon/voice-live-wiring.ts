@@ -18,7 +18,7 @@ import { VOICE_PROVIDERS, voiceProvider } from "@/voice/providers"
 import type { Transcriber } from "@/voice/providers/types"
 import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/providers/jobs"
 import { providerKey } from "@/voice/providers/keys"
-import { startsToolCall } from "@/voice/first-line"
+import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 
@@ -253,6 +253,8 @@ export function claudeVoiceRuns(o: {
         // The first event of the run: the steps before it and the process are done.
         if (!started) { started = true; on.onStart?.() }
         if (startsToolCall(event)) on.onTool(stepLabelOf(event) ?? undefined)
+        const e = event as { type?: string; parent_tool_use_id?: string; event?: { type?: string } }
+        if (e.type === "stream_event" && !e.parent_tool_use_id && e.event?.type === "content_block_stop") on.onTextEnd?.()
       })
       // What the run read (#2902): the timings line shows it per turn.
       if (r.usage) on.onRead?.(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreateTokens)
@@ -262,7 +264,7 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep) => {
+    work: async (agent, brief, onStep, onMark) => {
       const r = await o.registry.execute({
         agentId: agent, message: brief,
         systemPromptAppend: o.append(agent),
@@ -270,6 +272,10 @@ export function claudeVoiceRuns(o: {
         extraSlot: true,
       }, undefined, undefined, (event) => {
         // Its steps, so a talk turn meanwhile can say where it is (#2902).
+        // Its first event: the queue and the process are behind it (#3410).
+        onMark?.("ready")
+        if (startsToolCall(event)) onMark?.("tool")
+        if (startsComputerCall(event)) onMark?.("computer")
         const doing = startsToolCall(event) ? stepLabelOf(event) : null
         if (doing) onStep?.(doing)
       })
