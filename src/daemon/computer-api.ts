@@ -541,7 +541,14 @@ export async function handleComputer(
       return refuse(`${chosen.ambiguous.length} things in ${screen.app} read "${target}": ${list}. ` +
         "Call again with rect: the one you mean (from a look), or with more of its words.")
     }
-    if (chosen && coversMost(target, chosen.found)) found = chosen.found
+    if (given) {
+      // A rect names one place: press what is there or nothing, never a
+      // match somewhere else (#3410, Maps demo 12-17).
+      if (!chosen || !coversMost(target, chosen.found)) {
+        return refuse(`Nothing at that rect in ${screen.app} reads "${target}". Look again, then call with its rect, or with no rect.`, 404)
+      }
+      found = chosen.found
+    } else if (chosen && coversMost(target, chosen.found)) found = chosen.found
   }
   if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
   // Text read off the window often carries an icon read as a letter ("E

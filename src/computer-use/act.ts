@@ -195,6 +195,12 @@ type Boxed = { id: number; label: string; shown?: string; rect: { x: number; y: 
 const mid = (r: { x: number; y: number; width: number; height: number }) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
 const holds = (r: { x: number; y: number; width: number; height: number }, p: { x: number; y: number }) =>
   p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height
+type Box = { x: number; y: number; width: number; height: number }
+/** Points a given rect may be off and still mean the control beside it. */
+const NEAR_SLACK = 20
+const touches = (a: Box, b: Box, slack: number) =>
+  a.x <= b.x + b.width + slack && b.x <= a.x + a.width + slack &&
+  a.y <= b.y + b.height + slack && b.y <= a.y + a.height + slack
 
 /**
  * The one control a click or a typing means, checked before it is
@@ -213,12 +219,15 @@ export function pickTarget<C extends Boxed>(request: string, candidates: C[], ne
   if (!ranked.length) return null
   if (near) {
     const p = mid(near)
-    // At the place given: the best match there, else the nearest of the best.
+    // At the place given: the best match there, else the nearest of the
+    // best when it still touches that place (a look a moment old may be a
+    // few points off). One far away is another control: none (#3410).
     const at = ranked.find((r) => holds(r.c.rect!, p))
     if (at) return { found: at.c }
     const top = ranked.filter((r) => r.score === ranked[0].score)
     const dist = (c: C) => Math.hypot(mid(c.rect!).x - p.x, mid(c.rect!).y - p.y)
-    return { found: top.reduce((a, b) => (dist(b.c) < dist(a.c) ? b : a)).c }
+    const nearest = top.reduce((a, b) => (dist(b.c) < dist(a.c) ? b : a)).c
+    return touches(nearest.rect!, near, NEAR_SLACK) ? { found: nearest } : null
   }
   const best = ranked[0].c
   const same = (a: C, b: C) => holds(a.rect!, mid(b.rect!)) || holds(b.rect!, mid(a.rect!))

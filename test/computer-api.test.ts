@@ -290,6 +290,26 @@ describe("click checks its target first (#3410)", () => {
     expect(s.pressed).toEqual(["click See more"])
   })
 
+  it("pickTarget with a rect: the nearest best only when it touches that place", () => {
+    expect(pickTarget("see more", FEED.items, { x: 400, y: 720, width: 70, height: 18 })).toEqual({ found: FEED.items[1] })
+    expect(pickTarget("see more", FEED.items, { x: 900, y: 900, width: 70, height: 18 })).toBeNull()
+  })
+
+  it("with a rect where nothing reads the target, click presses nothing, not a match elsewhere (Maps demo)", async () => {
+    const MAP: ComputerScreen = {
+      app: "Google Chrome", window: "Google Maps", ocr: false,
+      items: [
+        { id: 1, role: "AXButton", label: "Use precise location", rect: { x: 1200, y: 800, width: 40, height: 40 } },
+        { id: 2, role: "AXStaticText", label: "Precise", rect: { x: 100, y: 363, width: 184, height: 40 } },
+      ],
+    }
+    const s = setup({ allow: true, read: async () => MAP })
+    const r = await s.call({ action: "click", target: "Use precise location", rect: { x: 100, y: 363, width: 184, height: 40 } })
+    expect(r.status).toBe(404)
+    expect(String(r.body.error)).toMatch(/Nothing at that rect/)
+    expect(s.pressed).toEqual([])
+  })
+
   it("point still goes to the first: it changes nothing", async () => {
     const s = feed()
     expect((await s.call({ action: "point", target: "See more" })).body).toMatchObject({ ok: true, pointed: { rect: { y: 300 } } })

@@ -949,7 +949,7 @@ const TOOLS = [
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type), or the address or path (open)." },
         text: { type: "string", description: "type: what to type. scroll: up/down/left/right and lines. point: the bubble line." },
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
-        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same. window: where the window goes. drag: where it starts. screenshot: the framed region." },
+        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. window: where the window goes. drag: where it starts. screenshot: the framed region." },
         app: { type: "string", description: "window or screenshot: the app, like Safari or Chrome." },
         title: { type: "string", description: "window or screenshot: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
