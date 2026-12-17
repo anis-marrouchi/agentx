@@ -1207,6 +1207,35 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(said).toEqual(["On it."])
   })
 
+  it("a cut-in after the hand-off, before any word is said, does not send the request again (#3410)", async () => {
+    const asks: string[] = []
+    const briefs: string[] = []
+    let n = 0
+    const { s, orb } = session({
+      talkModel: "claude-haiku-5-5",
+      transcribe: async () => (++n === 1 ? "open the page" : "and the budget"),
+      ask: async (_a, m, on, signal) => {
+        asks.push(m)
+        if (asks.length > 1) return "Okay."
+        on.onTextEnd?.()
+        // Handed over, then nothing said until the owner cuts in.
+        on.onText("HANDOFF: open the page")
+        on.onTextEnd?.()
+        await new Promise<void>((r) => signal.addEventListener("abort", () => r()))
+        throw new Error("aborted")
+      },
+      work: async (_a, brief) => { briefs.push(brief); return new Promise<string>(() => {}) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => briefs.length === 1)
+    talk(orb)
+    await until(() => asks.length === 2)
+    expect(asks[1]).not.toContain("open the page and the budget")
+    expect(asks[1].split("\n").pop()).toBe("and the budget")
+    expect(briefs).toEqual(["open the page"])
+  })
+
   it("tells the text block's end and the work's first steps from the run's events (#3410)", async () => {
     const tool = (name: string) => ({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", name } } })
     const r = claudeVoiceRuns({

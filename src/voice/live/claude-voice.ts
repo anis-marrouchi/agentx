@@ -721,6 +721,7 @@ export class ClaudeVoiceSession {
     const handWork = (): void => {
       if (!tap?.work || t.handed) return
       t.handed = true
+      t.words = "" // handed over: a cut-in's next turn does not carry it again
       mark("handed work over")
       void this.handOver(t, withOwnerWords(tap.work, room.owner))
     }
@@ -737,7 +738,7 @@ export class ClaudeVoiceSession {
         // The brief is whole once its text block ends: the work starts then,
         // not when the talk run is over (#3410).
         onTextEnd: () => { if (live()) handWork() },
-        onTool:(doing) => {
+        onTool: (doing) => {
           if (!live()) return
           // A frame only when something changed: the first tool call, or a
           // new step line for the orb's pill (#2838).
