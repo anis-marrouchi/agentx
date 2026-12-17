@@ -361,7 +361,7 @@ import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
 import { openOnScreen, readFront, settleScreen } from "@/computer-use/act"
 import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
-import { helperAct } from "@/voice/live-teach-screen"
+import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
 import { CallService, SUMMARY_PROMPT } from "@/calls/service"
@@ -7105,7 +7105,8 @@ export class AgentXDaemon {
           read: readFront,
           scroll: (text, rect) => helperAct({ action: "scroll", text, rect }).then((r) => r.error),
           open: (target) => openOnScreen(target),
-          press: helperAct,
+          // The drawn pointer shows the target: no real-mouse travel (#3410).
+          press: actWith(undefined, true),
           frontApp: helperFrontmostApp,
           excludedApps: () => this.config.voice?.excludedApps,
           settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),

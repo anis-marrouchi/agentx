@@ -24,14 +24,16 @@ export async function readScreenView(): Promise<ScreenView> {
 const helper = (argv: string[]) => helperVerb(argv, HELPER)
 
 /** Press or type for real. The helper's own guards still apply: it will
- *  not click what something else covers, nor type into a send field. */
-export const helperAct: TeachDeps["act"] = async (step) => {
+ *  not click what something else covers, nor type into a send field.
+ *  `quick` skips the real mouse's travel and the helper's own ring, for a
+ *  caller whose drawn pointer already shows the target (#3410). */
+export const actWith = (run = helper, quick = false): TeachDeps["act"] => async (step) => {
   if (step.action === "open") return { error: (await openOnScreen(step.target)).error }
   if (step.action === "scroll") {
     // The wheel scrolls what is under the cursor: go there first.
     if (step.rect) {
       const r = step.rect
-      const pointed = await helper(["point", "--x", String(r.x), "--y", String(r.y), "--w", String(r.width), "--h", String(r.height), "--hold", "0.1"])
+      const pointed = await run(["point", "--x", String(r.x), "--y", String(r.y), "--w", String(r.width), "--h", String(r.height), ...(quick ? ["--instant", "--hold", "0"] : ["--hold", "0.1"])])
       if (pointed) return { error: pointed }
     }
     return { error: await helperScroll(step.text) }
@@ -41,7 +43,7 @@ export const helperAct: TeachDeps["act"] = async (step) => {
     const parts = step.keys.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean)
     const name = parts.pop()
     if (!name) return { error: `no key in "${step.keys}"` }
-    return { error: await helper(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]) }
+    return { error: await run(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]) }
   }
   const { action, rect, label, role, text } = step
   // Check the click lands on the named control; the canvas and controls
@@ -49,13 +51,16 @@ export const helperAct: TeachDeps["act"] = async (step) => {
   const named = role !== "AXImage" && /\p{L}{2}/u.test(label)
   const expect = named || !role ? label.slice(0, 40) : role
   const where = ["--x", String(rect.x), "--y", String(rect.y), "--w", String(rect.width), "--h", String(rect.height)]
-  const pointed = await helper(["point", ...where, "--label", label.slice(0, 40), "--hold", "0.3"])
+  const shown = quick ? ["--instant", "--hold", "0"] : ["--label", label.slice(0, 40), "--hold", "0.3"]
+  const pointed = await run(["point", ...where, ...shown])
   if (pointed) return { error: pointed }
   // The lesson waits for the app to settle itself, so the helper need not.
-  const clicked = await helper(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : [])])
+  const clicked = await run(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : [])])
   if (clicked || action === "click") return { error: clicked }
-  return { error: await helper(["type", "--text", text ?? ""]) }
+  return { error: await run(["type", "--text", text ?? ""]) }
 }
+
+export const helperAct = actWith()
 
 const run = promisify(execFile)
 
