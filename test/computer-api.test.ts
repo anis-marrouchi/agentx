@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { coversMost, matchByLabel, narrowToWords, openTarget, wordsOf, scrollDelta, settleScreen } from "../src/computer-use/act"
+import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordsOf, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
@@ -252,6 +252,47 @@ describe("matchByLabel", () => {
     expect(coversMost("the search repositories box", { label: "Search repositories" })).toBe(true)
     expect(coversMost("Files changed", { label: "E Files changed 3" })).toBe(true)
     expect(coversMost("Talk engine", { label: "0", shown: "Talk engine" })).toBe(true)
+  })
+})
+
+describe("click checks its target first (#3410)", () => {
+  const FEED: ComputerScreen = {
+    app: "Google Chrome", window: "Home / X", ocr: false,
+    items: [
+      { id: 1, role: "AXLink", label: "See more", rect: { x: 400, y: 300, width: 70, height: 18 } },
+      { id: 2, role: "AXLink", label: "See more", rect: { x: 400, y: 700, width: 70, height: 18 } },
+      { id: 3, role: "AXLink", label: "Explore", rect: { x: 40, y: 200, width: 80, height: 30 } },
+    ],
+  }
+  const feed = (over: Partial<ComputerDeps> = {}) => setup({ allow: true, read: async () => FEED, ...over })
+
+  it("pickTarget: one match, or one reading of it twice, is found; two places are ambiguous", () => {
+    expect(pickTarget("Explore", FEED.items)).toEqual({ found: FEED.items[2] })
+    const twice = [...FEED.items.slice(1), { id: 9, role: "OCRText", label: "See more", rect: { x: 402, y: 701, width: 66, height: 16 } }]
+    expect(pickTarget("see more", twice)).toEqual({ found: FEED.items[1] })
+    expect(pickTarget("see more", FEED.items)).toEqual({ ambiguous: [FEED.items[0], FEED.items[1]] })
+    expect(pickTarget("see more", FEED.items, { x: 395, y: 690, width: 80, height: 30 })).toEqual({ found: FEED.items[1] })
+    expect(pickTarget("Wallet", FEED.items)).toBeNull()
+  })
+
+  it("several equal matches: click refuses, lists them, and presses nothing", async () => {
+    const s = feed()
+    const r = await s.call({ action: "click", target: "See more" })
+    expect(r.status).toBe(409)
+    expect(String(r.body.error)).toMatch(/2 things in Google Chrome read "See more".*"y":300.*"y":700.*rect/)
+    expect(s.pressed).toEqual([])
+  })
+
+  it("with the rect of the one meant, click presses that one", async () => {
+    const s = feed()
+    const r = await s.call({ action: "click", target: "See more", rect: { x: 400, y: 700, width: 70, height: 18 } })
+    expect(r.body).toMatchObject({ ok: true, clicked: { label: "See more", rect: { y: 700 } } })
+    expect(s.pressed).toEqual(["click See more"])
+  })
+
+  it("point still goes to the first: it changes nothing", async () => {
+    const s = feed()
+    expect((await s.call({ action: "point", target: "See more" })).body).toMatchObject({ ok: true, pointed: { rect: { y: 300 } } })
   })
 })
 
