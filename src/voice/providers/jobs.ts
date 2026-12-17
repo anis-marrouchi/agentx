@@ -52,6 +52,6 @@ export function liveTtsJob(voice: VoiceConfig): JobChoice {
 }
 
 /** The old engine name for a live provider, for the screens that still show it. */
-export function engineOf(provider: VoiceProviderId): "classic" | "qwen" | "claude" {
-  return provider === "qwen" || provider === "claude" ? provider : "classic"
+export function engineOf(provider: VoiceProviderId): "classic" | "qwen" | "claude" | "gemini" {
+  return provider === "qwen" || provider === "claude" || provider === "gemini" ? provider : "classic"
 }

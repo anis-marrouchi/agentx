@@ -24,7 +24,9 @@ interface VoiceView {
     stt: "auto" | "elevenlabs" | "local"
     localStt: "mlx-whisper" | "parakeet"
     provider: "system" | "elevenlabs"
+    /** For desktop apps before #3463; this page reads liveEngine. */
     engine: "classic" | "qwen" | "claude"
+    liveEngine: "classic" | "qwen" | "claude" | "gemini"
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
     jobs: Record<VoiceJob, JobChoice>
   }
@@ -47,7 +49,7 @@ export default function VoicePane() {
   const providers = q.data?.providers ?? []
   const off = !g || w.busy
   const save = (general: Record<string, unknown>) => w.write("POST", "voice/settings", { general }, "Saved. The orb uses it from its next talk.")
-  const qwenMissing = g?.engine === "qwen" && (!g.qwen.keySet || !g.qwen.workspace)
+  const qwenMissing = g?.liveEngine === "qwen" && (!g.qwen.keySet || !g.qwen.workspace)
   // Gemini Live (#3449) is a live engine of its own, not the classic loop.
   const onGemini = g?.jobs.live.provider === "gemini"
   const geminiMissing = onGemini && !providers.find((p) => p.id === "gemini")?.keySet
@@ -68,7 +70,7 @@ export default function VoicePane() {
           <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
             {job("live")}
-            {g.engine === "classic" && !onGemini && <>
+            {g.liveEngine === "classic" && <>
               <SettingsRow pane={PANE} row="vo-classic-stt" control={
                 <Choice label={rowDef(PANE, "vo-classic-stt").label}
                   value={g.stt === "local" ? g.localStt : g.stt}
@@ -91,7 +93,7 @@ export default function VoicePane() {
                 </p>
               </Disclosure>
             </>}
-            {g.engine === "claude" && <>{job("stt")}{job("tts")}</>}
+            {g.liveEngine === "claude" && <>{job("stt")}{job("tts")}</>}
             <div data-mirage-step="3" data-mirage-label={rowDef(PANE, "vo-provider").label}>
               <SettingsRow
                 pane={PANE} row="vo-provider"
@@ -108,7 +110,7 @@ export default function VoicePane() {
                 Gemini Live needs its key below. Until then the orb talks turn by turn.
               </p>
             )}
-            {g.engine === "claude" && (
+            {g.liveEngine === "claude" && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
                 Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.
               </p>

@@ -124,8 +124,13 @@ export interface VoiceSettingsView {
     listOnHover: boolean
     /** How words are said aloud without changing how they are written. */
     pronunciations: Pronunciation[]
-    /** The orb's talk engine (#2796). "classic" speaks with `provider`. */
-    engine: LiveEngine
+    /** The orb's talk engine as desktop apps built before #3463 read it:
+     *  they know only qwen and claude, so a Gemini pick with its key reads
+     *  "claude" (the daemon opens the engine its own settings pick), and
+     *  one without its key reads "classic". */
+    engine: "classic" | "qwen" | "claude"
+    /** The orb's talk engine (#2796, #3463). "classic" speaks with `provider`. */
+    liveEngine: LiveEngine
     /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
     turnPause: number
     /** Qwen Live's settings. The key itself is never shown: only whether
@@ -170,6 +175,10 @@ export interface VoiceSettingsView {
 
 export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]): VoiceSettingsView {
   const v = config.voice
+  const providers = providersView(config)
+  const liveEngine = engineOf(jobsView(config).live.provider)
+  const geminiKey = providers.some((p) => p.id === "gemini" && p.keySet === true)
+  const engine = liveEngine !== "gemini" ? liveEngine : geminiKey ? "claude" : "classic"
   return {
     general: {
       provider: v.provider,
@@ -188,7 +197,8 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       readySounds: VOICE_READY_SOUNDS,
       listOnHover: v.listOnHover ?? true,
       pronunciations: v.pronunciations ?? [],
-      engine: engineOf(jobsView(config).live.provider),
+      engine,
+      liveEngine,
       turnPause: v.live?.turnPauseMs ?? DEFAULT_END_MS,
       qwen: {
         workspace: v.live?.qwen?.workspace ?? "",
@@ -198,7 +208,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       },
       jobs: jobsView(config),
     },
-    providers: providersView(config),
+    providers,
     agents: Object.entries(config.agents).map(([id, a]) => {
       const av = a.voice ?? {}
       const resolved = resolveAgentVoice(id, config.agents, v, installed)
@@ -258,7 +268,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   if (g.readySound !== undefined && !VOICE_READY_SOUNDS.includes(g.readySound)) err("general.readySound", `Soft sound must be one of ${VOICE_READY_SOUNDS.join(", ")}`)
   if (g.listOnHover !== undefined && typeof g.listOnHover !== "boolean") err("general.listOnHover", "Open the list on hover must be on or off")
   if (g.pronunciations != null) errors.push(...checkPronunciations(g.pronunciations))
-  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen or claude")
+  if (g.engine !== undefined && !LIVE_ENGINES.includes(g.engine)) err("general.engine", "The talk engine must be classic, qwen, claude or gemini")
   if (g.turnPause !== undefined && !(Number.isInteger(g.turnPause) && g.turnPause >= TURN_PAUSE_MIN_MS && g.turnPause <= TURN_PAUSE_MAX_MS)) err("general.turnPause", `The pause that ends a turn is ${TURN_PAUSE_MIN_MS} to ${TURN_PAUSE_MAX_MS} ms`)
   if (g.qwen !== undefined) {
     if (!g.qwen || typeof g.qwen !== "object") err("general.qwen", "Qwen Live settings must be an object")

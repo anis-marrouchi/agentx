@@ -207,7 +207,7 @@ If you leave a talk open while the agent is still working on something you asked
 
 If Qwen Live cannot start or drops, the orb says why and goes back to talking turn by turn.
 
-**Gemini Live** ([#3449](https://github.com/anis-marrouchi/agentx/issues/3449)) is opt-in: pick it in **Talk engine**, then paste a Google AI Studio key under **Service keys** (saved to `.env` as `GEMINI_API_KEY`). Until the key is saved, the orb talks turn by turn. It talks the same way as Qwen Live, with these differences:
+**Gemini Live** ([#3449](https://github.com/anis-marrouchi/agentx/issues/3449)) is opt-in: pick it in **Talk engine**, then paste a Google AI Studio key under **Service keys** (saved to `.env` as `GEMINI_API_KEY`). Until the key is saved, the orb talks turn by turn. With the key saved, the orb opens a Gemini Live talk and the pill names it, for example **Nadia · Gemini Live** ([#3463](https://github.com/anis-marrouchi/agentx/issues/3463)). A desktop app built before this change talks live with Gemini too, but its pill says **Claude voice**; update the app to see **Gemini Live**. It talks the same way as Qwen Live, with these differences:
 
 - The model is **Live Duplex 1** (`gemini-live-duplex-1`); **Live 1** (`gemini-live-1`) is under **Engine model**. The voice is `Fola`.
 - A task the voice hands to the agent comes back as one whole answer, not sentence by sentence. Words that come later (more of a result, a call to relay) wait until the voice asks for news.
