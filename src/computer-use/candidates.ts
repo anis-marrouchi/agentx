@@ -30,6 +30,9 @@ export interface RawElement {
   /** AXSubrole, when the helper read one. The traffic lights carry no
    *  label but do carry AXCloseButton / AXMinimizeButton / AXZoomButton. */
   subrole?: string | null
+  /** Where the read's `--find` words sit inside this element's text, one
+   *  box per place (#3475). */
+  found?: Array<{ x: number; y: number; width: number; height: number }> | null
 }
 
 export const INTERESTING_ROLE =

@@ -218,6 +218,12 @@ describe("POST /computer screenshot (#3412)", () => {
     expect(s.did.filter((d) => d.startsWith("capture"))).toEqual(["capture 1440,0 1920x1080", "capture 40,60 500x400", "capture 5,6 70x80"])
   })
 
+  it("an app's window is its largest, not a small panel listed first (#3475)", async () => {
+    const s = setup({ running: [win("AgentX", { x: 625, y: 395, width: 312, height: 244 }), win("AgentX", { x: 0, y: 30, width: 1200, height: 800 })] })
+    await s.call({ action: "screenshot", app: "AgentX" })
+    expect(s.did.filter((d) => d.startsWith("capture"))).toEqual(["capture 0,30 1200x800"])
+  })
+
   it("never shoots a private app's own window; no shot when private windows cannot be listed or covered", async () => {
     expect((await setup().call({ action: "screenshot", app: "Messages" })).status).toBe(403)
     const list = setup({ listFails: true })

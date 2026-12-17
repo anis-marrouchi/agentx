@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeComputer, handleComputer, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordsOf, scrollDelta, settleScreen } from "../src/computer-use/act"
+import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
+import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
@@ -530,6 +530,22 @@ describe("narrowToWords", () => {
   it("keeps the rect when the words are not on the line", () => {
     expect(narrowToWords("Settings", rect, "Talk engine")).toBe(rect)
   })
+  it("uses the words' own boxes when OCR gave them, whatever the font (#3475)", () => {
+    const boxes = [
+      { text: "Uses", rect: { x: 100, y: 5, width: 30, height: 10 } },
+      { text: "Claude", rect: { x: 134, y: 5, width: 44, height: 10 } },
+      { text: "voice.", rect: { x: 182, y: 6, width: 18, height: 10 } },
+    ]
+    expect(narrowToWords("Uses Claude voice.", rect, "Claude voice", boxes)).toEqual({ x: 134, y: 5, width: 66, height: 11 })
+    // Not there in order: the characters' share, as before.
+    expect(narrowToWords("Uses Claude voice.", rect, "voice Claude", boxes)).toBe(rect)
+  })
+  it("wordPlaces finds every place the words are written, and none for the whole line", () => {
+    const at = (text: string, x: number) => ({ text, rect: { x, y: 0, width: 10, height: 10 } })
+    expect(wordPlaces("voice", [at("Voice", 0), at("and", 20), at("voice", 40)])).toEqual([
+      { x: 0, y: 0, width: 10, height: 10 }, { x: 40, y: 0, width: 10, height: 10 }])
+    expect(wordPlaces("talk engine", [at("Talk", 0), at("engine", 20)])).toEqual([])
+  })
   it("wordsOf gives the words as written on the line, or the whole line", () => {
     expect(wordsOf("E Files changed", "files changed")).toBe("Files changed")
     expect(wordsOf("Settings", "Talk engine")).toBe("Settings")
@@ -549,5 +565,51 @@ describe("settleScreen", () => {
   it("no Screen Recording permission: null, the read goes ahead", async () => {
     const r = await settleScreen(5_000, undefined, { capture: (async () => { throw new Error("denied") }) as any })
     expect(r).toBeNull()
+  })
+})
+
+describe("words inside a longer text (#3475)", () => {
+  const line = {
+    id: 9, role: "OCRText", label: "Talk engine uses Claude voice", rect: { x: 100, y: 400, width: 200, height: 16 },
+    words: [
+      { text: "Talk", rect: { x: 100, y: 400, width: 28, height: 16 } }, { text: "engine", rect: { x: 132, y: 400, width: 44, height: 16 } },
+      { text: "uses", rect: { x: 180, y: 400, width: 30, height: 16 } }, { text: "Claude", rect: { x: 214, y: 400, width: 44, height: 16 } },
+      { text: "voice", rect: { x: 262, y: 400, width: 38, height: 16 } },
+    ],
+  }
+  const tab = { id: 2, role: "AXStaticText", label: "Voice", rect: { x: 10, y: 50, width: 40, height: 18 } }
+  const prose = { id: 3, role: "AXStaticText", label: "Pick a voice for calls", rect: { x: 10, y: 90, width: 300, height: 18 }, found: [{ x: 50, y: 92, width: 36, height: 14 }] }
+  const screen: ComputerScreen = { app: "AgentX", window: "Settings", ocr: true, items: [tab, prose, line] }
+
+  it("look with target lists every place its words are written, each with its own rect", async () => {
+    const s = setup({ read: async () => screen })
+    const r = await s.call({ action: "look", target: "voice", ocr: true })
+    expect((r.body as any).matches).toEqual([
+      { id: 2, label: "Voice", rect: tab.rect },
+      { id: 3, label: "Pick a voice for calls", rect: prose.found[0] },
+      { id: 9, label: "Talk engine uses Claude voice", rect: { x: 262, y: 400, width: 38, height: 16 } },
+    ])
+    // Word boxes stay off the items: the look stays compact.
+    expect((r.body as any).items[2]).not.toHaveProperty("words")
+    expect((await s.call({ action: "look" })).body).not.toHaveProperty("matches")
+  })
+
+  it("a place read by both the tree and OCR is listed once", () => {
+    const twice = { ...line, id: 10, label: "voice", rect: { x: 262, y: 401, width: 38, height: 15 }, words: undefined }
+    expect(matchesOf("voice", [line, twice])).toHaveLength(1)
+  })
+
+  it("draw and point at words in a sentence go on the words, not the line", async () => {
+    const shapes: any[] = []
+    const s = setup({
+      read: async () => screen,
+      annotate: () => ({ alive: true, draw: async (sh: any[]) => { shapes.push(...sh); return { ids: ["m1"] } }, clear() {}, share() {} }) as any,
+    })
+    const r = await s.call({ action: "draw", target: "Claude voice", shapes: [{ kind: "focus" }] })
+    // The words "Claude voice" (214..300), with the ring's 6 pt margin.
+    expect(shapes[0].rect).toEqual({ x: 208, y: 394, width: 98, height: 28 })
+    expect(r.status).toBe(200)
+    const p = await s.call({ action: "point", target: "pick a voice for calls" })
+    expect((p.body as any).pointed.rect).toEqual(prose.rect)
   })
 })

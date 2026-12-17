@@ -30,6 +30,15 @@ enum OCR {
         let width: Double
         let height: Double
         let confidence: Double
+        /// Each word's own box, when the line has more than one (#3475):
+        /// a word inside a line ("Claude voice" in a sentence) is marked
+        /// where it is, not guessed by counting characters.
+        let words: [Word]?
+    }
+
+    struct Word: Codable {
+        let text: String
+        let x: Double, y: Double, width: Double, height: Double
     }
 
     /// Read text from a screen rectangle.
@@ -73,22 +82,35 @@ enum OCR {
             guard text.count > 1 else { continue }
 
             // Vision box: normalised, bottom-left origin, relative to image.
-            let b = obs.boundingBox
-            let w = b.width * rect.width
-            let h = b.height * rect.height
-            let x = rect.minX + b.minX * rect.width
-            // Flip: Vision's y grows upward from the image bottom; screen
-            // coordinates grow downward from the rect top.
-            let y = rect.minY + (1.0 - b.maxY) * rect.height
+            let b = toScreen(obs.boundingBox, in: rect)
 
-            hits.append(TextHit(text: text, x: x, y: y, width: w, height: h,
-                                confidence: Double(candidate.confidence)))
+            // Word boxes, from the same candidate the line was read from.
+            let s = candidate.string
+            var words: [Word] = []
+            s.enumerateSubstrings(in: s.startIndex..<s.endIndex, options: .byWords) { sub, range, _, _ in
+                guard let sub, let box = try? candidate.boundingBox(for: range)?.boundingBox else { return }
+                let r = toScreen(box, in: rect)
+                guard r.width >= 1, r.height >= 1 else { return }
+                words.append(Word(text: sub, x: r.minX, y: r.minY, width: r.width, height: r.height))
+            }
+
+            hits.append(TextHit(text: text, x: b.minX, y: b.minY, width: b.width, height: b.height,
+                                confidence: Double(candidate.confidence),
+                                words: words.count > 1 ? words : nil))
         }
         // Reading order: top to bottom, then left to right. Matches how a
         // person would enumerate what is on screen.
         return hits.sorted { a, b in
             abs(a.y - b.y) > 6 ? a.y < b.y : a.x < b.x
         }
+    }
+
+    /// A Vision box (normalised, bottom-left origin, relative to the image)
+    /// in screen points, top-left origin: un-normalised, flipped, offset.
+    private static func toScreen(_ b: CGRect, in rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX + b.minX * rect.width,
+               y: rect.minY + (1.0 - b.maxY) * rect.height,
+               width: b.width * rect.width, height: b.height * rect.height)
     }
 
     /// The focused window's frame, in top-left screen coordinates.

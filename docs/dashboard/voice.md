@@ -1440,7 +1440,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `key` | Presses a key or shortcut, including Page Up and Down, Home, End, Forward Delete, F1 to F12 and punctuation such as ⌘+, ⌘− and ⌘[ | Yes |
 | `hover` | Puts your mouse over a control, or moves it a short way, such as "a bit left", without clicking | Yes |
 | `app` | Opens an installed app by its name, such as Freeform or Photoshop, or brings it to the front, minimises, restores, makes full screen, hides or quits it. It can open a file or web page in that app, and Chrome in one of its profiles. Quitting needs your yes each time | Yes |
-| `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
+| `screenshot` | Takes a picture of all your screens, one screen, one app's window (its largest, when it has several) or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
 | `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
 | `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |
@@ -1486,6 +1486,7 @@ An agent can draw over whatever is on your screen, for example a map: a line alo
 - A mark shows within a moment of the agent asking: the drawing layer starts with the first mark and then stays ready.
 - Marks stay until the agent clears them, until the time the agent gave them runs out, or until 10 minutes pass with no new drawing.
 - Marks are left out of the agent's screenshots, unless the agent asks for them in that one screenshot.
+- A mark on a word goes on that word, also when the word sits inside a longer sentence. Asked to mark every "voice" on a page, the agent looks for the word first and gets one place for each time it is written, then draws a mark on each.
 - Marks do not follow the page when you scroll it. Ask the agent to clear and draw again.
 - While someone else holds the floor (a demo, a recording), the agent cannot draw. It can still clear.
 
@@ -1702,6 +1703,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 34. **Mac:** with a web page in front, ask an agent "highlight the search box on my screen". Its pointer moves to the box and outlines it, and your own mouse does not move. **Terminal:** run `grep '\[computer\]' ~/.agentx/logs/daemon-stderr.log | tail -3`: the line names `point` and its time in ms.
 35. **Mac:** with a web page in front, hold **Option–Space** and say "scroll down". The page scrolls within a second, and the pill says **Scroll down.** **Terminal:** run `grep 'instant' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line names `scroll down` and its time in ms.
 36. **Mac:** with a map or a web page in front, ask an agent "draw a red line under the title, then a yellow sun in the top right corner". The line shows within a moment, then the sun. Click the page under the line: the click reaches the page. Ask "clear the drawing": the marks go. **Terminal:** run `grep '\[annotate\]' ~/.agentx/logs/daemon-stderr.log | tail -2`: each line names a mark and its time in ms.
+37. **Mac:** open a page with the same word in a heading and inside a sentence, and ask an agent "highlight every voice on my screen". Each mark sits on its word, the one inside the sentence too, not on the whole line.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
