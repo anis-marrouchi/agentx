@@ -88,6 +88,23 @@ export function actsOnScreen(p: Plan): boolean {
   return (p.action === "key" || p.action === "scroll" || p.action === "open") && p.text !== null
 }
 
+/** Roles a click may only be for typing into. */
+const TEXT_ROLES = new Set(["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"])
+
+/** Typing clicks its field first, so a click on a field right before
+ *  typing into it is dropped (#3382). A click on a field is held until the
+ *  next step shows whether it types there; any other step passes at once. */
+export async function* dropClickBeforeType(plans: AsyncIterable<Plan>, roleOf: (id: number) => string | undefined): AsyncGenerator<Plan> {
+  let held: Plan | null = null
+  for await (const p of plans) {
+    if (held && !(p.action === "type" && p.target === held.target)) yield held
+    held = null
+    if (p.action === "click" && p.target !== null && TEXT_ROLES.has(roleOf(p.target) ?? "")) held = p
+    else yield p
+  }
+  if (held) yield held
+}
+
 /** How the bubble says the lesson can be ended. */
 export const END_HINT = "Say “stop” or press × to end"
 

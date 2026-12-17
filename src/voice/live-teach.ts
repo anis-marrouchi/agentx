@@ -22,7 +22,7 @@ import type { VoiceRef } from "./speaker"
 import type { SpeechOut } from "./speaking-queue"
 import type { Presence, Rect } from "./presence"
 import { DEFAULT_LISTENER, isStop } from "./talk"
-import { END_HINT, actsOnScreen, bubbleText, closesByKeys, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
+import { END_HINT, actsOnScreen, bubbleText, closesByKeys, dropClickBeforeType, findControl, firstStepEnd, leavesApp, parsePlan, screenSignature, type Plan } from "./live-teach-plan"
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { instantCommand } from "./instant"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, isSpokenYes, riskyClick, riskyKey, type RiskKind } from "./safety"
@@ -381,7 +381,9 @@ export class LiveTeach {
     let t = Date.now()
     let done = 0
     try {
-      for await (const plan of this.plans(screen, several, batch.signal, stream)) {
+      const planned = this.plans(screen, several, batch.signal, stream)
+      const roleOf = (id: number) => screen.candidates.find((c) => c.id === id)?.role
+      for await (const plan of several ? dropClickBeforeType(planned, roleOf) : planned) {
         // A later step was planned without seeing what the earlier ones
         // did: only one that acts is taken, never a "done" or a wait.
         if (done && (!actsOnScreen(plan) || this.step >= max)) break
@@ -418,6 +420,7 @@ export class LiveTeach {
       watch: `${this.listener} is driving. Coach briefly: where things are and what to try next. Prefer wait_for_user.`,
       act: this.opts.actionsAllowed
         ? `You do each step yourself (click, type or key), telling ${this.listener} what it is for in a few words: 'filling in your name'. Keep SAY under twelve words: the voice must keep up with the clicks. ` +
+          "Typing clicks its field first, so never click a field before typing into it. " +
           "When several steps already follow for sure from what is on screen now (filling several fields, typing then pressing return), give up to five, in order, each as its own TARGET, ACTION, TEXT and SAY lines. End the list before a step that depends on what an earlier one shows; never put done or wait_for_user after another step."
         : `You may not click or type here; show where and let ${this.listener} do it.`,
     }[this.opts.mode]
