@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { coversMost, matchByLabel, narrowToWords, openTarget, scrollDelta, settleScreen } from "../src/computer-use/act"
+import { coversMost, matchByLabel, narrowToWords, openTarget, wordsOf, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
@@ -395,6 +395,14 @@ describe("the screen moved on since the last step (#3407)", () => {
     const r = await s.call({ action: "point", target: "Files changed" })
     expect((r.body as any).pointed.rect).toEqual({ x: 20, y: 0, width: 130, height: 20 })
   })
+
+  it("a click on an OCR line checks the words asked for, not the whole line", async () => {
+    const hit = { id: 9, role: "OCRText", label: "E Files changed", rect: { x: 0, y: 0, width: 150, height: 20 } }
+    const s = setup({ allow: true, read: async ({ ocr }) => (ocr ? { ...TREE, ocr: true, items: [hit] } : { ...TREE, items: [] }) })
+    const r = await s.call({ action: "click", target: "Files changed" })
+    expect(r.status).toBe(200)
+    expect(s.pressed).toEqual(["click Files changed"])
+  })
 })
 
 describe("narrowToWords", () => {
@@ -407,6 +415,10 @@ describe("narrowToWords", () => {
   })
   it("keeps the rect when the words are not on the line", () => {
     expect(narrowToWords("Settings", rect, "Talk engine")).toBe(rect)
+  })
+  it("wordsOf gives the words as written on the line, or the whole line", () => {
+    expect(wordsOf("E Files changed", "files changed")).toBe("Files changed")
+    expect(wordsOf("Settings", "Talk engine")).toBe("Settings")
   })
 })
 

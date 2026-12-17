@@ -192,18 +192,35 @@ export function matchByLabel<C extends { id: number; label: string; shown?: stri
  * in order, or are the whole line.
  */
 export function narrowToWords<R extends { x: number; y: number; width: number; height: number }>(label: string, rect: R, request: string): R {
+  const span = wordSpan(label, request)
+  if (!span) return rect
+  const per = rect.width / label.length
+  return { ...rect, x: rect.x + span.start * per, width: (span.end - span.start) * per }
+}
+
+/**
+ * The part of a line read off the screen that the request names, for the
+ * click's `--expect` check (#3407): the control under the point is named
+ * "Files changed", not "E Files changed". The whole line when the words
+ * are not found in order, or are the whole line.
+ */
+export function wordsOf(label: string, request: string): string {
+  const span = wordSpan(label, request)
+  return span ? label.slice(span.start, span.end) : label
+}
+
+function wordSpan(label: string, request: string): { start: number; end: number } | null {
   const want = words(request)
   const low = label.toLowerCase()
-  if (!want.length || !low.length) return rect
+  if (!want.length || !low.length) return null
   const start = low.indexOf(want[0])
   const lastWord = want[want.length - 1]
-  if (start < 0) return rect
+  if (start < 0) return null
   const last = want.length === 1 ? start : low.indexOf(lastWord, start + want[0].length)
-  if (last < 0) return rect
+  if (last < 0) return null
   const end = last + lastWord.length
-  if (start === 0 && end >= low.trimEnd().length) return rect
-  const per = rect.width / low.length
-  return { ...rect, x: rect.x + start * per, width: (end - start) * per }
+  if (start === 0 && end >= low.trimEnd().length) return null
+  return { start, end }
 }
 
 /** Every word of the request is on the control: no need to look further. */

@@ -41,7 +41,7 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversMost, coversRequest, matchByLabel, narrowToWords } from "@/computer-use/act"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, wordsOf } from "@/computer-use/act"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
@@ -482,7 +482,10 @@ export async function handleComputer(
   // Show where first, so the person sees what is about to be pressed.
   deps.pointer(agentId).moveTo(rect, { highlight: true })
   const t3 = now()
-  const r = await deps.press({ action, rect, label: found.label, role: found.role, ...(action === "type" ? { text } : {}) })
+  // The hit check (`--expect`) names the words asked for too: the control
+  // under the point is "Files changed", not the OCR line "E Files changed".
+  const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
+  const r = await deps.press({ action, rect, label, role: found.role, ...(action === "type" ? { text } : {}) })
   // Pressed or not, the press may have changed the screen.
   drop()
   changed()
