@@ -357,6 +357,8 @@ import { handleFloor, isFloorPath } from "@/daemon/voice-floor-api"
 import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerState } from "@/daemon/computer-api"
+import { AnnotateOverlay } from "@/computer-use/annotate"
+import { HELPER } from "@/computer-use/screen"
 import { openOnScreen, readFront, settleScreen } from "@/computer-use/act"
 import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { helperAct } from "@/voice/live-teach-screen"
@@ -656,6 +658,8 @@ export class AgentXDaemon {
   private screenBuffer?: ScreenBuffer
   /** agentx_computer between calls: the last change and app in front (#3407). */
   private computerState: ComputerState = {}
+  /** Marks drawn over the screen (#3414): one warm overlay, started by the first draw. */
+  private annotator: AnnotateOverlay | null = null
   /** Voice for agents on mesh peers: see src/daemon/voice-mesh-proxy.ts. */
   private voiceMesh!: VoiceMeshProxy
   private voiceHealth?: VoiceHealth
@@ -1997,6 +2001,7 @@ export class AgentXDaemon {
     planUsageReader.stop()
     stopAllLogins()
     this.voiceTalk.close()
+    this.annotator?.close()
     this.stopAllReporter?.close()
     this.screenBuffer?.stop()
 
@@ -7109,6 +7114,7 @@ export class AgentXDaemon {
             displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
             drag: macDrag, capture: macCapture, mask: maskShot, remove: removeQuietly,
           } : undefined,
+          annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)

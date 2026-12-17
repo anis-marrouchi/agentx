@@ -1375,7 +1375,7 @@ To switch presence mode on:
 
 A control whose name says nothing, such as an icon button, is not recognised by the words. To have a small model also judge those steps, set the `screen-risk` [seat](../architecture/jev.md) to `active`. It can only add a question.
 
-**End a task sooner.** After an action, the planner is normally asked once more, only to say it is done. With the `screen-done` seat set to `active`, a small model looks at the control names on screen first. When it is sure the goal is met, the agent says "Done." and stops. The seat is off by default, and it sends the goal, what was done and the names of the controls on screen to its model. With `shadow`, it only records its answers.
+**End a task sooner.** After an action, the planner is normally asked once more, only to say it is done. With the `screen-done` seat set to `active`, a small model looks at the control names on screen first. When it is sure the goal is met, the agent says "Done." and stops. The seat is off by default, and it sends the goal, what was done and the names of the controls on screen to its model. That model is the TypeSafe decision model unless `decisions.seats.screen-done.backend` names another, because it has 0.8 s to answer. The `screen-risk` seat works the same way. With `shadow`, it only records its answers.
 
 **Excluded apps.** While one of these is in front, nothing is read for a lesson, clicked, typed or pressed. If a link opens one of them, the agent stops there. If it can't tell which app is in front, it presses no keys and opens nothing. The default is 1Password, Bitwarden, Keychain Access and Passwords. Your own list replaces it:
 
@@ -1430,7 +1430,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | Action | What it does | Needs `allowActions` |
 |---|---|---|
 | `look` | Lists the buttons, fields, links and text of the window in front, with where each sits | No |
-| `point` | Moves the agent's own drawn pointer to a control and outlines it, with a line in its bubble. Your mouse does not move | No |
+| `point` | Moves the agent's own drawn pointer to a control and puts a green square on it, with a line in its bubble. The square's border turns and its glow pulses (still under Reduce Motion), and your clicks go through it. It stays until the agent points somewhere else, clears it, you close the pointer with ×, or 60 seconds pass. The agent can change its shape (square, rounded, circle), its colour or gradient, its motion and how long it stays. Your mouse does not move | No |
 | `scroll` | Scrolls up, down, left or right, a number of lines or a page | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
 | `click` | Clicks a control | Yes |
@@ -1440,6 +1440,8 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
 | `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |
+| `draw` | Draws lines, arrows, boxes, circles, highlights, freehand lines and words over your screen, to show you something. See [The agent draws on your screen](#the-agent-draws-on-your-screen) | No |
+| `clear` | Removes what the agent drew: everything (the point square too), one mark, or one group of marks | No |
 
 So with `allowActions` off, an agent can find, show, scroll, open and take screenshots, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields, submit forms and arrange windows.
 
@@ -1469,6 +1471,25 @@ To let an agent click, type and press keys:
 3. Save the file.
 
 Each use is written to the daemon log with its time, for example `[computer] helper point "People" readMs=298 overlayMs=0 totalMs=298`. The agent's pointer stays for 20 seconds after its last move.
+
+#### The agent draws on your screen
+
+An agent can draw over whatever is on your screen, for example a map: a line along a road, a circle around a place, an arrow, a box, a yellow highlight, a freehand line or a few words. You can ask for it step by step, such as "draw a line along this road", then "now add a sun in the top corner".
+
+- The marks sit on a see-through layer above every window. Your clicks and your mouse go straight through to the app underneath, which keeps working as usual.
+- A mark shows within a moment of the agent asking: the drawing layer starts with the first mark and then stays ready.
+- Marks stay until the agent clears them, until the time the agent gave them runs out, or until 10 minutes pass with no new drawing.
+- Marks are left out of the agent's screenshots, unless the agent asks for them in that one screenshot.
+- Marks do not follow the page when you scroll it. Ask the agent to clear and draw again.
+- While someone else holds the floor (a demo, a recording), the agent cannot draw. It can still clear.
+
+To teach you something, an agent can light up several parts of the screen at once and put a label on each. For example, when it walks you through L2 regularization on a page, it can circle the loss term in green with the label **data loss**, and the penalty term in purple with **λ·Σw² keeps weights small**:
+
+- A **focus** mark is the animated square of `point`, but several can show at once, each with its own shape (square, rounded, circle), colour or gradient, motion (spin, pulse, both, none), border width and time on screen.
+- A label is a short card with an arrow to its mark. It goes above, below, left or right of the mark, wherever it fits on that screen, unless the agent picks the side.
+- The agent puts the marks of one idea in a group and clears that group before the next idea, so the other marks stay.
+
+Each drawing is written to the daemon log, for example `[annotate] shown m3 12 ms after the call`.
 
 When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent.
 
@@ -1674,6 +1695,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 33. **Terminal:** after a lesson (see [Check a hands-free lesson](#check-a-hands-free-lesson)), run `agentx voice lessons`. It prints that lesson with its steps, what it heard, and an **ok** on every check line but **by eye**.
 34. **Mac:** with a web page in front, ask an agent "highlight the search box on my screen". Its pointer moves to the box and outlines it, and your own mouse does not move. **Terminal:** run `grep '\[computer\]' ~/.agentx/logs/daemon-stderr.log | tail -3`: the line names `point` and its time in ms.
 35. **Mac:** with a web page in front, hold **Option–Space** and say "scroll down". The page scrolls within a second, and the pill says **Scroll down.** **Terminal:** run `grep 'instant' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line names `scroll down` and its time in ms.
+36. **Mac:** with a map or a web page in front, ask an agent "draw a red line under the title, then a yellow sun in the top right corner". The line shows within a moment, then the sun. Click the page under the line: the click reaches the page. Ask "clear the drawing": the marks go. **Terminal:** run `grep '\[annotate\]' ~/.agentx/logs/daemon-stderr.log | tail -2`: each line names a mark and its time in ms.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
@@ -1690,6 +1712,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 - **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or during a live talk.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
+- **An agent says it cannot draw on your screen:** drawing needs the AgentX Helper from this release. **Terminal:** run `agentx desktop install`, then ask again. Drawing is not possible while someone else holds the floor. Marks that stay too long: ask the agent to clear them, or wait 10 minutes.
 - **An agent cannot move a window or take a screenshot:** moving needs `allowActions` and your yes in the same turn. A window that does not move needs AgentX in **System Settings › Privacy & Security › Accessibility**. A screenshot that fails needs **Screen Recording** for AgentX Helper; run `agentx desktop install` if the helper is older than the daemon.
 - **The pill shows File not available for a file the agent made:** the file must be in the agent's workspace (for example `.agentx/outbox/`), of a type listed in [Files and pictures in the answer](#files-and-pictures-in-the-answer), and 20 MB or less. Check the path the agent declared with `ls` in its workspace. A file from an agent on another computer is not shown on this Mac.
 - **A request sent during an upgrade never got an answer:** look for `[upgrade-keep]` in the daemon log. `kept widget request` means the old daemon kept it; `replayed` or `replay of … failed` says what the new daemon did. No `kept` line means the request reached neither daemon: the widget log (`~/Library/Logs/agentx-voice.log`) says `waits for AgentX` and then `AgentX is back, sending it`.

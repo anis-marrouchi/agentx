@@ -192,6 +192,27 @@ describe("askSeat", () => {
     const row = store.db.prepare("SELECT backend FROM decision_calls").get() as { backend: string }
     expect(row.backend).toBe("mock") // the mock backend reports its own name
   })
+
+  // #3382: the bench switched screen-done on by its env var, with no
+  // decisions config, and every call failed with `unknown decision backend`.
+  it("answers a seat switched on by its env var when there is no decisions config", async () => {
+    _resetDecisionBackendsForTesting()
+    configureDecisions({ enabled: false })
+    process.env[ENV] = "active"
+    const result = await askSeat(SEAT, "x", questions, { fallbackBackend: "mock" })
+    expect(result?.mode).toBe("active")
+  })
+
+  it("takes the caller's fallback backend only when the config names none", async () => {
+    registerDecisionBackend("other", () =>
+      createMockDecisionBackend({ answers: { area: { probabilities: { billing: 1, technical: 0 } } } }),
+    )
+    configureDecisions({ enabled: true, store, defaultBackend: "missing", seats: { [SEAT]: { mode: "shadow", backend: "other" } } })
+    const configured = await askSeat(SEAT, "x", questions, { fallbackBackend: "missing" })
+    expect((configured!.answers.area as ChoiceAnswer).choice).toBe("billing")
+    configureDecisions({ seats: { [SEAT]: { mode: "shadow" } } })
+    expect(await askSeat(SEAT, "x", questions, { fallbackBackend: "mock" })).not.toBeNull()
+  })
 })
 
 // #455: the 10 s default moved from the config schema into askSeat, so

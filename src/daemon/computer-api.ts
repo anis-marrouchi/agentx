@@ -7,6 +7,7 @@
 //   look    what is in the front window: controls and text, with rects
 //   point   the agent's drawn cursor glides to `target` (words) or `rect`
 //           and highlights it, `text` in its bubble. Never the real mouse.
+//           `style` {shape, colors, animate, width, seconds} (#3446)
 //   scroll  `text` "down 5" / "up" / "page down", over `target` when given
 //   open    `target` a web address or a file or folder path
 //   click   `target`; type: `target` (the field) and `text`; key: `keys`
@@ -14,7 +15,12 @@
 //   layout  `items` [{app or url, tile, display?}]: several windows at once
 //   drag    from `target` or `rect` to `to` or `toRect`, the real mouse
 //   screenshot  all displays, a `display`, an `app`'s window or a framed
-//           `rect`; Notes, Messages, Mail and excluded apps painted over
+//           `rect`; Notes, Messages, Mail and excluded apps painted over;
+//           `marks: true` keeps the drawn marks in it
+//   draw    `shapes` [{kind, points or rect, color, width, text, id,
+//           label, style}] over the live screen, around `target` when
+//           given; `fade` seconds; `group` and `style` for all of them
+//   clear   the drawn marks, the one `id`, or one `group`
 //
 // window, layout, drag and an open with `display` or `tile` move things on
 // the owner's screen: they need allowActions and `confirmed` (the owner
@@ -47,9 +53,10 @@ import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
+import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot", "draw", "clear"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
@@ -85,6 +92,8 @@ export interface ComputerDeps {
   sleep?(ms: number): Promise<void>
   /** Windows, displays and screenshots (#3412); unset: not on this computer. */
   desk?: DeskDeps
+  /** The warm marks overlay (#3414); unset: no drawing on this computer. */
+  annotate?(): Annotator
 }
 
 /** What the last call left behind, so the next one knows to wait. */
@@ -97,10 +106,16 @@ export interface ComputerState {
   openedAt?: number | null
   /** The app in front at the last call. */
   front?: string | null
+  /** The wait for the screen to settle, started as soon as a step changed
+   *  it (#3410): it runs while the model thinks, so the next call seldom
+   *  waits at all. Null once a call has taken it. */
+  settling?: Promise<unknown> | null
 }
 
 /** How long after `open` a point waits for the page to show its words. */
 export const OPEN_LOAD_MS = 10_000
+/** How long the marks overlay takes to show itself to capture. */
+export const SHARE_MS = 60
 /** Between reads of a page that is still loading. */
 export const LOAD_POLL_MS = 750
 
@@ -194,7 +209,7 @@ export async function handleComputer(
     return { status: 200, body: { ok: true, action, ...out, ms } }
   }
 
-  if (action !== "look" && action !== "screenshot") {
+  if (action !== "look" && action !== "screenshot" && action !== "clear") {
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
@@ -224,7 +239,11 @@ export async function handleComputer(
   const state = deps.state
   let switched = false
   const changed = () => {
-    if (state) { state.changedAt = now(); state.openedAt = null }
+    if (!state) return
+    state.changedAt = now()
+    state.openedAt = null
+    // Watch the screen settle from now, not from the next call (#3410).
+    state.settling = deps.settle ? deps.settle(0).catch(() => null) : null
   }
   // The drawn highlight and the line said with it mark where things were:
   // both go when the screen moves on.
@@ -237,9 +256,70 @@ export async function handleComputer(
   const settle = async (): Promise<Record<string, number>> => {
     if (!deps.settle || !(switched || state?.changedAt != null)) return {}
     const t = now()
-    await deps.settle(state?.changedAt != null ? t - state.changedAt : 0).catch(() => null)
-    if (state) state.changedAt = null
+    // Another app came to the front since: watch from now. Else take the
+    // wait the change started, most often already over.
+    const started = switched ? null : state?.settling
+    await (started ?? deps.settle(state?.changedAt != null ? t - state.changedAt : 0).catch(() => null))
+    if (state) { state.changedAt = null; state.settling = null }
     return { settleMs: now() - t }
+  }
+
+  // How the point square and focus marks look (#3446); none: green square.
+  const style = parseStyle(body.style)
+  if (style && "error" in style) return refuse(style.error, 400)
+
+  // Marks over the screen (#3414). They read nothing and touch no app, so
+  // any agent may, and they skip the front-app check: the fastest path.
+  if (action === "clear") {
+    const id = typeof body.id === "string" ? body.id.trim().slice(0, 60) : ""
+    const group = typeof body.group === "string" ? body.group.trim().slice(0, 60) : ""
+    // A clear of everything takes the point square too; it stays up
+    // otherwise until the next point or its timeout.
+    if (!id && !group) deps.pointer(agentId).clear()
+    if (deps.annotate) deps.annotate().clear(id || undefined, id ? undefined : group || undefined)
+    else if (id || group) return refuse("Drawing on the screen is not available on this computer.", 501)
+    return done({ cleared: id || (group ? `group ${group}` : "all") }, {})
+  }
+  if (action === "draw") {
+    if (!deps.annotate) return refuse("Drawing on the screen is not available on this computer.", 501)
+    const a = deps.annotate()
+    const list = Array.isArray(body.shapes) ? body.shapes : body.shape ? [body.shape] : []
+    if (!list.length) return refuse("shapes: [{kind, points or rect, color?, width?, text?, id?}]", 400)
+    if (list.length > MAX_SHAPES) return refuse(`At most ${MAX_SHAPES} shapes in one draw.`, 400)
+    let at: Rect | null = null
+    let timings: Record<string, number> = {}
+    if (target) {
+      // Words on screen: the shapes without their own place go around them.
+      const waited = await settle()
+      const t = now()
+      const screen = await deps.read({ ocr: true, request: target })
+      if (isExcludedApp(screen.app, excluded)) {
+        return off(screen.app)
+      }
+      at = pick(target, screen.items)?.rect ?? null
+      if (!at) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or draw at a rect.`, 404)
+      timings = { ...waited, readMs: now() - t }
+    }
+    const group = typeof body.group === "string" ? body.group.trim().slice(0, 60) : ""
+    const shapes: Shape[] = []
+    for (const [i, v] of list.entries()) {
+      const s = parseShape(v, at)
+      if ("error" in s) return refuse(`shape ${i + 1}: ${s.error}`, 400)
+      // The draw's own group and style hold for shapes without theirs.
+      if (group && !s.group) s.group = group
+      if (style && s.kind === "focus" && !s.style) s.style = style
+      shapes.push(s)
+    }
+    const fade = typeof body.fade === "number" && Number.isFinite(body.fade) ? body.fade : 0
+    const t1 = now()
+    // Waits for the helper's word that the marks are on screen: a missing,
+    // old or failing helper is a refusal, never "Drew".
+    const res = await a.draw(shapes, { fade })
+    if ("error" in res) {
+      const part = res.ids.length ? ` Drawn before it: ${res.ids.join(", ")}.` : " Nothing was drawn."
+      return refuse(`${res.error}${part}`, 502)
+    }
+    return done({ drawn: res.ids, ...(at ? { at } : {}) }, { ...timings, overlayMs: now() - t1 })
   }
 
   // A screenshot masks private and excluded apps itself, so whatever is in
@@ -247,7 +327,13 @@ export async function handleComputer(
   // covers go where the private windows are.
   if (action === "screenshot") {
     const waited = await settle()
-    return screenshot(deps.desk!, body, excluded, refuse, (out, timings) => done(out, { ...waited, ...timings }), now)
+    // Marks are hidden from capture unless the shot asks for them.
+    const marks = body.marks === true ? deps.annotate?.() : undefined
+    const shown = marks?.alive ? marks : undefined
+    if (shown) { shown.share(true); await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(SHARE_MS) }
+    try {
+      return await screenshot(deps.desk!, body, excluded, refuse, (out, timings) => done(out, { ...waited, ...timings }), now)
+    } finally { shown?.share(false) }
   }
   const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
@@ -362,7 +448,7 @@ export async function handleComputer(
     const waited = await settle()
     const t1 = now()
     const p = deps.pointer(agentId)
-    p.moveTo(given, { highlight: true })
+    p.moveTo(given, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || target)
     if (text) deps.speak?.(agentId, text)
     return done({ pointed: { rect: given } }, { ...waited, overlayMs: now() - t1 })
@@ -474,7 +560,7 @@ export async function handleComputer(
   if (action === "point") {
     const t2 = now()
     const p = deps.pointer(agentId)
-    p.moveTo(rect, { highlight: true })
+    p.moveTo(rect, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || name)
     if (text) deps.speak?.(agentId, text)
     return done({ pointed: { label: name, rect, at: center(rect) } }, { ...timings, overlayMs: now() - t2 })
@@ -654,6 +740,8 @@ export function describeComputer(data: any, status: number): string {
     case "click": return `Clicked "${data.clicked?.label}"${ms}.`
     case "type": return `Typed into "${data.typed?.label}"${ms}.`
     case "key": return `Pressed ${data.pressed}${ms}.`
+    case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
+    case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
     default: return JSON.stringify(data)
   }
 }

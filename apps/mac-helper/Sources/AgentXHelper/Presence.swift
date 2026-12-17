@@ -11,6 +11,8 @@ import AppKit
 /// Driven over stdin, one JSON object per line, like the HUD:
 ///
 ///   {"cmd":"move","x":120,"y":80,"w":90,"h":24,"highlight":true}
+///   "style":{"shape":"circle","colors":["#22c55e","#06b6d4"],"animate":"pulse",
+///            "width":4,"seconds":0} on a move: how its square looks (#3446)
 ///   {"cmd":"say","text":"The export button is top right."}
 ///   {"cmd":"clear"}   drop the highlight
 ///   {"cmd":"park"}    return beside the person's own pointer, no highlight
@@ -28,7 +30,8 @@ import AppKit
 ///   {"event":"stop","by":"mouse"}  the person moved, clicked or scrolled
 ///
 /// The arrow rests (#1591): `--rest` seconds after its last move or wait
-/// it fades out with its highlight, and comes back on the next move. A
+/// it fades out, and comes back on the next move; the square on the target
+/// stays until a clear, the next move or `squareSeconds`. A
 /// park while resting moves it unseen. The tag stays, so the × and Skip
 /// are always there to use. `--tag-only` draws no arrow at all, only the
 /// tag: the controls of a lesson whose pointer is the character.
@@ -45,6 +48,10 @@ import AppKit
 /// fade everything out and exit. One process draws one cursor, on one
 /// screen; it follows across Spaces but is never duplicated per display.
 enum Presence {
+
+    /// The square on a pointed target goes this long after it was drawn,
+    /// unless a move, clear, park or the × takes it first.
+    static let squareSeconds: TimeInterval = 60
 
     // MARK: Geometry
 
@@ -161,6 +168,7 @@ enum Presence {
         /// The tag's top-left once the person has dragged it; nil rides with the arrow.
         var pinned: NSPoint?
         var timer: Timer?
+        var squareTimer: Timer?
 
         init(initial: String, name: String, posFile: String?, tagOnly: Bool = false, rest: TimeInterval = 0) {
             self.posFile = posFile
@@ -206,12 +214,12 @@ enum Presence {
             return NSPoint(x: v.midX - width / 2, y: v.maxY - 96)
         }
 
-        /// No move or wait for `rest` seconds: the arrow and its highlight
-        /// fade out. The overlay stays, and so does the tag.
+        /// No move or wait for `rest` seconds: the arrow fades out. The
+        /// overlay, the tag and the square on the target stay: the square
+        /// fading after a moment is what Anis asked to fix (2026-12-17).
         func restIfIdle() {
             guard !tagOnly, rest > 0, !resting, Date().timeIntervalSince(lastAction) > rest else { return }
             resting = true
-            ring.orderOut(nil)
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.4
                 arrow.animator().alphaValue = 0
@@ -279,15 +287,25 @@ enum Presence {
             }
         }
 
-        /// The same focus ring as `point`, eased in from 95%.
-        func highlight(_ rect: CGRect?) {
+        /// The animated green square (`Brand.pointSquare`), eased in from
+        /// 95%. It stays while the arrow rests, and goes on the next move,
+        /// a clear or park, the ×, or `Presence.squareSeconds` (or the
+        /// style's `seconds`; 0 keeps it until cleared) after it was drawn.
+        func highlight(_ rect: CGRect?, style: Brand.FocusStyle = Brand.FocusStyle()) {
+            squareTimer?.invalidate()
             guard let rect else { ring.orderOut(nil); return }
-            let pad: CGFloat = 8
+            let seconds = style.seconds ?? Presence.squareSeconds
+            if seconds > 0 {
+                squareTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+                    self?.ring.orderOut(nil)
+                }
+            }
+            let pad: CGFloat = 9 + style.width  // room for the glow
             ring.setFrame(Presence.toAppKit(rect).insetBy(dx: -pad, dy: -pad), display: true)
             if let host = ring.contentView?.layer {
                 host.sublayers?.forEach { $0.removeFromSuperlayer() }
                 let bounds = CGRect(origin: .zero, size: ring.frame.size)
-                let halo = Brand.focusRing(around: bounds.insetBy(dx: pad, dy: pad), in: bounds)
+                let halo = Brand.pointSquare(around: bounds.insetBy(dx: pad, dy: pad), in: bounds, style: style)
                 host.addSublayer(halo)
                 Brand.enter(halo)
             }
@@ -307,7 +325,8 @@ enum Presence {
                 // arrow points AT it rather than covering its label.
                 let aim = CGPoint(x: x + min(w * 0.5, 24), y: y + h * 0.7)
                 glide(to: Presence.toAppKit(aim))
-                highlight((obj["highlight"] as? Bool ?? false) && w > 0 && h > 0 ? rect : nil)
+                highlight((obj["highlight"] as? Bool ?? false) && w > 0 && h > 0 ? rect : nil,
+                          style: Brand.FocusStyle(obj["style"]))
             case "say":
                 tag.setBubble(obj["text"] as? String ?? "")
                 place(at)

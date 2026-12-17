@@ -2,6 +2,35 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.442.0](https://github.com/anis-marrouchi/agentx/compare/v0.441.0...v0.442.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** customizable highlight and labelled marks for teaching on screen ([#3446](https://github.com/anis-marrouchi/agentx/issues/3446)) ([#3448](https://github.com/anis-marrouchi/agentx/issues/3448)) ([7df22b4](https://github.com/anis-marrouchi/agentx/commit/7df22b4c4b632a5deddfd591a2df1e12f9b6d531))
+
+## [0.441.0](https://github.com/anis-marrouchi/agentx/compare/v0.440.3...v0.441.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** draw on the screen, click-through and instant ([#3414](https://github.com/anis-marrouchi/agentx/issues/3414)) ([#3436](https://github.com/anis-marrouchi/agentx/issues/3436)) ([bc6394f](https://github.com/anis-marrouchi/agentx/commit/bc6394f75242a9f19bf02eb0d1acf3a3e646efb5))
+* **computer:** point puts an animated green square on its target, up until cleared ([#3397](https://github.com/anis-marrouchi/agentx/issues/3397)) ([#3445](https://github.com/anis-marrouchi/agentx/issues/3445)) ([5f62c99](https://github.com/anis-marrouchi/agentx/commit/5f62c9938383dc31444ce547c314d25d985a1885))
+
+## [0.440.3](https://github.com/anis-marrouchi/agentx/compare/v0.440.2...v0.440.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **voice:** one yes sends once in the bench; done check answers outside the daemon ([#3382](https://github.com/anis-marrouchi/agentx/issues/3382)) ([#3411](https://github.com/anis-marrouchi/agentx/issues/3411)) ([9b50649](https://github.com/anis-marrouchi/agentx/commit/9b50649578ce2c8ddade1acd3ea6f8af282f4eeb))
+
+## [0.440.2](https://github.com/anis-marrouchi/agentx/compare/v0.440.1...v0.440.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** click and type check their target first, never guess between equal matches ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3430](https://github.com/anis-marrouchi/agentx/issues/3430)) ([eabcd82](https://github.com/anis-marrouchi/agentx/commit/eabcd824f2dc0b30f1d33f47f10abbf1a9f179cc))
+
 ## [0.440.1](https://github.com/anis-marrouchi/agentx/compare/v0.440.0...v0.440.1) (2026-12-17)
 
 
