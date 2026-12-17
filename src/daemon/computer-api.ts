@@ -21,6 +21,11 @@
 //           label, style}] over the live screen, around `target` when
 //           given; `fade` seconds; `group` and `style` for all of them
 //   clear   the drawn marks, the one `id`, or one `group`
+//   app     `app` by name, `do` open (default), focus, minimize, restore,
+//           fullscreen, hide or quit (#3413); open takes a `target` file or
+//           address to open in it and, for Chrome, a `profile`. Needs
+//           allowActions; quit needs `confirmed`. A name that is not one
+//           installed app for sure is refused with its close matches.
 //
 // window, layout, drag and an open with `display` or `tile` move things on
 // the owner's screen: they need allowActions and `confirmed` (the owner
@@ -47,7 +52,8 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversMost, coversRequest, matchByLabel, narrowToWords, pickTarget, wordsOf } from "@/computer-use/act"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, wordsOf } from "@/computer-use/act"
+import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import { normalizeKeys, nudge, parseModifiers } from "@/computer-use/keys"
 import type { TeachDeps } from "@/voice/live-teach"
@@ -58,7 +64,7 @@ import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/vo
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
@@ -96,6 +102,17 @@ export interface ComputerDeps {
   desk?: DeskDeps
   /** The warm marks overlay (#3414); unset: no drawing on this computer. */
   annotate?(): Annotator
+  /** Apps by name (#3413); unset: not on this computer. */
+  apps?: AppDeps
+}
+
+export interface AppDeps {
+  /** Installed app names. */
+  installed(): string[]
+  /** The app's profiles (Chrome), by folder and shown name. */
+  profiles(app: string): { dir: string; name: string }[]
+  /** Do the verb; null when it worked, else why not. */
+  run(app: string, verb: AppVerb, opts: { target?: string; profile?: string }): Promise<string | null>
 }
 
 /** What the last call left behind, so the next one knows to wait. */
@@ -216,6 +233,10 @@ export async function handleComputer(
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
   const acts = action === "click" || action === "type" || action === "key" || action === "hover"
+  if (action === "app" && !deps.allowActions(agentId)) {
+    return refuse(`Opening, switching and quitting apps is off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
+      "Tell the person which app to open, or ask the owner to allow actions.", 403)
+  }
   if (acts && !deps.allowActions(agentId)) {
     return refuse(`Clicking, typing, keys and moving the mouse are off for ${agentId} (agents.${agentId}.presence.allowActions). ` +
       "Point at it with action point and let the person do it, or ask the owner to allow actions.", 403)
@@ -337,6 +358,10 @@ export async function handleComputer(
       return await screenshot(deps.desk!, body, excluded, refuse, (out, timings) => done(out, { ...waited, ...timings }), now)
     } finally { shown?.share(false) }
   }
+  // Apps by name act on the app named, so the one in front does not stop
+  // them; the named app is checked instead.
+  if (action === "app") return appAction(deps, body, { target, confirmed, excluded, refuse, off, done, now, drop, changed })
+
   const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
   // Key, open and a point, scroll or drag that brings its own rects never
@@ -701,6 +726,60 @@ async function placeWindow(
   return { app: win.app, title: win.title, display: disp.name, tile: rect ? null : (tile as string | null), rect: r.rect }
 }
 
+/** Open, focus, minimize, restore, full screen, hide or quit an app by
+ *  name (#3413). The name must be one installed app for sure. */
+async function appAction(
+  deps: ComputerDeps,
+  body: Record<string, unknown>,
+  c: { target: string; confirmed: boolean; excluded: string[]; refuse: Refuse; off: (app: string) => Reply; done: Done; now: () => number; drop: () => void; changed: () => void },
+): Promise<Reply> {
+  const { refuse } = c
+  if (!deps.apps) return refuse("Opening apps by name is not available on this computer.", 501)
+  const name = typeof body.app === "string" ? body.app.trim().slice(0, 80) : ""
+  if (!name) return refuse("app: the app's name, as in the Applications folder", 400)
+  const verb = body.do === undefined || body.do === "" ? "open" : body.do
+  if (!isAppVerb(verb)) return refuse(`do is one of ${APP_VERBS.join(", ")}`, 400)
+  const t0 = c.now()
+  const found = resolveApp(name, deps.apps.installed())
+  if ("near" in found) {
+    return refuse(found.near.length
+      ? `No app is named "${name}" for sure. Close matches: ${found.near.join(", ")}. Ask which one, then call again with its full name.`
+      : `No installed app is named "${name}", nor close to it. Ask the person for the app's name.`, 404)
+  }
+  const app = found.app
+  if (isExcludedApp(app, c.excluded)) return c.off(app)
+  if (verb === "quit" && !c.confirmed) {
+    return refuse(`Quitting ${app} may lose unsaved work: ask the person, and call again with confirmed: true once they said yes.`)
+  }
+  const opts: { target?: string; profile?: string } = {}
+  if (c.target) {
+    if (verb !== "open") return refuse("target opens only with do: open.", 400)
+    const t = openTarget(c.target)
+    if ("error" in t) return refuse(t.error, 400)
+    opts.target = t.value
+  }
+  const profile = typeof body.profile === "string" ? body.profile.trim().slice(0, 80) : ""
+  if (profile) {
+    if (verb !== "open") return refuse("profile opens only with do: open.", 400)
+    if (!PROFILE_APPS[app]) return refuse(`${app} has no profiles to pick; only ${Object.keys(PROFILE_APPS).join(", ")} do.`, 400)
+    const p = resolveProfile(profile, deps.apps.profiles(app))
+    if ("names" in p) return refuse(`${app} has no profile "${profile}". Its profiles: ${p.names.join(", ") || "none found"}.`, 404)
+    opts.profile = p.dir
+  }
+  const resolveMs = c.now() - t0
+  c.drop()
+  const t1 = c.now()
+  const err = await deps.apps.run(app, verb, opts)
+  c.changed()
+  if (err) return refuse(`${app} was not ${DONE_WORD[verb]}: ${err}`, 502)
+  return c.done({ app, did: verb, ...(opts.target ? { opened: opts.target } : {}), ...(profile ? { profile } : {}) }, { resolveMs, appMs: c.now() - t1 })
+}
+
+const DONE_WORD: Record<AppVerb, string> = {
+  open: "opened", focus: "brought forward", minimize: "minimized", restore: "restored",
+  fullscreen: "made full screen", hide: "hidden", quit: "quit",
+}
+
 /** The same size, centered on a display's visible frame (shrunk to fit). */
 function keepSize(w: Rect, v: Rect): Rect {
   const width = Math.min(w.width, v.width), height = Math.min(w.height, v.height)
@@ -789,6 +868,7 @@ export function describeComputer(data: any, status: number): string {
     case "type": return `Typed into "${data.typed?.label}"${ms}.`
     case "key": return `Pressed ${data.pressed}${ms}.`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
+    case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
     case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
     default: return JSON.stringify(data)
   }

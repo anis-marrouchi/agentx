@@ -1,0 +1,146 @@
+import { describe, it, expect } from "vitest"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { describeComputer, handleComputer, type AppDeps, type ComputerDeps } from "../src/daemon/computer-api"
+import { macInstalledApps, resolveApp, resolveProfile } from "../src/computer-use/apps"
+import type { Presence } from "../src/voice/presence"
+
+const INSTALLED = ["Adobe Photoshop 2025", "ChatGPT", "DaVinci Resolve", "Freeform", "Google Chrome", "Google Chrome Canary", "Photo Booth", "Safari", "1Password"]
+
+function setup(over: { allow?: boolean; apps?: AppDeps | null; fail?: string } = {}) {
+  const ran: string[] = []
+  const pointer: Presence = { moveTo() {}, say() {}, clear() {}, park() {}, close() {} }
+  let clock = 0
+  const apps: AppDeps = {
+    installed: () => INSTALLED,
+    profiles: () => [{ dir: "Default", name: "Personal" }, { dir: "Profile 2", name: "Work" }],
+    run: async (app, verb, o) => { clock += 120; ran.push([verb, app, o.profile, o.target].filter(Boolean).join(" ")); return over.fail ?? null },
+  }
+  const deps: ComputerDeps = {
+    isRunningTurn: (id, p) => id === "coder-agent" && p.taskId === "t1",
+    allowActions: () => over.allow ?? true,
+    floorHeldByOther: () => null,
+    pointer: () => pointer,
+    read: async () => ({ app: "Safari", window: "", ocr: false, items: [] }),
+    scroll: async () => null,
+    open: async (t) => ({ opened: t, error: null }),
+    press: async () => ({ error: null }),
+    log: () => {},
+    now: () => clock,
+    ...(over.apps === null ? {} : { apps: over.apps ?? apps }),
+  }
+  const call = (body: Record<string, unknown>) => handleComputer(deps, "POST", { agentId: "coder-agent", action: "app", ...body }, { taskId: "t1" })
+  return { call, ran }
+}
+
+describe("resolveApp (#3413)", () => {
+  it("an exact name in any case", () => {
+    expect(resolveApp("freeform", INSTALLED)).toEqual({ app: "Freeform" })
+  })
+  it("the one app whose name holds the spoken words", () => {
+    expect(resolveApp("photoshop", INSTALLED)).toEqual({ app: "Adobe Photoshop 2025" })
+    expect(resolveApp("resolve", INSTALLED)).toEqual({ app: "DaVinci Resolve" })
+  })
+  it("several apps hold the words: the matches, never a guess", () => {
+    expect(resolveApp("chrome", INSTALLED)).toEqual({ near: ["Google Chrome", "Google Chrome Canary"] })
+  })
+  it("a misheard name: close matches only", () => {
+    expect(resolveApp("photoshap", INSTALLED)).toEqual({ near: ["Adobe Photoshop 2025"] })
+    expect(resolveApp("excel", INSTALLED)).toEqual({ near: [] })
+  })
+  it("a Chrome profile by its shown name or folder", () => {
+    const ps = [{ dir: "Default", name: "Personal" }, { dir: "Profile 2", name: "Work" }]
+    expect(resolveProfile("work", ps)).toEqual({ dir: "Profile 2" })
+    expect(resolveProfile("Default", ps)).toEqual({ dir: "Default" })
+    expect(resolveProfile("school", ps)).toEqual({ names: ["Personal", "Work"] })
+  })
+  it("lists apps in the folders and one level of subfolders", () => {
+    const d = mkdtempSync(join(tmpdir(), "apps-"))
+    try {
+      mkdirSync(join(d, "Freeform.app"))
+      mkdirSync(join(d, "Adobe Photoshop 2025", "Adobe Photoshop 2025.app"), { recursive: true })
+      writeFileSync(join(d, "notes.txt"), "")
+      expect(macInstalledApps([d, join(d, "missing")])).toEqual(["Adobe Photoshop 2025", "Freeform"])
+    } finally { rmSync(d, { recursive: true, force: true }) }
+  })
+})
+
+describe("POST /computer action app (#3413)", () => {
+  it("opens an app by name and reports its ms", async () => {
+    const s = setup()
+    const r = await s.call({ app: "photoshop" })
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, app: "Adobe Photoshop 2025", did: "open", ms: { appMs: 120 } })
+    expect(s.ran).toEqual(["open Adobe Photoshop 2025"])
+    expect(describeComputer(r.body, 200)).toMatch(/^Adobe Photoshop 2025: opened \(resolve 0 ms, app 120 ms, total 120 ms\)\.$/)
+  })
+
+  it("focus, minimize, restore, fullscreen and hide by name", async () => {
+    const s = setup()
+    for (const d of ["focus", "minimize", "restore", "fullscreen", "hide"]) expect((await s.call({ app: "Freeform", do: d })).status).toBe(200)
+    expect(s.ran).toEqual(["focus Freeform", "minimize Freeform", "restore Freeform", "fullscreen Freeform", "hide Freeform"])
+  })
+
+  it("an unknown or unsure name is refused with its close matches, nothing done", async () => {
+    const s = setup()
+    const r = await s.call({ app: "chrome" })
+    expect(r.status).toBe(404)
+    expect((r.body as any).error).toMatch(/Close matches: Google Chrome, Google Chrome Canary/)
+    expect((await s.call({ app: "excel" })).status).toBe(404)
+    expect(s.ran).toEqual([])
+  })
+
+  it("needs allowed actions", async () => {
+    const s = setup({ allow: false })
+    expect((await s.call({ app: "Freeform" })).status).toBe(403)
+    expect(s.ran).toEqual([])
+  })
+
+  it("quit needs the owner's yes", async () => {
+    const s = setup()
+    const r = await s.call({ app: "Freeform", do: "quit" })
+    expect(r.status).toBe(409)
+    expect((r.body as any).error).toMatch(/confirmed: true/)
+    expect((await s.call({ app: "Freeform", do: "quit", confirmed: true })).status).toBe(200)
+    expect(s.ran).toEqual(["quit Freeform"])
+  })
+
+  it("opens a file or address in the named app", async () => {
+    const s = setup()
+    const d = mkdtempSync(join(tmpdir(), "open-in-"))
+    try {
+      const f = join(d, "photo.png")
+      writeFileSync(f, "")
+      const r = await s.call({ app: "photoshop", target: f })
+      expect(r.status).toBe(200)
+      expect(s.ran[0]).toMatch(/^open Adobe Photoshop 2025 .*photo\.png$/)
+      expect((await s.call({ app: "Safari", target: "example.com" })).body).toMatchObject({ opened: "https://example.com/" })
+      expect((await s.call({ app: "Safari", target: "javascript:alert(1)" })).status).toBe(400)
+      expect((await s.call({ app: "Freeform", do: "hide", target: f })).status).toBe(400)
+    } finally { rmSync(d, { recursive: true, force: true }) }
+  })
+
+  it("Chrome in a named profile; other apps have none", async () => {
+    const s = setup()
+    const r = await s.call({ app: "Google Chrome", profile: "work", target: "example.com" })
+    expect(r.status).toBe(200)
+    expect(s.ran).toEqual(["open Google Chrome Profile 2 https://example.com/"])
+    expect(describeComputer(r.body, 200)).toMatch(/in profile work/)
+    expect((await s.call({ app: "Google Chrome", profile: "school" })).body).toMatchObject({ error: expect.stringMatching(/Its profiles: Personal, Work/) })
+    expect((await s.call({ app: "Safari", profile: "work" })).status).toBe(400)
+  })
+
+  it("an excluded app is left alone", async () => {
+    const s = setup()
+    expect((await s.call({ app: "1Password" })).status).toBe(403)
+    expect(s.ran).toEqual([])
+  })
+
+  it("a failed run says why; no app support says so", async () => {
+    expect((await setup({ fail: "Freeform has no window open." }).call({ app: "Freeform", do: "minimize" })).body)
+      .toMatchObject({ ok: false, error: "Freeform was not minimized: Freeform has no window open." })
+    expect((await setup({ apps: null }).call({ app: "Freeform" })).status).toBe(501)
+    expect((await setup().call({ app: "Freeform", do: "explode" })).status).toBe(400)
+  })
+})

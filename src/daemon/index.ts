@@ -361,6 +361,7 @@ import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
 import { openOnScreen, readFront, settleScreen } from "@/computer-use/act"
 import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
+import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
@@ -7118,6 +7119,7 @@ export class AgentXDaemon {
             drag: macDrag, capture: macCapture, mask: maskShot, remove: removeQuietly,
           } : undefined,
           annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
+          apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
           log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)
