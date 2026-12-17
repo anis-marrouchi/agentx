@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.442.2](https://github.com/anis-marrouchi/agentx/compare/v0.442.1...v0.442.2) (2026-12-17)
+
+
+### Performance Improvements
+
+* **computer:** no real-mouse travel before an agent's click ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3453](https://github.com/anis-marrouchi/agentx/issues/3453)) ([f354749](https://github.com/anis-marrouchi/agentx/commit/f354749ab0b4971be7b981fe6921bb81a8261c0d))
+
 ## [0.442.1](https://github.com/anis-marrouchi/agentx/compare/v0.442.0...v0.442.1) (2026-12-17)
 
 
