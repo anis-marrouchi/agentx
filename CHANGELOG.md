@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.446.1](https://github.com/anis-marrouchi/agentx/compare/v0.446.0...v0.446.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **voice:** Gemini Live gets a finished answer at once, not after a 60 s hold ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3478](https://github.com/anis-marrouchi/agentx/issues/3478)) ([dc2d84d](https://github.com/anis-marrouchi/agentx/commit/dc2d84d68dfe8229ae3548e4506d88252bb2d98a))
+* **voice:** the live voice knows it sees and acts on the screen ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3479](https://github.com/anis-marrouchi/agentx/issues/3479)) ([df64ca7](https://github.com/anis-marrouchi/agentx/commit/df64ca7967238ef359196d73ff98a93201b37a19))
+
 ## [0.446.0](https://github.com/anis-marrouchi/agentx/compare/v0.445.1...v0.446.0) (2026-12-17)
 
 
