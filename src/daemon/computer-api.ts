@@ -41,7 +41,7 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversMost, coversRequest, matchByLabel, narrowToWords, wordsOf } from "@/computer-use/act"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, pickTarget, wordsOf } from "@/computer-use/act"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
@@ -446,6 +446,17 @@ export async function handleComputer(
     loadMs = now() - t1
   }
   if (found && state) state.openedAt = null
+  // Pressing changes things: press the one meant, never the first of
+  // several that read the same (#3410). A loose match stays refused (#3407).
+  if (found && (action === "click" || action === "type")) {
+    const chosen = pickTarget(target, screen.items, given)
+    if (chosen && "ambiguous" in chosen) {
+      const list = chosen.ambiguous.slice(0, 5).map((c) => `"${nameOf(c)}" at ${JSON.stringify(c.rect)}`).join("; ")
+      return refuse(`${chosen.ambiguous.length} things in ${screen.app} read "${target}": ${list}. ` +
+        "Call again with rect: the one you mean (from a look), or with more of its words.")
+    }
+    if (chosen && coversMost(target, chosen.found)) found = chosen.found
+  }
   if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
   // Text read off the window often carries an icon read as a letter ("E
   // Files changed"): aim at the words asked for, not the whole line.

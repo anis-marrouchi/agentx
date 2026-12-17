@@ -162,10 +162,16 @@ const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/
  * Null when nothing shares a word with the request.
  */
 export function matchByLabel<C extends { id: number; label: string; shown?: string }>(request: string, candidates: C[]): C | null {
+  return rankByLabel(request, candidates)[0]?.c ?? null
+}
+
+/** Every control sharing a word with the request, best first (the first
+ *  of equal scores first, as matchByLabel picks). */
+export function rankByLabel<C extends { id: number; label: string; shown?: string }>(request: string, candidates: C[]): { c: C; score: number }[] {
   const want = words(request)
-  if (!want.length) return null
+  if (!want.length) return []
   const phrase = want.join(" ")
-  let best: { c: C; score: number } | null = null
+  const ranked: { c: C; score: number }[] = []
   for (const c of candidates) {
     const label = words(c.shown ?? c.label).join(" ")
     if (!label) continue
@@ -178,9 +184,50 @@ export function matchByLabel<C extends { id: number; label: string; shown?: stri
       // Most of the request found, and little else in the label.
       score = hits * 10 - Math.max(0, have.size - hits) + (label.includes(phrase) ? 5 : 0)
     }
-    if (!best || score > best.score) best = { c, score }
+    ranked.push({ c, score })
   }
-  return best?.c ?? null
+  // Stable: equal scores keep the screen's order.
+  return ranked.sort((a, b) => b.score - a.score)
+}
+
+type Boxed = { id: number; label: string; shown?: string; rect: { x: number; y: number; width: number; height: number } | null }
+
+const mid = (r: { x: number; y: number; width: number; height: number }) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
+const holds = (r: { x: number; y: number; width: number; height: number }, p: { x: number; y: number }) =>
+  p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height
+
+/**
+ * The one control a click or a typing means, checked before it is
+ * pressed (Freefall's "verify the target", #3410). A timeline shows
+ * "See more", "Reply" or "4h" on every post: the first of several equal
+ * matches is a guess, and pressing a guess clicks the wrong post. So:
+ * - with `near` (a rect from a look), the match at that place;
+ * - else the best match when nothing else matches as well somewhere else;
+ * - else `ambiguous`, the equal matches, so the caller asks for a rect.
+ * Two readings of one control (the tree and the words read off the
+ * window) overlap, so they count once.
+ */
+export function pickTarget<C extends Boxed>(request: string, candidates: C[], near?: { x: number; y: number; width: number; height: number } | null):
+  { found: C } | { ambiguous: C[] } | null {
+  const ranked = rankByLabel(request, candidates.filter((c) => c.rect))
+  if (!ranked.length) return null
+  if (near) {
+    const p = mid(near)
+    // At the place given: the best match there, else the nearest of the best.
+    const at = ranked.find((r) => holds(r.c.rect!, p))
+    if (at) return { found: at.c }
+    const top = ranked.filter((r) => r.score === ranked[0].score)
+    const dist = (c: C) => Math.hypot(mid(c.rect!).x - p.x, mid(c.rect!).y - p.y)
+    return { found: top.reduce((a, b) => (dist(b.c) < dist(a.c) ? b : a)).c }
+  }
+  const best = ranked[0].c
+  const same = (a: C, b: C) => holds(a.rect!, mid(b.rect!)) || holds(b.rect!, mid(a.rect!))
+  const others: C[] = []
+  for (const r of ranked) {
+    if (r.score < ranked[0].score) break
+    if (!same(best, r.c) && !others.some((o) => same(o, r.c))) others.push(r.c)
+  }
+  return others.length ? { ambiguous: [best, ...others] } : { found: best }
 }
 
 /**

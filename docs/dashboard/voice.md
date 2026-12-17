@@ -1450,6 +1450,7 @@ Some rules always apply:
 - It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
 - It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
+- When several things on screen have the same words, for example **See more** under each post of a feed, the agent does not guess which one to click or type into. It looks again and names the one it means by its place on the screen.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
 - After the screen changes (a page opens, a scroll, a click, a key, a window is moved, something is dragged, or you switch to another app), the outline on the old spot and the line the agent said with it go away. The agent's next step waits until the screen stops moving, up to 3 seconds, and then reads it again. So the pointer lands where things are now, not where they were. The step's timing shows this wait as `settle`.
 - A page the agent just opened may still be loading. If the words it wants to point at are not there yet, it reads the page again every moment, for up to 10 seconds after opening, before it says they are missing. The step's timing shows this wait as `load`.
