@@ -26,6 +26,9 @@
 //           address to open in it and, for Chrome, a `profile`. Needs
 //           allowActions; quit needs `confirmed`. A name that is not one
 //           installed app for sure is refused with its close matches.
+//   zoom   `text` in, out or reset on the front app, `steps` times (#3416)
+//   select  `target` words: select them and read them back; `edit`
+//           replace (with `text`) or delete them once read back
 //
 // window, layout, drag and an open with `display` or `tile` move things on
 // the owner's screen: they need allowActions and `confirmed` (the owner
@@ -62,9 +65,10 @@ import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
+import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, parseZoom, sameWords, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
@@ -104,6 +108,8 @@ export interface ComputerDeps {
   annotate?(): Annotator
   /** Apps by name (#3413); unset: not on this computer. */
   apps?: AppDeps
+  /** Zoom menus and the selection read-back (#3416); unset: not here. */
+  text?: TextDeps
 }
 
 export interface AppDeps {
@@ -113,6 +119,15 @@ export interface AppDeps {
   profiles(app: string): { dir: string; name: string }[]
   /** Do the verb; null when it worked, else why not. */
   run(app: string, verb: AppVerb, opts: { target?: string; profile?: string }): Promise<string | null>
+}
+
+export interface TextDeps {
+  /** Click the front app's zoom menu item; via null when it has none. */
+  zoom(zoom: Zoom): Promise<{ via: string | null; error?: string }>
+  /** The focused element's selected text; null when it cannot be read. */
+  selected(): Promise<{ text: string | null; role: string }>
+  /** Type into whatever has focus, the selection replaced. */
+  typeHere(text: string): Promise<{ error: string | null }>
 }
 
 /** What the last call left behind, so the next one knows to wait. */
@@ -232,7 +247,7 @@ export async function handleComputer(
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
-  const acts = action === "click" || action === "type" || action === "key" || action === "hover"
+  const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select"
   if (action === "app" && !deps.allowActions(agentId)) {
     return refuse(`Opening, switching and quitting apps is off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
       "Tell the person which app to open, or ask the owner to allow actions.", 403)
@@ -255,6 +270,7 @@ export async function handleComputer(
     return refuse("This moves things on the owner's screen. Say what you will open or move, ask them, and call again with confirmed: true once they said yes.")
   }
   if ((moves || action === "screenshot") && !deps.desk) return refuse("Windows and screenshots are not available on this computer.", 501)
+  if ((action === "zoom" || action === "select") && !deps.text) return refuse("Zoom and text selection are not available on this computer.", 501)
 
   const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
   const off = (app: string) => refuse(`${app} is an excluded app (voice.excludedApps): nothing is read or done in it.`, 403)
@@ -367,7 +383,7 @@ export async function handleComputer(
   // Key, open and a point, scroll or drag that brings its own rects never
   // read the screen, so the front app is their only check: unknown is a no.
   const given = asRect(body.rect)
-  const unread = action === "key" || action === "open" || (action === "hover" && (given || !target)) ||(action === "point" && given) || (action === "scroll" && (given || !target)) ||
+  const unread = action === "key" || action === "open" || action === "zoom" || (action === "hover" && (given || !target)) ||(action === "point" && given) || (action === "scroll" && (given || !target)) ||
     (action === "drag" && !!given && !!asRect(body.toRect))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
@@ -376,6 +392,24 @@ export async function handleComputer(
   switched = !!(state?.front && front && front !== state.front)
   if (state && front) state.front = front
   if (switched) drop()
+
+  if (action === "zoom") {
+    const zoom = parseZoom(body.zoom ?? text ?? target)
+    if (!zoom) return refuse("text: in, out or reset", 400)
+    const steps = zoom === "reset" ? 1 : Math.min(MAX_ZOOM_STEPS, Math.max(1, Math.round(Number(body.steps ?? 1)) || 1))
+    drop()
+    let via = ""
+    for (let i = 0; i < steps; i++) {
+      const m = await deps.text!.zoom(zoom)
+      if (m.via) { via = m.via; continue }
+      const r = await deps.press({ action: "key", keys: ZOOM_KEYS[zoom] })
+      if (r.error) return refuse(`${front ?? "The app"} did not zoom ${zoom}: ${r.error}`, 502)
+      via = ZOOM_KEYS[zoom]
+    }
+    changed()
+    return done({ zoomed: zoom, steps, via, ...(front ? { app: front } : {}) }, { zoomMs: now() - t0 })
+  }
+  if (action === "select") return selectText(deps, body, { agentId, target, text, confirmed, excluded, refuse, off, done, now, drop, changed, settle })
 
   if (action === "open") {
     if (!target) return refuse("target: the web address or file path to open", 400)
@@ -649,6 +683,76 @@ export async function handleComputer(
   return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how }, { ...timings, actMs: now() - t3 })
 }
 
+/** Select words on screen, read them back, then replace or delete them
+ *  (#3416). Nothing changes unless the read-back is the words asked for. */
+async function selectText(deps: ComputerDeps, body: Record<string, unknown>, c: {
+  agentId: string; target: string; text: string; confirmed: boolean; excluded: string[]
+  refuse: (e: string, s?: number) => Reply; off: (app: string) => Reply
+  done: (o: Record<string, unknown>, t: Record<string, number>) => Reply; now: () => number
+  drop: () => void; changed: () => void; settle: () => Promise<Record<string, number>>
+}): Promise<Reply> {
+  const { target, text, refuse, now } = c
+  if (!target) return refuse("target: the words to select, as they read on screen", 400)
+  const edit = body.edit === undefined ? "" : String(body.edit)
+  if (edit && edit !== "replace" && edit !== "delete") return refuse("edit: replace or delete", 400)
+  if (edit === "replace" && !text) return refuse("text: what replaces the selected words", 400)
+  if (edit === "delete" && !c.confirmed) {
+    return refuse(`Deleting "${target}" cannot be taken back by the agent: ask the person, and call again with confirmed: true once they said yes.`)
+  }
+  if (edit === "replace" && /[\r\n]/.test(text) && !c.confirmed) {
+    return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
+  }
+  const waited = await c.settle()
+  // Words, not controls: read them off the window, where each line has
+  // its own rect.
+  const t1 = now()
+  const screen = await deps.read({ ocr: true, request: target })
+  const readMs = now() - t1
+  if (isExcludedApp(screen.app, c.excluded)) return c.off(screen.app)
+  const lines = screen.items.filter((i) => i.role === "OCRText" && i.rect)
+  const given = asRect(body.rect)
+  const chosen = pickTarget(target, lines, given)
+  if (chosen && "ambiguous" in chosen) {
+    const list = chosen.ambiguous.slice(0, 5).map((x) => `"${x.label}" at ${JSON.stringify(x.rect)}`).join("; ")
+    return refuse(`${chosen.ambiguous.length} lines in ${screen.app} read "${target}": ${list}. Call again with rect: the one you mean, or with more of its words.`)
+  }
+  const found = chosen?.found
+  if (!found?.rect || !coversMost(target, found)) {
+    return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
+  }
+  const aim = firstWordAim(found.label, found.rect, target)
+  const shown = narrowToWords(found.label, found.rect, target)
+  deps.pointer(c.agentId).moveTo(shown, { highlight: true })
+  // Double-click the first word, then extend a word at a time: the
+  // selection lands on word edges, wherever the line's letters fall.
+  const t2 = now()
+  const r = await deps.press({ action: "click", rect: aim.rect, label: /\p{L}{2}/u.test(aim.first) ? aim.first : wordsOf(found.label, target), role: "OCRText", clicks: 2 })
+  if (r.error) { c.drop(); c.changed(); return refuse(r.error, 502) }
+  for (let i = 0; i < aim.extend; i++) {
+    const k = await deps.press({ action: "key", keys: "shift+alt+right" })
+    if (k.error) { c.drop(); c.changed(); return refuse(k.error, 502) }
+  }
+  const selectMs = now() - t2
+  const t3 = now()
+  const sel = await deps.text!.selected()
+  const readBackMs = now() - t3
+  c.drop()
+  c.changed()
+  const timings = { ...waited, readMs, selectMs, readBackMs }
+  if (sel.text === null) {
+    return refuse(`The selection in ${screen.app} could not be read back, so nothing is changed. Point at it and let the person do it.`, 502)
+  }
+  if (!sameWords(sel.text, target)) {
+    return refuse(`Selected "${sel.text.slice(0, 200)}" in ${screen.app}, not "${target}", so nothing is changed. Try again with the words as they read, or with rect.`)
+  }
+  if (!edit) return c.done({ selected: sel.text, app: screen.app, rect: shown }, timings)
+  const t4 = now()
+  const e = edit === "delete" ? await deps.press({ action: "key", keys: "delete" }) : await deps.text!.typeHere(text)
+  if (e.error) return refuse(`"${sel.text}" is selected but was not ${edit === "delete" ? "deleted" : "replaced"}: ${e.error}`, 502)
+  return c.done({ selected: sel.text, app: screen.app, rect: shown, [edit === "delete" ? "deleted" : "replaced"]: edit === "delete" ? sel.text : text },
+    { ...timings, editMs: now() - t4 })
+}
+
 /** Double, right and modifier-clicks, as asked (#3457). */
 function clickHow(body: Record<string, unknown>): { button?: "right"; clicks?: number; modifiers?: string[] } | { error: string } {
   const button = String(body.button ?? "left")
@@ -870,6 +974,10 @@ export function describeComputer(data: any, status: number): string {
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
     case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
+    case "zoom": return `Zoomed ${data.zoomed}${data.steps > 1 ? ` ${data.steps} times` : ""}${data.app ? ` in ${data.app}` : ""} (${data.via})${ms}.`
+    case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.`
+      : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.`
+      : `Selected "${data.selected}" in ${data.app}${ms}.`
     default: return JSON.stringify(data)
   }
 }

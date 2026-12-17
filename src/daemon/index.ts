@@ -359,10 +359,11 @@ import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
-import { openOnScreen, readFront, settleScreen } from "@/computer-use/act"
+import { helperVerb, openOnScreen, readFront, settleScreen } from "@/computer-use/act"
 import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
+import { macSelectedText, macZoom } from "@/computer-use/text"
 import { helperFrontmostApp, wantsScreen } from "@/daemon/voice-presence"
 import { instantCommand } from "@/voice/instant"
 import { CallService, SUMMARY_PROMPT } from "@/calls/service"
@@ -7117,6 +7118,10 @@ export class AgentXDaemon {
           desk: process.platform === "darwin" ? {
             displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
             drag: macDrag, capture: macCapture, mask: maskShot, remove: removeQuietly,
+          } : undefined,
+          text: process.platform === "darwin" ? {
+            zoom: macZoom, selected: macSelectedText,
+            typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
           } : undefined,
           annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
           apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
