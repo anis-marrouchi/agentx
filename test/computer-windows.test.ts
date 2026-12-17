@@ -104,7 +104,8 @@ describe("POST /computer window, layout, drag (#3412)", () => {
     const r = await s.call({ action: "window", app: "Chrome", tile: "top-right", display: "dell", confirmed: true })
     expect(r.status).toBe(200)
     expect(s.did).toEqual(["place Google Chrome#1 2400,25 960x527"])
-    expect(s.moves).toEqual(["move 2400,25", "say Moving Google Chrome to top-right of DELL U2720Q"])
+    // The last step's line goes first ("say "), then this move says its own.
+    expect(s.moves).toEqual(["say ", "move 2400,25", "say Moving Google Chrome to top-right of DELL U2720Q"])
     expect(describeComputer(r.body, 200)).toMatch(/^Moved Google Chrome "Google Chrome" to top-right of DELL U2720Q \(2400,25 960x527\) \(place 0 ms, total 0 ms\)\.$/)
   })
 

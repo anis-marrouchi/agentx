@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeComputer, handleComputer, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { matchByLabel, narrowToWords, openTarget, scrollDelta, settleScreen } from "../src/computer-use/act"
+import { describeComputer, handleComputer, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
+import { coversMost, matchByLabel, narrowToWords, openTarget, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
@@ -247,6 +247,12 @@ describe("matchByLabel", () => {
     expect(matchByLabel("Wallet", items)).toBeNull()
     expect(matchByLabel("click the", items)).toBeNull()
   })
+  it("coversMost: more than half the request's words on the control (#3407)", () => {
+    expect(coversMost("Talk engine", { label: "Usage of every engine" })).toBe(false)
+    expect(coversMost("the search repositories box", { label: "Search repositories" })).toBe(true)
+    expect(coversMost("Files changed", { label: "E Files changed 3" })).toBe(true)
+    expect(coversMost("Talk engine", { label: "0", shown: "Talk engine" })).toBe(true)
+  })
 })
 
 describe("wantsScreen: live talk asks for the presence check again (#2955)", () => {
@@ -329,6 +335,58 @@ describe("the screen moved on since the last step (#3407)", () => {
     const s = watched({ read: async () => screen })
     const r = await s.call({ action: "scroll", target: "service keys", text: "down" })
     expect(describeComputer(r.body, r.status)).toMatch(/^Scrolled down over "Service keys"/)
+  })
+
+  it("scroll and open drop the old line said with the highlight, not only the outline", async () => {
+    const said: string[] = []
+    const pointer: Presence = { moveTo() {}, say: (t) => said.push(t), clear() {}, park() {}, close() {} }
+    const s = watched({ pointer: () => pointer })
+    await s.call({ action: "point", target: "people" })
+    await s.call({ action: "scroll", text: "down" })
+    await s.call({ action: "point", target: "people" })
+    await s.call({ action: "open", target: "https://example.com/" })
+    expect(said).toEqual(["People", "", "People", ""])
+  })
+
+  it("a point straight after open waits for the page to load its words", async () => {
+    let clock = 0
+    let reads = 0
+    const s = watched({
+      now: () => clock,
+      sleep: async (ms) => { clock += ms },
+      // The page shows nothing for its first three reads, then loads.
+      read: async () => (++reads > 3 ? TREE : { ...TREE, items: [] }),
+    })
+    await s.call({ action: "open", target: "https://example.com/" })
+    const r = await s.call({ action: "point", target: "people" })
+    expect(r.status).toBe(200)
+    expect((r.body as any).ms.loadMs).toBe(2 * LOAD_POLL_MS)
+    expect(s.state.openedAt).toBeNull()
+  })
+
+  it("the load wait ends: words that never show are refused", async () => {
+    let clock = 0
+    const s = watched({ now: () => clock, sleep: async (ms) => { clock += ms }, read: async () => ({ ...TREE, items: [] }) })
+    await s.call({ action: "open", target: "https://example.com/" })
+    const r = await s.call({ action: "point", target: "people" })
+    expect(r.status).toBe(404)
+    expect(clock).toBeGreaterThanOrEqual(OPEN_LOAD_MS)
+  })
+
+  it("no open before: a missing target is refused without waiting", async () => {
+    let slept = 0
+    const s = watched({ sleep: async () => { slept++ }, read: async () => ({ ...TREE, items: [] }) })
+    const r = await s.call({ action: "point", target: "people" })
+    expect(r.status).toBe(404)
+    expect(slept).toBe(0)
+  })
+
+  it("one shared word is a different control: refused, not pointed at", async () => {
+    const screen = { ...TREE, items: [{ id: 7, role: "AXStaticText", label: "Usage of every engine", rect: { x: 1, y: 2, width: 3, height: 4 } }] }
+    const s = watched({ read: async () => screen })
+    const r = await s.call({ action: "point", target: "Talk engine" })
+    expect(r.status).toBe(404)
+    expect(s.events).not.toContain("move 1,2")
   })
 
   it("points at the words, not an icon read into the line", async () => {

@@ -212,6 +212,17 @@ export function coversRequest(request: string, c: { label: string; shown?: strin
   return words(request).every((w) => have.has(w))
 }
 
+/**
+ * More than half the request's words are on the control (#3407): one
+ * shared word in a long label ("Talk engine" vs "Usage of every engine")
+ * is a different control, and pointing there is worse than saying so.
+ */
+export function coversMost(request: string, c: { label: string; shown?: string }): boolean {
+  const want = words(request)
+  const have = new Set(words(`${c.label} ${c.shown ?? ""}`))
+  return want.filter((w) => have.has(w)).length * 2 > want.length
+}
+
 // --- The front window, for the agentx_computer tool ---
 
 /** Controls and text in the front window, each with its rect (#2955). */
