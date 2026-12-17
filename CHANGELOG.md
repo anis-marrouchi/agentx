@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.439.1](https://github.com/anis-marrouchi/agentx/compare/v0.439.0...v0.439.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** wait for the screen to settle and drop the old highlight before a point ([#3407](https://github.com/anis-marrouchi/agentx/issues/3407)) ([#3408](https://github.com/anis-marrouchi/agentx/issues/3408)) ([e442324](https://github.com/anis-marrouchi/agentx/commit/e44232437227ed896ca90798cc3e7b97ca10d6ff))
+
 ## [0.439.0](https://github.com/anis-marrouchi/agentx/compare/v0.438.0...v0.439.0) (2026-12-17)
 
 
