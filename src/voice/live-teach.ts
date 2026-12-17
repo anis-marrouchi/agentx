@@ -140,6 +140,8 @@ export class LiveTeach {
   private doorQueue: string[] = []
   /** The line still being spoken while the next step is planned. */
   private speaking: Promise<unknown> = Promise.resolve()
+  /** Counts silence(): a closing line queued before one is not said. */
+  private hushes = 0
   private wake: (() => void) | null = null
   private listeners: Array<(e: TeachEvent) => void> = []
   private readonly listener: string
@@ -259,11 +261,14 @@ export class LiveTeach {
     this.poke()
   }
 
-  stop(reason = "stopped"): void {
+  /** `finished`: the task is over at its last action (#3382). The line
+   *  playing and the closing line play on; the rest of the queue is dropped. */
+  stop(reason = "stopped", finished = false): void {
     if (this.state === "ended") return
     this.state = "ended"
     this.asking?.(false)
-    this.silence()
+    if (finished) this.ac.abort()
+    else this.silence()
     this.deps.presence.guard?.({ esc: false, mouse: false })
     this.deps.presence.say("")
     this.deps.presence.close()
@@ -299,8 +304,7 @@ export class LiveTeach {
         }
         if (!this.replanned(outcome.stale, ++replans)) break
       }
-      await this.speaking // let the last line finish
-      if (!this.is("ended")) this.stop(this.step >= max ? "step limit" : "goal reached")
+      if (!this.is("ended")) this.stop(this.step >= max ? "step limit" : "goal reached", true)
     } catch (e: any) {
       this.emit({ type: "error", error: String(e?.message ?? e) })
       this.stop("error")
@@ -320,16 +324,23 @@ export class LiveTeach {
       done: this.history.join("\n"), screen: screen.candidates.slice(0, 60).map((c) => c.shown ?? c.label).join("\n"),
     }
     const yes = await (this.deps.done ?? screenDone)(input).catch(() => false)
-    if (!yes) return false
-    // The batch's queued lines play first, so "Done." comes last.
-    await this.speaking
-    // Cut in or stopped while it was asked or spoken: the listener decides.
-    if (!this.is("running") || this.doorQueue.length) return false
+    // Cut in or stopped while it was asked: the listener decides.
+    if (!yes || !this.is("running") || this.doorQueue.length) return false
     const say = "Done."
     this.deps.presence.say(say)
     this.emit({ type: "step", n: this.step, action: "done", target: null, say })
-    await this.deps.speech.say({ voice: this.opts.speaker.voice, text: say, agentId: this.opts.speaker.agentId, kind: "lesson" })
+    this.sayLast(say)
     return true
+  }
+
+  /** The closing line: after the line playing, not waited for. The task
+   *  ends at its last action (#3382); a cut-in or stop still silences it. */
+  private sayLast(text: string): void {
+    if (!text) return
+    const hushes = this.hushes
+    this.speaking = this.speaking.then(() => this.hushes === hushes
+      ? this.deps.speech.say({ voice: this.opts.speaker.voice, text, agentId: this.opts.speaker.agentId, kind: "lesson" })
+      : true)
   }
 
   /** The screen, once the lesson's app has focus. Anything else in front
@@ -516,6 +527,7 @@ export class LiveTeach {
     // The voice carries the sentence; the bubble only names what is pointed at.
     presence.say(bubbleText(rect ? label : null, this.opts.goal))
     this.lastSay = plan.say
+    if (action === "done") { this.sayLast(plan.say); return "done" }
     // Act mode does the step while saying it, and plans the next one while
     // the line plays out, instead of speaking, then pressing, then thinking.
     // It does not wait for the last line to finish either (#3382): the line
@@ -535,7 +547,6 @@ export class LiveTeach {
       this.history.push(`Step ${n}: you started "${plan.say}" and were cut off.`)
       return this.is("ended") ? "stopped" : "next"
     }
-    if (action === "done") return "done"
 
     if (mayAct && (action === "key" && plan.text || (action === "click" || action === "type") && rect)) {
       const role = screen.candidates.find((c) => c.id === target)?.role
@@ -805,6 +816,7 @@ export class LiveTeach {
   }
 
   private silence(): void {
+    this.hushes++
     // Only the lesson's own lines: other agents' answers keep their place.
     this.deps.speech.cancel("lesson")
     this.ac.abort()
