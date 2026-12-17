@@ -254,21 +254,45 @@ describe("window, layout and drag change the screen (#3407)", () => {
     ["drag", { action: "drag", target: "report.pdf", to: "Archive" }],
   ]
 
-  it.each(moving)("%s: drops the outline, and the next point waits for the screen", async (_name, body) => {
+  it.each(moving)("%s: drops the outline, and starts watching the screen settle at once", async (_name, body) => {
     const s = watched()
     expect((await s.call({ ...body, confirmed: true })).status).toBe(200)
-    expect(s.events.at(-1)).toBe("clear")
+    expect(s.events).toContain("clear")
+    expect(s.events).toContain("settle")
     s.events.length = 0
     const r = await s.call({ action: "point", target: "Archive" })
-    expect(s.events).toEqual(["settle", "highlight"])
+    // The wait began with the change (#3410): the point takes it, no new one.
+    expect(s.events).toEqual(["highlight"])
     expect((r.body as any).ms).toHaveProperty("settleMs")
   })
 
   it("a screenshot after a move waits, so the covers match where windows are", async () => {
+    let done!: () => void
+    const events: string[] = []
+    const s = setup({
+      running: [win("Google Chrome", box)],
+      over: {
+        state: {},
+        settle: () => { events.push("settle"); return new Promise((ok) => { done = () => { events.push("settled"); ok({ stable: true }) } }) },
+      },
+    })
+    await s.call({ action: "window", app: "Chrome", tile: "left", confirmed: true })
+    expect(events).toEqual(["settle"])
+    const shot = s.call({ action: "screenshot" })
+    await new Promise((ok) => setTimeout(ok, 10))
+    expect(s.did.some((d) => d.startsWith("capture"))).toBe(false)
+    done()
+    expect((await shot).status).toBe(200)
+    expect(events).toEqual(["settle", "settled"])
+    expect(s.did.some((d) => d.startsWith("capture"))).toBe(true)
+  })
+
+  it("the next step takes the wait once; a later step does not wait again", async () => {
     const s = watched()
     await s.call({ action: "window", app: "Chrome", tile: "left", confirmed: true })
+    await s.call({ action: "point", target: "Archive" })
     s.events.length = 0
-    expect((await s.call({ action: "screenshot" })).status).toBe(200)
-    expect(s.events).toEqual(["settle"])
+    const r = await s.call({ action: "point", target: "Archive" })
+    expect((r.body as any).ms ?? {}).not.toHaveProperty("settleMs")
   })
 })
