@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { LiveTeach, closesByKeys, leavesApp, parsePlan, type ScreenView, type TeachDeps, type TeachMode } from "../src/voice/live-teach"
-import { END_HINT, bubbleText, findControl, firstStepEnd,teachSystemPrompt } from "../src/voice/live-teach-plan"
+import { END_HINT, bubbleText, dropClickBeforeType, findControl, firstStepEnd,teachSystemPrompt, type Plan } from "../src/voice/live-teach-plan"
 import { CLOCKS, formatActionClocks, readActionClocks, type ActionClocks } from "../src/voice/action-clocks"
 import { presenceLook, type Presence } from "../src/voice/presence"
 import { Channel, type LineModel } from "../src/voice/talk-model"
@@ -901,5 +901,37 @@ describe("screen-done check after a batch (#3382)", () => {
     expect(s.said).toEqual(["First line."])
     await (s.t as any).speaking
     expect(s.said).toEqual(["First line.", "Done."])
+  })
+})
+
+describe("no click right before typing into the same field (#3382)", () => {
+  const roles: Record<number, string> = { 1: "AXButton", 2: "AXTextArea", 3: "AXTextField" }
+  const p = (action: Plan["action"], target: number | null, text: string | null = null): Plan => ({ action, target, text, say: "" })
+  async function pass(plans: Plan[]) {
+    async function* src() { for (const x of plans) yield x }
+    const out: Plan[] = []
+    for await (const x of dropClickBeforeType(src(), (id) => roles[id])) out.push(x)
+    return out.map((x) => `${x.action} ${x.target ?? ""}`.trim())
+  }
+
+  it("drops a field click followed by typing there, keeps the rest", async () => {
+    expect(await pass([p("click", 2), p("type", 2, "hi"), p("click", 3), p("type", 3, "yo"), p("click", 1)]))
+      .toEqual(["type 2", "type 3", "click 1"])
+  })
+
+  it("keeps a field click followed by something else, or by nothing", async () => {
+    expect(await pass([p("click", 2), p("type", 3, "x")])).toEqual(["click 2", "type 3"])
+    expect(await pass([p("click", 2), p("key", null, "cmd+a")])).toEqual(["click 2", "key"])
+    expect(await pass([p("click", 2)])).toEqual(["click 2"])
+  })
+
+  it("never holds a button click", async () => {
+    expect(await pass([p("click", 1), p("type", 1, "x")])).toEqual(["click 1", "type 1"])
+  })
+
+  it("a lesson that acts types without the click first", async () => {
+    const s = setup("act", [STEP1, "TARGET: 2\nACTION: click\nSAY: Into the body.\nTARGET: 2\nACTION: type\nTEXT: hello\nSAY: Typing it.\n"], { actionsAllowed: true })
+    await s.t.run()
+    expect(s.acted).toEqual(["click New", "type Body"])
   })
 })
