@@ -151,11 +151,24 @@ const WORK_FOR_AGENT = /\b(pull|merge)\s+requests?\b|\bimplement\w*\b|\bclipboar
 const NAMES_SCREEN =
   /\bon\s+(the\s+|my\s+|this\s+)?screen\b|\b(in|on)\s+this\s+(app|window|page|tab)\b|\b[àa]\s+l'[ée]cran\b|\bsur\s+l'[ée]cran\b/i
 
+/** A screen command said as one: click, tap, scroll, type, fill in, press
+ *  a key or button, or open a named control ("open the Issues tab"). The
+ *  verb has to start the ask, so "the click handler issue" or "what type
+ *  of test" stay work (#3459). */
+const SCREEN_COMMAND = new RegExp(
+  String.raw`(?:^|[,.;:!?]\s*|\b(?:ok(?:ay)?|so|now|please|just|then|and|can\s+you|could\s+you|would\s+you|go\s+ahead\s+and)\s+)` +
+    String.raw`(?:(?:double|right)[- ]?click\b|click\b|tap\b|scroll\b|type\s+\S|fill\s+in\b|clique[rz]?\b|` +
+    String.raw`press\s+(?:enter|return|escape|tab|space|(?:the\s+)?(?:\S+\s+){0,2}(?:button|key)s?\b)|` +
+    String.raw`open\s+(?:the\s+|a\s+|this\s+|that\s+)?(?:\S+\s+){0,2}(?:button|menu|tab|field|icon|checkbox|toggle|dropdown|link|window)s?\b)`,
+  "i",
+)
+
 /** The seat's act stands unless the words are about work and do not name
- *  the screen: "go merge and deploy 40" is the agent's turn (#3405). */
+ *  the screen or give a screen command: "go merge and deploy 40" is the
+ *  agent's turn (#3405), "click Merge" is the screen's (#3459). */
 export function asksToAct(request: string): boolean {
-  const said = request.replace(/[‘’]/g, "'")
-  if (SHOW_ON_SCREEN.test(said) || NAMES_SCREEN.test(said)) return true
+  const said = request.replace(/[‘’]/g, "'").trim()
+  if (SHOW_ON_SCREEN.test(said) || NAMES_SCREEN.test(said) || SCREEN_COMMAND.test(said)) return true
   return !(ABOUT_WORK.test(said) || WORK_FOR_AGENT.test(said))
 }
 
