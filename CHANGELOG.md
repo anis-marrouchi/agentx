@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.441.0](https://github.com/anis-marrouchi/agentx/compare/v0.440.3...v0.441.0) (2026-12-17)
+
+
+### Features
+
+* **computer:** draw on the screen, click-through and instant ([#3414](https://github.com/anis-marrouchi/agentx/issues/3414)) ([#3436](https://github.com/anis-marrouchi/agentx/issues/3436)) ([bc6394f](https://github.com/anis-marrouchi/agentx/commit/bc6394f75242a9f19bf02eb0d1acf3a3e646efb5))
+* **computer:** point puts an animated green square on its target, up until cleared ([#3397](https://github.com/anis-marrouchi/agentx/issues/3397)) ([#3445](https://github.com/anis-marrouchi/agentx/issues/3445)) ([5f62c99](https://github.com/anis-marrouchi/agentx/commit/5f62c9938383dc31444ce547c314d25d985a1885))
+
 ## [0.440.3](https://github.com/anis-marrouchi/agentx/compare/v0.440.2...v0.440.3) (2026-12-17)
 
 
