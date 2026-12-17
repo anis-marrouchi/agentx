@@ -57,7 +57,7 @@ const NEWS_WAIT_MS = 12_000
 const TOOLS = [
   {
     type: "function", name: "hand_over",
-    description: "Hand a real task to the user's agent: anything about their agents, work, files, issues, status or the web, or anything you are not sure of.",
+    description: "Hand real work to the agent's own run: something to do, or a fact you do not already know from the talk or your memory.",
     parameters: { type: "object", properties: { task: { type: "string", description: "The user's request, in full." } }, required: ["task"] },
   },
   {

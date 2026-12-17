@@ -179,6 +179,40 @@ describe("a Gemini live talk", () => {
     s.stop("close_requested")
   })
 
+  it("AC6: a Gemini talk opens knowing the agent, its memory, its owner and the chat, and answers without checking first", async () => {
+    const withPrompt = daemonConfigSchema.parse({
+      node: { id: "n", name: "n", defaultAgent: "coder" },
+      agents: { coder: { name: "Coder", tier: "claude-code", workspace: "/tmp", systemPrompt: "You are Coder.\n\nYou build AgentX for Noqta." } },
+      voice: { jobs: { live: { provider: "gemini" } } },
+    })
+    const history = [
+      { role: "user" as const, content: "What did we ship today?" },
+      { role: "assistant" as const, content: "On it, checking." },
+      { role: "user" as const, content: "And the voice PR?" },
+      { role: "assistant" as const, content: "PR 3451 is a draft waiting on the Gemini key." },
+    ]
+    const queries: string[] = []
+    let made!: FakeGemini
+    const make = liveSessionFactory({
+      config: () => withPrompt, askUrl: "", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY,
+      chat: () => ({ history, record: () => {} }),
+      memory: (agent, q) => { queries.push(`${agent}: ${q}`); return "- Anis prefers short answers." },
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    const sys: string = made.sent[0].system_instruction
+    expect(sys).toContain("You build AgentX for Noqta.") // the whole prompt, not its first paragraph
+    expect(sys).toContain("your owner, the person you work for")
+    expect(sys).toContain("Anis prefers short answers.")
+    expect(queries).toEqual(["coder: What did we ship today? And the voice PR?"])
+    expect(sys).toContain("YOU: PR 3451 is a draft waiting on the Gemini key.")
+    expect(sys).toContain("answer from them at once")
+    expect(sys).not.toContain("Never answer those from memory")
+    expect(sys).not.toContain("so ask again")
+    s.stop("close_requested")
+  })
+
   it("AC5: Gemini talks, the chosen agent does the work on its own Claude model", async () => {
     const two = daemonConfigSchema.parse({
       node: { id: "n", name: "n", defaultAgent: "coder" },

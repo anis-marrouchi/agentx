@@ -10,7 +10,7 @@ import { LiveSession, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
 import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "@/voice/live/gemini-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
-import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
+import { callInstructions, geminiInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
 import type { VoiceGuest } from "@/voice/live/guests"
@@ -152,6 +152,17 @@ export function liveViaOf(url: string | undefined): "orb" | "phone" {
   return new URL(url ?? "/", "http://x").searchParams.get("via") === "phone" ? "phone" : "orb"
 }
 
+/** The agent's memory for a Gemini talk, picked by the owner's last words. A
+ *  memory that cannot be read leaves the talk without it, never unopened. */
+function memoryOf(o: { memory?: (agent: string, query: string) => string; log: (line: string) => void }, agent: string, history: LiveTurn[] = []): string {
+  if (!o.memory) return ""
+  const query = history.filter((t) => t.role === "user").slice(-5).map((t) => t.content).join(" ")
+  try { return o.memory(agent, query) } catch (e: any) {
+    o.log(`[voice-live] memory of ${agent} not read: ${e?.message ?? e}`)
+    return ""
+  }
+}
+
 export function liveSessionFactory(o: {
   config: () => DaemonConfig
   askUrl: string
@@ -168,6 +179,8 @@ export function liveSessionFactory(o: {
   callOpener?: LiveCallOpener
   /** Work's answer after the agent ended an idle talk (#3076). */
   deliver?: (agent: string, answer: string) => void
+  /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
+  memory?: (agent: string, query: string) => string
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
@@ -190,7 +203,10 @@ export function liveSessionFactory(o: {
     }
     const a = cfg.agents[agent]
     const name = a?.name || agent
-    const base = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
+    const who = { name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }
+    const base = gemini
+      ? geminiInstructions({ ...who, prompt: a?.systemPrompt }, chat?.history, memoryOf(o, agent, chat?.history))
+      : liveInstructions(who, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
     return new LiveSession(socket, {
       ...(gemini
