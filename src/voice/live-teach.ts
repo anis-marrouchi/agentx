@@ -164,6 +164,8 @@ export class LiveTeach {
   private armed = false
   /** The field the last step typed into; null after anything else. */
   private typedIn: string | null = null
+  /** The settle's last read and when it ended: the next look may use it. */
+  private settled: { view: ScreenView; at: number } | null = null
   private readonly excluded: string[]
 
   constructor(private opts: LiveTeachOpts, private deps: TeachDeps) {
@@ -340,7 +342,7 @@ export class LiveTeach {
     const deadline = Date.now() + (this.opts.waitMs ?? 45_000)
     for (;;) {
       this.mark.read = performance.now()
-      const screen = await this.deps.readScreen()
+      const screen = await this.look()
       // Nothing of it goes to the planner, in any mode.
       if (isExcludedApp(screen.app, this.excluded)) {
         const line = `I don't work in ${screen.app}, so I'll stop here.`
@@ -465,7 +467,7 @@ export class LiveTeach {
    * it is now.
    */
   private async recheck(plan: Plan, before: ScreenView): Promise<Fresh | Stale> {
-    const now = await this.deps.readScreen()
+    const now = await this.look()
     if (now.app !== before.app) return { stale: `${now.app} is in front now, not ${before.app}` }
     if ((now.window ?? "") !== (before.window ?? "")) return { stale: `the window changed from "${before.window ?? ""}" to "${now.window ?? ""}"` }
     if (plan.target === null) return { screen: now, target: null }
@@ -793,7 +795,22 @@ export class LiveTeach {
   }
 
   private async signature(): Promise<string | null> {
-    try { return screenSignature(await this.deps.readScreen()) } catch { return null }
+    this.settled = null
+    try {
+      const view = await this.deps.readScreen()
+      this.settled = { view, at: performance.now() }
+      return screenSignature(view)
+    } catch { return null }
+  }
+
+  /** The screen now. Right after a settle, its last read is the screen now:
+   *  two reads just agreed, and a third at once would only add its 0.1 s
+   *  (#3382). Older than one poll, or used once already, it is read again. */
+  private async look(): Promise<ScreenView> {
+    const s = this.settled
+    this.settled = null
+    if (s && performance.now() - s.at < SETTLE_POLL_MS) return s.view
+    return this.deps.readScreen()
   }
 
   /** Held while the listener speaks. Their words come through door(); a

@@ -898,3 +898,35 @@ describe("screen-done check after a batch (#3382)", () => {
     expect(s.said).toEqual(["First line.", "Second line.", "Done."])
   })
 })
+
+describe("the settle's last read is the next look (#3382)", () => {
+  const step = (action: string, target: string) => `TARGET: ${target}\nACTION: ${action}\n${action === "key" ? "TEXT: tab\n" : ""}SAY: Doing it.\n`
+
+  it("the next step of a plan acts on the settle's read, without reading again", async () => {
+    const s = setup("act", [step("click", "1") + step("key", "none")], { actionsAllowed: true })
+    const view = fakeApp().view()
+    const seq: string[] = []
+    const deps = (s.t as any).deps as TeachDeps
+    deps.readScreen = async () => { seq.push("read"); return view }
+    const act = deps.act
+    deps.act = async (a) => { seq.push(a.action); return act(a) }
+    await s.t.run()
+    // First look, recheck, click, two settle reads, tab, two settle reads.
+    expect(seq.slice(0, 8)).toEqual(["read", "read", "click", "read", "read", "key", "read", "read"])
+  })
+
+  it("is read again when the settle's read is older than one poll, or used already", async () => {
+    const s = setup("act", [], { actionsAllowed: true })
+    const t = s.t as any
+    let reads = 0
+    t.deps.readScreen = async () => { reads++; return fakeApp().view() }
+    const view = fakeApp().view()
+    t.settled = { view, at: performance.now() - 1_000 }
+    await t.look()
+    expect(reads).toBe(1)
+    t.settled = { view, at: performance.now() }
+    expect(await t.look()).toBe(view)
+    await t.look()
+    expect(reads).toBe(2)
+  })
+})
