@@ -71,6 +71,10 @@ export class GeminiLive {
   readonly label = "Gemini Live"
   /** One result per task: the whole answer goes as the call's answer. */
   readonly wholeAnswer = true
+  /** Results go back at once: calls are async, so the voice picks when to
+   *  say them. Its audio has almost no gaps, so waiting for a quiet floor
+   *  held every result 60 s (#3476, live-483c846a). */
+  readonly ownsFloor = true
   private ws: WsLike | null = null
   private closedReason: string | null = null
   private done = false

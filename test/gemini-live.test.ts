@@ -197,6 +197,24 @@ describe("a Gemini live talk", () => {
     s.stop("close_requested")
   })
 
+  it("#3476: a finished answer goes back at once while Gemini is still talking, not after a 60 s hold", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async () => "The game is open.",
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    // 10 s of the voice's audio just arrived: the floor is the voice's for 10 s.
+    made.emit({ event_type: "output.audio.append", data: Buffer.alloc(48 * 10_000).toString("base64") })
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "open 2048" } })
+    await wait(30)
+    expect(made.of("function_result").filter((e) => e.call_id === "c1")).toHaveLength(1)
+    expect(logs.some((l) => l.includes("held a part"))).toBe(false)
+    s.stop("close_requested")
+  })
+
   it("AC6: a Gemini talk opens knowing the agent, its memory, its owner and the chat, and answers without checking first", async () => {
     const withPrompt = daemonConfigSchema.parse({
       node: { id: "n", name: "n", defaultAgent: "coder" },
