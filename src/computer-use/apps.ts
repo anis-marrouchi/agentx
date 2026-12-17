@@ -1,0 +1,157 @@
+// Apps by name for the agentx_computer tool (#3413): open, focus,
+// minimize, restore, full screen, hide or quit an installed app, open a
+// file or address in a named app, and Chrome in a named profile.
+//
+// The name is matched against the installed apps, never guessed: an exact
+// name (any case), else the one app whose name holds the spoken words
+// ("photoshop" for "Adobe Photoshop 2025"). Several or none: the caller
+// gets the close matches and nothing is done.
+
+import { execFile } from "child_process"
+import { readdirSync, readFileSync } from "fs"
+import { homedir } from "os"
+import { join } from "path"
+
+export const APP_VERBS = ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"] as const
+export type AppVerb = (typeof APP_VERBS)[number]
+
+export function isAppVerb(v: unknown): v is AppVerb {
+  return typeof v === "string" && (APP_VERBS as readonly string[]).includes(v)
+}
+
+const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+
+/** Edit distance, for close matches of a misheard name. */
+function distance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]
+    row[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const cur = row[j]
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = cur
+    }
+  }
+  return row[b.length]
+}
+
+/** The installed app a spoken name means, or the close matches when it is
+ *  not one app for sure. */
+export function resolveApp(name: string, installed: string[]): { app: string } | { near: string[] } {
+  const want = norm(name)
+  if (!want) return { near: [] }
+  const exact = installed.find((a) => norm(a) === want)
+  if (exact) return { app: exact }
+  // Whole words of the name, in order, inside the app's name.
+  const holds = installed.filter((a) => ` ${norm(a)} `.includes(` ${want} `))
+  if (holds.length === 1) return { app: holds[0] }
+  if (holds.length > 1) return { near: holds.slice(0, 5) }
+  const near = installed
+    .map((a) => {
+      const n = norm(a)
+      // A misheard word scores against the app's closest word too.
+      const best = Math.min(distance(want, n), ...n.split(" ").map((w) => distance(want, w)))
+      return { a, d: best / Math.max(want.length, 1) }
+    })
+    .filter((x) => x.d <= 0.4)
+    .sort((x, y) => x.d - y.d)
+    .slice(0, 5)
+    .map((x) => x.a)
+  return { near }
+}
+
+/** A Chrome profile by the name shown in its profile menu (or its folder
+ *  name), from Chrome's Local State; the close names when there is none. */
+export function resolveProfile(name: string, profiles: { dir: string; name: string }[]): { dir: string } | { names: string[] } {
+  const want = norm(name)
+  const hit = profiles.find((p) => norm(p.name) === want || norm(p.dir) === want) ??
+    (() => { const h = profiles.filter((p) => norm(p.name).includes(want)); return h.length === 1 ? h[0] : undefined })()
+  return hit ? { dir: hit.dir } : { names: profiles.map((p) => p.name) }
+}
+
+/** The apps that take a profile: Chrome and its own builds. */
+export const PROFILE_APPS: Record<string, string> = {
+  "Google Chrome": "Google/Chrome",
+  "Google Chrome Beta": "Google/Chrome Beta",
+  "Google Chrome Canary": "Google/Chrome Canary",
+}
+
+// --- macOS ---
+
+const APP_DIRS = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", join(homedir(), "Applications")]
+
+/** Installed app names, from the Applications folders (one level of
+ *  subfolders too: "Adobe Photoshop 2025/Adobe Photoshop 2025.app"). */
+export function macInstalledApps(dirs = APP_DIRS): string[] {
+  const out = new Set<string>()
+  for (const dir of dirs) {
+    let names: string[] = []
+    try { names = readdirSync(dir) } catch { continue }
+    for (const n of names) {
+      if (n.endsWith(".app")) { out.add(n.slice(0, -4)); continue }
+      if (n.startsWith(".")) continue
+      try { for (const m of readdirSync(join(dir, n))) if (m.endsWith(".app")) out.add(m.slice(0, -4)) } catch { /* a file */ }
+    }
+  }
+  return [...out].sort()
+}
+
+/** Chrome's profiles, from its Local State file. */
+export function macChromeProfiles(app: string): { dir: string; name: string }[] {
+  const base = PROFILE_APPS[app]
+  if (!base) return []
+  try {
+    const state = JSON.parse(readFileSync(join(homedir(), "Library/Application Support", base, "Local State"), "utf8"))
+    const cache = state?.profile?.info_cache ?? {}
+    return Object.entries(cache).map(([dir, v]: [string, any]) => ({ dir, name: String(v?.name ?? dir) }))
+  } catch { return [] }
+}
+
+function run(cmd: string, args: string[], timeout = 8_000): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout }, (err, _out, stderr) =>
+      resolve(err ? String(stderr || err.message).trim().replace(/^.*execution error: /, "") : null))
+  })
+}
+
+// System Events by process name. The app's process name can differ from
+// its bundle name: match the process whose app file is the one named.
+const WINDOWS_JS = `
+function run(argv) {
+  const [name, verb] = argv
+  const app = Application(name)
+  if (!app.running()) throw new Error(name + ' is not running.')
+  const se = Application('System Events')
+  const procs = se.processes.whose({ name: name })
+  const p = procs.length ? procs[0] : se.processes.whose({ bundleIdentifier: app.id() })[0]
+  if (verb === 'hide') { p.visible = false; return 'ok' }
+  const ws = p.windows()
+  if (verb === 'restore') {
+    p.visible = true
+    for (const w of ws) { try { if (w.attributes.byName('AXMinimized').value()) w.attributes.byName('AXMinimized').value = false } catch (e) {} }
+    app.activate()
+    return 'ok'
+  }
+  if (!ws.length) throw new Error(name + ' has no window open.')
+  const w = ws[0]
+  if (verb === 'minimize') { w.attributes.byName('AXMinimized').value = true; return 'ok' }
+  if (verb === 'fullscreen') { app.activate(); w.attributes.byName('AXFullScreen').value = true; return 'ok' }
+  throw new Error('unknown verb ' + verb)
+}`
+
+/** Do the verb to an installed app; null when it worked, else why not. */
+export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: string; profile?: string } = {}): Promise<string | null> {
+  switch (verb) {
+    case "open": {
+      if (opts.profile) {
+        // A new instance so the profile is honoured even with Chrome open.
+        return run("open", ["-na", app, "--args", `--profile-directory=${opts.profile}`, ...(opts.target ? [opts.target] : [])])
+      }
+      return run("open", ["-a", app, ...(opts.target ? [opts.target] : [])])
+    }
+    case "focus": return run("open", ["-a", app])
+    case "quit": return run("osascript", ["-e", `tell application ${JSON.stringify(app)} to quit`], 15_000)
+    default: return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb])
+  }
+}
