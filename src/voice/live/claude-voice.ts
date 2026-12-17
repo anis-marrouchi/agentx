@@ -918,12 +918,12 @@ export class ClaudeVoiceSession {
    *  the agent response while it's acting"): logged, shown on the pill, and
    *  said once the voice is free. A newer step replaces one not said yet,
    *  so the voice never falls behind the work; a finished step is said
-   *  only when it failed. */
+   *  only when it failed or has a result safe to say ("Clicked New game"). */
   private workProgress(n: number, agent: string, at: number, p: WorkProgress): void {
     if (this.ended || this.detached || !this.running.has(n)) return
     this.d.log(`[voice-live] ${this.id} turn ${n} work step +${this.now() - at} ms: ${progressLog(p)}`)
     if (p.kind === "step") this.text({ type: "working", tasks: this.running.size, doing: p.doing })
-    if (p.kind === "done" && !p.failed) return
+    if (p.kind === "done" && !p.failed && !p.said) return
     const line = speakable(progressLine(p))
     if (!line) return
     const step = p.kind !== "text"

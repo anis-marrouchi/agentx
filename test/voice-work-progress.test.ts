@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { ProgressFeed, progressLine, type WorkProgress } from "../src/voice/live/work-progress"
+import { ProgressFeed, progressLine, progressLog, safeResult, SAFE_RESULT_MAX, type WorkProgress } from "../src/voice/live/work-progress"
 import { GeminiLive, GEMINI_LIVE_DUPLEX_MODEL, GEMINI_TOOL_RULES } from "../src/voice/live/gemini-live"
 import { LiveSession, type OrbSocket } from "../src/voice/live/session"
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
@@ -82,6 +82,35 @@ describe("ProgressFeed", () => {
     expect(JSON.stringify(got)).not.toMatch(/secret|key=|\.env/)
   })
 
+  it("a finished screen action says its own safe summary; a path, command, id or link in it is never said (#2838 kept)", () => {
+    const screen = "mcp__agentx__agentx_computer"
+    const done = (id: string, content: unknown, isError = false) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: isError, content }] } })
+    const got: WorkProgress[] = []
+    const f = new ProgressFeed((p) => got.push(p))
+    const run = (id: string, tool: string, content: unknown, isError = false) => {
+      f.event(snapshot(id, tool))
+      f.event(done(id, content, isError))
+    }
+    run("a", screen, [{ type: "text", text: 'Clicked "New game" (find 40 ms, click 12 ms).' }])
+    run("b", screen, "Pressed left.")
+    run("c", screen, 'Opened https://secret.example/login.')
+    run("d", screen, 'Clicked "/Users/x/.env".')
+    run("e", screen, 'Clicked "rm -rf $HOME; echo".')
+    run("f", screen, 'Clicked "sess_9f8e7d6c5b4a".')
+    run("g", screen, 'Typed into "Password".')
+    run("h", screen, "Screenshot of the window at 0,0 800x600:\n/tmp/shot.png\nOpen it with your Read tool.")
+    run("i", screen, 'Clicked "Save" (click 12 ms).', true)
+    run("j", "Bash", "Clicked done")
+    const said = got.filter((p) => p.kind === "done").map((p) => (p as any).said)
+    expect(said).toEqual(["Clicked New game", "Pressed left", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+    const lines = got.filter((p) => p.kind === "done").map(progressLine)
+    expect(lines.slice(0, 3)).toEqual(["Clicked New game.", "Pressed left.", "Working on it: done."])
+    expect(lines[8]).toBe("Working on it did not work.")
+    expect(lines.join(" ")).not.toMatch(/secret|\.env|rm -rf|sess_|Password|shot\.png|Save/)
+    expect(safeResult(screen, 'Scrolled down over "Board".')).toBe("Scrolled down over Board")
+    expect(safeResult(screen, "Clicked " + "x".repeat(SAFE_RESULT_MAX))).toBeNull()
+  })
+
   it("a skill's step waits for its name; the lines read as plain words", () => {
     const got: WorkProgress[] = []
     const f = new ProgressFeed((p) => got.push(p))
@@ -129,6 +158,10 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
     on.onProgress!({ kind: "step", doing: "Using the browser" })
     expect(made.results("n1")[0]?.result).toBe("Using the browser.")
+    // A finished screen action's safe result reaches Gemini as its line.
+    on.onProgress!({ kind: "done", doing: "Using the screen", failed: false, said: "Clicked New game" })
+    made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+    expect(made.results("n2")[0]?.result).toBe("Clicked New game.")
     expect(logs.some((l) => /task c1 step \+\d+ms: start "Using the browser"/.test(l))).toBe(true)
     finish("The game is open.")
     await wait(10)
@@ -193,6 +226,30 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     expect(logs.some((l) => /work step said \d+ ms after it landed/.test(l))).toBe(true)
     // The agent's own words are not logged, only their length.
     expect(logs.join("\n")).not.toContain("Opening the game now.")
+  })
+
+  it("says a finished step's safe result; a finished step without one stays unsaid, and the log keeps only its length", async () => {
+    let progress!: (p: WorkProgress) => void
+    let finish: (a: string) => void = () => {}
+    const { s, orb, said, logs } = session({
+      work: (_a, _b, _step, _mark, onProgress) => { progress = onProgress!; return new Promise((r) => { finish = r }) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1 && !!progress)
+    progress({ kind: "step", doing: "Using the screen" })
+    await until(() => said.length === 2)
+    progress({ kind: "done", doing: "Using the screen", failed: false, said: "Clicked New game" })
+    await until(() => said.length === 3)
+    progress({ kind: "step", doing: "Running a command" })
+    await until(() => said.length === 4)
+    progress({ kind: "done", doing: "Running a command", failed: false })
+    finish("The game is open.")
+    await until(() => said.length === 5)
+    expect(said).toEqual(["On it.", "Using the screen.", "Clicked New game.", "Running a command.", "The game is open."])
+    expect(logs.some((l) => l.includes('done "Using the screen" (result 16 chars)'))).toBe(true)
+    expect(logs.join("\n")).not.toContain("Clicked New game")
+    expect(progressLog({ kind: "done", doing: "Running a command", failed: false })).toBe('done "Running a command"')
   })
 
   it("a newer step replaces one not said yet, so the voice never falls behind the work", async () => {
