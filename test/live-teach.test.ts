@@ -289,7 +289,7 @@ describe("LiveTeach", () => {
   })
 
   it("leavesApp: Spotlight, launchers, the app switcher, hide, quit, Spaces", () => {
-    for (const k of ["cmd+space", "Command + Space", "alt+space", "ctrl+space", "cmd+tab", "cmd+shift+tab", "cmd+h", "cmd+q", "cmd+m", "ctrl+up", "ctrl+right"]) expect(leavesApp(k), k).toBe(true)
+    for (const k of ["cmd+space", "Command + Space", "alt+space", "ctrl+space", "cmd+tab", "cmd+shift+tab", "cmd+h", "cmd+q", "cmd+m", "ctrl+up", "ctrl+right", "fn+h", "FN + Q"]) expect(leavesApp(k), k).toBe(true)
     for (const k of ["shift+.", "cmd+d", "cmd+f", "space", "escape", "r", "cmd+z"]) expect(leavesApp(k), k).toBe(false)
   })
 

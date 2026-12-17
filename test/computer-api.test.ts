@@ -37,7 +37,12 @@ function setup(over: Partial<ComputerDeps> & { allow?: boolean; floor?: string |
     read: async ({ ocr }) => { reads.push(ocr); clock += ocr ? 700 : 80; return ocr ? { ...TREE, ocr: true, items: [...TREE.items, OCR_HIT] } : TREE },
     scroll: async (text, rect) => { pressed.push(`scroll ${text}${rect ? ` @${rect.x}` : ""}`); return null },
     open: async (t) => { pressed.push(`open ${t}`); return { opened: t, error: null } },
-    press: async (s) => { pressed.push(s.action === "key" ? `key ${s.keys}` : `${s.action} ${s.label}${s.text ? ` ${s.text}` : ""}`); return { error: null } },
+    press: async (s) => {
+      if (s.action === "key") pressed.push(`key ${s.keys}`)
+      else if (s.action === "hover") pressed.push(s.rect ? `hover @${s.rect.x},${s.rect.y}` : `hover by ${s.dx},${s.dy}`)
+      else pressed.push([s.action, s.label, s.text, s.modifiers?.join("+"), s.button, s.clicks && `x${s.clicks}`].filter(Boolean).join(" "))
+      return { error: null }
+    },
     log: (m) => log.push(m),
     now: () => clock,
     ...over,
@@ -159,7 +164,55 @@ describe("POST /computer (#2955)", () => {
     expect(s.pressed).toEqual(["type Search repositories agentx\n"])
   })
 
-  it("close controls and cmd+w only when the words ask to close; no key leaves the app", async () => {
+  it("double, right and modifier-clicks reach the press; unknown ones are refused (#3457)", async () => {
+    const s = setup({ allow: true })
+    await s.call({ action: "click", target: "people", clicks: 2 })
+    await s.call({ action: "click", target: "people", button: "right" })
+    const r = await s.call({ action: "click", target: "people", modifiers: "Command+Shift" })
+    expect(describeComputer(r.body, r.status)).toContain('(cmd+shift) "People"')
+    expect(s.pressed).toEqual(["click People x2", "click People right", "click People cmd+shift"])
+    for (const bad of [{ button: "middle" }, { clicks: 9 }, { modifiers: "hyper" }]) {
+      expect((await s.call({ action: "click", target: "people", ...bad })).status).toBe(400)
+    }
+    expect(s.pressed).toHaveLength(3)
+  })
+
+  it("hover moves the real mouse onto words or a rect, or nudges it (#3457)", async () => {
+    expect((await setup().call({ action: "hover", target: "people" })).status).toBe(403)
+    const s = setup({ allow: true })
+    await s.call({ action: "hover", target: "people" })
+    await s.call({ action: "hover", rect: { x: 5, y: 6, width: 10, height: 10 } })
+    await s.call({ action: "hover", text: "a bit left" })
+    await s.call({ action: "hover", text: "up and right 100" })
+    await s.call({ action: "hover", text: "up 10 and right 200" })
+    expect(s.pressed).toEqual(["hover @100,200", "hover @5,6", "hover by -20,0", "hover by 100,-100", "hover by 200,-10"])
+    expect((await s.call({ action: "hover", text: "over there" })).status).toBe(400)
+  })
+
+  it("keys are written one way before the checks and the press (#3457)", async () => {
+    const s = setup({ allow: true })
+    for (const keys of ["Page Up", "cmd++", "Command + Minus", "cmd+[", "fn+F5", "option+forward delete"]) {
+      await s.call({ action: "key", keys, confirmed: true })
+    }
+    expect(s.pressed).toEqual(["key pageup", "key cmd+plus", "key cmd+-", "key cmd+[", "key fn+f5", "key alt+forwarddelete"])
+    expect((await s.call({ action: "key", keys: "hyper+k" })).status).toBe(400)
+    expect((await s.call({ action: "key", keys: "forward delete" })).status).toBe(409)
+  })
+
+  it("app switching, Spotlight, hide, quit and Spaces wait for a spoken yes (#3457)", async () => {
+    const s = setup({ allow: true })
+    const keys = ["cmd+tab", "cmd+space", "cmd+h", "cmd+m", "cmd+q", "ctrl+up", "ctrl+left", "f11", "cmd+alt+escape"]
+    for (const k of keys) {
+      const r = await s.call({ action: "key", keys: k })
+      expect(r.status, k).toBe(409)
+      expect((r.body as any).error).toContain("confirmed: true")
+    }
+    expect(s.pressed).toEqual([])
+    for (const k of keys) expect((await s.call({ action: "key", keys: k, confirmed: true })).status, k).toBe(200)
+    expect(s.pressed).toEqual(keys.map((k) => `key ${k}`))
+  })
+
+  it("close controls and cmd+w only when the words ask to close; a key leaves the app only after a yes", async () => {
     const s = setup({ allow: true })
     // "tab" finds the Close tab button, but did not ask to close anything.
     expect((await s.call({ action: "click", target: "tab" })).status).toBe(409)

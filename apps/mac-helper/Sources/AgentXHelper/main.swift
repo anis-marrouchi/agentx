@@ -75,6 +75,12 @@ case "read":
     FileHandle.standardOutput.write(data)
 
 case "point":
+    // --dx/--dy move the pointer from where it is, in screen points.
+    if flag("dx") != nil || flag("dy") != nil {
+        Pointer.nudge(dx: Double(flag("dx") ?? "") ?? 0, dy: Double(flag("dy") ?? "") ?? 0)
+        FileHandle.standardOutput.write(#"{"ok":true,"pointed":true}"#.data(using: .utf8)!)
+        break
+    }
     guard let x = Double(flag("x") ?? ""), let y = Double(flag("y") ?? ""),
           let w = Double(flag("w") ?? ""), let h = Double(flag("h") ?? "") else {
         fail("point needs --x --y --w --h")
@@ -88,6 +94,8 @@ case "point":
                   // Skip the human-speed move when something is stepping
                   // through many targets and the motion would just be slow.
                   instant: args.contains("--instant"))
+    // --hover: tell the app under the pointer that it arrived.
+    if args.contains("--hover") { Pointer.nudge(dx: 0, dy: 0) }
     FileHandle.standardOutput.write(#"{"ok":true,"pointed":true}"#.data(using: .utf8)!)
 
 case "hittest":

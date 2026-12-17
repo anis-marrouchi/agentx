@@ -30,7 +30,7 @@
 // type and key need agents.<id>.presence.allowActions, the switch the old
 // orb's act mode had (Anis turns it on per agent). Kept from lessons:
 // close controls and cmd+w only when the words ask to close (closeBlocked,
-// closesByKeys), no key that leaves the app (leavesApp), the helper's
+// closesByKeys), a key that leaves the app only after a yes (leavesApp), the helper's
 // --expect hit check and its send-field guard, and nothing while another
 // holds the floor. Send, submit, pay, delete, Enter and a new line in
 // typed text need `confirmed`:
@@ -49,6 +49,8 @@
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
 import { coversMost, coversRequest, matchByLabel, narrowToWords, pickTarget, wordsOf } from "@/computer-use/act"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
+import { normalizeKeys, nudge, parseModifiers } from "@/computer-use/keys"
+import type { TeachDeps } from "@/voice/live-teach"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
@@ -56,7 +58,7 @@ import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/vo
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot", "draw", "clear"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
@@ -74,7 +76,7 @@ export interface ComputerDeps {
   read(opts: { ocr: boolean; request?: string }): Promise<ComputerScreen>
   scroll(text: string, rect: Rect | null): Promise<string | null>
   open(target: string): Promise<{ opened: string | null; error: string | null }>
-  press(step: { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string } | { action: "key"; keys: string }): Promise<{ error: string | null }>
+  press(step: Extract<Parameters<TeachDeps["act"]>[0], { action: "click" | "type" | "key" | "hover" }>): Promise<{ error: string | null }>
   log(msg: string): void
   /** The pointer's line, to be said aloud if a voice talk is live (#3397). */
   speak?(agentId: string, line: string): void
@@ -213,9 +215,9 @@ export async function handleComputer(
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
-  const acts = action === "click" || action === "type" || action === "key"
+  const acts = action === "click" || action === "type" || action === "key" || action === "hover"
   if (acts && !deps.allowActions(agentId)) {
-    return refuse(`Clicking, typing and keys are off for ${agentId} (agents.${agentId}.presence.allowActions). ` +
+    return refuse(`Clicking, typing, keys and moving the mouse are off for ${agentId} (agents.${agentId}.presence.allowActions). ` +
       "Point at it with action point and let the person do it, or ask the owner to allow actions.", 403)
   }
 
@@ -340,7 +342,7 @@ export async function handleComputer(
   // Key, open and a point, scroll or drag that brings its own rects never
   // read the screen, so the front app is their only check: unknown is a no.
   const given = asRect(body.rect)
-  const unread = action === "key" || action === "open" || (action === "point" && given) || (action === "scroll" && (given || !target)) ||
+  const unread = action === "key" || action === "open" || (action === "hover" && (given || !target)) ||(action === "point" && given) || (action === "scroll" && (given || !target)) ||
     (action === "drag" && !!given && !!asRect(body.toRect))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
@@ -428,9 +430,11 @@ export async function handleComputer(
   }
 
   if (action === "key") {
-    const keys = String(body.keys ?? text ?? "").trim()
-    if (!keys) return refuse("keys: like cmd+l, down or shift+tab", 400)
-    if (leavesApp(keys)) return refuse(`${keys} would leave the app in front; open what you need with action open instead.`)
+    const keys = normalizeKeys(String(body.keys ?? text ?? ""))
+    if (!keys) return refuse("keys: one key with modifiers (cmd, ctrl, alt, shift, fn), like cmd+l, pagedown, cmd+plus or shift+tab", 400)
+    // App switching, Spotlight, hide, minimise, quit and Spaces: after a
+    // spoken yes (Anis, #3457).
+    if (leavesApp(keys) && !confirmed) return refuse(`${keys} leaves the app in front: ask the person, and call again with confirmed: true once they said yes.`)
     if (closesByKeys(keys) && !asksToClose(target || text)) return refuse(`${keys} closes a tab or window; only when the person asked to close it (say so in target).`)
     if (ENTER.test(keys.split("+").pop() ?? "") && !confirmed) return refuse("Enter may submit or send: ask the person, and call again with confirmed: true once they said yes.")
     const risk = riskyKey(keys)
@@ -442,8 +446,19 @@ export async function handleComputer(
     return done({ pressed: keys }, { keyMs: now() - t0 })
   }
 
-  // look, point, scroll, click, type: a read of the front window, unless
-  // point or scroll came with the rect itself (the fastest path).
+  // The real pointer to a rect, or a small way from where it is.
+  if (action === "hover" && (given || !target)) {
+    const by = given ? null : nudge(text)
+    if (!given && !by) return refuse("target, rect, or text: a direction and points, like left 40 or a bit down", 400)
+    drop()
+    const r = await deps.press({ action: "hover", ...(given ? { rect: given } : by!) })
+    if (r.error) return refuse(r.error, 502)
+    changed()
+    return done({ hovered: given ? { rect: given } : { by } }, { hoverMs: now() - t0 })
+  }
+
+  // look, point, scroll, hover, click, type: a read of the front window,
+  // unless point, scroll or hover came with the rect (the fastest path).
   if (action === "point" && given) {
     const waited = await settle()
     const t1 = now()
@@ -534,7 +549,7 @@ export async function handleComputer(
   if (found && state) state.openedAt = null
   // Pressing changes things: press the one meant, never the first of
   // several that read the same (#3410). A loose match stays refused (#3407).
-  if (found && (action === "click" || action === "type")) {
+  if (found && (action === "click" || action === "type" || action === "hover")) {
     const chosen = pickTarget(target, screen.items, given)
     if (chosen && "ambiguous" in chosen) {
       const list = chosen.ambiguous.slice(0, 5).map((c) => `"${nameOf(c)}" at ${JSON.stringify(c.rect)}`).join("; ")
@@ -573,7 +588,19 @@ export async function handleComputer(
     return done({ scrolled: text || "down", over: name }, timings)
   }
 
+  if (action === "hover") {
+    deps.pointer(agentId).moveTo(rect, { highlight: true })
+    const t2 = now()
+    const r = await deps.press({ action: "hover", rect })
+    drop()
+    changed()
+    if (r.error) return refuse(r.error, 502)
+    return done({ hovered: { label: name, rect } }, { ...timings, actMs: now() - t2 })
+  }
+
   // click or type
+  const how = action === "click" ? clickHow(body) : {}
+  if ("error" in how) return refuse(how.error, 400)
   if (action === "type" && !text) return refuse("text: what to type into the field", 400)
   if (action === "type" && /[\r\n]/.test(text) && !confirmed) {
     return refuse("A new line in text may submit or send: ask the person, and call again with confirmed: true once they said yes.")
@@ -589,12 +616,27 @@ export async function handleComputer(
   // The hit check (`--expect`) names the words asked for too: the control
   // under the point is "Files changed", not the OCR line "E Files changed".
   const label = found.role === "OCRText" ? wordsOf(found.label, target) : found.label
-  const r = await deps.press({ action, rect, label, role: found.role, ...(action === "type" ? { text } : {}) })
+  const r = await deps.press({ action, rect, label, role: found.role, ...how, ...(action === "type" ? { text } : {}) })
   // Pressed or not, the press may have changed the screen.
   drop()
   changed()
   if (r.error) return refuse(r.error, 502)
-  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect } }, { ...timings, actMs: now() - t3 })
+  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how }, { ...timings, actMs: now() - t3 })
+}
+
+/** Double, right and modifier-clicks, as asked (#3457). */
+function clickHow(body: Record<string, unknown>): { button?: "right"; clicks?: number; modifiers?: string[] } | { error: string } {
+  const button = String(body.button ?? "left")
+  if (button !== "left" && button !== "right") return { error: "button: left or right" }
+  const clicks = Number(body.clicks ?? 1)
+  if (![1, 2, 3].includes(clicks)) return { error: "clicks: 1, 2 (double) or 3" }
+  const modifiers = parseModifiers(String(body.modifiers ?? ""))
+  if (!modifiers) return { error: "modifiers: cmd, shift, alt or ctrl, joined with +" }
+  return {
+    ...(button === "right" ? { button } : {}),
+    ...(clicks > 1 ? { clicks } : {}),
+    ...(modifiers.length ? { modifiers } : {}),
+  }
 }
 
 type Refuse = (error: string, status?: number) => Reply
@@ -737,7 +779,13 @@ export function describeComputer(data: any, status: number): string {
       ...(data.failed?.length ? [`Not placed: ${data.failed.join("; ")}`] : [])].join("\n")
     case "drag": return `Dragged from ${r(data.dragged.from)} to ${r(data.dragged.to)}${ms}.`
     case "screenshot": return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
-    case "click": return `Clicked "${data.clicked?.label}"${ms}.`
+    case "click": {
+      const kind = [data.modifiers?.join("+"), data.button, data.clicks === 2 ? "double" : data.clicks === 3 ? "triple" : ""].filter(Boolean).join(" ")
+      return `Clicked${kind ? ` (${kind})` : ""} "${data.clicked?.label}"${ms}.`
+    }
+    case "hover": return data.hovered?.by
+      ? `Moved the mouse by ${data.hovered.by.dx},${data.hovered.by.dy}${ms}.`
+      : `Mouse over ${data.hovered?.label ? `"${data.hovered.label}"` : r(data.hovered.rect)}${ms}.`
     case "type": return `Typed into "${data.typed?.label}"${ms}.`
     case "key": return `Pressed ${data.pressed}${ms}.`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`

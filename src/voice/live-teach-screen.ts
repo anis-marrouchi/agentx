@@ -45,7 +45,13 @@ export const actWith = (run = helper, quick = false): TeachDeps["act"] => async 
     if (!name) return { error: `no key in "${step.keys}"` }
     return { error: await run(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]) }
   }
-  const { action, rect, label, role, text } = step
+  if (step.action === "hover") {
+    const r = step.rect
+    const at = r ? ["--x", String(r.x), "--y", String(r.y), "--w", String(r.width), "--h", String(r.height)]
+      : ["--dx", String(step.dx ?? 0), "--dy", String(step.dy ?? 0)]
+    return { error: await run(["point", ...at, "--hover", "--instant", "--hold", "0"]) }
+  }
+  const { action, rect, label, role, text, button, clicks, modifiers } = step
   // Check the click lands on the named control; the canvas and controls
   // named only "0" (an unlabelled web text box) are checked by role.
   const named = role !== "AXImage" && /\p{L}{2}/u.test(label)
@@ -55,7 +61,12 @@ export const actWith = (run = helper, quick = false): TeachDeps["act"] => async 
   const pointed = await run(["point", ...where, ...shown])
   if (pointed) return { error: pointed }
   // The lesson waits for the app to settle itself, so the helper need not.
-  const clicked = await run(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : [])])
+  const how = [
+    ...(button ? ["--button", button] : []),
+    ...(clicks && clicks > 1 ? ["--clicks", String(clicks)] : []),
+    ...(modifiers?.length ? ["--mod", modifiers.join("+")] : []),
+  ]
+  const clicked = await run(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how])
   if (clicked || action === "click") return { error: clicked }
   return { error: await run(["type", "--text", text ?? ""]) }
 }

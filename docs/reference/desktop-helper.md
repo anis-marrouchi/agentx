@@ -56,6 +56,8 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `notify`, `notify-status` | Posts a banner, and says whether banners are allowed | banners |
 | `trusted` | Says whether the helper may read and act | setup checks |
 
+On a Mac, `point --dx -20 --dy 0` moves the mouse that many points from where it is, and `--hover` also tells the app under it that the mouse arrived, so a tooltip or a hover menu opens. The desktop helper app must be built from a version that has these: update the daemon, then run `agentx desktop install` again.
+
 On a Mac, `point` and the agent's cursor take the AgentX look and follow the Mac's light or dark appearance. The control gets the same focus ring as the dashboard, and its label is a small card above the control, or below it near the top of the screen. A click shows the ring with a small press.
 
 While an agent acts, a small card beside your mouse says what is happening: **Typing**, the keys pressed, or **Scrolling down**. Typed text shows only when the focus is in a text field, search field or combo box that is not a password field. Everywhere else, including terminals, it shows as dots. Pass `--quiet` to show no card. With **Reduce motion** on in macOS settings, everything only fades.

@@ -1435,9 +1435,10 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `point` | Moves the agent's own drawn pointer to a control and puts a green square on it, with a line in its bubble. The square's border turns and its glow pulses (still under Reduce Motion), and your clicks go through it. It stays until the agent points somewhere else, clears it, you close the pointer with ×, or 60 seconds pass. The agent can change its shape (square, rounded, circle), its colour or gradient, its motion and how long it stays. Your mouse does not move | No |
 | `scroll` | Scrolls up, down, left or right, a number of lines or a page | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
-| `click` | Clicks a control. The agent's pointer glides to it, and your mouse jumps straight there | Yes |
+| `click` | Clicks a control: a single, double or right-click, or a click with ⌘, ⇧ or ⌥ held. The agent's pointer glides to it, and your mouse jumps straight there | Yes |
 | `type` | Types into a field | Yes |
-| `key` | Presses a key or shortcut | Yes |
+| `key` | Presses a key or shortcut, including Page Up and Down, Home, End, Forward Delete, F1 to F12 and punctuation such as ⌘+, ⌘− and ⌘[ | Yes |
+| `hover` | Puts your mouse over a control, or moves it a short way, such as "a bit left", without clicking | Yes |
 | `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
 | `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
@@ -1452,7 +1453,8 @@ Some rules always apply:
 - Send, submit, pay, delete, buy and Enter, and typing text with a new line in it, happen only after you said yes in the same turn. The agent itself reports that you said yes, so keep `allowActions` off for an agent you do not trust with this.
 - Opening never runs anything: no apps, scripts, installers or bundles, also when a link points at one.
 - It never clicks a control that closes a window, tab or app, and never presses ⌘W, unless you asked to close it.
-- It never presses a shortcut that leaves the app in front, such as ⌘Space, ⌘Tab or ⌘Q.
+- A shortcut that leaves the app in front happens only after you said yes: switching apps (⌘Tab), Spotlight (⌘Space), hide (⌘H), minimise (⌘M), quit (⌘Q), Force Quit, Mission Control, Show Desktop, Spaces (Control with an arrow) and Globe (fn) with a letter. Live lessons never press these. A hover also stays off the screen corners, so it cannot set off a hot corner.
+- Keys are written for a US or ABC keyboard layout. With another layout, such as French, some letters and punctuation press a different key.
 - The helper checks that a click lands on the control named, and does not type into a message box's send field.
 - When several things on screen have the same words, for example **See more** under each post of a feed, the agent does not guess which one to click or type into. It looks again and names the one it means by its place on the screen.
 - While someone else holds the floor (a demo, a recording), nothing is shown or done.
