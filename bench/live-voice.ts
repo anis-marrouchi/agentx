@@ -135,7 +135,7 @@ async function runOnce(task: string, warm: boolean): Promise<Run> {
     // asked says nothing about when it ends.
     speech: { say: async (u: { text: string }) => {
       await sleep(speakMs(u.text))
-      if (u.text.endsWith("Say yes and I'll do it.")) setTimeout(() => t.door("yes"), 300)
+      if (u.text.endsWith(". Yes?")) setTimeout(() => t.door("yes"), 300)
       return true
     }, cancel: () => {} } as any,
     model,

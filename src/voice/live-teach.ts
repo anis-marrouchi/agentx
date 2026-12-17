@@ -650,7 +650,7 @@ export class LiveTeach {
    *  other words are a no too, and the next plan answers them. */
   private async confirm(n: number, kind: RiskKind, target: string): Promise<"yes" | "next" | "stopped"> {
     const what = kind === "confirm" ? "may not be undone" : `would ${kind}`
-    const line = `“${target}” ${what}. Say yes and I'll do it.`
+    const line = `“${target}” ${what}. Yes?`
     let answer!: (yes: boolean) => void
     const answered = new Promise<boolean>((r) => { answer = r })
     this.asking = answer

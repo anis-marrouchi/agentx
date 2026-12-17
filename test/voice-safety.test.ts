@@ -77,7 +77,7 @@ function lesson(opts: { label?: string; role?: string; app?: string; excludedApp
   const deps: TeachDeps = {
     readScreen: async () => view,
     presence, model,
-    speech: { busy: false, say: async (u: { text: string }) => { said.push(u.text); await sleep(opts.speakMs ?? 0); return !(opts.cutOff && u.text.includes("Say yes")) }, cancel() {} } as any,
+    speech: { busy: false, say: async (u: { text: string }) => { said.push(u.text); await sleep(opts.speakMs ?? 0); return !(opts.cutOff && u.text.includes("Yes?")) }, cancel() {} } as any,
     act: async (s) => { acted.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } },
     risky: async () => !!opts.risky,
   }
@@ -87,7 +87,7 @@ function lesson(opts: { label?: string; role?: string; app?: string; excludedApp
   }, deps)
   t.on((e) => { if (e.type === "end") ends.push(e.reason) })
   const run = t.run()
-  const asked = async () => { while (!said.some((s) => s.includes("Say yes"))) await sleep(5) }
+  const asked = async () => { while (!said.some((s) => s.includes("Yes?"))) await sleep(5) }
   return { t, run, acted, said, ends, model, asked }
 }
 
@@ -101,7 +101,7 @@ describe("the gate in a live lesson (#3382)", () => {
     s.t.door("Yes.")
     await s.run
     expect(s.acted).toEqual(["click"])
-    expect(s.said).toContain("“Send” would send. Say yes and I'll do it.")
+    expect(s.said).toContain("“Send” would send. Yes?")
   })
 
   it("one yes heard after the question performs one send, and the step's own line is not said first", async () => {
@@ -111,7 +111,7 @@ describe("the gate in a live lesson (#3382)", () => {
     s.t.door("Yes.")
     await s.run
     expect(s.acted).toEqual(["click"])
-    expect(s.said.filter((l) => l.includes("Say yes"))).toHaveLength(1)
+    expect(s.said.filter((l) => l.includes("Yes?"))).toHaveLength(1)
     expect(s.said).not.toContain("Sending it now.")
     expect(s.model.prompts).toHaveLength(2) // the plan, then done: not the same click again
   })
