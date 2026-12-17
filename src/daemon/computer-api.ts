@@ -7,6 +7,7 @@
 //   look    what is in the front window: controls and text, with rects
 //   point   the agent's drawn cursor glides to `target` (words) or `rect`
 //           and highlights it, `text` in its bubble. Never the real mouse.
+//           `style` {shape, colors, animate, width, seconds} (#3446)
 //   scroll  `text` "down 5" / "up" / "page down", over `target` when given
 //   open    `target` a web address or a file or folder path
 //   click   `target`; type: `target` (the field) and `text`; key: `keys`
@@ -16,9 +17,10 @@
 //   screenshot  all displays, a `display`, an `app`'s window or a framed
 //           `rect`; Notes, Messages, Mail and excluded apps painted over;
 //           `marks: true` keeps the drawn marks in it
-//   draw    `shapes` [{kind, points or rect, color, width, text, id}] over
-//           the live screen, around `target` when given; `fade` seconds
-//   clear   the drawn marks, or the one `id`
+//   draw    `shapes` [{kind, points or rect, color, width, text, id,
+//           label, style}] over the live screen, around `target` when
+//           given; `fade` seconds; `group` and `style` for all of them
+//   clear   the drawn marks, the one `id`, or one `group`
 //
 // window, layout, drag and an open with `display` or `tile` move things on
 // the owner's screen: they need allowActions and `confirmed` (the owner
@@ -51,7 +53,7 @@ import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
-import { MAX_SHAPES, parseShape, type Annotator, type Shape } from "@/computer-use/annotate"
+import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
 export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot", "draw", "clear"] as const
@@ -251,16 +253,21 @@ export async function handleComputer(
     return { settleMs: now() - t }
   }
 
+  // How the point square and focus marks look (#3446); none: green square.
+  const style = parseStyle(body.style)
+  if (style && "error" in style) return refuse(style.error, 400)
+
   // Marks over the screen (#3414). They read nothing and touch no app, so
   // any agent may, and they skip the front-app check: the fastest path.
   if (action === "clear") {
     const id = typeof body.id === "string" ? body.id.trim().slice(0, 60) : ""
+    const group = typeof body.group === "string" ? body.group.trim().slice(0, 60) : ""
     // A clear of everything takes the point square too; it stays up
     // otherwise until the next point or its timeout.
-    if (!id) deps.pointer(agentId).clear()
-    if (deps.annotate) deps.annotate().clear(id || undefined)
-    else if (id) return refuse("Drawing on the screen is not available on this computer.", 501)
-    return done({ cleared: id || "all" }, {})
+    if (!id && !group) deps.pointer(agentId).clear()
+    if (deps.annotate) deps.annotate().clear(id || undefined, id ? undefined : group || undefined)
+    else if (id || group) return refuse("Drawing on the screen is not available on this computer.", 501)
+    return done({ cleared: id || (group ? `group ${group}` : "all") }, {})
   }
   if (action === "draw") {
     if (!deps.annotate) return refuse("Drawing on the screen is not available on this computer.", 501)
@@ -282,10 +289,14 @@ export async function handleComputer(
       if (!at) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or draw at a rect.`, 404)
       timings = { ...waited, readMs: now() - t }
     }
+    const group = typeof body.group === "string" ? body.group.trim().slice(0, 60) : ""
     const shapes: Shape[] = []
     for (const [i, v] of list.entries()) {
       const s = parseShape(v, at)
       if ("error" in s) return refuse(`shape ${i + 1}: ${s.error}`, 400)
+      // The draw's own group and style hold for shapes without theirs.
+      if (group && !s.group) s.group = group
+      if (style && s.kind === "focus" && !s.style) s.style = style
       shapes.push(s)
     }
     const fade = typeof body.fade === "number" && Number.isFinite(body.fade) ? body.fade : 0
@@ -426,7 +437,7 @@ export async function handleComputer(
     const waited = await settle()
     const t1 = now()
     const p = deps.pointer(agentId)
-    p.moveTo(given, { highlight: true })
+    p.moveTo(given, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || target)
     if (text) deps.speak?.(agentId, text)
     return done({ pointed: { rect: given } }, { ...waited, overlayMs: now() - t1 })
@@ -531,7 +542,7 @@ export async function handleComputer(
   if (action === "point") {
     const t2 = now()
     const p = deps.pointer(agentId)
-    p.moveTo(rect, { highlight: true })
+    p.moveTo(rect, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || name)
     if (text) deps.speak?.(agentId, text)
     return done({ pointed: { label: name, rect, at: center(rect) } }, { ...timings, overlayMs: now() - t2 })

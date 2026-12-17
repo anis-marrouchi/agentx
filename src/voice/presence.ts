@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFile
 import { homedir } from "os"
 import { join } from "path"
 import type { DaemonConfig } from "@/daemon/config"
+import type { FocusStyle } from "@/computer-use/annotate"
 
 type AgentConfig = DaemonConfig["agents"][string]
 
@@ -47,7 +48,8 @@ export function presenceLook(agentId: string, agent?: Partial<AgentConfig>): Pre
 /** What a presence can be told to do. The overlay implements it on macOS;
  *  tests and headless hosts use a recorder. */
 export interface Presence {
-  moveTo(rect: Rect, opts?: { highlight?: boolean }): void
+  /** `style`: how the square on the target looks (#3446); none: green. */
+  moveTo(rect: Rect, opts?: { highlight?: boolean; style?: FocusStyle }): void
   say(text: string): void
   clear(): void
   park(): void
@@ -256,8 +258,8 @@ export class PresenceOverlay implements Presence {
 
   get alive(): boolean { return this.child !== null }
 
-  moveTo(r: Rect, opts: { highlight?: boolean } = {}): void {
-    this.send({ cmd: "move", x: r.x, y: r.y, w: r.width, h: r.height, highlight: !!opts.highlight })
+  moveTo(r: Rect, opts: { highlight?: boolean; style?: FocusStyle } = {}): void {
+    this.send({ cmd: "move", x: r.x, y: r.y, w: r.width, h: r.height, highlight: !!opts.highlight, ...(opts.style ? { style: opts.style } : {}) })
   }
   say(text: string): void { this.send({ cmd: "say", text }) }
   clear(): void { this.send({ cmd: "clear" }) }
