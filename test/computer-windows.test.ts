@@ -11,7 +11,7 @@ import type { Presence, Rect } from "../src/voice/presence"
 const MAIN: Display = { index: 0, name: "Built-in Retina Display", primary: true, frame: { x: 0, y: 0, width: 1440, height: 900 }, visible: { x: 0, y: 25, width: 1440, height: 800 } }
 const SIDE: Display = { index: 1, name: "DELL U2720Q", primary: false, frame: { x: 1440, y: 0, width: 1920, height: 1080 }, visible: { x: 1440, y: 25, width: 1920, height: 1055 } }
 
-function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean; maskFails?: boolean; front?: string | null; banners?: WindowInfo[]; bannersFail?: boolean } = {}) {
+function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean; maskFails?: boolean; front?: string | null; banners?: WindowInfo[]; bannersFail?: boolean; over?: Partial<ComputerDeps> } = {}) {
   const log: string[] = [], moves: string[] = [], did: string[] = []
   let running = [...(o.running ?? [])]
   const pointer: Presence = {
@@ -54,6 +54,7 @@ function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean
     log: (m) => log.push(m),
     now: () => clock,
     desk,
+    ...o.over,
   }
   const call = (body: Record<string, unknown>) => handleComputer(deps, "POST", { agentId: "coder-agent", ...body }, { taskId: "t1" })
   return { call, log, moves, did }
@@ -225,5 +226,48 @@ describe("POST /computer screenshot (#3412)", () => {
     const r = await mask.call({ action: "screenshot" })
     expect(r.status).toBe(502)
     expect(mask.did).toEqual(["capture 0,0 3360x1080", "remove /tmp/shot.png"])
+  })
+})
+
+describe("window, layout and drag change the screen (#3407)", () => {
+  const box = { x: 0, y: 0, width: 500, height: 500 }
+  function watched() {
+    const events: string[] = []
+    const pointer: Presence = {
+      moveTo: (_r, o) => events.push(o?.highlight ? "highlight" : "move"), say: () => {}, clear: () => events.push("clear"), park() {}, close() {},
+    }
+    const s = setup({
+      running: [win("Google Chrome", box)],
+      over: {
+        state: {}, pointer: () => pointer,
+        settle: async () => { events.push("settle"); return { stable: true } },
+      },
+    })
+    return { ...s, events }
+  }
+
+  const moving: Array<[string, Record<string, unknown>]> = [
+    ["window", { action: "window", app: "Chrome", tile: "left" }],
+    ["layout", { action: "layout", items: [{ app: "Chrome", tile: "left" }] }],
+    ["open on a display", { action: "open", target: "https://example.com/", display: "dell" }],
+    ["drag", { action: "drag", target: "report.pdf", to: "Archive" }],
+  ]
+
+  it.each(moving)("%s: drops the outline, and the next point waits for the screen", async (_name, body) => {
+    const s = watched()
+    expect((await s.call({ ...body, confirmed: true })).status).toBe(200)
+    expect(s.events.at(-1)).toBe("clear")
+    s.events.length = 0
+    const r = await s.call({ action: "point", target: "Archive" })
+    expect(s.events).toEqual(["settle", "highlight"])
+    expect((r.body as any).ms).toHaveProperty("settleMs")
+  })
+
+  it("a screenshot after a move waits, so the covers match where windows are", async () => {
+    const s = watched()
+    await s.call({ action: "window", app: "Chrome", tile: "left", confirmed: true })
+    s.events.length = 0
+    expect((await s.call({ action: "screenshot" })).status).toBe(200)
+    expect(s.events).toEqual(["settle"])
   })
 })

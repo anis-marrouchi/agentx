@@ -3,10 +3,12 @@
 // verbs do the work; this file decides what may be asked of them.
 
 import { execFile } from "child_process"
-import { existsSync, realpathSync, statSync } from "fs"
+import { existsSync, realpathSync, rmSync, statSync } from "fs"
 import { homedir } from "os"
 import { extname, resolve } from "path"
 import { promisify } from "util"
+import { captureShot } from "./capture"
+import { DEFAULT_SCREEN, type ScreenSettings } from "./capture-settings"
 import { HELPER, readScreen, rectFor } from "./screen"
 import { browserOpener } from "../utils/open-browser"
 
@@ -54,6 +56,40 @@ export async function helperScroll(text: string, helper = HELPER): Promise<strin
   const d = scrollDelta(text)
   if (!d) return `no direction in "${text}": say up, down, left or right`
   return helperVerb(["scroll", "--dx", String(d.dx), "--dy", String(d.dy)], helper)
+}
+
+// --- Settle ---
+
+/** A browser needs a moment to start drawing what `open` asked for. */
+export const SETTLE_FLOOR_MS = 500
+/** Never wait longer than this for the screen to stop changing. */
+export const SETTLE_TIMEOUT_MS = 3_000
+
+/**
+ * Wait until the screen stops changing (#3407), so the next read sees
+ * where things are now. At least SETTLE_FLOOR_MS after the change, then
+ * until two samples in a row agree, at most SETTLE_TIMEOUT_MS. The whole
+ * screen, not the front window: a window switch moves the front window
+ * itself. Null when it cannot be watched (no Screen Recording
+ * permission, an old helper): the read then goes ahead, as before.
+ */
+export async function settleScreen(
+  sinceMs: number,
+  settings: ScreenSettings = DEFAULT_SCREEN,
+  deps: { capture?: typeof captureShot; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<{ stable: boolean } | null> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  if (sinceMs < SETTLE_FLOOR_MS) await sleep(SETTLE_FLOOR_MS - sinceMs)
+  try {
+    const shot = await (deps.capture ?? captureShot)({ kind: "screen" }, { untilStable: true }, {
+      settings: { ...settings, timeoutMs: Math.min(settings.timeoutMs, SETTLE_TIMEOUT_MS) },
+      maxPixels: 20_000,
+    })
+    rmSync(shot.path, { force: true })
+    return { stable: shot.stable !== false }
+  } catch {
+    return null
+  }
 }
 
 // --- Open ---
@@ -145,6 +181,29 @@ export function matchByLabel<C extends { id: number; label: string; shown?: stri
     if (!best || score > best.score) best = { c, score }
   }
   return best?.c ?? null
+}
+
+/**
+ * A line read off the screen, cut down to the words the request names
+ * (#3407): OCR reads a tab's icon as a letter ("E Files changed") or runs
+ * a count into the label, and the centre of the whole line is not the
+ * centre of the words. Width is shared out by characters, which is close
+ * enough for one line. The rect is unchanged when the words are not found
+ * in order, or are the whole line.
+ */
+export function narrowToWords<R extends { x: number; y: number; width: number; height: number }>(label: string, rect: R, request: string): R {
+  const want = words(request)
+  const low = label.toLowerCase()
+  if (!want.length || !low.length) return rect
+  const start = low.indexOf(want[0])
+  const lastWord = want[want.length - 1]
+  if (start < 0) return rect
+  const last = want.length === 1 ? start : low.indexOf(lastWord, start + want[0].length)
+  if (last < 0) return rect
+  const end = last + lastWord.length
+  if (start === 0 && end >= low.trimEnd().length) return rect
+  const per = rect.width / low.length
+  return { ...rect, x: rect.x + start * per, width: (end - start) * per }
 }
 
 /** Every word of the request is on the control: no need to look further. */

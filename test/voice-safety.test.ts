@@ -209,7 +209,7 @@ describe("excluded apps on the computer tool", () => {
     open: async (t: string) => { touched.push(`open ${t}`); return { opened: t, error: null } },
     press: async () => { touched.push("press"); return { error: null } },
     scroll: async () => { touched.push("scroll"); return null },
-    pointer: () => { touched.push("point"); return { moveTo() {}, say() {} } },
+    pointer: () => { touched.push("point"); return { moveTo() {}, say() {}, clear() {} } },
     read: async () => { touched.push("read"); return { app: "Mail", window: "", ocr: false, items: [] } },
   }) as unknown as ComputerDeps
 
