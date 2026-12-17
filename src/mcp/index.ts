@@ -944,22 +944,25 @@ const TOOLS = [
       "To teach a concept, draw a focus with a short label on each part as you explain it, in one group per idea, then clear that group before the next. " +
       "with target, a shape without points or rect goes at it. Marks stay until clear (all, an id, or a group), their fade, or 10 minutes; they never touch the app or the mouse and are left out of screenshots unless marks: true. " +
       "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +
-      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hover, app, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
+      "zoom: text in, out or reset on the front app, steps up to 5. select: target the words as they read on screen; they are selected and read back, then edit replace (with text) or delete changes them; delete needs confirmed. " +
+      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hover, app, zoom, select, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "Asked to show, find, scroll, open, click, fill or draw something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] },
         do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"], description: "app: what to do to it. Default open." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right"], description: "click: right for a right-click." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
         modifiers: { type: "string", description: "click: keys held while clicking, like cmd or cmd+shift." },
-        target: { type: "string", description: "The words on the control or text (point, scroll, click, type, draw), or the address or path (open). look: the words to find, listed in matches." },
-        text: { type: "string", description: "type: what to type. scroll: up/down/left/right and lines. point: the bubble line." },
+        target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
+        text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line." },
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
+        steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
+        edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. window: where the window goes. drag: where it starts. screenshot: the framed region." },
         app: { type: "string", description: "app, window or screenshot: the app, like Safari or Chrome." },
         title: { type: "string", description: "window or screenshot: words in the window's title, when the app has several." },
