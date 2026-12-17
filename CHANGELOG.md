@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.446.2](https://github.com/anis-marrouchi/agentx/compare/v0.446.1...v0.446.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** minimize acts on the real window and checks it left the screen ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3488](https://github.com/anis-marrouchi/agentx/issues/3488)) ([4c1b84b](https://github.com/anis-marrouchi/agentx/commit/4c1b84bdbaf511fc5fb0c713c7c08a6055508d90))
+
 ## [0.446.1](https://github.com/anis-marrouchi/agentx/compare/v0.446.0...v0.446.1) (2026-12-17)
 
 
