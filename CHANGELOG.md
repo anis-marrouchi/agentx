@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.440.2](https://github.com/anis-marrouchi/agentx/compare/v0.440.1...v0.440.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** click and type check their target first, never guess between equal matches ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3430](https://github.com/anis-marrouchi/agentx/issues/3430)) ([eabcd82](https://github.com/anis-marrouchi/agentx/commit/eabcd824f2dc0b30f1d33f47f10abbf1a9f179cc))
+
 ## [0.440.1](https://github.com/anis-marrouchi/agentx/compare/v0.440.0...v0.440.1) (2026-12-17)
 
 
