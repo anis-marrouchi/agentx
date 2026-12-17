@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.443.1](https://github.com/anis-marrouchi/agentx/compare/v0.443.0...v0.443.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **voice:** screen commands with work words act again ([#3459](https://github.com/anis-marrouchi/agentx/issues/3459)) ([#3460](https://github.com/anis-marrouchi/agentx/issues/3460)) ([6cbba74](https://github.com/anis-marrouchi/agentx/commit/6cbba74e0f12ed021560c5063f350324a5c0c08f))
+
 ## [0.443.0](https://github.com/anis-marrouchi/agentx/compare/v0.442.2...v0.443.0) (2026-12-17)
 
 
