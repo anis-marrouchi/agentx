@@ -271,10 +271,11 @@ case "click":
     if !args.contains("--force"), let p = CGEvent(source: nil)?.location {
         if let hit = Vision.hitTest(x: p.x, y: p.y),
            let expected = flag("expect"), !expected.isEmpty {
-            if !ClickGuard.allows(expected: expected, role: hit.role, label: hit.label,
+            let role = hit.subrole.isEmpty ? hit.role : "\(hit.role) \(hit.subrole)"
+            if !ClickGuard.allows(expected: expected, role: role, label: hit.label,
                                   ancestors: hit.ancestors,
                                   windowShows: { Vision.windowShows(expected, at: p) }) {
-                fail("refusing to click: \(hit.app) shows \(hit.role) \"\(hit.label)\" at the cursor, not \"\(expected)\" — something is covering it")
+                fail("refusing to click: \(hit.app) shows \(role) \"\(hit.label)\" at the cursor, not \"\(expected)\" — something is covering it")
             }
         }
     }

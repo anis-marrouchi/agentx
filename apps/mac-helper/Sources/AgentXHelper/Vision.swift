@@ -30,6 +30,9 @@ enum Vision {
     struct HitResult: Codable {
         /// Role of whatever is topmost at the point.
         let role: String
+        /// Names controls with no title: a window's minimize button is
+        /// AXButton "" with subrole AXMinimizeButton (#3476).
+        let subrole: String
         let label: String
         /// The frontmost app owning it — a different app here usually means
         /// a floating panel is in the way.
@@ -56,6 +59,7 @@ enum Vision {
         else { return nil }
 
         let role = attr(element, kAXRoleAttribute) ?? ""
+        let subrole = attr(element, kAXSubroleAttribute) ?? ""
         let label = name(element)
         var ancestors: [String] = []
         var node = element
@@ -88,7 +92,7 @@ enum Vision {
                 matches = false
             }
         }
-        return HitResult(role: role, label: label, app: owner, matchesExpected: matches, ancestors: ancestors)
+        return HitResult(role: role, subrole: subrole, label: label, app: owner, matchesExpected: matches, ancestors: ancestors)
     }
 
     // MARK: Capture

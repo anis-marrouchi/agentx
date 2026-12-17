@@ -113,6 +113,9 @@ do {
     check(ClickGuard.allows(expected: "Show as chart", role: "AXGroup", label: "",
                             ancestors: [], windowShows: found),
           "an unnamed layer still checks the window")
+    check(ClickGuard.allows(expected: "minimize", role: "AXButton AXMinimizeButton", label: "",
+                            ancestors: ["AXWindow AgentX · Hub"], windowShows: missing),
+          "an untitled window button passes by its subrole (#3476)")
 }
 
 // #3403: the Hub's Settings links sit under a 1-px-tall group in the

@@ -934,7 +934,7 @@ const TOOLS = [
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
-      "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide or quit; open takes a target file or address to open in it, and profile for Chrome. " +
+      "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide or quit; open takes a target file or address to open in it, and profile for Chrome; minimize answers only once the window left the screen. " +
       "When the name is not one app for sure you get the close matches: ask which, never guess. quit needs the owner's spoken yes: then confirmed: true. " +
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
       "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect. " +
@@ -965,7 +965,7 @@ const TOOLS = [
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. window: where the window goes. drag: where it starts. screenshot: the framed region." },
         app: { type: "string", description: "app, window or screenshot: the app, like Safari or Chrome." },
-        title: { type: "string", description: "window or screenshot: words in the window's title, when the app has several." },
+        title: { type: "string", description: "window, screenshot, or app minimize/fullscreen: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
         display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
         items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },

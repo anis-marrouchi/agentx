@@ -23,7 +23,9 @@
 //   clear   the drawn marks, the one `id`, or one `group`
 //   app     `app` by name, `do` open (default), focus, minimize, restore,
 //           fullscreen, hide or quit (#3413); open takes a `target` file or
-//           address to open in it and, for Chrome, a `profile`. Needs
+//           address to open in it and, for Chrome, a `profile`; minimize
+//           and fullscreen take a `title`, and a minimize is checked to
+//           have left the screen (#3476). Needs
 //           allowActions; quit needs `confirmed`. A name that is not one
 //           installed app for sure is refused with its close matches.
 //   zoom   `text` in, out or reset on the front app, `steps` times (#3416)
@@ -124,7 +126,7 @@ export interface AppDeps {
   /** The app's profiles (Chrome), by folder and shown name. */
   profiles(app: string): { dir: string; name: string }[]
   /** Do the verb; null when it worked, else why not. */
-  run(app: string, verb: AppVerb, opts: { target?: string; profile?: string }): Promise<string | null>
+  run(app: string, verb: AppVerb, opts: { target?: string; profile?: string; title?: string }): Promise<string | null>
 }
 
 export interface TextDeps {
@@ -909,7 +911,12 @@ async function appAction(
   if (verb === "quit" && !c.confirmed) {
     return refuse(`Quitting ${app} may lose unsaved work: ask the person, and call again with confirmed: true once they said yes.`)
   }
-  const opts: { target?: string; profile?: string } = {}
+  const opts: { target?: string; profile?: string; title?: string } = {}
+  const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : ""
+  if (title) {
+    if (verb !== "minimize" && verb !== "fullscreen") return refuse("title picks a window only with do: minimize or fullscreen.", 400)
+    opts.title = title
+  }
   if (c.target) {
     if (verb !== "open") return refuse("target opens only with do: open.", 400)
     const t = openTarget(c.target)
@@ -927,10 +934,23 @@ async function appAction(
   const resolveMs = c.now() - t0
   c.drop()
   const t1 = c.now()
+  // A minimize is done only when the window list shows one window fewer on
+  // screen (#3476): the app's own answer once said "minimized" falsely.
+  const onScreen = verb === "minimize" && deps.desk ? () => shownWindows(deps.desk!, app) : null
+  const before = onScreen ? await onScreen() : null
   const err = await deps.apps.run(app, verb, opts)
   c.changed()
   if (err) return refuse(`${app} was not ${DONE_WORD[verb]}: ${err}`, 502)
-  return c.done({ app, did: verb, ...(opts.target ? { opened: opts.target } : {}), ...(profile ? { profile } : {}) }, { resolveMs, appMs: c.now() - t1 })
+  if (onScreen && before !== null) {
+    const after = await onScreen()
+    if (after !== null && after >= before) return refuse(`${app} was not minimized: its window is still on screen.`, 502)
+  }
+  return c.done({ app, did: verb, ...(opts.target ? { opened: opts.target } : {}), ...(profile ? { profile } : {}), ...(title ? { title } : {}) }, { resolveMs, appMs: c.now() - t1 })
+}
+
+/** How many of the app's windows are on screen; null when they cannot be listed. */
+async function shownWindows(desk: DeskDeps, app: string): Promise<number | null> {
+  try { return (await desk.windows([app])).filter((w) => !w.minimized).length } catch { return null }
 }
 
 const DONE_WORD: Record<AppVerb, string> = {
