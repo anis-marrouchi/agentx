@@ -97,6 +97,10 @@ export interface ComputerState {
   openedAt?: number | null
   /** The app in front at the last call. */
   front?: string | null
+  /** The wait for the screen to settle, started as soon as a step changed
+   *  it (#3410): it runs while the model thinks, so the next call seldom
+   *  waits at all. Null once a call has taken it. */
+  settling?: Promise<unknown> | null
 }
 
 /** How long after `open` a point waits for the page to show its words. */
@@ -224,7 +228,11 @@ export async function handleComputer(
   const state = deps.state
   let switched = false
   const changed = () => {
-    if (state) { state.changedAt = now(); state.openedAt = null }
+    if (!state) return
+    state.changedAt = now()
+    state.openedAt = null
+    // Watch the screen settle from now, not from the next call (#3410).
+    state.settling = deps.settle ? deps.settle(0).catch(() => null) : null
   }
   // The drawn highlight and the line said with it mark where things were:
   // both go when the screen moves on.
@@ -237,8 +245,11 @@ export async function handleComputer(
   const settle = async (): Promise<Record<string, number>> => {
     if (!deps.settle || !(switched || state?.changedAt != null)) return {}
     const t = now()
-    await deps.settle(state?.changedAt != null ? t - state.changedAt : 0).catch(() => null)
-    if (state) state.changedAt = null
+    // Another app came to the front since: watch from now. Else take the
+    // wait the change started, most often already over.
+    const started = switched ? null : state?.settling
+    await (started ?? deps.settle(state?.changedAt != null ? t - state.changedAt : 0).catch(() => null))
+    if (state) { state.changedAt = null; state.settling = null }
     return { settleMs: now() - t }
   }
 
