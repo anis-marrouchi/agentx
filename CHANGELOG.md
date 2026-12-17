@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.440.1](https://github.com/anis-marrouchi/agentx/compare/v0.440.0...v0.440.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **computer:** wait for a page after open, clear the old bubble, refuse loose matches ([#3407](https://github.com/anis-marrouchi/agentx/issues/3407)) ([#3426](https://github.com/anis-marrouchi/agentx/issues/3426)) ([9037de4](https://github.com/anis-marrouchi/agentx/commit/9037de42b031ee6fb50fdee6e658e51267ae2864))
+
 ## [0.440.0](https://github.com/anis-marrouchi/agentx/compare/v0.439.1...v0.440.0) (2026-12-17)
 
 
