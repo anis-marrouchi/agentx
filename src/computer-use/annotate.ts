@@ -2,7 +2,10 @@
 //
 // apps/mac-helper `annotate` keeps a transparent, click-through panel over
 // every display and draws what it is sent: lines, arrows, boxes, ellipses,
-// freehand paths, text and highlights. Nothing is copied from the screen;
+// freehand paths, text, highlights and `focus` (the animated square of
+// `point`, as a mark: several at once). A rect mark may carry a `label`,
+// written beside it with a short arrow to it, and a `group`, cleared
+// together (#3446: teaching a concept on screen). Nothing is copied from the screen;
 // the app underneath keeps running and keeps the person's mouse.
 //
 // It is kept warm: the first draw starts it, every later draw is one line
@@ -17,7 +20,7 @@ import { join } from "path"
 import { endRecorded, presenceDir } from "@/voice/presence"
 import type { Rect } from "@/voice/presence"
 
-export const SHAPE_KINDS = ["line", "arrow", "path", "rect", "ellipse", "underline", "highlight", "text"] as const
+export const SHAPE_KINDS = ["line", "arrow", "path", "rect", "ellipse", "underline", "highlight", "focus", "text"] as const
 export type ShapeKind = (typeof SHAPE_KINDS)[number]
 
 export interface Shape {
@@ -34,6 +37,63 @@ export interface Shape {
   fill?: boolean
   /** text size in points. */
   size?: number
+  /** focus: how it looks and moves. */
+  style?: FocusStyle
+  /** rect, ellipse, highlight, focus: words written beside the area, with
+   *  a short arrow to it; `labelAt` the side, default where there is room. */
+  label?: string
+  labelAt?: LabelSide
+  /** Marks of one group are cleared together. */
+  group?: string
+}
+
+export const LABEL_SIDES = ["above", "below", "left", "right"] as const
+export type LabelSide = (typeof LABEL_SIDES)[number]
+
+export const FOCUS_SHAPES = ["square", "rounded", "circle"] as const
+export const FOCUS_MOTIONS = ["spin", "pulse", "both", "none"] as const
+
+/** The animated highlight of `point` and of a `focus` mark (#3446). Every
+ *  field is optional: what is left out is the green square of #3445. */
+export interface FocusStyle {
+  shape?: (typeof FOCUS_SHAPES)[number]
+  /** One colour, or several for a gradient that runs round the border. */
+  colors?: string[]
+  animate?: (typeof FOCUS_MOTIONS)[number]
+  /** Border width in points. */
+  width?: number
+  /** How long it stays; 0 until it is cleared. */
+  seconds?: number
+}
+
+/** The colour names the helper knows (Annotate.named). */
+export const COLOR_NAMES = ["red", "orange", "yellow", "green", "blue", "teal", "purple", "pink", "brown", "black", "white", "gray", "grey"]
+const isColor = (v: string) => /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) || COLOR_NAMES.includes(v.toLowerCase())
+
+/** A style from the tool's input, or why not. Nothing given: undefined. */
+export function parseStyle(v: unknown): FocusStyle | undefined | { error: string } {
+  if (v === undefined || v === null) return undefined
+  const o = v as Record<string, unknown>
+  if (typeof o !== "object" || Array.isArray(o)) return { error: "style is {shape?, color? or colors?, animate?, width?, seconds?}" }
+  const style: FocusStyle = {}
+  if (o.shape !== undefined) {
+    if (!FOCUS_SHAPES.includes(o.shape as never)) return { error: `style.shape is one of ${FOCUS_SHAPES.join(", ")}` }
+    style.shape = o.shape as FocusStyle["shape"]
+  }
+  const colors = Array.isArray(o.colors) ? o.colors : typeof o.color === "string" ? [o.color] : []
+  if (colors.length) {
+    const list = colors.slice(0, 6).map((c) => (typeof c === "string" ? c.trim() : ""))
+    const bad = list.find((c) => !isColor(c))
+    if (bad !== undefined) return { error: `style colour "${bad}": #RRGGBB, #RRGGBBAA or one of ${COLOR_NAMES.join(", ")}` }
+    style.colors = list
+  }
+  if (o.animate !== undefined) {
+    if (!FOCUS_MOTIONS.includes(o.animate as never)) return { error: `style.animate is one of ${FOCUS_MOTIONS.join(", ")}` }
+    style.animate = o.animate as FocusStyle["animate"]
+  }
+  if (finite(o.width)) style.width = Math.min(12, Math.max(1, o.width as number))
+  if (finite(o.seconds)) style.seconds = Math.min(3600, Math.max(0, o.seconds as number))
+  return style
 }
 
 /** At most this many shapes in one call, and points in one path. */
@@ -44,7 +104,8 @@ export const ANNOTATE_IDLE_SECONDS = 600
 /** The registry key for the overlay's pid, beside the agents' own. */
 export const ANNOTATE_KEY = "_annotate"
 
-const BY_RECT = new Set<ShapeKind>(["rect", "ellipse", "underline", "highlight"])
+const BY_RECT = new Set<ShapeKind>(["rect", "ellipse", "underline", "highlight", "focus"])
+const LABELLED = new Set<ShapeKind>(["rect", "ellipse", "highlight", "focus"])
 const isKind = (v: unknown): v is ShapeKind => SHAPE_KINDS.includes(v as ShapeKind)
 const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v)
 
@@ -68,6 +129,23 @@ export function parseShape(v: unknown, at: Rect | null = null): Shape | { error:
   if (finite(o.width)) shape.width = Math.min(40, Math.max(1, o.width as number))
   if (finite(o.size)) shape.size = Math.min(200, Math.max(8, o.size as number))
   if (o.fill === true) shape.fill = true
+  if (typeof o.group === "string" && o.group.trim()) shape.group = o.group.trim().slice(0, 60)
+  if (o.style !== undefined) {
+    if (kind !== "focus") return { error: "style: only on a focus mark" }
+    const style = parseStyle(o.style)
+    if (style && "error" in style) return style
+    if (style) shape.style = style
+  }
+  if (o.label !== undefined) {
+    if (!LABELLED.has(kind)) return { error: `label: only on ${[...LABELLED].join(", ")}` }
+    const label = typeof o.label === "string" ? o.label.trim().slice(0, 120) : ""
+    if (!label) return { error: "label: the words to write beside it" }
+    shape.label = label
+    if (o.labelAt !== undefined) {
+      if (!LABEL_SIDES.includes(o.labelAt as never)) return { error: `labelAt is one of ${LABEL_SIDES.join(", ")}` }
+      shape.labelAt = o.labelAt as LabelSide
+    }
+  }
   if (kind === "line" || kind === "arrow" || kind === "path") {
     const pts = Array.isArray(o.points) ? o.points : []
     const points = pts.slice(0, MAX_POINTS).filter((p): p is [number, number] =>
@@ -103,9 +181,11 @@ export function parseShape(v: unknown, at: Rect | null = null): Shape | { error:
   return shape
 }
 
-/** The helper's stdin line for a shape. */
+/** The helper's stdin line for a shape. A focus mark's own `seconds`
+ *  stands for the draw's fade. */
 export function shapeLine(s: Shape, id: string, fade: number): Record<string, unknown> {
   const r = s.rect
+  if (s.style?.seconds !== undefined) fade = s.style.seconds
   return {
     cmd: "shape", id, kind: s.kind,
     ...(s.points ? { points: s.points } : {}),
@@ -115,6 +195,10 @@ export function shapeLine(s: Shape, id: string, fade: number): Record<string, un
     ...(s.width ? { width: s.width } : {}),
     ...(s.fill ? { fill: true } : {}),
     ...(s.size ? { size: s.size } : {}),
+    ...(s.style ? { style: s.style } : {}),
+    ...(s.label ? { label: s.label } : {}),
+    ...(s.labelAt ? { labelAt: s.labelAt } : {}),
+    ...(s.group ? { group: s.group } : {}),
     ...(fade > 0 ? { fade } : {}),
   }
 }
@@ -126,7 +210,8 @@ export type DrawResult = { ids: string[] } | { error: string; ids: string[] }
 export interface Annotator {
   /** Resolves once the helper says every mark is on screen, or why not. */
   draw(shapes: Shape[], opts?: { fade?: number }): Promise<DrawResult>
-  clear(id?: string): void
+  /** Every mark; or the one `id`; or every mark of `group`. */
+  clear(id?: string, group?: string): void
   /** Show the marks to screen capture (a screenshot that asks for them). */
   share(on: boolean): void
   readonly alive: boolean
@@ -181,9 +266,9 @@ export class AnnotateOverlay implements Annotator {
     return first ? { error: first, ids: shown } : { ids }
   }
 
-  clear(id?: string): void {
+  clear(id?: string, group?: string): void {
     if (!this.child) return
-    this.send(id ? { cmd: "clear", id } : { cmd: "clear" })
+    this.send(id ? { cmd: "clear", id } : group ? { cmd: "clear", group } : { cmd: "clear" })
   }
 
   share(on: boolean): void { if (this.child) this.send({ cmd: "share", on }) }

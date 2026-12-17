@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest"
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { AnnotateOverlay, MAX_SHAPES, parseShape, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
+import { AnnotateOverlay, MAX_SHAPES, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../../src/daemon/computer-api"
 import { HELPER_VERBS } from "../../src/computer-use/contract"
 import type { Presence } from "../../src/voice/presence"
@@ -14,14 +14,16 @@ const TREE: ComputerScreen = {
 
 class FakeAnnotator implements Annotator {
   lines: string[] = []
+  shapes: Shape[] = []
   alive = true
   private n = 0
   answer: DrawResult | null = null
   async draw(shapes: Shape[], opts: { fade?: number } = {}): Promise<DrawResult> {
     if (this.answer) return this.answer
+    this.shapes.push(...shapes)
     return { ids: shapes.map((s) => { const id = s.id ?? `m${++this.n}`; this.lines.push(`draw ${id} ${s.kind}${opts.fade ? ` fade ${opts.fade}` : ""}`); return id }) }
   }
-  clear(id?: string) { this.lines.push(`clear ${id ?? "all"}`) }
+  clear(id?: string, group?: string) { this.lines.push(`clear ${id ?? (group ? `group ${group}` : "all")}`) }
   share(on: boolean) { this.lines.push(`share ${on}`) }
   close() {}
 }
@@ -30,7 +32,8 @@ function setup(over: Partial<ComputerDeps> = {}) {
   const a = new FakeAnnotator()
   const reads: boolean[] = []
   const cleared: string[] = []
-  const pointer: Presence = { moveTo() {}, say() {}, clear: () => cleared.push("square"), park() {}, close() {} }
+  const moves: unknown[] = []
+  const pointer: Presence = { moveTo: (_r, o) => moves.push(o), say() {}, clear: () => cleared.push("square"), park() {}, close() {} }
   const deps: ComputerDeps = {
     isRunningTurn: (id, p) => id === "coder-agent" && p.taskId === "t1",
     allowActions: () => false,
@@ -46,7 +49,7 @@ function setup(over: Partial<ComputerDeps> = {}) {
     ...over,
   }
   const call = (body: Record<string, unknown>) => handleComputer(deps, "POST", { agentId: "coder-agent", ...body }, { taskId: "t1" })
-  return { call, a, reads, cleared }
+  return { call, a, reads, cleared, moves }
 }
 
 describe("parseShape (#3414)", () => {
@@ -81,6 +84,68 @@ describe("parseShape (#3414)", () => {
   })
 
   it("the helper has an annotate verb, long-lived", () => {
+    expect(HELPER_VERBS.find((r) => r.verb === "annotate")).toMatchObject({ longLived: true })
+  })
+})
+
+describe("focus style, labels and groups (#3446)", () => {
+  const box = { x: 10, y: 20, width: 100, height: 40 }
+
+  it("parseStyle takes a colour or a gradient, a shape, a motion, and clamps numbers", () => {
+    expect(parseStyle(undefined)).toBeUndefined()
+    expect(parseStyle({ shape: "circle", color: "purple", animate: "pulse", width: 50, seconds: -1 }))
+      .toEqual({ shape: "circle", colors: ["purple"], animate: "pulse", width: 12, seconds: 0 })
+    expect(parseStyle({ colors: ["#22c55e", "#06B6D4AA"] })).toEqual({ colors: ["#22c55e", "#06B6D4AA"] })
+    expect(parseStyle({ color: "chartreuse" })).toHaveProperty("error")
+    expect(parseStyle({ shape: "star" })).toHaveProperty("error")
+    expect(parseStyle({ animate: "wobble" })).toHaveProperty("error")
+    expect(parseStyle("green")).toHaveProperty("error")
+  })
+
+  it("a focus mark takes a style and a label; a label goes only on an area", () => {
+    expect(parseShape({ kind: "focus", rect: box, style: { shape: "rounded" }, label: " loss ", labelAt: "below", group: "l2" }))
+      .toEqual({ kind: "focus", rect: box, style: { shape: "rounded" }, label: "loss", labelAt: "below", group: "l2" })
+    expect(parseShape({ kind: "highlight", rect: box, label: "w" })).toMatchObject({ label: "w" })
+    expect(parseShape({ kind: "arrow", points: [[0, 0], [1, 1]], label: "w" })).toHaveProperty("error")
+    expect(parseShape({ kind: "rect", rect: box, label: "w", labelAt: "inside" })).toHaveProperty("error")
+    expect(parseShape({ kind: "rect", rect: box, style: { shape: "circle" } })).toHaveProperty("error")
+  })
+
+  it("shapeLine carries style, label and group; a focus mark's seconds is its fade", () => {
+    expect(shapeLine({ kind: "focus", rect: box, style: { seconds: 0 }, label: "loss", group: "l2" }, "f1", 30))
+      .toEqual({ cmd: "shape", id: "f1", kind: "focus", x: 10, y: 20, w: 100, h: 40, style: { seconds: 0 }, label: "loss", group: "l2" })
+    expect(shapeLine({ kind: "focus", rect: box, style: { seconds: 5 } }, "f2", 0)).toMatchObject({ fade: 5 })
+  })
+
+  it("a draw's group and style hold for its shapes without their own", async () => {
+    const s = setup()
+    const r = await s.call({ action: "draw", group: "l2", style: { color: "teal" }, shapes: [
+      { kind: "focus", rect: box, label: "loss" },
+      { kind: "focus", rect: box, style: { color: "pink" }, group: "other" },
+      { kind: "text", rect: { x: 0, y: 0 }, text: "L2" },
+    ] })
+    expect(r.status).toBe(200)
+    expect(s.a.shapes.map((x) => [x.group, x.style?.colors])).toEqual([["l2", ["teal"]], ["other", ["pink"]], ["l2", undefined]])
+  })
+
+  it("clear with a group takes that group only, and leaves the point square", async () => {
+    const s = setup()
+    await s.call({ action: "clear", group: "l2" })
+    expect(s.a.lines).toEqual(["clear group l2"])
+    expect(s.cleared).toEqual([])
+    expect((await setup({ annotate: undefined }).call({ action: "clear", group: "l2" })).status).toBe(501)
+  })
+
+  it("point passes its style to the square; a bad style is refused", async () => {
+    const s = setup()
+    expect((await s.call({ action: "point", rect: box, style: { shape: "circle", colors: ["#22c55e", "#06b6d4"] } })).status).toBe(200)
+    expect(s.moves).toEqual([{ highlight: true, style: { shape: "circle", colors: ["#22c55e", "#06b6d4"] } }])
+    expect((await s.call({ action: "point", rect: box, style: { animate: "wobble" } })).status).toBe(400)
+  })
+})
+
+describe("annotate verb (#3414)", () => {
+  it("the helper has an annotate verb, long-lived (contract)", () => {
     expect(HELPER_VERBS.find((r) => r.verb === "annotate")).toMatchObject({ longLived: true })
   })
 })
