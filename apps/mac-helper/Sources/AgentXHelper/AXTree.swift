@@ -28,6 +28,14 @@ enum AXTree {
         /// AXSubrole. The window's traffic lights have no label, and this
         /// is the only thing that says which one is "close".
         let subrole: String?
+        /// Where the words of `--find` sit inside this element's text, one
+        /// box per place (#3475): "Claude voice" inside a sentence is not
+        /// the sentence's box. Nil when not asked, or not inside.
+        var found: [Box]? = nil
+    }
+
+    struct Box: Codable {
+        let x: Double, y: Double, width: Double, height: Double
     }
 
     struct Snapshot: Codable {
@@ -45,7 +53,7 @@ enum AXTree {
     /// with no controls.
     static func trusted() -> Bool { AXIsProcessTrusted() }
 
-    static func snapshot(maxElements: Int = 400) -> Snapshot {
+    static func snapshot(maxElements: Int = 400, find: String? = nil) -> Snapshot {
         // The front app's focused window, or the window under AgentX's orb
         // when the orb is in front (#3093).
         guard let target = Target.resolve() else {
@@ -65,7 +73,7 @@ enum AXTree {
         var truncated = false
         // The first time, Chromium fills the tree in over a moment.
         for attempt in 0..<6 {
-            (elements, truncated) = walk(root, maxElements: maxElements)
+            (elements, truncated) = walk(root, maxElements: maxElements, find: find)
             if !asked || elements.count >= 3 || attempt == 5 { break }
             Thread.sleep(forTimeInterval: 0.25)
         }
@@ -82,7 +90,8 @@ enum AXTree {
                 : nil)
     }
 
-    private static func walk(_ root: AXUIElement, maxElements: Int) -> ([Element], Bool) {
+    private static func walk(_ root: AXUIElement, maxElements: Int, find: String? = nil) -> ([Element], Bool) {
+        let want = find?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var elements: [Element] = []
         var truncated = false
 
@@ -108,8 +117,9 @@ enum AXTree {
             let (node, parent) = queue.removeFirst()
 
             var keptIndex = parent
-            if let e = describe(node, id: elements.count, parent: parent), worthKeeping(e),
+            if var e = describe(node, id: elements.count, parent: parent), worthKeeping(e),
                view.map({ $0.intersects(CGRect(x: e.x, y: e.y, width: e.width, height: e.height)) }) ?? true {
+                if !want.isEmpty { e.found = boxes(of: want, in: node) }
                 keptIndex = elements.count
                 elements.append(e)
             }
@@ -174,6 +184,40 @@ enum AXTree {
                        width: frame.size.width, height: frame.size.height,
                        parent: parent,
                        subrole: string(node, kAXSubroleAttribute))
+    }
+
+    /// Each place `want` is written inside the element's text, from the
+    /// app's own layout (AXBoundsForRange). Nil when the text is only the
+    /// words themselves (its own frame is already right), or the app does
+    /// not answer for ranges.
+    private static func boxes(of want: String, in node: AXUIElement) -> [Box]? {
+        // The value as the app holds it, untrimmed: ranges count from its
+        // first character (" points scored" in Chrome starts with a space).
+        // Chrome answers ranges with empty boxes; those are dropped, and
+        // OCR's word boxes stand in.
+        var ref0: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node, kAXValueAttribute as CFString, &ref0) == .success,
+              let text = ref0 as? String,
+              text.trimmingCharacters(in: .whitespacesAndNewlines).count > want.count else { return nil }
+        let ns = text as NSString
+        var out: [Box] = []
+        var from = 0
+        while from < ns.length, out.count < 20 {
+            let r = ns.range(of: want, options: [.caseInsensitive, .diacriticInsensitive],
+                             range: NSRange(location: from, length: ns.length - from))
+            if r.location == NSNotFound { break }
+            from = r.location + max(r.length, 1)
+            var cf = CFRange(location: r.location, length: r.length)
+            guard let rv = AXValueCreate(.cfRange, &cf) else { continue }
+            var ref: CFTypeRef?
+            guard AXUIElementCopyParameterizedAttributeValue(
+                    node, kAXBoundsForRangeParameterizedAttribute as CFString, rv, &ref) == .success,
+                  let v = ref, CFGetTypeID(v) == AXValueGetTypeID() else { continue }
+            var rect = CGRect.zero
+            guard AXValueGetValue(v as! AXValue, .cgRect, &rect), rect.width >= 1, rect.height >= 1 else { continue }
+            out.append(Box(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height))
+        }
+        return out.isEmpty ? nil : out
     }
 
     private static func string(_ node: AXUIElement, _ attr: String) -> String? {

@@ -68,7 +68,8 @@ case "read":
     guard AXTree.trusted() else {
         fail("accessibility permission not granted — System Settings › Privacy & Security › Accessibility, then add this binary")
     }
-    let snap = AXTree.snapshot(maxElements: Int(flag("max") ?? "400") ?? 400)
+    // --find: the words to box inside longer texts (#3475).
+    let snap = AXTree.snapshot(maxElements: Int(flag("max") ?? "400") ?? 400, find: flag("find"))
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.withoutEscapingSlashes]
     guard let data = try? encoder.encode(snap) else { fail("failed to encode tree") }
@@ -133,9 +134,16 @@ case "ocr":
         "ok": true,
         "region": ["x": region.minX, "y": region.minY, "w": region.width, "h": region.height],
         "count": hits.count,
-        "hits": hits.map { ["text": $0.text, "x": $0.x, "y": $0.y,
-                            "width": $0.width, "height": $0.height,
-                            "confidence": $0.confidence] },
+        "hits": hits.map { h -> [String: Any] in
+            var o: [String: Any] = ["text": h.text, "x": h.x, "y": h.y,
+                                    "width": h.width, "height": h.height,
+                                    "confidence": h.confidence]
+            if let ws = h.words {
+                o["words"] = ws.map { ["text": $0.text, "x": $0.x, "y": $0.y,
+                                       "width": $0.width, "height": $0.height] }
+            }
+            return o
+        },
     ]
     FileHandle.standardOutput.write(
         (try? JSONSerialization.data(withJSONObject: payload)) ?? Data())
