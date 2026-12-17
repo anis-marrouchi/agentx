@@ -59,6 +59,11 @@ export interface LiveSessionDeps {
   /** Keeps one exchange (the person's words, the voice's answer) in the
    *  agent's chat, so the Hub and the next talk know what was said. */
   record?: (said: string, answer: string) => void
+  /** A whole short screen command in the hand-over or the person's words
+   *  ("scroll down"), done now with no agent run (#3410): the line the
+   *  voice hears as the result. Null: not one, or not allowed; the agent
+   *  runs the task. */
+  instant?: (words: string[]) => Promise<string | null>
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
   /** A task's answer after the agent ended the talk (#3076): it reaches
@@ -225,11 +230,14 @@ export class LiveSession {
       },
       delegation: (t) => {
         this.handed++
+        const words = this.ask.trim()
         // Qwen handed it over itself: nothing for the guard to do.
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
-        this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n"))
+        const message = [t.summary, t.context].filter(Boolean).join("\n\n")
+        if (this.d.instant) void this.instantOr(t.id, [t.summary, words], message)
+        else this.queueTask(t.id, message)
       },
       usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
@@ -342,6 +350,20 @@ export class LiveSession {
   }
 
   /** A task Qwen handed over: counted at once, run after the ones before it. */
+  /** "Scroll down", "next tab": the words already say what to press, so
+   *  it is pressed now and its result goes back, with no agent run
+   *  (#3410). Anything else goes to the agent as usual. */
+  private async instantOr(id: string, words: string[], message: string): Promise<void> {
+    const t0 = this.now()
+    let said: string | null = null
+    try { said = await this.d.instant!(words) } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} task ${id} instant failed: ${e?.message ?? e}`)
+    }
+    if (said === null) { this.queueTask(id, message); return }
+    this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms: ${clipLog(said)}`)
+    if (!this.ended) this.toQwen(id, said, true)
+  }
+
   private queueTask(id: string, message: string): void {
     const ac = new AbortController()
     this.tasks.set(id, ac)

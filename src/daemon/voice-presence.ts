@@ -13,7 +13,8 @@ import {
 } from "@/decisions/seats/presence-mode"
 import { HELPER } from "@/computer-use/screen"
 import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
-import { helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
+import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
+import { scrollChecked } from "@/computer-use/act"
 import type { InstantCommand } from "@/voice/instant"
 import { isExcludedApp } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
@@ -162,6 +163,8 @@ export class PresenceHost {
     if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
     const t0 = Date.now()
     const act = this.deps.screen?.act ?? helperAct
+    // No "Scrolling" chip: it would show up as the page moving.
+    const quietAct = this.deps.screen?.act ?? actWith(undefined, true)
     const excluded = this.deps.voiceSettings?.().excludedApps
     const front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
     // No instant command reads the screen, so the front app is its only
@@ -177,7 +180,8 @@ export class PresenceHost {
     }
     const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
       : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
-      : cmd.kind === "scroll" ? await act({ action: "scroll", text: cmd.text, rect: null })
+      // Over the front window, checked that it moved (#3410).
+      : cmd.kind === "scroll" ? { error: await scrollChecked(cmd.text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) }) }
       : await act({ action: "open", target: cmd.target })
     const ms = Date.now() - t0
     this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)

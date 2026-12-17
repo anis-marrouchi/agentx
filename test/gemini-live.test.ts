@@ -211,6 +211,29 @@ describe("a Gemini live talk", () => {
     s.stop("close_requested")
   })
 
+  it("#3410: \"scroll down\" is done at once with no agent run; other work still goes to the agent", async () => {
+    let made!: FakeGemini
+    const asked: string[] = [], seen: string[][] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: () => {},
+      ask: async (_a, m) => { asked.push(m); return "Two PRs wait." },
+      instant: async (words) => { seen.push(words); return words.some((w) => /^scroll down$/i.test(w)) ? "Done: scroll down." : null },
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "scroll down" })
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Scroll the feed down" } })
+    await wait(30)
+    expect(seen[0]).toEqual(["Scroll the feed down", "scroll down"])
+    expect(made.of("function_result").find((e) => e.call_id === "c1")?.result).toContain("Done: scroll down.")
+    expect(asked).toEqual([])
+    made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "which PRs wait?" } })
+    await wait(30)
+    expect(asked).toHaveLength(1)
+    expect(made.of("function_result").find((e) => e.call_id === "c2")?.result).toContain("Two PRs wait.")
+    s.stop("close_requested")
+  })
+
   it("#3476: a finished answer goes back at once while Gemini is still talking, not after a 60 s hold", async () => {
     let made!: FakeGemini
     const logs: string[] = []

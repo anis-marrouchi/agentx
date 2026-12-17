@@ -359,7 +359,7 @@ import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
-import { helperVerb, openOnScreen, readFront, settleScreen } from "@/computer-use/act"
+import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
 import { macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
@@ -5921,6 +5921,18 @@ export class AgentXDaemon {
         },
         // A Gemini talk opens knowing what the agent remembers (#3449 AC6).
         memory: (agent, query) => this.registry.memoryContext(agent, query),
+        // "Scroll down" in a live talk is pressed at once, as on the
+        // turn-by-turn path, not handed to an agent run (#3410).
+        instant: async (agent, words) => {
+          for (const w of words) {
+            const cmd = instantCommand(w)
+            if (!cmd || cmd.kind === "stop") continue
+            const done = await this.voiceTalk.presence.instant(agent, cmd)
+            if (!done) return null
+            return done.error ? `Could not ${cmd.what}: ${done.error}` : `Done: ${cmd.what}.`
+          }
+          return null
+        },
       }),
       log: (line) => this.log(line),
     })
@@ -7108,7 +7120,11 @@ export class AgentXDaemon {
             talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
           }),
           read: readFront,
-          scroll: (text, rect) => helperAct({ action: "scroll", text, rect }).then((r) => r.error),
+          // Over the front window when no target is named, and checked (#3410).
+          scroll: (text, rect) => scrollChecked(text, rect, {
+            act: (t, r) => actWith(undefined, true)({ action: "scroll", text: t, rect: r }).then((x) => x.error),
+            settings: screenSettings(this.config.screen),
+          }),
           open: (target) => openOnScreen(target),
           // The drawn pointer shows the target: no real-mouse travel (#3410).
           press: actWith(undefined, true),

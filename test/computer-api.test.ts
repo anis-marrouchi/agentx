@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
-import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollDelta, settleScreen } from "../src/computer-use/act"
+import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
@@ -259,6 +259,60 @@ describe("scrollDelta", () => {
     expect(scrollDelta("up a bit")).toMatchObject({ dy: 80, lines: 2 })
     expect(scrollDelta("to the top")).toMatchObject({ dy: 40000, lines: 1000 })
     expect(scrollDelta("bottom")).toMatchObject({ dy: -40000, lines: 1000 })
+  })
+})
+
+describe("scrollChecked (#3410)", () => {
+  const WIN = { x: 0, y: 25, width: 1200, height: 800 }
+  // A fake helper capture: the window read, then a watch that sees `moved`.
+  const fake = (moved: boolean | "fails") => {
+    const regions: any[] = []
+    const capture: any = async (region: any, opts: any) => {
+      regions.push(region)
+      if (moved === "fails") throw new Error("no Screen Recording")
+      if (opts.untilChanged) { opts.onArmed?.(); return { path: "/nope", region: WIN, bytes: 0, changed: moved, waitedMs: 1 } }
+      return { path: "/nope", region: WIN, bytes: 0 }
+    }
+    return { capture, regions }
+  }
+
+  it("aims a bare scroll at the front window and checks it moved", async () => {
+    const f = fake(true)
+    const acted: any[] = []
+    const err = await scrollChecked("down 5", null, { capture: f.capture, act: async (t, r) => { acted.push([t, r]); return null } })
+    expect(err).toBeNull()
+    expect(acted).toEqual([["down 5", WIN]])
+    expect(f.regions[1]).toEqual({ kind: "rect", ...WIN })
+  })
+
+  it("tries once more off the middle, then says so when nothing moved", async () => {
+    const acted: any[] = []
+    const err = await scrollChecked("down 5", null, { capture: fake(false).capture, act: async (_t, r) => { acted.push(r); return null } })
+    expect(err).toContain("nothing moved")
+    expect(acted).toEqual([WIN, { x: 0, y: 225, width: 400, height: 400 }])
+  })
+
+  it("does not retry a named target that did not move", async () => {
+    const acted: any[] = []
+    const rect = { x: 10, y: 20, width: 300, height: 400 }
+    expect(await scrollChecked("down", rect, { capture: fake(false).capture, act: async (_t, r) => { acted.push(r); return null } })).toContain("nothing moved")
+    expect(acted).toEqual([rect])
+  })
+
+  it("scrolls over a named target without reading the window", async () => {
+    const f = fake(true)
+    const rect = { x: 10, y: 20, width: 300, height: 400 }
+    const acted: any[] = []
+    expect(await scrollChecked("up", rect, { capture: f.capture, act: async (_t, r) => { acted.push(r); return null } })).toBeNull()
+    expect(acted).toEqual([rect])
+    expect(f.regions).toEqual([{ kind: "rect", ...rect }])
+  })
+
+  it("scrolls where the mouse is when the screen cannot be watched", async () => {
+    const acted: any[] = []
+    expect(await scrollChecked("down", null, { capture: fake("fails").capture, act: async (_t, r) => { acted.push(r); return null } })).toBeNull()
+    expect(acted).toEqual([null])
+    expect(await scrollChecked("sideways", null, { capture: fake(true).capture, act: async () => null })).toContain("no direction")
   })
 })
 
