@@ -308,6 +308,18 @@ describe("speech to text in a Claude voice talk survives a failed request (#2902
     await expect(t(Buffer.alloc(4), signal())).rejects.toThrow("b")
   })
 
+  it("a try with no answer within the cap is logged and the next one runs", async () => {
+    let calls = 0
+    const first = {
+      label: "ElevenLabs",
+      run: (_: Buffer, s: AbortSignal) => ++calls > 1 ? Promise.resolve("hello")
+        : new Promise<string>((_, reject) => s.addEventListener("abort", () => reject(new Error("This operation was aborted")))),
+    }
+    const logs: string[] = []
+    expect(await sturdyTranscriber(first, null, (l) => logs.push(l), 20)(Buffer.alloc(4), signal())).toBe("hello")
+    expect(logs).toEqual(["[voice-live] speech to text failed on ElevenLabs (no answer in 20 ms), trying again"])
+  })
+
   it("a stopped turn is not retried", async () => {
     const ac = new AbortController()
     const first = { label: "ElevenLabs", run: async () => { ac.abort(); throw new Error("aborted") } }

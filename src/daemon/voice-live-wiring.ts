@@ -304,24 +304,45 @@ export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice):
 /** One way to write speech down, named for the log. */
 export interface Ears { label: string; run: Transcriber }
 
+/** How long one cloud try may take in a live talk before the next (#3410). */
+export const CLOUD_EARS_CAP_MS = 10_000
+/** A try slower than this is logged even when it works. */
+const SLOW_EARS_MS = 5_000
+
 /**
  * Speech to text that survives one failed request (#2902: turns 18 and 19
  * of a 12-02 talk were lost to "fetch failed"): the picked provider is
  * tried twice, then the other provider that can hear, when it has a key.
- * A stopped turn (its signal aborted) is not retried.
+ * A try over `capMs` counts as failed. A stopped turn (its signal aborted)
+ * is not retried.
  */
-export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: string) => void): Transcriber {
+export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: string) => void, capMs?: number): Transcriber {
   const tries = [first, first, ...(other ? [other] : [])]
   return async (wav, signal) => {
     let failed: unknown
     for (let i = 0; i < tries.length; i++) {
+      // One try's own stop: the turn's, or the cap.
+      const ac = new AbortController()
+      const stop = (): void => ac.abort()
+      if (signal.aborted) stop()
+      signal.addEventListener("abort", stop, { once: true })
+      let late = false
+      const limit = capMs ? setTimeout(() => { late = true; stop() }, capMs) : undefined
+      const startAt = Date.now()
       try {
-        return await tries[i].run(wav, signal)
-      } catch (e: any) {
-        if (signal.aborted) throw e
+        const words = await tries[i].run(wav, ac.signal)
+        const took = Date.now() - startAt
+        if (took > SLOW_EARS_MS) log(`[voice-live] speech to text took ${took} ms on ${tries[i].label}`)
+        return words
+      } catch (err: any) {
+        if (signal.aborted) throw err
+        const e = late ? new Error(`no answer in ${capMs} ms`) : err
         failed = e
         const next = tries[i + 1]
         if (next) log(`[voice-live] speech to text failed on ${tries[i].label} (${String(e?.message ?? e).slice(0, 120)}), ${next === tries[i] ? "trying again" : `trying ${next.label}`}`)
+      } finally {
+        clearTimeout(limit)
+        signal.removeEventListener("abort", stop)
       }
     }
     throw failed
@@ -351,6 +372,8 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
       { label: ears.label, run: ears.transcriber({ key: keyOf(ears.id) }, stt.model) },
       spare ? { label: spare.label, run: spare.transcriber!({ key: keyOf(spare.id) }, "") } : null,
       log,
+      // A local Whisper on a long turn may rightly be slow: no cap there.
+      ears.id === "system" ? undefined : CLOUD_EARS_CAP_MS,
     ),
     speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
   }
