@@ -55,7 +55,7 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, wordsOf } from "@/computer-use/act"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
 import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import { normalizeKeys, nudge, parseModifiers } from "@/computer-use/keys"
@@ -71,7 +71,13 @@ import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, 
 export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
-export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
+export interface ComputerItem {
+  id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean
+  /** OCR: each word's own box (#3475). Kept off the look's items. */
+  words?: WordBox[]
+  /** Accessibility: where the read's request words sit inside the text. */
+  found?: Rect[]
+}
 export interface ComputerScreen { app: string; window: string | null; items: ComputerItem[]; ocr: boolean }
 
 export interface ComputerDeps {
@@ -160,6 +166,37 @@ export const LOAD_POLL_MS = 750
 function pick<C extends { id: number; label: string; shown?: string; rect: Rect | null }>(request: string, items: C[]): C | null {
   const c = matchByLabel(request, items.filter((i) => i.rect))
   return c && coversMost(request, c) ? c : null
+}
+
+/** The rect of the words asked for, not of the whole line or text they
+ *  sit in (#3475): the app's own box for them, else OCR's word boxes,
+ *  else a share of the line by characters. */
+function tight(target: string, c: ComputerItem & { rect: Rect }): Rect {
+  if (c.found?.length && !coversRequest(c.label, { label: target })) return c.found[0]
+  return c.role === "OCRText" ? narrowToWords(c.label, c.rect, target, c.words) : c.rect
+}
+
+/** Every place on screen the target's words are written, one tight rect
+ *  each (#3475), for a look with target: marks drawn on these sit on the
+ *  words. A place read twice (tree and OCR) is listed once. */
+export function matchesOf(target: string, items: ComputerItem[]): Array<{ id: number; label: string; rect: Rect }> {
+  const want = target.trim()
+  if (!want) return []
+  const out: Array<{ id: number; label: string; rect: Rect }> = []
+  const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height
+  const add = (id: number, label: string, rect: Rect) => {
+    const mid = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+    if (out.some((o) => inside(o.rect, mid))) return
+    out.push({ id, label, rect })
+  }
+  for (const c of items) {
+    if (!c.rect) continue
+    const name = nameOf(c)
+    if (c.found?.length) { for (const r of c.found) add(c.id, name, r); continue }
+    if (c.words?.length) { for (const r of wordPlaces(want, c.words)) add(c.id, name, r) }
+    if (coversRequest(want, c) && coversMost(name, { label: want })) add(c.id, name, c.rect)
+  }
+  return out.slice(0, MAX_ITEMS)
 }
 
 /** The name to say: a label with no letters ("0", a value) says little,
@@ -337,7 +374,8 @@ export async function handleComputer(
       if (isExcludedApp(screen.app, excluded)) {
         return off(screen.app)
       }
-      at = pick(target, screen.items)?.rect ?? null
+      const hit = pick(target, screen.items)
+      at = hit?.rect ? tight(target, hit as ComputerItem & { rect: Rect }) : null
       if (!at) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or draw at a rect.`, 404)
       timings = { ...waited, readMs: now() - t }
     }
@@ -576,7 +614,10 @@ export async function handleComputer(
   const readMs = now() - tRead
   if (isExcludedApp(screen.app, excluded)) return off(screen.app)
   if (action === "look") {
-    return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items: screen.items.slice(0, MAX_ITEMS) }, { ...waited, readMs })
+    const items = screen.items.slice(0, MAX_ITEMS).map(({ words: _w, found: _f, ...i }) => i)
+    // With target: every place its words are written, each its own rect.
+    const matches = target ? matchesOf(target, screen.items) : null
+    return done({ app: screen.app, window: screen.window, ocr: screen.ocr, items, ...(matches ? { matches } : {}) }, { ...waited, readMs })
   }
   if (!target) return refuse("target: the words on the control or text to find", 400)
   let found = pick(target, screen.items)
@@ -629,7 +670,7 @@ export async function handleComputer(
   if (!found?.rect) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or scroll to bring it into view.`, 404)
   // Text read off the window often carries an icon read as a letter ("E
   // Files changed"): aim at the words asked for, not the whole line.
-  const rect = found.role === "OCRText" ? narrowToWords(found.label, found.rect, target) : found.rect
+  const rect = tight(target, found as ComputerItem & { rect: Rect })
   const name = nameOf(found)
   const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}), ...(loadMs ? { loadMs } : {}) }
 
@@ -918,7 +959,10 @@ async function screenshot(desk: DeskDeps, body: Record<string, unknown>, exclude
   if (!region && app) {
     const ws = (await desk.windows([app])).filter((w) => !w.minimized)
     const t = typeof body.title === "string" ? body.title.trim().toLowerCase() : ""
-    const w = ws.find((x) => !t || x.title.toLowerCase().includes(t))
+    // The largest such window (#3475): the first listed may be a small
+    // popover or panel, not the window the person is looking at.
+    const w = ws.filter((x) => !t || x.title.toLowerCase().includes(t))
+      .reduce<WindowInfo | undefined>((a, x) => (!a || x.rect.width * x.rect.height > a.rect.width * a.rect.height ? x : a), undefined)
     if (!w) return refuse(`${app} shows no window${t ? ` titled "${body.title}"` : ""} on screen.`, 404)
     if (isExcludedApp(w.app, hidden)) return refuse(`${w.app} is private: screenshots always cover it.`, 403)
     region = w.rect

@@ -20,6 +20,7 @@ import { mergeGoals, wallGoalOf } from "./wall-goals"
 import type { RequestGoal } from "@/requests/goals"
 import { standingLine, standingView } from "@/requests/standing"
 import { NumberStore } from "@/numbers/store"
+import { currentStep, type TaskStep } from "@/hub/tasks"
 import { hasNumbersTable } from "@/numbers/hub-api"
 
 // --- The Wall's data (#1180) ---
@@ -179,6 +180,9 @@ export interface WallPost {
   blockedBy: WallBlocker | null
   /** The agent of the active plan step, while open (#1191). Null: none. */
   stepAgent: string | null
+  /** Its current plan step while open, the stage the Tasks list shows
+   *  (#3466). Null: closed, or no plan. */
+  step: TaskStep | null
   estimateMinutes: number | null
   runMs: number
   runs: number
@@ -667,6 +671,7 @@ export function wallPost(r: RequestRecord, deps: WallDeps, reads?: WallPostReads
     blocked,
     blockedBy,
     stepAgent,
+    step: (OPEN_STATES as readonly string[]).includes(r.state) ? safe(() => stepOf(r.id, deps.plans), null) : null,
     estimateMinutes: r.estimateMinutes,
     runMs,
     runs: runs.length,
@@ -825,6 +830,15 @@ export function wallThread(r: RequestRecord, deps: WallDeps): WallEvent[] {
 }
 
 const EVIDENCE_MAX = 500
+
+/** A request's current plan step, its name cleaned as the plan's (#3466).
+ *  Null: no plan, or the plan was closed. */
+function stepOf(requestId: string, plans: WallDeps["plans"]): TaskStep | null {
+  const plan = plans?.get(requestId)
+  if (!plan || plan.state === "closed") return null
+  const s = currentStep(plans!.steps(requestId))
+  return s ? { ...s, name: clean(s.name, 120) } : null
+}
 
 /** The post's plan steps, in order. Empty: it has no plan. */
 export function wallPlan(r: RequestRecord, deps: WallDeps): WallPlanStep[] {

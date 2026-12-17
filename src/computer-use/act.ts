@@ -247,11 +247,40 @@ export function pickTarget<C extends Boxed>(request: string, candidates: C[], ne
  * enough for one line. The rect is unchanged when the words are not found
  * in order, or are the whole line.
  */
-export function narrowToWords<R extends { x: number; y: number; width: number; height: number }>(label: string, rect: R, request: string): R {
+export function narrowToWords<R extends { x: number; y: number; width: number; height: number }>(label: string, rect: R, request: string, boxes?: WordBox[]): R {
+  // The words' own boxes, when OCR gave them (#3475): exact on any font.
+  const placed = boxes?.length ? wordPlaces(request, boxes)[0] : undefined
+  if (placed) return { ...rect, ...placed }
   const span = wordSpan(label, request)
   if (!span) return rect
   const per = rect.width / label.length
   return { ...rect, x: rect.x + span.start * per, width: (span.end - span.start) * per }
+}
+
+/** One word read off the screen, in its own box (#3475). */
+export type WordBox = { text: string; rect: Box }
+
+/**
+ * Every place the request's words are written, in order, among a line's
+ * word boxes (#3475): one box around each run of them. Empty when the
+ * words are not there, or are the whole line.
+ */
+export function wordPlaces(request: string, boxes: WordBox[]): Box[] {
+  const want = words(request)
+  const toks = boxes.map((b) => ({ t: words(b.text).join(" "), rect: b.rect })).filter((b) => b.t)
+  if (!want.length || want.length >= toks.length) return []
+  const out: Box[] = []
+  for (let i = 0; i + want.length <= toks.length; i++) {
+    if (!want.every((w, k) => toks[i + k].t === w)) continue
+    out.push(union(toks.slice(i, i + want.length).map((b) => b.rect)))
+    i += want.length - 1
+  }
+  return out
+}
+
+function union(rs: Box[]): Box {
+  const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y))
+  return { x, y, width: Math.max(...rs.map((r) => r.x + r.width)) - x, height: Math.max(...rs.map((r) => r.y + r.height)) - y }
 }
 
 /**
@@ -301,11 +330,18 @@ export function coversMost(request: string, c: { label: string; shown?: string }
 /** Controls and text in the front window, each with its rect (#2955). */
 export async function readFront(opts: { ocr: boolean; request?: string }): Promise<{
   app: string; window: string | null; ocr: boolean
-  items: Array<{ id: number; role: string; label: string; shown?: string; rect: { x: number; y: number; width: number; height: number } | null; closes?: boolean }>
+  items: Array<{ id: number; role: string; label: string; shown?: string; rect: Box | null; closes?: boolean; words?: WordBox[]; found?: Box[] }>
 }> {
   const s = await readScreen({ max: 120, request: opts.request, ...(opts.ocr ? { ocr: "always" as const } : {}) })
+  const byId = new Map(s.elements.map((e) => [e.id, e]))
   return {
     app: s.app, window: s.window, ocr: s.usedOCR,
-    items: s.candidates.map((c) => ({ id: c.id, role: c.role, label: c.label, ...(c.shown ? { shown: c.shown } : {}), rect: rectFor(s, c.id), ...(c.closes ? { closes: c.closes } : {}) })),
+    items: s.candidates.map((c) => {
+      const words = s.ocrWords.get(c.id), found = byId.get(c.id)?.found
+      return {
+        id: c.id, role: c.role, label: c.label, ...(c.shown ? { shown: c.shown } : {}), rect: rectFor(s, c.id), ...(c.closes ? { closes: c.closes } : {}),
+        ...(words ? { words } : {}), ...(found?.length ? { found } : {}),
+      }
+    }),
   }
 }

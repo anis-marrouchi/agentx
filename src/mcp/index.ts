@@ -926,6 +926,7 @@ const TOOLS = [
     name: "agentx_computer",
     description:
       "Use this computer's screen with the owner, live (#2955). look: the controls and text in the front window (the window under the AgentX orb when the orb is in front). " +
+      "look with target (and ocr: true): also matches, every place those words are written, each with its own tight rect, also inside a longer sentence; mark words with those rects, not an item's whole line. " +
       "point: your own drawn cursor glides to target (the words on it) or rect and puts an animated green square on it, text in its bubble; it never moves the owner's mouse or blocks clicks. The square stays until the next point, clear, or 60 s; style changes it. " +
       "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
       "click: target; button right, clicks 2 (double) or modifiers cmd/shift/alt when asked. type: target (the field) and text. " +
@@ -957,7 +958,7 @@ const TOOLS = [
         button: { type: "string", enum: ["left", "right"], description: "click: right for a right-click." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
         modifiers: { type: "string", description: "click: keys held while clicking, like cmd or cmd+shift." },
-        target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select), or the address or path (open)." },
+        target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line." },
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },

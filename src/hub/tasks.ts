@@ -37,6 +37,38 @@ export interface TaskPost {
   node?: { name?: string; peer?: string } | null
   /** Set on a forge issue or PR: it opens on the forge, not in the shell. */
   forge?: { kind: "issue" | "pr"; ref: string; url: string } | null
+  /** An open request's current plan step (#3466). Null or absent: no
+   *  plan, closed, or a node too old to send it. */
+  step?: TaskStep | null
+}
+
+// --- The stage an open request is in (#3466) ---
+//
+// "If there's an intermediate stage, that should be also visible on the
+// page" (Anis, 2026-12-17). The stage is the request's current plan step:
+// the first one not done or skipped. The feed sends it with each open
+// request; the Task page works it out from the plan it reads. Both say it
+// in the same words (stepStage).
+
+/** A request's current plan step: its place (1-based) among `of` steps. */
+export interface TaskStep { n: number; of: number; name: string; state: string; agentId: string }
+
+/** The current step of a plan, in its order; every step finished: n is
+ *  past the last (`of + 1`). Null: no plan. */
+export function currentStep(plan: readonly { name: string; state: string; agentId: string }[]): TaskStep | null {
+  if (!plan.length) return null
+  const i = plan.findIndex((s) => s.state !== "done" && s.state !== "skipped")
+  if (i < 0) return { n: plan.length + 1, of: plan.length, name: "", state: "done", agentId: "" }
+  const s = plan[i]!
+  return { n: i + 1, of: plan.length, name: s.name, state: s.state, agentId: s.agentId }
+}
+
+/** The stage in words: "Step 2 of 4 · Release", "Step 2 of 4 blocked ·
+ *  Release", "All 4 steps done". Empty: no step. */
+export function stepStage(step: TaskStep | null | undefined): string {
+  if (!step || !step.of) return ""
+  if (step.n > step.of) return step.of === 1 ? "The one step is done" : `All ${step.of} steps done`
+  return `Step ${step.n} of ${step.of}${step.state === "blocked" ? " blocked" : ""}${step.name ? " · " + step.name : ""}`
 }
 
 export interface TasksReply { posts?: TaskPost[]; pending?: boolean }

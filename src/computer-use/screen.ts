@@ -49,6 +49,8 @@ export interface ScreenRead {
   usedOCR: boolean
   /** Screen rects for OCR-derived candidates, keyed by candidate id. */
   ocrRects: Map<number, { x: number; y: number; width: number; height: number }>
+  /** Each word's own box, for OCR lines of several words (#3475). */
+  ocrWords: Map<number, Array<{ text: string; rect: { x: number; y: number; width: number; height: number } }>>
 }
 
 /** Below this many usable candidates, the tree is not worth trusting on
@@ -67,7 +69,10 @@ export const READ_MAX = 1000
 export async function readScreen(opts: { max?: number; ocr?: boolean | "always"; request?: string } = {}): Promise<ScreenRead> {
   if (!existsSync(HELPER)) throw new Error(HELPER_MISSING)
 
-  const { stdout } = await run(HELPER, ["read", "--max", String(READ_MAX)], { maxBuffer: 8 * 1024 * 1024 })
+  // --find: the helper boxes the request's words inside longer texts
+  // (#3475); an older helper ignores the flag.
+  const find = opts.request?.trim() ? ["--find", opts.request.trim().slice(0, 200)] : []
+  const { stdout } = await run(HELPER, ["read", "--max", String(READ_MAX), ...find], { maxBuffer: 8 * 1024 * 1024 })
   const snap = JSON.parse(stdout) as {
     app: string
     window?: string | null
@@ -75,19 +80,21 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
   }
   const candidates = buildCandidates(snap.elements, opts.max ?? 60, { request: opts.request })
   const ocrRects = new Map<number, { x: number; y: number; width: number; height: number }>()
+  const ocrWords: ScreenRead["ocrWords"] = new Map()
 
   const wantOCR = opts.ocr === "always" || (opts.ocr !== false && candidates.length < THIN_TREE)
   if (!wantOCR) {
     return {
       app: snap.app, window: snap.window ?? null,
-      candidates, elements: snap.elements, usedOCR: false, ocrRects,
+      candidates, elements: snap.elements, usedOCR: false, ocrRects, ocrWords,
     }
   }
 
   try {
     const { stdout: raw } = await run(HELPER, ["ocr"], { maxBuffer: 8 * 1024 * 1024 })
     const read = JSON.parse(raw) as {
-      hits: Array<{ text: string; x: number; y: number; width: number; height: number; confidence: number }>
+      hits: Array<{ text: string; x: number; y: number; width: number; height: number; confidence: number
+        words?: Array<{ text: string; x: number; y: number; width: number; height: number }> }>
     }
     // Ids continue past the tree's, so a candidate id still identifies
     // exactly one thing across both sources.
@@ -98,6 +105,7 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
       if (hit.confidence < 0.5 || hit.text.length < 2) continue
       const id = nextId++
       ocrRects.set(id, { x: hit.x, y: hit.y, width: hit.width, height: hit.height })
+      if (hit.words?.length) ocrWords.set(id, hit.words.map((w) => ({ text: w.text, rect: { x: w.x, y: w.y, width: w.width, height: w.height } })))
       textCandidates.push({
         id,
         // A distinct role, so the model is told this is text that was READ
@@ -112,13 +120,13 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
     return {
       app: snap.app, window: snap.window ?? null,
       candidates: [...candidates, ...textCandidates],
-      elements: snap.elements, usedOCR: textCandidates.length > 0, ocrRects,
+      elements: snap.elements, usedOCR: textCandidates.length > 0, ocrRects, ocrWords,
     }
   } catch {
     // OCR is the fallback; if it fails the tree's answer still stands.
     return {
       app: snap.app, window: snap.window ?? null,
-      candidates, elements: snap.elements, usedOCR: false, ocrRects,
+      candidates, elements: snap.elements, usedOCR: false, ocrRects, ocrWords,
     }
   }
 }
