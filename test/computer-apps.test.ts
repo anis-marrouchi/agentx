@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeComputer, handleComputer, type AppDeps, type ComputerDeps } from "../src/daemon/computer-api"
+import { describeComputer, handleComputer, type AppDeps, type ComputerDeps, type DeskDeps } from "../src/daemon/computer-api"
 import { macInstalledApps, resolveApp, resolveProfile } from "../src/computer-use/apps"
 import type { Presence } from "../src/voice/presence"
 
@@ -80,6 +80,39 @@ describe("POST /computer action app (#3413)", () => {
     const s = setup()
     for (const d of ["focus", "minimize", "restore", "fullscreen", "hide"]) expect((await s.call({ app: "Freeform", do: d })).status).toBe(200)
     expect(s.ran).toEqual(["focus Freeform", "minimize Freeform", "restore Freeform", "fullscreen Freeform", "hide Freeform"])
+  })
+
+  it("minimize is done only when a window left the screen (#3476)", async () => {
+    const win = (minimized: boolean) => ({ app: "Freeform", index: 1, title: "Board", rect: { x: 0, y: 0, width: 800, height: 600 }, minimized })
+    let gone = false
+    const titles: (string | undefined)[] = []
+    const apps: AppDeps = {
+      installed: () => INSTALLED,
+      profiles: () => [],
+      run: async (_a, _v, o) => { titles.push(o.title); return null },
+    }
+    const deps = (desk: Partial<DeskDeps>): ComputerDeps => ({
+      isRunningTurn: () => true, allowActions: () => true, floorHeldByOther: () => null,
+      pointer: () => ({ moveTo() {}, say() {}, clear() {}, park() {}, close() {} }),
+      read: async () => ({ app: "Safari", window: "", ocr: false, items: [] }),
+      scroll: async () => null, open: async (t) => ({ opened: t, error: null }), press: async () => ({ error: null }),
+      log: () => {}, apps, desk: desk as DeskDeps,
+    })
+    const call = (d: ComputerDeps, body: Record<string, unknown>) =>
+      handleComputer(d, "POST", { agentId: "coder-agent", action: "app", app: "Freeform", do: "minimize", ...body }, { taskId: "t1" })
+
+    // The app said yes but the window stayed: refused, never "minimized".
+    const stays = await call(deps({ windows: async () => [win(false), win(false)] }), {})
+    expect(stays.status).toBe(502)
+    expect(stays.body).toMatchObject({ ok: false, error: "Freeform was not minimized: its window is still on screen." })
+
+    const leaves = deps({ windows: async () => { const w = [win(false), win(gone)]; gone = true; return w } })
+    const r = await call(leaves, { title: "Board" })
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, did: "minimize", title: "Board" })
+    expect(titles).toEqual([undefined, "Board"])
+
+    expect((await call(leaves, { do: "open", title: "Board" })).status).toBe(400)
   })
 
   it("an unknown or unsure name is refused with its close matches, nothing done", async () => {

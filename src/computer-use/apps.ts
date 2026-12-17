@@ -117,9 +117,39 @@ function run(cmd: string, args: string[], timeout = 8_000): Promise<string | nul
 
 // System Events by process name. The app's process name can differ from
 // its bundle name: match the process whose app file is the one named.
+//
+// Minimize and full screen act on the app's front document window, not on
+// its first window: that can be a floating panel that ignores the request
+// (AgentX's own orb is always on top and cannot be minimized, #3476). A
+// minimize is read back, and the window's own minimize button pressed when
+// the attribute did not take; a window still on screen is an error.
 const WINDOWS_JS = `
+function shown(w) { try { return !w.attributes.byName('AXMinimized').value() } catch (e) { return true } }
+function minButton(w) {
+  try { const b = w.buttons.whose({ subrole: 'AXMinimizeButton' }); return b.length && b[0].enabled() ? b[0] : null } catch (e) { return null }
+}
+function documentWindow(ws, title) {
+  const t = (title || '').toLowerCase()
+  const open = ws.filter((w) => {
+    let sub = ''
+    try { sub = w.subrole() } catch (e) {}
+    if (sub && sub !== 'AXStandardWindow') return false
+    return shown(w) && (!t || String(w.name() || '').toLowerCase().includes(t))
+  })
+  // The orb reports itself a standard window; only its AXMinimized is not
+  // settable (checked live on AgentX 0.446.1).
+  return open.find((w) => canMinimize(w)) || open[0] || null
+}
+function canMinimize(w) {
+  try { if (w.attributes.byName('AXMinimized').settable()) return true } catch (e) {}
+  return !!minButton(w)
+}
+function minimized(w) {
+  for (let i = 0; i < 15; i++) { if (!shown(w)) return true; delay(0.1) }
+  return false
+}
 function run(argv) {
-  const [name, verb] = argv
+  const [name, verb, title] = argv
   const app = Application(name)
   if (!app.running()) throw new Error(name + ' is not running.')
   const se = Application('System Events')
@@ -133,15 +163,23 @@ function run(argv) {
     app.activate()
     return 'ok'
   }
-  if (!ws.length) throw new Error(name + ' has no window open.')
-  const w = ws[0]
-  if (verb === 'minimize') { w.attributes.byName('AXMinimized').value = true; return 'ok' }
+  const w = documentWindow(ws, title)
+  if (!w) throw new Error(name + (title ? ' has no window titled "' + title + '" on screen.' : ' has no window on screen.'))
+  if (verb === 'minimize') {
+    if (!canMinimize(w)) throw new Error('its window "' + w.name() + '" cannot be minimized.')
+    try { w.attributes.byName('AXMinimized').value = true } catch (e) {}
+    if (minimized(w)) return 'ok'
+    const b = minButton(w)
+    if (b) { try { b.actions.byName('AXPress').perform() } catch (e) {} }
+    if (b && minimized(w)) return 'ok'
+    throw new Error('its window "' + w.name() + '" is still on screen.')
+  }
   if (verb === 'fullscreen') { app.activate(); w.attributes.byName('AXFullScreen').value = true; return 'ok' }
   throw new Error('unknown verb ' + verb)
 }`
 
 /** Do the verb to an installed app; null when it worked, else why not. */
-export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: string; profile?: string } = {}): Promise<string | null> {
+export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: string; profile?: string; title?: string } = {}): Promise<string | null> {
   switch (verb) {
     case "open": {
       if (opts.profile) {
@@ -152,6 +190,6 @@ export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: st
     }
     case "focus": return run("open", ["-a", app])
     case "quit": return run("osascript", ["-e", `tell application ${JSON.stringify(app)} to quit`], 15_000)
-    default: return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb])
+    default: return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb, opts.title ?? ""])
   }
 }
