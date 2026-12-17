@@ -27,6 +27,7 @@
 
 import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
+import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly } from "./context"
 import type { LiveUsageStore } from "./usage-store"
 
@@ -38,7 +39,9 @@ export interface OrbSocket {
 }
 
 export interface LiveSessionDeps {
-  qwen: QwenLiveConfig
+  /** The engine: Qwen Live, or Gemini Live Duplex (#3449). One is set. */
+  qwen?: QwenLiveConfig
+  gemini?: GeminiLiveConfig
   /** The agent tasks go to: the orb's chosen one. */
   agent: string
   /** Where the talk came from, for the usage count (#2823). */
@@ -125,17 +128,18 @@ const clipLog = (s: string): string => {
   return t.length > LOG_WORDS_MAX ? t.slice(0, LOG_WORDS_MAX - 1) + "…" : t
 }
 
-const CLOSED_NOTES: Record<string, string> = {
-  connection_lost: "Qwen Live dropped the connection. I'll carry on turn by turn.",
-  rate_limited: "Qwen Live is at its request limit, so I'll carry on turn by turn. Try live again in a minute.",
+const closedNotes = (engine: string): Record<string, string> => ({
+  connection_lost: `${engine} dropped the connection. I'll carry on turn by turn.`,
+  rate_limited: `${engine} is at its request limit, so I'll carry on turn by turn. Try live again in a minute.`,
   expired: "The live session reached its time limit. I'll carry on turn by turn.",
-  server_error: "Qwen Live failed on its side. I'll carry on turn by turn.",
-  remote_hangup: "Qwen Live ended the session. I'll carry on turn by turn.",
-}
+  server_error: `${engine} failed on its side. I'll carry on turn by turn.`,
+  remote_hangup: `${engine} ended the session. I'll carry on turn by turn.`,
+})
 
 export class LiveSession {
   readonly id = `live-${randomUUID().slice(0, 8)}`
-  private q: QwenLive
+  private q: QwenLive | GeminiLive
+  private readonly engine: string
   private startedAt: number
   private seconds = 0
   private lastAudioAt = 0
@@ -184,7 +188,15 @@ export class LiveSession {
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = this.now = d.now ?? Date.now
     this.startedAt = now()
-    this.q = new QwenLive(d.qwen, {
+    this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
+    // The person spoke over the voice: the orb drops what it has queued.
+    const cutIn = () => {
+      if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) {
+        this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
+      }
+    }
+    const events: ConstructorParameters<typeof QwenLive>[1] = {
+      cutIn,
       audio: (pcm) => {
         const at = now()
         if (at - this.lastAudioAt > TALKING_MS) this.voiceStarts(at)
@@ -194,10 +206,7 @@ export class LiveSession {
       },
       userSpeech: (words) => {
         this.lastHeardAt = now()
-        // The person spoke over the voice: the orb drops what it has queued.
-        if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) {
-          this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
-        }
+        cutIn()
         // The person speaks again after an answer: that exchange is over.
         if (this.said.trim()) this.keepExchange()
         this.heard += words
@@ -222,9 +231,10 @@ export class LiveSession {
         this.queueTask(t.id, [t.summary, t.context].filter(Boolean).join("\n\n"))
       },
       usage: (s) => { this.seconds = s },
-      error: (msg) => this.d.log(`[voice-live] ${this.id} Qwen Live error: ${msg}`),
+      error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
       closed: (reason) => this.end(reason, true),
-    }, d.ws)
+    }
+    this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
     orb.on("message", (data, isBinary) => {
       if (isBinary) { this.q.sendAudio(data); return }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
@@ -236,11 +246,11 @@ export class LiveSession {
     try {
       await this.q.open()
       this.text({ type: "ready" })
-      this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, ${this.d.qwen.region})`)
+      this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, ${this.d.gemini?.model ?? this.d.qwen?.region})`)
       this.watchIdle()
       return true
     } catch (e) {
-      const msg = e instanceof QwenLiveError ? e.message : "Qwen Live could not start."
+      const msg = e instanceof QwenLiveError || e instanceof GeminiLiveError ? e.message : `${this.engine} could not start.`
       this.d.log(`[voice-live] ${this.id} open failed: ${msg}`)
       this.text({ type: "note", text: `${msg} I'll carry on turn by turn.` })
       this.end("open_failed", true)
@@ -376,6 +386,7 @@ export class LiveSession {
     const limit = setTimeout(() => ac.abort(), this.d.taskLimitMs ?? TASK_LIMIT_MS)
     try {
       let streamed = false
+      const whole = "wholeAnswer" in this.q
       const answer = this.d.askStream
         ? await this.d.askStream(this.d.agent, message, {
           onText: (delta) => {
@@ -384,11 +395,12 @@ export class LiveSession {
             if (!firstTextAt) firstTextAt = clock()
             pending += delta
             // The first sentence goes as soon as it is written: the voice
-            // tells it while the agent works on.
-            if (first) send(false)
+            // tells it while the agent works on. Gemini takes one result
+            // per call, so it gets the whole answer at the end.
+            if (first && !whole) send(false)
           },
           // A tool call is a pause in the text: what came before it goes now.
-          onTool: () => { if (!this.detached) send(true) },
+          onTool: () => { if (!this.detached && !whole) send(true) },
         }, ac.signal)
         : await this.d.ask(this.d.agent, message, ac.signal)
       if (this.detached) {
@@ -525,7 +537,7 @@ export class LiveSession {
     if (!this.detached) for (const ac of this.tasks.values()) ac.abort()
     // Parts never sent: a call waiting to be said rings instead (#2854).
     for (const p of this.parts.splice(0)) p.done?.(false)
-    const note = fromUpstream ? CLOSED_NOTES[reason] : undefined
+    const note = fromUpstream ? closedNotes(this.engine)[reason] : undefined
     if (note) this.text({ type: "note", text: note })
     this.text({ type: "end", reason, fallback: fromUpstream && reason !== "close_requested" })
     try { this.orb.close(1000) } catch { /* already gone */ }
@@ -533,7 +545,7 @@ export class LiveSession {
     try {
       this.d.usage.record({
         id: this.id, startedAt: new Date(this.startedAt).toISOString(), endedAt: new Date(now).toISOString(),
-        seconds: this.seconds, model: this.d.qwen.model, agent: this.d.agent, reason,
+        seconds: this.seconds, model: this.d.gemini?.model ?? this.d.qwen?.model ?? "", agent: this.d.agent, reason,
         via: this.d.via ?? "orb",
       })
     } catch (e: any) {

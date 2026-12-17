@@ -50,6 +50,8 @@ export interface QwenLiveEvents {
   audio?: (pcm24k: Buffer) => void
   /** The person's words as heard: the first one while the voice talks means a cut-in. */
   userSpeech?: (text: string) => void
+  /** The person started speaking, before their words are final (Gemini Live, #3449). */
+  cutIn?: () => void
   /** The voice's own words as it says them. */
   voiceSpeech?: (text: string) => void
   delegation?: (d: Delegation) => void

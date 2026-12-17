@@ -5916,6 +5916,8 @@ export class AgentXDaemon {
           this.notifyOwner(`${name}: work from your voice talk`, answer.slice(0, 1_000), "voice-live", 4)
             .catch((e) => this.log(`[voice-live] answer of ${agent} not pushed: ${e?.message ?? e}`))
         },
+        // A Gemini talk opens knowing what the agent remembers (#3449 AC6).
+        memory: (agent, query) => this.registry.memoryContext(agent, query),
       }),
       log: (line) => this.log(line),
     })

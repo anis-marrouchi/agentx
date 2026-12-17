@@ -8,8 +8,9 @@ import type { IncomingMessage } from "http"
 import type { DaemonConfig } from "./config"
 import { LiveSession, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
+import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "@/voice/live/gemini-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
-import { callInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
+import { callInstructions, geminiInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
 import type { VoiceGuest } from "@/voice/live/guests"
@@ -44,6 +45,14 @@ export function liveConfigOf(config: DaemonConfig): QwenLiveConfig | { refuse: s
     ...(job.set ? { voiceModel: job.model } : {}),
     ...(job.voice ? { voice: job.voice } : {}),
   }
+}
+
+/** Gemini Live's settings when the live job picks it (#3449), or why a talk cannot open. */
+export function geminiConfigOf(config: DaemonConfig, keyOf: KeyOf = (id) => providerKey(config.voice, id)): GeminiLiveConfig | { refuse: string } {
+  const job = liveJob(config.voice)
+  const apiKey = keyOf("gemini")
+  if (!apiKey) return { refuse: "Gemini Live needs its key in Settings › Voice." }
+  return { apiKey, model: job.model, ...(job.voice ? { voice: job.voice } : {}) }
 }
 
 /** True when a reload must end open talks (C5): the engine, key, workspace,
@@ -143,6 +152,17 @@ export function liveViaOf(url: string | undefined): "orb" | "phone" {
   return new URL(url ?? "/", "http://x").searchParams.get("via") === "phone" ? "phone" : "orb"
 }
 
+/** The agent's memory for a Gemini talk, picked by the owner's last words. A
+ *  memory that cannot be read leaves the talk without it, never unopened. */
+function memoryOf(o: { memory?: (agent: string, query: string) => string; log: (line: string) => void }, agent: string, history: LiveTurn[] = []): string {
+  if (!o.memory) return ""
+  const query = history.filter((t) => t.role === "user").slice(-5).map((t) => t.content).join(" ")
+  try { return o.memory(agent, query) } catch (e: any) {
+    o.log(`[voice-live] memory of ${agent} not read: ${e?.message ?? e}`)
+    return ""
+  }
+}
+
 export function liveSessionFactory(o: {
   config: () => DaemonConfig
   askUrl: string
@@ -159,6 +179,8 @@ export function liveSessionFactory(o: {
   callOpener?: LiveCallOpener
   /** Work's answer after the agent ended an idle talk (#3076). */
   deliver?: (agent: string, answer: string) => void
+  /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
+  memory?: (agent: string, query: string) => string
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
@@ -170,8 +192,10 @@ export function liveSessionFactory(o: {
     const agent = call ? call.agentId : liveAgentOf(cfg, req.url)
     if (call) o.log(`[voice-live] answering call ${callId} live (agent ${agent})`)
     if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), o, call?.opener)
-    const qwen = liveConfigOf(cfg)
-    if ("refuse" in qwen) return qwen
+    const gemini = liveJob(cfg.voice).provider === "gemini" ? geminiConfigOf(cfg, o.keyOf) : null
+    const qwen = gemini ? null : liveConfigOf(cfg)
+    if (gemini && "refuse" in gemini) return gemini
+    if (qwen && "refuse" in qwen) return qwen
     let chat: LiveChat | undefined
     try { chat = o.chat?.(agent) } catch (e: any) {
       // The talk still opens, as the agent but without the chat so far.
@@ -179,10 +203,16 @@ export function liveSessionFactory(o: {
     }
     const a = cfg.agents[agent]
     const name = a?.name || agent
-    const base = liveInstructions({ name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }, chat?.history)
+    const who = { name, persona: personaOf(name, a?.systemPrompt), style: a?.voice?.style }
+    const base = gemini
+      ? geminiInstructions({ ...who, prompt: a?.systemPrompt }, chat?.history, memoryOf(o, agent, chat?.history))
+      : liveInstructions(who, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
     return new LiveSession(socket, {
-      qwen: { ...qwen, instructions, voice: qwen.voice ?? liveVoiceOf(cfg, agent) }, agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
+      ...(gemini
+        ? { gemini: { ...gemini, instructions } }
+        : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
+      agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       // A task runs as the Claude voice engine's turn: low effort, the warm
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
@@ -421,6 +451,19 @@ export async function testLive(config: DaemonConfig, ws?: WsFactory, keyOf: KeyO
     const agent = config.node.defaultAgent || Object.keys(config.agents)[0] || ""
     const io = claudeVoiceIo(config, agent, keyOf)
     return "refuse" in io ? { ok: false, error: io.refuse } : { ok: true }
+  }
+  if (job.provider === "gemini") {
+    const g = geminiConfigOf(config, keyOf)
+    if ("refuse" in g) return { ok: false, error: g.refuse }
+    const s = new GeminiLive(g, {}, ws)
+    try {
+      await s.open()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof GeminiLiveError ? e.message : "Gemini Live could not start." }
+    } finally {
+      s.close()
+    }
   }
   // Every other engine tests Qwen Live, whose fields sit beside the button.
   const q = config.voice.live?.qwen

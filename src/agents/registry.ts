@@ -1950,6 +1950,10 @@ export class AgentRegistry {
   /** Session-store accessor — used by the /recall HTTP endpoint to expose
    *  conversation history to agents that need to rebuild context. */
   getSessionStore(): SessionStore { return this.sessions }
+  /** The agent's memory block for a query, as its runs get it (a Gemini talk, #3449). */
+  memoryContext(agentId: string, query: string): string {
+    return this.memoryStore.buildContext(this.memoryStore.findRelevant(query, agentId, 8))
+  }
 
   /** Fire-and-forget pre-rotation memo capture. Spawns a one-shot Haiku
    *  call against the about-to-be-dropped Claude session asking for the

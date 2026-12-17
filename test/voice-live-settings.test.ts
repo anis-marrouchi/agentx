@@ -54,7 +54,7 @@ describe("/voice/settings: engine and qwen (C1)", () => {
   it("refuses a bad engine, region or workspace, and a key sent as a setting", () => {
     const cfg = parse(rawConfig())
     const paths = (p: any) => checkVoiceSettings(p, cfg).map((e) => e.path)
-    expect(paths({ general: { engine: "gemini" } })).toEqual(["general.engine"])
+    expect(paths({ general: { engine: "nosuch" } })).toEqual(["general.engine"])
     expect(paths({ general: { qwen: { region: "us-east-1" } } })).toEqual(["general.qwen.region"])
     expect(paths({ general: { qwen: { workspace: "WS with spaces" } } })).toEqual(["general.qwen.workspace"])
     const key = checkVoiceSettings({ general: { qwen: { apiKey: KEY } } } as any, cfg)
@@ -180,10 +180,19 @@ describe("Settings › Voice pane", () => {
     }
   })
 
+  it("Gemini Live (#3449) hides the turn-by-turn speech rows and asks for its key until it has one", () => {
+    const gemini = { ...base, jobs: { ...jobs, live: unset("gemini", "gemini-live-duplex-1") } }
+    const html = render(gemini)
+    expect(html).not.toContain("vo-classic-stt")
+    expect(html).toContain("Gemini Live needs its key below.")
+    expect(render(gemini, { keys: { gemini: true } })).not.toContain("Gemini Live needs its key")
+    expect(render(base)).not.toContain("Gemini Live needs its key")
+  })
+
   it("draws only rows search knows, under Connections, found by 'integrations'", () => {
     const html = render(base)
     const drawn = rowsOf(html)
-    expect(drawn).toEqual(["talk", "vo-engine", "vo-classic-stt", "vo-provider", "keys", "key-elevenlabs", "key-openai", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
+    expect(drawn).toEqual(["talk", "vo-engine", "vo-classic-stt", "vo-provider", "keys", "key-gemini", "key-elevenlabs", "key-openai", "qwen", "qw-key", "qw-workspace", "qw-region", "qw-test", "qw-model"])
     const index = buildSettingsIndex()
     for (const id of drawn) expect(index.some((e) => e.pane === "voice" && e.row === id), id).toBe(true)
     expect(paneDef("voice").group).toBe("connections")
@@ -193,7 +202,7 @@ describe("Settings › Voice pane", () => {
 
   it("asks for a key in a password field with no value; with one set it shows Set and Replace", () => {
     expect(render(base)).toMatch(/<input[^>]*type="password"[^>]*value=""/)
-    const set = render({ ...base, qwen: { ...base.qwen, keySet: true } }, { keys: { elevenlabs: true, openai: true, qwen: true } })
+    const set = render({ ...base, qwen: { ...base.qwen, keySet: true } }, { keys: { elevenlabs: true, openai: true, qwen: true, gemini: true } })
     expect(set).not.toContain('type="password"')
     expect(set).toContain(">Set<")
     expect(set).toContain(">Replace<")
