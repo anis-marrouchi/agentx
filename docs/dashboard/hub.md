@@ -144,6 +144,10 @@ An icon says which is which: a dot in a circle for an issue, the pull request ic
 
    A GitLab board label decides first: `Status::Doing` is In progress, `Status::Review` In review, `Status::On Hold` Waiting on others. Each task shows who has it: an agent by its display name (point at it to read its id), a person by their GitHub or GitLab login (for an issue with nobody assigned, who opened it); its project (with the issue or pull request number) and how long ago it last moved.
 
+   **Stage:** an open request with a plan shows, under its title, the step it is on and the plan's length, for example **Step 3 of 5 · Install on the Mac**. A blocked step reads **Step 3 of 5 blocked** in red. When every step is done but the request is still open, it reads **All 5 steps done**. The line follows the work by itself: the list reads again every 30 seconds, so an open page shows the next step without a reload. A request with no plan shows no stage line, only its column. Its Task page shows the same words.
+
+   ![An open request on Tasks with its stage under the title: Step 3 of 5 · Install on the Mac](/screenshots/hub-tasks/stage.png)
+
    ![Tasks as a Kanban, one column per state](/screenshots/hub-tasks/kanban.png)
 
 5. **Open a task:** select it. An issue or pull request opens on its forge. A request opens on its [Task page](#open-a-requests-task-page): the thread, the comment box and the panel tabs. Its project is the last item of the status line under the title: select it to move the request to another project, type a new project key, or pick **No project**. The move is saved at once. The arrow at the top goes back to the list. An old Tasks address with `&open=` and a request id opens the same Task page.
@@ -780,7 +784,7 @@ Each request has one **Task page**, in the new look: the request, its plan, its 
     - an old run page, `/tasks/` and the run id with `?agent=`, or `/hub#page=task&task=` and the run id;
     - the review address of the first Task pages, `/hub#page=task-preview&id=req-1234`.
 3. The page shows, from the top:
-    - **Task**, the agent that has it, and its state on the right (**Working**, **Waiting on you**, **Done** and so on), then the request as the title and what was asked under it. A request with no headline yet reads **Untitled request from** and the agent's name, in grey; the request id is never the title. Under the status line, a grey **Next:** line names the next plan step and the agent that holds it, or says the agent works on it; while it waits, the amber line says who holds it instead;
+    - **Task**, the agent that has it, and its state on the right (**Working**, **Waiting on you**, **Done** and so on), then the request as the title and what was asked under it. A request with no headline yet reads **Untitled request from** and the agent's name, in grey; the request id is never the title. Under the status line, a grey line names the stage it is in, with the same words as its row on **Tasks**: for example **Step 2 of 3 · Review · DevOps** (the step, its name and the agent that holds it; **blocked** after the number when that step is blocked), or **All 3 steps done**. A request with no plan says **Next:** the agent works on it; while it waits, the amber line says who holds it instead;
     - where it stands: **Asked**, **Working**, **Waits** (only while it waits) and **Done**, as on the old page, with one amber line that says why it waits;
     - **Plan**, with "1 of 3" for how many steps are done: each step with its state, the agent that owns it, what proves it done, and **Proof** when there is one;
     - **Result**: the agent's answer, formatted (bold, lists, code);

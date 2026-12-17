@@ -11,6 +11,7 @@
 // (test/hub-task-data.test.ts).
 import { HubApiError, apiFetch } from "../api"
 import { TASK_PAGE, taskHash } from "./old-links"
+import { currentStep, stepStage } from "../tasks"
 
 /** The page's `#page=` id (#2101 T3: the old run page's), in old-links.ts,
  *  which the daemon reads too. */
@@ -241,13 +242,16 @@ export function taskTitle(p: Pick<TaskPost, "headline">, ownerName: string): { t
   return h ? { text: h, untitled: false } : { text: "Untitled request from " + ownerName, untitled: true }
 }
 
-/** The second line: the next step and who holds it (#2557 W3). The first
- *  plan step not done, else the owner at work. "" when closed, or when the
- *  wait line (waitReason) already says who holds it. */
+/** The second line: the stage it is in and who holds it (#2557 W3, #3466).
+ *  With a plan, its current step in the Tasks list's words (stepStage),
+ *  shown while it waits too, so the page and the list agree; without one,
+ *  the owner at work. "" when closed, or when it has no plan and the wait
+ *  line (waitReason) already says who holds it. */
 export function nextStepLine(p: TaskPost, plan: TaskPlanStep[], nameOf: (id: string) => string): string {
-  if (!isOpen(p.state) || waitReason(p)) return ""
-  const s = plan.find((x) => x.state !== "done" && x.state !== "skipped")
-  if (s) return "Next: " + s.name + " · " + nameOf(s.agentId || p.owner)
+  if (!isOpen(p.state)) return ""
+  const s = currentStep(plan)
+  if (s) return stepStage(s) + (s.n <= s.of ? " · " + nameOf(s.agentId || p.owner) : "")
+  if (waitReason(p)) return ""
   return p.state === "in_progress" ? "Next: " + nameOf(p.owner) + " works on it" : ""
 }
 

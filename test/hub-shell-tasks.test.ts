@@ -9,7 +9,7 @@ import { resolveHubLayout } from "../src/hub/layout"
 import { SHELL_MAIN } from "../src/hub/shell"
 import { parseHash } from "../src/hub/router"
 import {
-  TASKS_VIEW_KEY, TASK_LANES, forgeLane, forgePosts, forgeUnread, mergeTasks, readTasksView, saveTasksView, shellPane, shortAgo, taskLane, taskPosts, taskProjects, taskStateLabel, taskTone, tasksByLane, tasksOfProject,
+  TASKS_VIEW_KEY, TASK_LANES, currentStep, stepStage, forgeLane, forgePosts, forgeUnread, mergeTasks, readTasksView, saveTasksView, shellPane, shortAgo, taskLane, taskPosts, taskProjects, taskStateLabel, taskTone, tasksByLane, tasksOfProject,
   type TaskPost,
 } from "../src/hub/tasks"
 import { OPEN_STATES, CLOSED_STATES } from "../src/requests/store"
@@ -97,6 +97,40 @@ describe("List or Kanban, remembered", () => {
     const out = html(createElement(TasksViewSwitch, { view: "kanban", onView: () => {} }))
     expect(out).toMatch(/aria-pressed="false"[^>]*data-tasks-view="list"/)
     expect(out).toMatch(/aria-pressed="true"[^>]*data-tasks-view="kanban"/)
+  })
+})
+
+describe("the stage an open request is in (#3466)", () => {
+  const plan = (...states: string[]) => states.map((state, i) => ({ name: ["Build", "Release", "Check on the Mac"][i]!, state, agentId: i ? "devops" : "coder" }))
+  it("is the first step not done or skipped, numbered among all steps", () => {
+    expect(currentStep([])).toBeNull()
+    expect(currentStep(plan("done", "active", "pending"))).toEqual({ n: 2, of: 3, name: "Release", state: "active", agentId: "devops" })
+    expect(currentStep(plan("skipped", "done", "blocked"))).toMatchObject({ n: 3, state: "blocked" })
+    expect(currentStep(plan("done", "done", "skipped"))).toMatchObject({ n: 4, of: 3, state: "done" })
+  })
+  it("says the step, blocked or not, or that every step is done; nothing without one", () => {
+    expect(stepStage(currentStep(plan("done", "active", "pending")))).toBe("Step 2 of 3 · Release")
+    expect(stepStage(currentStep(plan("pending")))).toBe("Step 1 of 1 · Build")
+    expect(stepStage(currentStep(plan("done", "blocked", "pending")))).toBe("Step 2 of 3 blocked · Release")
+    expect(stepStage(currentStep(plan("done", "done", "done")))).toBe("All 3 steps done")
+    expect(stepStage(currentStep(plan("done")))).toBe("The one step is done")
+    expect(stepStage(null)).toBe("")
+    expect(stepStage(undefined)).toBe("")
+  })
+  it("List and Kanban show it under an open request's title, red when blocked; closed or planless rows as before", () => {
+    const posts: TaskPost[] = [
+      { ...sample[0]!, step: { n: 2, of: 3, name: "Release", state: "active", agentId: "devops" } },
+      { ...sample[1]!, step: { n: 1, of: 2, name: "Merge", state: "blocked", agentId: "coder" } },
+      { ...sample[2]!, step: { n: 4, of: 3, name: "", state: "done", agentId: "" } },
+      { ...sample[3]!, id: "r5", state: "in_progress" },
+    ]
+    for (const view of [TaskList, TaskBoard]) {
+      const out = html(createElement(view, { posts }))
+      expect(out).toContain("Step 2 of 3 · Release")
+      expect(out).toMatch(/data-task-stage="blocked"[^>]*text-err-ink[^>]*>Step 1 of 2 blocked · Merge</)
+      expect(out).not.toContain("steps done")
+      expect(out.match(/data-task-stage=/g)?.length).toBe(2)
+    }
   })
 })
 
