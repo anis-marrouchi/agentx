@@ -1433,7 +1433,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `point` | Moves the agent's own drawn pointer to a control and puts a green square on it, with a line in its bubble. The square's border turns and its glow pulses (still under Reduce Motion), and your clicks go through it. It stays until the agent points somewhere else, clears it, you close the pointer with ×, or 60 seconds pass. The agent can change its shape (square, rounded, circle), its colour or gradient, its motion and how long it stays. Your mouse does not move | No |
 | `scroll` | Scrolls up, down, left or right, a number of lines or a page | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
-| `click` | Clicks a control | Yes |
+| `click` | Clicks a control. The agent's pointer glides to it, and your mouse jumps straight there | Yes |
 | `type` | Types into a field | Yes |
 | `key` | Presses a key or shortcut | Yes |
 | `screenshot` | Takes a picture of all your screens, one screen, one app's window or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
