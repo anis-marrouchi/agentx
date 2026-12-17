@@ -14,7 +14,11 @@
 //   layout  `items` [{app or url, tile, display?}]: several windows at once
 //   drag    from `target` or `rect` to `to` or `toRect`, the real mouse
 //   screenshot  all displays, a `display`, an `app`'s window or a framed
-//           `rect`; Notes, Messages, Mail and excluded apps painted over
+//           `rect`; Notes, Messages, Mail and excluded apps painted over;
+//           `marks: true` keeps the drawn marks in it
+//   draw    `shapes` [{kind, points or rect, color, width, text, id}] over
+//           the live screen, around `target` when given; `fade` seconds
+//   clear   the drawn marks, or the one `id`
 //
 // window, layout, drag and an open with `display` or `tile` move things on
 // the owner's screen: they need allowActions and `confirmed` (the owner
@@ -47,9 +51,10 @@ import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
+import { MAX_SHAPES, parseShape, type Annotator, type Shape } from "@/computer-use/annotate"
 import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot", "draw", "clear"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem { id: number; role: string; label: string; shown?: string; rect: Rect | null; closes?: boolean }
@@ -85,6 +90,8 @@ export interface ComputerDeps {
   sleep?(ms: number): Promise<void>
   /** Windows, displays and screenshots (#3412); unset: not on this computer. */
   desk?: DeskDeps
+  /** The warm marks overlay (#3414); unset: no drawing on this computer. */
+  annotate?(): Annotator
 }
 
 /** What the last call left behind, so the next one knows to wait. */
@@ -101,6 +108,8 @@ export interface ComputerState {
 
 /** How long after `open` a point waits for the page to show its words. */
 export const OPEN_LOAD_MS = 10_000
+/** How long the marks overlay takes to show itself to capture. */
+export const SHARE_MS = 60
 /** Between reads of a page that is still loading. */
 export const LOAD_POLL_MS = 750
 
@@ -194,7 +203,7 @@ export async function handleComputer(
     return { status: 200, body: { ok: true, action, ...out, ms } }
   }
 
-  if (action !== "look" && action !== "screenshot") {
+  if (action !== "look" && action !== "screenshot" && action !== "clear") {
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
@@ -242,12 +251,57 @@ export async function handleComputer(
     return { settleMs: now() - t }
   }
 
+  // Marks over the screen (#3414). They read nothing and touch no app, so
+  // any agent may, and they skip the front-app check: the fastest path.
+  if (action === "draw" || action === "clear") {
+    if (!deps.annotate) return refuse("Drawing on the screen is not available on this computer.", 501)
+    const a = deps.annotate()
+    if (action === "clear") {
+      const id = typeof body.id === "string" ? body.id.trim().slice(0, 60) : ""
+      a.clear(id || undefined)
+      return done({ cleared: id || "all" }, {})
+    }
+    const list = Array.isArray(body.shapes) ? body.shapes : body.shape ? [body.shape] : []
+    if (!list.length) return refuse("shapes: [{kind, points or rect, color?, width?, text?, id?}]", 400)
+    if (list.length > MAX_SHAPES) return refuse(`At most ${MAX_SHAPES} shapes in one draw.`, 400)
+    let at: Rect | null = null
+    let timings: Record<string, number> = {}
+    if (target) {
+      // Words on screen: the shapes without their own place go around them.
+      const waited = await settle()
+      const t = now()
+      const screen = await deps.read({ ocr: true, request: target })
+      if (isExcludedApp(screen.app, excluded)) {
+        return off(screen.app)
+      }
+      at = pick(target, screen.items)?.rect ?? null
+      if (!at) return refuse(`Nothing in ${screen.app} reads "${target}". Look first, or draw at a rect.`, 404)
+      timings = { ...waited, readMs: now() - t }
+    }
+    const shapes: Shape[] = []
+    for (const [i, v] of list.entries()) {
+      const s = parseShape(v, at)
+      if ("error" in s) return refuse(`shape ${i + 1}: ${s.error}`, 400)
+      shapes.push(s)
+    }
+    const fade = typeof body.fade === "number" && Number.isFinite(body.fade) ? body.fade : 0
+    const t1 = now()
+    const ids = a.draw(shapes, { fade })
+    return done({ drawn: ids, ...(at ? { at } : {}) }, { ...timings, overlayMs: now() - t1 })
+  }
+
   // A screenshot masks private and excluded apps itself, so whatever is in
   // front does not stop it. It waits for a moving window to land, so the
   // covers go where the private windows are.
   if (action === "screenshot") {
     const waited = await settle()
-    return screenshot(deps.desk!, body, excluded, refuse, (out, timings) => done(out, { ...waited, ...timings }), now)
+    // Marks are hidden from capture unless the shot asks for them.
+    const marks = body.marks === true ? deps.annotate?.() : undefined
+    const shown = marks?.alive ? marks : undefined
+    if (shown) { shown.share(true); await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(SHARE_MS) }
+    try {
+      return await screenshot(deps.desk!, body, excluded, refuse, (out, timings) => done(out, { ...waited, ...timings }), now)
+    } finally { shown?.share(false) }
   }
   const front = deps.frontApp ? await deps.frontApp() : undefined
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
@@ -647,6 +701,8 @@ export function describeComputer(data: any, status: number): string {
     case "click": return `Clicked "${data.clicked?.label}"${ms}.`
     case "type": return `Typed into "${data.typed?.label}"${ms}.`
     case "key": return `Pressed ${data.pressed}${ms}.`
+    case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
+    case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
     default: return JSON.stringify(data)
   }
 }

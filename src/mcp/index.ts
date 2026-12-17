@@ -933,14 +933,17 @@ const TOOLS = [
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
       "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect. " +
       "screenshot: all displays, a display, an app's window or a framed rect; returns a PNG path, Notes, Messages, Mail and excluded apps covered. " +
-      "look, point, scroll, open and screenshot always work; click, type, key, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
+      "draw: shapes [{kind: line|arrow|path|rect|ellipse|underline|highlight|text, points [[x,y],…] or rect, text, color, width, fill, id}] on a see-through layer over the screen, in screen points from a look; " +
+      "with target, a shape without points or rect goes at it. Marks stay until clear (all, or id), their fade, or 10 minutes; they never touch the app or the mouse and are left out of screenshots unless marks: true. " +
+      "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +
+      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "Asked to show, find, scroll, open, click or fill something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "window", "layout", "drag", "screenshot", "draw", "clear"] },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type), or the address or path (open)." },
         text: { type: "string", description: "type: what to type. scroll: up/down/left/right and lines. point: the bubble line." },
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
@@ -953,6 +956,10 @@ const TOOLS = [
         to: { type: "string", description: "drag: the words on where it goes." },
         toRect: { type: "object", description: "drag: {x, y, width, height} where it goes." },
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
+        shapes: { type: "array", items: { type: "object" }, description: "draw: up to 50 of {kind, points?, rect?, text?, color?, width?, fill?, size?, id?}. Colours: #RRGGBB or red, orange, yellow, green, blue, purple, pink, white, black." },
+        fade: { type: "number", description: "draw: seconds until these marks go by themselves. Default: they stay." },
+        id: { type: "string", description: "clear: only the mark with this id. Default: every mark." },
+        marks: { type: "boolean", description: "screenshot: include the drawn marks (they are left out by default)." },
         confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
       },
       required: ["action"],
