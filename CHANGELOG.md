@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.444.1](https://github.com/anis-marrouchi/agentx/compare/v0.444.0...v0.444.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **voice:** orb opens Gemini Live when it is the live pick ([#3463](https://github.com/anis-marrouchi/agentx/issues/3463)) ([#3464](https://github.com/anis-marrouchi/agentx/issues/3464)) ([5fd57a5](https://github.com/anis-marrouchi/agentx/commit/5fd57a55cca215573360f4c0776d963e7dd01814))
+
 ## [0.444.0](https://github.com/anis-marrouchi/agentx/compare/v0.443.2...v0.444.0) (2026-12-17)
 
 
