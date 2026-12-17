@@ -447,6 +447,9 @@ export class LiveSession {
   private progress(task: string, startedAt: number, p: WorkProgress): void {
     if (this.ended || this.detached || !this.tasks.has(task)) return
     this.d.log(`[voice-live] ${this.id} task ${task} step +${this.now() - startedAt}ms: ${progressLog(p)}`)
+    // A step that went fine is news only to the log, as on Claude voice:
+    // the next step says the work moved on (#3481 review).
+    if (p.kind === "done" && !p.failed) return
     if ("sendProgress" in this.q) this.q.sendProgress(progressLine(p))
   }
 

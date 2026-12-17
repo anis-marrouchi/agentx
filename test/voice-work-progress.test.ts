@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { ProgressFeed, progressLine, progressLog, safeResult, SAFE_RESULT_MAX, type WorkProgress } from "../src/voice/live/work-progress"
+import { ProgressFeed, progressLine, progressLog, safeResult, SAFE_RESULT_MAX, withoutPaths, type WorkProgress } from "../src/voice/live/work-progress"
 import { GeminiLive, GEMINI_LIVE_DUPLEX_MODEL, GEMINI_TOOL_RULES } from "../src/voice/live/gemini-live"
 import { LiveSession, type OrbSocket } from "../src/voice/live/session"
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
@@ -111,6 +111,24 @@ describe("ProgressFeed", () => {
     expect(safeResult(screen, "Clicked " + "x".repeat(SAFE_RESULT_MAX))).toBeNull()
   })
 
+  it("the agent's own words lose the paths and links it wrote, not its plain words", () => {
+    const cases: Array<[string, string]> = [
+      ["Reading /Users/anis/.env now.", "Reading a file now."],
+      ["Saved to ~/Desktop/notes.md.", "Saved to a file."],
+      ["Opening ./scripts/run.sh", "Opening a file"],
+      ["Looking in src/voice/live for it.", "Looking in a file for it."],
+      ["Editing app/page.tsx next.", "Editing a file next."],
+      ["See https://x.example/a?b=1 for it.", "See a link for it."],
+      ["Yes and/or no, 3/4 done.", "Yes and/or no, 3/4 done."],
+    ]
+    for (const [text, said] of cases) expect(withoutPaths(text)).toBe(said)
+    const got: WorkProgress[] = []
+    const f = new ProgressFeed((p) => got.push(p))
+    f.delta("Checking /etc/hosts first.")
+    f.event(start("t1", "Read"))
+    expect(got[0]).toEqual({ kind: "text", text: "Checking a file first." })
+  })
+
   it("a skill's step waits for its name; the lines read as plain words", () => {
     const got: WorkProgress[] = []
     const f = new ProgressFeed((p) => got.push(p))
@@ -163,6 +181,13 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
     expect(made.results("n2")[0]?.result).toBe("Clicked New game.")
     expect(logs.some((l) => /task c1 step \+\d+ms: start "Using the browser"/.test(l))).toBe(true)
+    // A step that went fine is logged, not sent; a failed one is sent.
+    made.emit({ event_type: "function_call", call_id: "n3", name: "task_news", arguments: {} })
+    on.onProgress!({ kind: "done", doing: "Using the browser", failed: false })
+    expect(made.results("n3")).toHaveLength(0)
+    expect(logs.some((l) => /task c1 step \+\d+ms: done "Using the browser"/.test(l))).toBe(true)
+    on.onProgress!({ kind: "done", doing: "Reading a web page", failed: true })
+    expect(made.results("n3")[0]?.result).toBe("Reading a web page did not work.")
     finish("The game is open.")
     await wait(10)
     s.stop("close_requested")
