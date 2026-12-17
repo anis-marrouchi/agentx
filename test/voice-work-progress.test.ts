@@ -1,0 +1,252 @@
+import { afterEach, describe, expect, it } from "vitest"
+import { mkdtempSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { ProgressFeed, progressLine, type WorkProgress } from "../src/voice/live/work-progress"
+import { GeminiLive, GEMINI_LIVE_DUPLEX_MODEL, GEMINI_TOOL_RULES } from "../src/voice/live/gemini-live"
+import { LiveSession, type OrbSocket } from "../src/voice/live/session"
+import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
+import { LiveUsageStore } from "../src/voice/live/usage-store"
+import { claudeVoiceRuns } from "../src/daemon/voice-live-wiring"
+import type { WsLike } from "../src/voice/live/qwen-live"
+
+// #3476 (Anis 12-17: "the stream of the agent response while it's acting"):
+// handed-over work streams each step to the live voice as it lands, on
+// Gemini Live and on Claude voice mode.
+
+const start = (id: string, name: string) => ({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", id, name } } })
+const snapshot = (id: string, name: string, input: Record<string, unknown> = {}) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } })
+const result = (id: string, isError = false) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: isError, content: "secret /Users/x/.env" }] } })
+
+const tick = () => new Promise((r) => setTimeout(r, 0))
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function until(cond: () => boolean, limit = 400): Promise<void> {
+  for (let i = 0; i < limit && !cond(); i++) await tick()
+  if (!cond()) throw new Error("condition not met")
+}
+
+class FakeOrb implements OrbSocket {
+  out: Array<string | Buffer> = []
+  private handlers: Record<string, Function[]> = {}
+  send(d: string | Buffer) { this.out.push(d) }
+  close() {}
+  on(event: string, fn: Function) { (this.handlers[event] ??= []).push(fn) }
+  mic(data: Buffer) { for (const f of this.handlers.message ?? []) f(data, true) }
+  get events(): any[] { return this.out.filter((x) => typeof x === "string").map((x) => JSON.parse(x as string)) }
+}
+
+class FakeGemini implements WsLike {
+  readyState = 0
+  sent: any[] = []
+  onopen: WsLike["onopen"] = null
+  onmessage: WsLike["onmessage"] = null
+  onerror: WsLike["onerror"] = null
+  onclose: WsLike["onclose"] = null
+  constructor() { queueMicrotask(() => { this.readyState = 1; this.onopen?.({}) }) }
+  send(data: string) {
+    const ev = JSON.parse(data)
+    this.sent.push(ev)
+    if (ev.event_type === "interaction.create") this.emit({ event_type: "interaction.created", interaction: { id: "i-1" } })
+  }
+  close() { if (this.readyState === 3) return; this.readyState = 3; queueMicrotask(() => this.onclose?.({ code: 1000, reason: "" })) }
+  emit(ev: unknown) { this.onmessage?.({ data: JSON.stringify(ev) }) }
+  results(callId: string) { return this.sent.filter((e) => e.event_type === "function_result" && e.call_id === callId) }
+}
+
+let dirs: string[] = []
+afterEach(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
+const usage = () => { const d = mkdtempSync(join(tmpdir(), "wp-")); dirs.push(d); return new LiveUsageStore(join(d, "usage.jsonl")) }
+
+describe("ProgressFeed", () => {
+  it("gives each step once, its end, and the text written before it; never a tool's input or output", () => {
+    const got: WorkProgress[] = []
+    const f = new ProgressFeed((p) => got.push(p))
+    f.delta("Opening the game ")
+    f.delta("now.")
+    f.event(start("t1", "mcp__agentx__agentx_computer"))
+    f.event(snapshot("t1", "mcp__agentx__agentx_computer", { url: "https://secret.example/key=abc" }))
+    f.event(result("t1"))
+    f.event(start("t2", "WebFetch"))
+    f.event(result("t2", true))
+    // A sub-agent's steps are its own.
+    f.event({ ...start("t3", "Bash"), parent_tool_use_id: "t9" })
+    // The text after the last call is the answer: not a step.
+    f.delta("The game is open.")
+    expect(got).toEqual([
+      { kind: "text", text: "Opening the game now." },
+      { kind: "step", doing: "Working on it" },
+      { kind: "done", doing: "Working on it", failed: false },
+      { kind: "step", doing: "Reading a web page" },
+      { kind: "done", doing: "Reading a web page", failed: true },
+    ])
+    expect(JSON.stringify(got)).not.toMatch(/secret|key=|\.env/)
+  })
+
+  it("a skill's step waits for its name; the lines read as plain words", () => {
+    const got: WorkProgress[] = []
+    const f = new ProgressFeed((p) => got.push(p))
+    f.event(start("s1", "Skill"))
+    f.event(snapshot("s1", "Skill", { skill: "web-research" }))
+    expect(got).toEqual([{ kind: "step", doing: "Using the web-research skill" }])
+    expect(progressLine(got[0])).toBe("Using the web-research skill.")
+    expect(progressLine({ kind: "done", doing: "Reading a web page", failed: true })).toBe("Reading a web page did not work.")
+  })
+})
+
+describe("Gemini Live hears each step at once (#3476)", () => {
+  it("a step answers a waiting task_news call at once; only the newest steps wait when it is not asked", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive({ apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, {}, () => (made = new FakeGemini()))
+    await g.open()
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    g.sendProgress("Reading a web page.")
+    expect(made.results("n1")[0]).toMatchObject({ name: "task_news", result: "Reading a web page." })
+    for (let i = 1; i <= 9; i++) g.sendProgress(`Step ${i}.`)
+    g.sendCommentary("More of the answer.")
+    made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+    expect(made.results("n2")[0].result).toBe("Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
+    expect(GEMINI_TOOL_RULES).toMatch(/keep calling task_news/)
+    g.close()
+  })
+
+  it("steps reach Gemini while it is still talking, not held for the floor, and each is logged with its time", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    let finish: (a: string) => void = () => {}
+    let on!: { onProgress?: (p: WorkProgress) => void }
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, agent: "pm-agent", usage: usage(), log: (l) => logs.push(l),
+      ask: async () => "",
+      askStream: (_a, _m, o) => { on = o; return new Promise((r) => { finish = r }) },
+      ws: () => (made = new FakeGemini()),
+    })
+    expect(await s.start()).toBe(true)
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "open 2048" } })
+    await until(() => !!on)
+    expect(on.onProgress).toBeTypeOf("function")
+    // 10 s of the voice's speech is queued: a result part would wait for it.
+    made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480_000).toString("base64") })
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    on.onProgress!({ kind: "step", doing: "Using the browser" })
+    expect(made.results("n1")[0]?.result).toBe("Using the browser.")
+    expect(logs.some((l) => /task c1 step \+\d+ms: start "Using the browser"/.test(l))).toBe(true)
+    finish("The game is open.")
+    await wait(10)
+    s.stop("close_requested")
+  })
+
+  it("Qwen gets no step stream: its first sentence already goes at once", async () => {
+    const { QwenLive } = await import("../src/voice/live/qwen-live")
+    expect("sendProgress" in QwenLive.prototype).toBe(false)
+  })
+})
+
+describe("Claude voice says each step of handed-over work (#3476)", () => {
+  const SPEECH = (): Buffer => {
+    const b = Buffer.alloc(640)
+    for (let i = 0; i < 320; i++) b.writeInt16LE(Math.round((i % 2 ? 1 : -1) * 0.2 * 32767), i * 2)
+    return b
+  }
+  const quiet = (n: number) => Buffer.alloc(640 * (n / 20))
+  const talk = (orb: FakeOrb) => orb.mic(Buffer.concat([quiet(200), ...Array.from({ length: 20 }, SPEECH), quiet(900)]))
+
+  function session(over: Partial<ClaudeVoiceDeps>) {
+    const orb = new FakeOrb()
+    const said: string[] = []
+    const logs: string[] = []
+    const s = new ClaudeVoiceSession(orb, {
+      agent: "pm-agent", talkModel: "claude-haiku-5-5",
+      transcribe: async () => "open a 2048 game",
+      ask: async (_a, _m, on) => { on.onText("On it. HANDOFF: open a 2048 game"); return "" },
+      cancel: () => {},
+      speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(480)) },
+      usage: usage(), log: (l) => logs.push(l), random: () => 0,
+      endpointer: { endMs: 800 },
+      ...over,
+    })
+    return { s, orb, said, logs }
+  }
+
+  it("says the work's steps and text as they land, a failed step too, then the answer; a finished step is not said", async () => {
+    let progress!: (p: WorkProgress) => void
+    let finish: (a: string) => void = () => {}
+    const { s, orb, said, logs } = session({
+      work: (_a, _b, _step, _mark, onProgress) => { progress = onProgress!; return new Promise((r) => { finish = r }) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1 && !!progress)
+    progress({ kind: "text", text: "Opening the game now." })
+    await until(() => said.length === 2)
+    progress({ kind: "step", doing: "Using the browser" })
+    await until(() => said.length === 3)
+    progress({ kind: "done", doing: "Using the browser", failed: false })
+    progress({ kind: "step", doing: "Reading a web page" })
+    await until(() => said.length === 4)
+    progress({ kind: "done", doing: "Reading a web page", failed: true })
+    await until(() => said.length === 5)
+    finish("The game is open.")
+    await until(() => said.length === 6)
+    expect(said).toEqual(["On it.", "Opening the game now.", "Using the browser.", "Reading a web page.", "Reading a web page did not work.", "The game is open."])
+    expect(orb.events).toContainEqual({ type: "working", tasks: 1, doing: "Using the browser" })
+    expect(logs.filter((l) => /turn \d+ work step \+\d+ ms: /.test(l))).toHaveLength(5)
+    expect(logs.some((l) => /work step said \d+ ms after it landed/.test(l))).toBe(true)
+    // The agent's own words are not logged, only their length.
+    expect(logs.join("\n")).not.toContain("Opening the game now.")
+  })
+
+  it("a newer step replaces one not said yet, so the voice never falls behind the work", async () => {
+    let progress!: (p: WorkProgress) => void
+    let finish: (a: string) => void = () => {}
+    let release: () => void = () => {}
+    const said: string[] = []
+    const { s, orb } = session({
+      speak: async (text, _sig, onPcm) => {
+        said.push(text)
+        onPcm(Buffer.alloc(480))
+        // The first step's line plays a while.
+        if (text === "Using the browser.") await new Promise<void>((r) => { release = r })
+      },
+      work: (_a, _b, _step, _mark, onProgress) => { progress = onProgress!; return new Promise((r) => { finish = r }) },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1 && !!progress)
+    progress({ kind: "step", doing: "Using the browser" })
+    await until(() => said.length === 2)
+    progress({ kind: "step", doing: "Reading a web page" })
+    progress({ kind: "step", doing: "Searching the web" })
+    release()
+    await until(() => said.length === 3)
+    finish("Done.")
+    await until(() => said.length === 4)
+    expect(said).toEqual(["On it.", "Using the browser.", "Searching the web.", "Done."])
+  })
+
+  it("the wiring feeds the work run's events and text to its steps", async () => {
+    const r = claudeVoiceRuns({
+      registry: {
+        execute: async (_task, onDelta, _t, onEvent) => {
+          onDelta?.("Let me look.")
+          onEvent?.(start("t1", "WebSearch"))
+          onEvent?.(snapshot("t1", "WebSearch", { query: "q" }))
+          onEvent?.(result("t1"))
+          onDelta?.("Found it.")
+          return { content: "Found it." }
+        },
+        cancelChatTasks: () => 0,
+      },
+      append: () => "", owner: (c) => c, isQueued: () => false,
+    })
+    const got: WorkProgress[] = []
+    expect(await r.work!("a", "brief", undefined, undefined, (p) => got.push(p))).toBe("Found it.")
+    expect(got).toEqual([
+      { kind: "text", text: "Let me look." },
+      { kind: "step", doing: "Searching the web" },
+      { kind: "done", doing: "Searching the web", failed: false },
+    ])
+    const fromAsk: WorkProgress[] = []
+    await r.ask("a", "m", { onText: () => {}, onTool: () => {}, onProgress: (p) => fromAsk.push(p) }, new AbortController().signal)
+    expect(fromAsk).toEqual(got)
+  })
+})

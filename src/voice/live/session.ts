@@ -30,6 +30,7 @@ import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./
 import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly } from "./context"
 import type { LiveUsageStore } from "./usage-store"
+import { progressLine, progressLog, type WorkProgress } from "./work-progress"
 
 export interface OrbSocket {
   send(data: string | Buffer): void
@@ -51,7 +52,7 @@ export interface LiveSessionDeps {
   /** The same, streaming the answer's text as it is written and each tool
    *  call (the Claude voice engine's runs). Used instead of `ask` when set,
    *  so the voice can tell the first sentence while the agent works on. */
-  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void }, signal: AbortSignal) => Promise<string>
+  askStream?: (agent: string, message: string, on: { onText: (delta: string) => void; onTool: () => void; onProgress?: (p: WorkProgress) => void }, signal: AbortSignal) => Promise<string>
   usage: LiveUsageStore
   log: (line: string) => void
   ws?: WsFactory
@@ -401,6 +402,8 @@ export class LiveSession {
           },
           // A tool call is a pause in the text: what came before it goes now.
           onTool: () => { if (!this.detached && !whole) send(true) },
+          // Gemini hears each step as it lands (#3476): see progress().
+          ...(whole ? { onProgress: (p: WorkProgress) => this.progress(id, startedAt, p) } : {}),
         }, ac.signal)
         : await this.d.ask(this.d.agent, message, ac.signal)
       if (this.detached) {
@@ -434,6 +437,17 @@ export class LiveSession {
     await this.outbox
     this.tasks.delete(id)
     this.text({ type: "working", tasks: this.tasks.size })
+  }
+
+  /** A step of a task Gemini handed over (#3476, Anis 12-17: "the stream of
+   *  the agent response while it's acting"). It goes to Gemini at once,
+   *  never held for the floor: Duplex takes it as news, which the voice
+   *  hears on its next task_news call and says in its own time, so it cuts
+   *  no sentence. Each step is logged with its time since the task started. */
+  private progress(task: string, startedAt: number, p: WorkProgress): void {
+    if (this.ended || this.detached || !this.tasks.has(task)) return
+    this.d.log(`[voice-live] ${this.id} task ${task} step +${this.now() - startedAt}ms: ${progressLog(p)}`)
+    if ("sendProgress" in this.q) this.q.sendProgress(progressLine(p))
   }
 
   /** Queues one part of a task's result; it goes once nobody is talking. */

@@ -43,7 +43,9 @@ export class GeminiLiveError extends Error {
 /** What the voice is told on top of the talk's own instructions. */
 export const GEMINI_TOOL_RULES =
   "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer. " +
-  "When you told the user something is still running, or after a pause, call task_news to hear what came in since."
+  "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
+  "While a hand_over call has not returned, keep calling task_news: each answer is the agent's newest steps as it works. " +
+  "Tell the user each one in a few words, then call task_news again."
 
 const OPEN_MS = 10_000
 /** Silence sent while the mic is quiet: 250 ms of 16 kHz PCM16 every 250 ms
@@ -53,6 +55,8 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 /** Longest a task_news call waits for news before it answers "nothing yet"
  *  (the docs: keep calls under 15–20 s). */
 const NEWS_WAIT_MS = 12_000
+/** Steps of running work kept for the next task_news call (#3476). */
+const STEPS_KEPT = 6
 
 const TOOLS = [
   {
@@ -84,8 +88,10 @@ export class GeminiLive {
   private keepalive: ReturnType<typeof setInterval> | null = null
   /** hand_over calls not answered yet, by call id. */
   private calls = new Set<string>()
-  /** Words for the voice with no call to answer; task_news reads them. */
-  private news: string[] = []
+  /** Words for the voice with no call to answer; task_news reads them.
+   *  Steps of running work (#3476) are marked, so only they are dropped
+   *  when the voice does not ask for news. */
+  private news: Array<{ text: string; step?: boolean }> = []
   /** A task_news call waiting for news. */
   private newsCall: { id: string; timer: ReturnType<typeof setTimeout> } | null = null
 
@@ -163,6 +169,19 @@ export class GeminiLive {
   sendCommentary(content: string): void { this.addNews(content) }
   sendText(content: string): void { this.addNews(content) }
 
+  /** A step of running work (#3476): news at once, answering a waiting
+   *  task_news call. When the voice has not asked for a while, only the
+   *  newest STEPS_KEPT steps are kept: old progress is no news. */
+  sendProgress(content: string): void {
+    this.news.push({ text: content, step: true })
+    const steps = this.news.filter((n) => n.step)
+    if (steps.length > STEPS_KEPT) {
+      const drop = new Set(steps.slice(0, steps.length - STEPS_KEPT))
+      this.news = this.news.filter((n) => !drop.has(n))
+    }
+    if (this.newsCall) this.answerNews(this.newsCall.id)
+  }
+
   close(): void {
     if (!this.ws) return
     this.closedReason ??= "close_requested"
@@ -222,13 +241,13 @@ export class GeminiLive {
   }
 
   private addNews(content: string): void {
-    this.news.push(content)
+    this.news.push({ text: content })
     if (this.newsCall) this.answerNews(this.newsCall.id)
   }
 
   private answerNews(id: string): void {
     if (this.newsCall?.id === id) { clearTimeout(this.newsCall.timer); this.newsCall = null }
-    const result = this.news.length ? this.news.splice(0).join(" ") : "Nothing new yet."
+    const result = this.news.length ? this.news.splice(0).map((n) => n.text).join(" ") : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
   }
 
