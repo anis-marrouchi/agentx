@@ -22,6 +22,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   install:
+    # Release PRs only bump versions and the changelog; the push to main that
+    # merges them still runs this smoke test (#3467).
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--') }}
     strategy:
       fail-fast: false
       matrix:
