@@ -646,7 +646,7 @@ export class LiveSession {
     if ("takeHeld" in this.q) for (const answer of this.q.takeHeld()) {
       try {
         if (!this.d.deliver) throw new Error("no way to deliver it")
-        this.d.deliver(this.d.agent, answer)
+        this.d.deliver?.(this.d.agent, answer)
         this.d.log(`[voice-live] ${this.id} an answer held for the person was delivered after the talk ended`)
       } catch (e: any) {
         this.d.log(`[voice-live] ${this.id} held answer not delivered: ${e?.message ?? e}`)
