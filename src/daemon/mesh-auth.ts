@@ -168,6 +168,8 @@ export function isControlPost(path: string): boolean {
     path === "/send" || path === "/send/agent" || path === "/send/contact" ||
     // Heavy work books memory and disk on this node (#3026).
     path === "/api/queue/heavy" ||
+    // Dropping a waiting queue entry by id (#3483).
+    path === "/api/queue/cancel" ||
     // Moving a chat's session, taking one from a peer, keeping a staged
     // copy, and its lease (#3261).
     path === "/sessions/move" || path === "/sessions/receive" || path === "/sessions/stage" ||
