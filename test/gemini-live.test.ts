@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
 import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError } from "../src/voice/live/gemini-live"
-import { LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
+import { answersUnchecked, LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -317,6 +317,74 @@ describe("a Gemini live talk", () => {
     expect(logs.some((l) => /handed nothing over: task guard-1 handed over by the session: In TextEdit, double-click the word banana\./.test(l))).toBe(true)
     expect(asked.some((m) => m.includes("double-click the word banana"))).toBe(true)
     s.stop("close_requested")
+  })
+
+  // live-4f376ecc turn 3 (pm-agent, 12-18): a status told with no step behind it.
+  const TURN3 = "Okay, looking into that recent update... I'm digging into the latest status details. And I'm getting those numbers checked right now... So no, nothing went through to the live server yet."
+
+  it("#3533: a stated result with no claim-only line, no hand-over and nothing told is found", () => {
+    expect(answersUnchecked(TURN3)).toBe(true)
+    expect(answersUnchecked("No, nothing went through yet.")).toBe(true)
+    expect(answersUnchecked("Two PRs are merged.")).toBe(true)
+    expect(answersUnchecked("3 issues are open.")).toBe(true)
+    expect(answersUnchecked("On it, checking now.")).toBe(false)
+    expect(answersUnchecked("Hi, good to hear you.")).toBe(false)
+    expect(answersUnchecked("I don't know yet. I'll hand it over.")).toBe(false)
+  })
+
+  it("#3533: the voice answers a status itself: the session hands the words over and flags it", async () => {
+    let made!: FakeGemini
+    const logs: string[] = [], asked: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async (_a, m) => { asked.push(m); return "It arrived at 19:20." }, claimGuardMs: 10,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "Did my earlier message arrive?")
+    says(made, "m1", "model", TURN3)
+    await wait(40)
+    expect(logs.some((l) => /unconfirmed claim: the voice stated "Okay, looking into.*" with nothing handed over or told: task guard-1 handed over by the session: Did my earlier message arrive\?/.test(l))).toBe(true)
+    expect(asked.some((m) => m.includes("Did my earlier message arrive?"))).toBe(true)
+    s.stop("close_requested")
+  })
+
+  it("#3533: a result told after a hand-over is not flagged", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async () => "Nothing went through yet.", claimGuardMs: 10,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "Did my earlier message arrive?")
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Did my earlier message arrive?" } })
+    await wait(30)
+    says(made, "m1", "model", "No, nothing went through yet.")
+    await wait(30)
+    says(made, "u2", "user", "Thanks.")
+    s.stop("close_requested")
+    const text = logs.join("\n")
+    expect(text).toMatch(/turn 1: .*1 handed over/)
+    expect(text).not.toContain("unconfirmed claim")
+    expect(text).not.toContain("handed over by the session")
+  })
+
+  it("#3533: a stated result kept as a turn with nothing handed over is flagged in the turn log", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async () => "x", claimGuardMs: 60_000,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "Is it live?")
+    says(made, "m1", "model", "No, it is not live yet, still pending.")
+    says(made, "u2", "user", "Thanks.")
+    s.stop("close_requested")
+    expect(logs.join("\n")).toContain("turn 1: unconfirmed claim: the voice stated a result with nothing handed over or told")
   })
 
   it("#3410: \"scroll down\" is done at once with no agent run; other work still goes to the agent", async () => {
