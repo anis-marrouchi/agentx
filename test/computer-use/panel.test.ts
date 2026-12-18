@@ -71,6 +71,32 @@ describe("PanelHost", () => {
     expect(p.close()).toBe(false)
   })
 
+  it("is gone when the overlay exits, even with no timeout", async () => {
+    const a = new FakeAnnotator()
+    const p = new PanelHost(() => a)
+    await p.show({ text: "Hi", size: "L", at: "center", seconds: 0 })
+    expect(p.up).not.toBeNull()
+    a.alive = false // the helper's idle exit: its marks go with it
+    expect(p.up).toBeNull()
+    expect(await p.resize("bigger")).toEqual({ error: "Nothing is shown. Show text first." })
+    expect(p.close()).toBe(false)
+  })
+
+  it("refuses negative seconds", async () => {
+    const a = new FakeAnnotator()
+    const p = new PanelHost(() => a)
+    expect((await p.show({ text: "Hi", size: "L", at: "center", seconds: -5 })).error).toBeTruthy()
+    expect(a.lines).toEqual([])
+    expect(p.up).toBeNull()
+  })
+
+  it("close with nothing up leaves the overlay alone", () => {
+    let asked = 0
+    const p = new PanelHost(() => { asked++; return new FakeAnnotator() })
+    expect(p.close()).toBe(false)
+    expect(asked).toBe(0)
+  })
+
   it("keeps the old panel when the helper refuses", async () => {
     const a = new FakeAnnotator()
     const p = new PanelHost(() => a)
@@ -132,6 +158,23 @@ describe("computer show (#3415)", () => {
     await s.call({ action: "show", text: "Hi" })
     await s.call({ action: "clear" })
     expect(s.panel.up).toBeNull()
+  })
+
+  it("clear of the panel's group or id forgets it; another group does not", async () => {
+    const s = setup()
+    await s.call({ action: "show", text: "Hi" })
+    await s.call({ action: "clear", group: "other" })
+    expect(s.panel.up).not.toBeNull()
+    await s.call({ action: "clear", group: PANEL_ID })
+    expect(s.panel.up).toBeNull()
+    await s.call({ action: "show", text: "Hi" })
+    await s.call({ action: "clear", id: PANEL_ID })
+    expect(s.panel.up).toBeNull()
+  })
+
+  it("refuses negative seconds", async () => {
+    const s = setup()
+    expect((await s.call({ action: "show", text: "x", seconds: -1 })).status).toBe(400)
   })
 })
 
