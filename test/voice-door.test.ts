@@ -86,6 +86,12 @@ describe("the door", () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(svc.live).not.toBeNull()
     expect(prompts.slice(before).join("\n")).toContain(`said: "it's not having any effect"`)
+    // #3525 review: "go on" reaches the running screen session through the
+    // door; the presence seat's screen-ask check never sees it.
+    expect(door(svc, "go on").body).toEqual({ active: true, kind: "lesson", handled: true })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(svc.live).not.toBeNull()
+    expect(prompts.join("\n")).toContain(`said: "go on"`)
     svc.close()
   })
 
