@@ -344,7 +344,7 @@ export class AnnotateOverlay implements Annotator {
     let stderr = ""
     child.stderr.on("data", (d: Buffer) => { stderr = (stderr + d.toString("utf8")).slice(-400) })
     const gone = (why: string) => {
-      if (this.child === child) this.child = null
+      if (this.child === child) { this.child = null; this.warmed = false }
       try { if (readFileSync(file, "utf8").trim() === String(child.pid)) unlinkSync(file) } catch { /* not ours */ }
       const said = stderr.trim().split("\n").pop() ?? ""
       const reason = /unknown verb/.test(said)

@@ -314,4 +314,14 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
     expect(p.up).toBeNull()
     expect(p.close()).toBe(false)
   })
+
+  it("a restarted helper is cold again: the warm limit is for a helper that already showed a mark (#3414)", async () => {
+    const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}"; exit 0; done`)
+    const warmed = () => (o as unknown as { warmed: boolean }).warmed
+    expect(await o.draw([box])).toEqual({ ids: ["m1"] })
+    expect(warmed()).toBe(true)
+    for (let i = 0; i < 50 && o.alive; i++) await new Promise((r) => setTimeout(r, 20))
+    expect(o.alive).toBe(false)
+    expect(warmed()).toBe(false)
+  })
 })
