@@ -97,7 +97,8 @@ describe("the waiting step (#3524)", () => {
   })
 
   it("reads as a plain line and logs without words", () => {
-    expect(progressLine({ kind: "waiting" })).toMatch(/not started yet/i)
+    // #3524 review: no claim of an earlier task, which the 5 s timer cannot know.
+    expect(progressLine({ kind: "waiting" })).toBe("Not started yet.")
     expect(progressLog({ kind: "waiting" })).toBe("waiting for the agent, not started")
   })
 })

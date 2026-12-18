@@ -154,7 +154,7 @@ export function safeResult(tool: string, text: string): string | null {
 export function progressLine(p: WorkProgress): string {
   if (p.kind === "step") return `${p.doing}.`
   if (p.kind === "done") return p.failed ? `${p.doing} did not work.` : p.said ? `${p.said}.` : `${p.doing}: done.`
-  if (p.kind === "waiting") return "Not started yet: the agent is finishing an earlier task first."
+  if (p.kind === "waiting") return "Not started yet."
   return p.text
 }
 
