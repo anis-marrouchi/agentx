@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.447.0](https://github.com/anis-marrouchi/agentx/compare/v0.446.2...v0.447.0) (2026-12-18)
+
+
+### Features
+
+* **computer:** key bursts, 'keys had no effect' and honest click (Skydive 2048) ([#3493](https://github.com/anis-marrouchi/agentx/issues/3493)) ([955eff9](https://github.com/anis-marrouchi/agentx/commit/955eff9f42c5d10a682a323cf733ba8c36d58d6d))
+
 ## [0.446.2](https://github.com/anis-marrouchi/agentx/compare/v0.446.1...v0.446.2) (2026-12-17)
 
 
