@@ -440,6 +440,7 @@ import { ServiceMatcher } from "@/services/matcher"
 import { BusinessLayer } from "@/business"
 import { listAgentFiles } from "./file-ops"
 import { PrivateAppError, ScreenBuffer, sweepStaleDumps } from "./screen-buffer"
+import { CameraHands } from "./camera-hands"
 import { screenSettings } from "@/computer-use/capture-settings"
 import { findHelper } from "@/notify/local"
 import { REVIEW_CHANNEL, ReviewGate, stopWhenAborted } from "@/quality/review-gate"
@@ -665,6 +666,7 @@ export class AgentXDaemon {
   private screenBuffer?: ScreenBuffer
   /** A live stream of one app's windows, opened by an agent (#3458). */
   private screenStream?: ScreenBuffer
+  private cameraHands?: CameraHands
   /** agentx_computer between calls: the last change and app in front (#3407). */
   private computerState: ComputerState = {}
   /** Marks drawn over the screen (#3414): one warm overlay, started by the first draw. */
@@ -1616,6 +1618,7 @@ export class AgentXDaemon {
     this.screenBuffer = new ScreenBuffer(findHelper, (m) => this.log(m))
     this.screenBuffer.configure(screenSettings(this.config.screen))
     this.screenStream = new ScreenBuffer(findHelper, (m) => this.log(m))
+    this.cameraHands = new CameraHands(findHelper, (m) => this.log(m))
 
     // 0. Phase 1 — clean up orphaned in-flight ledger dispatches from
     //    the previous process. Their agents died with the previous
@@ -2017,6 +2020,7 @@ export class AgentXDaemon {
     this.annotator?.close()
     this.stopAllReporter?.close()
     this.screenBuffer?.stop()
+    this.cameraHands?.close()
     this.screenStream?.stop()
 
     try {
@@ -7349,6 +7353,37 @@ export class AgentXDaemon {
             const session = await stream.startStream(app, { limitSeconds: Number(body.seconds) || undefined, fps: Number(body.fps) || undefined, refuse })
             this.json(res, 200, { stream: session })
           } catch (e: any) { this.json(res, e instanceof PrivateAppError ? 403 : 409, { error: e?.message ?? String(e) }) }
+          return
+        }
+      }
+
+      // Reading a hand from the Mac camera, on the device (#3458):
+      // POST {action: "open", seconds?} opens a watch, {action: "commit",
+      // move} fixes the agent's move, {action: "read", goAgoMs?} reads the
+      // hand and judges it; DELETE closes. Loopback-only: it opens this
+      // host's camera. No picture is returned, only a word and numbers.
+      if (path === "/camera/hands") {
+        if (!isLoopback(req.socket?.remoteAddress || "")) {
+          this.json(res, 403, { error: "Forbidden: /camera/hands is loopback-only" })
+          return
+        }
+        if (!this.checkMeshAuth(req, res, path)) return
+        const hands = this.cameraHands
+        if (!hands) { this.json(res, 503, { error: "camera reading is not ready" }); return }
+        if (req.method === "GET") { this.json(res, 200, { session: hands.session }); return }
+        if (req.method === "DELETE") {
+          const was = hands.session
+          hands.close()
+          this.json(res, 200, { stopped: !!was }); return
+        }
+        if (req.method === "POST") {
+          const body = await readBody(req).catch(() => ({})) as any
+          try {
+            if (body?.action === "open") { this.json(res, 200, { session: await hands.open(Number(body.seconds) || undefined) }); return }
+            if (body?.action === "commit") { this.json(res, 200, hands.commit(body.move)); return }
+            if (body?.action === "read") { this.json(res, 200, { round: await hands.read(Number(body.goAgoMs) || 0) }); return }
+            this.json(res, 400, { error: "action must be open, commit or read" })
+          } catch (e: any) { this.json(res, 409, { error: e?.message ?? String(e) }) }
           return
         }
       }
