@@ -143,6 +143,13 @@ export function hideOrb(): void {
   win.close()
 }
 
+/** Runs `then` once the orb page has loaded: at once when it has, never when the orb is closed. */
+export function whenOrbLoaded(then: () => void): void {
+  if (!win || win.isDestroyed()) return
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", then)
+  else then()
+}
+
 /** What the orb shows; its text and phrases go as rich-text spans (#2722). */
 export function showOrbState(view: OrbView): void {
   sendToOrb("orb:state", withSpans(view))

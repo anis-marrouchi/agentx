@@ -503,7 +503,7 @@ case "notify-status":
 
 case "trusted":
     // Accessibility (clicks, typing) and Screen Recording (pictures of the
-    // screen). Never prompts; AgentX Voice's welcome window reads it (#3428).
+    // screen). Never prompts; the orb's welcome reads it (#3428, #3512).
     let payload = ["ok": true, "trusted": AXTree.trusted(), "screen": CGPreflightScreenCaptureAccess()] as [String: Any]
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
