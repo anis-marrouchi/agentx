@@ -34,6 +34,14 @@ function clean(text: string): string {
 /** One whole request: any of the phrasings, nothing before or after. */
 const whole = (...ps: string[]) => new RegExp(`^(?:${ps.join("|")})$`, "u")
 
+/** The arrow keys, with the French phrasings. */
+const ARROWS = [
+  { dir: "up", words: ["appuie sur (la )?flèche (du )?haut"] },
+  { dir: "down", words: ["appuie sur (la )?flèche (du )?bas"] },
+  { dir: "left", words: ["appuie sur (la )?flèche (de )?gauche"] },
+  { dir: "right", words: ["appuie sur (la )?flèche (de )?droite"] },
+]
+
 /** Whole-request patterns, each with what it sends. */
 const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("(go )?back", "reviens", "retour", "retourne", "page précédente", "ارجع", "رجع", "إرجع", "ارجع للخلف"), keys: "cmd+[", what: "back" },
@@ -46,6 +54,13 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("zoom out", "dézoome", "rétrécis", "zoom arrière", "صغر", "صغّر"), keys: "cmd+-", what: "zoom out" },
   { re: whole("(go to )?(the )?top( of the page)?", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
   { re: whole("(go to )?(the )?bottom( of the page)?", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
+  // Game moves (Skydive 2048, #3476): a whole "press left" is one arrow key at once, with no agent turn per move.
+  // A bare "left" is not one: the verb or the word "arrow" says it is a key.
+  // "move up" and "move down" stay scrolls (SCROLL below), so "move" is a key verb only sideways.
+  ...ARROWS.map(({ dir, words }) => ({
+    re: whole(`(press|hit|tap|swipe|push${dir === "left" || dir === "right" ? "|move" : ""}) (the )?${dir}( arrow)?( key)?`, `(the )?${dir} arrow( key)?`, ...words),
+    keys: dir, what: `${dir} arrow`,
+  })),
 ]
 
 const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [

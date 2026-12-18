@@ -426,7 +426,7 @@ describe("a live talk", () => {
     expect(logs.some((l) => /task d12 answered in 0ms .*handed over 6300ms after the last words/.test(l))).toBe(true)
     now += 2_100
     qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
-    expect(logs.at(-1)).toMatch(/task d12 voiced 2100ms after its part was sent$/)
+    expect(logs.at(-1)).toMatch(/task d12 voiced 2100ms after its part was sent/)
   })
 
   it("a long answer is cut for the voice", async () => {

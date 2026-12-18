@@ -226,15 +226,22 @@ export class LiveSession {
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
         this.partSentAt = 0
       },
-      userSpeech: (words) => {
-        this.lastHeardAt = now()
-        cutIn()
+      userSpeech: (words, standIn) => {
+        // Stand-in words (no final ones came) are not a new turn of the person:
+        // the voice is already answering, so no cut-in or exchange reset, and
+        // the time is that of their last interim words, not of the answer.
+        this.lastHeardAt = standIn?.heardAt ?? now()
+        // The end of the person's speech, as the clock of every hop after it (#3476).
+        this.d.log(`[voice-live] ${this.id} heard "${clipLog(words)}" at +${this.lastHeardAt - this.startedAt}ms into the talk`)
+        if (!standIn) cutIn()
         // The person speaks again after an answer: that exchange is over.
-        if (this.said.trim()) this.keepExchange()
-        this.heard += words
+        if (!standIn && this.said.trim()) this.keepExchange()
+        // Stand-in words are a whole turn, not a delta: keep them apart from the words before.
+        const part = standIn ? ` ${words}` : words
+        this.heard += part
         // The voice already answered something real: these words are new.
         if (this.reply && !onlyClaims(this.reply)) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
-        this.ask += words
+        this.ask += part
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
       },
@@ -259,6 +266,7 @@ export class LiveSession {
       },
       usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
+      note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
       closed: (reason) => this.end(reason, true),
     }
     this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
@@ -599,7 +607,9 @@ export class LiveSession {
   /** The voice starts saying something: log how long the person waited. */
   private voiceStarts(at: number): void {
     const sent = this.unvoiced.shift()
-    if (sent) this.d.log(`[voice-live] ${this.id} task ${sent.task} voiced ${at - sent.sentAt}ms after its part was sent`)
+    // The last hop of the chain: from the end of the person's speech to the voice telling the result.
+    if (sent) this.d.log(`[voice-live] ${this.id} task ${sent.task} voiced ${at - sent.sentAt}ms after its part was sent` +
+      (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
     else if (this.lastHeardAt > this.lastAudioAt) this.d.log(`[voice-live] ${this.id} voice answered ${at - this.lastHeardAt}ms after the last words heard`)
   }
 

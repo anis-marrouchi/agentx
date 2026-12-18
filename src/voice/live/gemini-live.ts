@@ -213,22 +213,39 @@ export class GeminiLive {
 
   get isOpen(): boolean { return !!this.ws && this.ws.readyState === 1 && !this.closedReason }
 
+  /** The person's newest interim words, kept until final ones replace them.
+   *  In talk live-483c846a no final words ever came, so every turn was
+   *  logged `heard ""` (#3476): the voice's first sign of an answer now
+   *  stands in for the missing final words. */
+  private interim = ""
+  /** When the last interim words came: the nearest the log has to the end of speech. */
+  private interimAt = 0
+  /** Event shapes already noted, so each is logged once (words never). */
+  private seen = new Set<string>()
+
   private handle(type: string, ev: any): void {
+    this.note(type, ev)
     switch (type) {
       case "output.audio.append":
+        this.answering()
         if (typeof ev.data === "string") this.on.audio?.(Buffer.from(ev.data, "base64"))
         break
       case "output.transcript.delta": {
         // Interim words are guesses that the final ones repeat, but the
         // person's first ones are the earliest sign of a cut-in: the voice
         // runs 2–3 s ahead, so the orb's queue must go now, not at the end.
-        if (ev.transcription_type === "interim") { if (ev.source === "user") this.on.cutIn?.(); break }
+        if (ev.transcription_type === "interim") {
+          if (ev.source === "user") { if (typeof ev.text === "string" && ev.text) { this.interim = ev.text; this.interimAt = this.now() } this.on.cutIn?.() }
+          break
+        }
         if (typeof ev.text !== "string") break
-        if (ev.source === "user") this.on.userSpeech?.(ev.text)
-        else this.on.voiceSpeech?.(ev.text)
+        // An empty final event says nothing: it must not drop the interim words.
+        if (ev.source === "user") { if (ev.text) { this.interim = ""; this.on.userSpeech?.(ev.text) } }
+        else { this.answering(); this.on.voiceSpeech?.(ev.text) }
         break
       }
       case "function_call":
+        this.answering()
         this.call(String(ev.call_id ?? ""), String(ev.name ?? ""), ev.arguments)
         break
       case "interaction.status_update":
@@ -243,6 +260,27 @@ export class GeminiLive {
         this.closedReason ??= "remote_hangup"
         break
     }
+  }
+
+  /** The voice starts answering: interim words of the person with no final
+   *  ones after them are the best record of what was asked. */
+  private answering(): void {
+    if (!this.interim) return
+    const words = this.interim
+    this.interim = ""
+    this.on.note?.("no final words from the person: used the last interim words")
+    this.on.userSpeech?.(words, { standIn: true, heardAt: this.interimAt })
+  }
+
+  /** Logs each kind of event once with its field names (never the words or
+   *  the audio), so what Gemini really sends can be read from the log. */
+  private note(type: string, ev: any): void {
+    if (type === "output.audio.append") return
+    const shape = `${type}${ev.source ? `/${ev.source}` : ""}${ev.transcription_type ? `/${ev.transcription_type}` : ""}`
+    if (this.seen.has(shape)) return
+    this.seen.add(shape)
+    const keys = Object.keys(ev).filter((k) => k !== "data" && k !== "text").join(",")
+    this.on.note?.(`first event ${shape} (fields: ${keys})`)
   }
 
   private call(id: string, name: string, args: unknown): void {

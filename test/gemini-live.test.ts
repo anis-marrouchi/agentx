@@ -122,6 +122,39 @@ describe("Gemini Live client", () => {
     g.close()
   })
 
+  it("uses the last interim words when no final ones came before the voice answers, and logs each event shape once (#3476)", async () => {
+    let made!: FakeGemini
+    const heard: string[] = [], notes: string[] = []
+    const marks: unknown[] = []
+    const g = new GeminiLive(GCFG, { userSpeech: (t, s) => { heard.push(t); marks.push(s) }, note: (m) => notes.push(m) }, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "play" })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "play 2048" })
+    expect(heard).toEqual([])
+    made.emit({ event_type: "output.audio.append", data: b64([1]) })
+    expect(heard).toEqual(["play 2048"])
+    // Marked as a stand-in, with the time of the last interim words (not of the answer).
+    expect(marks[0]).toMatchObject({ standIn: true })
+    expect(typeof (marks[0] as { heardAt: number }).heardAt).toBe("number")
+    // Only once: the next answer has no interim words left to give.
+    made.emit({ event_type: "output.audio.append", data: b64([2]) })
+    expect(heard).toEqual(["play 2048"])
+    // An empty final event does not drop the interim words.
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "go left" })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "" })
+    made.emit({ event_type: "output.audio.append", data: b64([3]) })
+    expect(heard).toEqual(["play 2048", "go left"])
+    // With final words the interim ones are dropped, not repeated.
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "ok" })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "okay" })
+    made.emit({ event_type: "output.audio.append", data: b64([4]) })
+    expect(heard).toEqual(["play 2048", "go left", "okay"])
+    expect(notes.filter((n) => n.startsWith("first event output.transcript.delta/user/interim"))).toHaveLength(1)
+    expect(notes.some((n) => n.includes("used the last interim words"))).toBe(true)
+    expect(notes.join("\n")).not.toContain("play 2048")
+    g.close()
+  })
+
   it("hands a task over as a call, answers it with the result, and keeps later words as news", async () => {
     let made!: FakeGemini
     const handed: string[] = []
