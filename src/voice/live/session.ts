@@ -31,6 +31,7 @@ import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "./gemini-liv
 import { claimOnly, claimsAction } from "./context"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLine, progressLog, type WorkProgress } from "./work-progress"
+import { onWheelTurned } from "../../computer-use/wheel"
 
 export interface OrbSocket {
   send(data: string | Buffer): void
@@ -148,6 +149,11 @@ export function onlyClaims(said: string): boolean {
 
 /** Longest words kept in one log line. */
 const LOG_WORDS_MAX = 300
+/** ", wheel turned N ms after the last words", for a timings line (#3410):
+ *  "" when no wheel turned. */
+export const wheelTimings = (wordsAt: number, wheelAt: number): string =>
+  !wheelAt ? "" : wordsAt ? `, wheel turned ${wheelAt - wordsAt}ms after the last words` : ", wheel turned"
+
 const clipLog = (s: string): string => {
   const t = s.replace(/\s+/g, " ").trim()
   return t.length > LOG_WORDS_MAX ? t.slice(0, LOG_WORDS_MAX - 1) + "…" : t
@@ -434,12 +440,15 @@ export class LiveSession {
    *  (#3410). Anything else goes to the agent as usual. */
   private async instantOr(id: string, words: string[], message: string): Promise<void> {
     const t0 = this.now()
+    const wordsAt = this.lastHeardAt
+    let wheelAt = 0
+    const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
     let said: string | null = null
     try { said = await this.d.instant!(words) } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} task ${id} instant failed: ${e?.message ?? e}`)
-    }
+    } finally { unwheel() }
     if (said === null) { this.queueTask(id, message); return }
-    this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms: ${clipLog(said)}`)
+    this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (!this.ended) this.toQwen(id, said, true)
   }
 
@@ -458,6 +467,7 @@ export class LiveSession {
     // The words before the hand-over: how long Qwen took to hand it over.
     const wordsAt = this.lastHeardAt
     let firstTextAt = 0, firstSentAt = 0
+    let wheelAt = 0
     let pending = ""
     let sentChars = 0
     let first = true
@@ -486,6 +496,7 @@ export class LiveSession {
         this.d.log(`[voice-live] ${this.id} task ${id} answer not delivered: ${e?.message ?? e}`)
       }
     }
+    const unwheel = onWheelTurned(() => { wheelAt ||= clock() })
     const limit = setTimeout(() => ac.abort(), this.d.taskLimitMs ?? TASK_LIMIT_MS)
     try {
       let streamed = false
@@ -530,12 +541,13 @@ export class LiveSession {
       outcome = `${ac.signal.aborted ? (this.ended && !this.detached ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
     } finally {
       clearTimeout(limit)
+      unwheel()
     }
     // How long the person waited, phase by phase: the numbers #2796 cuts.
     const ms = (at: number) => (at ? `${at - startedAt}ms` : "none")
     this.d.log(`[voice-live] ${this.id} task ${id} ${outcome}; ` +
       `handed over ${wordsAt ? `${handedAt - wordsAt}ms` : "?"} after the last words, waited ${startedAt - handedAt}ms for an earlier task, ` +
-      `first text ${ms(firstTextAt)}, first part sent ${ms(firstSentAt)}`)
+      `first text ${ms(firstTextAt)}, first part sent ${ms(firstSentAt)}${wheelTimings(wordsAt, wheelAt)}`)
     await this.outbox
     this.tasks.delete(id)
     this.text({ type: "working", tasks: this.tasks.size })

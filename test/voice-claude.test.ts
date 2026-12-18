@@ -1191,7 +1191,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       },
       work: async (_a, brief, _step, onMark) => {
         briefs.push(brief)
-        onMark?.("ready"); onMark?.("tool"); onMark?.("computer"); onMark?.("computer")
+        onMark?.("ready"); onMark?.("tool"); onMark?.("computer"); onMark?.("computer"); onMark?.("wheel")
         return ""
       },
     })
@@ -1200,7 +1200,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     // The talk run is still going.
     await until(() => logs.some((l) => l.includes("hand-off timings")))
     expect(briefs).toEqual(["open the page"])
-    expect(logs.find((l) => l.includes("hand-off timings"))).toMatch(/from end of speech: handed off \d+ ms, agent process ready \d+ ms, first tool call \d+ ms, first computer action \d+ ms/)
+    expect(logs.find((l) => l.includes("hand-off timings"))).toMatch(/from end of speech: handed off \d+ ms, agent process ready \d+ ms, first tool call \d+ ms, first computer action \d+ ms, wheel turned \d+ ms/)
     endTalk()
     await until(() => logs.some((l) => l.includes("timings after")))
     expect(briefs).toHaveLength(1)
