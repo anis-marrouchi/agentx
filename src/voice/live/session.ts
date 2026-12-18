@@ -92,6 +92,13 @@ const TALKING_MS = 700
 const HEARING_MS = 800
 /** Longest a result waits for the person; room noise must not hold it forever. */
 const HOLD_MAX_MS = 8_000
+/** Gemini (#3510): after the person's words, how long the agent's steps
+ *  and results wait for the voice to start its answer. */
+const REPLY_WAIT_MS = 8_000
+/** Longest they then wait while the voice is telling that answer. */
+const REPLY_HOLD_MS = 15_000
+/** Longest a hold lasts in all; room noise must not hold the news forever. */
+const PERSON_HOLD_MAX_MS = 45_000
 /** The voice's audio: 24 kHz 16-bit mono PCM, 48 bytes per ms of speech.
  *  Qwen sends it faster than it plays, so the time it ends is counted. */
 const PCM_BYTES_PER_MS = 48
@@ -187,6 +194,13 @@ export class LiveSession {
   private playsUntil = 0
   /** When the last part was sent, until the voice starts telling it. */
   private partSentAt = 0
+  /** The person's floor on Gemini (#3510): since when the agent's steps
+   *  and results are held, when the person's last words were heard (interim
+   *  ones too), and when the voice started answering them. */
+  private holdFrom = 0
+  private personAt = 0
+  private replyAt = 0
+  private holdTimer: ReturnType<typeof setInterval> | null = null
   /** Results sent and not yet voiced, for the latency log. */
   private unvoiced: Array<{ task: string; sentAt: number }> = []
   private readonly now: () => number
@@ -197,6 +211,7 @@ export class LiveSession {
     this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
     // The person spoke over the voice: the orb drops what it has queued.
     const cutIn = () => {
+      this.personSpeaks()
       if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) {
         this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
       }
@@ -206,12 +221,14 @@ export class LiveSession {
       audio: (pcm) => {
         const at = now()
         if (at - this.lastAudioAt > TALKING_MS) this.voiceStarts(at)
+        if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyAt = at
         this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
         this.partSentAt = 0
       },
       userSpeech: (words) => {
         this.lastHeardAt = now()
+        this.personSpeaks()
         cutIn()
         // The person speaks again after an answer: that exchange is over.
         if (this.said.trim()) this.keepExchange()
@@ -230,6 +247,8 @@ export class LiveSession {
       },
       delegation: (t) => {
         this.handed++
+        // Handing the person's words over is the voice answering them.
+        if (this.holdFrom && !this.replyAt) this.replyAt = now()
         const words = this.ask.trim()
         // Qwen handed it over itself: nothing for the guard to do.
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
@@ -349,7 +368,44 @@ export class LiveSession {
     this.queueTask(id, words)
   }
 
-  /** A task Qwen handed over: counted at once, run after the ones before it. */
+  /** The person speaks (#3510, Anis 12-18: "she gives priority to me"):
+   *  on Gemini the agent's steps and results are held from now until the
+   *  voice has answered them, then go all together. Qwen holds its own
+   *  results for the floor (floorFree). */
+  private personSpeaks(): void {
+    if (this.ended || !("hold" in this.q)) return
+    this.personAt = this.now()
+    this.replyAt = 0
+    if (this.holdFrom) return
+    this.holdFrom = this.personAt
+    this.q.hold(true)
+    this.holdTimer = setInterval(() => this.holdCheck(), HOLD_POLL_MS * 2)
+    this.holdTimer.unref?.()
+  }
+
+  /** Releases the hold once the person is quiet and the voice answered:
+   *  it said something and has stopped, or it took too long. */
+  private holdCheck(): void {
+    const at = this.now()
+    const speaking = at - this.personAt < HEARING_MS
+    const awaitingReply = !this.replyAt && at - this.personAt < REPLY_WAIT_MS
+    const replying = !!this.replyAt && at - this.lastAudioAt < TALKING_MS && at - this.replyAt < REPLY_HOLD_MS
+    if (!this.ended && at - this.holdFrom < PERSON_HOLD_MAX_MS && (speaking || awaitingReply || replying)) return
+    this.releaseHold()
+  }
+
+  private releaseHold(): void {
+    if (!this.holdFrom) return
+    if (this.holdTimer) clearInterval(this.holdTimer)
+    this.holdTimer = null
+    const held = this.now() - this.holdFrom
+    const answered = this.replyAt ? `answered ${this.replyAt - this.personAt}ms after the last words` : "not answered"
+    this.holdFrom = 0
+    if (!("hold" in this.q)) return
+    const n = this.q.hold(false)
+    if (n.steps || n.other) this.d.log(`[voice-live] ${this.id} held ${n.steps} step(s) and ${n.other} other update(s) ${held}ms while the person spoke (${answered}), now sent`)
+  }
+
   /** "Scroll down", "next tab": the words already say what to press, so
    *  it is pressed now and its result goes back, with no agent run
    *  (#3410). Anything else goes to the agent as usual. */
@@ -364,6 +420,7 @@ export class LiveSession {
     if (!this.ended) this.toQwen(id, said, true)
   }
 
+  /** A task handed over: counted at once, run after the ones before it. */
   private queueTask(id: string, message: string): void {
     const ac = new AbortController()
     this.tasks.set(id, ac)
@@ -572,6 +629,7 @@ export class LiveSession {
     this.ended = true
     this.clearGuard()
     if (this.idleTimer) clearInterval(this.idleTimer)
+    if (this.holdTimer) clearInterval(this.holdTimer)
     this.keepExchange()
     // The owner's end, or a lost connection, stops the work; the agent's
     // own end leaves it running (#3076).
