@@ -1544,6 +1544,7 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | Say | What happens | Needs `allowActions` |
 |---|---|---|
 | "back", "forward", "next tab", "previous tab", "new tab", "reload", "zoom in", "zoom out", "go to top", "go to bottom" | Presses the matching shortcut in the app in front | Yes |
+| "press left", "move right", "up arrow", "swipe down" | Presses that arrow key in the app in front, for example to play a game. "move up" and "move down" scroll instead | Yes |
 | "scroll down", "scroll up 3" | Moves your mouse to the middle of the window in front and scrolls it. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |

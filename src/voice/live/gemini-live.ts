@@ -217,7 +217,8 @@ export class GeminiLive {
           break
         }
         if (typeof ev.text !== "string") break
-        if (ev.source === "user") { this.interim = ""; this.on.userSpeech?.(ev.text) }
+        // An empty final event says nothing: it must not drop the interim words.
+        if (ev.source === "user") { if (ev.text) { this.interim = ""; this.on.userSpeech?.(ev.text) } }
         else { this.answering(); this.on.voiceSpeech?.(ev.text) }
         break
       }

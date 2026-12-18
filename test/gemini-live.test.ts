@@ -139,11 +139,16 @@ describe("Gemini Live client", () => {
     // Only once: the next answer has no interim words left to give.
     made.emit({ event_type: "output.audio.append", data: b64([2]) })
     expect(heard).toEqual(["play 2048"])
+    // An empty final event does not drop the interim words.
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "go left" })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "" })
+    made.emit({ event_type: "output.audio.append", data: b64([3]) })
+    expect(heard).toEqual(["play 2048", "go left"])
     // With final words the interim ones are dropped, not repeated.
     made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "ok" })
     made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "okay" })
-    made.emit({ event_type: "output.audio.append", data: b64([3]) })
-    expect(heard).toEqual(["play 2048", "okay"])
+    made.emit({ event_type: "output.audio.append", data: b64([4]) })
+    expect(heard).toEqual(["play 2048", "go left", "okay"])
     expect(notes.filter((n) => n.startsWith("first event output.transcript.delta/user/interim"))).toHaveLength(1)
     expect(notes.some((n) => n.includes("used the last interim words"))).toBe(true)
     expect(notes.join("\n")).not.toContain("play 2048")

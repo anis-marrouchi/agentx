@@ -54,8 +54,9 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("(go to )?(the )?bottom( of the page)?", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
   // Game moves (Skydive 2048, #3476): a whole "press left" is one arrow key at once, with no agent turn per move.
   // A bare "left" is not one: the verb or the word "arrow" says it is a key.
+  // "move up" and "move down" stay scrolls (SCROLL below), so "move" is a key verb only sideways.
   ...ARROWS.map(({ dir, words }) => ({
-    re: whole(`(press|hit|tap|swipe|move|push) (the )?${dir}( arrow)?( key)?`, `(the )?${dir} arrow( key)?`, ...words),
+    re: whole(`(press|hit|tap|swipe|push${dir === "left" || dir === "right" ? "|move" : ""}) (the )?${dir}( arrow)?( key)?`, `(the )?${dir} arrow( key)?`, ...words),
     keys: dir, what: `${dir} arrow`,
   })),
 ]

@@ -220,10 +220,12 @@ export class LiveSession {
         if (!standIn) cutIn()
         // The person speaks again after an answer: that exchange is over.
         if (!standIn && this.said.trim()) this.keepExchange()
-        this.heard += words
+        // Stand-in words are a whole turn, not a delta: keep them apart from the words before.
+        const part = standIn ? ` ${words}` : words
+        this.heard += part
         // The voice already answered something real: these words are new.
         if (this.reply && !onlyClaims(this.reply)) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
-        this.ask += words
+        this.ask += part
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
       },
