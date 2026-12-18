@@ -6,6 +6,7 @@ An agent that checks your screen has to look **when** the thing it wants to see 
 - **When something changes.** `--until-changed` waits until part of the screen looks different from when you started.
 - **When it settles.** `--until-stable` waits until part of the screen stops moving: animations, pages that are loading.
 - **A few seconds ago.** An optional buffer keeps the last few seconds of the screen in memory, for an agent that arrives late.
+- **Live, one app.** In a voice talk, an agent can watch one app for a few minutes and read its newest changes without taking a new picture each time.
 
 Every picture is cut down to the part of the screen you asked for and shrunk to a size budget. The picture stays on your Mac until an agent sends it to an AI model, which is an online service (see [Your data](../your-data.md)). The agent then pays only for the pixels that matter.
 
@@ -109,6 +110,26 @@ Only pictures that differ from the one before are kept, so a still screen costs 
 
 The buffer watches a fixed rectangle. `window` means whichever window was in front when the buffer started, so prefer `screen`, `notifications` or a saved region.
 
+## Watch one app live
+
+When an agent looks at the same app again and again (a game, a long page), it can ask to **watch** it. AgentX Helper then keeps one live video feed of that app open, instead of taking a new picture for every look.
+
+- It shows **only that app's windows**, cut down to the area they cover. Other windows and the desktop come out black.
+- It takes at most 4 pictures a second, and keeps a picture only when it differs from the one before. Like the buffer, the pictures stay in memory until the agent asks for them.
+- When the agent asks, the first picture comes whole. Each later one shows **only the part that changed**, as a JPEG, so a small change costs a small picture.
+- It **stops by itself** after 2 minutes, or after the time the agent asked for (up to 10 minutes). It also stops when the agent says so, or when the background service stops.
+- It **never watches a private app**: Notes, Messages, Mail and the apps in `voice.excludedApps` (by default 1Password, Bitwarden, Keychain Access and Passwords), the same apps a screenshot covers. The agent is told no before any picture is taken.
+- Watching only reads the screen, like a screenshot, so it works even when the agent is not allowed to click or type (`presence.allowActions` off).
+
+To try it:
+
+1. **Voice talk:** say "watch Safari" (or any open app).
+2. The agent answers that it is watching, and until when.
+3. **Voice talk:** ask what changed on the page. The agent reads the newest pictures, with no screenshot wait.
+4. **Voice talk:** say "stop watching".
+
+While the agent watches an app, `agentx screen recent` shows that app's pictures instead of the buffer's.
+
 ## Settings
 
 Everything lives in the `screen` block of `agentx.json`. The background service applies a change without a restart, including turning the buffer on or off.
@@ -191,6 +212,7 @@ To find a rectangle's numbers, capture the whole screen with `agentx screen capt
 4. **Terminal:** run `agentx screen config --buffer on --buffer-region notifications`.
 5. Show any notification, and wait for it to go away.
 6. **Terminal:** run `agentx screen recent`. One of the pictures shows the banner.
+7. **Voice talk:** say "watch Finder", then **Terminal:** run `agentx screen recent`. The pictures show only Finder's windows.
 
 ## If something is wrong
 
@@ -200,5 +222,8 @@ To find a rectangle's numbers, capture the whole screen with `agentx screen capt
 - **`--proof` says the banner region did not change.** Do Not Disturb or a Focus mode is hiding banners, or AgentX Helper is not allowed to post them. Check **System Settings → Notifications → AgentX Helper**. If your banners appear elsewhere on screen, save your own `notifications` region.
 - **Every capture says `timed out`.** Something in the region keeps moving (a clock, a video, a blinking cursor). Pick a smaller region, or raise `changeThreshold` a little.
 - **`screen buffer is off`.** Turn it on with `agentx screen config --buffer on`. The buffer only runs on a Mac.
+- **`no running app matches`.** The app to watch is not open, or its name is different. Open it first, or say its name as it shows in the menu bar.
+- **`has no window on screen`.** The app is open but its windows are hidden or minimised. Show a window, then ask again.
+- **The watched picture misses part of a window.** The picture is cut to where the app's windows were when watching started. If you moved or resized a window, ask the agent to watch again.
 - **`could not reach the daemon`.** Start the background service with `agentx daemon start --detach`, and run `agentx screen recent` on the same Mac.
 - **`unknown region`.** Check the spelling, or list saved regions with `agentx screen config`.

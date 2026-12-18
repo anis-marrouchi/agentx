@@ -45,6 +45,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "grid", tier: "read", does: "a region as a grid of average colours, one per cell", macos: "CGWindowListCreateImage + downscale", windows: "Windows.Graphics.Capture or DXGI + downscale" },
   { verb: "screens", tier: "read", does: "display geometry", macos: "NSScreen", windows: "EnumDisplayMonitors, per-monitor DPI" },
   { verb: "buffer", tier: "read", does: "the last seconds of a region, kept in memory", longLived: true, macos: "CGWindowListCreateImage", windows: "Windows.Graphics.Capture or DXGI" },
+  { verb: "stream", tier: "read", does: "one app's windows on a live stream, the last seconds kept in memory", longLived: true, macos: "ScreenCaptureKit (SCStream)", windows: "Windows.Graphics.Capture per window" },
   { verb: "point", tier: "overlay", does: "move the cursor to a rect and highlight it", macos: "CGEvent + NSPanel", windows: "SendInput + layered window" },
   { verb: "click", tier: "act", does: "press where the cursor is", macos: "CGEvent", windows: "SendInput or UIA Invoke" },
   { verb: "scroll", tier: "act", does: "scroll where the cursor is", macos: "CGEvent", windows: "SendInput" },

@@ -9,7 +9,7 @@ import { captureAround, captureArgs, captureShot, HelperOutdatedError, regionArg
 import { DEFAULT_SCREEN, patchScreen, readScreenSettings, screenSettings } from "../src/computer-use/capture-settings"
 import { capture } from "../src/computer-use/look"
 import { HELPER_MISSING } from "../src/computer-use/screen"
-import { DUMP_TTL_MS, ScreenBuffer, sweepStaleDumps } from "../src/daemon/screen-buffer"
+import { DUMP_TTL_MS, PrivateAppError, ScreenBuffer, sweepStaleDumps } from "../src/daemon/screen-buffer"
 import { proofAlert } from "../src/notify/proof"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -201,6 +201,83 @@ describe("notify --proof", () => {
     const p = proofAlert(async () => {}, { kind: "notifications" }, { helper, spawn })
     await p.alert("t", "m")
     expect(p.proof().error).toMatch(/did not change/)
+  })
+})
+
+describe("ScreenBuffer stream — one app watched live (#3458)", () => {
+  const started = JSON.stringify({ ok: true, started: true, region: { x: 10, y: 20, w: 300, h: 200 } }) + "\n"
+
+  it("starts the helper's stream verb for the app and reports the session", async () => {
+    const { spawn, calls } = fakeHelper(({ stdout }) => stdout.write(started))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin", now: () => 1000 })
+    const s = await buf.startStream("Safari", { limitSeconds: 30 })
+    expect(calls[0]).toEqual(["stream", "--app", "Safari", "--fps", "4", "--seconds", "10", "--max-pixels", "300000", "--threshold", "0.015"])
+    expect(s).toEqual({ app: "Safari", fps: 4, startedAt: 1000, endsAt: 31_000, region: { x: 10, y: 20, width: 300, height: 200 } })
+    expect(buf.active).toBe(true)
+    expect(buf.stream?.app).toBe("Safari")
+    buf.stop()
+    expect(buf.stream).toBeNull()
+  })
+
+  it("rejects and stops when the helper cannot find the app", async () => {
+    const { spawn } = fakeHelper(({ stdout }) => stdout.write(JSON.stringify({ ok: false, error: "stream not started: no running app matches \"Nope\"" }) + "\n"))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+    await expect(buf.startStream("Nope")).rejects.toThrow(/no running app/)
+    expect(buf.active).toBe(false)
+  })
+
+  it("ends by itself at the time limit", async () => {
+    vi.useFakeTimers()
+    try {
+      const { spawn } = fakeHelper(({ stdout }) => stdout.write(started))
+      const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+      const p = buf.startStream("Safari", { limitSeconds: 5 })
+      await vi.advanceTimersByTimeAsync(1)
+      await p
+      expect(buf.active).toBe(true)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(buf.active).toBe(false)
+      expect(buf.stream).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it("passes on the changed area of each JPEG frame", async () => {
+    const frames = [
+      { path: "/t/frame-000.jpg", ageMs: 900, width: 300, height: 200, area: { x: 0, y: 0, w: 300, h: 200 }, full: { w: 300, h: 200 } },
+      { path: "/t/frame-001.jpg", ageMs: 100, width: 40, height: 30, area: { x: 120, y: 60, w: 40, h: 30 }, full: { w: 300, h: 200 } },
+    ]
+    const { spawn } = fakeHelper(({ stdout, stdin }) => {
+      stdout.write(started)
+      stdin.on("data", () => stdout.write(JSON.stringify({ ok: true, frames, region: { x: 10, y: 20, w: 300, h: 200 } }) + "\n"))
+    })
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin", tmp: dir })
+    await buf.startStream("Safari")
+    const got = await buf.recent(3)
+    expect(got.frames).toEqual(frames)
+    buf.stop()
+  })
+
+  it("refuses a private or excluded app at start, before any capture", async () => {
+    const refuse = ["Notes", "Messages", "Mail", "1Password"]
+    const { spawn } = fakeHelper(({ stdout }) => stdout.write(started))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+    for (const app of ["Messages", "notes.app", "1Password 7"]) {
+      await expect(buf.startStream(app, { refuse })).rejects.toBeInstanceOf(PrivateAppError)
+    }
+    expect(spawn).not.toHaveBeenCalled()
+    expect(buf.active).toBe(false)
+  })
+
+  it("passes the refuse list to the helper, which checks the app the name resolves to", async () => {
+    const { spawn, calls } = fakeHelper(({ stdout }) => stdout.write(JSON.stringify({ ok: false, error: "stream not started: Messages is private: it is never watched" }) + "\n"))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+    await expect(buf.startStream("com.apple.MobileSMS", { refuse: ["Notes", "Messages"] })).rejects.toBeInstanceOf(PrivateAppError)
+    expect(calls[0].slice(-2)).toEqual(["--refuse", "Notes,Messages"])
+    expect(buf.active).toBe(false)
+  })
+
+  it("is refused off a Mac", async () => {
+    await expect(new ScreenBuffer(() => helper, () => {}, { platform: "linux" }).startStream("Safari")).rejects.toThrow(/macOS/)
   })
 })
 

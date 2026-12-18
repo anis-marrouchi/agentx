@@ -345,6 +345,7 @@ import { extractUiDirective, type UiDirective } from "@/channels/ui-directive"
 import { MISSING_REFRESH_MS, setMissingVoiceHook, setVoiceLog } from "@/voice/system-voices"
 import { elevenLabsKey, restoreSpokenVoice, siriSayScript } from "@/voice/speaker"
 import { VoiceHealth } from "@/voice/voice-health"
+import { DEFAULT_EXCLUDED_APPS } from "@/voice/safety"
 import { createTriageService } from "@/whatsapp-triage/daemon"
 import { handleWacliWebhook, WACLI_WEBHOOK_PATH } from "@/whatsapp-triage/http"
 import type { TriageService } from "@/whatsapp-triage/service"
@@ -360,7 +361,7 @@ import { handleComputer, isComputerPath, speakPointed, type ComputerState } from
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
-import { macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
+import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
@@ -437,7 +438,7 @@ import { hubMessages, sendFromHub } from "@/attach/hub-talk"
 import { ServiceMatcher } from "@/services/matcher"
 import { BusinessLayer } from "@/business"
 import { listAgentFiles } from "./file-ops"
-import { ScreenBuffer, sweepStaleDumps } from "./screen-buffer"
+import { PrivateAppError, ScreenBuffer, sweepStaleDumps } from "./screen-buffer"
 import { screenSettings } from "@/computer-use/capture-settings"
 import { findHelper } from "@/notify/local"
 import { REVIEW_CHANNEL, ReviewGate, stopWhenAborted } from "@/quality/review-gate"
@@ -659,6 +660,8 @@ export class AgentXDaemon {
   /** Words as the voice says them (voice.pronunciations, people[].say). */
   private sayAs = pronouncer(() => ({ pairs: this.config?.voice?.pronunciations, people: this.config?.people }))
   private screenBuffer?: ScreenBuffer
+  /** A live stream of one app's windows, opened by an agent (#3458). */
+  private screenStream?: ScreenBuffer
   /** agentx_computer between calls: the last change and app in front (#3407). */
   private computerState: ComputerState = {}
   /** Marks drawn over the screen (#3414): one warm overlay, started by the first draw. */
@@ -1606,6 +1609,7 @@ export class AgentXDaemon {
     sweepStaleDumps()
     this.screenBuffer = new ScreenBuffer(findHelper, (m) => this.log(m))
     this.screenBuffer.configure(screenSettings(this.config.screen))
+    this.screenStream = new ScreenBuffer(findHelper, (m) => this.log(m))
 
     // 0. Phase 1 — clean up orphaned in-flight ledger dispatches from
     //    the previous process. Their agents died with the previous
@@ -2007,6 +2011,7 @@ export class AgentXDaemon {
     this.annotator?.close()
     this.stopAllReporter?.close()
     this.screenBuffer?.stop()
+    this.screenStream?.stop()
 
     try {
       this.log("  Stopping channels...")
@@ -7261,13 +7266,49 @@ export class AgentXDaemon {
           return
         }
         if (!this.checkMeshAuth(req, res, path)) return
-        if (!this.screenBuffer?.active) {
-          this.json(res, 409, { error: "screen buffer is off — enable screen.buffer in agentx.json" }); return
+        // A live stream (#3458) answers first: it is what the agent asked to watch.
+        const source = this.screenStream?.active ? this.screenStream : this.screenBuffer
+        if (!source?.active) {
+          this.json(res, 409, { error: "screen buffer is off — enable screen.buffer in agentx.json, or start a stream" }); return
         }
         const seconds = Math.min(120, Math.max(0.1, Number(url.searchParams.get("seconds")) || this.config.screen.buffer.seconds))
-        try { this.json(res, 200, await this.screenBuffer.recent(seconds)) }
+        try { this.json(res, 200, { ...(await source.recent(seconds)), stream: source.stream }) }
         catch (e: any) { this.json(res, 503, { error: e?.message ?? String(e) }) }
         return
+      }
+
+      // A live stream of one app's windows (#3458): POST {app, seconds?, fps?}
+      // starts it (replacing any other), DELETE stops it, GET reads it.
+      // Loopback-only, like /screen/recent: it captures this host's screen.
+      if (path === "/screen/stream") {
+        if (!isLoopback(req.socket?.remoteAddress || "")) {
+          this.json(res, 403, { error: "Forbidden: /screen/stream is loopback-only" })
+          return
+        }
+        if (!this.checkMeshAuth(req, res, path)) return
+        const stream = this.screenStream
+        if (!stream) { this.json(res, 503, { error: "screen streaming is not ready" }); return }
+        if (req.method === "GET") { this.json(res, 200, { stream: stream.stream }); return }
+        if (req.method === "DELETE") {
+          const was = stream.stream
+          stream.stop()
+          this.json(res, 200, { stopped: !!was, stream: was })
+          return
+        }
+        if (req.method === "POST") {
+          const body = await readBody(req).catch(() => ({})) as any
+          const app = typeof body?.app === "string" ? body.app.trim() : ""
+          if (!app) { this.json(res, 400, { error: "app is required: the app to watch" }); return }
+          // The apps a screenshot covers are never watched (#3458): Notes,
+          // Messages, Mail and voice.excludedApps. Like a screenshot, a
+          // watch only reads, so allowActions does not gate it.
+          const refuse = [...PRIVATE_SHOT_APPS, ...(this.config.voice?.excludedApps ?? DEFAULT_EXCLUDED_APPS)]
+          try {
+            const session = await stream.startStream(app, { limitSeconds: Number(body.seconds) || undefined, fps: Number(body.fps) || undefined, refuse })
+            this.json(res, 200, { stream: session })
+          } catch (e: any) { this.json(res, e instanceof PrivateAppError ? 403 : 409, { error: e?.message ?? String(e) }) }
+          return
+        }
       }
 
       if (path === "/monitor" || path.startsWith("/monitor/")) {

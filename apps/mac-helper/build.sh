@@ -25,6 +25,7 @@ rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 swiftc -O -o "$BIN/agentx-mac-helper" \
   Sources/AgentXHelper/*.swift \
   -framework AppKit -framework ApplicationServices -framework Vision -framework UserNotifications \
+  -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage \
   -target arm64-apple-macosx14.0
 
 case "$ICON" in

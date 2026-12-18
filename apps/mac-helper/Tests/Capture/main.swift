@@ -95,6 +95,28 @@ do {
     check(ring.recent(within: 10, now: 4).map(\.frame) == [2, 3, 4], "recent is everything when the window is wider")
 }
 
+// Changed area (#3458): a small change gives a small picture.
+do {
+    let side = 16
+    let still = [UInt8](repeating: 100, count: side * side)
+    var moved = still
+    moved[3 * side + 5] = 200   // one cell, row 3, column 5
+    moved[4 * side + 6] = 200   // and its neighbour below-right
+    let r = Watch.changedArea(still, moved, side: side)
+    let cell = 1.0 / Double(side)
+    check(r == CGRect(x: 4 * cell, y: 2 * cell, width: 4 * cell, height: 4 * cell),
+          "the two cells plus one cell of padding: \(String(describing: r))")
+    check(Watch.changedArea(still, still, side: side) == nil, "no change, no area")
+    var faint = still
+    faint[0] = 110
+    check(Watch.changedArea(still, faint, side: side) == nil, "a faint flicker is not a change")
+    var corner = still
+    corner[side * side - 1] = 0
+    check(Watch.changedArea(still, corner, side: side) == CGRect(x: 14 * cell, y: 14 * cell, width: 2 * cell, height: 2 * cell),
+          "padding stops at the picture's edge")
+    check(Watch.changedArea(still, [1, 2], side: side) == nil, "grids of different sizes are not compared")
+}
+
 // Click guard: the hit Chrome gives for a web control (#2984 repro).
 do {
     let found = { true }, missing = { false }
@@ -239,6 +261,18 @@ do {
     for _ in 0..<10 { Burst.wait(0.025) }
     let took = Date().timeIntervalSince(t0)
     check(took < 0.4, "10 waits of 25 ms took \(Int(took * 1000)) ms")
+}
+
+// Private apps (#3458): the stream refuses them, the same rule as the daemon.
+do {
+    let list = PrivateApps.parse("Notes,Messages, Mail,1Password,")
+    check(list.count == 4, "parses the comma list: \(list)")
+    check(PrivateApps.refused("Messages", by: list), "refuses an app on the list")
+    check(PrivateApps.refused("notes.app", by: list), "case and .app do not matter")
+    check(PrivateApps.refused("1Password 7", by: list), "a name then a space is the same app")
+    check(!PrivateApps.refused("Mailplane", by: list), "a longer name is another app")
+    check(!PrivateApps.refused("Safari", by: list), "lets other apps through")
+    check(!PrivateApps.refused("Safari", by: []), "an empty list refuses nothing")
 }
 
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
