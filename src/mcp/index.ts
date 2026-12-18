@@ -986,7 +986,7 @@ const TOOLS = [
         to: { type: "string", description: "drag: the words on where it goes." },
         toRect: { type: "object", description: "drag: {x, y, width, height} where it goes." },
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
-        shapes: { type: "array", items: { type: "object" }, description: "draw: up to 50 of {kind, points?, rect?, text?, color?, width?, fill?, size?, id?, style? (focus), label?, labelAt? (above|below|left|right), group?}. Colours: #RRGGBB or red, orange, yellow, green, blue, purple, pink, white, black." },
+        shapes: { type: "array", items: { type: "object" }, description: "draw: up to 50 of {kind, points?, rect?, text?, color?, width?, fill?, size?, id?, style? (focus), label?, labelAt? (above|below|left|right), group?, follow? (true: the mark moves with the page when the person scrolls; not on focus or panel)}. Colours: #RRGGBB or red, orange, yellow, green, blue, purple, pink, white, black." },
         fade: { type: "number", description: "draw: seconds until these marks go by themselves. Default: they stay." },
         style: { type: "object", description: "point, and draw's focus marks: {shape: square|rounded|circle, color or colors (a gradient, up to 6), animate: spin|pulse|both|none, width 1-12, seconds (how long it stays; 0 = until cleared)}. Default: the green spinning square." },
         group: { type: "string", description: "draw: the group of these marks (a shape's own group wins). clear: only the marks of this group." },

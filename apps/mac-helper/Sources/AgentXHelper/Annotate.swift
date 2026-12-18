@@ -21,6 +21,8 @@ import AppKit
 ///    "label":"penalty λ‖w‖²","labelAt":"below","group":"l2"}
 ///   {"cmd":"clear","id":"sun"} one mark
 ///   {"cmd":"clear","group":"l2"} every mark of a group
+///   {"cmd":"shape","kind":"rect","follow":true,...}  a mark with follow:true moves
+///                              with the page when the person scrolls (not focus or panel)
 ///   {"cmd":"share","on":true}  show the marks to screen capture (a recording
 ///                              or a screenshot that asks for them)
 ///   {"cmd":"ping"}             nothing; keeps an idle overlay alive
@@ -64,6 +66,20 @@ enum Annotate {
         let serial: Int
         /// The label's card and its arrow, AppKit global; nil: no label.
         let label: Label?
+        /// Moves with the page when the person scrolls (#3414).
+        var follow = false
+
+        /// The same mark, `dx`, `dy` further (AppKit points).
+        func moved(dx: CGFloat, dy: CGFloat) -> Mark {
+            var m = Mark(id: id, kind: kind, points: points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
+                         rect: rect.offsetBy(dx: dx, dy: dy), color: color, width: width, fill: fill,
+                         text: text, size: size, style: style, group: group, serial: serial,
+                         label: label.map { Label(text: $0.text, frame: $0.frame.offsetBy(dx: dx, dy: dy),
+                                                  from: CGPoint(x: $0.from.x + dx, y: $0.from.y + dy),
+                                                  to: CGPoint(x: $0.to.x + dx, y: $0.to.y + dy)) })
+            m.follow = follow
+            return m
+        }
     }
 
     struct Label {
@@ -157,11 +173,14 @@ enum Annotate {
         let side = (o["labelAt"] as? String).flatMap { ["above", "below", "left", "right"].contains($0) ? $0 : nil }
         let label = !words.isEmpty && ["rect", "ellipse", "highlight", "focus"].contains(kind)
             ? place(words, by: rect, side: side) : nil
-        return Mark(id: o["id"] as? String ?? "m\(serial)", kind: kind, points: pts, rect: rect,
+        var made = Mark(id: o["id"] as? String ?? "m\(serial)", kind: kind, points: pts, rect: rect,
                     color: tint, width: max(1, min(40, num("width") ?? 4)),
                     fill: o["fill"] as? Bool ?? false, text: o["text"] as? String ?? "",
                     size: size, style: style,
                     group: o["group"] as? String ?? "", serial: serial, label: label)
+        // A focus mark is a layer placed once, and a panel sits on the display: neither follows.
+        made.follow = o["follow"] as? Bool ?? false && kind != "focus" && kind != "panel"
+        return made
     }
 
     /// A panel's words: bold, centred, as measured and as drawn (#3415).
@@ -341,8 +360,23 @@ enum Annotate {
         var fades: [String: DispatchWorkItem] = [:]
         var shared = false
         var serial = 0
+        private var scrollMonitor: Any?
 
-        init() { layout() }
+        init() { layout(); watchScroll() }
+
+        /// Marks that follow the page move by what the person scrolls. A
+        /// trackpad reports points; a wheel reports lines, taken as 10 points
+        /// each (a guess, not measured).
+        func watchScroll() {
+            scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+                guard let self, self.marks.contains(where: { $0.follow }) else { return }
+                let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
+                let dx = e.scrollingDeltaX * k, dy = -e.scrollingDeltaY * k
+                if dx == 0 && dy == 0 { return }
+                self.marks = self.marks.map { $0.follow ? $0.moved(dx: dx, dy: dy) : $0 }
+                self.redraw()
+            }
+        }
 
         /// A panel over every display; redone when displays change.
         func layout() {
