@@ -945,6 +945,7 @@ const TOOLS = [
       "screenshot: all displays, a display, an app's window or a framed rect; returns a PNG path, Notes, Messages, Mail and excluded apps covered. screenshot with grid {cols, rows} answers a grid of colours instead, fast, for a board with no readable text. " +
       "draw: shapes [{kind: line|arrow|path|rect|ellipse|underline|highlight|text|focus, points [[x,y],…] or rect, text, color, width, fill, id, label, labelAt, group}] on a see-through layer over the screen, in screen points from a look; " +
       "focus is the animated square of point, as a mark: several can show at once, each with its own style. label puts a card with an arrow beside a rect, ellipse, highlight or focus mark. " +
+      "A text mark brings its own card, dark or light to suit its colour, so it reads on any screen; in one draw, filled shapes are painted under the text. " +
       "To teach a concept, draw a focus with a short label on each part as you explain it, in one group per idea, then clear that group before the next. " +
       "with target, a shape without points or rect goes at it. Marks stay until clear (all, an id, or a group), their fade, or 10 minutes; they never touch the app or the mouse and are left out of screenshots unless marks: true. " +
       "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +

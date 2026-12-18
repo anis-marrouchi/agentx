@@ -223,6 +223,14 @@ export function shapeLine(s: Shape, id: string, fade: number): Record<string, un
   }
 }
 
+/** The order the helper paints one call's marks in (#3537): filled areas
+ *  first, text last, the rest as given, so a card is never drawn over its
+ *  words. Stable within each layer. */
+export function layered<T extends Shape>(shapes: T[]): T[] {
+  const layer = (s: Shape) => s.kind === "text" ? 2 : s.kind === "highlight" || (s.fill && (s.kind === "rect" || s.kind === "ellipse")) ? 0 : 1
+  return shapes.map((s, i) => ({ s, i })).sort((a, b) => layer(a.s) - layer(b.s) || a.i - b.i).map((x) => x.s)
+}
+
 /** A draw's answer: the ids on screen, or why nothing (more) was drawn. */
 export type DrawResult = { ids: string[] } | { error: string; ids: string[] }
 
@@ -277,14 +285,13 @@ export class AnnotateOverlay implements Annotator {
     const fade = Math.max(0, Math.min(3600, opts.fade ?? 0))
     if (!existsSync(this.helper)) return { error: `The AgentX Helper is not installed on this computer. ${REINSTALL}`, ids: [] }
     const limit = this.warmed ? this.limits.warm : this.limits.cold
-    const ids: string[] = []
-    const answers: Promise<string | null>[] = []
-    for (const s of shapes) {
-      const id = s.id ?? `m${++this.serial}`
-      ids.push(id)
-      answers.push(this.awaitShown(id, limit))
-      this.sent.set(id, Date.now())
-      this.send(shapeLine(s, id, fade))
+    // Ids in the caller's order; sent in paint order.
+    const marks = shapes.map((s) => ({ ...s, id: s.id ?? `m${++this.serial}` }))
+    const ids = marks.map((m) => m.id)
+    const answers = marks.map((m) => this.awaitShown(m.id, limit))
+    for (const m of layered(marks)) {
+      this.sent.set(m.id, Date.now())
+      this.send(shapeLine(m, m.id, fade))
     }
     const errors = await Promise.all(answers)
     const shown = ids.filter((_, i) => errors[i] === null)
@@ -365,7 +372,7 @@ export class AnnotateOverlay implements Annotator {
           this.log(`[annotate] ${o.event} ${o.id} ${Date.now() - at} ms after the call`)
         }
         if (o.event === "shown") this.answer(o.id, null)
-        else if (o.event === "refused") this.answer(o.id, `The AgentX Helper refused mark ${o.id}: its shape could not be drawn.`)
+        else if (o.event === "refused") this.answer(o.id, `The AgentX Helper refused mark ${o.id}: its shape could not be drawn, or the helper is older than this kind of mark. ${REINSTALL}`)
       }
     })
     return child
