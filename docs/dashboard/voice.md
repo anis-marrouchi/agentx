@@ -1446,7 +1446,8 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
 | `drag` | Drags something from one place to another with the mouse, with ⌘, ⇧, ⌥ or ⌃ held the whole way if asked (⌥ to copy, for example) | Yes, and your yes each time |
 | `draw` | Draws lines, arrows, boxes, circles, highlights, freehand lines and words over your screen, to show you something. See [The agent draws on your screen](#the-agent-draws-on-your-screen) | No |
-| `clear` | Removes what the agent drew: everything (the point square too), one mark, or one group of marks | No |
+| `show` | Shows a short text, emoji included, in a big card on your screen, so you can read it from across the room. See [Big text on your screen](#big-text-on-your-screen) | No |
+| `clear` | Removes what the agent drew: everything (the point square too, and the big text card), one mark, or one group of marks | No |
 | `zoom` | Makes the app in front bigger, smaller or back to its normal size, up to 5 steps at once. It uses the app's own **View › Zoom In**, **Zoom Out** or **Actual Size**, or ⌘=, ⌘− and ⌘0 when the app has none | Yes |
 | `select` | Selects words on the screen by what they say, then reads the selection back. Once the read-back matches, it can replace the words with new ones or delete them | Yes, and your yes to delete |
 | `menu` | Chooses a menu item in the app in front by its path, like **Image › Adjustments › Gradient Map**, read from the menu bar. If the path is not found it lists what that menu holds. Quit, Close and Delete items need your yes | Yes, and your yes for Quit, Close and Delete |
@@ -1505,6 +1506,16 @@ To teach you something, an agent can light up several parts of the screen at onc
 
 Each drawing is written to the daemon log, for example `[annotate] shown m3 12 ms after the call`.
 
+#### Big text on your screen
+
+Ask an agent "show 'Meeting with Sami at 3 pm 🎉' big on my screen" and it puts the words in a large dark card in the middle of the screen your mouse is on. Emoji show in colour.
+
+- **Size:** S, M, L (the default), XL or XXL. XXL fills most of the screen. Say "make it bigger" or "smaller" while the card is up: it changes within a moment, with no model in between (see [Instant commands](#instant-commands)).
+- **Place:** the middle (the default), the top, the bottom, a corner, or next to your mouse.
+- **Time:** the card goes after 30 seconds unless the agent gives another time, up to one hour. Say "close it" or "hide the text" to take it away sooner.
+- One card shows at a time. Showing new text replaces the old one, at the same size and place unless the agent picks others.
+- Like the other marks, your clicks go through it, and it is left out of the agent's screenshots.
+
 When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent.
 
 ### Start a lesson from the terminal
@@ -1547,6 +1558,7 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | "scroll down", "scroll up 3" | Moves your mouse to the middle of the window in front and scrolls it. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |
+| "make it bigger", "smaller", "close it" | Sizes or closes the [big text card](#big-text-on-your-screen) while it is up. "zoom in" and "zoom out" size the card too while it is up | No |
 | "stop" | Ends the lesson | No |
 
 French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used for an agent on another computer. In a live talk on Gemini Live or Qwen Live, the voice hands your words over as usual, and a short command among them runs at once instead of going to the agent; the voice then tells you the result. In a talk with the orb's Claude voice, they still go to the agent. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
@@ -1711,6 +1723,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 35. **Mac:** with a web page in front, hold **Option–Space** and say "scroll down". The page scrolls within a second, and the pill says **Scroll down.** **Terminal:** run `grep 'instant' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line names `scroll down` and its time in ms.
 36. **Mac:** with a map or a web page in front, ask an agent "draw a red line under the title, then a yellow sun in the top right corner". The line shows within a moment, then the sun. Click the page under the line: the click reaches the page. Ask "clear the drawing": the marks go. **Terminal:** run `grep '\[annotate\]' ~/.agentx/logs/daemon-stderr.log | tail -2`: each line names a mark and its time in ms.
 37. **Mac:** open a page with the same word in a heading and inside a sentence, and ask an agent "highlight every voice on my screen". Each mark sits on its word, the one inside the sentence too, not on the whole line.
+38. **Mac:** ask an agent "show 'Build passed ✅' big on my screen". A large dark card with the words shows in the middle of the screen. Hold **Option–Space** and say "make it bigger": the card grows within a second. Say "close it": it goes. **Terminal:** run `grep 'instant make it bigger' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line gives its time in ms.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
