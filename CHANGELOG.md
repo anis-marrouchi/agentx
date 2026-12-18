@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.448.0](https://github.com/anis-marrouchi/agentx/compare/v0.447.0...v0.448.0) (2026-12-18)
+
+
+### Features
+
+* **computer:** choose app menu items by path and undo the last action ([#3418](https://github.com/anis-marrouchi/agentx/issues/3418)) ([#3489](https://github.com/anis-marrouchi/agentx/issues/3489)) ([aef40c3](https://github.com/anis-marrouchi/agentx/commit/aef40c333e0c3cf8eadd6d2d73bda3df5b98b71e))
+* **computer:** screenshot grid reads a region as colour cells (Skydive 2048) ([#3495](https://github.com/anis-marrouchi/agentx/issues/3495)) ([05a94ab](https://github.com/anis-marrouchi/agentx/commit/05a94abb67ab416306ac86c88ac4dde8b05f1033))
+
+
+### Bug Fixes
+
+* **hub:** Settings 'Back to app' bar clears the Mac window buttons ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3496](https://github.com/anis-marrouchi/agentx/issues/3496)) ([6ea3f24](https://github.com/anis-marrouchi/agentx/commit/6ea3f2469d660150818492c8293594e65aa09bcc))
+
 ## [0.447.0](https://github.com/anis-marrouchi/agentx/compare/v0.446.2...v0.447.0) (2026-12-18)
 
 
