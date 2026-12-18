@@ -211,5 +211,35 @@ do {
     check(off.feed(.pressed, at: 1) == nil, "mouse off: no stop")
 }
 
+// A key burst (2048 run, 2026-12-18).
+do {
+    // One merged tile on a big window: one cell changes a lot. The old
+    // mean-of-window bar (0.004) missed it.
+    var tile = grey
+    tile[40] = 200
+    check(Burst.moved(grey, tile), "one changed cell counts")
+    check((Watch.difference(grey, tile) ?? 1) <= 0.004, "the old mean bar missed it")
+    var noise = grey
+    noise[3] = 140
+    check(!Burst.moved(grey, noise), "capture noise does not count")
+
+    check(Burst.quiet(keys: 4, delay: 0.025) == 1.0, "a short cycle waits a second")
+    check(Burst.quiet(keys: 20, delay: 0.1) == 2.0, "a long cycle waits one full pass")
+
+    // Keys that move nothing for under a second never stop the burst.
+    var s = Burst.Stall(quiet: 1.0, start: 0)
+    check(!s.sample(moved: false, at: 0.25), "one still sample")
+    check(!s.sample(moved: false, at: 0.75), "still under a second")
+    check(!s.sample(moved: true, at: 0.9), "a change resets it")
+    check(!s.sample(moved: false, at: 1.8), "0.9 s still since the change")
+    check(s.sample(moved: false, at: 1.95), "a full second still: stop")
+
+    // The pacing wait keeps the asked spacing (Thread.sleep ran 3-4x long).
+    let t0 = Date()
+    for _ in 0..<10 { Burst.wait(0.025) }
+    let took = Date().timeIntervalSince(t0)
+    check(took < 0.4, "10 waits of 25 ms took \(Int(took * 1000)) ms")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

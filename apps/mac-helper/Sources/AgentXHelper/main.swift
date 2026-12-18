@@ -285,8 +285,9 @@ case "keys":
     // helper per key cost ~200 ms each. --names "up,left,cmd+z" in order,
     // --delay ms between presses, --for seconds repeats the list until
     // then. The front window is compared before and after, and a timed
-    // burst stops early when a stretch of it changed nothing: a dialog
-    // swallowing the keys (it once ate 315 of them).
+    // burst stops early when the window stayed the same for a second (or
+    // one pass of the list, if longer): a dialog swallowing the keys (it
+    // once ate 315 of them). See Burst.swift.
     guard let list = flag("names"), !list.isEmpty else { fail("keys needs --names, like up,left,down") }
     let steps = list.split(separator: ",").map { s -> (name: String, mods: [String]) in
         var parts = s.split(separator: "+").map(String.init)
@@ -299,30 +300,47 @@ case "keys":
         fail("refusing to press return: focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
     }
     let delay = max(0.02, min(1.0, (Double(flag("delay") ?? "") ?? 60) / 1000))
-    let until = Double(flag("for") ?? "").map { ProcessInfo.processInfo.systemUptime + min($0, 30) }
-    let cap = min(Int(flag("max") ?? "") ?? 500, 500)
-    let window = OCR.focusedWindowFrame()
-    let shot = { window.flatMap { Vision.snapshot($0) } }
-    let first = shot()
-    var last = first, checked = ProcessInfo.processInfo.systemUptime
+    let clock = { ProcessInfo.processInfo.systemUptime }
+    let until = Double(flag("for") ?? "").map { clock() + min($0, 30) }
+    // 30 s at the shortest delay (20 ms).
+    let cap = min(Int(flag("max") ?? "") ?? 1500, 1500)
+    // When the AgentX orb holds focus (its Mute button after a talk turn,
+    // 2026-12-18), keys sent to focus hit the orb. Hand focus back to the
+    // window under it, and send the keys to that app directly.
+    let target = Target.resolve()
+    var pid: pid_t?
+    if let t = target, t.underOrb {
+        AXUIElementSetAttributeValue(t.axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        pid = t.app.processIdentifier
+    }
+    let window = target?.window.flatMap { Target.frame($0) }
+    let sample = { window.flatMap { Vision.quickGrid($0) } }
+    let first = sample()
+    var last = first, sampled = clock()
+    var stall = Burst.Stall(quiet: Burst.quiet(keys: steps.count, delay: delay), start: clock())
     var pressed = 0, stalled = false
+    var next = clock()
     burst: repeat {
         for s in steps {
             if pressed >= cap { break burst }
-            if let u = until, ProcessInfo.processInfo.systemUptime >= u { break burst }
-            _ = Typer.press(s.name, modifiers: s.mods)
+            if let u = until, clock() >= u { break burst }
+            Burst.wait(next - clock())
+            // Each key starts `delay` after the one before; a slow sample
+            // never makes the next keys rush to catch up.
+            next = max(next + delay, clock())
+            _ = Typer.press(s.name, modifiers: s.mods, hold: min(0.025, delay / 3), pid: pid)
             pressed += 1
-            Thread.sleep(forTimeInterval: delay)
-        }
-        // Every 2 s of a timed burst: did that stretch move anything?
-        if until != nil, let w = window, ProcessInfo.processInfo.systemUptime - checked >= 2 {
-            if let d = Vision.difference(w, last), d <= 0.004 { stalled = true; break burst }
-            last = shot(); checked = ProcessInfo.processInfo.systemUptime
+            // A timed burst looks at the window a few times a second.
+            if until != nil, clock() - sampled >= 0.25, let now = sample() {
+                let moved = last.map { Burst.moved($0, now) } ?? true
+                last = now; sampled = clock()
+                if stall.sample(moved: moved, at: sampled) { stalled = true; break burst }
+            }
         }
     } while until != nil
-    Thread.sleep(forTimeInterval: Double(flag("settle") ?? "") ?? 0.15)
+    Burst.wait(Double(flag("settle") ?? "") ?? 0.15)
     var changed: Bool?
-    if let w = window, let d = Vision.difference(w, first) { changed = d > 0.004 }
+    if let a = first, let b = sample() { changed = Burst.moved(a, b) }
     let burstOut: [String: Any] = ["ok": true, "pressed": pressed, "stopped": stalled, "changed": changed as Any]
     FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: burstOut)) ?? Data())
 

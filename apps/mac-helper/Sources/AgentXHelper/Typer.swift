@@ -90,16 +90,18 @@ enum Typer {
     /// Press a named key with optional modifiers, e.g. cmd+a. `hold` is
     /// how long the key stays down, in seconds: a press and hold (#3457).
     /// Synthetic keys do not repeat while held; a repeat is a key burst.
-    static func press(_ name: String, modifiers: [String] = [], hold: Double = 0.025) -> Bool {
+    /// `pid` sends it to that app instead of to whatever has focus. Waits
+    /// are `Burst.wait`: `Thread.sleep` ran 3-4 times long here.
+    static func press(_ name: String, modifiers: [String] = [], hold: TimeInterval = 0.025, pid: pid_t? = nil) -> Bool {
         guard let code = code(name) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
         var mods = flags(from: modifiers)
         if name.lowercased() == "plus" { mods.insert(.maskShift) }
-        func post(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
+        func post(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags, gap: TimeInterval = 0.012) {
             let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
             e?.flags = flags
-            e?.post(tap: .cghidEventTap)
-            Thread.sleep(forTimeInterval: 0.012)
+            if let pid { e?.postToPid(pid) } else { e?.post(tap: .cghidEventTap) }
+            Burst.wait(gap)
         }
         // The modifiers go down and up as keys of their own: the app
         // switcher waits to see cmd released.
@@ -109,9 +111,8 @@ enum Typer {
         var own = mods
         if functionKeys.contains(code) { own.insert(.maskSecondaryFn) }
         if (123...126).contains(code) { own.insert(.maskNumericPad) }
-        post(code, true, own)
-        Thread.sleep(forTimeInterval: max(0.025, hold))
-        post(code, false, own)
+        post(code, true, own, gap: hold)
+        post(code, false, own, gap: used.isEmpty ? 0 : 0.012)
         for (flag, key) in used.reversed() { held.remove(flag); post(key, false, held) }
         return true
     }
