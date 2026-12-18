@@ -5,6 +5,7 @@ import { join } from "path"
 import { AnnotateOverlay, MAX_SHAPES, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../../src/daemon/computer-api"
 import { HELPER_VERBS } from "../../src/computer-use/contract"
+import { PanelHost } from "../../src/computer-use/panel"
 import type { Presence } from "../../src/voice/presence"
 
 const TREE: ComputerScreen = {
@@ -16,6 +17,7 @@ class FakeAnnotator implements Annotator {
   lines: string[] = []
   shapes: Shape[] = []
   alive = true
+  runs = 1
   private n = 0
   answer: DrawResult | null = null
   async draw(shapes: Shape[], opts: { fade?: number } = {}): Promise<DrawResult> {
@@ -254,5 +256,20 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
     const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); case "$l" in *bad*) echo "{\\"event\\":\\"refused\\",\\"id\\":\\"$id\\"}";; *) echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done`)
     expect(await o.draw([box, { ...box, id: "sun" }])).toEqual({ ids: ["m1", "sun"] })
     expect(await o.draw([box, { ...box, id: "bad" }])).toEqual({ error: expect.stringMatching(/refused mark bad/), ids: ["m2"] })
+  })
+
+  it("a panel drawn by a helper that exited is not up after a later draw restarts it (#3415)", async () => {
+    // Answers every line; exits after the one that carries BYE (an idle exit).
+    const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}"; case "$l" in *BYE*) exit 0;; esac; done`)
+    const p = new PanelHost(() => o)
+    expect(await p.show({ text: "BYE", size: "L", at: "center", seconds: 0 })).toEqual({ error: null })
+    expect(o.runs).toBe(1)
+    for (let i = 0; i < 50 && o.alive; i++) await new Promise((r) => setTimeout(r, 20))
+    expect(o.alive).toBe(false)
+    expect(await o.draw([box])).toEqual({ ids: ["m1"] })
+    expect(o.alive).toBe(true)
+    expect(o.runs).toBe(2)
+    expect(p.up).toBeNull()
+    expect(p.close()).toBe(false)
   })
 })

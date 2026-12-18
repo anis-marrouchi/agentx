@@ -231,6 +231,9 @@ export interface Annotator {
   /** Show the marks to screen capture (a screenshot that asks for them). */
   share(on: boolean): void
   readonly alive: boolean
+  /** How many times the helper has started: a mark drawn under an older
+   *  count went with that helper, even if a new one is up now. */
+  readonly runs: number
   close(): void
 }
 
@@ -259,6 +262,9 @@ export class AnnotateOverlay implements Annotator {
   ) {}
 
   get alive(): boolean { return this.child !== null }
+
+  private started = 0
+  get runs(): number { return this.started }
 
   /** Start it before the first draw, so that draw is not the cold one. */
   warm(): void { this.ensure() }
@@ -318,6 +324,7 @@ export class AnnotateOverlay implements Annotator {
     endRecorded(ANNOTATE_KEY, this.dir)
     const child = spawn(this.helper, ["annotate", "--parent", String(process.pid), "--idle", String(ANNOTATE_IDLE_SECONDS)]) as ChildProcessWithoutNullStreams
     this.child = child
+    this.started++
     const file = join(this.dir, `${ANNOTATE_KEY}.pid`)
     if (child.pid) {
       try { mkdirSync(this.dir, { recursive: true }); writeFileSync(file, String(child.pid)) } catch { /* best effort */ }

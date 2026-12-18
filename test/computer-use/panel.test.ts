@@ -8,6 +8,7 @@ class FakeAnnotator implements Annotator {
   lines: string[] = []
   shapes: Shape[] = []
   alive = true
+  runs = 1
   answer: DrawResult | null = null
   async draw(shapes: Shape[], opts: { fade?: number } = {}): Promise<DrawResult> {
     if (this.answer) return this.answer
@@ -80,6 +81,18 @@ describe("PanelHost", () => {
     expect(p.up).toBeNull()
     expect(await p.resize("bigger")).toEqual({ error: "Nothing is shown. Show text first." })
     expect(p.close()).toBe(false)
+  })
+
+  it("is gone when the helper exited and a later draw restarted it", async () => {
+    const a = new FakeAnnotator()
+    const p = new PanelHost(() => a)
+    await p.show({ text: "Hi", size: "L", at: "center", seconds: 0 })
+    a.alive = false // idle exit
+    a.alive = true; a.runs++ // a later draw or point starts a new helper
+    expect(p.up).toBeNull()
+    expect(p.close()).toBe(false)
+    expect(a.lines.some((l) => l.startsWith("clear"))).toBe(false)
+    expect(await p.resize("bigger")).toEqual({ error: "Nothing is shown. Show text first." })
   })
 
   it("refuses negative seconds", async () => {

@@ -41,15 +41,17 @@ export function stepSize(size: PanelSize, step: PanelStep): PanelSize | null {
 }
 
 export class PanelHost {
-  private shown: (PanelShown & { until: number | null }) | null = null
+  private shown: (PanelShown & { until: number | null; run: number }) | null = null
 
   constructor(private annotator: () => Annotator | undefined, private now: () => number = Date.now) {}
 
   /** What is on screen now; null once closed, timed out, or gone with the
-   *  overlay (it exits after ANNOTATE_IDLE_SECONDS with no draw). */
+   *  overlay (it exits after ANNOTATE_IDLE_SECONDS with no draw), even if a
+   *  later draw has started a new helper since. */
   get up(): PanelShown | null {
     const s = this.shown
-    if (s && ((s.until !== null && this.now() >= s.until) || !this.annotator()?.alive)) this.shown = null
+    const a = s ? this.annotator() : undefined
+    if (s && ((s.until !== null && this.now() >= s.until) || !a?.alive || a.runs !== s.run)) this.shown = null
     if (!this.shown) return null
     const { text, size, at, seconds } = this.shown
     return { text, size, at, seconds }
@@ -63,7 +65,7 @@ export class PanelHost {
     const seconds = Math.min(MAX_PANEL_SECONDS, p.seconds)
     const res = await a.draw([{ kind: "panel", id: PANEL_ID, group: PANEL_ID, text: p.text, size: PANEL_SIZES[p.size], at: p.at }], { fade: seconds })
     if ("error" in res) return { error: res.error }
-    this.shown = { ...p, seconds, until: seconds > 0 ? this.now() + seconds * 1000 : null }
+    this.shown = { ...p, seconds, until: seconds > 0 ? this.now() + seconds * 1000 : null, run: a.runs }
     return { error: null }
   }
 
