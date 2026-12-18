@@ -146,6 +146,12 @@ enum Config {
         return nil
     }()
 
+    /// Keys for the cloud speech-to-text engines (#3536), from the
+    /// environment the app was started with. nil: that engine is skipped.
+    static let openAIKey = env("OPENAI_API_KEY")
+    static let geminiKey = env("GEMINI_API_KEY")
+    static let googleCloudKey = env("GOOGLE_CLOUD_API_KEY")
+
     private static func env(_ k: String) -> String? {
         guard let v = ProcessInfo.processInfo.environment[k], !v.isEmpty else { return nil }
         return v

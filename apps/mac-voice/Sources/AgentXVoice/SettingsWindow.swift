@@ -448,6 +448,9 @@ private struct SpeechTab: View {
                     Picker("Speech to text", selection: binding(\.stt)) {
                         Text("Automatic").tag("auto")
                         Text("ElevenLabs").tag("elevenlabs")
+                        Text("OpenAI").tag("openai")
+                        Text("Gemini").tag("gemini")
+                        Text("Google Cloud").tag("google")
                         Text("On this Mac (Whisper or Parakeet)").tag("local")
                     }
                     Picker("On-this-Mac engine", selection: binding(\.localStt)) {
@@ -470,7 +473,7 @@ private struct SpeechTab: View {
                 } header: {
                     Text("Speech")
                 } footer: {
-                    Text("Automatic uses ElevenLabs when a key is set, and the engine on this Mac otherwise. Parakeet has no Arabic; until its model has downloaded, Whisper answers instead. Voice detection ends a turn when you stop talking, not when the room goes quiet. The default provider is for agents that don't choose their own. All apply to the next question.")
+                    Text("Automatic uses ElevenLabs when a key is set, and the engine on this Mac otherwise. OpenAI, Gemini and Google Cloud send your voice to that service when you pick them by name (keys OPENAI_API_KEY, GEMINI_API_KEY, GOOGLE_CLOUD_API_KEY); with no key, or if it fails, the next engine answers. Parakeet has no Arabic; until its model has downloaded, Whisper answers instead. Voice detection ends a turn when you stop talking, not when the room goes quiet. The default provider is for agents that don't choose their own. All apply to the next question.")
                         .font(.axCaption).foregroundStyle(.secondary)
                 }
             }

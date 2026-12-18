@@ -419,7 +419,7 @@ The settings window writes most of these for you. You can also edit `agentx.json
 | `voice.listener` | not set: "the user" | What agents call you, for example your first name |
 | `voice.pronunciations` | `[]` | How a word is said aloud without changing how it is written. See [Say a word the way it is said](#say-a-word-the-way-it-is-said) |
 | `voice.pointer` | `true` | `false` never draws an agent's pointer and name tag on screen; a lesson is then spoken only |
-| `voice.stt` | `"auto"` | Speech to text: `"auto"`, `"elevenlabs"` or `"local"` |
+| `voice.stt` | `"auto"` | Speech to text: `"auto"`, `"elevenlabs"`, `"openai"`, `"gemini"`, `"google"` or `"local"`. The cloud choices need `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_CLOUD_API_KEY`; with no key, or if the service fails, the next engine answers. `auto` never sends audio to OpenAI, Gemini or Google. Arabic, French and English work in all three |
 | `voice.localStt` | `"mlx-whisper"` | The engine on this Mac: `"mlx-whisper"` or `"parakeet"` |
 | `voice.endOfTurn` | `"vad"` | How a hands-free turn ends: `"vad"` (voice detection) or `"volume"` |
 | `voice.spokenMaxChars` | `500` | Longest answer read aloud, in characters, `300` to `1500`. A longer answer stops at the end of a sentence and says the rest is on screen. The written answer is always shown whole |

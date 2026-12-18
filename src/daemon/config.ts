@@ -3283,9 +3283,11 @@ export const daemonConfigSchema = z.object({
      *  is never drawn, and a lesson is spoken only. */
     pointer: z.boolean().default(true),
     /** AgentX Voice speech to text: "auto" uses ElevenLabs when a key is
-     *  set and the local Whisper otherwise; "elevenlabs" or "local" pick
-     *  one (ElevenLabs still falls back to local when it fails). */
-    stt: z.enum(["auto", "elevenlabs", "local"]).default("auto"),
+     *  set and the local Whisper otherwise; "elevenlabs", "openai", "gemini",
+     *  "google" or "local" pick one (a cloud engine with no key, or one that
+     *  fails, falls back to the rest of the order; only "local" and "auto"
+     *  never send audio to OpenAI or Google). */
+    stt: z.enum(["auto", "elevenlabs", "openai", "gemini", "google", "local"]).default("auto"),
     /** Phone voice input where the daemon has no ffmpeg to measure a
      *  recording's length: refused by default, since the 2 MB cap alone
      *  lets through ~40 minutes of low-bitrate audio. true accepts it. */

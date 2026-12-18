@@ -39,9 +39,19 @@ enum Speech {
 
     /// `engine` is agentx.json's `voice.stt`: "auto" and "elevenlabs" use
     /// ElevenLabs when there is a key, falling back to the local engine;
+    /// "openai", "gemini" and "google" try that service first, then the
+    /// same order (with no key for it, they go straight on);
     /// "local" never sends audio off the Mac. `local` is `voice.localStt`:
     /// "mlx-whisper" or "parakeet".
     static func transcribe(wav: Data, engine: String = "auto", local: String = "mlx-whisper") async throws -> String {
+        if let cloud = cloudSTT(engine) {
+            if let key = cloud.key {
+                do { return try await cloud.run(wav, key) }
+                catch { Log.warn("\(engine) STT failed (\(error.localizedDescription)); trying the next engine") }
+            } else {
+                Log.warn("speech to text is set to \(engine) but its key is not set; trying the next engine")
+            }
+        }
         if engine == "elevenlabs" && Config.elevenLabsKey == nil {
             Log.warn("speech to text is set to ElevenLabs but no key is set; using \(local)")
         }
@@ -51,6 +61,77 @@ enum Speech {
         }
         if local == "parakeet", let text = await LocalSTT.parakeet(wav: wav) { return text }
         return try await mlxWhisper(wav: wav)
+    }
+
+    private static func cloudSTT(_ engine: String) -> (key: String?, run: (Data, String) async throws -> String)? {
+        switch engine {
+        case "openai": return (Config.openAIKey, openAISTT)
+        case "gemini": return (Config.geminiKey, geminiSTT)
+        case "google": return (Config.googleCloudKey, googleSTT)
+        default: return nil
+        }
+    }
+
+    private static func postJSON(_ url: String, key: String?, bearer: String? = nil, body: [String: Any]) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: url)!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let key { req.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
+        if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response, data, "speech-to-text")
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    /// OpenAI gpt-4o-transcribe: detects Arabic, French and English itself.
+    private static func openAISTT(wav: Data, key: String) async throws -> String {
+        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/transcriptions")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let boundary = "agentx-\(UUID().uuidString)"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var body = Data()
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n\(env("AGENTX_OPENAI_STT_MODEL") ?? "gpt-4o-transcribe")\r\n".data(using: .utf8)!)
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
+        body.append(wav)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        req.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response, data, "speech-to-text")
+        guard let text = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["text"] as? String else {
+            throw VoiceError.api("speech-to-text returned no text")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func geminiSTT(wav: Data, key: String) async throws -> String {
+        let prompt = "Transcribe this recording word for word, in the language spoken (Arabic, French or English). Reply with the transcript only. If there is no speech, reply with nothing."
+        let json = try await postJSON(
+            "https://generativelanguage.googleapis.com/v1beta/models/\(env("AGENTX_GEMINI_STT_MODEL") ?? "gemini-2.5-flash"):generateContent",
+            key: key,
+            body: ["contents": [["parts": [["text": prompt], ["inlineData": ["mimeType": "audio/wav", "data": wav.base64EncodedString()]]]]]])
+        let parts = ((json["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+        return parts.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Google Cloud Speech-to-Text, one synchronous call (about a minute
+    /// of audio). English first, with French and Arabic as alternates.
+    private static func googleSTT(wav: Data, key: String) async throws -> String {
+        let json = try await postJSON(
+            "https://speech.googleapis.com/v1/speech:recognize", key: key,
+            body: ["config": ["languageCode": "en-US", "alternativeLanguageCodes": ["fr-FR", "ar-SA"], "enableAutomaticPunctuation": true],
+                   "audio": ["content": wav.base64EncodedString()]])
+        let results = json["results"] as? [[String: Any]] ?? []
+        return results.compactMap { ($0["alternatives"] as? [[String: Any]])?.first?["transcript"] as? String }
+            .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func env(_ k: String) -> String? {
+        guard let v = ProcessInfo.processInfo.environment[k], !v.isEmpty else { return nil }
+        return v
     }
 
     private static func elevenLabsSTT(wav: Data, key: String) async throws -> String {

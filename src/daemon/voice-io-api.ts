@@ -8,7 +8,7 @@ import { sayNumbers } from "@/voice/spoken-numbers"
 import { extractArtifacts } from "@/utils/artifact-sentinel"
 import { elevenLabsSpeed, type VoiceRef } from "@/voice/speaker"
 import {
-  AUDIO_LIMITS, audioExt, checkDurationHeader, elevenLabsScribe, localWhisper, measureSeconds, sttEngines, sttSetupHint,
+  AUDIO_LIMITS, audioExt, checkDurationHeader, measureSeconds, runStt, sttEngines, sttSetupHint,
   tooLongMessage, type SttEngine, type SttHost, type SttSetting,
 } from "@/voice/transcribe"
 import { resolveAgentVoice, voiceRef } from "@/voice/agent-voice"
@@ -134,9 +134,7 @@ async function transcribeIn(dir: string, name: string, audio: Buffer, mime: stri
 function runEngine(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string, deps: VoiceIoDeps): Promise<string> {
   const custom = deps.engines?.[engine]
   if (custom) return custom(file, mime, host, dir)
-  if (engine === "elevenlabs") return elevenLabsScribe(file, mime, host.key!)
-  const bin = engine === "mlx-whisper" ? host.mlx! : host.whisper!
-  return localWhisper(engine, bin, file, host.ffmpeg!, dir)
+  return runStt(engine, file, mime, host, dir)
 }
 
 async function speak(req: IncomingMessage, res: ServerResponse, deps: VoiceIoDeps): Promise<void> {

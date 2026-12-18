@@ -349,7 +349,7 @@ import { DEFAULT_EXCLUDED_APPS } from "@/voice/safety"
 import { createTriageService } from "@/whatsapp-triage/daemon"
 import { handleWacliWebhook, WACLI_WEBHOOK_PATH } from "@/whatsapp-triage/http"
 import type { TriageService } from "@/whatsapp-triage/service"
-import { detectSttHost, findFfmpeg } from "@/voice/transcribe"
+import { cloudSttKeys, detectSttHost, findFfmpeg } from "@/voice/transcribe"
 import { handleVoiceIo, isVoiceIoPath, resolveVoice } from "@/daemon/voice-io-api"
 import { resolveAgentVoice, VoiceIntroTracker, introInstruction, VOICE_MODE_INSTRUCTION, remoteVoiceAppend, voiceForText, voiceRef } from "@/voice/agent-voice"
 import { handleQueue, isQueuePath } from "@/daemon/voice-queue-api"
@@ -7263,7 +7263,7 @@ export class AgentXDaemon {
       if (isVoiceIoPath(path)) {
         await handleVoiceIo(req, res, path, {
           stt: () => this.config.voice.stt,
-          host: () => detectSttHost(elevenLabsKey()),
+          host: () => detectSttHost(elevenLabsKey(), cloudSttKeys(this.config.voice)),
           allowUnmeasured: () => this.config.voice.allowUnmeasured,
           spokenMaxChars: () => this.config.voice.spokenMaxChars,
           pronounce: this.sayAs,
