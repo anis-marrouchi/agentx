@@ -249,7 +249,8 @@ export class GeminiLive {
     if (!id) return
     if (name === "task_news") {
       if (this.news.length && !this.held) { this.answerNews(id); return }
-      if (this.newsCall) this.answerNews(this.newsCall.id)
+      // An older waiting call is answered empty: held news belongs to this one.
+      if (this.newsCall) this.answerNews(this.newsCall.id, true)
       // Its time is up while the person speaks: it is answered on release.
       const timer = setTimeout(() => { if (this.held) this.newsDue = true; else this.answerNews(id) }, NEWS_WAIT_MS)
       timer.unref?.()
@@ -268,9 +269,9 @@ export class GeminiLive {
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
   }
 
-  private answerNews(id: string): void {
+  private answerNews(id: string, empty = false): void {
     if (this.newsCall?.id === id) { clearTimeout(this.newsCall.timer); this.newsCall = null }
-    const result = this.news.length ? newsText(this.news.splice(0)) : "Nothing new yet."
+    const result = !empty && this.news.length ? newsText(this.news.splice(0)) : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
   }
 

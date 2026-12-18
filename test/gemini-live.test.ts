@@ -144,6 +144,22 @@ describe("Gemini Live client", () => {
     g.close()
   })
 
+  it("#3510: a second task_news call while held answers the first empty; the held news waits for release", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    g.hold(true)
+    g.sendText("Step one.")
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+    const out = made.of("function_result")
+    expect(out.find((e) => e.call_id === "n1")).toMatchObject({ result: "Nothing new yet." })
+    expect(out.some((e) => e.call_id === "n2")).toBe(false)
+    g.hold(false)
+    expect(made.of("function_result").find((e) => e.call_id === "n2")).toMatchObject({ result: "Step one." })
+    g.close()
+  })
+
   it("sends silence while the mic is quiet, so the session does not time out", async () => {
     let made!: FakeGemini
     const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
