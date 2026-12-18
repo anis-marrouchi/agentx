@@ -1592,10 +1592,11 @@ export class AgentRegistry {
   }
 
   /** Hot-swap only the admission settings (#3483): the queue reads them from
-   *  this config on every pass, so a /reload that changed them takes effect
-   *  at once, whatever else changed in the file. */
+   *  this config on every pass, and is re-checked now, so a raised cap starts
+   *  waiting runs at once, whatever else changed in the file. */
   setAdmission(next: DaemonConfig["admission"]): void {
     this.config = { ...this.config, admission: next }
+    void this.admission.pump()
   }
 
   /** When the agent's last run started, or undefined when none since boot. */

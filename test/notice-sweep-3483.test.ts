@@ -55,3 +55,82 @@ describe("admission reload (#3483)", () => {
     expect(r.admission.snapshot().caps.maxSessions).toBe(4)
   })
 })
+
+describe("notice sweep after a restart (#3483)", () => {
+  it("reads the last run from stored history when this boot has none", async () => {
+    const { mkdtempSync, rmSync } = await import("fs")
+    const { tmpdir } = await import("os")
+    const { join } = await import("path")
+    const { openDb, closeDb } = await import("../src/storage/sqlite")
+    const { recordTraceStart } = await import("../src/storage/traces")
+    const { AgentXDaemon } = await import("../src/daemon")
+    const dir = mkdtempSync(join(tmpdir(), "agentx-notice-sweep-"))
+    const db = openDb({ path: join(dir, "db.sqlite") })!
+    try {
+      recordTraceStart(db, { agentId: "coo", channel: "a2a", chatId: "x" })
+      const live: Record<string, number> = {}
+      const daemon = Object.assign(Object.create(AgentXDaemon.prototype), {
+        db, log: () => {}, registry: { lastActiveAt: (id: string) => live[id] },
+      })
+      const now = Date.now()
+      const seeded = daemon.noticeLastRun("coo") as number
+      expect(Math.abs(now - seeded)).toBeLessThan(60_000)
+      expect(sweepSkip(seeded, now, 0)).toBeNull()
+      expect(daemon.noticeLastRun("never-ran")).toBeUndefined()
+      live.coo = 42
+      expect(daemon.noticeLastRun("coo")).toBe(42)
+    } finally {
+      closeDb(db)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("admission /reload (#3483)", () => {
+  it("hands changed admission settings to the registry and reports them", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("fs")
+    const { tmpdir } = await import("os")
+    const { join } = await import("path")
+    const { AgentXDaemon } = await import("../src/daemon")
+    const { loadDaemonConfig } = await import("../src/daemon/config")
+    const dir = mkdtempSync(join(tmpdir(), "agentx-admission-reload-"))
+    const prevCwd = process.cwd()
+    process.chdir(dir)
+    try {
+      const path = join(dir, "agentx.json")
+      const raw: Record<string, unknown> = { node: { id: "t", name: "t" }, agents: {}, admission: { maxSessions: 2 } }
+      writeFileSync(path, JSON.stringify(raw))
+      const handed: any[] = []
+      const daemon = Object.assign(Object.create(AgentXDaemon.prototype), {
+        configPath: path,
+        config: loadDaemonConfig(path),
+        log: () => {},
+        hooks: { clear: () => {} },
+        contacts: { size: () => 0, reload: () => ({ count: 0 }) },
+        router: { updateConfig: () => {} },
+        registry: { setAdmission: (a: unknown) => { handed.push(a) } },
+        broadcastSSE: () => {},
+      })
+      expect((await daemon.reload()).applied).toEqual([])
+      raw.admission = { maxSessions: 4 }
+      writeFileSync(path, JSON.stringify(raw))
+      const result = await daemon.reload()
+      expect(result.applied).toEqual(["admission"])
+      expect(handed).toHaveLength(1)
+      expect(handed[0].maxSessions).toBe(4)
+    } finally {
+      process.chdir(prevCwd)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("setAdmission re-checks the queue so a raised cap starts a waiting run", () => {
+    const config = daemonConfigSchema.parse({ node: { id: "t", name: "t" }, agents: {}, admission: { maxSessions: 2 } })
+    const r = new AgentRegistry(config, () => {})
+    let pumped = 0
+    const pump = r.admission.pump.bind(r.admission)
+    r.admission.pump = async () => { pumped++; return pump() }
+    r.setAdmission({ ...config.admission, maxSessions: 4 } as any)
+    expect(pumped).toBe(1)
+  })
+})

@@ -234,8 +234,8 @@ export function formatNotices(list: Notice[], now: number): string {
 export const NOTICE_IDLE_DAYS = 7
 export const NOTICE_IDLE_MS = NOTICE_IDLE_DAYS * 24 * 60 * 60_000
 
-/** May the sweep start a run for this agent now? "idle": no run since
- *  boot or none in NOTICE_IDLE_MS; "tick": one run was already started this
+/** May the sweep start a run for this agent now? "idle": no known
+ *  run (in memory or in stored run history) or none in NOTICE_IDLE_MS; "tick": one run was already started this
  *  sweep tick. null: go ahead. */
 export function sweepSkip(lastActiveAt: number | undefined, now: number, startedThisTick: number): "idle" | "tick" | null {
   if (lastActiveAt === undefined || now - lastActiveAt > NOTICE_IDLE_MS) return "idle"

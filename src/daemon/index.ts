@@ -130,7 +130,7 @@ import { fileMedia } from "@/channels/file-media"
 import { buildScreen } from "@/daemon/screen-api"
 import { getUsageReadMode, loadTodayRollup } from "@/storage/usage-query"
 import { findLeftWork } from "@/agents/resume/work-left"
-import { getTrace, listTraces, cleanupOrphanedTraces, spendByAgentSince, spendByChatSince, takeInterruptedRuns, type InterruptedRun } from "@/storage/traces"
+import { getTrace, lastRunStartedAt, listTraces, cleanupOrphanedTraces, spendByAgentSince, spendByChatSince, takeInterruptedRuns, type InterruptedRun } from "@/storage/traces"
 import { ResumeCoordinator } from "@/agents/resume/coordinator"
 import { SignalService, stopAllReport } from "@/agents/signals/service"
 import { windDownBuilders } from "@/agents/signals/builders"
@@ -2955,6 +2955,20 @@ export class AgentXDaemon {
     })
     cron.setDeliverCallback((jobId, agent, text, runId) =>
       deliverCronResult(wiring, config.crons[jobId]?.notify, { jobId, agent, text, runId }))
+  }
+
+  /** When the agent last ran: this boot's run, else its latest stored run,
+   *  so a restart does not make every agent look idle to the notice sweep
+   *  (#3483). Undefined when neither is known. */
+  private noticeLastRun(agentId: string): number | undefined {
+    const live = this.registry.lastActiveAt(agentId)
+    if (live !== undefined || !this.db) return live
+    try {
+      return lastRunStartedAt(this.db, agentId)
+    } catch (e: any) {
+      this.log(`[notices] ${agentId}: run history not read: ${e?.message ?? e}`)
+      return undefined
+    }
   }
 
   /**
@@ -5986,9 +6000,9 @@ export class AgentXDaemon {
           this.log(`[notices] ${agentId}: not in the config; dropped ${this.registry.notices.drop(agentId)} notice(s)`)
           continue
         }
-        // An agent with no run for NOTICE_IDLE_MS (or none since boot) keeps
-        // its notices for its next wake; one run per tick (#3483).
-        const skip = sweepSkip(this.registry.lastActiveAt(agentId), Date.now(), started)
+        // An agent with no run for NOTICE_IDLE_MS keeps its notices for its
+        // next wake; one run per tick (#3483).
+        const skip = sweepSkip(this.noticeLastRun(agentId), Date.now(), started)
         if (skip) {
           if (skip === "idle" && !this.noticeIdleLogged.has(agentId)) {
             this.noticeIdleLogged.add(agentId)
