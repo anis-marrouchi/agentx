@@ -121,10 +121,13 @@ export async function scrollChecked(
     return { err, moved: shot?.changed !== false }
   }
   let r = await turn(box)
-  // Aimed by us, not by the caller: the middle may be a pane that does not
-  // scroll (a sidebar, a video). Try once more over the left third.
+  // Aimed by us, not by the caller: the middle may be something that does
+  // not scroll (a picture, a video), with the page below it. Try once more
+  // lower down in the same middle column. Never the left side: that is the
+  // sidebar in a two-pane window (Settings, Mail), and a page already at
+  // its end would then scroll the sidebar and report success (#3407).
   if (!r.err && !r.moved && !rect) {
-    r = await turn({ x: box.x, y: box.y + box.height / 4, width: box.width / 3, height: box.height / 2 })
+    r = await turn({ x: box.x + box.width / 4, y: box.y + box.height * 0.6, width: box.width / 2, height: box.height * 0.3 })
   }
   if (r.err) return r.err
   if (!r.moved) return `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
