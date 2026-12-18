@@ -228,7 +228,6 @@ export class LiveSession {
       },
       userSpeech: (words) => {
         this.lastHeardAt = now()
-        this.personSpeaks()
         cutIn()
         // The person speaks again after an answer: that exchange is over.
         if (this.said.trim()) this.keepExchange()
