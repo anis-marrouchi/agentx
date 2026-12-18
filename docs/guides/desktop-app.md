@@ -71,6 +71,20 @@ You do this once per downloaded copy. A copy built on your own Mac by `agentx de
 4. To bring the window back, click the AgentX icon in the top bar and choose **Show AgentX**. On Windows and Ubuntu you can also click the icon once. Choose **Hide AgentX** to put it away again.
 5. To stop the app, choose **Quit AgentX** from the icon's menu.
 
+### The welcome
+
+On a Mac, the orb needs three switches in **System Settings › Privacy & Security**. The **Welcome to AgentX** window walks you through them ([#3512](https://github.com/anis-marrouchi/agentx/issues/3512)). It opens by itself when the app starts while one of the three is still off, until you click **Done**. To open it at any time, click the AgentX icon in the top bar and choose **Welcome…**. Windows and Ubuntu do not have it.
+
+1. Under **Allow three switches**, click **Allow…** on the first switch that is not on yet. The blue button is always the next one to allow.
+   - **Microphone** is for AgentX itself: it hears you only while you hold the orb or the talk key. The first time, macOS asks; click **OK**. After that, **Allow…** opens the Microphone page of System Settings.
+   - **Accessibility** and **Screen Recording** are for **AgentX Helper**, which clicks, types and reads the screen when you ask. **Allow…** makes macOS ask, then opens the right page of System Settings. Turn on **AgentX Helper** there.
+2. Come back to the window. It checks every second, and each switch shows **Allowed** once it is on. You do not need to restart anything.
+3. Click **See it work** to watch a short show on the orb: it reads out, phrase by phrase, how a talk goes. It records nothing, sends nothing and clicks nothing. Tap the orb to put it away early.
+4. Read **What is sent, and to whom**: where your voice, your words, your screen and the answers go.
+5. Click **Done**. Once all three switches are on, **Done** is the blue button and Enter presses it. Escape closes the window without **Done**, so it opens again at the next start while a switch is off.
+
+<!-- Screenshot needed: the Welcome to AgentX window, light and dark, and the orb during See it work. Not captured: the window shows this Mac's own privacy switches and needs a live run of the built app. -->
+
 ### The icon's menu
 
 | Item | What it does |
@@ -88,6 +102,7 @@ You do this once per downloaded copy. A copy built on your own Mac by `agentx de
 | **Open at login** | Starts the app when you log in. macOS and Windows only. On Ubuntu it is greyed out and says **Not available on Linux**. The first time the app starts, the tick copies the system: ticked if AgentX is already in **System Settings › General › Login Items** (Mac) or the startup apps (Windows), unticked if not. After that, the app keeps the system in line with the tick. If the system refuses a change, the tick goes back and the [log file](#log-file) says so. |
 | **Show the window at launch** | Off: the app starts in the top bar only. |
 | **Closing the window** | **Hide to the tray** (the default) or **Quit the app**. |
+| **Welcome…** | macOS only. Opens the [welcome](#the-welcome): the three switches, **See it work**, and what is sent to whom. |
 | **Restart AgentX** | Closes this app and opens it again, for when the window or the orb stops answering. The daemon and the dashboard keep running, and running work goes on. Also in the app menu (macOS: **AgentX › Restart AgentX**; Windows and Ubuntu: **File › Restart AgentX**). The [log file](#log-file) has `restart asked from the menu`, then a new `started:` line. |
 | **AgentX 0.322.0 · 1a2b3c4d · built …** | Which build this app is: the AgentX release, its commit and when it was built. **build not stamped** means it was built before stamps, so it is older than the release. `agentx daemon upgrade` rebuilds the app when a release changes it ([move to a new release](../jobs/restart-safely.md#move-to-a-new-release-mac)). |
 | **Quit AgentX** | Closes the app. The daemon keeps running. |
@@ -130,7 +145,7 @@ A small round orb floats above your other windows, on every desktop, also over f
 - **Global talk key**: on macOS the system asks you to allow AgentX under **Privacy & Security › Accessibility** the first time you turn it on. AgentX looks at that one key only. It does not keep or send any other key. Until you allow it, and on Ubuntu with Wayland, the key works as press once to start and press again to send. The menu says which.
 - On Ubuntu with Wayland, the app runs through XWayland so the orb can stay on top.
 
-The orb, the talk key, the orb sounds and the last three choices are kept in `settings.json` in the app's data folder and survive a restart.
+The orb, the talk key, the orb sounds, the last three choices and whether you clicked **Done** in the welcome are kept in `settings.json` in the app's data folder and survive a restart.
 
 Links to other websites open in your usual browser, not in the app. The app lets only the dashboard's own pages use the microphone. It never lets any page use the camera.
 
@@ -219,6 +234,7 @@ To read it on a Mac:
 - The window shows the Hub with your agents, not a sign-in page.
 - The icon's menu shows **Daemon: running**. If launchd or systemd runs your daemon, it says **(kept by launchd)** or **(kept by systemd)**, and **Stop** is off.
 - After you allow the microphone, the Hub's microphone button records.
+- On a Mac, choose **Welcome…** in the icon's menu: the window lists Microphone, Accessibility and Screen Recording, and each one you turned on says **Allowed**. **See it work** makes the orb read out a short show.
 - The orb floats at the bottom right of the screen. Drag it, quit the app and start it again: it is where you left it.
 - After you ask the orb something, the pill names the agent at the top. Click the name, pick another agent, and ask again: the pill now shows the new name.
 - Ask the orb something of two lines or more. While it answers, press the speech-bubble button next to the agent's name: a one-line summary shows with your full words under it. Press it again: the answer is back.
@@ -241,6 +257,9 @@ To read it on a Mac:
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
+- **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.
+- **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted failed` when the helper did not answer.
+- **The welcome keeps opening at start**: one of the three switches is off. Turn it on, or click **Done** to stop it opening by itself; **Welcome…** in the icon's menu still opens it.
 - **The orb or the window ignores clicks**: choose **Restart AgentX** in the icon's menu. Only the app starts again; the daemon and running work are not touched.
 - **"Invite Nadia" is answered by the agent instead of bringing her in**: the talk runs on Qwen Live, which takes no guests; pick **Claude voice** in Settings › Voice. Or the name was not heard as an agent's: use the name, id or a mention the agent has in its settings. A sentence that goes on after the name (**get Nadia here please**) is not taken as an invite; say just **invite Nadia**.
 - **A guest answers the host but not what you said**: read the guest's `room note: owner N` line for that turn in the daemon log. `owner 0` means none of your words reached its turn since its last one; words said before the guest joined are not passed on, so repeat them once it is in.

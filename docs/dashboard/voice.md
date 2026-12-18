@@ -19,8 +19,8 @@ You need a Mac with Apple Silicon and macOS 14 or newer, a running daemon (the A
    This builds and installs the app into `~/Applications/AgentX Voice.app` and its helper into `~/Applications/AgentX Helper.app`, remembers the daemon address, and starts the app at login. If Apple's command-line tools are missing, it tells you how to install them.
 
    There is only ever one login item. If an earlier install, or `apps/mac-voice/install.sh`, already made one under another `…agentx.voice…` name, the installer keeps that name and points it at the new app, and removes any other login item that starts the voice app. `--dry-run` shows the login item it will use and the ones it will remove. `agentx desktop status`, `start` and `stop` use the same login item.
-3. **Mac:** the **Welcome to AgentX Voice** window opens on first start (see [The welcome window](#the-welcome-window)). Click **Allow…** on each of the three switches it lists: Microphone, Accessibility and Screen Recording.
-4. **Mac:** click **Done** when all three show **Allowed**.
+3. **Mac:** when macOS asks, allow the microphone.
+4. **Mac:** when the helper asks, allow **Accessibility** and **Screen Recording** in System Settings › Privacy & Security. The orb app (`agentx desktop orb`) walks you through these three switches in its welcome: see [The welcome](../guides/desktop-app.md#the-welcome).
 5. **Mac:** click the AgentX icon in the menu bar and pick the agent to talk to (see [Choose who answers](#choose-who-answers)).
 6. Hold **Option–Space**, say a question, then release.
 
@@ -37,21 +37,6 @@ agentx desktop status
 agentx desktop stop
 agentx desktop start
 ```
-
-### The welcome window
-
-The app opens **Welcome to AgentX Voice** on its first start, and again on every start until you click **Done**. To open it later, click the AgentX icon in the menu bar and choose **Welcome…**.
-
-It shows four things:
-
-- **Talk to your Mac**: the talk shortcut, for example "Hold ⌥Space, speak, let go." It follows the shortcut set in the General tab.
-- **Allow three switches**: Microphone, Accessibility and Screen Recording, each with a line on why. **Allow…** asks macOS and opens the right page of System Settings › Privacy & Security. Each switch shows **Allowed** once it is on; the window checks every second, so you do not need to come back and press anything. Screen Recording only takes effect after the app restarts: its **Quit & Reopen** button does that, and the window comes back where you left it. If the helper is not installed, the row says to run `agentx desktop install`.
-- **See it work**: a dry run. The AgentX pointer moves to the menu bar, the Dock, the middle of the screen and back to the button, with a caption at each stop. It needs no key, sends nothing and clicks nothing.
-- **What is sent, and to whom**: your voice, your words, your screen and the answers, and where each one goes.
-
-**Done** is the main button only once all three switches are allowed.
-
-<!-- Screenshot needed: the welcome window and a dry-run stop; stills are in PR #3428's shots branch (shots/3428-welcome), not yet copied into docs/. -->
 
 ### Keep permissions after an update
 
