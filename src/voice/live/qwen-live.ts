@@ -60,6 +60,8 @@ export interface QwenLiveEvents {
   closed?: (reason: string) => void
   /** An error Live sent after the session opened, key masked. */
   error?: (message: string) => void
+  /** A line for the talk's log: what the engine saw that is no error (#3476). */
+  note?: (message: string) => void
 }
 
 /** Why a session could not open, in words a person can act on. */
