@@ -931,6 +931,8 @@ const TOOLS = [
       "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
       "click: target; button right, clicks 2 (double) or modifiers cmd/shift/alt when asked. type: target (the field) and text. " +
       "key: keys like cmd+l, tab, down, pageup, home, end, forwarddelete, f5, cmd+plus, cmd+-, cmd+[. " +
+      "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
+      "It answers 'keys had no effect' when the window did not change (a dialog may be in the way): look before sending more. A click that changed nothing says so in note. " +
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
@@ -961,6 +963,9 @@ const TOOLS = [
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line." },
         keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
+        sequence: { type: "array", items: { type: "string" }, description: "key: several keys in order, like [\"up\", \"right\", \"down\"], sent in one go (up to 50)." },
+        delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },
+        forSeconds: { type: "number", description: "key with sequence: repeat the keys for this long, up to 30 s. It stops early when the window stops changing." },
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. window: where the window goes. drag: where it starts. screenshot: the framed region." },

@@ -84,9 +84,12 @@ enum Typer {
         return f
     }
 
+    /// The key code for a name; nil when the key is unknown.
+    static func code(_ name: String) -> CGKeyCode? { keyCodes[name.lowercased()] ?? letterCode(name) }
+
     /// Press a named key with optional modifiers, e.g. cmd+a.
     static func press(_ name: String, modifiers: [String] = []) -> Bool {
-        guard let code = keyCodes[name.lowercased()] ?? letterCode(name) else { return false }
+        guard let code = code(name) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
         var mods = flags(from: modifiers)
         if name.lowercased() == "plus" { mods.insert(.maskShift) }

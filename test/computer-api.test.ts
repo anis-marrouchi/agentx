@@ -39,6 +39,7 @@ function setup(over: Partial<ComputerDeps> & { allow?: boolean; floor?: string |
     open: async (t) => { pressed.push(`open ${t}`); return { opened: t, error: null } },
     press: async (s) => {
       if (s.action === "key") pressed.push(`key ${s.keys}`)
+      else if (s.action === "keys") pressed.push(`keys ${s.keys.join(",")} ${s.delayMs}ms${s.forMs ? ` for ${s.forMs}` : ""}`)
       else if (s.action === "hover") pressed.push(s.rect ? `hover @${s.rect.x},${s.rect.y}` : `hover by ${s.dx},${s.dy}`)
       else pressed.push([s.action, s.label, s.text, s.modifiers?.join("+"), s.button, s.clicks && `x${s.clicks}`].filter(Boolean).join(" "))
       return { error: null }
@@ -611,5 +612,47 @@ describe("words inside a longer text (#3475)", () => {
     expect(r.status).toBe(200)
     const p = await s.call({ action: "point", target: "pick a voice for calls" })
     expect((p.body as any).pointed.rect).toEqual(prose.rect)
+  })
+})
+
+describe("key bursts and honest clicks (Skydive 2048 run, 12-17)", () => {
+  it("sends a sequence in one press, 60 ms apart by default, repeated when asked", async () => {
+    const s = setup({ allow: true })
+    const r = await s.call({ action: "key", sequence: ["up", "Right", "down", "left"] })
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, pressed: 4, keys: ["up", "right", "down", "left"] })
+    expect(s.pressed).toEqual(["keys up,right,down,left 60ms"])
+    await s.call({ action: "key", sequence: "up, left", delayMs: 40, forSeconds: 10 })
+    expect(s.pressed[1]).toBe("keys up,left 40ms for 10000")
+  })
+
+  it("checks every key of a burst like a single key, and caps it", async () => {
+    const s = setup({ allow: true })
+    expect((await s.call({ action: "key", sequence: ["up", "return"] })).status).toBe(409)
+    expect((await s.call({ action: "key", sequence: ["up", "cmd+tab"] })).status).toBe(409)
+    expect((await s.call({ action: "key", sequence: ["up", "hyper+k"] })).status).toBe(400)
+    expect((await s.call({ action: "key", sequence: Array(51).fill("up") })).status).toBe(400)
+    expect((await s.call({ action: "key", sequence: ["up"], forSeconds: 31 })).status).toBe(400)
+    expect((await s.call({ action: "key", sequence: ["up"], delayMs: 5 })).status).toBe(400)
+    expect((await s.call({ action: "key", sequence: [] })).status).toBe(400)
+    expect(s.pressed).toEqual([])
+  })
+
+  it("says the keys had no effect when the window did not change", async () => {
+    const s = setup({ allow: true, press: async () => ({ error: null, changed: false, pressed: 4 }) })
+    const r = await s.call({ action: "key", sequence: ["up", "down"] })
+    expect(r.body).toMatchObject({ ok: false })
+    expect((r.body as any).error).toMatch(/^keys had no effect: nothing in the window changed after 4 keys/)
+    const t = setup({ allow: true, press: async () => ({ error: null, changed: true, pressed: 70, stopped: true }) })
+    expect(((await t.call({ action: "key", sequence: ["up"], forSeconds: 10 })).body as any).error).toMatch(/^keys stopped having an effect.* after 70 keys/)
+  })
+
+  it("a click that changed nothing says so instead of a plain clicked", async () => {
+    const s = setup({ allow: true, press: async () => ({ error: null, changed: false }) })
+    const r = await s.call({ action: "click", target: "People" })
+    expect(r.body).toMatchObject({ ok: true, clicked: { label: "People" }, changed: false })
+    expect((r.body as any).note).toMatch(/nothing in the window changed/)
+    const t = setup({ allow: true, press: async () => ({ error: null, changed: true }) })
+    expect((await t.call({ action: "click", target: "People" })).body).not.toHaveProperty("note")
   })
 })

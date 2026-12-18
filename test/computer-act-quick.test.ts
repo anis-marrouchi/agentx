@@ -36,3 +36,18 @@ describe("act: how the real mouse reaches a click (#3410)", () => {
     expect(point.slice(-2)).toEqual(["--hold", "0.3"])
   })
 })
+
+describe("act: key bursts and the click's own check (Skydive 2048 run, 12-17)", () => {
+  it("sends a burst through one helper call and reads back what it did", async () => {
+    const seen: string[][] = []
+    const act = actWith(async (argv) => { seen.push(argv); return { error: null, out: { ok: true, pressed: 120, stopped: false, changed: true } } }, true)
+    const r = await act({ action: "keys", keys: ["up", "cmd+z"], delayMs: 60, forMs: 5000 })
+    expect(seen).toEqual([["keys", "--names", "up,cmd+z", "--delay", "60", "--for", "5"]])
+    expect(r).toEqual({ error: null, changed: true, pressed: 120, stopped: false })
+  })
+
+  it("passes on whether a click changed the window", async () => {
+    const act = actWith(async (argv) => argv[0] === "click" ? { error: null, out: { ok: true, clicked: true, changed: false } } : null, true)
+    expect(await act(step)).toEqual({ error: null, changed: false })
+  })
+})

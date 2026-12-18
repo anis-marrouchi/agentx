@@ -258,6 +258,52 @@ case "key":
     pressing?.close(after: 0.35)
     FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
 
+case "keys":
+    // A burst of keys in one process (Skydive 2048 run, 12-17): a new
+    // helper per key cost ~200 ms each. --names "up,left,cmd+z" in order,
+    // --delay ms between presses, --for seconds repeats the list until
+    // then. The front window is compared before and after, and a timed
+    // burst stops early when a stretch of it changed nothing: a dialog
+    // swallowing the keys (it once ate 315 of them).
+    guard let list = flag("names"), !list.isEmpty else { fail("keys needs --names, like up,left,down") }
+    let steps = list.split(separator: ",").map { s -> (name: String, mods: [String]) in
+        var parts = s.split(separator: "+").map(String.init)
+        let name = parts.popLast() ?? ""
+        return (name, parts)
+    }
+    if let bad = steps.first(where: { Typer.code($0.name) == nil }) { fail("unknown key \"\(bad.name)\"") }
+    if !args.contains("--force"), steps.contains(where: { ["return", "enter"].contains($0.name.lowercased()) }),
+       let f = Focus.current(), f.publishRisk {
+        fail("refusing to press return: focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
+    }
+    let delay = max(0.02, min(1.0, (Double(flag("delay") ?? "") ?? 60) / 1000))
+    let until = Double(flag("for") ?? "").map { ProcessInfo.processInfo.systemUptime + min($0, 30) }
+    let cap = min(Int(flag("max") ?? "") ?? 500, 500)
+    let window = OCR.focusedWindowFrame()
+    let shot = { window.flatMap { Vision.snapshot($0) } }
+    let first = shot()
+    var last = first, checked = ProcessInfo.processInfo.systemUptime
+    var pressed = 0, stalled = false
+    burst: repeat {
+        for s in steps {
+            if pressed >= cap { break burst }
+            if let u = until, ProcessInfo.processInfo.systemUptime >= u { break burst }
+            _ = Typer.press(s.name, modifiers: s.mods)
+            pressed += 1
+            Thread.sleep(forTimeInterval: delay)
+        }
+        // Every 2 s of a timed burst: did that stretch move anything?
+        if until != nil, let w = window, ProcessInfo.processInfo.systemUptime - checked >= 2 {
+            if let d = Vision.difference(w, last), d <= 0.004 { stalled = true; break burst }
+            last = shot(); checked = ProcessInfo.processInfo.systemUptime
+        }
+    } while until != nil
+    Thread.sleep(forTimeInterval: Double(flag("settle") ?? "") ?? 0.15)
+    var changed: Bool?
+    if let w = window, let d = Vision.difference(w, first) { changed = d > 0.004 }
+    let burstOut: [String: Any] = ["ok": true, "pressed": pressed, "stopped": stalled, "changed": changed as Any]
+    FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: burstOut)) ?? Data())
+
 case "click":
     // Clicks where the cursor already is, so a caller must point first.
     // Deliberately not folded into `point`: locating something should
@@ -292,6 +338,10 @@ case "click":
         patch = CGRect(x: p.x - 90, y: p.y - 60, width: 180, height: 120)
         beforeShot = Vision.snapshot(patch)
     }
+    // And the whole front window: a "Play Again" that restarts nothing
+    // leaves both the same (Skydive 2048 run, 12-17).
+    let clickWindow = OCR.focusedWindowFrame()
+    let windowBefore = clickWindow.flatMap { Vision.snapshot($0) }
 
     Typer.click(button: flag("button") ?? "left",
                 clicks: Int(flag("clicks") ?? "1") ?? 1,
@@ -305,6 +355,9 @@ case "click":
         // a button state or a menu opening, high enough to ignore a
         // blinking caret.
         changed = diff > 0.015
+    }
+    if changed != true, let w = clickWindow, let d = Vision.difference(w, windowBefore) {
+        changed = d > 0.004
     }
     let payload: [String: Any] = [
         "ok": true, "clicked": true,

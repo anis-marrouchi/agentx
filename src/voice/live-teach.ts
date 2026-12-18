@@ -45,6 +45,11 @@ export interface ScreenView {
   rectOf(id: number): Rect | null
 }
 
+/** How an action went. `changed`: did the front window change after a
+ *  click or keys (null: could not be told). `pressed`: keys sent, and
+ *  `stopped` when a burst stopped early because nothing moved. */
+export interface ActResult { error: string | null; changed?: boolean | null; pressed?: number; stopped?: boolean }
+
 export interface TeachDeps {
   readScreen(): Promise<ScreenView>
   presence: Presence
@@ -59,10 +64,12 @@ export interface TeachDeps {
   act(step:
     | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; button?: "right"; clicks?: number; modifiers?: string[] }
     | { action: "key"; keys: string }
+    /** Several keys in one go, repeated for `forMs` when given. */
+    | { action: "keys"; keys: string[]; delayMs: number; forMs?: number }
     /** The real pointer, onto a rect or by so many points (#3457). */
     | { action: "hover"; rect?: Rect; dx?: number; dy?: number }
     | { action: "scroll"; text: string; rect: Rect | null }
-    | { action: "open"; target: string }): Promise<{ error: string | null }>
+    | { action: "open"; target: string }): Promise<ActResult>
   /** A model's second look at a step the fixed words let through; it can
    *  only ask for a confirmation. Default: the screen-risk seat. */
   risky?(input: ScreenRiskInput): Promise<boolean>
