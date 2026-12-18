@@ -22,6 +22,7 @@ import { applyConfigMutation, findConfigPath } from "@/daemon/config-mutator"
 import { presenceLook } from "@/voice/presence"
 import { ORB_PALETTES, VOICE_ANIMATIONS, VOICE_LOOKS, VOICE_READY_SOUNDS, agentPalette, type VoiceAnimations, type VoiceLook, type VoiceReadySound } from "@/voice/orb-palettes"
 import { resolveAgentVoice, voiceRef, label } from "@/voice/agent-voice"
+import { STT_SETTINGS, type SttSetting } from "@/voice/transcribe"
 import type { SystemVoice } from "@/voice/system-voices"
 import type { VoiceRef } from "@/voice/speaker"
 import { DEFAULT_HOTKEYS, describeHotkey, parseHotkey } from "@/voice/hotkey"
@@ -58,7 +59,7 @@ export interface AgentVoicePatch {
 export interface VoiceSettingsPatch {
   general?: {
     provider?: Provider
-    stt?: "auto" | "elevenlabs" | "local"
+    stt?: SttSetting
     localStt?: LocalStt
     endOfTurn?: EndOfTurn
     hotkeys?: { talk?: string; stop?: string; paste?: string }
@@ -99,7 +100,7 @@ export interface VoiceSettingsView {
   general: {
     provider: Provider
     fallback: "system" | "none"
-    stt: "auto" | "elevenlabs" | "local"
+    stt: SttSetting
     localStt: LocalStt
     endOfTurn: EndOfTurn
     hotkeys: { talk: string; stop: string; paste: string }
@@ -257,7 +258,7 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   const g = patch.general ?? {}
   for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
-  if (g.stt !== undefined && !["auto", "elevenlabs", "local"].includes(g.stt)) err("general.stt", "Speech to text must be auto, elevenlabs or local")
+  if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
   if (g.endOfTurn !== undefined && !["vad", "volume"].includes(g.endOfTurn)) err("general.endOfTurn", "The end of a turn must be vad or volume")
   if (g.look !== undefined && !VOICE_LOOKS.includes(g.look)) err("general.look", `The assistant is shown as ${VOICE_LOOKS.join(" or ")}`)

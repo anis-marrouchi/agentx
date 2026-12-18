@@ -14,8 +14,14 @@ import { basename, delimiter, dirname, extname, join } from "path"
 // Nothing here logs audio, a transcript or a file path; only which engine ran
 // and why one failed.
 
-export type SttSetting = "auto" | "elevenlabs" | "local"
-export type SttEngine = "elevenlabs" | "mlx-whisper" | "whisper"
+export type CloudStt = "openai" | "gemini" | "google"
+export type SttSetting = "auto" | "elevenlabs" | "local" | CloudStt
+export type SttEngine = "elevenlabs" | CloudStt | "mlx-whisper" | "whisper"
+
+/** The settings a person can pick, in the order the Mac app lists them. */
+export const STT_SETTINGS: readonly SttSetting[] = ["auto", "elevenlabs", "openai", "gemini", "google", "local"]
+const CLOUD_STT: readonly CloudStt[] = ["openai", "gemini", "google"]
+const isCloud = (s: string): s is CloudStt => (CLOUD_STT as readonly string[]).includes(s)
 
 /** Bounds on one recording, checked by the dashboard and by the daemon.
  *  The phone records at `bitsPerSecond`, so 2 minutes is under 1 MB; the
@@ -59,12 +65,19 @@ export interface SttHost {
   mlx: string | null
   whisper: string | null
   ffmpeg: string | null
+  /** Keys for the cloud engines a person can pick (OPENAI_API_KEY,
+   *  GEMINI_API_KEY, GOOGLE_CLOUD_API_KEY). */
+  cloud?: Partial<Record<CloudStt, string>>
 }
 
-/** The engines to try, in order. Empty: voice input is not set up here. */
+/** The engines to try, in order. Empty: voice input is not set up here.
+ *  A cloud engine runs only when picked by name (auto never sends audio to
+ *  OpenAI or Google); with its key missing it is skipped, and the rest of
+ *  the order answers. */
 export function sttEngines(setting: SttSetting, host: SttHost): SttEngine[] {
   const out: SttEngine[] = []
-  if (setting !== "local" && host.key) out.push("elevenlabs")
+  if (isCloud(setting) && host.cloud?.[setting]) out.push(setting)
+  if ((setting === "auto" || setting === "elevenlabs" || isCloud(setting)) && host.key) out.push("elevenlabs")
   if (host.ffmpeg) {
     if (host.mlx) out.push("mlx-whisper")
     else if (host.whisper) out.push("whisper")
@@ -74,6 +87,10 @@ export function sttEngines(setting: SttSetting, host: SttHost): SttEngine[] {
 
 /** Why voice input can't work on this computer, in words for the phone. */
 export function sttSetupHint(setting: SttSetting, host: SttHost): string {
+  if (isCloud(setting) && !host.cloud?.[setting]) {
+    const env = { openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", google: "GOOGLE_CLOUD_API_KEY" }[setting]
+    return `Speech to text is set to ${setting}, and this computer has no ${env}. Add it, or pick another engine.`
+  }
   if (setting === "local" && host.key && !host.ffmpeg) return "Speech to text is set to local, and this computer has no ffmpeg."
   if ((host.mlx || host.whisper) && !host.ffmpeg) return "This computer has Whisper but no ffmpeg to read the recording."
   return "Add an ElevenLabs key on this computer, or install mlx-whisper and ffmpeg."
@@ -91,9 +108,10 @@ export function findBinary(name: string, explicit?: string | null, pathEnv = pro
   return null
 }
 
-export function detectSttHost(key: string | null): SttHost {
+export function detectSttHost(key: string | null, cloud: SttHost["cloud"] = {}): SttHost {
   return {
     key,
+    cloud,
     mlx: findBinary("mlx_whisper", process.env.AGENTX_MLX_WHISPER),
     whisper: findBinary("whisper", process.env.AGENTX_WHISPER),
     ffmpeg: findFfmpeg(),
@@ -135,6 +153,89 @@ export async function elevenLabsScribe(file: string, mime: string, key: string, 
   const j = await r.json() as { text?: unknown }
   if (typeof j.text !== "string") throw new Error("ElevenLabs returned no text")
   return j.text.trim()
+}
+
+/** The cloud keys this computer has: the key agentx.json holds (when it is
+ *  the key itself, not a "${NAME}" reference), else the usual .env name. */
+export function cloudSttKeys(voice?: { providers?: Record<string, { apiKey?: string } | undefined> }, env: NodeJS.ProcessEnv = process.env): NonNullable<SttHost["cloud"]> {
+  const pick = (id: "openai" | "gemini", name: string) => {
+    const v = voice?.providers?.[id]?.apiKey
+    return (v && !/^\$\{.*\}$/.test(v) ? v : env[name]) || undefined
+  }
+  const out: NonNullable<SttHost["cloud"]> = {}
+  const openai = pick("openai", "OPENAI_API_KEY"), gemini = pick("gemini", "GEMINI_API_KEY"), google = env.GOOGLE_CLOUD_API_KEY || undefined
+  if (openai) out.openai = openai
+  if (gemini) out.gemini = gemini
+  if (google) out.google = google
+  return out
+}
+
+const b64 = (file: string) => readFileSync(file).toString("base64")
+
+/** OpenAI: gpt-4o-transcribe by default, whisper-1 with AGENTX_OPENAI_STT_MODEL.
+ *  It detects the language itself (Arabic, French and English included). */
+export async function openaiTranscribe(file: string, mime: string, key: string, signal?: AbortSignal): Promise<string> {
+  const fd = new FormData()
+  fd.set("model", process.env.AGENTX_OPENAI_STT_MODEL || "gpt-4o-transcribe")
+  fd.set("file", new Blob([readFileSync(file)], { type: mime }), basename(file))
+  const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd, signal: signal ?? AbortSignal.timeout(60_000),
+  })
+  if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)
+  const j = await r.json() as { text?: unknown }
+  if (typeof j.text !== "string") throw new Error("OpenAI returned no text")
+  return j.text.trim()
+}
+
+/** Gemini hears the recording as it is and is asked for the words only. */
+export async function geminiTranscribe(file: string, mime: string, key: string, signal?: AbortSignal): Promise<string> {
+  const model = process.env.AGENTX_GEMINI_STT_MODEL || "gemini-2.5-flash"
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [
+      { text: "Transcribe this recording word for word, in the language spoken (Arabic, French or English). Reply with the transcript only. If there is no speech, reply with nothing." },
+      { inlineData: { mimeType: mime.split(";")[0].trim(), data: b64(file) } },
+    ] }] }),
+    signal: signal ?? AbortSignal.timeout(60_000),
+  })
+  if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)
+  const j = await r.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }> }
+  const parts = j.candidates?.[0]?.content?.parts ?? []
+  return parts.map((p) => (typeof p.text === "string" ? p.text : "")).join("").trim()
+}
+
+const GOOGLE_ENCODING: Record<string, string> = { webm: "WEBM_OPUS", ogg: "OGG_OPUS", mp3: "MP3" }
+
+/** Google Cloud Speech-to-Text, one synchronous call (about a minute of
+ *  audio at most). English is tried with French and Arabic as alternates.
+ *  It reads webm, ogg, mp3 and wav; an iPhone's m4a is refused here and the
+ *  next engine answers. */
+export async function googleTranscribe(file: string, mime: string, key: string, signal?: AbortSignal): Promise<string> {
+  const ext = AUDIO_TYPES[mime.split(";")[0].trim().toLowerCase()]
+  if (ext !== "wav" && !GOOGLE_ENCODING[ext ?? ""]) throw new Error(`Google Speech-to-Text does not read ${ext ?? "this"} recordings`)
+  const config: Record<string, unknown> = {
+    languageCode: "en-US", alternativeLanguageCodes: ["fr-FR", "ar-SA"], enableAutomaticPunctuation: true,
+    ...(ext !== "wav" ? { encoding: GOOGLE_ENCODING[ext!], ...(ext === "mp3" ? { sampleRateHertz: 44100 } : {}) } : {}),
+  }
+  const r = await fetch("https://speech.googleapis.com/v1/speech:recognize", {
+    method: "POST",
+    headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+    body: JSON.stringify({ config, audio: { content: b64(file) } }),
+    signal: signal ?? AbortSignal.timeout(60_000),
+  })
+  if (!r.ok) throw new Error(`Google ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`)
+  const j = await r.json() as { results?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> }
+  return (j.results ?? []).map((x) => (typeof x.alternatives?.[0]?.transcript === "string" ? x.alternatives[0].transcript : "")).join(" ").trim()
+}
+
+/** Runs one engine on a recording. The one place that knows how. */
+export function runStt(engine: SttEngine, file: string, mime: string, host: SttHost, dir: string): Promise<string> {
+  if (engine === "elevenlabs") return elevenLabsScribe(file, mime, host.key!)
+  if (engine === "openai") return openaiTranscribe(file, mime, host.cloud!.openai!)
+  if (engine === "gemini") return geminiTranscribe(file, mime, host.cloud!.gemini!)
+  if (engine === "google") return googleTranscribe(file, mime, host.cloud!.google!)
+  return localWhisper(engine, engine === "mlx-whisper" ? host.mlx! : host.whisper!, file, host.ffmpeg!, dir)
 }
 
 /** A Whisper CLI on this computer. Both write <name>.txt into `outDir`;

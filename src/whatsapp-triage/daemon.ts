@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3"
 import { dirname } from "path"
 import { elevenLabsKey } from "@/voice/speaker"
-import { detectSttHost, elevenLabsScribe, localWhisper, sttEngines, type SttSetting } from "@/voice/transcribe"
+import { cloudSttKeys, detectSttHost, runStt, sttEngines, type SttSetting } from "@/voice/transcribe"
 import type { WhatsappTriageConfig } from "./config"
 import { sendWithWacli } from "./drafts"
 import { mediaDescriber } from "./media"
@@ -13,12 +13,10 @@ import { TriageStore } from "./store"
 /** Voice note to words with the engines voice input uses, or null. */
 export function transcriber(setting: () => SttSetting, log: (m: string) => void) {
   return async (file: string, mime: string): Promise<string | null> => {
-    const host = detectSttHost(elevenLabsKey())
+    const host = detectSttHost(elevenLabsKey(), cloudSttKeys())
     for (const engine of sttEngines(setting(), host)) {
       try {
-        return engine === "elevenlabs"
-          ? await elevenLabsScribe(file, mime, host.key!)
-          : await localWhisper(engine, engine === "mlx-whisper" ? host.mlx! : host.whisper!, file, host.ffmpeg!, dirname(file))
+        return await runStt(engine, file, mime, host, dirname(file))
       } catch (e: any) {
         log(`[whatsapp-triage] ${engine} transcription failed: ${String(e?.message ?? e).split("\n")[0]}`)
       }
