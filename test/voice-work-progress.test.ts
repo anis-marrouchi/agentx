@@ -257,6 +257,58 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     s.stop("close_requested")
   })
 
+  it("#3510: the talk ends while a result is held: the answer reaches the owner another way, a relayed call rings instead", async () => {
+    for (const how of ["stop", "drop"] as const) {
+      let made!: FakeGemini
+      let t = 1_000
+      const delivered: string[] = []
+      const relayed: boolean[] = []
+      let finish: (a: string) => void = () => {}
+      let on!: { onProgress?: (p: WorkProgress) => void }
+      const s = new LiveSession(new FakeOrb(), {
+        gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, agent: "pm-agent", usage: usage(), log: () => {},
+        ask: async () => "",
+        askStream: (_a, _m, o) => { on = o; return new Promise((r) => { finish = r }) },
+        deliver: (_a, text) => delivered.push(text),
+        ws: () => (made = new FakeGemini()), now: () => t,
+      })
+      expect(await s.start()).toBe(true)
+      made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "fix the build" } })
+      await until(() => !!on)
+      // The person has the floor: the answer and a call from another run wait.
+      made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "wait, what" })
+      finish("The build is green.")
+      expect(s.relay("Another run wants you.", (said) => relayed.push(said))).toBe(true)
+      await wait(150)
+      expect(made.results("c1")).toHaveLength(0)
+      expect(relayed).toEqual([])
+      // The talk ends inside the hold: nothing held is lost.
+      if (how === "stop") s.stop("close_requested")
+      else made.close()
+      await until(() => !s.open)
+      expect(delivered, how).toEqual(["The build is green."])
+      expect(relayed, how).toEqual([false])
+    }
+  })
+
+  it("#3510: a cut-in drops audio still playing though it arrived earlier, so the turn does not wait it out", async () => {
+    let made!: FakeGemini
+    let t = 1_000
+    const orb = new FakeOrb()
+    const s = new LiveSession(orb, {
+      gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, agent: "pm-agent", usage: usage(), log: () => {},
+      ask: async () => "", ws: () => (made = new FakeGemini()), now: () => t,
+    })
+    expect(await s.start()).toBe(true)
+    // 10 s of speech arrives at once, faster than it plays.
+    made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480_000).toString("base64") })
+    t += 2_000
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "stop" })
+    expect(orb.events.filter((e) => e.type === "flush")).toHaveLength(1)
+    expect((s as any).playsUntil).toBe(t)
+    s.stop("close_requested")
+  })
+
   it("Qwen gets no step stream: its first sentence already goes at once", async () => {
     const { QwenLive } = await import("../src/voice/live/qwen-live")
     expect("sendProgress" in QwenLive.prototype).toBe(false)

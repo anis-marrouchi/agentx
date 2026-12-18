@@ -204,6 +204,12 @@ export class GeminiLive {
     return counts
   }
 
+  /** Results still held when the talk ends: never sent to the voice, so
+   *  the session hands them on another way (#3510). */
+  takeHeld(): string[] {
+    return this.heldResults.splice(0).map((r) => r.content)
+  }
+
   close(): void {
     if (!this.ws) return
     this.closedReason ??= "close_requested"
