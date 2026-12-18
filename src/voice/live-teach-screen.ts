@@ -70,7 +70,8 @@ export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => 
       const parts = step.keys.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean)
       const name = parts.pop()
       if (!name) return { error: `no key in "${step.keys}"` }
-      return { error: await run(["hold", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : []), ...secs]) }
+      const r = replyOf(await call(["hold", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : []), ...secs]))
+      return { error: r.error, changed: changedOf(r.out) }
     }
     if (!step.rect) return { error: "hold needs a key or a place" }
     const r = step.rect

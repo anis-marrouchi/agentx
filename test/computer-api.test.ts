@@ -733,6 +733,15 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
     expect(s.pressed).toEqual(["hold shift+a 2s"])
   })
 
+  it("says a held key had no effect when the window did not change (#3410)", async () => {
+    const s = setup({ allow: true, press: async () => ({ error: null, changed: false }) })
+    const r = await s.call({ action: "hold", keys: "down", seconds: 2 })
+    expect(r.body).toMatchObject({ ok: false })
+    expect((r.body as any).error).toMatch(/^hold had no effect: nothing in the window changed while down was held for 2 s/)
+    const t = setup({ allow: true, press: async () => ({ error: null, changed: null }) })
+    expect((await t.call({ action: "hold", keys: "down" })).body).toMatchObject({ ok: true })
+  })
+
   it("holds the mouse on a found target, checked as a click is", async () => {
     const s = setup({ allow: true })
     expect((await s.call({ action: "hold" })).status).toBe(400)

@@ -58,6 +58,21 @@ enum Target {
         return Resolved(app: app, axApp: axApp, window: matching(axApp, below.bounds), underOrb: true)
     }
 
+    /// Where keys go, for `keys` and a held key. When the AgentX orb holds
+    /// focus (its Mute button after a talk turn, 2026-12-18), keys sent to
+    /// focus hit the orb: hand focus back to the window under it and give
+    /// its app's pid, so the keys are posted to that app directly. `frame`
+    /// is the window to compare before and after.
+    static func forKeys() -> (pid: pid_t?, frame: CGRect?) {
+        guard let t = resolve() else { return (nil, nil) }
+        var pid: pid_t?
+        if t.underOrb {
+            AXUIElementSetAttributeValue(t.axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            pid = t.app.processIdentifier
+        }
+        return (pid, t.window.flatMap { frame($0) })
+    }
+
     static func frame(_ window: AXUIElement) -> CGRect? {
         var posRef: CFTypeRef?, sizeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,

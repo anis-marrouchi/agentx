@@ -304,16 +304,8 @@ case "keys":
     let until = Double(flag("for") ?? "").map { clock() + min($0, 30) }
     // 30 s at the shortest delay (20 ms).
     let cap = min(Int(flag("max") ?? "") ?? 1500, 1500)
-    // When the AgentX orb holds focus (its Mute button after a talk turn,
-    // 2026-12-18), keys sent to focus hit the orb. Hand focus back to the
-    // window under it, and send the keys to that app directly.
-    let target = Target.resolve()
-    var pid: pid_t?
-    if let t = target, t.underOrb {
-        AXUIElementSetAttributeValue(t.axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-        pid = t.app.processIdentifier
-    }
-    let window = target?.window.flatMap { Target.frame($0) }
+    // Past the orb, if it holds focus: see Target.forKeys.
+    let (pid, window) = Target.forKeys()
     let sample = { window.flatMap { Vision.quickGrid($0) } }
     let first = sample()
     var last = first, sampled = clock()
@@ -434,10 +426,20 @@ case "hold":
            let f = Focus.current(), f.publishRisk {
             fail("refusing to hold \(name): focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
         }
+        guard Typer.code(name) != nil else { fail("unknown key \"\(name)\"") }
+        // As a key burst (#3410, 2026-12-18): past the orb, and the window
+        // compared before and after, so a hold that moved nothing says so.
+        let (pid, window) = Target.forKeys()
+        let sample = { window.flatMap { Vision.quickGrid($0) } }
+        let first = sample()
         let holding = args.contains("--quiet") ? nil : Pointer.chip("Holding " + (mods + [name]).joined(separator: " + "))
-        guard Typer.press(name, modifiers: mods, hold: seconds) else { holding?.close(); fail("unknown key \"\(name)\"") }
+        _ = Typer.press(name, modifiers: mods, hold: seconds, pid: pid)
         holding?.close(after: 0.2)
-        FileHandle.standardOutput.write(#"{"ok":true,"held":true}"#.data(using: .utf8)!)
+        Burst.wait(Double(flag("settle") ?? "") ?? 0.15)
+        var changed: Bool?
+        if let a = first, let b = sample() { changed = Burst.moved(a, b) }
+        let holdOut: [String: Any] = ["ok": true, "held": true, "changed": changed as Any]
+        FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: holdOut)) ?? Data())
     } else {
         let button = flag("button") ?? "left"
         guard ["left", "right"].contains(button) else { fail("hold needs --name (a key) or --button left|right") }
