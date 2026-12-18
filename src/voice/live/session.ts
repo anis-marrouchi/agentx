@@ -210,13 +210,16 @@ export class LiveSession {
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
         this.partSentAt = 0
       },
-      userSpeech: (words) => {
-        this.lastHeardAt = now()
+      userSpeech: (words, standIn) => {
+        // Stand-in words (no final ones came) are not a new turn of the person:
+        // the voice is already answering, so no cut-in or exchange reset, and
+        // the time is that of their last interim words, not of the answer.
+        this.lastHeardAt = standIn?.heardAt ?? now()
         // The end of the person's speech, as the clock of every hop after it (#3476).
         this.d.log(`[voice-live] ${this.id} heard "${clipLog(words)}" at +${this.lastHeardAt - this.startedAt}ms into the talk`)
-        cutIn()
+        if (!standIn) cutIn()
         // The person speaks again after an answer: that exchange is over.
-        if (this.said.trim()) this.keepExchange()
+        if (!standIn && this.said.trim()) this.keepExchange()
         this.heard += words
         // The voice already answered something real: these words are new.
         if (this.reply && !onlyClaims(this.reply)) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }

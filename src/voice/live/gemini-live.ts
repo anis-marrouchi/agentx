@@ -196,6 +196,8 @@ export class GeminiLive {
    *  logged `heard ""` (#3476): the voice's first sign of an answer now
    *  stands in for the missing final words. */
   private interim = ""
+  /** When the last interim words came: the nearest the log has to the end of speech. */
+  private interimAt = 0
   /** Event shapes already noted, so each is logged once (words never). */
   private seen = new Set<string>()
 
@@ -211,7 +213,7 @@ export class GeminiLive {
         // person's first ones are the earliest sign of a cut-in: the voice
         // runs 2–3 s ahead, so the orb's queue must go now, not at the end.
         if (ev.transcription_type === "interim") {
-          if (ev.source === "user") { if (typeof ev.text === "string" && ev.text) this.interim = ev.text; this.on.cutIn?.() }
+          if (ev.source === "user") { if (typeof ev.text === "string" && ev.text) { this.interim = ev.text; this.interimAt = this.now() } this.on.cutIn?.() }
           break
         }
         if (typeof ev.text !== "string") break
@@ -244,7 +246,7 @@ export class GeminiLive {
     const words = this.interim
     this.interim = ""
     this.on.note?.("no final words from the person: used the last interim words")
-    this.on.userSpeech?.(words)
+    this.on.userSpeech?.(words, { standIn: true, heardAt: this.interimAt })
   }
 
   /** Logs each kind of event once with its field names (never the words or
