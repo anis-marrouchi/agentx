@@ -59,7 +59,8 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "annotate", tier: "overlay", does: "marks drawn over the live screen, click-through, hidden from capture", longLived: true, macos: "NSPanel per display, sharingType none", windows: "layered WS_EX_TRANSPARENT top-most window per monitor, WDA_EXCLUDEFROMCAPTURE" },
   { verb: "notify", tier: "notify", does: "a banner under the helper's name", macos: "UNUserNotificationCenter", windows: "toast notification" },
   { verb: "notify-status", tier: "notify", does: "whether banners are allowed", macos: "UNUserNotificationCenter", windows: "ToastNotifier.Setting" },
-  { verb: "trusted", tier: "check", does: "whether the helper may read and act", macos: "Accessibility grant", windows: "always true at the same integrity level; elevated targets are refused (UIPI)" },
+  { verb: "trusted", tier: "check", does: "whether the helper may read and act, and capture the screen", macos: "Accessibility grant; Screen Recording preflight", windows: "always true at the same integrity level; elevated targets are refused (UIPI)" },
+  { verb: "ask-access", tier: "check", does: "ask the OS for Accessibility or Screen Recording", macos: "AXIsProcessTrustedWithOptions prompt / CGRequestScreenCaptureAccess", windows: "nothing to ask; answers ok" },
 ]
 
 /** The verbs a new helper needs first, so it can be built in steps:
