@@ -118,6 +118,8 @@ When an agent looks at the same app again and again (a game, a long page), it ca
 - It takes at most 4 pictures a second, and keeps a picture only when it differs from the one before. Like the buffer, the pictures stay in memory until the agent asks for them.
 - When the agent asks, the first picture comes whole. Each later one shows **only the part that changed**, as a JPEG, so a small change costs a small picture.
 - It **stops by itself** after 2 minutes, or after the time the agent asked for (up to 10 minutes). It also stops when the agent says so, or when the background service stops.
+- It **never watches a private app**: Notes, Messages, Mail and the apps in `voice.excludedApps` (by default 1Password, Bitwarden, Keychain Access and Passwords), the same apps a screenshot covers. The agent is told no before any picture is taken.
+- Watching only reads the screen, like a screenshot, so it works even when the agent is not allowed to click or type (`presence.allowActions` off).
 
 To try it:
 

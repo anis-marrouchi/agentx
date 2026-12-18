@@ -345,6 +345,7 @@ import { extractUiDirective, type UiDirective } from "@/channels/ui-directive"
 import { MISSING_REFRESH_MS, setMissingVoiceHook, setVoiceLog } from "@/voice/system-voices"
 import { elevenLabsKey, restoreSpokenVoice, siriSayScript } from "@/voice/speaker"
 import { VoiceHealth } from "@/voice/voice-health"
+import { DEFAULT_EXCLUDED_APPS } from "@/voice/safety"
 import { createTriageService } from "@/whatsapp-triage/daemon"
 import { handleWacliWebhook, WACLI_WEBHOOK_PATH } from "@/whatsapp-triage/http"
 import type { TriageService } from "@/whatsapp-triage/service"
@@ -360,7 +361,7 @@ import { handleComputer, isComputerPath, speakPointed, type ComputerState } from
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
-import { macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
+import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
@@ -437,7 +438,7 @@ import { hubMessages, sendFromHub } from "@/attach/hub-talk"
 import { ServiceMatcher } from "@/services/matcher"
 import { BusinessLayer } from "@/business"
 import { listAgentFiles } from "./file-ops"
-import { ScreenBuffer, sweepStaleDumps } from "./screen-buffer"
+import { PrivateAppError, ScreenBuffer, sweepStaleDumps } from "./screen-buffer"
 import { screenSettings } from "@/computer-use/capture-settings"
 import { findHelper } from "@/notify/local"
 import { REVIEW_CHANNEL, ReviewGate, stopWhenAborted } from "@/quality/review-gate"
@@ -7298,10 +7299,14 @@ export class AgentXDaemon {
           const body = await readBody(req).catch(() => ({})) as any
           const app = typeof body?.app === "string" ? body.app.trim() : ""
           if (!app) { this.json(res, 400, { error: "app is required: the app to watch" }); return }
+          // The apps a screenshot covers are never watched (#3458): Notes,
+          // Messages, Mail and voice.excludedApps. Like a screenshot, a
+          // watch only reads, so allowActions does not gate it.
+          const refuse = [...PRIVATE_SHOT_APPS, ...(this.config.voice?.excludedApps ?? DEFAULT_EXCLUDED_APPS)]
           try {
-            const session = await stream.startStream(app, { limitSeconds: Number(body.seconds) || undefined, fps: Number(body.fps) || undefined })
+            const session = await stream.startStream(app, { limitSeconds: Number(body.seconds) || undefined, fps: Number(body.fps) || undefined, refuse })
             this.json(res, 200, { stream: session })
-          } catch (e: any) { this.json(res, 409, { error: e?.message ?? String(e) }) }
+          } catch (e: any) { this.json(res, e instanceof PrivateAppError ? 403 : 409, { error: e?.message ?? String(e) }) }
           return
         }
       }

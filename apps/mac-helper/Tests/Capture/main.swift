@@ -263,5 +263,17 @@ do {
     check(took < 0.4, "10 waits of 25 ms took \(Int(took * 1000)) ms")
 }
 
+// Private apps (#3458): the stream refuses them, the same rule as the daemon.
+do {
+    let list = PrivateApps.parse("Notes,Messages, Mail,1Password,")
+    check(list.count == 4, "parses the comma list: \(list)")
+    check(PrivateApps.refused("Messages", by: list), "refuses an app on the list")
+    check(PrivateApps.refused("notes.app", by: list), "case and .app do not matter")
+    check(PrivateApps.refused("1Password 7", by: list), "a name then a space is the same app")
+    check(!PrivateApps.refused("Mailplane", by: list), "a longer name is another app")
+    check(!PrivateApps.refused("Safari", by: list), "lets other apps through")
+    check(!PrivateApps.refused("Safari", by: []), "an empty list refuses nothing")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")

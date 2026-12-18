@@ -9,7 +9,7 @@ import { captureAround, captureArgs, captureShot, HelperOutdatedError, regionArg
 import { DEFAULT_SCREEN, patchScreen, readScreenSettings, screenSettings } from "../src/computer-use/capture-settings"
 import { capture } from "../src/computer-use/look"
 import { HELPER_MISSING } from "../src/computer-use/screen"
-import { DUMP_TTL_MS, ScreenBuffer, sweepStaleDumps } from "../src/daemon/screen-buffer"
+import { DUMP_TTL_MS, PrivateAppError, ScreenBuffer, sweepStaleDumps } from "../src/daemon/screen-buffer"
 import { proofAlert } from "../src/notify/proof"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -255,6 +255,25 @@ describe("ScreenBuffer stream — one app watched live (#3458)", () => {
     const got = await buf.recent(3)
     expect(got.frames).toEqual(frames)
     buf.stop()
+  })
+
+  it("refuses a private or excluded app at start, before any capture", async () => {
+    const refuse = ["Notes", "Messages", "Mail", "1Password"]
+    const { spawn } = fakeHelper(({ stdout }) => stdout.write(started))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+    for (const app of ["Messages", "notes.app", "1Password 7"]) {
+      await expect(buf.startStream(app, { refuse })).rejects.toBeInstanceOf(PrivateAppError)
+    }
+    expect(spawn).not.toHaveBeenCalled()
+    expect(buf.active).toBe(false)
+  })
+
+  it("passes the refuse list to the helper, which checks the app the name resolves to", async () => {
+    const { spawn, calls } = fakeHelper(({ stdout }) => stdout.write(JSON.stringify({ ok: false, error: "stream not started: Messages is private: it is never watched" }) + "\n"))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+    await expect(buf.startStream("com.apple.MobileSMS", { refuse: ["Notes", "Messages"] })).rejects.toBeInstanceOf(PrivateAppError)
+    expect(calls[0].slice(-2)).toEqual(["--refuse", "Notes,Messages"])
+    expect(buf.active).toBe(false)
   })
 
   it("is refused off a Mac", async () => {

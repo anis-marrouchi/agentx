@@ -20,7 +20,7 @@ import ScreenCaptureKit
 /// change costs a small picture. EOF stops the stream and the process.
 enum Stream {
 
-    static func run(app: String, fps: Double, seconds: Double, maxPixels: Int, threshold: Double) {
+    static func run(app: String, refuse: [String], fps: Double, seconds: Double, maxPixels: Int, threshold: Double) {
         let clock = { ProcessInfo.processInfo.systemUptime }
         let lock = NSLock()
         var ring = Ring<CGImage>(seconds: seconds, capacity: Int(ceil(seconds * max(fps, 0.1))) + 1,
@@ -38,7 +38,7 @@ enum Stream {
         let ready = DispatchSemaphore(value: 0)
         var started: Result<(SCStream, CGRect), Error> = .failure(StreamError("not started"))
         Task.detached {
-            do { started = .success(try await open(app: app, fps: fps, output: output)) }
+            do { started = .success(try await open(app: app, refuse: refuse, fps: fps, output: output)) }
             catch { started = .failure(error) }
             ready.signal()
         }
@@ -60,10 +60,15 @@ enum Stream {
 
     /// Find the app, crop to its windows and start capturing. Answers the
     /// stream and the cropped area in global top-left screen points.
-    private static func open(app: String, fps: Double, output: Output) async throws -> (SCStream, CGRect) {
+    private static func open(app: String, refuse: [String], fps: Double, output: Output) async throws -> (SCStream, CGRect) {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let target = match(app, in: content.applications) else {
             throw StreamError("no running app matches \"\(app)\"")
+        }
+        // Checked on the app the name resolved to ("Mes" or a bundle id can
+        // reach Messages), before any frame is captured.
+        if PrivateApps.refused(target.applicationName, by: refuse) {
+            throw StreamError("\(target.applicationName) is private: it is never watched")
         }
         let windows = content.windows.filter {
             $0.owningApplication?.processID == target.processID && $0.windowLayer == 0

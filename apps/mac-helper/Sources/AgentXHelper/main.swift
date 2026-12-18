@@ -233,8 +233,11 @@ case "stream":
     // Long-lived like buffer, but one ScreenCaptureKit stream of one app's
     // windows (#3458): first line on stdout says it started (or the error),
     // then it answers "dump SECONDS DIR" like buffer. Ends at EOF.
+    // --refuse "Notes,Messages,…": apps it never streams, checked on the
+    // app the name resolves to, before capture.
     guard let app = flag("app") else { fail("stream needs --app NAME") }
     Stream.run(app: app,
+               refuse: PrivateApps.parse(flag("refuse")),
                fps: Double(flag("fps") ?? "") ?? 4,
                seconds: Double(flag("seconds") ?? "") ?? 10,
                maxPixels: Int(flag("max-pixels") ?? "") ?? 300_000,

@@ -5,6 +5,7 @@ import { join } from "path"
 import { createInterface } from "readline"
 import { regionArgs, resolveRegion } from "@/computer-use/capture"
 import type { ScreenSettings } from "@/computer-use/capture-settings"
+import { isExcludedApp } from "@/voice/safety"
 
 // The daemon's short memory of the screen (agentx.json `screen.buffer`).
 //
@@ -36,7 +37,14 @@ export interface StreamOptions {
   keepSeconds?: number
   maxPixels?: number
   threshold?: number
+  /** Apps never streamed (Notes, Messages, Mail and `voice.excludedApps`):
+   *  the asked name is refused here, the app it resolves to by the helper,
+   *  both before any frame is captured. */
+  refuse?: string[]
 }
+
+/** A stream refused because the app is private: the API answers 403. */
+export class PrivateAppError extends Error {}
 
 export interface StreamSession {
   app: string
@@ -133,12 +141,15 @@ export class ScreenBuffer {
     if ((this.deps.platform ?? process.platform) !== "darwin") return Promise.reject(new Error("live screen streaming needs macOS"))
     const helper = this.helper()
     if (!helper || !existsSync(helper)) return Promise.reject(new Error("AgentX Helper is not installed — run agentx desktop install"))
+    const refuse = (opts.refuse ?? []).map((x) => x.replace(/,/g, " ").trim()).filter(Boolean)
+    if (isExcludedApp(app, refuse)) return Promise.reject(new PrivateAppError(`${app} is private: it is never watched.`))
     const fps = clamp(opts.fps ?? STREAM_DEFAULTS.fps, 0.5, 10)
     const limitSeconds = clamp(opts.limitSeconds ?? STREAM_DEFAULTS.limitSeconds, 5, STREAM_MAX_LIMIT_SECONDS)
     this.stop()
     const child = this.launch(helper, [
       "stream", "--app", app, "--fps", String(fps), "--seconds", String(opts.keepSeconds ?? STREAM_DEFAULTS.keepSeconds),
       "--max-pixels", String(opts.maxPixels ?? STREAM_DEFAULTS.maxPixels), "--threshold", String(opts.threshold ?? STREAM_DEFAULTS.threshold),
+      ...(refuse.length ? ["--refuse", refuse.join(",")] : []),
     ], `stream:${app}`, "stream")
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -152,7 +163,8 @@ export class ScreenBuffer {
         try { res = JSON.parse(line) } catch { res = { ok: false, error: "unreadable reply" } }
         if (!res.ok || !res.started) {
           if (this.child === child) this.stop()
-          return reject(new Error(res.error ?? "the stream did not start"))
+          const why = res.error ?? "the stream did not start"
+          return reject(/ is private:/.test(why) ? new PrivateAppError(why) : new Error(why))
         }
         const now = (this.deps.now ?? Date.now)()
         this.session = {
