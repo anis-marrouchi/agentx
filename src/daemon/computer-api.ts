@@ -84,7 +84,7 @@ import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
-import { isPanelSize, PANEL_SECONDS, stepSize, PANEL_SIZES, type PanelHost, type PanelSize } from "@/computer-use/panel"
+import { isPanelSize, PANEL_ID, PANEL_SECONDS, stepSize, PANEL_SIZES, type PanelHost, type PanelSize } from "@/computer-use/panel"
 import { PANEL_PLACES, type PanelPlace } from "@/computer-use/annotate"
 import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
@@ -393,7 +393,7 @@ export async function handleComputer(
     // otherwise until the next point or its timeout.
     if (!id && !group) deps.pointer(agentId).clear()
     // The panel is a mark too: forget it when it goes with the rest.
-    if (!group && (!id || id === "agentx-panel")) deps.panel?.close()
+    if (id ? id === PANEL_ID : !group || group === PANEL_ID) deps.panel?.forget()
     if (deps.annotate) deps.annotate().clear(id || undefined, id ? undefined : group || undefined)
     else if (id || group) return refuse("Drawing on the screen is not available on this computer.", 501)
     return done({ cleared: id || (group ? `group ${group}` : "all") }, {})
@@ -451,6 +451,7 @@ export async function handleComputer(
     if (body.size !== undefined && !step && !isPanelSize(body.size)) return refuse(`size is one of ${Object.keys(PANEL_SIZES).join(", ")}, bigger or smaller`, 400)
     if (body.at !== undefined && !PANEL_PLACES.includes(body.at as PanelPlace)) return refuse(`at is one of ${PANEL_PLACES.join(", ")}`, 400)
     if (!words && !up) return refuse("text: the words or emoji to show. Nothing is shown now to resize.", 400)
+    if (typeof body.seconds === "number" && body.seconds < 0) return refuse("seconds is 0 (until closed) or more.", 400)
     const t1 = now()
     // Bigger or smaller of what is up, with nothing else asked: one step.
     if (step && !words && body.at === undefined && body.seconds === undefined) {

@@ -45,10 +45,11 @@ export class PanelHost {
 
   constructor(private annotator: () => Annotator | undefined, private now: () => number = Date.now) {}
 
-  /** What is on screen now; null once closed or timed out. */
+  /** What is on screen now; null once closed, timed out, or gone with the
+   *  overlay (it exits after ANNOTATE_IDLE_SECONDS with no draw). */
   get up(): PanelShown | null {
     const s = this.shown
-    if (s && s.until !== null && this.now() >= s.until) this.shown = null
+    if (s && ((s.until !== null && this.now() >= s.until) || !this.annotator()?.alive)) this.shown = null
     if (!this.shown) return null
     const { text, size, at, seconds } = this.shown
     return { text, size, at, seconds }
@@ -58,7 +59,8 @@ export class PanelHost {
   async show(p: PanelShown): Promise<{ error: string | null }> {
     const a = this.annotator()
     if (!a) return { error: "Showing text on the screen is not available on this computer." }
-    const seconds = Math.max(0, Math.min(MAX_PANEL_SECONDS, p.seconds))
+    if (!(p.seconds >= 0)) return { error: "seconds is 0 (until closed) or more." }
+    const seconds = Math.min(MAX_PANEL_SECONDS, p.seconds)
     const res = await a.draw([{ kind: "panel", id: PANEL_ID, group: PANEL_ID, text: p.text, size: PANEL_SIZES[p.size], at: p.at }], { fade: seconds })
     if ("error" in res) return { error: res.error }
     this.shown = { ...p, seconds, until: seconds > 0 ? this.now() + seconds * 1000 : null }
@@ -77,9 +79,12 @@ export class PanelHost {
 
   /** Take it off the screen. False when nothing was up. */
   close(): boolean {
-    const was = this.up !== null
+    if (this.up === null) return false
     this.shown = null
     this.annotator()?.clear(PANEL_ID)
-    return was
+    return true
   }
+
+  /** The overlay cleared it (a clear of its id, its group or everything). */
+  forget(): void { this.shown = null }
 }
