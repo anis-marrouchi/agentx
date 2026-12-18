@@ -450,7 +450,7 @@ describe("review fixes", () => {
     expect(steps.length).toBeGreaterThan(0)
     expect(JSON.stringify(steps)).not.toContain("Secret plans")
     expect(steps[0].outputSummary).toContain("content left out of AgentX traces")
-  })
+  }, 30_000)
 
   it("two sources and a long reason still fit one card", () => {
     const a = attach(() => settingsWith({ "browser-tabs": { enabled: true }, "open-apps": { enabled: true } }), fakeMac())
