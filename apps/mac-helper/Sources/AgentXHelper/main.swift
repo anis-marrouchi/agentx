@@ -196,6 +196,28 @@ case "capture":
     FileHandle.standardOutput.write(
         (try? JSONSerialization.data(withJSONObject: shot)) ?? Data())
 
+case "grid":
+    // The region as --cols x --rows cells of one average colour each: one
+    // capture and a downscale, no text reading. Fast enough to run between
+    // moves of a game whose board has no readable text (#3476).
+    let cols = max(1, min(32, Int(flag("cols") ?? "") ?? 4))
+    let rows = max(1, min(32, Int(flag("rows") ?? "") ?? 4))
+    let region = captureRegion()
+    guard let image = Vision.snapshot(region) else { fail("capture failed — check Screen Recording permission") }
+    guard let cells = Vision.colors(image, cols: cols, rows: rows) else { fail("grid failed") }
+    let lines = (0..<rows).map { r in
+        (0..<cols).map { c -> String in
+            let i = (r * cols + c) * 4
+            return String(format: "%02x%02x%02x", cells[i], cells[i + 1], cells[i + 2])
+        }
+    }
+    let payload: [String: Any] = [
+        "ok": true, "cols": cols, "rows": rows, "cells": lines,
+        "region": ["x": region.minX, "y": region.minY, "w": region.width, "h": region.height],
+    ]
+    FileHandle.standardOutput.write(
+        (try? JSONSerialization.data(withJSONObject: payload)) ?? Data())
+
 case "buffer":
     // Long-lived: keeps the last --seconds of a region in memory, sampled
     // --fps times a second, and writes frames out only when asked on

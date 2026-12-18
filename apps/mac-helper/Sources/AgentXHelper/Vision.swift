@@ -199,6 +199,24 @@ enum Vision {
         return pixels
     }
 
+    /// The image averaged down to `cols` x `rows` cells, RGBA bytes, row by
+    /// row from the top. A high-quality downscale averages each cell.
+    static func colors(_ image: CGImage, cols: Int, rows: Int) -> [UInt8]? {
+        let space = CGColorSpaceCreateDeviceRGB()
+        var pixels = [UInt8](repeating: 0, count: cols * rows * 4)
+        let ok = pixels.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: cols, height: rows,
+                                      bitsPerComponent: 8, bytesPerRow: cols * 4,
+                                      space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { return false }
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: cols, height: rows))
+            return true
+        }
+        return ok ? pixels : nil
+    }
+
     // MARK: Helpers
 
     /// Whether an element named `expected` covers the point in the window

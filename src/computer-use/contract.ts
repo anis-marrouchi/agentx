@@ -42,6 +42,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "hittest", tier: "read", does: "what is on top at a point", macos: "AXUIElement + window list", windows: "UI Automation (ElementFromPoint)" },
   { verb: "ocr", tier: "read", does: "text read off the screen", macos: "Vision", windows: "Windows.Media.Ocr" },
   { verb: "capture", tier: "read", does: "a screenshot of a region", macos: "CGWindowListCreateImage", windows: "Windows.Graphics.Capture or DXGI" },
+  { verb: "grid", tier: "read", does: "a region as a grid of average colours, one per cell", macos: "CGWindowListCreateImage + downscale", windows: "Windows.Graphics.Capture or DXGI + downscale" },
   { verb: "screens", tier: "read", does: "display geometry", macos: "NSScreen", windows: "EnumDisplayMonitors, per-monitor DPI" },
   { verb: "buffer", tier: "read", does: "the last seconds of a region, kept in memory", longLived: true, macos: "CGWindowListCreateImage", windows: "Windows.Graphics.Capture or DXGI" },
   { verb: "point", tier: "overlay", does: "move the cursor to a rect and highlight it", macos: "CGEvent + NSPanel", windows: "SendInput + layered window" },

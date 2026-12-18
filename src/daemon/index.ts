@@ -360,7 +360,7 @@ import { handleComputer, isComputerPath, speakPointed, type ComputerState } from
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, settleScreen } from "@/computer-use/act"
-import { macBanners, macCapture, macDisplays, macDrag, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
+import { macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
 import { macAppVerb, macChromeProfiles, macInstalledApps } from "@/computer-use/apps"
 import { actWith, helperAct } from "@/voice/live-teach-screen"
 import { macHitTest, macSelectedText, macZoom } from "@/computer-use/text"
@@ -7117,7 +7117,7 @@ export class AgentXDaemon {
           state: this.computerState,
           desk: process.platform === "darwin" ? {
             displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
-            drag: macDrag, capture: macCapture, mask: maskShot, remove: removeQuietly,
+            drag: macDrag, capture: macCapture, grid: macGrid, mask: maskShot, remove: removeQuietly,
           } : undefined,
           text: process.platform === "darwin" ? {
             zoom: macZoom, selected: macSelectedText,

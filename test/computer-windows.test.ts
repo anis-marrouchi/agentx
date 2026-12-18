@@ -35,6 +35,7 @@ function setup(o: { allow?: boolean; running?: WindowInfo[]; listFails?: boolean
     drag: async (f, t) => { did.push(`drag ${f.x},${f.y} -> ${t.x},${t.y}`); return { error: null } },
     capture: async (region) => { did.push(`capture ${region ? `${region.x},${region.y} ${region.width}x${region.height}` : "window"}`); return { path: "/tmp/shot.png", region: region ?? { x: 0, y: 0, width: 10, height: 10 } } },
     mask: async (_p, _r, ws) => { if (o.maskFails) throw new Error("sharp broke"); did.push(`mask ${ws.map((w) => w.app).join(",")}`); return ws.length },
+    grid: async (region, cols, rows) => { did.push(`grid ${region ? `${region.x},${region.y} ${region.width}x${region.height}` : "window"} ${cols}x${rows}`); return { cells: Array.from({ length: rows }, () => Array.from({ length: cols }, () => "eee4da")), region: region ?? { x: 0, y: 0, width: 10, height: 10 } } },
     remove: (p) => { did.push(`remove ${p}`) },
     sleep: async (ms) => { clock += ms },
   }
@@ -188,6 +189,23 @@ describe("POST /computer screenshot (#3412)", () => {
     expect(r.status).toBe(200)
     expect(s.did).toEqual(["capture 0,0 3360x1080", "mask Notes,1Password"])
     expect(describeComputer(r.body, 200)).toMatch(/^Screenshot of the screen at 0,0 3360x1080, 2 private windows covered \(shot 0 ms, mask 0 ms, total 0 ms\):\n\/tmp\/shot.png\n/)
+  })
+
+  it("grid answers cells of colour with no picture file", async () => {
+    const s = setup({ running: [win("Safari", { x: 0, y: 0, width: 800, height: 600 })] })
+    const r = await s.call({ action: "screenshot", app: "Safari", grid: { cols: 2, rows: 2 } })
+    expect(r.status).toBe(200)
+    expect((r.body as any).cells).toEqual([["eee4da", "eee4da"], ["eee4da", "eee4da"]])
+    expect(s.did).toEqual(["grid 0,0 800x600 2x2"])
+    expect(describeComputer(r.body, 200)).toMatch(/^Colours of the window at 0,0 800x600, 2x2 cells.*:\neee4da eee4da\neee4da eee4da$/)
+  })
+
+  it("grid refuses a bad size and any area with a private window in it", async () => {
+    const s = setup({ running: [win("Notes", { x: 0, y: 0, width: 100, height: 100 })] })
+    expect((await s.call({ action: "screenshot", grid: { cols: 0, rows: 4 } })).status).toBe(400)
+    expect((await s.call({ action: "screenshot", grid: { cols: 40, rows: 4 } })).status).toBe(400)
+    expect((await s.call({ action: "screenshot", rect: { x: 50, y: 50, width: 200, height: 200 }, grid: { cols: 4, rows: 4 } })).status).toBe(403)
+    expect((await s.call({ action: "screenshot", rect: { x: 500, y: 500, width: 200, height: 200 }, grid: { cols: 4, rows: 4 } })).status).toBe(200)
   })
 
   it("covers notification banners too, whatever app they preview", async () => {
