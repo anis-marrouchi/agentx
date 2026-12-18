@@ -61,7 +61,7 @@ import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pic
 import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import { normalizeKeys, nudge, parseModifiers } from "@/computer-use/keys"
-import type { TeachDeps } from "@/voice/live-teach"
+import type { ActResult, TeachDeps } from "@/voice/live-teach"
 import type { Presence, Rect } from "@/voice/presence"
 import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
@@ -94,7 +94,7 @@ export interface ComputerDeps {
   read(opts: { ocr: boolean; request?: string }): Promise<ComputerScreen>
   scroll(text: string, rect: Rect | null): Promise<string | null>
   open(target: string): Promise<{ opened: string | null; error: string | null }>
-  press(step: Extract<Parameters<TeachDeps["act"]>[0], { action: "click" | "type" | "key" | "hover" }>): Promise<{ error: string | null }>
+  press(step: Extract<Parameters<TeachDeps["act"]>[0], { action: "click" | "type" | "key" | "keys" | "hover" }>): Promise<ActResult>
   log(msg: string): void
   /** The pointer's line, to be said aloud if a voice talk is live (#3397). */
   speak?(agentId: string, line: string): void
@@ -530,6 +530,8 @@ export async function handleComputer(
     return done({ placed, failed }, { layoutMs: now() - t0 })
   }
 
+  if (action === "key" && body.sequence !== undefined) return keyBurst(deps, body, { target, text, confirmed, refuse, done, now, drop, changed })
+
   if (action === "key") {
     const keys = normalizeKeys(String(body.keys ?? text ?? ""))
     if (!keys) return refuse("keys: one key with modifiers (cmd, ctrl, alt, shift, fn), like cmd+l, pagedown, cmd+plus or shift+tab", 400)
@@ -725,7 +727,58 @@ export async function handleComputer(
   drop()
   changed()
   if (r.error) return refuse(r.error, 502)
-  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how }, { ...timings, actMs: now() - t3 })
+  // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
+  const still = action === "click" && r.changed === false
+    ? { changed: false, note: `Clicked "${name}", but nothing in the window changed: it may not have worked. Look before going on.` } : {}
+  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how, ...still }, { ...timings, actMs: now() - t3 })
+}
+
+/** Longest list of keys one burst takes, how long it may repeat, and
+ *  the wait between presses (Skydive 2048 run, 12-17: 60 ms played well). */
+export const MAX_BURST_KEYS = 50
+export const MAX_BURST_SECONDS = 30
+export const BURST_DELAY_MS = 60
+
+/** key with `sequence`: several keys sent by one helper, repeated for
+ *  `forSeconds` when given. Each key passes the same checks as one key.
+ *  A burst that changed nothing on the window says so, not "pressed". */
+async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
+  target: string; text: string; confirmed: boolean
+  refuse: (e: string, s?: number) => Reply; done: (o: Record<string, unknown>, t: Record<string, number>) => Reply
+  now: () => number; drop: () => void; changed: () => void
+}): Promise<Reply> {
+  const { refuse, now } = c
+  const raw = Array.isArray(body.sequence) ? body.sequence.map(String) : String(body.sequence ?? "").split(",")
+  const listed = raw.map((k) => k.trim()).filter(Boolean)
+  if (!listed.length) return refuse("sequence: keys in order, like up, right, down, left", 400)
+  if (listed.length > MAX_BURST_KEYS) return refuse(`sequence: at most ${MAX_BURST_KEYS} keys; use forSeconds to repeat them`, 400)
+  const keys: string[] = []
+  for (const k of listed) {
+    const key = normalizeKeys(k)
+    if (!key) return refuse(`sequence: "${k}" is not a key`, 400)
+    if (leavesApp(key) && !c.confirmed) return refuse(`${key} leaves the app in front: ask the person, and call again with confirmed: true once they said yes.`)
+    if (closesByKeys(key) && !asksToClose(c.target || c.text)) return refuse(`${key} closes a tab or window; only when the person asked to close it (say so in target).`)
+    if (ENTER.test(key.split("+").pop() ?? "") && !c.confirmed) return refuse("Enter may submit or send: ask the person, and call again with confirmed: true once they said yes.")
+    const risk = riskyKey(key)
+    if (risk && !c.confirmed) return refuse(`${key} may ${risk}: ask the person, and call again with confirmed: true once they said yes.`)
+    keys.push(key)
+  }
+  const delay = body.delayMs === undefined ? BURST_DELAY_MS : Number(body.delayMs)
+  if (!Number.isFinite(delay) || delay < 20 || delay > 1000) return refuse("delayMs: between 20 and 1000", 400)
+  const seconds = body.forSeconds === undefined ? 0 : Number(body.forSeconds)
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_BURST_SECONDS) return refuse(`forSeconds: up to ${MAX_BURST_SECONDS}`, 400)
+  c.drop()
+  const t0 = now()
+  const r = await deps.press({ action: "keys", keys, delayMs: delay, ...(seconds ? { forMs: seconds * 1000 } : {}) })
+  if (r.error) return refuse(r.error, 502)
+  c.changed()
+  const pressed = r.pressed ?? keys.length
+  if (r.changed === false || r.stopped) {
+    const what = r.changed === false ? "keys had no effect: nothing in the window changed" : "keys stopped having an effect: the window stopped changing, so the burst stopped"
+    return refuse(`${what} after ${pressed} keys. ` +
+      "Something may be in the way, like a dialog: look before sending more.")
+  }
+  return c.done({ pressed, keys, changed: r.changed ?? null }, { keyMs: now() - t0 })
 }
 
 /** Select words on screen, read them back, then replace or delete them

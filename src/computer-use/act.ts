@@ -17,12 +17,19 @@ const run = promisify(execFile)
 /** Run a helper verb; the helper answers JSON even when it refuses.
  *  Null when it worked, else why not. */
 export async function helperVerb(argv: string[], helper = HELPER): Promise<string | null> {
+  return (await helperCall(argv, helper)).error
+}
+
+/** What the helper said back: its error, else its whole reply. */
+export interface HelperReply { error: string | null; out: Record<string, unknown> }
+
+export async function helperCall(argv: string[], helper = HELPER): Promise<HelperReply> {
   try {
     const { stdout } = await run(helper, argv, { maxBuffer: 8 * 1024 * 1024 })
     const parsed = JSON.parse(stdout || "{}")
-    return parsed.ok === false ? String(parsed.error ?? "refused") : null
+    return { error: parsed.ok === false ? String(parsed.error ?? "refused") : null, out: parsed }
   } catch (e: any) {
-    try { return String(JSON.parse(e?.stdout || "{}").error ?? e?.message) } catch { return e?.message ?? "failed" }
+    try { return { error: String(JSON.parse(e?.stdout || "{}").error ?? e?.message), out: {} } } catch { return { error: e?.message ?? "failed", out: {} } }
   }
 }
 

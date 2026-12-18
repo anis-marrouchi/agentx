@@ -50,6 +50,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "drag", tier: "act", does: "drag from the cursor to a point", macos: "CGEvent", windows: "SendInput" },
   { verb: "type", tier: "act", does: "type text into the focused control", macos: "CGEvent", windows: "SendInput or UIA Value" },
   { verb: "key", tier: "act", does: "press one key with modifiers", macos: "CGEvent", windows: "SendInput" },
+  { verb: "keys", tier: "act", does: "press several keys in one go, repeated for a while, and tell whether the window changed", macos: "CGEvent", windows: "SendInput" },
   { verb: "hud", tier: "overlay", does: "the lesson heads-up display", longLived: true, macos: "NSPanel", windows: "layered WS_EX_TRANSPARENT top-most window" },
   { verb: "presence", tier: "overlay", does: "the agent's own drawn cursor and name tag", longLived: true, macos: "NSPanel", windows: "layered WS_EX_TRANSPARENT top-most window" },
   { verb: "annotate", tier: "overlay", does: "marks drawn over the live screen, click-through, hidden from capture", longLived: true, macos: "NSPanel per display, sharingType none", windows: "layered WS_EX_TRANSPARENT top-most window per monitor, WDA_EXCLUDEFROMCAPTURE" },

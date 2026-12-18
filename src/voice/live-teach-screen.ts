@@ -3,10 +3,10 @@
 // live-teach.ts so the lesson loop can be tested without a Mac.
 
 import { HELPER, readScreen, rectFor } from "@/computer-use/screen"
-import { helperScroll, helperVerb, openOnScreen } from "@/computer-use/act"
+import { helperCall, helperScroll, openOnScreen, type HelperReply } from "@/computer-use/act"
 import { execFile } from "child_process"
 import { promisify } from "util"
-import type { ScreenView, TeachDeps } from "./live-teach"
+import type { ActResult, ScreenView, TeachDeps } from "./live-teach"
 
 
 export async function readScreenView(): Promise<ScreenView> {
@@ -21,13 +21,19 @@ export async function readScreenView(): Promise<ScreenView> {
   }
 }
 
-const helper = (argv: string[]) => helperVerb(argv, HELPER)
+const helper = (argv: string[]) => helperCall(argv, HELPER)
+
+/** A helper run: its error alone, or its whole reply. */
+type Run = (argv: string[]) => Promise<string | null | HelperReply>
+const replyOf = (r: string | null | HelperReply): HelperReply => r !== null && typeof r === "object" ? r : { error: r, out: {} }
+const changedOf = (out: Record<string, unknown>) => typeof out.changed === "boolean" ? out.changed : null
 
 /** Press or type for real. The helper's own guards still apply: it will
  *  not click what something else covers, nor type into a send field.
  *  `quick` skips the real mouse's travel and the helper's own ring, for a
  *  caller whose drawn pointer already shows the target (#3410). */
-export const actWith = (run = helper, quick = false): TeachDeps["act"] => async (step) => {
+export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => async (step): Promise<ActResult> => {
+  const run = async (argv: string[]) => replyOf(await call(argv)).error
   if (step.action === "open") return { error: (await openOnScreen(step.target)).error }
   if (step.action === "scroll") {
     // The wheel scrolls what is under the cursor: go there first.
@@ -44,6 +50,13 @@ export const actWith = (run = helper, quick = false): TeachDeps["act"] => async 
     const name = parts.pop()
     if (!name) return { error: `no key in "${step.keys}"` }
     return { error: await run(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]) }
+  }
+  if (step.action === "keys") {
+    // One helper for the whole burst (Skydive 2048 run, 12-17).
+    const r = replyOf(await call(["keys", "--names", step.keys.join(","), "--delay", String(step.delayMs),
+      ...(step.forMs ? ["--for", String(step.forMs / 1000)] : [])]))
+    if (r.error) return { error: r.error }
+    return { error: null, changed: changedOf(r.out), pressed: Number(r.out.pressed ?? 0), stopped: r.out.stopped === true }
   }
   if (step.action === "hover") {
     const r = step.rect
@@ -66,8 +79,8 @@ export const actWith = (run = helper, quick = false): TeachDeps["act"] => async 
     ...(clicks && clicks > 1 ? ["--clicks", String(clicks)] : []),
     ...(modifiers?.length ? ["--mod", modifiers.join("+")] : []),
   ]
-  const clicked = await run(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how])
-  if (clicked || action === "click") return { error: clicked }
+  const clicked = replyOf(await call(["click", "--settle", "0.1", ...(expect ? ["--expect", expect] : []), ...how]))
+  if (clicked.error || action === "click") return { error: clicked.error, changed: changedOf(clicked.out) }
   return { error: await run(["type", "--text", text ?? ""]) }
 }
 
