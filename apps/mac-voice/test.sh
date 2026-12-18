@@ -31,6 +31,9 @@ swiftc -O -o "$out/history-tests" Sources/AgentXVoice/HistoryModel.swift Tests/H
 swiftc -O -o "$out/call-tests" Sources/AgentXVoice/CallModel.swift Tests/Calls/main.swift \
   -target arm64-apple-macosx14.0
 "$out/call-tests"
+swiftc -O -o "$out/welcome-tests" Sources/AgentXVoice/WelcomeMath.swift Tests/Welcome/main.swift \
+  -target arm64-apple-macosx14.0
+"$out/welcome-tests"
 swiftc -O -o "$out/turn-end-tests" Sources/AgentXVoice/TurnEnd.swift Tests/TurnEnd/main.swift \
   -target arm64-apple-macosx14.0
 "$out/turn-end-tests"
