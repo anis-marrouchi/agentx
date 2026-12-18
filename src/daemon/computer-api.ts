@@ -68,7 +68,7 @@ import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
-import { PRIVATE_SHOT_APPS, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
+import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
 export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
@@ -230,6 +230,8 @@ export interface DeskDeps {
   drag(from: Rect, to: Rect): Promise<{ error: string | null }>
   /** A PNG of the region (points), or of the focused window when null. */
   capture(region: Rect | null): Promise<{ path: string; region: Rect }>
+  /** The region (or the focused window when null) as cols x rows hex colours. */
+  grid?(region: Rect | null, cols: number, rows: number): Promise<{ cells: string[][]; region: Rect }>
   /** Cover these windows in the shot; how many were covered. */
   mask(path: string, region: Rect, windows: WindowInfo[]): Promise<number>
   remove(path: string): void
@@ -1061,6 +1063,19 @@ async function screenshot(desk: DeskDeps, body: Record<string, unknown>, exclude
   try { privateWins = [...await desk.windows(hidden), ...await desk.banners()] } catch (e: any) {
     return refuse(`No screenshot: the private apps' windows or notification banners could not be listed (${e?.message ?? e}), so they could not be covered.`, 502)
   }
+  // A colour grid (#3476): cells of average colour, no picture file. Colours
+  // of a private window would still leak its look, so none may be in frame.
+  if (body.grid !== undefined && body.grid !== null) {
+    if (!desk.grid) return refuse("A colour grid is not available on this computer.", 501)
+    const g = body.grid as { cols?: unknown; rows?: unknown }
+    const cols = Math.floor(Number(g.cols)), rows = Math.floor(Number(g.rows))
+    if (!(cols >= 1 && cols <= 32 && rows >= 1 && rows <= 32)) return refuse("grid needs cols and rows, each 1 to 32.", 400)
+    if (region && privateWins.some((w) => !w.minimized && intersect(w.rect, region!))) return refuse("A private window is in that area, so no colours are read from it.", 403)
+    if (!region && privateWins.some((w) => !w.minimized)) return refuse("A private window is on screen, so no colours are read without a window or rect.", 403)
+    let g2: { cells: string[][]; region: Rect }
+    try { g2 = await desk.grid(region, cols, rows) } catch (e: any) { return refuse(`No colour grid: ${e?.message ?? e}`, 502) }
+    return done({ of: what, region: g2.region, cols, rows, cells: g2.cells }, { gridMs: now() - t0 })
+  }
   let shot: { path: string; region: Rect }
   try { shot = await desk.capture(region) } catch (e: any) { return refuse(`No screenshot: ${e?.message ?? e}`, 502) }
   const shotMs = now() - t0
@@ -1091,7 +1106,8 @@ export function describeComputer(data: any, status: number): string {
       ...data.placed.map((p: Placed) => `- ${placedLine(p)}`),
       ...(data.failed?.length ? [`Not placed: ${data.failed.join("; ")}`] : [])].join("\n")
     case "drag": return `Dragged from ${r(data.dragged.from)} to ${r(data.dragged.to)}${ms}.`
-    case "screenshot": return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
+    case "screenshot": if (data.cells) return `Colours of the ${data.of} at ${r(data.region)}, ${data.cols}x${data.rows} cells, rows from the top, hex rrggbb${ms}:\n${(data.cells as string[][]).map((row) => row.join(" ")).join("\n")}`
+      return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
     case "click": {
       const kind = [data.modifiers?.join("+"), data.button, data.clicks === 2 ? "double" : data.clicks === 3 ? "triple" : ""].filter(Boolean).join(" ")
       return `Clicked${kind ? ` (${kind})` : ""} "${data.clicked?.label}"${ms}.`

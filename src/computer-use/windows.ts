@@ -236,6 +236,26 @@ export async function macCapture(region: Rect | null): Promise<{ path: string; r
   return { path: shot.path, region: shot.region }
 }
 
+/** `region` (screen points) as cols x rows hex colours, one average colour
+ *  per cell, through the helper's grid verb: one capture, no text reading. */
+export async function macGrid(region: Rect | null, cols: number, rows: number): Promise<{ cells: string[][]; region: Rect }> {
+  const { HELPER, HELPER_MISSING } = await import("./screen")
+  const { existsSync } = await import("fs")
+  if (!existsSync(HELPER)) throw new Error(HELPER_MISSING)
+  const args = ["grid", "--cols", String(cols), "--rows", String(rows),
+    ...(region ? ["--x", String(region.x), "--y", String(region.y), "--w", String(region.width), "--h", String(region.height)] : [])]
+  const out = await new Promise<string>((resolve, reject) => {
+    execFile(HELPER, args, { timeout: 5_000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      if (err && !stdout) reject(new Error(err.message)); else resolve(String(stdout))
+    })
+  })
+  let res: any
+  try { res = JSON.parse(out) } catch { throw new Error(`grid failed: ${out.slice(0, 200) || "no output"}`) }
+  if (!res.ok) throw new Error(res.error ?? "grid failed")
+  const r = res.region
+  return { cells: res.cells, region: { x: r.x, y: r.y, width: r.w, height: r.h } }
+}
+
 /** Cover the given windows in a shot of `region`; how many were covered. */
 export async function maskShot(path: string, region: Rect, windows: WindowInfo[]): Promise<number> {
   const boxes = maskBoxes(windows, region, await pngSize(path))

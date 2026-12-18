@@ -52,6 +52,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |
 | `click`, `type`, `key`, `scroll`, `drag` | Presses, types and scrolls | lessons, acting |
 | `keys` | Presses a list of keys in one go, and says whether the window changed (macOS) | acting |
+| `grid` | Reads a region as a grid of average colours, one per cell, in one capture (macOS) | reading |
 | `hud`, `presence` | Shows the lesson panel and the agent's own cursor with its name tag | lessons |
 | `capture`, `screens`, `buffer` | Takes screenshots and reports the size of each display | looking, checks |
 | `notify`, `notify-status` | Posts a banner, and says whether banners are allowed | banners |
@@ -64,6 +65,8 @@ On a Mac, `point` and the agent's cursor take the AgentX look and follow the Mac
 While an agent acts, a small card beside your mouse says what is happening: **Typing**, the keys pressed, or **Scrolling down**. Typed text shows only when the focus is in a text field, search field or combo box that is not a password field. Everywhere else, including terminals, it shows as dots. Pass `--quiet` to show no card. With **Reduce motion** on in macOS settings, everything only fades.
 
 On a Mac, an agent can press many keys at once: `agentx_computer` `key` with a `sequence` such as `up,left,cmd+z`, a `delayMs` between presses (20 to 1000, 60 by default) and `forSeconds` to repeat the list (up to 30). A list holds up to 50 keys, and each key gets the same safety checks as a single key. The helper compares the front window before and after. A click's reply also says `changed:false` with a note when nothing in the window changed, so the agent looks before going on.
+
+To read a board with no readable text (a game like 2048), `agentx_computer` `screenshot` with `grid: {cols, rows}` (each 1 to 32) answers one colour per cell, as hex `rrggbb`, from one capture and no text reading. It is refused when a private window is in the area.
 
 The full list, with what each system uses underneath, is kept in `src/computer-use/contract.ts`. A test checks that this list and the Mac helper answer the same verbs.
 
