@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.449.0](https://github.com/anis-marrouchi/agentx/compare/v0.448.0...v0.449.0) (2026-12-18)
+
+
+### Features
+
+* **computer:** press and hold, dictate at cursor, exact scroll ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3498](https://github.com/anis-marrouchi/agentx/issues/3498)) ([e0e1e60](https://github.com/anis-marrouchi/agentx/commit/e0e1e605e143071448eee11f0eb2c51b1af7930e))
+
+
+### Bug Fixes
+
+* **computer:** key bursts keep their pace, stop only after a still second, and skip the orb ([#3458](https://github.com/anis-marrouchi/agentx/issues/3458)) ([#3500](https://github.com/anis-marrouchi/agentx/issues/3500)) ([6d70412](https://github.com/anis-marrouchi/agentx/commit/6d70412f7c3672ca055fc0dcd28db73d0482eee2))
+* **voice:** scroll aims at the front window and says when nothing moved ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3492](https://github.com/anis-marrouchi/agentx/issues/3492)) ([46bb31f](https://github.com/anis-marrouchi/agentx/commit/46bb31f6c7d3afcc7b7d594e4242c952916d3c48))
+
 ## [0.448.0](https://github.com/anis-marrouchi/agentx/compare/v0.447.0...v0.448.0) (2026-12-18)
 
 
