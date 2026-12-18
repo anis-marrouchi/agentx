@@ -2,6 +2,20 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.453.0](https://github.com/anis-marrouchi/agentx/compare/v0.452.2...v0.453.0) (2026-12-18)
+
+
+### Features
+
+* **camera:** on-device rock-paper-scissors hand read ([#3458](https://github.com/anis-marrouchi/agentx/issues/3458) PR 1b) ([#3543](https://github.com/anis-marrouchi/agentx/issues/3543)) ([4389c14](https://github.com/anis-marrouchi/agentx/commit/4389c142a240f8c8db6c108166b0a8559f523a32))
+* **voice:** log end of speech to wheel turned in the voice timings ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3552](https://github.com/anis-marrouchi/agentx/issues/3552)) ([8aeb816](https://github.com/anis-marrouchi/agentx/commit/8aeb81680410881e170443ce27e5755a25deb508))
+* **voice:** speech to text with OpenAI, Gemini or Google Cloud, picked by name ([#3536](https://github.com/anis-marrouchi/agentx/issues/3536)) ([#3541](https://github.com/anis-marrouchi/agentx/issues/3541)) ([b200936](https://github.com/anis-marrouchi/agentx/commit/b200936d5796ec09197c363664504a9af06c3a4d))
+
+
+### Bug Fixes
+
+* **voice:** a status the voice states with no step behind it is handed over and flagged ([#3533](https://github.com/anis-marrouchi/agentx/issues/3533)) ([#3554](https://github.com/anis-marrouchi/agentx/issues/3554)) ([8cea52d](https://github.com/anis-marrouchi/agentx/commit/8cea52d553dfc34c43cbd7f48b3aa70e1ba5220b))
+
 ## [0.452.2](https://github.com/anis-marrouchi/agentx/compare/v0.452.1...v0.452.2) (2026-12-18)
 
 
