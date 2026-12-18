@@ -28,7 +28,7 @@
 import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "./gemini-live"
-import { claimOnly } from "./context"
+import { claimOnly, claimsAction } from "./context"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLine, progressLog, type WorkProgress } from "./work-progress"
 
@@ -630,6 +630,10 @@ export class LiveSession {
     if (!said && !answer) return
     // What was heard and said, so a turn with no hand-over can be read (#2796).
     this.d.log(`[voice-live] ${this.id} turn ${++this.turnNo}: heard "${clipLog(said)}", said "${clipLog(answer)}", ${handed} handed over`)
+    // #3524: the voice said it is doing something nobody is doing.
+    if (!handed && !this.tasks.size && claimsAction(answer)) {
+      this.d.log(`[voice-live] ${this.id} turn ${this.turnNo}: unconfirmed claim: the voice said it is doing something with nothing handed over or running`)
+    }
     if (!this.d.record) return
     try {
       this.d.record(said, answer)

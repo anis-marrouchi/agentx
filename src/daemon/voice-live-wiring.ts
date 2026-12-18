@@ -6,7 +6,7 @@
 
 import type { IncomingMessage } from "http"
 import type { DaemonConfig } from "./config"
-import { LiveSession, type OrbSocket } from "@/voice/live/session"
+import { LiveSession, type LiveSessionDeps, type OrbSocket } from "@/voice/live/session"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "@/voice/live/qwen-live"
 import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "@/voice/live/gemini-live"
 import type { LiveUsageStore } from "@/voice/live/usage-store"
@@ -21,7 +21,7 @@ import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/provide
 import { providerKey } from "@/voice/providers/keys"
 import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { stepLabelOf } from "@/voice/step-label"
-import { ProgressFeed } from "@/voice/live/work-progress"
+import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 
 /** A talk on /voice/live, whichever engine runs it. */
@@ -29,6 +29,13 @@ export type LiveTalk = LiveSession | ClaudeVoiceSession
 
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
 export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
+
+/** A Gemini talk's hand-over as the agent's work run (#3524): its own chat,
+ *  every step streamed, stopped with the talk. The whole answer comes back
+ *  at the end, as Gemini takes it. */
+export function workAsStream(work: NonNullable<ClaudeVoiceRuns["work"]>): NonNullable<LiveSessionDeps["askStream"]> {
+  return (agent, message, on, signal) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal)
+}
 
 /** A provider's key as this daemon has it loaded (#2859); tests swap it. */
 export type KeyOf = (provider: string) => string | null
@@ -220,7 +227,10 @@ export function liveSessionFactory(o: {
       // process, its text streamed back, so the voice tells the first
       // sentence while the agent works on (#2796, Anis 12-01 "the shortest
       // possible delay"). /ask stays for a daemon without those runs.
-      ...(o.claude ? { askStream: o.claude.ask } : {}),
+      // Gemini's hand-over is real work: it runs in the agent's work chat,
+      // as Claude voice's hand-overs do, so a voice turn left over in the
+      // talk chat cannot hold it in the queue (#3524: 126 s, then lost).
+      ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
       ...(o.deliver ? { deliver: o.deliver } : {}),
       ...(o.instant ? { instant: (words: string[]) => o.instant!(agent, words) } : {}),
@@ -303,15 +313,20 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep, onMark, onProgress) => {
+    work: async (agent, brief, onStep, onMark, onProgress, signal) => {
       // Its steps as they land, said by the voice while it works (#3476).
       const feed = onProgress ? new ProgressFeed(onProgress) : null
+      // Still queued behind an earlier run: say so, as a real step (#3524).
+      let started = false
+      const waiting = onProgress ? setTimeout(() => { if (!started) onProgress({ kind: "waiting" }) }, WAITING_STEP_MS) : undefined
       const r = await o.registry.execute({
         agentId: agent, message: brief,
         systemPromptAppend: o.append(agent),
         context: o.owner({ ...claudeVoiceWorkChat(agent), sender: "Voice" }),
         extraSlot: true,
+        ...(signal ? { callerSignal: signal } : {}),
       }, feed ? (d) => feed.delta(d) : undefined, undefined, (event) => {
+        started = true
         feed?.event(event)
         // Its steps, so a talk turn meanwhile can say where it is (#2902).
         // Its first event: the queue and the process are behind it (#3410).
@@ -320,7 +335,7 @@ export function claudeVoiceRuns(o: {
         if (startsComputerCall(event)) onMark?.("computer")
         const doing = startsToolCall(event) ? stepLabelOf(event) : null
         if (doing) onStep?.(doing)
-      })
+      }).finally(() => clearTimeout(waiting))
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""
