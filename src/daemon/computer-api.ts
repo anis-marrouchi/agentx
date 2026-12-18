@@ -42,6 +42,12 @@
 //           undid; refuses in another app (#3418)
 //   select  `target` words: select them and read them back; `edit`
 //           replace (with `text`) or delete them once read back
+//   show    `text` words or emoji in very large type on a dark card
+//           (#3415): `size` S, M, L (default), XL, XXL, or bigger / smaller
+//           of what is up (no text needed); `at` center (default), top,
+//           bottom, a corner or pointer; `seconds` (default 30, 0: until
+//           closed); `close: true` takes it off. Hidden from screenshots
+//           unless marks: true
 //
 // window, layout, drag and an open with `display` or `tile` move things on
 // the owner's screen: they need allowActions and `confirmed` (the owner
@@ -78,11 +84,13 @@ import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
+import { isPanelSize, PANEL_SECONDS, stepSize, PANEL_SIZES, type PanelHost, type PanelSize } from "@/computer-use/panel"
+import { PANEL_PLACES, type PanelPlace } from "@/computer-use/annotate"
 import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -126,6 +134,8 @@ export interface ComputerDeps {
   desk?: DeskDeps
   /** The warm marks overlay (#3414); unset: no drawing on this computer. */
   annotate?(): Annotator
+  /** The big text panel (#3415), over the same overlay. */
+  panel?: PanelHost
   /** Apps by name (#3413); unset: not on this computer. */
   apps?: AppDeps
   /** Zoom menus and the selection read-back (#3416); unset: not here. */
@@ -382,6 +392,8 @@ export async function handleComputer(
     // A clear of everything takes the point square too; it stays up
     // otherwise until the next point or its timeout.
     if (!id && !group) deps.pointer(agentId).clear()
+    // The panel is a mark too: forget it when it goes with the rest.
+    if (!group && (!id || id === "agentx-panel")) deps.panel?.close()
     if (deps.annotate) deps.annotate().clear(id || undefined, id ? undefined : group || undefined)
     else if (id || group) return refuse("Drawing on the screen is not available on this computer.", 501)
     return done({ cleared: id || (group ? `group ${group}` : "all") }, {})
@@ -427,6 +439,32 @@ export async function handleComputer(
       return refuse(`${res.error}${part}`, 502)
     }
     return done({ drawn: res.ids, ...(at ? { at } : {}) }, { ...timings, overlayMs: now() - t1 })
+  }
+
+  if (action === "show") {
+    const panel = deps.panel
+    if (!panel) return refuse("Showing text on the screen is not available on this computer.", 501)
+    if (body.close === true) return done({ closed: panel.close() }, {})
+    const words = text.trim().slice(0, 200)
+    const step = body.size === "bigger" || body.size === "smaller" ? body.size : null
+    const up = panel.up
+    if (body.size !== undefined && !step && !isPanelSize(body.size)) return refuse(`size is one of ${Object.keys(PANEL_SIZES).join(", ")}, bigger or smaller`, 400)
+    if (body.at !== undefined && !PANEL_PLACES.includes(body.at as PanelPlace)) return refuse(`at is one of ${PANEL_PLACES.join(", ")}`, 400)
+    if (!words && !up) return refuse("text: the words or emoji to show. Nothing is shown now to resize.", 400)
+    const t1 = now()
+    // Bigger or smaller of what is up, with nothing else asked: one step.
+    if (step && !words && body.at === undefined && body.seconds === undefined) {
+      const r = await panel.resize(step)
+      if (r.error) return refuse(r.error, up ? 409 : 400)
+      return done({ shown: up!.text, size: r.size, at: up!.at, seconds: up!.seconds }, { overlayMs: now() - t1 })
+    }
+    const base: PanelSize = isPanelSize(body.size) ? body.size : up?.size ?? "L"
+    const size = step ? (stepSize(base, step) ?? base) : base
+    const seconds = typeof body.seconds === "number" && Number.isFinite(body.seconds) ? body.seconds : up && !words ? up.seconds : PANEL_SECONDS
+    const shown = { text: words || up!.text, size, at: (body.at as PanelPlace | undefined) ?? up?.at ?? "center", seconds }
+    const r = await panel.show(shown)
+    if (r.error) return refuse(r.error, 502)
+    return done({ shown: shown.text, size, at: shown.at, seconds: panel.up?.seconds ?? seconds }, { overlayMs: now() - t1 })
   }
 
   // A screenshot masks private and excluded apps itself, so whatever is in
@@ -1290,6 +1328,9 @@ export function describeComputer(data: any, status: number): string {
     case "key": return `Pressed ${data.pressed}${ms}.`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
+    case "show": return data.closed !== undefined
+      ? (data.closed ? `Closed the panel${ms}.` : `No panel was up${ms}.`)
+      : `Showing "${data.shown}" at size ${data.size}, ${data.at}${data.seconds ? ` for ${data.seconds} s` : " until closed"}${ms}. Hidden from your screenshots unless marks: true.`
     case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
     case "zoom": return `Zoomed ${data.zoomed}${data.steps > 1 ? ` ${data.steps} times` : ""}${data.app ? ` in ${data.app}` : ""} (${data.via})${ms}.`
     case "menu": return `Chose ${data.clicked}${data.app ? ` in ${data.app}` : ""}${ms}.`

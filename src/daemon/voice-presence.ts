@@ -16,6 +16,7 @@ import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, 
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import { scrollChecked } from "@/computer-use/act"
 import type { InstantCommand } from "@/voice/instant"
+import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
 import type { SpeechOut } from "@/voice/speaking-queue"
@@ -58,6 +59,8 @@ export interface PresenceHostDeps {
   screen?: Pick<TeachDeps, "readScreen" | "act">
   frontmostApp?: () => Promise<string | null>
   openApp?: (name: string) => Promise<{ error: string | null }>
+  /** The big text panel (#3415): "bigger" resizes it with no model. */
+  panel?: () => PanelHost | undefined
 }
 
 export interface PresenceTurn extends PresenceDecision {
@@ -157,7 +160,21 @@ export class PresenceHost {
    * the app or closes a window. Null when this agent may not: the turn
    * goes on as usual.
    */
-  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" }>): Promise<{ error: string | null; ms: number } | null> {
+  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
+    // A text panel is up (#3415): "bigger", and "zoom in" with it, size the
+    // panel; it touches no app, so any agent may. With none up, panel words
+    // go to the turn and zoom words zoom.
+    const panel = this.deps.panel?.()
+    const step = cmd.kind === "panel" ? cmd.step : cmd.kind === "key" && cmd.what === "zoom in" ? "bigger" : cmd.kind === "key" && cmd.what === "zoom out" ? "smaller" : null
+    if (step && panel?.up) {
+      const t0 = Date.now()
+      const r = step === "close" ? { error: panel.close() ? null : "nothing is shown" } : await panel.resize(step)
+      const what = step === "close" ? "close the panel" : `make it ${step}`
+      const ms = Date.now() - t0
+      this.log(`[presence] ${agentId} instant ${what} in ${ms} ms${r.error ? ` failed: ${r.error}` : ""}`)
+      return { error: r.error, ms, what }
+    }
+    if (cmd.kind === "panel") return null
     const look = presenceLook(agentId, this.agents()[agentId])
     if ((cmd.kind === "key" || cmd.kind === "app") && !look.allowActions) return null
     if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
