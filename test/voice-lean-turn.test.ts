@@ -80,3 +80,33 @@ describe("a spoken turn (#2902)", () => {
     expect(calls[0].context).toContain("Telegram settings item")
   })
 })
+
+describe("a live talk's quick talk model (#3410)", () => {
+  const talk = (r: AgentRegistry, message: string) =>
+    r.execute({ message, agentId: "ops", talkOnly: true, context: { channel: "voice", chatId: "voice:ops" } })
+  const resumed = (r: AgentRegistry, contextTokens: number) => {
+    const s = (r as any).sessions
+    s.setClaudeSessionId("ops", "voice", "voice:ops", "11111111-2222-3333-4444-555555555555")
+    for (let i = 0; i < 2; i++) s.recordTurnUsage("ops", "voice", "voice:ops", { inputTokens: 0, outputTokens: 0, cacheReadTokens: contextTokens, cacheCreateTokens: 0 }, contextTokens)
+    return s
+  }
+
+  it("starts with no built-in tool and only the agentx screen tool", async () => {
+    await talk(registry(), "what time is it?")
+    const args = calls[0].claudeArgs!
+    expect(args[args.indexOf("--tools") + 1]).toBe("")
+    const mcp = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers
+    expect(Object.keys(mcp)).toEqual(["agentx"])
+    expect(mcp.agentx.env.AGENTX_MCP_TOOLS).toBe("agentx_computer")
+  })
+
+  it("rotates its session past 40k tokens of context, where a voice turn would go on to 80k", async () => {
+    const r = registry()
+    const s = resumed(r, 50_000)
+    await say(r, "go on")
+    expect(s.getSession("ops", "voice", "voice:ops").claudeSessionId).toBeDefined()
+    resumed(r, 50_000)
+    await talk(r, "go on")
+    expect(s.getSession("ops", "voice", "voice:ops").claudeSessionId).toBeUndefined()
+  })
+})

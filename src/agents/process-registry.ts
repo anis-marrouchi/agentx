@@ -220,6 +220,13 @@ export function effortOf(args: readonly string[] | undefined): string | null {
   return at >= 0 ? args![at + 1] ?? null : null
 }
 
+/** The built-in tool list a process was started with (`--tools`), or null
+ *  when it has none (every built-in tool). */
+export function toolsOf(args: readonly string[] | undefined): string | null {
+  const at = args?.lastIndexOf("--tools") ?? -1
+  return at >= 0 ? args![at + 1] ?? null : null
+}
+
 /**
  * Why a live handle cannot serve the next turn, or null when it can.
  * A busy handle is always reused: the in-flight turn must not be cut,
@@ -250,6 +257,11 @@ export function staleHandleReason(handle: ProcessHandle, opts: SpawnOptions): st
   // process that thinks at full effort, nor the reverse (#2839).
   if (handle.opts && effortOf(handle.opts.extraArgs) !== effortOf(opts.extraArgs)) {
     return `effort changed (${effortOf(handle.opts.extraArgs) ?? "default"} -> ${effortOf(opts.extraArgs) ?? "default"})`
+  }
+  // The tool list is a flag of the process too: a talk model's turn must
+  // not run on a process started with every tool, nor the reverse (#3410).
+  if (handle.opts && toolsOf(handle.opts.extraArgs) !== toolsOf(opts.extraArgs)) {
+    return `tools changed (${toolsOf(handle.opts.extraArgs) ?? "all"} -> ${toolsOf(opts.extraArgs) ?? "all"})`
   }
   if (opts.resumeSessionId) {
     if (snap.claudeSessionId && snap.claudeSessionId !== opts.resumeSessionId) {

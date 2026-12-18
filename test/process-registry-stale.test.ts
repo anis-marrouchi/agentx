@@ -67,6 +67,16 @@ describe("staleHandleReason", () => {
     expect(staleHandleReason(plain, opts({ resumeSessionId: "s1", extraArgs: ["--effort", "low"] }))).toBe("effort changed (default -> low)")
   })
 
+  it("respawns when the built-in tool list differs, and reuses the process when it is the same (#3410)", () => {
+    const talk = new FakeHandle(KEY, opts({ extraArgs: ["--strict-mcp-config", "--tools", ""] }))
+    talk.finishTurn("s1")
+    expect(staleHandleReason(talk, opts({ resumeSessionId: "s1", extraArgs: ["--strict-mcp-config", "--tools", ""] }))).toBeNull()
+    expect(staleHandleReason(talk, opts({ resumeSessionId: "s1", extraArgs: ["--strict-mcp-config", "--tools", "Bash,ToolSearch"] }))).toBe("tools changed ( -> Bash,ToolSearch)")
+    const all = new FakeHandle(KEY, opts({ extraArgs: ["--strict-mcp-config"] }))
+    all.finishTurn("s1")
+    expect(staleHandleReason(all, opts({ resumeSessionId: "s1", extraArgs: ["--strict-mcp-config", "--tools", ""] }))).toBe("tools changed (all -> )")
+  })
+
   it("respawns when the sub-agent model differs, in both directions", () => {
     const plain = new FakeHandle(KEY, opts())
     expect(staleHandleReason(plain, opts({ subagentModel: "edge" }))).toMatch(/sub-agent model changed \(default -> edge\)/)

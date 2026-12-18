@@ -103,7 +103,7 @@ import { surfaceForTurn } from "@/situations/surfaces"
 import { SPOKEN_MAX_CHARS } from "@/voice/speakable"
 import { withClaudeMdFiles, type SettingSource } from "./claude-md-chain"
 import { THIN_WIKI_LINE } from "./thin-start"
-import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, isSpokenChannel, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, SPOKEN_HISTORY_CAP, startTools } from "./session-profile"
+import { describeProfile, fullClaudeArgs, isolatedClaudeArgs, isSpokenChannel, leanClaudeArgs, leanConfig, leanLoadsWorkspace, onDemandContextNote, resolveSessionProfile, shouldRotateTalk, SPOKEN_HISTORY_CAP, startTools, TALK_CONTEXT_CAP_TOKENS, talkOnlyClaudeArgs } from "./session-profile"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { join, resolve } from "path"
 import { homedir } from "os"
@@ -4462,6 +4462,25 @@ export class AgentRegistry {
       resumeSessionId = undefined
     }
 
+    // A live talk's quick talk model (#3410): every turn re-reads the
+    // session before its first word, so it rotates at a much smaller size
+    // than the voice channel's limit. A fresh start still gets the talk's
+    // last lines (SPOKEN_HISTORY_CAP).
+    if (resumeSessionId && task.talkOnly && runDef.tier === "claude-code") {
+      const lastTokens = this.sessions.getLastTurnContextTokens(task.agentId, channel, chatId)
+      if (shouldRotateTalk({ contextTokens: lastTokens, turns: this.sessions.getTurnCount(task.agentId, channel, chatId) })) {
+        this.log(`[${task.agentId}] talk rotation for ${channel}:${chatId} (last turn context: ${lastTokens} tokens ≥ ${TALK_CONTEXT_CAP_TOKENS})`)
+        this.sessions.clearClaudeSessionId(task.agentId, channel, chatId)
+        getEventBus().emit("session:rotated", {
+          agentId: task.agentId, channel, chatId,
+          reason: "tier-2",
+          lastTurnInputTokens: lastTokens,
+          at: new Date().toISOString(),
+        })
+        resumeSessionId = undefined
+      }
+    }
+
     // If session has accumulated too many turns, rotate even before it hits
     // tier-2. Claude CLI replays grow linearly with turn count — capping
     // here keeps the per-turn cache-read tax bounded. Compacted summary +
@@ -4761,7 +4780,8 @@ export class AgentRegistry {
 
     // Fresh sessions only — `--resume` replays the transcript, so the
     // catalog injected on turn one is still there.
-    const wikiContext = !resumeSessionId && !isCodexCli
+    // A talk-only run (#3410) has no wiki tool, so no wiki pointer either.
+    const wikiContext = !resumeSessionId && !isCodexCli && !task.talkOnly
       ? thinStart ? THIN_WIKI_LINE : buildWikiContext(agentWiki, task.agentId, {
         notesInbox: wikiNotesHint(this.config),
         catalog: this.config.wiki?.startCatalog,
@@ -4812,7 +4832,9 @@ export class AgentRegistry {
     // a resumed session already carries this context natively, and
     // re-injecting per-turn is exactly the bloat that used to force
     // premature tier-2 rotation.
-    const rotationMemo = !resumeSessionId
+    // A talk-only run (#3410) rotates at 40k without writing a memo, so an
+    // older memo about another talk would come back each time: skip it.
+    const rotationMemo = !resumeSessionId && !task.talkOnly
       ? this.sessions.getRotationMemo(task.agentId, channel, chatId) ?? undefined
       : undefined
 
@@ -5267,7 +5289,8 @@ export class AgentRegistry {
       // The one line that stands in for the three layers above on a fresh
       // lean session; a resumed one already saw it. A full fresh start gets
       // the note without the history it still pushes (#2009).
-      contextOnDemand: resumeSessionId
+      // A talk-only run cannot fetch context, so it gets no note naming tools it lacks (#3410).
+      contextOnDemand: resumeSessionId || task.talkOnly
         ? undefined
         : leanOnDemand
           ? onDemandContextNote(channel, chatId, { historyPushed: spoken })
@@ -5416,12 +5439,16 @@ export class AgentRegistry {
       ? undefined
       : isolated
         ? isolatedClaudeArgs()
-        : sessionProfile === "lean"
+        : task.talkOnly
+          ? talkOnlyClaudeArgs(state.def.workspace, lean)
+          : sessionProfile === "lean"
           ? leanClaudeArgs(state.def.workspace, lean, undefined, channel)
           : fullClaudeArgs(state.def.workspace, undefined, startTools(this.config.session, channel))
     // The caller's effort (a voice turn, #2839) is a flag of the process too.
     const claudeArgs = profileArgs && task.effort ? [...profileArgs, "--effort", task.effort] : profileArgs
-    if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length)) {
+    if (claudeArgs && task.talkOnly && !resumeSessionId) {
+      this.log(`[${task.agentId}] session profile for ${channel}: talk only (no built-in tools, agentx_computer)`)
+    } else if (claudeArgs && !isolated && !resumeSessionId && (sessionProfile === "lean" || startTools(this.config.session, channel).length)) {
       this.log(`[${task.agentId}] session profile for ${channel}: ${describeProfile(sessionProfile, lean, channel)}`)
     }
 
