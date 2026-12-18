@@ -29,7 +29,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Own runner (#3520): the Ubuntu leg only, when repo variable CI_SELF_HOSTED_SLOW
+    # is 'true' and the code is ours (not a fork PR). 'false' falls back to GitHub-hosted.
+    runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && vars.CI_SELF_HOSTED_SLOW == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","agentx-ci"]' || format('"{0}"', matrix.os)) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

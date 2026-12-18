@@ -20,7 +20,9 @@ permissions:
 
 jobs:
   gate:
-    runs-on: ubuntu-latest
+    # Own runner (#3520): when repo variable CI_SELF_HOSTED_SLOW is 'true' and the
+    # code is ours (not a fork PR). 'false' falls back to GitHub-hosted.
+    runs-on: ${{ fromJSON(vars.CI_SELF_HOSTED_SLOW == 'true' && github.event.pull_request.head.repo.full_name == github.repository && '["self-hosted","agentx-ci"]' || '"ubuntu-latest"') }}
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
