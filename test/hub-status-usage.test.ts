@@ -350,3 +350,21 @@ describe("activeCliDir (R28g cause 2: read the account runs use)", () => {
     expect(activeCliDir("codex", {}, {}, "/home/you")).toBe("/home/you/.codex")
   })
 })
+
+describe("measured burn on the Hub rows (#3137)", () => {
+  it("adds the daemon's ok forecast to the account in use and to added accounts", () => {
+    const now = Date.parse("2026-12-09T20:00:00Z")
+    const u = hubUsageFromPlan({
+      reader: { reading: { readAt: now, windows: [{ window: "five_hour", utilization: 0.7, resetsAt: now + 7_200_000 }] } },
+      accounts: { claude: [{ name: "default", active: true }, { name: "second", active: false, readAt: now, windows: [{ window: "five_hour", utilization: 0.1, resetsAt: now + 3_600_000 }] }] },
+      forecast: { checkedAt: now, accounts: [
+        { cli: "claude-code", account: "default", active: true, windows: { five_hour: { status: "ok", burnPerHour: 30.04, hoursToLimit: 1, runsOutBeforeReset: true } } },
+        { cli: "claude-code", account: "second", active: false, windows: { five_hour: { status: "insufficient", burnPerHour: null, hoursToLimit: null, runsOutBeforeReset: false } } },
+      ] },
+    }, now)
+    const claude = u.engines.find((e) => e.engine === "claude-code")!
+    expect(claude.rows[0]).toMatchObject({ burnPerHour: 30, runsOutBeforeReset: true })
+    expect(claude.accounts!.find((a) => a.name === "default")!.rows[0].burnPerHour).toBe(30)
+    expect(claude.accounts!.find((a) => a.name === "second")!.rows[0].burnPerHour).toBeUndefined()
+  })
+})

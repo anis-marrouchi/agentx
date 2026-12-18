@@ -19,6 +19,8 @@ import { readAgyPlanUsageCached, type AgyPlanUsage } from "@/agents/antigravity-
 import { cliEngines } from "@/agents/conventions"
 import { matchModel, normalModel } from "@/agents/conventions/model-match"
 import type { DaemonConfig } from "@/daemon/config"
+import { runwayOf } from "@/agents/plan-forecast-sampler"
+import type { Runway } from "@/agents/plan-runway"
 
 export interface SensorWindow {
   window: string
@@ -27,6 +29,19 @@ export interface SensorWindow {
   resetsAt: string | null
   /** The reading was taken before this window reset, so it now counts as unused. */
   resetSinceReading?: true
+  /** Burn and runway from the stored readings (#3137); absent before the first forecast. */
+  forecast?: SensorForecast
+}
+
+export interface SensorForecast {
+  /** "ok", or why there is no burn: none, stale, reset, no-reset-time, insufficient. */
+  status: Runway["status"]
+  /** Percentage points per hour. */
+  burnPerHour: number | null
+  /** Hours from the check to 100% at that burn. */
+  hoursToLimit: number | null
+  /** Reaches 100% before the window resets. */
+  runsOutBeforeReset: boolean
 }
 
 export interface EngineUse {
@@ -68,6 +83,18 @@ export interface RunSensorDeps {
   agy?: (dir: string) => Promise<AgyPlanUsage | null>
   /** Whether a binary is installed, from the node's program check; null when not checked. */
   installed?: (command: string) => boolean | null
+  /** The latest forecast of a window (plan-forecast-sampler.ts; tests pass a fake). */
+  runway?: (cli: string, account: string | null, window: string) => Runway | null
+}
+
+const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10)
+
+/** Adds each window's forecast, when there is one. */
+function withForecast(windows: SensorWindow[], cli: string, account: string | null, runway: NonNullable<RunSensorDeps["runway"]>): SensorWindow[] {
+  return windows.map((w) => {
+    const r = runway(cli, account, w.window)
+    return r ? { ...w, forecast: { status: r.status, burnPerHour: round1(r.burnPerHour), hoursToLimit: round1(r.hoursToLimit), runsOutBeforeReset: r.runsOutBeforeReset } } : w
+  })
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -91,6 +118,7 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
   const now = deps.now ?? Date.now()
   const state = (deps.accounts ?? readCliAccounts)()
   const installed = deps.installed ?? (() => null)
+  const runway = deps.runway ?? runwayOf
   const tier = agent.tier ?? "claude-code"
 
   const use = async (e: ReturnType<typeof cliEngines>[number]): Promise<Omit<EngineUse, "model" | "exactModel">> => {
@@ -131,15 +159,20 @@ export async function runSensor(agentId: string, agents: DaemonConfig["agents"],
     return { ...base, signedIn: null, reading: "unread", windows: [], readAt: null, why }
   }
 
+  const usage = async (e: ReturnType<typeof cliEngines>[number]) => {
+    const u = await use(e)
+    return u.reading === "ok" ? { ...u, windows: withForecast(u.windows, e.tier, u.account, runway) } : u
+  }
+
   const engines = cliEngines()
   const own = engines.find((e) => e.tier === tier)
   const others = engines.filter((e) => e.tier !== tier)
   const current: EngineUse = own
-    ? { ...(await use(own)), model: normalModel(tier, agent.model) }
+    ? { ...(await usage(own)), model: normalModel(tier, agent.model) }
     : { engine: tier, label: tier, account: null, installed: null, signedIn: null, reading: "unread", windows: [], readAt: null, why: "this engine runs inside AgentX, not as a CLI", model: agent.model ?? null }
   const rest = await Promise.all(others.map(async (e) => {
     const m = matchModel(agent.model, tier, e.tier)
-    return { ...(await use(e)), model: m?.model ?? null, ...(m && { exactModel: m.exact }) }
+    return { ...(await usage(e)), model: m?.model ?? null, ...(m && { exactModel: m.exact }) }
   }))
   const accounts: Partial<Record<CliProvider, boolean>> = {}
   for (const e of engines) {

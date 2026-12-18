@@ -59,11 +59,24 @@ describe("adapters", () => {
 
   it("forecasts the share at the reset, and when it is full if that comes first", () => {
     const w = { startAt: 0, resetsAt: 7 * D }
-    expect(usageForecast({ ...w, used: 0.2 }, 3.5 * D)).toEqual({ atReset: 0.4, fullAt: null })
+    expect(usageForecast({ ...w, used: 0.2 }, 3.5 * D)).toMatchObject({ atReset: 0.4, fullAt: null, measured: false })
     const hot = usageForecast({ ...w, used: 0.6 }, 3.5 * D)!
     expect(hot.atReset).toBeCloseTo(1.2)
     expect(hot.fullAt).toBeCloseTo((3.5 * D) / 0.6)
     expect(usageForecast({ ...w, used: 0.01 }, 0.1 * D)).toBeNull()
+  })
+
+  it("uses the measured burn when the daemon has one, even early in the window (#3137)", () => {
+    const H = 3_600_000
+    const w = { startAt: 0, resetsAt: 5 * H, used: 0.7, burnPerHour: 30 }
+    const f = usageForecast(w, 3 * H)!
+    expect(f.measured).toBe(true)
+    expect(f.fullAt).toBeCloseTo(4 * H) // 30 points left at 30 an hour
+    expect(usageForecast({ ...w, used: 0.01 }, 0.1 * H)).toMatchObject({ measured: true })
+    const out = html(createElement(UsageMeter, { windows: [{ id: "a", label: "Claude, 5 hours", active: true, ...w }], now: 3 * H }))
+    expect(out).toContain('data-state="full-before-reset"')
+    expect(out).toContain('data-slot="usage-meter-details"')
+    expect(out).toContain("Measured from this account&#x27;s readings of the last three hours: 30 points of the window an hour.")
   })
 
   it("splits a day's tokens into new, cache and written, by day", () => {
