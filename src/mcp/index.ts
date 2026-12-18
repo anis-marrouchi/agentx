@@ -928,8 +928,9 @@ const TOOLS = [
       "Use this computer's screen with the owner, live (#2955). look: the controls and text in the front window (the window under the AgentX orb when the orb is in front). " +
       "look with target (and ocr: true): also matches, every place those words are written, each with its own tight rect, also inside a longer sentence; mark words with those rects, not an item's whole line. " +
       "point: your own drawn cursor glides to target (the words on it) or rect and puts an animated green square on it, text in its bubble; it never moves the owner's mouse or blocks clicks. The square stays until the next point, clear, or 60 s; style changes it. " +
-      "scroll: text 'down 5', 'up', 'page down', over target when given. open: target a web address (github.com) or a file or folder path. " +
-      "click: target; button right, clicks 2 (double) or modifiers cmd/shift/alt when asked. type: target (the field) and text. " +
+      "scroll: text 'down 5', 'up', 'page down', 'a little down', 'to the top' or 'bottom', over target when given; until: words to scroll to, a step at a time, answered with where they showed (refused at the end of the page). open: target a web address (github.com) or a file or folder path. " +
+      "click: target; button right, clicks 2 (double) or modifiers cmd/shift/alt when asked. type: target (the field) and text; with no target it types where the cursor is (dictation), refused when that is not an editable field. " +
+      "hold: keys (one key) held for seconds (default 1, up to 10), or the mouse held down on target (button, modifiers), checked as a click. " +
       "key: keys like cmd+l, tab, down, pageup, home, end, forwarddelete, f5, cmd+plus, cmd+-, cmd+[. " +
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
       "It answers 'keys had no effect' when the window did not change (a dialog may be in the way): look before sending more. A click that changed nothing says so in note. " +
@@ -939,7 +940,7 @@ const TOOLS = [
       "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide or quit; open takes a target file or address to open in it, and profile for Chrome; minimize answers only once the window left the screen. " +
       "When the name is not one app for sure you get the close matches: ask which, never guess. quit needs the owner's spoken yes: then confirmed: true. " +
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
-      "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect. " +
+      "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect, modifiers (alt, shift, cmd) held the whole way. " +
       "screenshot: all displays, a display, an app's window or a framed rect; returns a PNG path, Notes, Messages, Mail and excluded apps covered. screenshot with grid {cols, rows} answers a grid of colours instead, fast, for a board with no readable text. " +
       "draw: shapes [{kind: line|arrow|path|rect|ellipse|underline|highlight|text|focus, points [[x,y],…] or rect, text, color, width, fill, id, label, labelAt, group}] on a see-through layer over the screen, in screen points from a look; " +
       "focus is the animated square of point, as a mark: several can show at once, each with its own style. label puts a card with an arrow beside a rect, ellipse, highlight or focus mark. " +
@@ -948,22 +949,24 @@ const TOOLS = [
       "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +
       "zoom: text in, out or reset on the front app, steps up to 5. select: target the words as they read on screen; they are selected and read back, then edit replace (with text) or delete changes them; delete needs confirmed. " +
       "menu: target a menu path in the front app like Image > Adjustments > Gradient Map, with app the one you mean (refused if another is in front); an unknown path lists what the menu holds; Quit, Close and Delete items need confirmed. undo: cmd+z in the app you last acted in, and it says what it undid; refused in another app. " +
-      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
+      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hold, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "Asked to show, find, scroll, open, click, fill or draw something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold"] },
         do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"], description: "app: what to do to it. Default open." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
-        button: { type: "string", enum: ["left", "right"], description: "click: right for a right-click." },
+        button: { type: "string", enum: ["left", "right"], description: "click or hold: right for the right button." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
-        modifiers: { type: "string", description: "click: keys held while clicking, like cmd or cmd+shift." },
+        modifiers: { type: "string", description: "click, hold or drag: keys held while clicking, holding or dragging, like cmd, alt or cmd+shift." },
+        seconds: { type: "number", description: "hold: how long, 0.1 to 10. Default 1." },
+        until: { type: "string", description: "scroll: the words to scroll to; it scrolls a step (text) at a time, up to 12, until they show." },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line." },
-        keys: { type: "string", description: "key: one key with modifiers, like cmd+l or shift+tab." },
+        keys: { type: "string", description: "key or hold: one key with modifiers, like cmd+l or shift+tab." },
         sequence: { type: "array", items: { type: "string" }, description: "key: several keys in order, like [\"up\", \"right\", \"down\"], sent in one go (up to 50)." },
         delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },
         forSeconds: { type: "number", description: "key with sequence: repeat the keys for this long, up to 30 s. It stops early when the window stops changing." },

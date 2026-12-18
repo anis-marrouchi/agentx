@@ -38,18 +38,24 @@ export async function helperCall(argv: string[], helper = HELPER): Promise<Helpe
 /** Pixels per spoken "line": about one line of body text. */
 export const LINE_PX = 40
 const MAX_LINES = 50
+/** "To the top" or "bottom": far past the end of any page. */
+export const EDGE_LINES = 1000
 
 export type ScrollDirection = "up" | "down" | "left" | "right"
 
-/** "down", "down 5", "up 3 lines", "page down" → the helper's wheel
+/** "down", "down 5", "up 3 lines", "page down", "a little down", "to
+ *  the top", "bottom" → the helper's wheel
  *  deltas (negative dy scrolls down). Null when it names no direction. */
 export function scrollDelta(text: string): { dx: number; dy: number; lines: number; direction: ScrollDirection } | null {
   const said = text.toLowerCase()
-  const direction = (/\b(up|down|left|right)\b/.exec(said)?.[1] ?? null) as ScrollDirection | null
+  // "To the top" and "to the bottom" go all the way (#3457).
+  const edge = /\b(top|bottom)\b/.exec(said)?.[1]
+  const direction = (/\b(up|down|left|right)\b/.exec(said)?.[1] ?? (edge === "top" ? "up" : edge ? "down" : null)) as ScrollDirection | null
   if (!direction) return null
   const n = Number.parseInt(/\d+/.exec(said)?.[0] ?? "", 10)
-  // A page is about 15 lines of a browser window.
-  const lines = Math.min(MAX_LINES, Math.max(1, Number.isFinite(n) ? n : /\bpage\b/.test(said) ? 15 : 5))
+  // A page is about 15 lines of a browser window; "a little" is 2.
+  const lines = edge ? EDGE_LINES : Math.min(MAX_LINES, Math.max(1, Number.isFinite(n) ? n
+    : /\bpage\b/.test(said) ? 15 : /\b(little|bit|slightly|tad)\b/.test(said) ? 2 : 5))
   const px = lines * LINE_PX
   return {
     lines, direction,

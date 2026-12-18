@@ -402,8 +402,31 @@ case "drag":
         fail("drag needs --to-x --to-y (press starts wherever the cursor is)")
     }
     Typer.drag(to: CGPoint(x: tx, y: ty),
-               durationSeconds: Double(flag("duration") ?? "") ?? 0.6)
+               durationSeconds: Double(flag("duration") ?? "") ?? 0.6,
+               modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
     FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
+
+case "hold":
+    // Press and hold (#3457): --name a key (with --mod), or --button a
+    // mouse button where the cursor is, down for --seconds (at most 10).
+    let seconds = max(0.05, min(10, Double(flag("seconds") ?? "") ?? 1))
+    let mods = (flag("mod") ?? "").split(separator: "+").map(String.init)
+    if let name = flag("name") {
+        if !args.contains("--force"), ["return", "enter"].contains(name.lowercased()),
+           let f = Focus.current(), f.publishRisk {
+            fail("refusing to hold \(name): focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
+        }
+        let holding = args.contains("--quiet") ? nil : Pointer.chip("Holding " + (mods + [name]).joined(separator: " + "))
+        guard Typer.press(name, modifiers: mods, hold: seconds) else { holding?.close(); fail("unknown key \"\(name)\"") }
+        holding?.close(after: 0.2)
+        FileHandle.standardOutput.write(#"{"ok":true,"held":true}"#.data(using: .utf8)!)
+    } else {
+        let button = flag("button") ?? "left"
+        guard ["left", "right"].contains(button) else { fail("hold needs --name (a key) or --button left|right") }
+        if !args.contains("--quiet") { Pointer.clickFlourish() }
+        Typer.hold(button: button, seconds: seconds, modifiers: mods)
+        FileHandle.standardOutput.write(#"{"ok":true,"held":true}"#.data(using: .utf8)!)
+    }
 
 case "hud":
     // Long-lived: reads update lines on stdin until EOF.

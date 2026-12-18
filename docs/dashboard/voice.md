@@ -1433,17 +1433,18 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 |---|---|---|
 | `look` | Lists the buttons, fields, links and text of the window in front, with where each sits | No |
 | `point` | Moves the agent's own drawn pointer to a control and puts a green square on it, with a line in its bubble. The square's border turns and its glow pulses (still under Reduce Motion), and your clicks go through it. It stays until the agent points somewhere else, clears it, you close the pointer with ×, or 60 seconds pass. The agent can change its shape (square, rounded, circle), its colour or gradient, its motion and how long it stays. Your mouse does not move | No |
-| `scroll` | Scrolls up, down, left or right, a number of lines or a page | No |
+| `scroll` | Scrolls up, down, left or right: a little, a number of lines, a page, or all the way to the top or bottom. It can also scroll a step at a time until some words show, up to 12 steps, and stops when the page stops moving | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
 | `click` | Clicks a control: a single, double or right-click, or a click with ⌘, ⇧ or ⌥ held. The agent's pointer glides to it, and your mouse jumps straight there | Yes |
-| `type` | Types into a field | Yes |
+| `type` | Types into a field, or, with no field named, where your cursor is, as dictation. A field that cannot be typed in, or one that looks like a message or post about to be sent, is refused. A new line needs your yes | Yes |
 | `key` | Presses a key or shortcut, including Page Up and Down, Home, End, Forward Delete, F1 to F12 and punctuation such as ⌘+, ⌘− and ⌘[ | Yes |
 | `hover` | Puts your mouse over a control, or moves it a short way, such as "a bit left", without clicking | Yes |
+| `hold` | Holds a key down, or holds the mouse button down on a control (with ⌘, ⇧, ⌥ or ⌃ held too if asked), for up to 10 seconds. A key is checked as `key` is, the mouse as `click` is | Yes |
 | `app` | Opens an installed app by its name, such as Freeform or Photoshop, or brings it to the front, minimises, restores, makes full screen, hides or quits it. It can open a file or web page in that app, and Chrome in one of its profiles. Quitting needs your yes each time | Yes |
 | `screenshot` | Takes a picture of all your screens, one screen, one app's window (its largest, when it has several) or a framed part of the screen, and gives the agent the file. Notes, Messages, Mail, your excluded apps and any notification banner are always painted over. Pictures older than an hour are deleted | No |
 | `window` | Moves and sizes one app's window: to a half or a quarter of a screen, the whole screen, the middle, or another screen. It starts the app if it is closed | Yes, and your yes each time |
 | `layout` | Places up to six windows in one go, for example four apps in the four quarters of your screen | Yes, and your yes each time |
-| `drag` | Drags something from one place to another with the mouse | Yes, and your yes each time |
+| `drag` | Drags something from one place to another with the mouse, with ⌘, ⇧, ⌥ or ⌃ held the whole way if asked (⌥ to copy, for example) | Yes, and your yes each time |
 | `draw` | Draws lines, arrows, boxes, circles, highlights, freehand lines and words over your screen, to show you something. See [The agent draws on your screen](#the-agent-draws-on-your-screen) | No |
 | `clear` | Removes what the agent drew: everything (the point square too), one mark, or one group of marks | No |
 | `zoom` | Makes the app in front bigger, smaller or back to its normal size, up to 5 steps at once. It uses the app's own **View › Zoom In**, **Zoom Out** or **Actual Size**, or ⌘=, ⌘− and ⌘0 when the app has none | Yes |

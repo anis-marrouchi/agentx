@@ -219,13 +219,15 @@ export async function macLaunch(name: string): Promise<{ app: string | null; err
   })
 }
 
-/** Press at `from`'s center and drag to `to`'s, with the real mouse. */
-export async function macDrag(from: Rect, to: Rect): Promise<{ error: string | null }> {
+/** Press at `from`'s center and drag to `to`'s, with the real mouse,
+ *  holding `modifiers` (option to copy, shift to constrain) the whole way. */
+export async function macDrag(from: Rect, to: Rect, modifiers: string[] = []): Promise<{ error: string | null }> {
   const { helperVerb } = await import("./act")
   const pointed = await helperVerb(["point", "--x", String(from.x), "--y", String(from.y), "--w", String(from.width), "--h", String(from.height), "--hold", "0.1"])
   if (pointed) return { error: pointed }
   const cx = Math.round(to.x + to.width / 2), cy = Math.round(to.y + to.height / 2)
-  return { error: await helperVerb(["drag", "--to-x", String(cx), "--to-y", String(cy), "--duration", "0.6"]) }
+  return { error: await helperVerb(["drag", "--to-x", String(cx), "--to-y", String(cy), "--duration", "0.6",
+    ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
 }
 
 /** A PNG of `region` (screen points), or of the focused window when null,
