@@ -750,7 +750,7 @@ describe("presence look and mode policy", () => {
   it("falls back to talk when unsure or undecided, and never acts without permission", () => {
     expect(toPresence(null, true, "")).toMatchObject({ mode: "talk", override: "no-decision" })
     expect(toPresence(answers("teach", 0.4), true, "teach me")).toMatchObject({ mode: "talk", override: "low-confidence", probability: 0.4 })
-    expect(toPresence(answers("act", 0.9), true, "do it")).toMatchObject({ mode: "act", nextAction: "click", persist: true })
+    expect(toPresence(answers("act", 0.9), true, "click Save")).toMatchObject({ mode: "act", nextAction: "click", persist: true })
     expect(toPresence(answers("quiet", 0.9, "point", 0.9), true, "")).toMatchObject({ mode: "quiet", persist: false, nextAction: "speak" })
   })
 
@@ -769,8 +769,23 @@ describe("presence look and mode policy", () => {
       expect(toPresence(answers("act", 0.96, "wait_for_user"), true, request), request)
         .toMatchObject({ mode: "talk", nextAction: "speak", chose: "act", override: "not-asked-to-act" })
     }
-    for (const request of ["click Sign in", "fill in the name field", "scroll down", "do it", "merge it on my screen", "open the PR in this tab"])
+    for (const request of ["click Sign in", "fill in the name field", "scroll down", "merge it on my screen", "open the PR in this tab"])
       expect(toPresence(answers("act", 0.9), true, request), request).toMatchObject({ mode: "act" })
+  })
+
+  it("a question or a go-ahead is the agent's turn, never a screen session (#3525)", () => {
+    for (const request of [
+      "I don't know if this is possible between the agent while it's working, sending back or streaming whatever the agent is doing back to the talking agent.",
+      "Yes, please. Go ahead. Please, go ahead. Yes, we need this. This is really urgent.",
+      "Okay, like I've told you we need this to be done the quickest possible.\nRun two agents, three agents",
+      "do it",
+    ]) {
+      expect(asksToAct(request), request).toBe(false)
+      expect(toPresence(answers("act", 0.9), true, request), request)
+        .toMatchObject({ mode: "talk", nextAction: "speak", chose: "act", override: "not-asked-to-act" })
+    }
+    for (const request of ["show me the chart on screen", "show me on screen", "open the Settings menu", "draw a cat"])
+      expect(toPresence(answers("act", 0.9, "click"), true, request), request).toMatchObject({ mode: "act" })
   })
 
   it("a screen command acts even when it names a work word (#3459)", () => {

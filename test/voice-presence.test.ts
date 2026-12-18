@@ -52,7 +52,9 @@ describe("PresenceHost.decide", () => {
     expect(logs[0]).toContain("chose=teach p=0.82 → teach")
     answers.current = pick("act", 0.9)
     expect(await host.decide("coder-agent", "do it for me")).toMatchObject({ mode: "talk", override: "actions-not-allowed" })
-    expect(await host.decide("helper-agent", "do it for me")).toMatchObject({ mode: "act" })
+    // #3525: act needs a screen ask in the words, not a bare "do it".
+    expect(await host.decide("helper-agent", "do it for me")).toMatchObject({ mode: "talk", override: "not-asked-to-act" })
+    expect(await host.decide("helper-agent", "click the Save button for me")).toMatchObject({ mode: "act" })
     answers.current = pick("watch", 0.3)
     expect(await host.decide("coder-agent", "hmm")).toMatchObject({ mode: "talk", override: "low-confidence" })
     answers.current = null
