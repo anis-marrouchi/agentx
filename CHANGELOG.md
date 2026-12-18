@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.452.0](https://github.com/anis-marrouchi/agentx/compare/v0.451.1...v0.452.0) (2026-12-18)
+
+
+### Features
+
+* **computer:** marks follow page scroll ([#3414](https://github.com/anis-marrouchi/agentx/issues/3414)) ([#3535](https://github.com/anis-marrouchi/agentx/issues/3535)) ([77a423d](https://github.com/anis-marrouchi/agentx/commit/77a423df7b4baab2fdc89faf240f671da668d64d))
+
+
+### Bug Fixes
+
+* **computer:** the text card is gone once its helper exited, even after a restart ([#3415](https://github.com/anis-marrouchi/agentx/issues/3415)) ([#3528](https://github.com/anis-marrouchi/agentx/issues/3528)) ([09baafc](https://github.com/anis-marrouchi/agentx/commit/09baafc16a85154dbc0e1f95c114f13814230419))
+* **desktop:** welcome pops up only on a new install and asks macOS about AgentX Helper itself ([#3512](https://github.com/anis-marrouchi/agentx/issues/3512)) ([#3529](https://github.com/anis-marrouchi/agentx/issues/3529)) ([255effc](https://github.com/anis-marrouchi/agentx/commit/255effcf12cd98b2fdda6e63c1d98b724e4dbbfd))
+
 ## [0.451.1](https://github.com/anis-marrouchi/agentx/compare/v0.451.0...v0.451.1) (2026-12-18)
 
 
