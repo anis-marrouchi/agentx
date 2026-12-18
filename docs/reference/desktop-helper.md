@@ -51,6 +51,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `point` | Moves the cursor to a control and highlights it | point |
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |
 | `click`, `type`, `key`, `scroll`, `drag` | Presses, types and scrolls | lessons, acting |
+| `keys` | Presses a list of keys in one go, and says whether the window changed (macOS) | acting |
 | `hud`, `presence` | Shows the lesson panel and the agent's own cursor with its name tag | lessons |
 | `capture`, `screens`, `buffer` | Takes screenshots and reports the size of each display | looking, checks |
 | `notify`, `notify-status` | Posts a banner, and says whether banners are allowed | banners |
@@ -61,6 +62,8 @@ On a Mac, `point --dx -20 --dy 0` moves the mouse that many points from where it
 On a Mac, `point` and the agent's cursor take the AgentX look and follow the Mac's light or dark appearance. The control gets the same focus ring as the dashboard, and its label is a small card above the control, or below it near the top of the screen. A click shows the ring with a small press.
 
 While an agent acts, a small card beside your mouse says what is happening: **Typing**, the keys pressed, or **Scrolling down**. Typed text shows only when the focus is in a text field, search field or combo box that is not a password field. Everywhere else, including terminals, it shows as dots. Pass `--quiet` to show no card. With **Reduce motion** on in macOS settings, everything only fades.
+
+On a Mac, an agent can press many keys at once: `agentx_computer` `key` with a `sequence` such as `up,left,cmd+z`, a `delayMs` between presses (20 to 1000, 60 by default) and `forSeconds` to repeat the list (up to 30). A list holds up to 50 keys, and each key gets the same safety checks as a single key. The helper compares the front window before and after. A click's reply also says `changed:false` with a note when nothing in the window changed, so the agent looks before going on.
 
 The full list, with what each system uses underneath, is kept in `src/computer-use/contract.ts`. A test checks that this list and the Mac helper answer the same verbs.
 
@@ -79,3 +82,4 @@ The full list, with what each system uses underneath, is kept in `src/computer-u
 - **No banner appears on Windows:** open **Settings → System → Notifications** and check that notifications are on, and that **Windows PowerShell** is allowed to show them.
 - **A sound name is not accepted on Windows:** use the name of a `.wav` file in `C:\Windows\Media` without the `.wav`, for example `tada`.
 - **`refusing to click: … something is covering it`** (macOS): a click names the control it expects (`--expect`), and the helper checks what is on top at that spot first. When the spot shows a layer with no name, or a browser's page area (`AXWebArea`, named after the page title), the helper looks in the front window for a control with the expected name that covers the spot, and clicks if it finds one. It also finds a control that the page nests inside a container reporting the wrong size, such as the links in the Hub's Settings menu. It still refuses when another named control or another app's window is on top, or when no control with that name is at the spot. A see-through overlay on a web page that the browser leaves out of the accessibility tree also looks like the page area, so the click goes through; the click's reply then says whether the screen `changed`.
+- **`keys had no effect: nothing in the window changed`** (macOS): the keys were pressed but the front window looks the same, so something may be in the way, such as a dialog. Look at the screen and close it, then try again. A timed burst that stops changing the window stops early with `keys stopped having an effect`.
