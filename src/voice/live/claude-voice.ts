@@ -101,6 +101,8 @@ export const TALK_MODEL_RULE = [
   "When the question needs real work (looking things up, reading files, running commands, writing, sending, anything that takes more than a quick look), do not do it yourself:",
   `say one short line that you are on it, then end your answer with one line that starts with "${HANDOFF}" followed by a clear brief of the work, with everything the person said that it needs.`,
   "That line is never spoken. The agent's own model does the work in the background and its answer is said when it is ready.",
+  // #3524 (Anis 12-18: "the agent is saying things not true").
+  "Say only what the work's own steps and answer have told you: never what it found, did or is about to finish before they say so. With no step yet, say it is still being worked on.",
 ].join(" ")
 
 /**
@@ -208,8 +210,9 @@ export interface ClaudeVoiceDeps {
    *  chat; resolves with its answer (#2902). `onStep` gets each step it
    *  takes, in plain words, while it runs, `onMark` the steps its timings
    *  line reports (#3410), `onProgress` each step started or finished and
-   *  the text it wrote before a step, to say while it works (#3476). */
-  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void) => Promise<string>
+   *  the text it wrote before a step, to say while it works (#3476).
+   *  `signal` stops it (a Gemini talk's task limit or end, #3524). */
+  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void, signal?: AbortSignal) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */

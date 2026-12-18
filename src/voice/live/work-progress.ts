@@ -25,6 +25,14 @@ export type WorkProgress =
   | { kind: "step"; doing: string }
   | { kind: "done"; doing: string; failed: boolean; said?: string }
   | { kind: "text"; text: string }
+  // The work is handed over but the agent has not started it yet: it is
+  // finishing an earlier run (#3524). A real step, so the voice has
+  // something true to say instead of inventing progress.
+  | { kind: "waiting" }
+
+/** No first event this long after a hand-over: the voice is told the agent
+ *  has not started yet (#3524). */
+export const WAITING_STEP_MS = 5_000
 
 /** Longest piece of the agent's own text sent as one step. */
 export const PROGRESS_TEXT_MAX = 300
@@ -146,6 +154,7 @@ export function safeResult(tool: string, text: string): string | null {
 export function progressLine(p: WorkProgress): string {
   if (p.kind === "step") return `${p.doing}.`
   if (p.kind === "done") return p.failed ? `${p.doing} did not work.` : p.said ? `${p.said}.` : `${p.doing}: done.`
+  if (p.kind === "waiting") return "Not started yet."
   return p.text
 }
 
@@ -153,5 +162,6 @@ export function progressLine(p: WorkProgress): string {
 export function progressLog(p: WorkProgress): string {
   if (p.kind === "text") return `text (${p.text.length} chars)`
   if (p.kind === "step") return `start "${p.doing}"`
+  if (p.kind === "waiting") return "waiting for the agent, not started"
   return `${p.failed ? "failed" : "done"} "${p.doing}"${p.said ? ` (result ${p.said.length} chars)` : ""}`
 }

@@ -62,6 +62,16 @@ export function claimOnly(answer: string): boolean {
   return CLAIM_ONLY.test(answer.replace(/\s+/g, " ").trim())
 }
 
+/** A sentence that says work is under way: "I'm opening tldraw", "pulling
+ *  up the repo", "still loading", "almost there" (#3524). */
+const CLAIMS_ACTION = /\b(?:(?:i'?m|i am|we'?re|let me|i'?ll)\s+(?:now\s+|just\s+|right\s+)?(?:open(?:ing)?|check(?:ing)?|pull(?:ing)? up|look(?:ing)?(?: at| into| up)?|load(?:ing)?|run(?:ning)?|search(?:ing)?|fetch(?:ing)?|send(?:ing)?|creat(?:e|ing)|start(?:ing)?|working on)|(?:still|now)\s+(?:loading|checking|opening|working|running|searching)|almost (?:there|done)|on it)\b/i
+
+/** True when the voice said it is doing something: with nothing handed
+ *  over and no work running, a claim the log flags (#3524). */
+export function claimsAction(said: string): boolean {
+  return CLAIMS_ACTION.test(said.replace(/\s+/g, " "))
+}
+
 /** One sentence, with its end mark and the spaces after it. */
 const FIRST_SENTENCE = /^[^.!?…]*[.!?…]+\s*/
 
@@ -142,7 +152,11 @@ const GEMINI_VOICE_RULES =
   "Talk as this agent, in the first person, like a colleague who was in the room: short spoken sentences, no lists, no markdown, no links; do not introduce yourself again. " +
   "You already know this conversation, your memory and who you are: answer from them at once and naturally. Never say you will check something you already know. " +
   "Hand over only real work: anything to do (send, change, open, run, create, look up on the web) or a fact you do not have, such as a figure or status newer than what you know. " +
-  "When you hand over, say in a few natural words what you are doing and keep talking; when the result arrives, tell it plainly as your own answer, without repeating what you already said. Never invent figures or status."
+  "When you hand over, say in a few natural words that you have passed it on, and keep talking; when the result arrives, tell it plainly as your own answer, without repeating what you already said. " +
+  // #3524 (Anis 12-18: "the agent is saying things not true").
+  "Say only what has really happened. Never say you are opening, checking or doing something unless you called hand_over for it. " +
+  "While work runs, tell only the steps task_news gave you, as they were; with no new step, say it is still being worked on. " +
+  "Never say a result, a page loading or the work being almost done before a step or the result says so. Never invent figures or status."
 
 /** A Gemini talk's instructions: the agent's prompt, the rules, its memory
  *  and the chat so far, kept as it was said. */
