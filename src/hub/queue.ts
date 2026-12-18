@@ -5,6 +5,8 @@
 // with its agent, how long it has waited and what holds it, then what runs
 // now. Pure, so the page (pages/ShellQueue.tsx) and its tests share it.
 import type { AdmissionSnapshot } from "../admission/queue"
+import { chatHref, runHref } from "./shell/latest"
+import { taskHash } from "./task/old-links"
 
 export const QUEUE_URL = "/api/queue"
 export const queueHref = () => "#page=home&pane=queue"
@@ -90,7 +92,27 @@ export function incidentOwnerWords(i: QueueIncident, nameOf: (id: string) => str
   return `${i.owners.map(nameOf).join(", ")} is handling it`
 }
 
-/** A run's headline: its label, else where it came from. */
-export function runTitle(r: { label: string; channel: string }): string {
-  return r.label?.trim() || `A ${r.channel} run`
+/** A run's headline, written where it entered the queue (admission/card). */
+export function runTitle(r: { label: string }): string {
+  return r.label?.trim() || "A run with no headline"
+}
+
+/** What a row opens: the run itself once it has started (the Working menu's
+ *  target, #3118); before that, the request it works on; else the agent's
+ *  chat. */
+export function rowHref(r: { agentId: string; runId?: string; requestId?: string }): string {
+  if (r.runId) return runHref({ id: r.agentId, taskId: r.runId, nodeUrl: "" })
+  return r.requestId ? taskHash({ id: r.requestId }) : chatHref(r.agentId)
+}
+
+/** An issue or PR in short: "shop#12" for "acme/shop#12". */
+export const shortHome = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1)
+
+/** The start, in the reader's own time: "since 09:12", with the day when it
+ *  was not today. */
+export function sinceWords(at: number, now: number): string {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  if (d.toDateString() === new Date(now).toDateString()) return `since ${time}`
+  return `since ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`
 }

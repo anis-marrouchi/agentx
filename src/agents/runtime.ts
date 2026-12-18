@@ -358,6 +358,9 @@ export interface AgentTask {
     /** The issue or merge request the work is about, when the delegating
      *  agent named it (#1100). */
     home?: string
+    /** What the Queue page should say about this run, when the code that
+     *  starts it knows better than its message does (#3267). Display only. */
+    queueCard?: import("../admission/card").QueueCardHint
     /** The run that started this one (#2145): the caller's running task,
      *  its agent and node. Forwarded across mesh peers with the context, so
      *  the Hub shows the run under its parent. Display only. */

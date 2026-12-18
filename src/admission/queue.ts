@@ -53,6 +53,7 @@
 
 import { processKeyToString, type CloseIdleRequest, type ProcessKey } from "../agents/process-registry"
 import type { ResourceSample, ResourceSampler } from "../native/resources"
+import type { RunFacts } from "./card"
 import { reservedOf, roomReasons, type HeavyReserve, type Reserved } from "./heavy"
 
 export type AdmissionPriority = "owner" | "critical" | "normal" | "background"
@@ -183,6 +184,9 @@ export interface AdmissionRequest {
   reports?: string[]
   /** Short text for the queue view (never the full message). */
   label?: string
+  /** Who asked, what it is about and, once it runs, which run and step
+   *  (#3267). Read each time the queue is shown, so it is current. */
+  facts?: () => RunFacts
   /** The caller's own condition, e.g. "the agent has a free slot". When
    *  false the run keeps waiting, without holding up the runs behind it. */
   canStart?: () => boolean
@@ -248,6 +252,7 @@ interface Entry {
   cls: string | null
   delegated: boolean
   label: string
+  facts?: () => RunFacts
   reserve?: HeavyReserve
   enqueuedAt: number
   /** Since when the node (not its own agent or class) has held it; the
@@ -270,6 +275,7 @@ interface Running {
   priority: AdmissionPriority
   cls: string | null
   label: string
+  facts?: () => RunFacts
   startedAt: number
   waitedMs: number
   reserve?: HeavyReserve
@@ -462,6 +468,7 @@ export class AdmissionQueue {
       // Heavy work takes no class slot, as it takes no session seat (#3026).
       priority: priorityOf(req, s), cls: req.reserve ? null : classOf(req, s),
       label: (req.label || "").replace(/\s+/g, " ").slice(0, 80),
+      facts: req.facts,
       reserve: req.reserve,
     }
     if (this.closed) {
@@ -826,6 +833,17 @@ export class AdmissionQueue {
     this.timer.unref?.()
   }
 
+  /** An entry's facts as read now; a failing read only loses them. */
+  private factsOf(e: { id: string; facts?: () => RunFacts }, drop: Partial<RunFacts> = {}): RunFacts {
+    try {
+      const all = { ...e.facts?.(), ...drop }
+      return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined))
+    } catch (err) {
+      this.log(`[admission] ${e.id}: could not read what it is: ${err instanceof Error ? err.message : String(err)}`)
+      return {}
+    }
+  }
+
   /** What GET /api/queue and `agentx queue` show. */
   snapshot(): AdmissionSnapshot {
     const s = this.settings()
@@ -835,6 +853,9 @@ export class AdmissionQueue {
     const waiting = this.ordered().map((e, i) => ({
       position: i + 1, id: e.id, agentId: e.agentId, channel: e.channel, chatId: e.chatId ?? null,
       priority: e.priority, class: e.cls, label: e.label,
+      // A waiting run has not started, so it has no run or step yet.
+      ...this.factsOf(e, { runId: undefined, step: undefined }),
+      queuedAt: new Date(e.enqueuedAt).toISOString(),
       waitingSeconds: Math.round((now - e.enqueuedAt) / 1000), blockedBy: e.blockedBy,
       ...(e.reserve ? { reserve: e.reserve } : {}),
     }))
@@ -853,7 +874,8 @@ export class AdmissionQueue {
       warmUp: { active: now < warmUntil, until: new Date(warmUntil).toISOString(), startsPerInterval: s.boot.startsPerInterval, intervalSeconds: s.boot.intervalSeconds },
       running: [...this.running.values()].map((x) => ({
         id: x.id, agentId: x.agentId, channel: x.channel, chatId: x.chatId ?? null, priority: x.priority, class: x.cls,
-        label: x.label, startedAt: new Date(x.startedAt).toISOString(), waitedSeconds: Math.round(x.waitedMs / 1000),
+        label: x.label, ...this.factsOf(x),
+        startedAt: new Date(x.startedAt).toISOString(), waitedSeconds: Math.round(x.waitedMs / 1000),
         ...(x.reserve ? { reserve: x.reserve } : {}),
       })),
       reserved: reservedOf(this.running.values()),
@@ -879,8 +901,8 @@ export interface AdmissionSnapshot {
   gate: { open: boolean; reasons: string[] }
   caps: { maxSessions: number | null; ownerExtraSessions: number; delegationHeadroom: number; classes: Record<string, { max: number; running: number }> }
   warmUp: { active: boolean; until: string; startsPerInterval: number; intervalSeconds: number }
-  running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve }>
-  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; waitingSeconds: number; blockedBy: string[]; reserve?: HeavyReserve }>
+  running: Array<{ id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; startedAt: string; waitedSeconds: number; reserve?: HeavyReserve } & RunFacts>
+  waiting: Array<{ position: number; id: string; agentId: string; channel: string; chatId: string | null; priority: AdmissionPriority; class: string | null; label: string; queuedAt: string; waitingSeconds: number; blockedBy: string[]; reserve?: HeavyReserve } & RunFacts>
   /** Room booked by heavy work running now (#3026). */
   reserved?: Reserved
   next: AdmissionSnapshot["waiting"][number] | null
