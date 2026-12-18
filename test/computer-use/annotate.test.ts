@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach } from "vitest"
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "fs"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { AnnotateOverlay, MAX_SHAPES, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
+import { AnnotateOverlay, MAX_SHAPES, layered, parseShape, parseStyle, shapeLine, type Annotator, type DrawResult, type Shape } from "../../src/computer-use/annotate"
 import { describeComputer, handleComputer, type ComputerDeps, type ComputerScreen } from "../../src/daemon/computer-api"
 import { HELPER_VERBS } from "../../src/computer-use/contract"
 import { PanelHost } from "../../src/computer-use/panel"
@@ -229,6 +229,27 @@ describe("draw and clear (#3414)", () => {
   })
 })
 
+describe("layered: what one draw paints first (#3537)", () => {
+  const at = { x: 0, y: 0, width: 10, height: 10 }
+  it("filled rects, ellipses and highlights go under; text on top; the rest keep their order", () => {
+    const shapes: Shape[] = [
+      { kind: "text", id: "t1", text: "a", rect: at },
+      { kind: "arrow", id: "a", points: [[0, 0], [5, 5]] },
+      { kind: "rect", id: "ring", rect: at },
+      { kind: "rect", id: "card", rect: at, fill: true },
+      { kind: "text", id: "t2", text: "b", rect: at },
+      { kind: "highlight", id: "hl", rect: at },
+      { kind: "ellipse", id: "dot", rect: at, fill: true },
+    ]
+    expect(layered(shapes).map((s) => s.id)).toEqual(["card", "hl", "dot", "a", "ring", "t1", "t2"])
+  })
+  it("does not change the list it is given", () => {
+    const shapes: Shape[] = [{ kind: "text", text: "a", rect: at }, { kind: "rect", rect: at, fill: true }]
+    layered(shapes)
+    expect(shapes[0].kind).toBe("text")
+  })
+})
+
 describe("AnnotateOverlay waits for the helper (#3414)", () => {
   const dirs: string[] = []
   const overlays: AnnotateOverlay[] = []
@@ -263,6 +284,20 @@ describe("AnnotateOverlay waits for the helper (#3414)", () => {
     const o = helper(`while read l; do id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); case "$l" in *bad*) echo "{\\"event\\":\\"refused\\",\\"id\\":\\"$id\\"}";; *) echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}";; esac; done`)
     expect(await o.draw([box, { ...box, id: "sun" }])).toEqual({ ids: ["m1", "sun"] })
     expect(await o.draw([box, { ...box, id: "bad" }])).toEqual({ error: expect.stringMatching(/refused mark bad/), ids: ["m2"] })
+  })
+
+  it("one call paints filled areas first and text last; ids keep the caller's order (#3537)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "annotate-log-"))
+    dirs.push(dir)
+    const log = join(dir, "lines")
+    const o = helper(`while read l; do echo "$l" >> '${log}'; id=$(echo "$l" | sed 's/.*"id":"\\([^"]*\\)".*/\\1/'); echo "{\\"event\\":\\"shown\\",\\"id\\":\\"$id\\"}"; done`)
+    const r = await o.draw([
+      { kind: "text", id: "words", text: "Hi", rect: { x: 10, y: 10, width: 0, height: 0 } },
+      { kind: "rect", id: "card", fill: true, color: "#111111", rect: { x: 0, y: 0, width: 200, height: 60 } },
+    ])
+    expect(r).toEqual({ ids: ["words", "card"] })
+    const sent = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).id)
+    expect(sent).toEqual(["card", "words"])
   })
 
   it("a panel drawn by a helper that exited is not up after a later draw restarts it (#3415)", async () => {

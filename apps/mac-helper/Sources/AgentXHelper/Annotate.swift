@@ -192,6 +192,44 @@ enum Annotate {
         ])
     }
 
+    /// WCAG relative luminance of a colour, 0 (black) to 1 (white).
+    static func luminance(_ c: NSColor) -> CGFloat {
+        guard let s = c.usingColorSpace(.sRGB) else { return 0.5 }
+        let lin = { (v: CGFloat) in v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(s.redComponent) + 0.7152 * lin(s.greenComponent) + 0.0722 * lin(s.blueComponent)
+    }
+
+    /// A text mark's card (#3537): dark, or light for dark words, whichever
+    /// gives the words more contrast. The screen behind it no longer matters.
+    static func textCard(for words: NSColor) -> (fill: NSColor, edge: NSColor) {
+        let l = luminance(words)
+        let onDark = (l + 0.05) / 0.05, onLight = 1.05 / (l + 0.05)
+        return onDark >= onLight
+            ? (NSColor(white: 0.08, alpha: 0.9), NSColor(white: 1, alpha: 0.14))
+            : (NSColor(white: 0.98, alpha: 0.94), NSColor(white: 0, alpha: 0.12))
+    }
+
+    /// A text mark: its words on their own rounded card, `topLeft` the
+    /// card's top-left in the view's (unflipped) coordinates.
+    static func drawText(_ text: String, topLeft: CGPoint, size: CGFloat, color: NSColor) {
+        let s = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: color,
+        ])
+        let pad = CGSize(width: max(6, size * 0.4), height: max(3, size * 0.18))
+        let box = s.size()
+        let card = CGRect(x: topLeft.x, y: topLeft.y - box.height - 2 * pad.height,
+                          width: ceil(box.width) + 2 * pad.width, height: ceil(box.height) + 2 * pad.height)
+        let radius = min(14, card.height * 0.3)
+        let path = NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius)
+        let (fill, edge) = textCard(for: color)
+        fill.setFill()
+        path.fill()
+        path.lineWidth = 1
+        edge.setStroke()
+        path.stroke()
+        s.draw(at: CGPoint(x: card.minX + pad.width, y: card.minY + pad.height))
+    }
+
     /// The card's padding around the words, across and down.
     static func panelPad(_ size: CGFloat) -> CGSize { CGSize(width: size * 0.45, height: size * 0.22) }
 
@@ -291,13 +329,8 @@ enum Annotate {
                     m.color.withAlphaComponent(0.3).setFill()
                     NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
                 case "text":
-                    let font = NSFont.systemFont(ofSize: m.size, weight: .semibold)
-                    let s = NSAttributedString(string: m.text, attributes: [
-                        .font: font, .foregroundColor: m.color,
-                        .strokeColor: NSColor.white.withAlphaComponent(0.85), .strokeWidth: -2.5,
-                    ])
-                    // x, y is the text's top-left.
-                    s.draw(at: CGPoint(x: r.minX, y: r.minY - s.size().height))
+                    // x, y is the card's top-left.
+                    Annotate.drawText(m.text, topLeft: CGPoint(x: r.minX, y: r.minY), size: m.size, color: m.color)
                 case "panel":
                     // A dark card, lifted by a soft shadow, the words centred in it.
                     let card = NSBezierPath(roundedRect: r, xRadius: min(32, m.size * 0.3), yRadius: min(32, m.size * 0.3))
