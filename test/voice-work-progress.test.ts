@@ -141,7 +141,7 @@ describe("ProgressFeed", () => {
 })
 
 describe("Gemini Live hears each step at once (#3476)", () => {
-  it("a step answers a waiting task_news call at once; only the newest steps wait when it is not asked", async () => {
+  it("a step answers a waiting task_news call at once; older steps are summed up, never dropped (#3510)", async () => {
     let made!: FakeGemini
     const g = new GeminiLive({ apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, {}, () => (made = new FakeGemini()))
     await g.open()
@@ -151,7 +151,7 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     for (let i = 1; i <= 9; i++) g.sendProgress(`Step ${i}.`)
     g.sendCommentary("More of the answer.")
     made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
-    expect(made.results("n2")[0].result).toBe("Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
+    expect(made.results("n2")[0].result).toBe("Earlier steps: Step 1; Step 2; Step 3. Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
     expect(GEMINI_TOOL_RULES).toMatch(/keep calling task_news/)
     g.close()
   })
@@ -190,6 +190,70 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     expect(made.results("n3")[0]?.result).toBe("Reading a web page did not work.")
     finish("The game is open.")
     await wait(10)
+    s.stop("close_requested")
+  })
+
+  it("#3510: the person speaks mid-stream: steps and the answer wait until the voice answered them, then all go", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    let t = 1_000
+    let finish: (a: string) => void = () => {}
+    let on!: { onProgress?: (p: WorkProgress) => void }
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, agent: "pm-agent", usage: usage(), log: (l) => logs.push(l),
+      ask: async () => "",
+      askStream: (_a, _m, o) => { on = o; return new Promise((r) => { finish = r }) },
+      ws: () => (made = new FakeGemini()), now: () => t,
+    })
+    expect(await s.start()).toBe(true)
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "fix the build" } })
+    await until(() => !!on)
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    // The person cuts in: the voice hears them first, nothing reaches it.
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "wait, what" })
+    on.onProgress!({ kind: "step", doing: "Running a command" })
+    on.onProgress!({ kind: "step", doing: "Reading a file" })
+    on.onProgress!({ kind: "done", doing: "Running a command", failed: true })
+    finish("The build is green.")
+    await wait(150)
+    expect(made.results("n1")).toHaveLength(0)
+    expect(made.results("c1")).toHaveLength(0)
+    // Quiet now, but the voice has not answered yet: still held.
+    t += 1_000
+    await wait(150)
+    expect(made.results("n1")).toHaveLength(0)
+    // The voice answers the person, then stops.
+    made.emit({ event_type: "output.audio.append", data: Buffer.alloc(48 * 300).toString("base64") })
+    await wait(150)
+    expect(made.results("c1")).toHaveLength(0)
+    t += 1_000
+    await wait(150)
+    // Every held update goes: the steps as news, the answer as its call's result.
+    expect(made.results("n1")[0]?.result).toBe("Running a command. Reading a file. Running a command did not work.")
+    expect(made.results("c1")[0]?.result).toContain("The build is green.")
+    expect(logs.some((l) => /held 3 step\(s\) and 1 other update\(s\) \d+ms while the person spoke \(answered \d+ms after the last words\), now sent/.test(l))).toBe(true)
+    s.stop("close_requested")
+  })
+
+  it("#3510: a voice that never answers does not hold the news for long", async () => {
+    let made!: FakeGemini
+    let t = 1_000
+    let on!: { onProgress?: (p: WorkProgress) => void }
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, agent: "pm-agent", usage: usage(), log: () => {},
+      ask: async () => "",
+      askStream: (_a, _m, o) => { on = o; return new Promise(() => {}) },
+      ws: () => (made = new FakeGemini()), now: () => t,
+    })
+    expect(await s.start()).toBe(true)
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "fix the build" } })
+    await until(() => !!on)
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "hello?" })
+    on.onProgress!({ kind: "step", doing: "Running a command" })
+    t += 8_001
+    await wait(150)
+    expect(made.results("n1")[0]?.result).toBe("Running a command.")
     s.stop("close_requested")
   })
 
