@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.453.1](https://github.com/anis-marrouchi/agentx/compare/v0.453.0...v0.453.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **voice:** Gemini task_news answered within 12 s while the person speaks ([#3510](https://github.com/anis-marrouchi/agentx/issues/3510)) ([#3527](https://github.com/anis-marrouchi/agentx/issues/3527)) ([523f3b0](https://github.com/anis-marrouchi/agentx/commit/523f3b01ff9128129b3ff44b8c1f6bc409f7ab8f))
+
 ## [0.453.0](https://github.com/anis-marrouchi/agentx/compare/v0.452.2...v0.453.0) (2026-12-18)
 
 
