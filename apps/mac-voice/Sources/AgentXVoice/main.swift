@@ -34,8 +34,6 @@ final class App: NSObject, NSApplicationDelegate {
     /// Hold to ask one agent, from agents[].voice.hotkey.
     private var agentHotkeys: [Hotkey] = []
     private let settingsWindow = SettingsWindow()
-    /// First open (#3428): talk key, the three switches, a dry run.
-    private let welcomeWindow = WelcomeWindow()
     /// The saved settings: shortcuts and the speech-to-text engine. Read
     /// from the daemon at launch, every few seconds after that, and after
     /// every save; defaults until then.
@@ -291,7 +289,6 @@ final class App: NSObject, NSApplicationDelegate {
     /// Settings from the daemon: shortcuts now, the rest on next use.
     private func apply(_ saved: VoiceSettings) {
         settings = saved
-        welcomeWindow.model.talk = HotkeySpec.display(saved.general.hotkeys.talk)
         let card = saved.general.card ?? .standard
         panel.cardTimeout = card.timeout
         panel.cardMaxHeight = card.maxHeight
@@ -596,7 +593,6 @@ final class App: NSObject, NSApplicationDelegate {
         character.onClick = { [weak self] in self?.toggleListening() }
         character.contextMenu = { [weak self] in self?.statusMenu.menu ?? NSMenu() }
         statusMenu.onSettings = { [weak self] in self?.settingsWindow.show() }
-        statusMenu.onWelcome = { [weak self] in self?.welcomeWindow.show() }
         settingsWindow.model.onSaved = { [weak self] saved in self?.apply(saved) }
         // While a shortcut field waits for keys, ours stand aside so the
         // keys reach the field.
@@ -678,7 +674,6 @@ final class App: NSObject, NSApplicationDelegate {
                 else { Log.info("ready — hold ⌥Space to talk") }
             }
         }
-        if WelcomeMath.showAtLaunch(done: WelcomeModel.done) { welcomeWindow.show() }
     }
 
     // --- Hands-free listening ---

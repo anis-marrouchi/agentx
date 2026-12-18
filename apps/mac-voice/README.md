@@ -215,14 +215,6 @@ the models, transcribes WAVs and shows where a turn would end;
 
 ## Permissions
 
-The welcome window (`Welcome.swift`, `WelcomeTour.swift`, math and copy in
-`WelcomeMath.swift`, tested in `Tests/Welcome`) walks a new user through
-the three grants, shows a dry run that clicks nothing, and says what is
-sent where. It reads Accessibility and Screen Recording from the helper's
-`trusted` verb and asks for them with `ask-access accessibility|screen`.
-It opens until **Done** is clicked (`welcomeDone` in the app's defaults),
-and from the menu's **Welcome…** item.
-
 Microphone only, unless play mode is used. The hotkey uses Carbon's
 `RegisterEventHotKey`, which needs no Accessibility permission — an
 `NSEvent` global monitor would have.

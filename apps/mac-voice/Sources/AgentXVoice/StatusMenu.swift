@@ -78,7 +78,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// Bring a hidden character back, and let its bubble show again.
     var onShowCharacter: (() -> Void)?
     var onSettings: (() -> Void)?
-    var onWelcome: (() -> Void)?
     /// Play mode (#505): whether a play can start now, and start one.
     var playReady: () -> Bool = { false }
     var onPlay: (() -> Void)?
@@ -313,7 +312,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(action("Settings…", #selector(openSettings), key: ","))
-        menu.addItem(action("Welcome…", #selector(openWelcome), key: ""))
         menu.addItem(action("Dashboard…", #selector(openDashboardHome), key: "d"))
         menu.addItem(action("History…", #selector(openHistory), key: "y"))
         menu.addItem(.separator())
@@ -395,7 +393,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func resetPosition() { onResetPosition?() }
 
     @objc private func openSettings() { onSettings?() }
-    @objc private func openWelcome() { onWelcome?() }
     @objc private func openDashboardHome() { openDashboard("/admin") }
     @objc private func openHistory() { HistoryWindow.shared.show() }
 
