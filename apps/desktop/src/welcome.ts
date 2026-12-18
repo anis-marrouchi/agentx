@@ -3,7 +3,9 @@
 // work". Kept free of Electron so plain Node can test them
 // (test/welcome.test.mjs); welcome-window.ts shows them.
 
-import { join } from "path"
+// The helper is a Mac app: its path is always POSIX, even in tests on Windows.
+import { posix } from "path"
+const { join } = posix
 
 export type Grant = "microphone" | "accessibility" | "screen"
 
