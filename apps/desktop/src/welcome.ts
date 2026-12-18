@@ -61,7 +61,8 @@ export function tourText(key: string): string {
 }
 
 /** Opens by itself at launch until Done, and only while a switch is still
- *  off: a Mac where all three are on already never sees it pop up. */
+ *  off: a Mac where all three are on already never sees it pop up. `done`
+ *  is false only on a fresh install (settings.ts), so an upgrade never does. */
 export function showAtLaunch(done: boolean, allowed: Allowed): boolean {
   return !done && nextGrant(allowed) !== null
 }
@@ -70,6 +71,14 @@ export function showAtLaunch(done: boolean, allowed: Allowed): boolean {
  *  installed app (as src/computer-use/helper.ts finds it). */
 export function helperPath(env: Record<string, string | undefined>, home: string): string {
   return env.AGENTX_DESKTOP_HELPER?.trim() || env.AGENTX_MAC_HELPER?.trim() || join(home, "Applications", "AgentX Helper.app", "Contents", "MacOS", "agentx-mac-helper")
+}
+
+/** The .app around the helper binary (…/X.app/Contents/MacOS/bin), or null
+ *  for a bare binary. Started through it, macOS asks about AgentX Helper
+ *  itself; as a child process, macOS answers for the app that started it. */
+export function helperApp(binary: string): string | null {
+  const app = posix.dirname(posix.dirname(posix.dirname(binary)))
+  return app.endsWith(".app") && binary.startsWith(join(app, "Contents", "MacOS") + "/") ? app : null
 }
 
 /** The helper's `trusted` / `ask-access` answer: `{ok, trusted, screen}`.

@@ -11,9 +11,10 @@
 import { BrowserWindow, ipcMain, nativeTheme, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from "electron"
 import { execFile } from "child_process"
 import { accessSync, constants } from "fs"
-import { homedir } from "os"
+import { mkdtemp, readFile, rm } from "fs/promises"
+import { homedir, tmpdir } from "os"
 import { join } from "path"
-import { helperPath, nextGrant, parseHelperAccess, PRIVACY, STEPS, talkLine, type Allowed, type Grant } from "./welcome.js"
+import { helperApp, helperPath, nextGrant, parseHelperAccess, PRIVACY, STEPS, talkLine, type Allowed, type Grant } from "./welcome.js"
 
 export interface WelcomeOptions {
   resources: string
@@ -39,6 +40,8 @@ export interface WelcomeState {
 
 let win: BrowserWindow | null = null
 let opts: WelcomeOptions
+/** Helper switches whose macOS prompt was already raised this run. */
+const asked = new Set<Grant>()
 
 function helperFile(): string | null {
   const file = helperPath(process.env, homedir())
@@ -50,14 +53,38 @@ function helperFile(): string | null {
   }
 }
 
-/** One helper call's `{accessibility, screen}`; null when it is missing or fails. */
-function askHelper(args: string[]): Promise<{ accessibility: boolean; screen: boolean } | null> {
+/** One helper call's `{accessibility, screen}`; null when it is missing or fails.
+ *  The helper is started through LaunchServices (`open`), so macOS reads and
+ *  asks for AgentX Helper's own switches, not AgentX's (checked on a Mac: as
+ *  a child it answered `trusted:true` for the parent, through `open` false). */
+async function askHelper(args: string[]): Promise<{ accessibility: boolean; screen: boolean } | null> {
   const file = helperFile()
-  if (!file) return Promise.resolve(null)
+  if (!file) return null
+  const bundle = helperApp(file)
+  if (!bundle) return parseHelperAccess(await run(file, args))
+  const dir = await mkdtemp(join(tmpdir(), "agentx-welcome-"))
+  const out = join(dir, "out.json")
+  try {
+    // No -W: the helper exits before `open` can wait on it. Its answer is read from the file.
+    await run("/usr/bin/open", ["-n", "-g", "--stdout", out, "-a", bundle, "--args", ...args])
+    for (let waited = 0; waited < 10_000; waited += 100) {
+      const answer = parseHelperAccess(await readFile(out, "utf8").catch(() => ""))
+      if (answer) return answer
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    opts.log(`welcome: helper ${args.join(" ")} gave no answer in 10 s`)
+    return null
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch((err) => opts.log("welcome: could not remove a temp folder", err))
+  }
+}
+
+/** stdout of one command; "" when it fails (logged). */
+function run(file: string, args: string[]): Promise<string> {
   return new Promise((done) => {
     execFile(file, args, { timeout: 10_000 }, (err, stdout) => {
-      if (err) opts.log(`welcome: helper ${args.join(" ")} failed`, err)
-      done(err ? null : parseHelperAccess(String(stdout)))
+      if (err) opts.log(`welcome: ${file} ${args.join(" ")} failed`, err)
+      done(err ? "" : String(stdout))
     })
   })
 }
@@ -93,11 +120,12 @@ async function allow(grant: Grant): Promise<void> {
       await systemPreferences.askForMediaAccess("microphone").catch((err) => opts.log("welcome: microphone request failed", err))
       return
     }
-  } else {
-    // Puts AgentX Helper in the list with macOS's prompt; after that, only the pane.
-    const h = await askHelper(["ask-access", grant])
-    if (!h) return
-    if (h[grant]) return
+  } else if (!asked.has(grant)) {
+    // First press: macOS's own prompt puts AgentX Helper in the list. The
+    // pane waits for the next press, so the two do not open at once.
+    asked.add(grant)
+    await askHelper(["ask-access", grant])
+    return
   }
   await shell.openExternal(step.pane).catch((err) => opts.log(`welcome: could not open ${step.pane}`, err))
 }

@@ -73,11 +73,11 @@ You do this once per downloaded copy. A copy built on your own Mac by `agentx de
 
 ### The welcome
 
-On a Mac, the orb needs three switches in **System Settings › Privacy & Security**. The **Welcome to AgentX** window walks you through them ([#3512](https://github.com/anis-marrouchi/agentx/issues/3512)). It opens by itself when the app starts while one of the three is still off, until you click **Done**. To open it at any time, click the AgentX icon in the top bar and choose **Welcome…**. Windows and Ubuntu do not have it.
+On a Mac, the orb needs three switches in **System Settings › Privacy & Security**. The **Welcome to AgentX** window walks you through them ([#3512](https://github.com/anis-marrouchi/agentx/issues/3512)). On a new install, it opens by itself when the app starts while one of the three is still off, until you click **Done**. After an upgrade it does not open by itself. To open it at any time, click the AgentX icon in the top bar and choose **Welcome…**. Windows and Ubuntu do not have it.
 
 1. Under **Allow three switches**, click **Allow…** on the first switch that is not on yet. The blue button is always the next one to allow.
    - **Microphone** is for AgentX itself: it hears you only while you hold the orb or the talk key. The first time, macOS asks; click **OK**. After that, **Allow…** opens the Microphone page of System Settings.
-   - **Accessibility** and **Screen Recording** are for **AgentX Helper**, which clicks, types and reads the screen when you ask. **Allow…** makes macOS ask, then opens the right page of System Settings. Turn on **AgentX Helper** there.
+   - **Accessibility** and **Screen Recording** are for **AgentX Helper**, which clicks, types and reads the screen when you ask. The first **Allow…** makes macOS ask about AgentX Helper. If the switch is still off, click **Allow…** again to open the right page of System Settings, and turn on **AgentX Helper** there.
 2. Come back to the window. It checks every second, and each switch shows **Allowed** once it is on. You do not need to restart anything.
 3. Click **See it work** to watch a short show on the orb: it reads out, phrase by phrase, how a talk goes. It records nothing, sends nothing and clicks nothing. Tap the orb to put it away early.
 4. Read **What is sent, and to whom**: where your voice, your words, your screen and the answers go.
@@ -258,7 +258,7 @@ To read it on a Mac:
 - **Start or Restart says `agentx: command not found`**: set `AGENTX_CLI` to the full path of `agentx` (run `which agentx` in a terminal).
 - **No orb**: choose **Show orb** in the icon's menu.
 - **The welcome says "AgentX Helper is not installed"**: Accessibility and Screen Recording are asked through the helper. Run `agentx desktop install` in a terminal, then look at the welcome again: it checks every second.
-- **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted failed` when the helper did not answer.
+- **A switch is on in System Settings but the welcome does not say Allowed**: macOS may list an older copy of AgentX or AgentX Helper. Remove it from the list with **−**, then click **Allow…** again. The log file has `welcome: helper trusted gave no answer` or a failed `open` line when the helper did not answer.
 - **The welcome keeps opening at start**: one of the three switches is off. Turn it on, or click **Done** to stop it opening by itself; **Welcome…** in the icon's menu still opens it.
 - **The orb or the window ignores clicks**: choose **Restart AgentX** in the icon's menu. Only the app starts again; the daemon and running work are not touched.
 - **"Invite Nadia" is answered by the agent instead of bringing her in**: the talk runs on Qwen Live, which takes no guests; pick **Claude voice** in Settings › Voice. Or the name was not heard as an agent's: use the name, id or a mention the agent has in its settings. A sentence that goes on after the name (**get Nadia here please**) is not taken as an invite; say just **invite Nadia**.

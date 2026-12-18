@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import welcome from "../dist/welcome.js"
 
-const { STEPS, PRIVACY, nextGrant, talkLine, tourText, showAtLaunch, helperPath, parseHelperAccess } = welcome
+const { STEPS, PRIVACY, nextGrant, talkLine, tourText, showAtLaunch, helperPath, helperApp, parseHelperAccess } = welcome
 const all = (on) => ({ microphone: on, accessibility: on, screen: on })
 
 test("three switches, in order: Microphone for AgentX, the other two for AgentX Helper", () => {
@@ -65,6 +65,12 @@ test("the helper: the overrides first, then the installed app", () => {
   assert.equal(helperPath({ AGENTX_MAC_HELPER: " /x/old " }, home), "/x/old")
   assert.equal(helperPath({ AGENTX_DESKTOP_HELPER: "/x/new", AGENTX_MAC_HELPER: "/x/old" }, home), "/x/new")
   assert.equal(helperPath({ AGENTX_DESKTOP_HELPER: "  " }, home), installed)
+})
+
+test("the helper starts through its .app, so macOS asks about AgentX Helper, not AgentX", () => {
+  assert.equal(helperApp("/Users/me/Applications/AgentX Helper.app/Contents/MacOS/agentx-mac-helper"), "/Users/me/Applications/AgentX Helper.app")
+  assert.equal(helperApp("/x/build/agentx-mac-helper"), null, "a bare binary runs as it is")
+  assert.equal(helperApp("/x/Y.app/Contents/Resources/bin"), null)
 })
 
 test("the helper's trusted / ask-access answer", () => {

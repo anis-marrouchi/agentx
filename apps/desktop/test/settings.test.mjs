@@ -13,8 +13,11 @@ test("defaults: no login item, window at launch, close hides, orb shown, global 
 })
 
 test("bad or unknown values fall back to the default", () => {
-  assert.deepEqual(parseSettings(null), DEFAULT_SETTINGS)
-  assert.deepEqual(parseSettings({ openAtLogin: "yes", showOnLaunch: 0, closeAction: "explode", orbVisible: "no", globalKey: 1, extra: 1 }), DEFAULT_SETTINGS)
+  // A saved file without welcomeDone is a Mac set up before the welcome (#3513 review): no pop-up.
+  const saved = { ...DEFAULT_SETTINGS, welcomeDone: true }
+  assert.deepEqual(parseSettings(null), saved)
+  assert.deepEqual(parseSettings({ openAtLogin: "yes", showOnLaunch: 0, closeAction: "explode", orbVisible: "no", globalKey: 1, extra: 1 }), saved)
+  assert.equal(parseSettings({ welcomeDone: false }).welcomeDone, false)
   assert.deepEqual(parseSettings({ openAtLogin: true, showOnLaunch: false, closeAction: "quit", orbVisible: false, globalKey: true, orbAgent: "coder", orbSounds: false, welcomeDone: true }), { openAtLogin: true, showOnLaunch: false, closeAction: "quit", orbVisible: false, globalKey: true, orbAgent: "coder", orbSounds: false, welcomeDone: true })
 })
 
