@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 concurrency:
   group: package-smoke-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
@@ -24,7 +25,9 @@ jobs:
   install:
     # Release PRs only bump versions and the changelog; the push to main that
     # merges them still runs this smoke test (#3467).
-    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--') }}
+    # The macOS leg runs only after merge (push to main), on schedule or by hand,
+    # not on pull requests (Anis 2026-12-18, #3520).
+    if: ${{ (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--')) && (matrix.os != 'macos-latest' || github.event_name != 'pull_request') }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,3 +60,21 @@ jobs:
           else
             node scripts/smoke-package.mjs
           fi
+
+  alert:
+    # A failure found after merge must reach Coder the same day (#3520).
+    needs: install
+    if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open an issue for the failed main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Package smoke failed on main (${GITHUB_SHA::8})" \
+            --label ci --label "priority: p1" --label agent:coder-agent \
+            --body "Package smoke failed after merge on commit $GITHUB_SHA. Run: $RUN_URL
+          Likely a macOS or Ubuntu install break that skipped PR checks. Owner: coder-agent, fix the same day."
