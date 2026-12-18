@@ -131,12 +131,19 @@ export const GUARD_RESULT_PREFIX = "(The result of the check you said you were d
  *  double-clicking banana...", "Still clicking on that word..." (#3533:
  *  Gemini said this for a first line and handed nothing over). */
 const NARRATES = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:still\s+|now\s+|just\s+)?(?!(?:no|some|any|every)?thing\b|being\b|morning\b|evening\b)[a-z]+(?:-[a-z]+)?ing\b[^.!?…\d]{0,60}[.!?…]*$/i
+/** A narrated line that reports an outcome is an answer, not a claim:
+ *  "Scrolling is done.", "Saving worked." */
+const REPORTS_RESULT = /\b(?:is|was|are|were|has been|have been)\s+(?:done|finished|complete|completed|over|ready|open|selected|saved|sent)\b|\b(?:done|finished|completed|worked|failed|succeeded)\b/i
+
+function narratesOnly(sentence: string): boolean {
+  return NARRATES.test(sentence) && !REPORTS_RESULT.test(sentence)
+}
 
 /** True when every sentence said is a "checking" line ("On it, checking the
  *  count now. Working on it.") or narrates a step. */
 export function onlyClaims(said: string): boolean {
   const sentences = said.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*/g) ?? []
-  return sentences.length > 0 && sentences.every((x) => !x.trim() || claimOnly(x.trim()) || NARRATES.test(x.trim()))
+  return sentences.length > 0 && sentences.every((x) => !x.trim() || claimOnly(x.trim()) || narratesOnly(x.trim()))
 }
 
 /** Longest words kept in one log line. */

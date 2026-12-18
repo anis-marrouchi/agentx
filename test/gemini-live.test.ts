@@ -299,7 +299,8 @@ describe("a Gemini live talk", () => {
     expect(onlyClaims("Clicking it gave 3 results.")).toBe(false)
     expect(onlyClaims("Double-clicked banana. It is selected.")).toBe(false)
     expect(onlyClaims("Something went wrong with TextEdit.")).toBe(false)
-  })
+    expect(onlyClaims("Scrolling is done.")).toBe(false)
+    expect(onlyClaims("Saving worked.")).toBe(false)  })
 
   it("#3533: a first line the voice only narrates (\"Okay, double-clicking banana...\") is handed over by the session", async () => {
     let made!: FakeGemini
