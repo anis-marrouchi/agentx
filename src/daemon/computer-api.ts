@@ -29,6 +29,11 @@
 //           allowActions; quit needs `confirmed`. A name that is not one
 //           installed app for sure is refused with its close matches.
 //   zoom   `text` in, out or reset on the front app, `steps` times (#3416)
+//   menu   `target` a path like "Image > Adjustments > Gradient Map" in
+//           the front app (`app` names the one you mean); an unknown path
+//           lists what that menu holds (#3418)
+//   undo   cmd+z in the app the agent last acted in, and says what it
+//           undid; refuses in another app (#3418)
 //   select  `target` words: select them and read them back; `edit`
 //           replace (with `text`) or delete them once read back
 //
@@ -67,10 +72,11 @@ import type { Reply } from "@/daemon/voice-talk-api"
 import type { CallerProof } from "@/calls/service"
 import { DEFAULT_EXCLUDED_APPS, isExcludedApp, riskyClick, riskyKey } from "@/voice/safety"
 import { MAX_SHAPES, parseShape, parseStyle, type Annotator, type Shape } from "@/computer-use/annotate"
+import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -118,6 +124,8 @@ export interface ComputerDeps {
   apps?: AppDeps
   /** Zoom menus and the selection read-back (#3416); unset: not here. */
   text?: TextDeps
+  /** Click a menu item by its path in the front app (#3418); unset: not here. */
+  menu?(path: string[]): Promise<MenuResult>
 }
 
 export interface AppDeps {
@@ -150,6 +158,8 @@ export interface ComputerState {
   openedAt?: number | null
   /** The app in front at the last call. */
   front?: string | null
+  /** The last thing the agent did to an app, for undo (#3418). */
+  last?: { app: string; what: string } | null
   /** The wait for the screen to settle, started as soon as a step changed
    *  it (#3410): it runs while the model thinks, so the next call seldom
    *  waits at all. Null once a call has taken it. */
@@ -281,6 +291,9 @@ export async function handleComputer(
     return { status, body: { ok: false, action, error } }
   }
   const done = (out: Record<string, unknown>, timings: Record<string, number>): Reply => {
+    if (state && state.front && (action === "click" || action === "type" || action === "key" || action === "zoom" || action === "select" || action === "menu")) {
+      state.last = { app: state.front, what: `${action}${target ? ` "${target.slice(0, 60)}"` : ""}${action === "key" ? ` ${String(body.keys ?? "")}` : ""}${action === "type" ? ` "${text.slice(0, 40)}"` : ""}` }
+    }
     const ms = { ...timings, totalMs: now() - t0 }
     deps.log(`[computer] ${agentId} ${action}${target ? ` "${target.slice(0, 40)}"` : ""} ${Object.entries(ms).map(([k, v]) => `${k}=${v}`).join(" ")}`)
     return { status: 200, body: { ok: true, action, ...out, ms } }
@@ -290,7 +303,7 @@ export async function handleComputer(
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
-  const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select"
+  const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select" || action === "menu" || action === "undo"
   if (action === "app" && !deps.allowActions(agentId)) {
     return refuse(`Opening, switching and quitting apps is off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
       "Tell the person which app to open, or ask the owner to allow actions.", 403)
@@ -313,6 +326,7 @@ export async function handleComputer(
     return refuse("This moves things on the owner's screen. Say what you will open or move, ask them, and call again with confirmed: true once they said yes.")
   }
   if ((moves || action === "screenshot") && !deps.desk) return refuse("Windows and screenshots are not available on this computer.", 501)
+  if (action === "menu" && !deps.menu) return refuse("App menus are not available on this computer.", 501)
   if ((action === "zoom" || action === "select") && !deps.text) return refuse("Zoom and text selection are not available on this computer.", 501)
 
   const excluded = deps.excludedApps?.() ?? DEFAULT_EXCLUDED_APPS
@@ -452,6 +466,39 @@ export async function handleComputer(
     }
     changed()
     return done({ zoomed: zoom, steps, via, ...(front ? { app: front } : {}) }, { zoomMs: now() - t0 })
+  }
+  if (action === "menu" || action === "undo") {
+    // Say the app before acting, so a wrong one is caught: `app` is the
+    // one the caller means, and it must be the one in front.
+    const meant = typeof body.app === "string" ? body.app.trim() : ""
+    if (meant && front && meant.toLowerCase() !== front.toLowerCase()) {
+      return refuse(`${front} is in front, not ${meant}; nothing is done. Switch to ${meant} first (action app) and call again.`)
+    }
+    if (action === "undo") {
+      const last = state?.last
+      if (!last) return refuse("There is no earlier action of mine to undo.")
+      if (front && last.app !== front) return refuse(`My last action was in ${last.app}, but ${front} is in front; nothing is undone. Switch to ${last.app} first.`)
+      const k = await deps.press({ action: "key", keys: "cmd+z" })
+      if (k.error) return refuse(`${front ?? last.app} did not undo: ${k.error}`, 502)
+      if (state) state.last = null
+      drop()
+      changed()
+      return done({ undone: last.what, app: last.app }, {})
+    }
+    const path = parseMenuPath(target)
+    if (path.length < 2) return refuse('target: the menu path, like "File > Export"', 400)
+    const risk = menuRisk(path)
+    if (risk && !confirmed) return refuse(`"${risk}" may close or delete something: ask the person, and call again with confirmed: true once they said yes.`)
+    const r = await deps.menu!(path)
+    drop()
+    changed()
+    const app = front ?? meant
+    if (r.error) return refuse(`${app || "The app"} menu failed: ${r.error}`, 502)
+    if (r.disabled) return refuse(`"${r.disabled}" is greyed out in ${app}; the app does not allow it now.`)
+    if (r.missing) {
+      return refuse(`No "${r.missing.at ? r.missing.at + " > " : ""}${path[r.missing.at ? r.missing.at.split(" > ").length : 0]}" in ${app}. That menu holds: ${r.missing.items.join(", ")}.`, 404)
+    }
+    return done({ clicked: r.clicked, ...(app ? { app } : {}) }, {})
   }
   if (action === "select") return selectText(deps, body, { agentId, target, text, confirmed, excluded, refuse, off, done, now, drop, changed, settle })
 
@@ -1121,6 +1168,8 @@ export function describeComputer(data: any, status: number): string {
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
     case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
     case "zoom": return `Zoomed ${data.zoomed}${data.steps > 1 ? ` ${data.steps} times` : ""}${data.app ? ` in ${data.app}` : ""} (${data.via})${ms}.`
+    case "menu": return `Chose ${data.clicked}${data.app ? ` in ${data.app}` : ""}${ms}.`
+    case "undo": return `Undid ${data.undone} in ${data.app}${ms}.`
     case "select": return data.deleted !== undefined ? `Deleted "${data.deleted}" in ${data.app}${ms}.`
       : data.replaced !== undefined ? `Replaced "${data.selected}" with "${data.replaced}" in ${data.app}${ms}.`
       : `Selected "${data.selected}" in ${data.app}${ms}.`
