@@ -615,6 +615,9 @@ export async function handleComputer(
     const r = await deps.press({ action: "hold", keys: hold.keys, seconds: hold.seconds })
     if (r.error) return refuse(r.error, 502)
     changed()
+    // As a key burst (#3410): a hold that moved nothing says so.
+    if (r.changed === false) return refuse(`hold had no effect: nothing in the window changed while ${hold.keys} was held for ${hold.seconds} s. ` +
+      "Something may be in the way, like a dialog, or the key does nothing here: look before holding again.")
     return done({ held: { keys: hold.keys, seconds: hold.seconds } }, { holdMs: now() - t0 })
   }
   // The mouse is held on what target names, checked as a click is.

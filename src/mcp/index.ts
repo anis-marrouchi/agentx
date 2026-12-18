@@ -933,7 +933,8 @@ const TOOLS = [
       "hold: keys (one key) held for seconds (default 1, up to 10), or the mouse held down on target (button, modifiers), checked as a click. " +
       "key: keys like cmd+l, tab, down, pageup, home, end, forwarddelete, f5, cmd+plus, cmd+-, cmd+[. " +
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
-      "It answers 'keys had no effect' when the window did not change (a dialog may be in the way): look before sending more. A click that changed nothing says so in note. " +
+      "A held key does not repeat: for a long scroll use scroll with until, for repeats a key sequence. " +
+      "It answers 'keys had no effect' (a hold: 'hold had no effect') when the window did not change (a dialog may be in the way): look before sending more. A click that changed nothing says so in note. " +
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
