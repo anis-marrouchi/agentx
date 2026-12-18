@@ -125,7 +125,7 @@ const GUARD_MIN_WORDS = 3
  *  result goes as a message (QwenLive.sendText), not under a delegation id. */
 const GUARD_TASK = "guard-"
 /** Opens a guard task's result, so Qwen tells it as the answer it promised. */
-export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now.) "
+export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now, and correct anything you said before that it does not confirm.) "
 
 /** A short line that only narrates a step, no result in it: "Okay,
  *  double-clicking banana...", "Still clicking on that word..." (#3533:
@@ -144,6 +144,26 @@ function narratesOnly(sentence: string): boolean {
 export function onlyClaims(said: string): boolean {
   const sentences = said.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*/g) ?? []
   return sentences.length > 0 && sentences.every((x) => !x.trim() || claimOnly(x.trim()) || narratesOnly(x.trim()))
+}
+
+/** A sentence that states how work stands: "nothing went through yet",
+ *  "it's merged", "3 PRs are open" (#3533 turn 3 of live-4f376ecc). */
+const STATES_STATUS = /\b(?:went through|got through|arrived|merged|deployed|released|shipped|(?:is|are|went) live|pending|not yet|nothing (?:has |have )?(?:gone|went|come|came|arrived|changed|moved)|no (?:new )?(?:updates?|changes?|news|progress))\b|\b\d+\s+(?:open|issues?|tasks?|prs?|pull requests?|jobs?|tests?|errors?|messages?)\b/i
+
+/** True when the voice states a result of its own: a sentence after a
+ *  "checking" line ("Looking into that... So no, nothing went through yet."),
+ *  or one that states how work stands. With nothing handed over and no
+ *  result told, that answer was never checked (#3533). */
+export function answersUnchecked(said: string): boolean {
+  const sentences = said.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*/g) ?? []
+  let claimed = false
+  for (const raw of sentences) {
+    const x = raw.trim()
+    if (!x) continue
+    if (claimOnly(x) || narratesOnly(x) || claimsAction(x)) claimed = true
+    else if (claimed || STATES_STATUS.test(x)) return true
+  }
+  return false
 }
 
 /** Longest words kept in one log line. */
@@ -191,6 +211,9 @@ export class LiveSession {
    *  since: a claim now is about that task. Its hand-over can come before
    *  the transcript of the question (probe live-dfdb0978, 12-03). */
   private delegated = false
+  /** A task's part or a relayed call went to the voice since the person's
+   *  last words: what it says now may come from it. */
+  private told = false
   private guardTimer: ReturnType<typeof setTimeout> | null = null
   private guardNo = 0
   /** When the person's last words were heard. */
@@ -251,11 +274,13 @@ export class LiveSession {
         if (!standIn) cutIn()
         // The person speaks again after an answer: that exchange is over.
         if (!standIn && this.said.trim()) this.keepExchange()
+        if (!standIn) this.told = false
         // Stand-in words are a whole turn, not a delta: keep them apart from the words before.
         const part = standIn ? ` ${words}` : words
         this.heard += part
         // The voice already answered something real: these words are new.
-        if (this.reply && !onlyClaims(this.reply)) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        // An unchecked answer waits for its question, as a claim does.
+        if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
         this.ask += part
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
@@ -370,7 +395,8 @@ export class LiveSession {
     if (this.ended) return
     this.replyOpen = false
     if (!this.reply.trim()) return
-    if (!onlyClaims(this.reply)) {
+    const unchecked = this.uncheckedReply()
+    if (!unchecked && !onlyClaims(this.reply)) {
       // The voice answered by itself (a greeting, a result told).
       this.ask = ""; this.reply = ""; this.delegated = false
       return
@@ -386,8 +412,16 @@ export class LiveSession {
     this.reply = ""
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.handed++
-    this.d.log(`[voice-live] ${this.id} voice said "${clipLog(said)}" and handed nothing over: task ${id} handed over by the session: ${clipLog(words)}`)
+    this.d.log(unchecked
+      ? `[voice-live] ${this.id} unconfirmed claim: the voice stated "${clipLog(said)}" with nothing handed over or told: task ${id} handed over by the session: ${clipLog(words)}`
+      : `[voice-live] ${this.id} voice said "${clipLog(said)}" and handed nothing over: task ${id} handed over by the session: ${clipLog(words)}`)
     this.queueTask(id, words)
+  }
+
+  /** The voice's answer states a result nobody checked: nothing handed
+   *  over and nothing told to it since the person spoke (#3533). */
+  private uncheckedReply(): boolean {
+    return !this.delegated && !this.told && answersUnchecked(this.reply)
   }
 
   /** The person speaks (#3510, Anis 12-18: "she gives priority to me"):
@@ -588,6 +622,7 @@ export class LiveSession {
         else this.q.sendCommentary(content)
         // While the person has the floor Gemini holds it: not said yet.
         for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
+        this.told = true
         this.partSentAt = this.now()
         this.unvoiced.push({ task: p.task, sentAt: this.partSentAt })
       }
@@ -645,6 +680,9 @@ export class LiveSession {
     // #3524: the voice said it is doing something nobody is doing.
     if (!handed && !this.tasks.size && claimsAction(answer)) {
       this.d.log(`[voice-live] ${this.id} turn ${this.turnNo}: unconfirmed claim: the voice said it is doing something with nothing handed over or running`)
+    } else if (!handed && !this.told && answersUnchecked(answer)) {
+      // #3533: a result stated with no step behind it ("So no, nothing went through yet").
+      this.d.log(`[voice-live] ${this.id} turn ${this.turnNo}: unconfirmed claim: the voice stated a result with nothing handed over or told`)
     }
     if (!this.d.record) return
     try {
