@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
-import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError } from "../src/voice/live/gemini-live"
+import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError, HELD_NEWS } from "../src/voice/live/gemini-live"
 import { answersUnchecked, LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -193,6 +193,32 @@ describe("Gemini Live client", () => {
     g.sendText("The deploy finished.")
     expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: "The deploy finished." })
     g.close()
+  })
+
+  it("#3510: while the person speaks, task_news is still answered within 12 s and the news is kept", async () => {
+    vi.useFakeTimers()
+    try {
+      let made!: FakeGemini
+      const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
+      await g.open()
+      g.hold(true)
+      g.sendCommentary("Step 1: opened the page.")
+      made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+      expect(made.of("function_result").some((e) => e.call_id === "n1")).toBe(false)
+      // A second call while held: the first gets the "talking" answer, not the news.
+      made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n1", result: HELD_NEWS })
+      // Its 12 s are up while still held: answered, not left open until release.
+      vi.advanceTimersByTime(12_000)
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: HELD_NEWS })
+      // After release the kept news goes to the next call.
+      g.hold(false)
+      made.emit({ event_type: "function_call", call_id: "n3", name: "task_news", arguments: {} })
+      expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n3", result: expect.stringContaining("Step 1: opened the page.") })
+      g.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("sends silence while the mic is quiet, so the session does not time out", async () => {
