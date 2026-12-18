@@ -15,7 +15,9 @@ import ScreenCaptureKit
 ///
 /// Frames go through the same `Ring` as `buffer` (kept only when the grid
 /// changed, downscaled to `maxPixels`) and leave memory the same way: a
-/// `dump SECONDS DIR` line on stdin. EOF stops the stream and the process.
+/// `dump SECONDS DIR` line on stdin. Unlike `buffer`, a dump writes JPEGs
+/// and, after the first frame, only the area that changed, so a small
+/// change costs a small picture. EOF stops the stream and the process.
 enum Stream {
 
     static func run(app: String, fps: Double, seconds: Double, maxPixels: Int, threshold: Double) {
@@ -49,7 +51,7 @@ enum Stream {
         reply(["ok": true, "started": true,
                "region": ["x": region.minX, "y": region.minY, "w": region.width, "h": region.height]])
 
-        Buffer.serve(region: region, lock: lock, clock: clock) { within, now in ring.recent(within: within, now: now) }
+        Buffer.serve(region: region, lock: lock, clock: clock, changes: true) { within, now in ring.recent(within: within, now: now) }
 
         let stopped = DispatchSemaphore(value: 0)
         stream.stopCapture { _ in stopped.signal() }

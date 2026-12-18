@@ -149,6 +149,14 @@ enum Vision {
         return (try? png.write(to: URL(fileURLWithPath: path))) != nil
     }
 
+    /// JPEG at `quality` (0…1): a fraction of a PNG's size for screen
+    /// pictures that go to a model again and again (#3458).
+    static func writeJPEG(_ image: CGImage, to path: String, quality: Double = 0.8) -> Bool {
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else { return false }
+        return (try? jpeg.write(to: URL(fileURLWithPath: path))) != nil
+    }
+
     /// Returns nil when the image is already narrow enough, so the caller
     /// falls back to the original rather than paying for a pointless redraw.
     private static func downscale(_ image: CGImage, maxWidth: Int) -> CGImage? {

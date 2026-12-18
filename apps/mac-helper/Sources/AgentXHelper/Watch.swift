@@ -42,6 +42,27 @@ enum Watch {
         return total / Double(a.count)
     }
 
+    /// The part of a picture that changed between two `side`×`side` grids
+    /// (rows top first), as a fraction of the picture (x, y, w, h in 0…1),
+    /// padded by one cell so the change's edges are not cut. Nil when no
+    /// cell moved more than `cellThreshold` grey levels, or the grids
+    /// cannot be compared. Lets a small change cost a small picture (#3458).
+    static func changedArea(_ a: [UInt8], _ b: [UInt8], side: Int, cellThreshold: Int = 24) -> CGRect? {
+        guard side > 0, a.count == side * side, b.count == a.count else { return nil }
+        var minX = side, minY = side, maxX = -1, maxY = -1
+        for y in 0..<side {
+            for x in 0..<side where abs(Int(a[y * side + x]) - Int(b[y * side + x])) > cellThreshold {
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= 0 else { return nil }
+        let x0 = max(0, minX - 1), y0 = max(0, minY - 1)
+        let x1 = min(side, maxX + 2), y1 = min(side, maxY + 2)
+        let s = Double(side)
+        return CGRect(x: Double(x0) / s, y: Double(y0) / s, width: Double(x1 - x0) / s, height: Double(y1 - y0) / s)
+    }
+
     /// Waits for a change from `baseline` (when given), then for stability
     /// (when `untilStable`). Returns as soon as the requested conditions
     /// hold, or at the timeout.

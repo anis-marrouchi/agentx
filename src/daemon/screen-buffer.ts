@@ -18,7 +18,13 @@ import type { ScreenSettings } from "@/computer-use/capture-settings"
 // The helper ends when its stdin closes, so it never outlives the daemon.
 
 export interface RecentFrames {
-  frames: Array<{ path: string; ageMs: number; width: number; height: number }>
+  /** A stream's frames (#3458) are JPEGs: the first whole, each later one
+   *  only the `area` that changed, in pixels of the `full` frame. */
+  frames: Array<{
+    path: string; ageMs: number; width: number; height: number
+    area?: { x: number; y: number; w: number; h: number }
+    full?: { w: number; h: number }
+  }>
   region: { x: number; y: number; width: number; height: number }
 }
 

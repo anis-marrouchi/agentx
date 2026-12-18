@@ -241,6 +241,22 @@ describe("ScreenBuffer stream — one app watched live (#3458)", () => {
     } finally { vi.useRealTimers() }
   })
 
+  it("passes on the changed area of each JPEG frame", async () => {
+    const frames = [
+      { path: "/t/frame-000.jpg", ageMs: 900, width: 300, height: 200, area: { x: 0, y: 0, w: 300, h: 200 }, full: { w: 300, h: 200 } },
+      { path: "/t/frame-001.jpg", ageMs: 100, width: 40, height: 30, area: { x: 120, y: 60, w: 40, h: 30 }, full: { w: 300, h: 200 } },
+    ]
+    const { spawn } = fakeHelper(({ stdout, stdin }) => {
+      stdout.write(started)
+      stdin.on("data", () => stdout.write(JSON.stringify({ ok: true, frames, region: { x: 10, y: 20, w: 300, h: 200 } }) + "\n"))
+    })
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin", tmp: dir })
+    await buf.startStream("Safari")
+    const got = await buf.recent(3)
+    expect(got.frames).toEqual(frames)
+    buf.stop()
+  })
+
   it("is refused off a Mac", async () => {
     await expect(new ScreenBuffer(() => helper, () => {}, { platform: "linux" }).startStream("Safari")).rejects.toThrow(/macOS/)
   })

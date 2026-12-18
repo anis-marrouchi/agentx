@@ -37,8 +37,10 @@ enum Buffer {
     }
 
     /// Answer `dump` commands on stdin until EOF. `frames` is called with
-    /// `lock` held. Shared with the `stream` verb.
-    static func serve(region: CGRect, lock: NSLock, clock: () -> TimeInterval,
+    /// `lock` held. Shared with the `stream` verb, which passes `changes`:
+    /// then the oldest frame is written whole and each later one only as the
+    /// area that changed since the frame before it, all as JPEG (#3458).
+    static func serve(region: CGRect, lock: NSLock, clock: () -> TimeInterval, changes: Bool = false,
                       frames recent: (TimeInterval, TimeInterval) -> [Ring<CGImage>.Entry]) {
         while let line = readLine() {
             let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
@@ -52,15 +54,42 @@ enum Buffer {
             lock.unlock()
             var written: [[String: Any]] = []
             for (i, entry) in frames.enumerated() {
-                let path = (parts[2] as NSString).appendingPathComponent(String(format: "frame-%03d.png", i))
-                if Vision.write(entry.frame, to: path) {
+                let dir = parts[2] as NSString
+                guard changes else {
+                    let path = dir.appendingPathComponent(String(format: "frame-%03d.png", i))
+                    if Vision.write(entry.frame, to: path) {
+                        written.append(["path": path, "ageMs": Int((now - entry.at) * 1000),
+                                        "width": entry.frame.width, "height": entry.frame.height])
+                    }
+                    continue
+                }
+                let picture = changedArea(entry, before: i > 0 ? frames[i - 1] : nil)
+                let path = dir.appendingPathComponent(String(format: "frame-%03d.jpg", i))
+                if Vision.writeJPEG(picture.image, to: path) {
                     written.append(["path": path, "ageMs": Int((now - entry.at) * 1000),
-                                    "width": entry.frame.width, "height": entry.frame.height])
+                                    "width": picture.image.width, "height": picture.image.height,
+                                    "area": ["x": picture.area.minX, "y": picture.area.minY,
+                                             "w": picture.area.width, "h": picture.area.height],
+                                    "full": ["w": entry.frame.width, "h": entry.frame.height]])
                 }
             }
             reply(["ok": true, "frames": written,
                    "region": ["x": region.minX, "y": region.minY, "w": region.width, "h": region.height]])
         }
+    }
+
+    /// The part of `entry` that changed since `before`, in the frame's own
+    /// pixels (top-left origin). The whole frame when there is no frame
+    /// before, the change cannot be placed, or the crop fails.
+    private static func changedArea(_ entry: Ring<CGImage>.Entry, before: Ring<CGImage>.Entry?) -> (image: CGImage, area: CGRect) {
+        let image = entry.frame
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let side = Int(Double(entry.grid.count).squareRoot())
+        guard let before, let part = Watch.changedArea(before.grid, entry.grid, side: side) else { return (image, whole) }
+        let area = CGRect(x: part.minX * whole.width, y: part.minY * whole.height,
+                          width: part.width * whole.width, height: part.height * whole.height).integral.intersection(whole)
+        guard area != whole, let crop = image.cropping(to: area) else { return (image, whole) }
+        return (crop, area)
     }
 
     private static func reply(_ payload: [String: Any]) {

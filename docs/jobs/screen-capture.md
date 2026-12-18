@@ -116,6 +116,7 @@ When an agent looks at the same app again and again (a game, a long page), it ca
 
 - It shows **only that app's windows**, cut down to the area they cover. Other windows and the desktop come out black.
 - It takes at most 4 pictures a second, and keeps a picture only when it differs from the one before. Like the buffer, the pictures stay in memory until the agent asks for them.
+- When the agent asks, the first picture comes whole. Each later one shows **only the part that changed**, as a JPEG, so a small change costs a small picture.
 - It **stops by itself** after 2 minutes, or after the time the agent asked for (up to 10 minutes). It also stops when the agent says so, or when the background service stops.
 
 To try it:
