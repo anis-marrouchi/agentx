@@ -241,6 +241,7 @@ export class LiveSession {
       },
       usage: (s) => { this.seconds = s },
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
+      note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
       closed: (reason) => this.end(reason, true),
     }
     this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)

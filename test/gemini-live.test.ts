@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
-import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError } from "../src/voice/live/gemini-live"
+import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError } from "../src/voice/live/gemini-live"
 import { LiveSession, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -153,6 +153,102 @@ describe("Gemini Live client", () => {
     expect(silence.length).toBeGreaterThanOrEqual(1)
     expect(Buffer.from(silence[0].data, "base64").every((b) => b === 0)).toBe(true)
     g.close()
+  })
+})
+
+describe("the owner comes first while agent updates stream in (#3510)", () => {
+  const user = (made: FakeGemini, text: string, kind = "interim") =>
+    made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: kind, text })
+  const news = (made: FakeGemini, id: string) => made.emit({ event_type: "function_call", call_id: id, name: "task_news", arguments: {} })
+  const resultOf = (made: FakeGemini, id: string) => made.of("function_result").filter((e) => e.call_id === id)
+
+  it("holds the agent's steps while the person talks, lets the voice answer, then gives every held step", async () => {
+    let made!: FakeGemini
+    let now = 1_000_000
+    const notes: string[] = []
+    const g = new GeminiLive(GCFG, { note: (m) => notes.push(m) }, (u, h) => (made = new FakeGemini(u, h)), () => now)
+    await g.open()
+    // The voice is following the run: a task_news call waits for the next step.
+    news(made, "n1")
+    // The person cuts in; steps keep landing while they talk.
+    user(made, "wait, what about")
+    g.sendProgress("Reading a web page.")
+    now += 300
+    g.sendProgress("Using the browser.")
+    user(made, "wait, what about the build?", "final")
+    // Nothing reaches the voice while the person talks: the mic's words go first.
+    expect(resultOf(made, "n1")).toHaveLength(0)
+    now += 900
+    // The voice answers the person (its speech after their words) ...
+    made.emit({ event_type: "output.audio.append", data: Buffer.alloc(48 * 500).toString("base64") })
+    made.emit({ event_type: "output.transcript.delta", source: "model", transcription_type: "final", text: "The build is green." })
+    g.sendProgress("Clicked New game")
+    expect(resultOf(made, "n1")).toHaveLength(0)
+    // ... and once its answer is over, the held steps go, none dropped.
+    now += 2_000
+    await wait(300)
+    const r = resultOf(made, "n1")
+    expect(r).toHaveLength(1)
+    expect(r[0].result).toContain("Reading a web page.")
+    expect(r[0].result).toContain("Using the browser.")
+    expect(r[0].result).toContain("Clicked New game")
+    expect(notes.some((n) => /held 3 update/.test(n))).toBe(true)
+    g.close()
+  })
+
+  it("a task_news call while the person talks waits, and gets the news once the hold ends", async () => {
+    let made!: FakeGemini
+    let now = 1_000_000
+    const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)), () => now)
+    await g.open()
+    g.sendProgress("Step one.")
+    user(made, "hold on")
+    // The voice asks for news while the person talks: not answered with the news.
+    news(made, "n1")
+    expect(resultOf(made, "n1")).toHaveLength(0)
+    // The person never gets an answer from the voice: the hold has a limit.
+    now += 9_000
+    await wait(300)
+    expect(resultOf(made, "n1")[0]?.result).toBe("Step one.")
+    g.close()
+  })
+
+  it("a task's result from before the person spoke waits for their turn; the answer to their own words goes at once", async () => {
+    let made!: FakeGemini
+    let now = 1_000_000
+    const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)), () => now)
+    await g.open()
+    made.emit({ event_type: "function_call", call_id: "old", name: "hand_over", arguments: { task: "run the tests" } })
+    now += 5_000
+    user(made, "open the board")
+    made.emit({ event_type: "function_call", call_id: "mine", name: "hand_over", arguments: { task: "open the board" } })
+    g.sendResult("old", "All tests pass.")
+    g.sendResult("mine", "The board is open.")
+    expect(resultOf(made, "old")).toHaveLength(0)
+    expect(resultOf(made, "mine")[0]?.result).toBe("The board is open.")
+    now += 3_000
+    await wait(300)
+    expect(resultOf(made, "old")[0]?.result).toBe("All tests pass.")
+    g.close()
+  })
+
+  it("steps the voice did not ask for are never dropped: many are given whole, repeats counted, to sum up", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    for (let i = 1; i <= 9; i++) g.sendProgress(`Step ${i}.`)
+    g.sendProgress("Using the browser.")
+    g.sendProgress("Using the browser.")
+    news(made, "n1")
+    const r = resultOf(made, "n1")[0].result as string
+    for (let i = 1; i <= 9; i++) expect(r).toContain(`Step ${i}.`)
+    expect(r).toContain("Using the browser. (2 times)")
+    expect(r).toMatch(/11 updates/)
+    g.close()
+  })
+
+  it("the voice is told the person comes first", () => {
+    expect(GEMINI_TOOL_RULES).toMatch(/user comes first/i)
   })
 })
 

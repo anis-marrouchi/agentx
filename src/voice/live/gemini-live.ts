@@ -16,6 +16,9 @@
 //     first interim words (cutIn), so the orb drops its queue at once.
 //   - it needs audio all the time: silence is sent while the mic is quiet,
 //     or the session ends after 60 s.
+//   - the person comes first (#3510): while they talk, and until the voice
+//     has answered them, the agent's updates are held, never dropped, then
+//     given whole on the next task_news call.
 //
 // The key is sent only in the x-goog-api-key header of the upgrade. It is
 // never logged, and every error message is passed through mask() first.
@@ -45,7 +48,8 @@ export const GEMINI_TOOL_RULES =
   "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer. " +
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
   "While a hand_over call has not returned, keep calling task_news: each answer is the agent's newest steps as it works. " +
-  "Tell the user each one in a few words, then call task_news again."
+  "Tell the user each one in a few words, then call task_news again. " +
+  "The user comes first: when they speak, stop and answer them, then go back to calling task_news; their updates are kept for you meanwhile."
 
 const OPEN_MS = 10_000
 /** Silence sent while the mic is quiet: 250 ms of 16 kHz PCM16 every 250 ms
@@ -55,8 +59,18 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 /** Longest a task_news call waits for news before it answers "nothing yet"
  *  (the docs: keep calls under 15–20 s). */
 const NEWS_WAIT_MS = 12_000
-/** Steps of running work kept for the next task_news call (#3476). */
-const STEPS_KEPT = 6
+/** More updates than this in one task_news answer are given whole, with a
+ *  word to sum them up (#3510: queued, never dropped). */
+const SUM_UP_OVER = 6
+/** The person's words heard this recently: they are still talking (#3510). */
+const OWNER_TALKING_MS = 800
+/** The voice quiet this long after answering the person: their turn is over. */
+const ANSWER_DONE_MS = 1_200
+/** Longest the agent's updates wait for the person's turn to end: a voice
+ *  that never answers must not hold them forever. */
+const OWNER_HOLD_MAX_MS = 8_000
+/** The voice's audio: 24 kHz 16-bit mono PCM, 48 bytes per ms of speech. */
+const PCM_BYTES_PER_MS = 48
 
 const TOOLS = [
   {
@@ -86,12 +100,20 @@ export class GeminiLive {
   private openedAt = 0
   private lastAudioAt = 0
   private keepalive: ReturnType<typeof setInterval> | null = null
-  /** hand_over calls not answered yet, by call id. */
-  private calls = new Set<string>()
+  /** hand_over calls not answered yet: call id to when it was made. */
+  private calls = new Map<string, number>()
   /** Words for the voice with no call to answer; task_news reads them.
-   *  Steps of running work (#3476) are marked, so only they are dropped
-   *  when the voice does not ask for news. */
-  private news: Array<{ text: string; step?: boolean }> = []
+   *  Nothing is dropped (#3510): many are given whole, to sum up. */
+  private news: string[] = []
+  /** The person's turn (#3510): when it began (0: none), when their last
+   *  words came, and when the voice last spoke after them. */
+  private ownerSince = 0
+  private ownerAt = 0
+  private answeredAt = 0
+  /** When the voice's audio sent so far ends playing. */
+  private voiceUntil = 0
+  /** Results of calls made before the person spoke, held for their turn. */
+  private heldResults: Array<{ callId: string; content: string }> = []
   /** A task_news call waiting for news. */
   private newsCall: { id: string; timer: ReturnType<typeof setTimeout> } | null = null
 
@@ -161,7 +183,16 @@ export class GeminiLive {
 
   /** A task's result: the answer of its hand_over call, else news. */
   sendResult(callId: string, content: string): void {
-    if (!this.calls.delete(callId)) { this.addNews(content); return }
+    const madeAt = this.calls.get(callId)
+    if (madeAt === undefined) { this.addNews(content); return }
+    this.calls.delete(callId)
+    // Work handed over before the person spoke waits for their turn; the
+    // answer to their own words goes at once.
+    if (this.ownerTurn() && madeAt < this.ownerSince) { this.heldResults.push({ callId, content }); return }
+    this.sendHandOver(callId, content)
+  }
+
+  private sendHandOver(callId: string, content: string): void {
     this.send({ event_type: "function_result", call_id: callId, name: "hand_over", is_error: false, result: content })
   }
 
@@ -170,17 +201,8 @@ export class GeminiLive {
   sendText(content: string): void { this.addNews(content) }
 
   /** A step of running work (#3476): news at once, answering a waiting
-   *  task_news call. When the voice has not asked for a while, only the
-   *  newest STEPS_KEPT steps are kept: old progress is no news. */
-  sendProgress(content: string): void {
-    this.news.push({ text: content, step: true })
-    const steps = this.news.filter((n) => n.step)
-    if (steps.length > STEPS_KEPT) {
-      const drop = new Set(steps.slice(0, steps.length - STEPS_KEPT))
-      this.news = this.news.filter((n) => !drop.has(n))
-    }
-    if (this.newsCall) this.answerNews(this.newsCall.id)
-  }
+   *  task_news call unless the person is talking (#3510). */
+  sendProgress(content: string): void { this.addNews(content) }
 
   close(): void {
     if (!this.ws) return
@@ -194,16 +216,16 @@ export class GeminiLive {
   private handle(type: string, ev: any): void {
     switch (type) {
       case "output.audio.append":
-        if (typeof ev.data === "string") this.on.audio?.(Buffer.from(ev.data, "base64"))
+        if (typeof ev.data === "string") { const pcm = Buffer.from(ev.data, "base64"); this.voiced(pcm.length); this.on.audio?.(pcm) }
         break
       case "output.transcript.delta": {
         // Interim words are guesses that the final ones repeat, but the
         // person's first ones are the earliest sign of a cut-in: the voice
         // runs 2–3 s ahead, so the orb's queue must go now, not at the end.
-        if (ev.transcription_type === "interim") { if (ev.source === "user") this.on.cutIn?.(); break }
+        if (ev.transcription_type === "interim") { if (ev.source === "user") { this.ownerSpoke(); this.on.cutIn?.() } break }
         if (typeof ev.text !== "string") break
-        if (ev.source === "user") this.on.userSpeech?.(ev.text)
-        else this.on.voiceSpeech?.(ev.text)
+        if (ev.source === "user") { this.ownerSpoke(); this.on.userSpeech?.(ev.text) }
+        else { this.voiced(0); this.on.voiceSpeech?.(ev.text) }
         break
       }
       case "function_call":
@@ -226,7 +248,7 @@ export class GeminiLive {
   private call(id: string, name: string, args: unknown): void {
     if (!id) return
     if (name === "task_news") {
-      if (this.news.length) { this.answerNews(id); return }
+      if (this.news.length && !this.ownerTurn()) { this.answerNews(id); return }
       if (this.newsCall) this.answerNews(this.newsCall.id)
       const timer = setTimeout(() => this.answerNews(id), NEWS_WAIT_MS)
       timer.unref?.()
@@ -235,26 +257,71 @@ export class GeminiLive {
     }
     const a = typeof args === "string" ? parse(args) ?? { task: args } : (args ?? {}) as Record<string, unknown>
     const task = String((a as any).task ?? "").trim()
-    this.calls.add(id)
+    this.calls.set(id, this.now())
+    // A hand-over after the person's words is the voice answering them.
+    this.voiced(0)
     const d: Delegation = { id, summary: task, context: "" }
     this.on.delegation?.(d)
   }
 
   private addNews(content: string): void {
-    this.news.push({ text: content })
-    if (this.newsCall) this.answerNews(this.newsCall.id)
+    this.news.push(content)
+    if (this.newsCall && !this.ownerTurn()) this.answerNews(this.newsCall.id)
   }
 
   private answerNews(id: string): void {
     if (this.newsCall?.id === id) { clearTimeout(this.newsCall.timer); this.newsCall = null }
-    const result = this.news.length ? this.news.splice(0).map((n) => n.text).join(" ") : "Nothing new yet."
+    // The person is talking: the news stays for the next call.
+    const result = this.ownerTurn()
+      ? "The user is talking: answer them first. The agent's updates are kept for your next task_news call."
+      : this.news.length ? newsText(this.news.splice(0)) : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
+  }
+
+  /** The person's words, interim or final: their turn starts or goes on. */
+  private ownerSpoke(): void {
+    const at = this.now()
+    if (!this.ownerSince) this.ownerSince = at
+    this.ownerAt = at
+    this.answeredAt = 0
+  }
+
+  /** The voice speaks (or hands over) after the person's words: it is answering them. */
+  private voiced(bytes: number): void {
+    const at = this.now()
+    this.voiceUntil = Math.max(this.voiceUntil, at) + bytes / PCM_BYTES_PER_MS
+    if (this.ownerSince && at >= this.ownerAt) this.answeredAt = at
+  }
+
+  /** True while the person's turn holds the agent's updates (#3510): they
+   *  are talking, or the voice has not finished answering them. Ends the
+   *  turn, and lets what was held go, once it is over. */
+  private ownerTurn(): boolean {
+    if (!this.ownerSince) return false
+    const at = this.now()
+    if (at - this.ownerAt < OWNER_TALKING_MS) return true
+    const answered = this.answeredAt > 0 && at - this.answeredAt >= ANSWER_DONE_MS && at >= this.voiceUntil
+    if (!answered && at - this.ownerAt < OWNER_HOLD_MAX_MS) return true
+    this.endOwnerTurn(answered)
+    return false
+  }
+
+  private endOwnerTurn(answered: boolean): void {
+    this.ownerSince = 0
+    this.answeredAt = 0
+    const results = this.heldResults.splice(0)
+    const held = results.length + this.news.length
+    if (held) this.on.note?.(`held ${held} update(s) while the person spoke; ${answered ? "the voice answered them" : "the hold ran out"}, they go now`)
+    for (const r of results) this.sendHandOver(r.callId, r.content)
+    if (this.newsCall && this.news.length) this.answerNews(this.newsCall.id)
   }
 
   private startKeepalive(): void {
     this.lastAudioAt = this.now()
     this.keepalive = setInterval(() => {
       if (this.now() - this.lastAudioAt >= KEEPALIVE_MS) this.send({ event_type: "input.audio.append", data: SILENCE.toString("base64") })
+      // The person's turn ends on the clock too, so held updates go.
+      this.ownerTurn()
     }, KEEPALIVE_MS)
     this.keepalive.unref?.()
   }
@@ -281,6 +348,21 @@ export class GeminiLive {
   private mask(s: string): string {
     return this.cfg.apiKey ? s.split(this.cfg.apiKey).join("[key]") : s
   }
+}
+
+/** The news for one task_news answer: every update, oldest first, repeats
+ *  counted; many are marked to sum up (#3510: none dropped). */
+export function newsText(items: string[]): string {
+  const lines: string[] = []
+  let last = "", times = 0
+  const flush = () => { if (times) lines.push(times > 1 ? `${last} (${times} times)` : last) }
+  for (const t of items) {
+    if (t === last) { times++; continue }
+    flush(); last = t; times = 1
+  }
+  flush()
+  const text = lines.join(" ")
+  return items.length > SUM_UP_OVER ? `${items.length} updates since you last asked, oldest first; sum them up in a sentence or two: ${text}` : text
 }
 
 function parse(data: unknown): any {

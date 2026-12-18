@@ -141,7 +141,7 @@ describe("ProgressFeed", () => {
 })
 
 describe("Gemini Live hears each step at once (#3476)", () => {
-  it("a step answers a waiting task_news call at once; only the newest steps wait when it is not asked", async () => {
+  it("a step answers a waiting task_news call at once; every step waits when it is not asked (#3510: none dropped)", async () => {
     let made!: FakeGemini
     const g = new GeminiLive({ apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, {}, () => (made = new FakeGemini()))
     await g.open()
@@ -151,7 +151,8 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     for (let i = 1; i <= 9; i++) g.sendProgress(`Step ${i}.`)
     g.sendCommentary("More of the answer.")
     made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
-    expect(made.results("n2")[0].result).toBe("Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
+    expect(made.results("n2")[0].result).toBe("10 updates since you last asked, oldest first; sum them up in a sentence or two: " +
+      "Step 1. Step 2. Step 3. Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
     expect(GEMINI_TOOL_RULES).toMatch(/keep calling task_news/)
     g.close()
   })
