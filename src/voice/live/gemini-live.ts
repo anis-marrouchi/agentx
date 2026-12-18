@@ -56,6 +56,8 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 /** Longest a task_news call waits for news before it answers "nothing yet"
  *  (the docs: keep calls under 15–20 s). */
 const NEWS_WAIT_MS = 12_000
+/** A task_news answer while the person has the floor (#3510). */
+export const HELD_NEWS = "The user is talking: answer them first. The agent's updates are kept for your next task_news call."
 /** Steps of running work said one by one in a task_news answer (#3476);
  *  older ones are summed up in one line with their counts, never dropped (#3510). */
 const STEPS_KEPT = 6
@@ -98,8 +100,6 @@ export class GeminiLive {
   /** The person has the floor (#3510): results and news wait, so the voice
    *  answers them first. Set by the session; nothing held is dropped. */
   private held = false
-  /** The waiting task_news call reached its time limit while held. */
-  private newsDue = false
   private heldResults: Array<{ callId: string; content: string }> = []
   /** Calls open when the person started speaking: their results wait. A
    *  call made since is the voice's answer to the person, so it goes. */
@@ -199,8 +199,7 @@ export class GeminiLive {
     this.heldCalls = on ? new Set(this.calls) : new Set()
     if (on) return counts
     for (const r of this.heldResults.splice(0)) this.sendResult(r.callId, r.content)
-    if (this.newsCall && (this.news.length || this.newsDue)) this.answerNews(this.newsCall.id)
-    this.newsDue = false
+    if (this.newsCall && this.news.length) this.answerNews(this.newsCall.id)
     return counts
   }
 
@@ -302,8 +301,9 @@ export class GeminiLive {
     if (name === "task_news") {
       if (this.news.length && !this.held) { this.answerNews(id); return }
       if (this.newsCall) this.answerNews(this.newsCall.id)
-      // Its time is up while the person speaks: it is answered on release.
-      const timer = setTimeout(() => { if (this.held) this.newsDue = true; else this.answerNews(id) }, NEWS_WAIT_MS)
+      // Answered within NEWS_WAIT_MS even while the person speaks: a call
+      // held open until the hold ends could pass Gemini's 15–20 s limit.
+      const timer = setTimeout(() => this.answerNews(id), NEWS_WAIT_MS)
       timer.unref?.()
       this.newsCall = { id, timer }
       return
@@ -322,7 +322,10 @@ export class GeminiLive {
 
   private answerNews(id: string): void {
     if (this.newsCall?.id === id) { clearTimeout(this.newsCall.timer); this.newsCall = null }
-    const result = this.news.length ? newsText(this.news.splice(0)) : "Nothing new yet."
+    // The person has the floor: the news stays for the next call (#3510).
+    const result = this.held
+      ? HELD_NEWS
+      : this.news.length ? newsText(this.news.splice(0)) : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
   }
 
