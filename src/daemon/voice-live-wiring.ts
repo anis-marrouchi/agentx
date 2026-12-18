@@ -20,6 +20,7 @@ import type { Transcriber } from "@/voice/providers/types"
 import { liveJob, liveSttJob, liveTtsJob, type JobChoice } from "@/voice/providers/jobs"
 import { providerKey } from "@/voice/providers/keys"
 import { startsComputerCall, startsToolCall } from "@/voice/first-line"
+import { onWheelTurned } from "@/computer-use/wheel"
 import { stepLabelOf } from "@/voice/step-label"
 import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
@@ -319,6 +320,8 @@ export function claudeVoiceRuns(o: {
       // Still queued behind an earlier run: say so, as a real step (#3524).
       let started = false
       const waiting = onProgress ? setTimeout(() => { if (!started) onProgress({ kind: "waiting" }) }, WAITING_STEP_MS) : undefined
+      // A scroll's wheel turning while it works: end of speech to wheel (#3410).
+      const unwheel = onMark ? onWheelTurned(() => onMark("wheel")) : () => {}
       const r = await o.registry.execute({
         agentId: agent, message: brief,
         systemPromptAppend: o.append(agent),
@@ -335,7 +338,7 @@ export function claudeVoiceRuns(o: {
         if (startsComputerCall(event)) onMark?.("computer")
         const doing = startsToolCall(event) ? stepLabelOf(event) : null
         if (doing) onStep?.(doing)
-      }).finally(() => clearTimeout(waiting))
+      }).finally(() => { clearTimeout(waiting); unwheel() })
       if (o.isQueued(r.error)) throw new Error("the agent is busy with another turn")
       if (r.error) throw new Error(r.error)
       return r.content ?? ""

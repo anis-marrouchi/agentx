@@ -5,6 +5,8 @@ import { join } from "path"
 import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
 import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
+import { onWheelTurned } from "../src/computer-use/wheel"
+import { wheelTimings } from "../src/voice/live/session"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
 import type { Presence } from "../src/voice/presence"
 
@@ -283,6 +285,21 @@ describe("scrollChecked (#3410)", () => {
     expect(err).toBeNull()
     expect(acted).toEqual([["down 5", WIN]])
     expect(f.regions[1]).toEqual({ kind: "rect", ...WIN })
+  })
+
+  it("tells the voice timings when the wheel turned, only for a turn that worked", async () => {
+    const turns: number[] = []
+    const stop = onWheelTurned((at) => turns.push(at))
+    try {
+      await scrollChecked("down 5", null, { capture: fake(true).capture, act: async () => null })
+      expect(turns).toHaveLength(1)
+      await scrollChecked("down 5", null, { capture: fake(true).capture, act: async () => "no helper" })
+      expect(turns).toHaveLength(1)
+    } finally { stop() }
+    await scrollChecked("down 5", null, { capture: fake(true).capture, act: async () => null })
+    expect(turns).toHaveLength(1)
+    expect(wheelTimings(1000, 2400)).toBe(", wheel turned 1400ms after the last words")
+    expect(wheelTimings(1000, 0)).toBe("")
   })
 
   it("tries once more off the middle, then says so when nothing moved", async () => {

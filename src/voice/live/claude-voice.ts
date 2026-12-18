@@ -144,8 +144,9 @@ export class HandoffTap {
 }
 
 /** A step of handed-over work, for its timings line (#3410): the run's first
- *  event, its first tool call, its first `agentx_computer` call. */
-export type WorkMark = "ready" | "tool" | "computer"
+ *  event, its first tool call, its first `agentx_computer` call, the first
+ *  time a scroll's wheel turned. */
+export type WorkMark = "ready" | "tool" | "computer" | "wheel"
 
 /** Longest result of handed-over work told to the next turn. */
 const RESULT_NOTE_MAX = 1_500
@@ -894,7 +895,7 @@ export class ClaudeVoiceSession {
       this.running.delete(n)
       // Steps not said yet are stale: the answer comes next.
       this.progressLines = this.progressLines.filter((l) => l.n !== n)
-      this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}`)
+      this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}, wheel turned ${ms(marks.wheel)}`)
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
     if (this.detached) {

@@ -10,6 +10,7 @@ import { promisify } from "util"
 import { captureShot } from "./capture"
 import { DEFAULT_SCREEN, type ScreenSettings } from "./capture-settings"
 import { HELPER, readScreen, rectFor } from "./screen"
+import { wheelTurned } from "./wheel"
 import { browserOpener } from "../utils/open-browser"
 
 const run = promisify(execFile)
@@ -93,6 +94,13 @@ export async function scrollChecked(
   },
 ): Promise<string | null> {
   if (!scrollDelta(text)) return `no direction in "${text}": say up, down, left or right`
+  // The wheel turned when the act came back without an error: the voice
+  // timings lines hear it (#3410).
+  const act = async (t: string, r: Box | null): Promise<string | null> => {
+    const err = await deps.act(t, r)
+    if (!err) wheelTurned()
+    return err
+  }
   const capture = deps.capture ?? captureShot
   const settings = deps.settings ?? DEFAULT_SCREEN
   let over = rect
@@ -103,7 +111,7 @@ export async function scrollChecked(
       if (shot.region.width > 0 && shot.region.height > 0) over = shot.region
     } catch { /* not watchable: scroll where the mouse is, as before */ }
   }
-  if (!over) return deps.act(text, null)
+  if (!over) return act(text, null)
   const box = over
   // Arm a watch on the box, turn the wheel over `aim`, take the first frame
   // that differs. False only when the watch ran and saw nothing move.
@@ -115,7 +123,7 @@ export async function scrollChecked(
     })
     watch.catch(() => undefined)
     await Promise.race([armed, watch.then(() => undefined, () => undefined)])
-    const err = await deps.act(text, aim)
+    const err = await act(text, aim)
     const shot = await watch.catch(() => null)
     if (shot) rmSync(shot.path, { force: true })
     return { err, moved: shot?.changed !== false }
