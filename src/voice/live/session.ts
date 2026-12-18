@@ -280,13 +280,14 @@ export class LiveSession {
         if (!standIn) cutIn()
         // The person speaks again after an answer: that exchange is over.
         if (!standIn && this.said.trim()) this.keepExchange()
-        if (!standIn) this.told = false
         // Stand-in words are a whole turn, not a delta: keep them apart from the words before.
         const part = standIn ? ` ${words}` : words
         this.heard += part
         // The voice already answered something real: these words are new.
-        // An unchecked answer waits for its question, as a claim does.
+        // An unchecked answer waits for its question, as a claim does. Read
+        // before `told` resets: a told result is checked (live-75e994f9).
         if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        if (!standIn) this.told = false
         this.ask += part
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
