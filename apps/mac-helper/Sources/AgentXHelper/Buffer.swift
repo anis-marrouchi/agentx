@@ -32,7 +32,14 @@ enum Buffer {
             ring.add(Vision.scaled(image, maxPixels: maxPixels), grid: grid, at: now)
         }
         timer.resume()
+        serve(region: region, lock: lock, clock: clock) { within, now in ring.recent(within: within, now: now) }
+        timer.cancel()
+    }
 
+    /// Answer `dump` commands on stdin until EOF. `frames` is called with
+    /// `lock` held. Shared with the `stream` verb.
+    static func serve(region: CGRect, lock: NSLock, clock: () -> TimeInterval,
+                      frames recent: (TimeInterval, TimeInterval) -> [Ring<CGImage>.Entry]) {
         while let line = readLine() {
             let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
             guard parts.first == "dump", parts.count == 3, let within = Double(parts[1]) else {
@@ -41,7 +48,7 @@ enum Buffer {
             }
             lock.lock()
             let now = clock()
-            let frames = ring.recent(within: within, now: now)
+            let frames = recent(within, now)
             lock.unlock()
             var written: [[String: Any]] = []
             for (i, entry) in frames.enumerated() {
@@ -54,7 +61,6 @@ enum Buffer {
             reply(["ok": true, "frames": written,
                    "region": ["x": region.minX, "y": region.minY, "w": region.width, "h": region.height]])
         }
-        timer.cancel()
     }
 
     private static func reply(_ payload: [String: Any]) {

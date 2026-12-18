@@ -229,6 +229,17 @@ case "buffer":
                maxPixels: Int(flag("max-pixels") ?? "") ?? 300_000,
                threshold: Double(flag("threshold") ?? "") ?? 0.015)
 
+case "stream":
+    // Long-lived like buffer, but one ScreenCaptureKit stream of one app's
+    // windows (#3458): first line on stdout says it started (or the error),
+    // then it answers "dump SECONDS DIR" like buffer. Ends at EOF.
+    guard let app = flag("app") else { fail("stream needs --app NAME") }
+    Stream.run(app: app,
+               fps: Double(flag("fps") ?? "") ?? 4,
+               seconds: Double(flag("seconds") ?? "") ?? 10,
+               maxPixels: Int(flag("max-pixels") ?? "") ?? 300_000,
+               threshold: Double(flag("threshold") ?? "") ?? 0.015)
+
 case "screens":
     // Display geometry in top-left coordinates, so a caller can aim at a
     // second monitor without redoing AppKit's origin flip.

@@ -952,17 +952,18 @@ const TOOLS = [
       "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hold, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
+      "watch: app keeps one live stream of that app's windows open (only them, cropped, up to 4 frames a second, and only frames that changed are kept), ending by itself after seconds; frames: the changed frames of the last seconds as PNG paths, with no new screenshot wait; unwatch stops it. Watch when you will look at the same app again and again (a game, a long page), then read frames instead of screenshot. " +
       "Asked to show, find, scroll, open, click, fill or draw something on screen, use this tool; do not say you cannot. Each answer says how many ms it took.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "watch", "unwatch", "frames"] },
         do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"], description: "app: what to do to it. Default open." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right"], description: "click or hold: right for the right button." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
         modifiers: { type: "string", description: "click, hold or drag: keys held while clicking, holding or dragging, like cmd, alt or cmd+shift." },
-        seconds: { type: "number", description: "hold: how long, 0.1 to 10. Default 1." },
+        seconds: { type: "number", description: "hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3." },
         until: { type: "string", description: "scroll: the words to scroll to; it scrolls a step (text) at a time, up to 12, until they show." },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line." },
@@ -974,7 +975,7 @@ const TOOLS = [
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
         rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. window: where the window goes. drag: where it starts. screenshot: the framed region." },
-        app: { type: "string", description: "app, window or screenshot: the app, like Safari or Chrome." },
+        app: { type: "string", description: "app, window, screenshot or watch: the app, like Safari or Chrome." },
         title: { type: "string", description: "window, screenshot, or app minimize/fullscreen: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
         display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
@@ -2124,6 +2125,9 @@ async function handleToolCall(
     case "agentx_computer": {
       const agentId = process.env.AGENTX_AGENT_ID
       if (!agentId) return { content: [{ type: "text", text: "Not done: only an agent's own run can use the screen (AGENTX_AGENT_ID is not set)." }] }
+      if (args.action === "watch" || args.action === "unwatch" || args.action === "frames") {
+        return { content: [{ type: "text", text: await screenWatch(args) }] }
+      }
       const res = await daemonFetch(`${daemonUrl()}/computer`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...callerHeaders() },
@@ -2923,4 +2927,34 @@ async function handleMessage(
       }
     }
   }
+}
+
+/** agentx_computer watch / unwatch / frames: the live stream of one app (#3458). */
+async function screenWatch(args: any): Promise<string> {
+  const base = `${daemonUrl()}/screen`
+  const err = async (res: Response) => ((await res.json().catch(() => ({}))) as any)?.error || `HTTP ${res.status}`
+  if (args.action === "watch") {
+    if (!args.app) return "Not watching: say which app (app)."
+    const res = await daemonFetch(`${base}/stream`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...callerHeaders() },
+      body: JSON.stringify({ app: args.app, seconds: args.seconds }),
+    })
+    if (!res.ok) return `Not watching: ${await err(res)}`
+    const s = ((await res.json()) as any).stream
+    return `Watching ${s.app} live at up to ${s.fps} frames a second, until ${new Date(s.endsAt).toLocaleTimeString()} (then it stops by itself). Read the newest changes with frames; stop with unwatch.`
+  }
+  if (args.action === "unwatch") {
+    const res = await daemonFetch(`${base}/stream`, { method: "DELETE", headers: { ...callerHeaders() } })
+    if (!res.ok) return `Not stopped: ${await err(res)}`
+    const d = (await res.json()) as any
+    return d.stopped ? `Stopped watching ${d.stream.app}.` : "Nothing was being watched."
+  }
+  const seconds = Number(args.seconds) > 0 ? Number(args.seconds) : 3
+  const res = await daemonFetch(`${base}/recent?seconds=${seconds}`, { headers: { ...callerHeaders() } })
+  if (!res.ok) return `No frames: ${await err(res)}`
+  const d = (await res.json()) as any
+  if (!d.frames?.length) return "No frames yet."
+  const lines = d.frames.map((f: any) => `${f.path} (${f.width}x${f.height}, ${f.ageMs} ms ago)`)
+  const what = d.stream ? `${d.stream.app}, live` : "the screen buffer"
+  return `${d.frames.length} changed frame(s) of ${what}, oldest first; the last is what shows now. Open them with your Read tool:\n${lines.join("\n")}`
 }

@@ -204,6 +204,48 @@ describe("notify --proof", () => {
   })
 })
 
+describe("ScreenBuffer stream — one app watched live (#3458)", () => {
+  const started = JSON.stringify({ ok: true, started: true, region: { x: 10, y: 20, w: 300, h: 200 } }) + "\n"
+
+  it("starts the helper's stream verb for the app and reports the session", async () => {
+    const { spawn, calls } = fakeHelper(({ stdout }) => stdout.write(started))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin", now: () => 1000 })
+    const s = await buf.startStream("Safari", { limitSeconds: 30 })
+    expect(calls[0]).toEqual(["stream", "--app", "Safari", "--fps", "4", "--seconds", "10", "--max-pixels", "300000", "--threshold", "0.015"])
+    expect(s).toEqual({ app: "Safari", fps: 4, startedAt: 1000, endsAt: 31_000, region: { x: 10, y: 20, width: 300, height: 200 } })
+    expect(buf.active).toBe(true)
+    expect(buf.stream?.app).toBe("Safari")
+    buf.stop()
+    expect(buf.stream).toBeNull()
+  })
+
+  it("rejects and stops when the helper cannot find the app", async () => {
+    const { spawn } = fakeHelper(({ stdout }) => stdout.write(JSON.stringify({ ok: false, error: "stream not started: no running app matches \"Nope\"" }) + "\n"))
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+    await expect(buf.startStream("Nope")).rejects.toThrow(/no running app/)
+    expect(buf.active).toBe(false)
+  })
+
+  it("ends by itself at the time limit", async () => {
+    vi.useFakeTimers()
+    try {
+      const { spawn } = fakeHelper(({ stdout }) => stdout.write(started))
+      const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin" })
+      const p = buf.startStream("Safari", { limitSeconds: 5 })
+      await vi.advanceTimersByTimeAsync(1)
+      await p
+      expect(buf.active).toBe(true)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(buf.active).toBe(false)
+      expect(buf.stream).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it("is refused off a Mac", async () => {
+    await expect(new ScreenBuffer(() => helper, () => {}, { platform: "linux" }).startStream("Safari")).rejects.toThrow(/macOS/)
+  })
+})
+
 describe("ScreenBuffer — recent frames, in memory, opt-in", () => {
   const on = (extra: object = {}) => screenSettings({ buffer: { enabled: true, region: "notifications", seconds: 6, fps: 3, ...extra } } as any)
 
