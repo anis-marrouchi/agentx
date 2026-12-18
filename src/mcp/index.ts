@@ -969,7 +969,7 @@ const TOOLS = [
         keys: { type: "string", description: "key or hold: one key with modifiers, like cmd+l or shift+tab." },
         sequence: { type: "array", items: { type: "string" }, description: "key: several keys in order, like [\"up\", \"right\", \"down\"], sent in one go (up to 50)." },
         delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },
-        forSeconds: { type: "number", description: "key with sequence: repeat the keys for this long, up to 30 s. It stops early when the window stops changing." },
+        forSeconds: { type: "number", description: "key with sequence: repeat the keys for this long, up to 30 s. It stops early only when the window stays the same for about a second (or one pass of the sequence, if longer); a few keys that change nothing do not stop it." },
         grid: { type: "object", description: "screenshot: {cols, rows} (each 1 to 32) answers a grid of average colours (hex rrggbb per cell) of the app window or rect, in one fast capture with no text reading, instead of a picture. Use it to read a board with no readable text, like 2048 tiles, between moves. Refused when a private window is in the area." },
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },

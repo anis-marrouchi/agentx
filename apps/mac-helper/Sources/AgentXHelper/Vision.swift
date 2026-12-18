@@ -181,6 +181,14 @@ enum Vision {
         return Watch.difference(g1, g2)
     }
 
+    /// A `side`×`side` grey grid of `rect`, captured at nominal
+    /// resolution: cheap enough to take several times a second.
+    static func quickGrid(_ rect: CGRect, side: Int = 48) -> [UInt8]? {
+        guard let image = CGWindowListCreateImage(rect, .optionOnScreenOnly, kCGNullWindowID, [.nominalResolution])
+        else { return nil }
+        return grid(image, side: side)
+    }
+
     static func snapshot(_ rect: CGRect) -> CGImage? {
         CGWindowListCreateImage(rect, .optionOnScreenOnly, kCGNullWindowID, [.bestResolution])
     }
