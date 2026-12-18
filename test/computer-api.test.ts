@@ -41,6 +41,7 @@ function setup(over: Partial<ComputerDeps> & { allow?: boolean; floor?: string |
       if (s.action === "key") pressed.push(`key ${s.keys}`)
       else if (s.action === "keys") pressed.push(`keys ${s.keys.join(",")} ${s.delayMs}ms${s.forMs ? ` for ${s.forMs}` : ""}`)
       else if (s.action === "hover") pressed.push(s.rect ? `hover @${s.rect.x},${s.rect.y}` : `hover by ${s.dx},${s.dy}`)
+      else if (s.action === "hold") pressed.push(["hold", s.keys ?? `@${s.rect?.x}`, s.modifiers?.join("+"), s.button, `${s.seconds}s`].filter(Boolean).join(" "))
       else pressed.push([s.action, s.label, s.text, s.modifiers?.join("+"), s.button, s.clicks && `x${s.clicks}`].filter(Boolean).join(" "))
       return { error: null }
     },
@@ -251,6 +252,13 @@ describe("scrollDelta", () => {
     expect(scrollDelta("page down")).toMatchObject({ dy: -600, lines: 15 })
     expect(scrollDelta("down 999")?.lines).toBe(50)
     expect(scrollDelta("sideways")).toBeNull()
+  })
+
+  it("a little is two lines; top and bottom go all the way (#3457)", () => {
+    expect(scrollDelta("a little down")).toMatchObject({ dy: -80, lines: 2 })
+    expect(scrollDelta("up a bit")).toMatchObject({ dy: 80, lines: 2 })
+    expect(scrollDelta("to the top")).toMatchObject({ dy: 40000, lines: 1000 })
+    expect(scrollDelta("bottom")).toMatchObject({ dy: -40000, lines: 1000 })
   })
 })
 
@@ -654,5 +662,92 @@ describe("key bursts and honest clicks (Skydive 2048 run, 12-17)", () => {
     expect((r.body as any).note).toMatch(/nothing in the window changed/)
     const t = setup({ allow: true, press: async () => ({ error: null, changed: true }) })
     expect((await t.call({ action: "click", target: "People" })).body).not.toHaveProperty("note")
+  })
+})
+
+describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
+  it("holds a key with the key checks, for 0.1 to 10 seconds", async () => {
+    expect((await setup().call({ action: "hold", keys: "space" })).status).toBe(403)
+    const s = setup({ allow: true })
+    const r = await s.call({ action: "hold", keys: "Shift+A", seconds: 2 })
+    expect(r.body).toMatchObject({ ok: true, held: { keys: "shift+a", seconds: 2 } })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Held shift\+a for 2 s/)
+    expect((await s.call({ action: "hold", keys: "return" })).status).toBe(409)
+    expect((await s.call({ action: "hold", keys: "cmd+tab" })).status).toBe(409)
+    for (const seconds of [0, 11, "long"]) expect((await s.call({ action: "hold", keys: "space", seconds })).status).toBe(400)
+    expect((await s.call({ action: "hold", keys: "hyper+k" })).status).toBe(400)
+    expect(s.pressed).toEqual(["hold shift+a 2s"])
+  })
+
+  it("holds the mouse on a found target, checked as a click is", async () => {
+    const s = setup({ allow: true })
+    expect((await s.call({ action: "hold" })).status).toBe(400)
+    const r = await s.call({ action: "hold", target: "people", button: "right", modifiers: "alt" })
+    expect(r.body).toMatchObject({ ok: true, held: { label: "People", seconds: 1 } })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Held the mouse on "People" for 1 s/)
+    expect((await s.call({ action: "hold", target: "Send" })).status).toBe(409)
+    expect((await s.call({ action: "hold", target: "people", button: "middle" })).status).toBe(400)
+    expect(s.pressed).toEqual(["hold @100 alt right 1s"])
+    expect(s.moves).toContain("move 100,200 highlight")
+  })
+
+  it("type with no target types where the cursor is; a new line needs a yes", async () => {
+    const typed: string[] = []
+    const text = { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), under: async () => null,
+      typeHere: async (t: string) => { typed.push(t); return { error: null } } }
+    expect((await setup({ allow: true }).call({ action: "type", text: "hi" })).status).toBe(501)
+    expect((await setup({ text }).call({ action: "type", text: "hi" })).status).toBe(403)
+    const s = setup({ allow: true, text })
+    const r = await s.call({ action: "type", text: "hello there" })
+    expect(r.body).toMatchObject({ ok: true, typed: { here: true, chars: 11 } })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Typed 11 characters where the cursor is/)
+    expect((await s.call({ action: "type" })).status).toBe(400)
+    expect((await s.call({ action: "type", text: "a\n" })).status).toBe(409)
+    expect((await s.call({ action: "type", text: "a\n", confirmed: true })).status).toBe(200)
+    expect(typed).toEqual(["hello there", "a\n"])
+    const failing = setup({ allow: true, text: { ...text, typeHere: async () => ({ error: "not an editable field" }) } })
+    expect((await failing.call({ action: "type", text: "x" })).status).toBe(502)
+  })
+
+  it("drag holds its modifiers the whole way", async () => {
+    const dragged: string[] = []
+    const desk = { drag: async (_f: unknown, _t: unknown, m?: string[]) => { dragged.push((m ?? []).join("+")); return { error: null } } } as any
+    const s = setup({ allow: true, desk })
+    const rects = { rect: { x: 1, y: 1, width: 10, height: 10 }, toRect: { x: 50, y: 50, width: 10, height: 10 }, confirmed: true }
+    const r = await s.call({ action: "drag", ...rects, modifiers: "Option" })
+    expect(r.body).toMatchObject({ ok: true, modifiers: ["alt"] })
+    expect(describeComputer(r.body, r.status)).toContain("holding alt")
+    await s.call({ action: "drag", ...rects })
+    expect((await s.call({ action: "drag", ...rects, modifiers: "hyper" })).status).toBe(400)
+    expect(dragged).toEqual(["alt", ""])
+  })
+
+  it("scroll until reads first, then a step at a time until the words show", async () => {
+    let page = 0
+    const pages = [["Intro"], ["Intro", "Setup"], ["Setup", "Pricing"]]
+    const read = async () => ({ app: "Safari", window: "w", ocr: true,
+      items: pages[Math.min(page, 2)].map((label, i) => ({ id: i, role: "OCRText", label, rect: { x: 10, y: 100 * i, width: 80, height: 20 } })) })
+    const scrolled: string[] = []
+    const s = setup({ read, scroll: async (t) => { scrolled.push(t); page++; return null } })
+    const r = await s.call({ action: "scroll", text: "down 5", until: "pricing" })
+    expect(r.body).toMatchObject({ ok: true, steps: 2, found: { label: "Pricing" } })
+    expect(describeComputer(r.body, r.status)).toMatch(/^"Pricing" shows at .* after 2 scrolls down 5/)
+    expect(scrolled).toEqual(["down 5", "down 5"])
+    // Already in view: no scroll.
+    expect((await s.call({ action: "scroll", until: "setup" })).body).toMatchObject({ steps: 0 })
+    expect(scrolled).toHaveLength(2)
+  })
+
+  it("scroll until stops at the end of the page, or after its most steps", async () => {
+    const still = setup({ scroll: async () => null })
+    const r = await still.call({ action: "scroll", until: "Wallet" })
+    expect(r.status).toBe(404)
+    expect((r.body as any).error).toMatch(/stopped moving/)
+    let n = 0
+    const read = async () => ({ app: "Safari", window: "w", ocr: true, items: [{ id: 1, role: "OCRText", label: `row ${n}`, rect: { x: 0, y: 0, width: 9, height: 9 } }] })
+    const moving = setup({ read, scroll: async () => { n++; return null } })
+    const m = await moving.call({ action: "scroll", until: "Wallet" })
+    expect(m.status).toBe(404)
+    expect(n).toBe(12)
   })
 })

@@ -50,7 +50,7 @@ Positions are screen points measured from the top-left corner, the same for ever
 | `ocr` | Reads text off the screen, on the computer | point |
 | `point` | Moves the cursor to a control and highlights it | point |
 | `focused`, `hittest` | Says what has keyboard focus, or what is on top at a spot | lessons |
-| `click`, `type`, `key`, `scroll`, `drag` | Presses, types and scrolls | lessons, acting |
+| `click`, `type`, `key`, `scroll`, `drag`, `hold` | Presses, types, scrolls and holds; `drag --mod` and `hold --mod` keep modifiers down | lessons, acting |
 | `keys` | Presses a list of keys in one go, and says whether the window changed (macOS) | acting |
 | `grid` | Reads a region as a grid of average colours, one per cell, in one capture (macOS) | reading |
 | `hud`, `presence` | Shows the lesson panel and the agent's own cursor with its name tag | lessons |

@@ -64,6 +64,20 @@ export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => 
       : ["--dx", String(step.dx ?? 0), "--dy", String(step.dy ?? 0)]
     return { error: await run(["point", ...at, "--hover", "--instant", "--hold", "0"]) }
   }
+  if (step.action === "hold") {
+    const secs = ["--seconds", String(step.seconds)]
+    if (step.keys) {
+      const parts = step.keys.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean)
+      const name = parts.pop()
+      if (!name) return { error: `no key in "${step.keys}"` }
+      return { error: await run(["hold", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : []), ...secs]) }
+    }
+    if (!step.rect) return { error: "hold needs a key or a place" }
+    const r = step.rect
+    const pointed = await run(["point", "--x", String(r.x), "--y", String(r.y), "--w", String(r.width), "--h", String(r.height), ...(quick ? ["--instant", "--hold", "0"] : ["--hold", "0.1"])])
+    if (pointed) return { error: pointed }
+    return { error: await run(["hold", "--button", step.button ?? "left", ...(step.modifiers?.length ? ["--mod", step.modifiers.join("+")] : []), ...secs]) }
+  }
   const { action, rect, label, role, text, button, clicks, modifiers } = step
   // Check the click lands on the named control; the canvas and controls
   // named only "0" (an unlabelled web text box) are checked by role.

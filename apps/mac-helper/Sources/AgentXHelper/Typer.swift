@@ -87,8 +87,10 @@ enum Typer {
     /// The key code for a name; nil when the key is unknown.
     static func code(_ name: String) -> CGKeyCode? { keyCodes[name.lowercased()] ?? letterCode(name) }
 
-    /// Press a named key with optional modifiers, e.g. cmd+a.
-    static func press(_ name: String, modifiers: [String] = []) -> Bool {
+    /// Press a named key with optional modifiers, e.g. cmd+a. `hold` is
+    /// how long the key stays down, in seconds: a press and hold (#3457).
+    /// Synthetic keys do not repeat while held; a repeat is a key burst.
+    static func press(_ name: String, modifiers: [String] = [], hold: Double = 0.025) -> Bool {
         guard let code = code(name) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
         var mods = flags(from: modifiers)
@@ -108,7 +110,7 @@ enum Typer {
         if functionKeys.contains(code) { own.insert(.maskSecondaryFn) }
         if (123...126).contains(code) { own.insert(.maskNumericPad) }
         post(code, true, own)
-        Thread.sleep(forTimeInterval: 0.025)
+        Thread.sleep(forTimeInterval: max(0.025, hold))
         post(code, false, own)
         for (flag, key) in used.reversed() { held.remove(flag); post(key, false, held) }
         return true
@@ -163,6 +165,24 @@ enum Typer {
         }
     }
 
+    /// Press a mouse button where the cursor is and keep it down for
+    /// `seconds`, with modifiers held: a long press (#3457).
+    static func hold(button: String = "left", seconds: Double, modifiers: [String] = []) {
+        let p = CGEvent(source: nil)?.location ?? .zero
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let right = button.lowercased() == "right"
+        let down = CGEvent(mouseEventSource: source, mouseType: right ? .rightMouseDown : .leftMouseDown,
+                           mouseCursorPosition: p, mouseButton: right ? .right : .left)
+        let up = CGEvent(mouseEventSource: source, mouseType: right ? .rightMouseUp : .leftMouseUp,
+                         mouseCursorPosition: p, mouseButton: right ? .right : .left)
+        let mods = flags(from: modifiers)
+        down?.flags = mods
+        up?.flags = mods
+        down?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: max(0.05, seconds))
+        up?.post(tap: .cghidEventTap)
+    }
+
     /// Scroll by wheel units at the cursor. Negative dy scrolls down.
     static func scroll(dx: Int32 = 0, dy: Int32 = 0, steps: Int = 10) {
         let source = CGEventSource(stateID: .combinedSessionState)
@@ -186,11 +206,18 @@ enum Typer {
 
     /// Press at the current point, move, release. Used for sliders,
     /// reordering and selection.
-    static func drag(to target: CGPoint, durationSeconds: Double = 0.6) {
+    /// `modifiers` stay held the whole way: option-drag copies, shift-drag
+    /// keeps a line straight (#3457).
+    static func drag(to target: CGPoint, durationSeconds: Double = 0.6, modifiers: [String] = []) {
         let from = CGEvent(source: nil)?.location ?? target
         let source = CGEventSource(stateID: .combinedSessionState)
-        CGEvent(mouseEventSource: source, mouseType: .leftMouseDown,
-                mouseCursorPosition: from, mouseButton: .left)?.post(tap: .cghidEventTap)
+        let mods = flags(from: modifiers)
+        func post(_ type: CGEventType, _ at: CGPoint) {
+            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+            e?.flags = mods
+            e?.post(tap: .cghidEventTap)
+        }
+        post(.leftMouseDown, from)
         Thread.sleep(forTimeInterval: 0.06)
 
         let steps = max(12, Int(durationSeconds * 90))
@@ -199,11 +226,9 @@ enum Typer {
             let e = 10 * pow(t, 3) - 15 * pow(t, 4) + 6 * pow(t, 5)
             let p = CGPoint(x: from.x + (target.x - from.x) * e,
                             y: from.y + (target.y - from.y) * e)
-            CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged,
-                    mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            post(.leftMouseDragged, p)
             Thread.sleep(forTimeInterval: durationSeconds / Double(steps))
         }
-        CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
-                mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
+        post(.leftMouseUp, target)
     }
 }
