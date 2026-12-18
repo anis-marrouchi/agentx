@@ -45,6 +45,8 @@ export interface Shape {
   labelAt?: LabelSide
   /** Marks of one group are cleared together. */
   group?: string
+  /** The mark moves with the page when the person scrolls (#3414). */
+  follow?: boolean
   /** panel: where the helper puts it (#3415); it sizes the card itself. */
   at?: PanelPlace
 }
@@ -135,6 +137,7 @@ export function parseShape(v: unknown, at: Rect | null = null): Shape | { error:
   if (finite(o.width)) shape.width = Math.min(40, Math.max(1, o.width as number))
   if (finite(o.size)) shape.size = Math.min(200, Math.max(8, o.size as number))
   if (o.fill === true) shape.fill = true
+  if (o.follow === true) shape.follow = true
   if (typeof o.group === "string" && o.group.trim()) shape.group = o.group.trim().slice(0, 60)
   if (o.style !== undefined) {
     if (kind !== "focus") return { error: "style: only on a focus mark" }
@@ -209,6 +212,7 @@ export function shapeLine(s: Shape, id: string, fade: number): Record<string, un
     ...(s.color ? { color: s.color } : {}),
     ...(s.width ? { width: s.width } : {}),
     ...(s.fill ? { fill: true } : {}),
+    ...(s.follow ? { follow: true } : {}),
     ...(s.size ? { size: s.size } : {}),
     ...(s.style ? { style: s.style } : {}),
     ...(s.label ? { label: s.label } : {}),

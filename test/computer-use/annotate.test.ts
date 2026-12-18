@@ -117,6 +117,13 @@ describe("focus style, labels and groups (#3446)", () => {
     expect(shapeLine({ kind: "focus", rect: box, style: { seconds: 5 } }, "f2", 0)).toMatchObject({ fade: 5 })
   })
 
+  it("follow: true reaches the helper line, and is off by default", () => {
+    expect(parseShape({ kind: "rect", rect: box, follow: true })).toMatchObject({ follow: true })
+    expect(parseShape({ kind: "rect", rect: box })).not.toHaveProperty("follow")
+    expect(shapeLine({ kind: "rect", rect: box, follow: true }, "r1", 0)).toMatchObject({ follow: true })
+    expect(shapeLine({ kind: "rect", rect: box }, "r2", 0)).not.toHaveProperty("follow")
+  })
+
   it("a draw's group and style hold for its shapes without their own", async () => {
     const s = setup()
     const r = await s.call({ action: "draw", group: "l2", style: { color: "teal" }, shapes: [
