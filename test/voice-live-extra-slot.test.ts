@@ -149,6 +149,68 @@ describe("a live talk turn has its own lane (#2902 step 5)", () => {
   })
 })
 
+describe("a live talk turn is not held by a voice run still waiting for a slot (#3410)", () => {
+  // 12-18 talk live-c7573a10 turn 10: a delegation's answer to the voice
+  // chat took the chat's claim, then waited 196 s for the agent's one slot
+  // (a long GitLab run held it). The talk turn, which needs no slot, waited
+  // behind that claim: agent started 66956 ms after the end of speech.
+  // The node queue is what holds a run for its slot; the test config turns it off.
+  const prevAdmission = process.env.AGENTX_ADMISSION
+  beforeEach(() => { delete process.env.AGENTX_ADMISSION })
+  afterEach(() => { process.env.AGENTX_ADMISSION = prevAdmission })
+
+  it("starts at once; the waiting run starts only after the talk turn", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    // A callback into the voice chat: not a talk turn, so it needs a slot.
+    const parked = start(r, "voice", "voice:ops")
+    expect(await Promise.race([parked.started, pending(300)])).toBe("pending")
+
+    const at = Date.now()
+    const talk = start(r, "voice", "voice:ops", false, true)
+    const talkId = await Promise.race([talk.started, pending()])
+    expect(talkId).not.toBe("pending")
+    expect(Date.now() - at).toBeLessThan(500)
+
+    // The slot frees while the talk turn runs: the waiting run still waits,
+    // two runs never share the chat's process.
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    expect(await Promise.race([parked.started, pending()])).toBe("pending")
+
+    r.cancelRunningTask(talkId as string, "done")
+    await talk.run
+    const parkedId = await Promise.race([parked.started, pending(1500)])
+    expect(parkedId).not.toBe("pending")
+    r.cancelRunningTask(parkedId as string, "done")
+    await parked.run
+  })
+
+  it("a second talk turn still waits for the first (unchanged)", async () => {
+    const r = new AgentRegistry(config(), () => {})
+    const busy = start(r, "a2a", "a2a:review")
+    const busyId = await busy.started
+    const parked = start(r, "voice", "voice:ops")
+    expect(await Promise.race([parked.started, pending(300)])).toBe("pending")
+    const talk = start(r, "voice", "voice:ops", false, true)
+    const talkId = await talk.started
+    const next = start(r, "voice", "voice:ops", false, true)
+    expect(await Promise.race([next.started, pending()])).toBe("pending")
+
+    r.cancelRunningTask(talkId, "done")
+    await talk.run
+    const nextId = await Promise.race([next.started, pending(1500)])
+    expect(nextId).not.toBe("pending")
+    r.cancelRunningTask(nextId as string, "done")
+    await next.run
+    r.cancelRunningTask(busyId, "done")
+    await busy.run
+    r.cancelRunningTask(await parked.started, "done")
+    await parked.run
+  })
+})
+
 describe("who may set live: true on /ask", () => {
   it("the daemon's own live session, on this machine", () => {
     expect(liveAskAllowed(true, "127.0.0.1", "127.0.0.1")).toBe(true)

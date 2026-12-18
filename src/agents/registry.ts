@@ -1102,6 +1102,12 @@ export class AgentRegistry {
    * free and run at once.
    */
   private voiceClaims = new Set<string>()
+  /** Claims whose run waits in the node queue for one of its agent's slots
+   *  (#3410): a live talk turn needs no slot, so it goes first. */
+  private parkedVoiceClaims = new Set<string>()
+  /** Voice chats a talk turn took past a parked claim, until the turn marks
+   *  the chat running: the parked run does not start beside it. */
+  private voiceJumps = new Set<string>()
   /** Messages for a run already going in their chat (mid-turn.ts). */
   readonly midTurn = new MidTurnInbox()
   /** One run at a time per agent and owner's request (work-lane.ts). */
@@ -3327,6 +3333,8 @@ export class AgentRegistry {
     const { channel: qChannel, chatId: qChatId } = warmProcessChat(task.context)
     // Held from a voice wait ending until the chat is marked running.
     let voiceClaim: string | undefined
+    // Set when a talk turn starts past a parked claim (#3410).
+    let voiceJump: string | undefined
     // A spoken question /ask runs in a phone conversation (#1455): waited
     // for like a voice turn, on its own chat, not behind the agent's slots.
     const spokenInApp = qChannel === "app" && task.context?.via === "voice"
@@ -3364,7 +3372,10 @@ export class AgentRegistry {
       if (typeof waited !== "string") return waited
       voiceClaim = waited
     }
-    const dropVoiceClaim = () => { if (voiceClaim) this.voiceClaims.delete(voiceClaim) }
+    const dropVoiceClaim = () => {
+      if (voiceClaim) this.voiceClaims.delete(voiceClaim)
+      if (voiceJump) this.voiceJumps.delete(voiceJump)
+    }
 
     if (this.slotFull(state, task)) {
       // Synchronous API callers (mesh /task, /ask, direct curl) can't observe
@@ -3521,6 +3532,20 @@ export class AgentRegistry {
     if (admissionSettings.tiers.includes(state.def.tier)) {
       const person = personOfTurn(this.config.people, task.context as any)
       const voiceKey = qChannel === "voice" ? `${task.agentId}\u0000${qChatId}` : null
+      // Whether the voice chat is free for this run. A talk turn goes past a
+      // run that holds the chat's claim but still waits for a slot (#3410:
+      // a delegation's answer to the voice chat waited 196 s for the agent's
+      // one slot, and the talk turn waited behind it); that run then waits
+      // for the talk turn to end, so two runs never share the chat.
+      const voiceChatFree = (): boolean => {
+        if (!voiceKey) return true
+        const busy = this.messageQueue.isBusy(task.agentId, qChannel, qChatId) || this.voiceJumps.has(voiceKey)
+        if (busy || voiceKey === voiceClaim) return !busy
+        if (!this.voiceClaims.has(voiceKey)) return true
+        return !!task.liveTalk && this.parkedVoiceClaims.has(voiceKey)
+      }
+      const parked = voiceKey && voiceClaim === voiceKey && !task.liveTalk ? voiceKey : null
+      if (parked) this.parkedVoiceClaims.add(parked)
       const outcome = await this.admission.admit({
         agentId: task.agentId,
         channel: qChannel,
@@ -3549,15 +3574,20 @@ export class AgentRegistry {
         // One question at a time per voice chat: the claim is taken at
         // admission, before any other entry of the same pass is checked,
         // and held until this run marks the chat running.
-        canStart: () => !this.slotFull(state, task)
-          && !(voiceKey && voiceKey !== voiceClaim && (this.voiceClaims.has(voiceKey) || this.messageQueue.isBusy(task.agentId, qChannel, qChatId))),
+        canStart: () => !this.slotFull(state, task) && voiceChatFree(),
         onStart: () => {
           state.activeTasks++
           if (task.liveTalk) state.liveTalks++
-          if (voiceKey && !voiceClaim) { voiceClaim = voiceKey; this.voiceClaims.add(voiceKey) }
+          if (parked) this.parkedVoiceClaims.delete(parked)
+          if (voiceKey && !voiceClaim) {
+            // Only a talk turn past a parked claim finds the chat claimed here.
+            if (this.voiceClaims.has(voiceKey)) { voiceJump = voiceKey; this.voiceJumps.add(voiceKey) }
+            else { voiceClaim = voiceKey; this.voiceClaims.add(voiceKey) }
+          }
         },
         signal: task.callerSignal,
       })
+      if (parked) this.parkedVoiceClaims.delete(parked)
       dropVoiceClaim()
       if (!outcome.ok) {
         if (outcome.reason === "caller-gone") return this.callerGone(task, "node queue")
