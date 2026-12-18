@@ -289,7 +289,20 @@ describe("scrollChecked (#3410)", () => {
     const acted: any[] = []
     const err = await scrollChecked("down 5", null, { capture: fake(false).capture, act: async (_t, r) => { acted.push(r); return null } })
     expect(err).toContain("nothing moved")
-    expect(acted).toEqual([WIN, { x: 0, y: 225, width: 400, height: 400 }])
+    expect(acted).toEqual([WIN, { x: 300, y: 505, width: 600, height: 240 }])
+  })
+
+  it("retries in the middle column, never over a left sidebar (#3407)", async () => {
+    // Hub Settings: a 240 px nav on the left, the page on the right. The
+    // retry used to aim at the left third, so a page at its end scrolled
+    // the nav and reported success.
+    const acted: any[] = []
+    await scrollChecked("down 5", null, { capture: fake(false).capture, act: async (_t, r) => { acted.push(r); return null } })
+    const retry = acted[1]
+    const cx = retry.x + retry.width / 2
+    expect(retry.x).toBeGreaterThanOrEqual(WIN.x + 240)
+    expect(cx).toBe(WIN.x + WIN.width / 2)
+    expect(retry.y + retry.height / 2).toBeGreaterThan(WIN.y + WIN.height / 2)
   })
 
   it("does not retry a named target that did not move", async () => {
