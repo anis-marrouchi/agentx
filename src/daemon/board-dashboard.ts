@@ -1559,6 +1559,19 @@ export async function handleBoardRequest(req: IncomingMessage, res: ServerRespon
     return
   }
 
+  // One run as a flow, for the Task page's Flow tab (#3138): tokens, time
+  // and cost per model call and tool. Owner only: tool inputs are shown.
+  //   GET /api/task/flow?node=<url>&task=<id>
+  if (method === "GET" && path === "/api/task/flow") {
+    if (!isDashboardOwner(req, ctx)) { sendJson(res, 401, { error: "unauthorized" }); return }
+    const u = new URL(req.url || "/", "http://localhost")
+    const nodeUrl = u.searchParams.get("node")
+    const taskId = u.searchParams.get("task")
+    if (!nodeUrl || !taskId) { sendJson(res, 400, { error: "node and task query params required" }); return }
+    await proxyNodeGet(res, ctx, nodeUrl, `/traces/${encodeURIComponent(taskId)}/flow`, "application/json; charset=utf-8")
+    return
+  }
+
   // The Git project the agent works in, read only, for the Hub's Project
   // tab (#2455, project-files-api.ts on the node). Owner only, like the
   // workspace above.

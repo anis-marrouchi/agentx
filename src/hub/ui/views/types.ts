@@ -26,6 +26,13 @@ export interface WaterfallStepPart {
   durationMs: number
   note?: string
   wait?: boolean
+  /** Its numbers in one short line ("in 13.5k · out 307 · $0.08"). */
+  figures?: string
+  /** 1: nested under the step above it (a tool under its model call). */
+  depth?: number
+  /** Where its numbers come from ("Claude Code log usage, …"): shown on
+   *  hover and as a table column. */
+  source?: string
 }
 
 /** One usage window of one account: how much is used, and when it resets. */
