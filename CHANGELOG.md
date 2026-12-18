@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.451.1](https://github.com/anis-marrouchi/agentx/compare/v0.451.0...v0.451.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **voice:** presence act only when the words ask for the screen ([#3525](https://github.com/anis-marrouchi/agentx/issues/3525)) ([#3526](https://github.com/anis-marrouchi/agentx/issues/3526)) ([810ab92](https://github.com/anis-marrouchi/agentx/commit/810ab92b58477f96ec2ded6e94f808a493a8a7d5))
+* **voice:** the voice states only steps the agent confirmed ([#3524](https://github.com/anis-marrouchi/agentx/issues/3524)) ([#3530](https://github.com/anis-marrouchi/agentx/issues/3530)) ([cfe5a2d](https://github.com/anis-marrouchi/agentx/commit/cfe5a2d0e8233767c360e33cf1a263010f149fb8))
+
 ## [0.451.0](https://github.com/anis-marrouchi/agentx/compare/v0.450.0...v0.451.0) (2026-12-18)
 
 
