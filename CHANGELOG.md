@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.449.1](https://github.com/anis-marrouchi/agentx/compare/v0.449.0...v0.449.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **computer:** a held key goes past the orb and says when it had no effect ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3502](https://github.com/anis-marrouchi/agentx/issues/3502)) ([c9991e7](https://github.com/anis-marrouchi/agentx/commit/c9991e724d9571cde94c7825061ed18809e1848e))
+
 ## [0.449.0](https://github.com/anis-marrouchi/agentx/compare/v0.448.0...v0.449.0) (2026-12-18)
 
 
