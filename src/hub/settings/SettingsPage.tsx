@@ -42,6 +42,10 @@ const PANES: Record<string, ComponentType> = {
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "⌘" : "Ctrl+"
+// The Mac app hides its title bar (hiddenInset) and draws the window buttons
+// over the page's top-left corner, so the bar that holds "Back to app" has to
+// start to their right, and drag the window by its empty part (#3476).
+const inMacApp = isMac && typeof navigator !== "undefined" && /Electron\//.test(navigator.userAgent)
 
 /** Open a pane and row. A pane's own keys (the Agent pane's `agent`) stay
  *  while the pane does. */
@@ -144,10 +148,10 @@ export default function SettingsPage({ params }: HubPageProps) {
             !phoneMenu && "max-sm:hidden",
           )}
         >
-          <div className="flex h-12 shrink-0 items-center border-b border-border px-3">
+          <div className={cn("flex h-12 shrink-0 items-center border-b border-border px-3", inMacApp && "pl-[84px] [-webkit-app-region:drag]")}>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-[13px] font-normal text-muted-foreground" onClick={leave}>
+                <Button variant="ghost" size="sm" className={cn("w-full justify-start gap-2 text-[13px] font-normal text-muted-foreground", inMacApp && "[-webkit-app-region:no-drag]")} onClick={leave}>
                   <Icon name="arrow-left" />Back to app
                 </Button>
               </TooltipTrigger>
