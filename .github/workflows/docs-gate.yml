@@ -37,7 +37,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: pnpm
+          # Own runner keeps its pnpm store on disk; restoring the GitHub cache
+          # there took 71 s of a 116 s run (#3520).
+          cache: ${{ runner.environment == 'self-hosted' && '' || 'pnpm' }}
 
       - name: Rewrite git+ssh deps to https
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
