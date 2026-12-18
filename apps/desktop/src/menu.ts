@@ -30,6 +30,8 @@ export interface TrayState {
   orbDefault?: string
   /** Which build this app is (buildLine in build-info.ts); absent: not shown. */
   appBuild?: string
+  /** The welcome's three switches are offered (#3512): macOS only. */
+  welcome?: boolean
 }
 
 export interface TrayActions {
@@ -40,6 +42,8 @@ export interface TrayActions {
   onRestartApp: () => void
   onDaemon: (action: "start" | "stop" | "restart") => void
   onSetting: (change: Partial<AppSettings>) => void
+  /** Opens the welcome: the three switches, "See it work", what is sent (#3512). */
+  onWelcome?: () => void
 }
 
 function daemonLine(s: TrayState): string {
@@ -136,6 +140,8 @@ export function menuTemplate(s: TrayState, a: TrayActions): MenuItemConstructorO
       click: (item) => a.onSetting({ showOnLaunch: item.checked }),
     },
     { label: "Closing the window", submenu: [close("hide"), close("quit")] },
+    // macOS: the way back to the welcome after Done (#3512).
+    ...(s.welcome && a.onWelcome ? [{ label: "Welcome…", click: a.onWelcome }] : []),
     { type: "separator" },
     // The way out when the app stops answering (#3106), without a terminal.
     { label: "Restart AgentX", click: a.onRestartApp },

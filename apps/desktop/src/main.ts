@@ -16,13 +16,15 @@ import { orbAgentItems, type TrayActions, type TrayState } from "./menu.js"
 import { loadSettings, saveSettings, settingsPath, type AppSettings } from "./settings.js"
 import { createTray, updateTray } from "./tray.js"
 import { callLive, setupOrbLive } from "./orb-live.js"
-import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState } from "./orb-window.js"
-import { nodeDefault, orbAgents, setupOrbVoice } from "./orb-voice.js"
+import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
+import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
 import { fileLog, logLine, logPath } from "./app-log.js"
+import { showAtLaunch, tourText } from "./welcome.js"
+import { openWelcome, readAllowed, setupWelcome } from "./welcome-window.js"
 
 const BASE = dashboardUrl()
 const HUB = hubUrl(BASE)
@@ -36,6 +38,8 @@ let quitting = false
 let settings: AppSettings
 const DAEMON = daemonTarget()
 const DAEMON_REMOTE = !isLoopbackUrl(DAEMON.url)
+// The welcome's three switches are macOS's (#3512).
+const WELCOME = process.platform === "darwin"
 // Open at login: Electron sets it on macOS and Windows only.
 const LOGIN_ITEM_SUPPORTED = process.platform === "darwin" || process.platform === "win32"
 let daemonStatus: DaemonStatus | null = null
@@ -198,6 +202,7 @@ const trayActions: TrayActions = {
   onRestartApp: restartApp,
   onDaemon: (action) => void daemonAction(action),
   onSetting: changeSetting,
+  onWelcome: openWelcome,
 }
 
 function trayState(): TrayState {
@@ -214,7 +219,16 @@ function trayState(): TrayState {
     orbAgents: agents,
     orbDefault: agentDefault,
     appBuild: APP_BUILD,
+    welcome: WELCOME,
   }
+}
+
+// "See it work" (#3512): the orb reads out how a talk goes, phrase by phrase,
+// recording and sending nothing. Not over a talk that is under way.
+function seeItWork(): void {
+  if (voiceBusy()) return
+  if (!orbVisible()) showOrb()
+  whenOrbLoaded(() => note("See it work", tourText(KEY_LABEL)))
 }
 
 function refreshTray(): void {
@@ -514,6 +528,13 @@ if (!app.requestSingleInstanceLock()) {
       setInterval(() => void refreshAgents(), 60_000)
       if (settings.orbVisible) showOrb()
       applyTalkKey()
+      if (WELCOME) {
+        setupWelcome({ resources: RESOURCES, log, keyLabel: KEY_LABEL, tour: seeItWork, done: () => applySetting({ welcomeDone: true }) })
+        // Opens by itself until Done, and only while a switch is still off.
+        void readAllowed()
+          .then(({ allowed }) => showAtLaunch(settings.welcomeDone, allowed) && openWelcome())
+          .catch((err) => log("welcome: could not read the switches", err))
+      }
       createTray(RESOURCES, trayActions, trayState())
       void pollDaemon()
       setInterval(() => void pollDaemon(), 5000)

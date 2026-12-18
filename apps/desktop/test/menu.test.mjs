@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import menu from "../dist/menu.js"
 
-const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true }
+const settings = { openAtLogin: false, showOnLaunch: true, closeAction: "hide", orbVisible: true, globalKey: false, orbAgent: "", orbSounds: true, welcomeDone: false }
 const calls = []
 const actions = {
   onToggleWindow: () => calls.push("toggle"),
@@ -13,6 +13,7 @@ const actions = {
   onRestartApp: () => calls.push("restart app"),
   onDaemon: (a) => calls.push(a),
   onSetting: (c) => calls.push(c),
+  onWelcome: () => calls.push("welcome"),
 }
 const state = (over) => ({ windowVisible: true, daemon: { running: true, pid: 9, service: "none" }, busy: null, settings, loginItemSupported: true, startRefusal: null, remote: false, orbVisible: true, talkLine: "Talk: hold the orb (global key off)", orbAgents: [], ...over })
 const items = (s) => menu.menuTemplate(s, actions).filter((i) => i.type !== "separator")
@@ -22,6 +23,15 @@ test("all the controls are in the menu", () => {
   const labels = items(state()).map((i) => i.label)
   assert.deepEqual(labels, ["Hide AgentX", "Hide orb", "Talk: hold the orb (global key off)", "Orb talks to: no agent yet", "Global talk key", "Orb sounds", "Daemon: running", "Start", "Stop", "Restart…", "Open at login", "Show the window at launch", "Closing the window", "Restart AgentX", "Quit AgentX"])
   assert.equal(byLabel(state({ windowVisible: false }), "Show").label, "Show AgentX")
+})
+
+test("#3512: Welcome… is there on macOS only, after the settings, and opens the welcome", () => {
+  assert.equal(byLabel(state(), "Welcome"), undefined)
+  const labels = items(state({ welcome: true })).map((i) => i.label)
+  assert.deepEqual(labels.slice(labels.indexOf("Closing the window"), labels.indexOf("Closing the window") + 3), ["Closing the window", "Welcome…", "Restart AgentX"])
+  calls.length = 0
+  byLabel(state({ welcome: true }), "Welcome").click()
+  assert.deepEqual(calls, ["welcome"])
 })
 
 test("orb toggle, talk line and global key follow the state (#2265)", () => {

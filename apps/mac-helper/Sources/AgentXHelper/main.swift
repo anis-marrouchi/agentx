@@ -502,9 +502,27 @@ case "notify-status":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: Notify.status()))
 
 case "trusted":
-    let payload = ["ok": true, "trusted": AXTree.trusted()] as [String: Any]
+    // Accessibility (clicks, typing) and Screen Recording (pictures of the
+    // screen). Never prompts; the orb's welcome reads it (#3428, #3512).
+    let payload = ["ok": true, "trusted": AXTree.trusted(), "screen": CGPreflightScreenCaptureAccess()] as [String: Any]
+    FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
+
+case "ask-access":
+    // Puts AgentX Helper in the System Settings list, with macOS's own
+    // prompt, so the person turns a switch on instead of adding it with +.
+    // macOS asks once per grant; after that the calls only answer.
+    let what = args.dropFirst().first ?? ""
+    switch what {
+    case "accessibility":
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    case "screen":
+        _ = CGRequestScreenCaptureAccess()
+    default:
+        fail("ask-access needs accessibility or screen")
+    }
+    let payload = ["ok": true, "trusted": AXTree.trusted(), "screen": CGPreflightScreenCaptureAccess()] as [String: Any]
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, buffer, notify, notify-status or trusted")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, buffer, notify, notify-status, trusted or ask-access")
 }

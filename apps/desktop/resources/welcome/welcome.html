@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- The welcome (#3428, #3512): the three switches macOS asks for, "See it
+     work" on the orb, and what is sent to whom. Built by welcome.js from the
+     app's state (welcome-window.ts); no token, no network.
+     Icons: lucide (ISC licence, https://lucide.dev), drawn inline. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<title>Welcome to AgentX</title>
+<link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+<main class="welcome" data-slot="welcome">
+  <header class="head" data-slot="welcome-header">
+    <h1>Talk to your Mac</h1>
+    <p id="talk" class="lead"></p>
+  </header>
+
+  <section data-slot="welcome-grants" aria-labelledby="grants-title">
+    <h2 id="grants-title" class="group-title">Allow three switches</h2>
+    <ul id="grants" class="card" data-slot="welcome-grant-list"></ul>
+    <p id="no-helper" class="hint" data-slot="welcome-no-helper" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <span>AgentX Helper is not installed. In Terminal, run <code>agentx desktop install</code>, then come back here.</span>
+    </p>
+  </section>
+
+  <section data-slot="welcome-tour" aria-labelledby="tour-title">
+    <h2 id="tour-title" class="group-title">See it work</h2>
+    <div class="card row">
+      <div class="row-text">
+        <p class="row-title">A short show on the orb</p>
+        <p class="row-why">It records nothing, sends nothing and clicks nothing.</p>
+      </div>
+      <button id="tour" class="btn btn-outline" data-slot="button" data-variant="outline" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+        <span>See it work</span>
+      </button>
+    </div>
+  </section>
+
+  <section data-slot="welcome-privacy" aria-labelledby="privacy-title">
+    <h2 id="privacy-title" class="group-title">What is sent, and to whom</h2>
+    <dl id="privacy" class="card" data-slot="welcome-privacy-list"></dl>
+  </section>
+
+  <footer class="foot" data-slot="welcome-footer">
+    <p class="hint">You can come back here from the menu bar: Welcome…</p>
+    <button id="done" class="btn btn-ghost" data-slot="button" data-variant="ghost" type="button">Done</button>
+  </footer>
+</main>
+
+<template id="icon-on"><svg class="icon state-on" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></template>
+<template id="icon-off"><svg class="icon state-off" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg></template>
+<script src="welcome.js"></script>
+</body>
+</html>
