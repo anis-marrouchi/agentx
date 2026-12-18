@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.450.0](https://github.com/anis-marrouchi/agentx/compare/v0.449.1...v0.450.0) (2026-12-18)
+
+
+### Features
+
+* **computer:** watch one app live on a persistent ScreenCaptureKit stream ([#3458](https://github.com/anis-marrouchi/agentx/issues/3458)) ([#3506](https://github.com/anis-marrouchi/agentx/issues/3506)) ([e1798c7](https://github.com/anis-marrouchi/agentx/commit/e1798c7e032a63de429595094d9e2b5027ff0ac1))
+
 ## [0.449.1](https://github.com/anis-marrouchi/agentx/compare/v0.449.0...v0.449.1) (2026-12-18)
 
 
