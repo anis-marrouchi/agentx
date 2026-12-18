@@ -2,6 +2,30 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.451.0](https://github.com/anis-marrouchi/agentx/compare/v0.450.0...v0.451.0) (2026-12-18)
+
+
+### Features
+
+* **computer:** big on-screen text card with emoji, sized by voice ([#3415](https://github.com/anis-marrouchi/agentx/issues/3415)) ([#3511](https://github.com/anis-marrouchi/agentx/issues/3511)) ([cee761e](https://github.com/anis-marrouchi/agentx/commit/cee761e19b365330e6c2526c9db14cc5a56811dc))
+* **desktop:** welcome on the orb with guided Mac grants ([#3428](https://github.com/anis-marrouchi/agentx/issues/3428), [#3512](https://github.com/anis-marrouchi/agentx/issues/3512)) ([#3513](https://github.com/anis-marrouchi/agentx/issues/3513)) ([7fbca64](https://github.com/anis-marrouchi/agentx/commit/7fbca64b67cae1fcdc42f7ae4358476d5a76c0f8))
+* **voice:** Gemini words and end of speech in the log, hop timings, arrow keys on the short path ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3503](https://github.com/anis-marrouchi/agentx/issues/3503)) ([ed0c53c](https://github.com/anis-marrouchi/agentx/commit/ed0c53c1b360c35ac563af42ddc62128ff84b7e3))
+
+
+### Bug Fixes
+
+* **computer:** a bare scroll never retries over the left sidebar ([#3407](https://github.com/anis-marrouchi/agentx/issues/3407)) ([#3515](https://github.com/anis-marrouchi/agentx/issues/3515)) ([610a1d4](https://github.com/anis-marrouchi/agentx/commit/610a1d4a689e3638510a367141372f96744baf3f))
+* **computer:** the text card goes with the overlay; refuse negative seconds ([#3415](https://github.com/anis-marrouchi/agentx/issues/3415)) ([#3521](https://github.com/anis-marrouchi/agentx/issues/3521)) ([79f15a2](https://github.com/anis-marrouchi/agentx/commit/79f15a2c9643f53a2e2631989b2479238aaee758))
+* **daemon:** notice sweep and admission reload ([#3483](https://github.com/anis-marrouchi/agentx/issues/3483)) ([#3499](https://github.com/anis-marrouchi/agentx/issues/3499)) ([5649f25](https://github.com/anis-marrouchi/agentx/commit/5649f251a7f853b36d985bf90095517397209c1a))
+* **voice:** a result held for the person is not lost when the talk ends ([#3510](https://github.com/anis-marrouchi/agentx/issues/3510)) ([#3523](https://github.com/anis-marrouchi/agentx/issues/3523)) ([59cacd4](https://github.com/anis-marrouchi/agentx/commit/59cacd41ba41477c083248eb05d4f4683f9df368))
+* **voice:** Gemini Live hears the person first while agent steps stream in ([#3510](https://github.com/anis-marrouchi/agentx/issues/3510)) ([#3514](https://github.com/anis-marrouchi/agentx/issues/3514)) ([5b5dcc2](https://github.com/anis-marrouchi/agentx/commit/5b5dcc26f69742bf96f11060bfb7c6bc122af507))
+
+
+### Performance Improvements
+
+* **voice:** a talk turn no longer waits behind a voice run parked for a slot ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3518](https://github.com/anis-marrouchi/agentx/issues/3518)) ([d341ed4](https://github.com/anis-marrouchi/agentx/commit/d341ed47cedf9cbc8744dde3e02f22634c30bad7))
+* **voice:** talk model reads only what it needs, one screen tool and a 40k session ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3519](https://github.com/anis-marrouchi/agentx/issues/3519)) ([c30121d](https://github.com/anis-marrouchi/agentx/commit/c30121dac4662091c7deba4c2b9ba0aaa75dc22c))
+
 ## [0.450.0](https://github.com/anis-marrouchi/agentx/compare/v0.449.1...v0.450.0) (2026-12-18)
 
 
