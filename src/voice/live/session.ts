@@ -201,6 +201,8 @@ export class LiveSession {
   private personAt = 0
   private replyAt = 0
   private holdTimer: ReturnType<typeof setInterval> | null = null
+  /** Relayed calls sent while held: told only once the hold ends (#2854). */
+  private heldDone: Array<(sent: boolean) => void> = []
   /** Results sent and not yet voiced, for the latency log. */
   private unvoiced: Array<{ task: string; sentAt: number }> = []
   private readonly now: () => number
@@ -212,7 +214,8 @@ export class LiveSession {
     // The person spoke over the voice: the orb drops what it has queued.
     const cutIn = () => {
       this.personSpeaks()
-      if (!this.flushed && now() - this.lastAudioAt < TALKING_MS) {
+      // Audio still playing counts too: Gemini sends it faster than it plays.
+      if (!this.flushed && (now() - this.lastAudioAt < TALKING_MS || now() < this.playsUntil)) {
         this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
       }
     }
@@ -402,6 +405,7 @@ export class LiveSession {
     this.holdFrom = 0
     if (!("hold" in this.q)) return
     const n = this.q.hold(false)
+    for (const done of this.heldDone.splice(0)) done(true)
     if (n.steps || n.other) this.d.log(`[voice-live] ${this.id} held ${n.steps} step(s) and ${n.other} other update(s) ${held}ms while the person spoke (${answered}), now sent`)
   }
 
@@ -562,7 +566,8 @@ export class LiveSession {
         if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
         else if (p.asResult) this.q.sendResult(p.task, content)
         else this.q.sendCommentary(content)
-        for (const done of sent) done?.(true)
+        // While the person has the floor Gemini holds it: not said yet.
+        for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
         this.partSentAt = this.now()
         this.unvoiced.push({ task: p.task, sentAt: this.partSentAt })
       }
@@ -635,6 +640,18 @@ export class LiveSession {
     if (!this.detached) for (const ac of this.tasks.values()) ac.abort()
     // Parts never sent: a call waiting to be said rings instead (#2854).
     for (const p of this.parts.splice(0)) p.done?.(false)
+    for (const done of this.heldDone.splice(0)) done(false)
+    // Results held for the person (#3510) never reached the voice: they
+    // reach the owner another way, as after the agent ends the talk (#3076).
+    if ("takeHeld" in this.q) for (const answer of this.q.takeHeld()) {
+      try {
+        if (!this.d.deliver) throw new Error("no way to deliver it")
+        this.d.deliver(this.d.agent, answer)
+        this.d.log(`[voice-live] ${this.id} an answer held for the person was delivered after the talk ended`)
+      } catch (e: any) {
+        this.d.log(`[voice-live] ${this.id} held answer not delivered: ${e?.message ?? e}`)
+      }
+    }
     const note = fromUpstream ? closedNotes(this.engine)[reason] : undefined
     if (note) this.text({ type: "note", text: note })
     this.text({ type: "end", reason, fallback: fromUpstream && reason !== "close_requested" })
