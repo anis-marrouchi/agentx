@@ -25,9 +25,7 @@ jobs:
   install:
     # Release PRs only bump versions and the changelog; the push to main that
     # merges them still runs this smoke test (#3467).
-    # The macOS leg runs only after merge (push to main), on schedule or by hand,
-    # not on pull requests (Anis 2026-12-18, #3520).
-    if: ${{ (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--')) && (matrix.os != 'macos-latest' || github.event_name != 'pull_request') }}
+    if: ${{ (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--')) }}
     strategy:
       fail-fast: false
       matrix:
