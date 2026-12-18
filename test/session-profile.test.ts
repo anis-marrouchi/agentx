@@ -18,6 +18,9 @@ import {
   resolveSessionProfile,
   SPOKEN_HISTORY_CAP,
   startTools,
+  shouldRotateTalk,
+  TALK_CONTEXT_CAP_TOKENS,
+  talkOnlyClaudeArgs,
 } from "../src/agents/session-profile"
 import { daemonConfigSchema, removedSettingNotes } from "../src/daemon/config"
 
@@ -134,6 +137,37 @@ describe("leanMcpServers / leanClaudeArgs", () => {
     expect(leanLoadsWorkspace(DEFAULT_LEAN)).toBe(true)
     expect(leanLoadsWorkspace({ ...DEFAULT_LEAN, settingSources: ["local"] })).toBe(false)
     expect(leanLoadsWorkspace({ ...DEFAULT_LEAN, settingSources: [] })).toBe(false)
+  })
+})
+
+describe("a live talk's quick talk model (#3410)", () => {
+  let ws: string
+  beforeEach(() => { ws = mkdtempSync(join(tmpdir(), "talk-ws-")) })
+  afterEach(() => rmSync(ws, { recursive: true, force: true }))
+
+  it("starts with no built-in tool, only agentx listing agentx_computer, and no other MCP server", () => {
+    writeFileSync(join(ws, ".mcp.json"), JSON.stringify({ mcpServers: { codegraph: { command: "codegraph" } } }))
+    const args = talkOnlyClaudeArgs(ws, DEFAULT_LEAN, agentx)
+    expect(args).toContain("--strict-mcp-config")
+    expect(args[args.indexOf("--tools") + 1]).toBe("")
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe(DEFAULT_LEAN.settingSources.join(","))
+    const mcp = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers
+    expect(Object.keys(mcp)).toEqual(["agentx"])
+    expect(mcp.agentx.env).toEqual({ AGENTX_MCP_TOOLS: "agentx_computer" })
+  })
+
+  it("keeps the operator's own agentx entry, told to list only the screen tool", () => {
+    const own = { command: "/opt/agentx/bin/agentx", args: ["serve", "--stdio"] }
+    writeFileSync(join(ws, ".mcp.json"), JSON.stringify({ mcpServers: { agentx: own } }))
+    const args = talkOnlyClaudeArgs(ws, DEFAULT_LEAN, agentx)
+    expect(JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.agentx).toEqual({ ...own, env: { AGENTX_MCP_TOOLS: "agentx_computer" } })
+  })
+
+  it("rotates once a turn's context reaches the cap, but not a start that is already over it", () => {
+    expect(TALK_CONTEXT_CAP_TOKENS).toBe(40_000)
+    expect(shouldRotateTalk({ contextTokens: 39_999, turns: 5 })).toBe(false)
+    expect(shouldRotateTalk({ contextTokens: 40_000, turns: 2 })).toBe(true)
+    expect(shouldRotateTalk({ contextTokens: 120_000, turns: 1 })).toBe(false)
   })
 })
 

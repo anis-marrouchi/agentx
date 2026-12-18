@@ -1430,9 +1430,11 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       append: () => "voice rules", owner: (ctx) => ({ ...ctx, owner: true }), isQueued: () => false,
     })
     await r.ask("pm-agent", "hi", { onText: () => {}, onTool: () => {} }, new AbortController().signal, { model: "claude-haiku-5-5" })
-    expect(seen[0]).toMatchObject({ model: "claude-haiku-5-5", systemPromptAppend: `voice rules\n${TALK_MODEL_RULE}` })
+    expect(seen[0]).toMatchObject({ model: "claude-haiku-5-5", systemPromptAppend: `voice rules\n${TALK_MODEL_RULE}`, talkOnly: true })
     expect(await r.work!("pm-agent", "list the PRs")).toBe("ok")
     expect(seen[1].liveTalk).toBeUndefined()
+    // The work keeps its tools (#3410): only the talk run is talk-only.
+    expect(seen[1].talkOnly).toBeUndefined()
     expect(seen[1]).toMatchObject({ message: "list the PRs", systemPromptAppend: "voice rules", context: { ...claudeVoiceWorkChat("pm-agent"), owner: true }, extraSlot: true })
     expect(seen[1].model).toBeUndefined()
     expect(seen[1].effort).toBeUndefined()

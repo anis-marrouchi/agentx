@@ -210,6 +210,12 @@ export interface AgentTask {
    *  waits, so it runs in its own lane, beside the agent's other runs and
    *  the work it handed over (extraSlot), and counts against no slot. */
   liveTalk?: boolean
+  /** The quick talk model of a live talk (#3410): it talks and hands real
+   *  work over, so a claude-code run starts with no built-in tool and only
+   *  the agentx screen tool (talkOnlyClaudeArgs), and its session rotates
+   *  once a turn's context passes TALK_CONTEXT_CAP_TOKENS. Other tiers
+   *  ignore it. */
+  talkOnly?: boolean
   /** How to re-enter this run if a restart cuts it off (agents/resume).
    *  Absent: recorded as a direct run with this task's context. */
   origin?: import("./resume/origin").RunOrigin

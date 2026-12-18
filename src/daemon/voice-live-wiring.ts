@@ -276,7 +276,9 @@ export function claudeVoiceRuns(o: {
         agentId: agent, message,
         // A talk model talks and hands real work over (#2902).
         systemPromptAppend: opts?.model ? `${o.append(agent)}\n${TALK_MODEL_RULE}` : o.append(agent),
-        ...(opts?.model ? { model: opts.model } : {}),
+        // It only talks and hands over (#3410): no built-in tools, only the
+        // screen tool, and a small session, so a turn reads far less.
+        ...(opts?.model ? { model: opts.model, talkOnly: true } : {}),
         context: o.owner({ ...claudeVoiceChat(agent), sender: "Voice" }),
         callerSignal: signal,
         effort: CLAUDE_VOICE_EFFORT,

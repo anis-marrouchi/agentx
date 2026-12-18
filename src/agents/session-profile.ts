@@ -278,6 +278,46 @@ export function isolatedClaudeArgs(): string[] {
   ]
 }
 
+/** The agentx tools a live talk's quick talk model gets (#3410): only the
+ *  screen tool, for a one-step show, scroll or click it does itself.
+ *  Everything else is handed over (TALK_MODEL_RULE), so it needs no other. */
+export const TALK_ONLY_AGENTX_TOOLS: readonly string[] = ["agentx_computer"]
+
+/** Flags for a live talk's quick talk model (AgentTask.talkOnly, #3410):
+ *  no built-in tool and the agentx server with only TALK_ONLY_AGENTX_TOOLS.
+ *  A lean voice start read ~44k tokens per request with every built-in
+ *  tool, the Skill list and the core agentx tools, and a turn that used
+ *  them looped up to 361k tokens before its first word. `--tools ""` is
+ *  safe here: `--strict-mcp-config` leaves one stdio server listing one
+ *  tool, so its one schema loads in full and no other. */
+export function talkOnlyClaudeArgs(
+  workspace: string,
+  lean: LeanProfileConfig,
+  agentx: McpServerConfig = agentxToolServer(),
+): string[] {
+  const declared = readWorkspaceMcp(workspace)
+  const server = withAgentxToolList(declared.agentx ?? agentx, [...TALK_ONLY_AGENTX_TOOLS])
+  return [
+    "--strict-mcp-config",
+    "--mcp-config", JSON.stringify({ mcpServers: { agentx: server } }),
+    "--setting-sources", lean.settingSources.join(","),
+    "--tools", "",
+  ]
+}
+
+/** A talk model's session rotates once a turn's context reaches this
+ *  (#3410: "talk-model turn reads <= 40k tokens"). The voice channel's own
+ *  limit (80k) stays for the handed-over work, which needs its history. */
+export const TALK_CONTEXT_CAP_TOKENS = 40_000
+/** Turns a talk session keeps before the cap may rotate it, so a start
+ *  that is already over the cap is not rotated (and respawned) every turn. */
+export const TALK_ROTATE_MIN_TURNS = 2
+
+/** Whether a talk model's session should start fresh before this turn. */
+export function shouldRotateTalk(s: { contextTokens: number; turns: number }): boolean {
+  return s.turns >= TALK_ROTATE_MIN_TURNS && s.contextTokens >= TALK_CONTEXT_CAP_TOKENS
+}
+
 /** Claude Code tool that loads a deferred tool's description on demand. */
 export const TOOL_SEARCH = "ToolSearch"
 
