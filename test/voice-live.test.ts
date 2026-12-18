@@ -630,7 +630,15 @@ describe("/voice/live upgrade (C3)", () => {
   })
 
   let server: Server | null = null
-  afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r())))
+  const clients: any[] = []
+  // Close our own sockets and drop every connection first: server.close()
+  // waits for open sockets, so one left open hung this hook past 10s (#3520).
+  afterEach(() => new Promise<void>((r) => {
+    while (clients.length) { try { clients.pop().close() } catch { /* already closed */ } }
+    if (!server) return r()
+    server.closeAllConnections()
+    server.close(() => r())
+  }))
 
   async function serve(engine: "classic" | "qwen") {
     server = createServer((_q, s) => s.end())
@@ -647,12 +655,15 @@ describe("/voice/live upgrade (C3)", () => {
     await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()))
     return { route, fakes, url: `ws://127.0.0.1:${(server!.address() as AddressInfo).port}/voice/live` }
   }
-  const connect = (url: string, headers: Record<string, string> = {}) => {
+  // waitMs: how long `opened` waits before it says false. A refused socket
+  // needs only a short wait; one that must open gets longer on a loaded runner.
+  const connect = (url: string, headers: Record<string, string> = {}, waitMs = 1500) => {
     const ws = new (globalThis as any).WebSocket(url, { headers })
+    clients.push(ws)
     const got: any[] = []
     const ended = new Promise<number | "error">((r) => { ws.onclose = (e: any) => r(e.code); ws.onerror = () => r("error") })
     ws.onmessage = (m: any) => { if (typeof m.data === "string") got.push(JSON.parse(m.data)) }
-    const opened = new Promise<boolean>((r) => { ws.onopen = () => r(true); setTimeout(() => r(false), 1500) })
+    const opened = new Promise<boolean>((r) => { ws.onopen = () => r(true); setTimeout(() => r(false), waitMs) })
     return { ws, got, ended, opened }
   }
 
@@ -671,7 +682,7 @@ describe("/voice/live upgrade (C3)", () => {
 
   it("saving new settings closes an open talk at once (C5)", async () => {
     const { url, route } = await serve("qwen")
-    const c = connect(url, { Authorization: "Bearer owner" })
+    const c = connect(url, { Authorization: "Bearer owner" }, 10_000)
     expect(await c.opened).toBe(true)
     for (let i = 0; i < 50 && !c.got.some((e) => e.type === "ready"); i++) await new Promise((r) => setTimeout(r, 10))
     expect(route.open).toBe(1)
@@ -681,7 +692,7 @@ describe("/voice/live upgrade (C3)", () => {
     await c.ended
     expect(c.got.at(-1)).toEqual({ type: "end", reason: "settings_changed", fallback: false })
     expect(route.open).toBe(0)
-  })
+  }, 30_000)
 })
 
 const cfg = (live?: unknown) => daemonConfigSchema.parse({
