@@ -205,3 +205,68 @@ describe("CliLineModel", () => {
     m.close()
   })
 })
+
+// #3545: a reply written for reading comes out as plain spoken sentences.
+describe("speakable: written for reading in, spoken sentences out", () => {
+  const say = (text: string): string[] => {
+    const c = new SentenceCutter()
+    return [...c.push(text), ...c.flush()].map(speakable).filter(Boolean)
+  }
+
+  it("English: headings, bold, lists, links, code and paths", () => {
+    expect(say([
+      "## Status",
+      "**Done:** the settings fix is live, see [the note](https://example.com/n/1).",
+      "",
+      "- **Caveat:** the first click did nothing.",
+      "- The failing test is `test/demo-accounts.test.ts`, not touched here.",
+      "1. Merge it.",
+      "2. Release it.",
+    ].join("\n"))).toEqual([
+      "Status",
+      "Done: the settings fix is live, see the note.",
+      "Caveat: the first click did nothing.",
+      "The failing test is a file, not touched here.",
+      "Merge it.",
+      "Release it.",
+    ])
+  })
+
+  it("French: list marks and links go, the words stay", () => {
+    expect(say("### Résumé\n- **Étape un :** ouvrir les réglages.\n- Voir [la page](https://example.com/p) pour la suite.")).toEqual([
+      "Résumé",
+      "Étape un: ouvrir les réglages.",
+      "Voir la page pour la suite.",
+    ])
+  })
+
+  it("Arabic: list marks, bold and code go", () => {
+    expect(say("- **الخطوة الأولى:** افتح الإعدادات.\n2. اضغط على `زر الحفظ` ثم انتظر.")).toEqual([
+      "الخطوة الأولى: افتح الإعدادات.",
+      "اضغط على زر الحفظ ثم انتظر.",
+    ])
+  })
+
+  it("a table is said row by row, its rule line dropped", () => {
+    expect(say("| Name | State |\n|---|:---:|\n| Build | green |")).toEqual(["Name, State.", "Build, green."])
+  })
+
+  it("a sources list of links is not said", () => {
+    expect(say("It is on the page.\n\nSources:\n- [Demo post](https://example.com/a)\n- [Other](https://example.com/b)")).toEqual(["It is on the page."])
+    expect(say("**المصادر:**\n- [صفحة](https://example.com/a)")).toEqual([])
+    expect(speakable("See [the note](https://example.com/n) for more.")).toBe("See the note for more.")
+  })
+
+  it("snake_case and file names read as words", () => {
+    expect(speakable("Use agentx_computer on agentx.json.")).toBe("Use agentx computer on a file.")
+    expect(speakable("It runs on Node.js.")).toBe("It runs on Node.js.")
+  })
+
+  it("a numbered item's mark does not become its own sentence while streaming", () => {
+    const c = new SentenceCutter()
+    expect(c.push("Plan:\n1")).toEqual(["Plan:"])
+    expect(c.push(". Build it. 2. Ship")).toEqual(["1. Build it."])
+    expect([...c.push(" it.\n"), ...c.flush()]).toEqual(["2. Ship it."])
+    expect(speakable("1. Build it.")).toBe("Build it.")
+  })
+})

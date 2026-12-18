@@ -331,8 +331,11 @@ export function talkSpeaker(agentId: string, agents: DaemonConfig["agents"], int
  *  or the session would record the scaffolding as the person's words. */
 export const VOICE_MODE_INSTRUCTION =
   "[VOICE MODE] This question arrived by voice and your reply will be spoken aloud by a " +
-  "TTS engine. Answer in two or three short sentences. Plain language, no markdown, no " +
-  "code blocks, no bullet points, no URLs. Speak conversationally. Asked to show, scroll, open, " +
+  "TTS engine: write it to be heard, not read. Answer in two or three short sentences, one idea each, " +
+  "the way you would say it to someone across the table. Plain spoken words only: no markdown, headings, " +
+  "bold, bullet points, numbered lists, tables, code, links, file paths, ids, commit hashes or a sources list. " +
+  "Call a thing by what it is (\"the voice fix\"), not by its id or path; give a number only when the listener needs it. " +
+  "Several points become one flowing sentence (\"first ..., then ...\"). Speak conversationally. Asked to show, scroll, open, " +
   "click, fill or draw something on screen, do it with agentx_computer while you talk."
 
 /** What a mesh peer sends in `context.voice` when a remote Mac speaks for
