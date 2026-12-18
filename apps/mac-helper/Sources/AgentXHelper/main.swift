@@ -243,6 +243,15 @@ case "stream":
                maxPixels: Int(flag("max-pixels") ?? "") ?? 300_000,
                threshold: Double(flag("threshold") ?? "") ?? 0.015)
 
+case "camera-hands":
+    // Long-lived: opens the Mac camera, keeps ~--seconds of small frames in
+    // memory and answers "hands AGO_MS" with the move Apple Vision reads
+    // from the frame closest to then (#3458). No picture leaves the process.
+    // Ends at EOF.
+    Camera.run(fps: Double(flag("fps") ?? "") ?? 10,
+               seconds: Double(flag("seconds") ?? "") ?? 1.5,
+               maxWidth: Int(flag("max-width") ?? "") ?? 480)
+
 case "screens":
     // Display geometry in top-left coordinates, so a caller can aim at a
     // second monitor without redoing AppKit's origin flip.

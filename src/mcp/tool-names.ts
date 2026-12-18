@@ -30,6 +30,7 @@ export const AGENTX_TOOL_NAMES: readonly string[] = [
   "agentx_call_owner",
   "agentx_camera_ask",
   "agentx_camera_look",
+  "agentx_camera_hands",
   "agentx_health",
   "agentx_node",
   "agentx_attach_next",

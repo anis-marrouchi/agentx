@@ -1047,6 +1047,25 @@ const TOOLS = [
     },
   },
   {
+    name: "agentx_camera_hands",
+    description:
+      "Read the owner's hand from this Mac's camera, on the device, for rock paper scissors: no picture is sent to you and it costs no tokens. " +
+      "A fair round has three calls. open: turns the camera on (seconds is the most it stays on, default 120, then it stops by itself). " +
+      "commit: fix YOUR move (rock, paper or scissors) BEFORE the owner says go. read: after the go, with goAgoMs = how many ms ago the go ended (0 to 1000, default 0); " +
+      "it reads the hand in the frame from that moment and returns your move, the hand, both times and who won. A move fixed after the go is refused. " +
+      "When the hand is not clear the answer is unsure: say so, do not guess. close: turns the camera off.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        action: { type: "string", enum: ["open", "commit", "read", "close"] },
+        move: { type: "string", enum: ["rock", "paper", "scissors"], description: "commit: your move." },
+        goAgoMs: { type: "number", description: "read: milliseconds since the go ended, 0 to 1000." },
+        seconds: { type: "number", description: "open: the most seconds the camera stays on." },
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "agentx_health",
     description:
       "Get the daemon health status including node info, agents, crons, mesh peers, and uptime.",
@@ -2204,6 +2223,12 @@ async function handleToolCall(
       return { content: [{ type: "text", text: `The newest frame (${f.width}x${f.height}, taken ${new Date(f.takenAt).toLocaleTimeString()}) is at:\n${f.path}\nOpen it with your Read tool.` }] }
     }
 
+    case "agentx_camera_hands": {
+      const agentId = process.env.AGENTX_AGENT_ID
+      if (!agentId) return { content: [{ type: "text", text: "Not done: only an agent's own run can use the camera (AGENTX_AGENT_ID is not set)." }] }
+      return { content: [{ type: "text", text: await cameraHands(args) }] }
+    }
+
     case "agentx_health": {
       const res = await daemonFetch(`${daemonUrl()}/health`)
       const data = await res.json() as any
@@ -2934,6 +2959,32 @@ async function handleMessage(
       }
     }
   }
+}
+
+/** agentx_camera_hands: read a hand on the device, a fair round in three calls (#3458). */
+async function cameraHands(args: any): Promise<string> {
+  const url = `${daemonUrl()}/camera/hands`
+  const err = async (res: Response) => ((await res.json().catch(() => ({}))) as any)?.error || `HTTP ${res.status}`
+  if (args.action === "close") {
+    const res = await daemonFetch(url, { method: "DELETE", headers: { ...callerHeaders() } })
+    if (!res.ok) return `Not closed: ${await err(res)}`
+    return ((await res.json()) as any).stopped ? "The camera is off." : "The camera was not on."
+  }
+  if (!["open", "commit", "read"].includes(args.action)) return "Not done: action must be open, commit, read or close."
+  const res = await daemonFetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json", ...callerHeaders() },
+    body: JSON.stringify({ action: args.action, move: args.move, goAgoMs: args.goAgoMs, seconds: args.seconds }),
+  })
+  if (!res.ok) return `Not done: ${await err(res)}`
+  const d = (await res.json()) as any
+  if (args.action === "open") return `The camera is on until ${new Date(d.session.endsAt).toLocaleTimeString()} (then it stops by itself). Fix your move with commit before the go.`
+  if (args.action === "commit") return `Your move is fixed: ${d.agentMove}, at ${new Date(d.committedAt).toLocaleTimeString()}. Now the owner can say go; then call read.`
+  const r = d.round
+  const hand = r.hand.move === "unsure"
+    ? `the hand was not clear (${r.hand.reason ?? `${r.hand.fingers} finger(s) seen, confidence ${r.hand.confidence}`}): say it was unsure, do not guess`
+    : `their hand read as ${r.hand.move} (${r.hand.fingers} finger(s), confidence ${r.hand.confidence})`
+  const says = { "agent-wins": "You win.", "person-wins": "They win.", draw: "A draw.", unsure: "No result." }[r.outcome as string]
+  return `You played ${r.agentMove}, fixed at ${new Date(r.committedAt).toLocaleTimeString()}, before the go at ${new Date(r.goAt).toLocaleTimeString()}; ${hand}. ${says} No picture was sent to you.`
 }
 
 /** agentx_computer watch / unwatch / frames: the live stream of one app (#3458). */

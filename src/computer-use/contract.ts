@@ -46,6 +46,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "screens", tier: "read", does: "display geometry", macos: "NSScreen", windows: "EnumDisplayMonitors, per-monitor DPI" },
   { verb: "buffer", tier: "read", does: "the last seconds of a region, kept in memory", longLived: true, macos: "CGWindowListCreateImage", windows: "Windows.Graphics.Capture or DXGI" },
   { verb: "stream", tier: "read", does: "one app's windows on a live stream, the last seconds kept in memory", longLived: true, macos: "ScreenCaptureKit (SCStream)", windows: "Windows.Graphics.Capture per window" },
+  { verb: "camera-hands", tier: "read", does: "the camera's last moment, read as rock, paper or scissors; no picture leaves the helper", longLived: true, macos: "AVCaptureSession + Vision hand pose", windows: "MediaCapture + a hand pose model" },
   { verb: "point", tier: "overlay", does: "move the cursor to a rect and highlight it", macos: "CGEvent + NSPanel", windows: "SendInput + layered window" },
   { verb: "click", tier: "act", does: "press where the cursor is", macos: "CGEvent", windows: "SendInput or UIA Invoke" },
   { verb: "scroll", tier: "act", does: "scroll where the cursor is", macos: "CGEvent", windows: "SendInput" },

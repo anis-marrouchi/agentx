@@ -25,7 +25,7 @@ rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 swiftc -O -o "$BIN/agentx-mac-helper" \
   Sources/AgentXHelper/*.swift \
   -framework AppKit -framework ApplicationServices -framework Vision -framework UserNotifications \
-  -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage \
+  -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage -framework AVFoundation \
   -target arm64-apple-macosx14.0
 
 case "$ICON" in
@@ -52,6 +52,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSCameraUsageDescription</key><string>AgentX reads your hand shape on this Mac when you ask it to watch you, for example in a game. No picture leaves your Mac.</string>
 </dict>
 PLIST
 echo "</plist>" >> "$APP/Contents/Info.plist"
