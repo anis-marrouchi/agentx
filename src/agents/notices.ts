@@ -228,3 +228,32 @@ export function formatNotices(list: Notice[], now: number): string {
   out.push("", "")
   return out.join("\n")
 }
+
+/** An agent with no run in this long keeps its overdue notices for its next
+ *  wake instead of getting a run of its own (#3483). */
+export const NOTICE_IDLE_DAYS = 7
+export const NOTICE_IDLE_MS = NOTICE_IDLE_DAYS * 24 * 60 * 60_000
+
+/** May the sweep start a run for this agent now? "idle": no known
+ *  run (in memory or in stored run history) or none in NOTICE_IDLE_MS; "tick": one run was already started this
+ *  sweep tick. null: go ahead. */
+export function sweepSkip(lastActiveAt: number | undefined, now: number, startedThisTick: number): "idle" | "tick" | null {
+  if (lastActiveAt === undefined || now - lastActiveAt > NOTICE_IDLE_MS) return "idle"
+  if (startedThisTick >= 1) return "tick"
+  return null
+}
+
+/** Counts the agents one sender sent notices to within a window (#3483). */
+export const NOTICE_FANOUT_WINDOW_MS = 10 * 60_000
+export const NOTICE_FANOUT_WARN = 5
+export class NoticeFanout {
+  private sends = new Map<string, Array<{ at: number; to: string }>>()
+  /** Record one notice from `sender` to `to`; returns how many different
+   *  agents it sent to within the window. */
+  count(sender: string, to: string, now: number): number {
+    const list = (this.sends.get(sender) ?? []).filter((s) => now - s.at < NOTICE_FANOUT_WINDOW_MS)
+    list.push({ at: now, to })
+    this.sends.set(sender, list)
+    return new Set(list.map((s) => s.to)).size
+  }
+}

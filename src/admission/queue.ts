@@ -236,7 +236,7 @@ export interface AdmissionTicket {
 
 export type AdmissionOutcome =
   | { ok: true; ticket: AdmissionTicket }
-  | { ok: false; reason: "caller-gone" | "closed" | "timeout"; waitedMs: number; blockedBy: string[] }
+  | { ok: false; reason: "caller-gone" | "closed" | "timeout" | "cancelled"; waitedMs: number; blockedBy: string[] }
 
 interface Entry {
   id: string
@@ -512,6 +512,16 @@ export class AdmissionQueue {
     return { kept, refused }
   }
 
+  /** Drops a waiting entry by id (#3483); its caller is answered "cancelled".
+   *  False when no such entry waits (it may have started). */
+  cancel(id: string): boolean {
+    const e = this.waiting.find((w) => w.id === id)
+    if (!e) return false
+    this.log(`[admission] ${e.agentId} ${e.id} cancelled by an operator after ${Math.round((this.now() - e.enqueuedAt) / 1000)}s`)
+    this.refuse(e, "cancelled")
+    return true
+  }
+
   get waitingCount(): number {
     return this.waiting.length
   }
@@ -572,7 +582,7 @@ export class AdmissionQueue {
     if (e.req.signal && e.onAbort) e.req.signal.removeEventListener("abort", e.onAbort)
   }
 
-  private refuse(e: Entry, reason: "caller-gone" | "closed" | "timeout"): void {
+  private refuse(e: Entry, reason: "caller-gone" | "closed" | "timeout" | "cancelled"): void {
     this.drop(e)
     e.resolve({ ok: false, reason, waitedMs: this.now() - e.enqueuedAt, blockedBy: e.blockedBy })
   }

@@ -525,6 +525,13 @@ export function recordResumeDecision(
     .run(decision, reason.slice(0, 500), taskId)
 }
 
+/** When the agent's latest stored run started (ms epoch), or undefined when
+ *  none is kept. Survives a restart, unlike the registry's lastActive (#3483). */
+export function lastRunStartedAt(db: Database.Database, agentId: string): number | undefined {
+  const row = db.prepare("SELECT MAX(started_at) AS at FROM task_traces WHERE agent_id = ?").get(agentId) as { at: number | null } | undefined
+  return row?.at ?? undefined
+}
+
 /** Triage / dashboard surface — list traces newest-first, filtered. */
 export function listTraces(db: Database.Database, filters: ListTracesFilters = {}): TraceRecord[] {
   const where: string[] = []

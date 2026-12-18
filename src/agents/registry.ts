@@ -1597,6 +1597,19 @@ export class AgentRegistry {
     return process.env.AGENTX_ADMISSION === "off" ? { ...settings, enabled: false } : settings
   }
 
+  /** Hot-swap only the admission settings (#3483): the queue reads them from
+   *  this config on every pass, and is re-checked now, so a raised cap starts
+   *  waiting runs at once, whatever else changed in the file. */
+  setAdmission(next: DaemonConfig["admission"]): void {
+    this.config = { ...this.config, admission: next }
+    void this.admission.pump()
+  }
+
+  /** When the agent's last run started, or undefined when none since boot. */
+  lastActiveAt(id: string): number | undefined {
+    return this.agents.get(id)?.lastActive?.getTime()
+  }
+
   /** Hot-swap the live DaemonConfig reference. Registry reads it lazily at
    *  execute-time for landscape + session policies, so next-task semantics
    *  match setProviders. */
@@ -3591,6 +3604,9 @@ export class AgentRegistry {
       dropVoiceClaim()
       if (!outcome.ok) {
         if (outcome.reason === "caller-gone") return this.callerGone(task, "node queue")
+        if (outcome.reason === "cancelled") {
+          return { content: "", error: `Agent "${task.agentId}" not started: an operator cancelled its place in the queue`, errorKind: "interrupted" }
+        }
         if (outcome.reason === "closed") {
           return { content: "", error: `Agent "${task.agentId}" not started: the daemon is restarting`, errorKind: "interrupted" }
         }

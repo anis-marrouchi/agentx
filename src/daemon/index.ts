@@ -130,7 +130,7 @@ import { fileMedia } from "@/channels/file-media"
 import { buildScreen } from "@/daemon/screen-api"
 import { getUsageReadMode, loadTodayRollup } from "@/storage/usage-query"
 import { findLeftWork } from "@/agents/resume/work-left"
-import { getTrace, listTraces, cleanupOrphanedTraces, spendByAgentSince, spendByChatSince, takeInterruptedRuns, type InterruptedRun } from "@/storage/traces"
+import { getTrace, lastRunStartedAt, listTraces, cleanupOrphanedTraces, spendByAgentSince, spendByChatSince, takeInterruptedRuns, type InterruptedRun } from "@/storage/traces"
 import { ResumeCoordinator } from "@/agents/resume/coordinator"
 import { SignalService, stopAllReport } from "@/agents/signals/service"
 import { windDownBuilders } from "@/agents/signals/builders"
@@ -222,7 +222,7 @@ import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
-import { MAX_NOTICES } from "@/agents/notices"
+import { MAX_NOTICES, NOTICE_FANOUT_WARN, NOTICE_FANOUT_WINDOW_MS, NOTICE_IDLE_DAYS, NoticeFanout, sweepSkip } from "@/agents/notices"
 import { parseHeldKey, RequestWakeGate } from "@/requests/wake-gate"
 import { DEFAULT_CHECKER_SETTINGS, runCheck, type CheckContext } from "@/requests/checkers"
 import { forgeCommitReader, forgeReader } from "@/requests/checkers/issue"
@@ -519,6 +519,8 @@ export class AgentXDaemon {
   private attachSweep?: ReturnType<typeof setInterval>
   /** Sends notices no run picked up within the hour (agents/notices.ts). */
   private noticeSweep?: ReturnType<typeof setInterval>
+  private noticeIdleLogged = new Set<string>()
+  private noticeFanout = new NoticeFanout()
   /** Built-in readers on a timer (#863, src/sensors). */
   private sensors?: SensorRunner
   private callSweep?: ReturnType<typeof setInterval>
@@ -2964,6 +2966,20 @@ export class AgentXDaemon {
       deliverCronResult(wiring, config.crons[jobId]?.notify, { jobId, agent, text, runId }))
   }
 
+  /** When the agent last ran: this boot's run, else its latest stored run,
+   *  so a restart does not make every agent look idle to the notice sweep
+   *  (#3483). Undefined when neither is known. */
+  private noticeLastRun(agentId: string): number | undefined {
+    const live = this.registry.lastActiveAt(agentId)
+    if (live !== undefined || !this.db) return live
+    try {
+      return lastRunStartedAt(this.db, agentId)
+    } catch (e: any) {
+      this.log(`[notices] ${agentId}: run history not read: ${e?.message ?? e}`)
+      return undefined
+    }
+  }
+
   /**
    * Re-read agentx.json, diff against the in-memory config, apply what we
    * can hot-reload (crons, notify-destination, business metadata), and warn
@@ -3180,6 +3196,11 @@ export class AgentXDaemon {
     //    agents (runtime state captured per-task), node.bind (listen socket),
     //    non-telegram channels (session-bound sockets), mesh.healthCheck
     //    (interval timer), and enabling/disabling a channel adapter wholesale.
+    // The admission queue reads its caps from the registry's config (#3483).
+    if (JSON.stringify(this.config.admission) !== JSON.stringify(next.admission)) {
+      this.registry.setAdmission(next.admission)
+      applied.push("admission")
+    }
     if (JSON.stringify(this.config.agents) !== JSON.stringify(next.agents)) {
       // Let registry swap the config reference so landscape/business reads
       // pick up new agent metadata (avatar, access, tier display). New
@@ -5994,12 +6015,25 @@ export class AgentXDaemon {
     // Notices nobody's run picked up within the hour go as one run, so a
     // quiet agent still gets them (agents/notices.ts).
     this.noticeSweep = setInterval(() => {
+      let started = 0
       for (const agentId of this.registry.notices.overdue()) {
         // Kept from before a restart for an agent since removed (#2121).
         if (!this.registry.getAgent(agentId)) {
           this.log(`[notices] ${agentId}: not in the config; dropped ${this.registry.notices.drop(agentId)} notice(s)`)
           continue
         }
+        // An agent with no run for NOTICE_IDLE_MS keeps its notices for its
+        // next wake; one run per tick (#3483).
+        const skip = sweepSkip(this.noticeLastRun(agentId), Date.now(), started)
+        if (skip) {
+          if (skip === "idle" && !this.noticeIdleLogged.has(agentId)) {
+            this.noticeIdleLogged.add(agentId)
+            this.log(`[notices] ${agentId}: no run in ${NOTICE_IDLE_DAYS} days; ${this.registry.notices.count(agentId)} notice(s) kept for its next run`)
+          }
+          continue
+        }
+        this.noticeIdleLogged.delete(agentId)
+        started++
         this.log(`[notices] ${agentId}: ${this.registry.notices.count(agentId)} notice(s) waited an hour; sending them as one run`)
         // Taken now, not when the run gets its slot: a run that ends before
         // that (an attached session, a paused agent) would leave them here
@@ -6007,7 +6041,7 @@ export class AgentXDaemon {
         const work = this.registry.notices.hasWork(agentId)
         const notes = this.registry.notices.take(agentId)
         // Every one was out of date (held request work that moved, #2891).
-        if (!notes) continue
+        if (!notes) { started--; continue }
         // This run is the agent's batched wake: request wakes due in the
         // next window join its notices (#2891).
         this.requestGate().noteWake(agentId)
@@ -6157,8 +6191,10 @@ export class AgentXDaemon {
     // agent's next run, or goes after an hour. Local agents only.
     if (body.notice === true && this.registry.getAgent(targetAgent)) {
       const waiting = this.registry.notices.add(targetAgent, senderName || "a script", text)
+      const sent = this.noticeFanout.count(senderName || "a script", targetAgent, Date.now())
       this.log(`[send/agent] notice from ${senderName || "?"} → ${targetAgent} kept for its next run (${waiting} waiting)`)
-      this.json(res, 202, { accepted: true, status: "notice", waiting })
+      if (sent === NOTICE_FANOUT_WARN) this.log(`[send/agent] notice broadcast: ${senderName || "?"} has sent notices to ${sent} agents within ${NOTICE_FANOUT_WINDOW_MS / 60_000} min`)
+      this.json(res, 202, { accepted: true, status: "notice", waiting, sentByYou: sent, ...(sent >= NOTICE_FANOUT_WARN ? { broadcast: `you sent notices to ${sent} agents in the last ${NOTICE_FANOUT_WINDOW_MS / 60_000} min` } : {}) })
       return
     }
     // #1100 — a callee writing to the agent that asked it, from that
@@ -9584,6 +9620,16 @@ export class AgentXDaemon {
       if (req.method === "GET" && path === "/api/queue") {
         await this.registry.admission.refresh()
         this.json(res, 200, this.registry.admission.snapshot())
+        return
+      }
+
+      // Drop a waiting entry by id, so a stuck queue needs no restart (#3483).
+      if (req.method === "POST" && path === "/api/queue/cancel") {
+        const body = await readJsonBody(req).catch(() => ({})) as Record<string, unknown>
+        const id = typeof body.id === "string" ? body.id : ""
+        if (!id) { this.json(res, 400, { error: "id is required" }); return }
+        const ok = this.registry.admission.cancel(id)
+        this.json(res, ok ? 200 : 404, ok ? { cancelled: id } : { error: `no waiting entry ${id}` })
         return
       }
 
