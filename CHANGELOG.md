@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.452.1](https://github.com/anis-marrouchi/agentx/compare/v0.452.0...v0.452.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **computer:** text marks get their own card; fills paint under text ([#3537](https://github.com/anis-marrouchi/agentx/issues/3537)) ([#3540](https://github.com/anis-marrouchi/agentx/issues/3540)) ([a141648](https://github.com/anis-marrouchi/agentx/commit/a14164850cd4bbf7647fdc4e705c71e975cc2645))
+* **voice:** Gemini Live routes the person's words by transcript source ([#3533](https://github.com/anis-marrouchi/agentx/issues/3533)) ([#3534](https://github.com/anis-marrouchi/agentx/issues/3534)) ([7db4f81](https://github.com/anis-marrouchi/agentx/commit/7db4f8167b8b27848d778d494d9f0aba7d0ede3f))
+
 ## [0.452.0](https://github.com/anis-marrouchi/agentx/compare/v0.451.1...v0.452.0) (2026-12-18)
 
 
