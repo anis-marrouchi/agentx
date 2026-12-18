@@ -4750,7 +4750,8 @@ export class AgentRegistry {
 
     // Fresh sessions only — `--resume` replays the transcript, so the
     // catalog injected on turn one is still there.
-    const wikiContext = !resumeSessionId && !isCodexCli
+    // A talk-only run (#3410) has no wiki tool, so no wiki pointer either.
+    const wikiContext = !resumeSessionId && !isCodexCli && !task.talkOnly
       ? thinStart ? THIN_WIKI_LINE : buildWikiContext(agentWiki, task.agentId, {
         notesInbox: wikiNotesHint(this.config),
         catalog: this.config.wiki?.startCatalog,
@@ -4801,7 +4802,9 @@ export class AgentRegistry {
     // a resumed session already carries this context natively, and
     // re-injecting per-turn is exactly the bloat that used to force
     // premature tier-2 rotation.
-    const rotationMemo = !resumeSessionId
+    // A talk-only run (#3410) rotates at 40k without writing a memo, so an
+    // older memo about another talk would come back each time: skip it.
+    const rotationMemo = !resumeSessionId && !task.talkOnly
       ? this.sessions.getRotationMemo(task.agentId, channel, chatId) ?? undefined
       : undefined
 
@@ -5256,7 +5259,8 @@ export class AgentRegistry {
       // The one line that stands in for the three layers above on a fresh
       // lean session; a resumed one already saw it. A full fresh start gets
       // the note without the history it still pushes (#2009).
-      contextOnDemand: resumeSessionId
+      // A talk-only run cannot fetch context, so it gets no note naming tools it lacks (#3410).
+      contextOnDemand: resumeSessionId || task.talkOnly
         ? undefined
         : leanOnDemand
           ? onDemandContextNote(channel, chatId, { historyPushed: spoken })
