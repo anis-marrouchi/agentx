@@ -275,5 +275,51 @@ do {
     check(!PrivateApps.refused("Safari", by: []), "an empty list refuses nothing")
 }
 
+// Hand moves from landmarks (#3458): fingers up, curled, hands turned.
+do {
+    typealias P = HandPose.Point
+    /// A hand with the wrist at the origin and each finger `up` (tip far
+    /// out) or curled (tip folded back), rotated by `angle` radians.
+    func hand(index: Bool, middle: Bool, ring: Bool, little: Bool, thumb: Bool = false,
+              angle: Double = 0, conf: Double = 0.9, scale: Double = 1) -> [String: P] {
+        func at(_ r: Double, _ lane: Double) -> P {
+            let x = lane * scale, y = r * scale
+            return P(x: x * cos(angle) - y * sin(angle), y: x * sin(angle) + y * cos(angle), confidence: conf)
+        }
+        var p: [String: P] = ["wrist": at(0, 0), "indexMCP": at(0.5, -0.2)]
+        for (name, lane, up) in [("index", -0.2, index), ("middle", 0, middle), ("ring", 0.2, ring), ("little", 0.4, little)] {
+            p[name + "PIP"] = at(0.6, lane)
+            p[name + "Tip"] = at(up ? 1.1 : 0.35, lane)
+        }
+        p["thumbIP"] = at(0.3, -0.5)
+        p["thumbTip"] = thumb ? at(0.5, -0.9) : at(0.3, -0.25)
+        return p
+    }
+    let rock = HandPose.read(hand(index: false, middle: false, ring: false, little: false))
+    check(rock.move == .rock && rock.fingers == 0, "a fist is rock: \(rock)")
+    let paper = HandPose.read(hand(index: true, middle: true, ring: true, little: true, thumb: true))
+    check(paper.move == .paper && paper.fingers == 5, "an open hand is paper: \(paper)")
+    let scissors = HandPose.read(hand(index: true, middle: true, ring: false, little: false))
+    check(scissors.move == .scissors && scissors.fingers == 2, "two fingers are scissors: \(scissors)")
+    check(HandPose.read(hand(index: false, middle: false, ring: false, little: false, thumb: true)).move == .rock,
+          "a thumb out does not turn rock into something else")
+    check(HandPose.read(hand(index: true, middle: false, ring: false, little: false)).move == .unsure,
+          "one finger is none of the three")
+    check(HandPose.read(hand(index: true, middle: true, ring: true, little: false)).move == .unsure,
+          "three fingers is none of the three")
+    for angle in [1.0, 2.5, -1.7] {
+        check(HandPose.read(hand(index: true, middle: true, ring: false, little: false, angle: angle)).move == .scissors,
+              "scissors at \(angle) rad")
+        check(HandPose.read(hand(index: false, middle: false, ring: false, little: false, angle: angle, scale: 0.3)).move == .rock,
+              "a small, turned fist is rock at \(angle) rad")
+    }
+    check(HandPose.read(hand(index: true, middle: true, ring: true, little: true, conf: 0.1)).move == .unsure,
+          "low joint confidence is unsure, never a guess")
+    var partial = hand(index: true, middle: true, ring: true, little: true)
+    partial["ringTip"] = nil
+    check(HandPose.read(partial).move == .unsure, "a hand with a joint missing is unsure")
+    check(HandPose.read([:]).move == .unsure, "no hand is unsure")
+}
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("capture tests passed")
