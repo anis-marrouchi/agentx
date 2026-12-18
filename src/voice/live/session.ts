@@ -127,11 +127,16 @@ const GUARD_TASK = "guard-"
 /** Opens a guard task's result, so Qwen tells it as the answer it promised. */
 export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now.) "
 
+/** A short line that only narrates a step, no result in it: "Okay,
+ *  double-clicking banana...", "Still clicking on that word..." (#3533:
+ *  Gemini said this for a first line and handed nothing over). */
+const NARRATES = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:still\s+|now\s+|just\s+)?(?!(?:no|some|any|every)?thing\b|being\b|morning\b|evening\b)[a-z]+(?:-[a-z]+)?ing\b[^.!?…\d]{0,60}[.!?…]*$/i
+
 /** True when every sentence said is a "checking" line ("On it, checking the
- *  count now. Working on it."). */
+ *  count now. Working on it.") or narrates a step. */
 export function onlyClaims(said: string): boolean {
   const sentences = said.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*/g) ?? []
-  return sentences.length > 0 && sentences.every((x) => !x.trim() || claimOnly(x.trim()))
+  return sentences.length > 0 && sentences.every((x) => !x.trim() || claimOnly(x.trim()) || NARRATES.test(x.trim()))
 }
 
 /** Longest words kept in one log line. */

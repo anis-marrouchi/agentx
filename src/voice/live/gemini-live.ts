@@ -228,8 +228,16 @@ export class GeminiLive {
   private interimAt = 0
   /** Event shapes already noted, so each is logged once (words never). */
   private seen = new Set<string>()
+  /** Whose words each transcript holds. Gemini names the source only on
+   *  `output.transcript.start`, not on its deltas (#3533). */
+  private sources = new Map<string, string>()
 
   private handle(type: string, ev: any): void {
+    if (type === "output.transcript.start" && ev.transcript_id != null && ev.source) this.sources.set(String(ev.transcript_id), String(ev.source))
+    if (type === "output.transcript.delta" && !ev.source && ev.transcript_id != null) {
+      const source = this.sources.get(String(ev.transcript_id))
+      if (source) ev = { ...ev, source }
+    }
     this.note(type, ev)
     switch (type) {
       case "output.audio.append":

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
 import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError } from "../src/voice/live/gemini-live"
-import { LiveSession, type OrbSocket } from "../src/voice/live/session"
+import { LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -119,6 +119,24 @@ describe("Gemini Live client", () => {
     expect(said).toEqual(["Hello."])
     expect(heard).toEqual(["wait"])
     expect(cuts).toBe(1)
+    g.close()
+  })
+
+  it("#3533: deltas without a source go by the source their transcript started with", async () => {
+    let made!: FakeGemini
+    const heard: string[] = [], said: string[] = [], notes: string[] = []
+    let cuts = 0
+    const g = new GeminiLive(GCFG, { userSpeech: (t) => heard.push(t), voiceSpeech: (t) => said.push(t), cutIn: () => cuts++, note: (m) => notes.push(m) }, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    made.emit({ event_type: "output.transcript.start", transcript_id: "u1", source: "user" })
+    made.emit({ event_type: "output.transcript.start", transcript_id: "m1", stream_id: "s", source: "model" })
+    made.emit({ event_type: "output.transcript.delta", transcript_id: "u1", transcription_type: "interim", text: "in text" })
+    made.emit({ event_type: "output.transcript.delta", transcript_id: "u1", transcription_type: "final", text: "In TextEdit, double-click banana." })
+    made.emit({ event_type: "output.transcript.delta", transcript_id: "m1", transcription_type: "final", text: "On it." })
+    expect(heard).toEqual(["In TextEdit, double-click banana."])
+    expect(said).toEqual(["On it."])
+    expect(cuts).toBe(1)
+    expect(notes.some((n) => n.startsWith("first event output.transcript.delta/user/final"))).toBe(true)
     g.close()
   })
 
@@ -241,6 +259,62 @@ describe("a Gemini live talk", () => {
     const results = made.of("function_result").filter((e) => e.call_id === "c1")
     expect(results).toHaveLength(1)
     expect(results[0].result).toContain("Three issues are open. The oldest is a week old.")
+    s.stop("close_requested")
+  })
+
+  // #3533: the live run's event shapes, with no `source` on the deltas.
+  const says = (made: FakeGemini, id: string, source: "user" | "model", text: string) => {
+    made.emit({ event_type: "output.transcript.start", transcript_id: id, source })
+    made.emit({ event_type: "output.transcript.delta", transcript_id: id, transcription_type: "final", text })
+  }
+
+  it("#3533: each spoken line is its own turn, and a claim with nothing handed over is flagged", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async () => "Done: right-clicked cherry.", claimGuardMs: 10,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "In TextEdit, right-click the word cherry.")
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "In TextEdit, right-click the word cherry." } })
+    says(made, "m1", "model", "On it.")
+    await wait(30)
+    says(made, "u2", "user", "Now open the Format menu.")
+    says(made, "m2", "model", "I'm tracking down TextEdit right now. Still working on bringing that up.")
+    says(made, "u3", "user", "Thanks.")
+    const text = logs.join("\n")
+    expect(text).toMatch(/turn 1: heard "In TextEdit, right-click the word cherry\.", said "On it\.", 1 handed over/)
+    expect(text).toMatch(/turn 2: heard "Now open the Format menu\."/)
+    expect(text).not.toContain("turn 1: unconfirmed claim")
+    expect(text).toContain("turn 2: unconfirmed claim")
+    s.stop("close_requested")
+  })
+
+  it("#3533: narrating a step counts as a claim; an answer with a result does not", () => {
+    expect(onlyClaims("Okay, double-clicking banana... Right, selecting that word... Still clicking on that word...")).toBe(true)
+    expect(onlyClaims("Bringing up TextEdit now.")).toBe(true)
+    expect(onlyClaims("Nothing new yet.")).toBe(false)
+    expect(onlyClaims("Clicking it gave 3 results.")).toBe(false)
+    expect(onlyClaims("Double-clicked banana. It is selected.")).toBe(false)
+    expect(onlyClaims("Something went wrong with TextEdit.")).toBe(false)
+  })
+
+  it("#3533: a first line the voice only narrates (\"Okay, double-clicking banana...\") is handed over by the session", async () => {
+    let made!: FakeGemini
+    const logs: string[] = [], asked: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async (_a, m) => { asked.push(m); return "Done." }, claimGuardMs: 10,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "In TextEdit, double-click the word banana.")
+    says(made, "m1", "model", "Okay, double-clicking banana... Right, selecting that word... Still clicking on that word...")
+    await wait(40)
+    expect(logs.some((l) => /handed nothing over: task guard-1 handed over by the session: In TextEdit, double-click the word banana\./.test(l))).toBe(true)
+    expect(asked.some((m) => m.includes("double-click the word banana"))).toBe(true)
     s.stop("close_requested")
   })
 
