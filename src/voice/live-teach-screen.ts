@@ -42,7 +42,7 @@ export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => 
       const pointed = await run(["point", "--x", String(r.x), "--y", String(r.y), "--w", String(r.width), "--h", String(r.height), ...(quick ? ["--instant", "--hold", "0"] : ["--hold", "0.1"])])
       if (pointed) return { error: pointed }
     }
-    return { error: await helperScroll(step.text) }
+    return { error: await helperScroll(step.text, HELPER, quick) }
   }
   if (step.action === "key") {
     // "shift+." → --name . --mod shift

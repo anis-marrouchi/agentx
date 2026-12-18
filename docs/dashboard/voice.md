@@ -1302,7 +1302,7 @@ The pointer appears only during a lesson (see [Live lessons](#live-lessons)) and
 
 ![The same pointer in dark mode](/screenshots/voice/presence-pointer-dark.png)
 
-While the agent types, presses keys or scrolls, a small card beside the mouse says so:
+While the agent types or presses keys, or scrolls during a lesson, a small card beside the mouse says so. A scroll asked by voice or by the `agentx_computer` tool shows no card, because the card would look like the page moving to the check described under [Agents use the screen](#agents-use-the-screen):
 
 ![A card beside the mouse reading Scrolling down, in light mode](/screenshots/voice/act-scroll-light.png)
 
@@ -1433,7 +1433,7 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 |---|---|---|
 | `look` | Lists the buttons, fields, links and text of the window in front, with where each sits | No |
 | `point` | Moves the agent's own drawn pointer to a control and puts a green square on it, with a line in its bubble. The square's border turns and its glow pulses (still under Reduce Motion), and your clicks go through it. It stays until the agent points somewhere else, clears it, you close the pointer with ×, or 60 seconds pass. The agent can change its shape (square, rounded, circle), its colour or gradient, its motion and how long it stays. Your mouse does not move | No |
-| `scroll` | Scrolls up, down, left or right: a little, a number of lines, a page, or all the way to the top or bottom. It can also scroll a step at a time until some words show, up to 12 steps, and stops when the page stops moving | No |
+| `scroll` | Scrolls up, down, left or right: a little, a number of lines, a page, or all the way to the top or bottom. With no control named, your mouse moves to the middle of the window in front first. The agent then checks the page moved, and says so when it did not. It can also scroll a step at a time until some words show, up to 12 steps, and stops when the page stops moving | No |
 | `open` | Opens a web page in your browser, or a file or folder. Never an app, a script or an installer | No |
 | `click` | Clicks a control: a single, double or right-click, or a click with ⌘, ⇧ or ⌥ held. The agent's pointer glides to it, and your mouse jumps straight there | Yes |
 | `type` | Types into a field, or, with no field named, where your cursor is, as dictation. A field that cannot be typed in, or one that looks like a message or post about to be sent, is refused. A new line needs your yes | Yes |
@@ -1544,12 +1544,12 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | Say | What happens | Needs `allowActions` |
 |---|---|---|
 | "back", "forward", "next tab", "previous tab", "new tab", "reload", "zoom in", "zoom out", "go to top", "go to bottom" | Presses the matching shortcut in the app in front | Yes |
-| "scroll down", "scroll up 3" | Scrolls the window in front | No |
+| "scroll down", "scroll up 3" | Moves your mouse to the middle of the window in front and scrolls it. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |
 | "stop" | Ends the lesson | No |
 
-French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used in a live talk or for an agent on another computer. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
+French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used for an agent on another computer. In a live talk on Gemini Live or Qwen Live, the voice hands your words over as usual, and a short command among them runs at once instead of going to the agent; the voice then tells you the result. In a talk with the orb's Claude voice, they still go to the agent. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
@@ -1725,7 +1725,8 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 
 ## If something is wrong
 
-- **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or during a live talk.
+- **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or during a talk with the orb's Claude voice.
+- **The agent says it scrolled but nothing moved:** the page is at its end, or the middle of the window in front is not the part that scrolls. Click once in the part you want to scroll, or name it ("scroll down over the feed"). Without the Screen Recording permission for AgentX Helper the check cannot run, and the scroll goes where your mouse is.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
 - **An agent says it cannot draw on your screen:** drawing needs the AgentX Helper from this release. **Terminal:** run `agentx desktop install`, then ask again. Drawing is not possible while someone else holds the floor. Marks that stay too long: ask the agent to clear them, or wait 10 minutes.
 - **An agent cannot open, minimise or quit an app by name:** it needs `allowActions`, and quitting needs your yes in the same turn. If it lists close names, say the app's full name as it shows in your Applications folder. If it says the app has no window open, open the app first. Minimise and full screen need AgentX in **System Settings › Privacy & Security › Accessibility**. They act on the app's main window, never on a floating panel such as the orb. If the agent says the window is still on screen, the app refused: ask it to name the window by its title, or minimise it yourself.

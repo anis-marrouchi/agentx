@@ -64,11 +64,71 @@ export function scrollDelta(text: string): { dx: number; dy: number; lines: numb
   }
 }
 
-/** Scroll where the cursor is, `text` as for scrollDelta. */
-export async function helperScroll(text: string, helper = HELPER): Promise<string | null> {
+/** Scroll where the cursor is, `text` as for scrollDelta. `quiet` drops
+ *  the helper's "Scrolling" chip, which would itself count as a change. */
+export async function helperScroll(text: string, helper = HELPER, quiet = false): Promise<string | null> {
   const d = scrollDelta(text)
   if (!d) return `no direction in "${text}": say up, down, left or right`
-  return helperVerb(["scroll", "--dx", String(d.dx), "--dy", String(d.dy)], helper)
+  return helperVerb(["scroll", "--dx", String(d.dx), "--dy", String(d.dy), ...(quiet ? ["--quiet"] : [])], helper)
+}
+
+/** How long a scroll has to show on screen before it counts as not done. */
+export const SCROLL_CHECK_MS = 1_200
+
+/**
+ * Scroll over `rect`, or over the middle of the front window when none is
+ * given, and check the content moved (#3410). The wheel goes to whatever
+ * is under the mouse, so a bare "down 5" used to land on the orb or
+ * another window and still report "Scrolled". Null when it moved (or
+ * could not be watched: no Screen Recording, an old helper), else why not.
+ */
+export async function scrollChecked(
+  text: string,
+  rect: Box | null,
+  deps: {
+    /** Move the mouse over the box and turn the wheel. */
+    act: (text: string, rect: Box | null) => Promise<string | null>
+    capture?: typeof captureShot
+    settings?: ScreenSettings
+  },
+): Promise<string | null> {
+  if (!scrollDelta(text)) return `no direction in "${text}": say up, down, left or right`
+  const capture = deps.capture ?? captureShot
+  const settings = deps.settings ?? DEFAULT_SCREEN
+  let over = rect
+  if (!over) {
+    try {
+      const shot = await capture({ kind: "window" }, {}, { settings, maxPixels: 10_000 })
+      rmSync(shot.path, { force: true })
+      if (shot.region.width > 0 && shot.region.height > 0) over = shot.region
+    } catch { /* not watchable: scroll where the mouse is, as before */ }
+  }
+  if (!over) return deps.act(text, null)
+  const box = over
+  // Arm a watch on the box, turn the wheel over `aim`, take the first frame
+  // that differs. False only when the watch ran and saw nothing move.
+  const turn = async (aim: Box): Promise<{ err: string | null; moved: boolean }> => {
+    let arm!: () => void
+    const armed = new Promise<void>((r) => { arm = r })
+    const watch = capture({ kind: "rect", ...box }, { untilChanged: true, onArmed: () => arm() }, {
+      settings: { ...settings, timeoutMs: SCROLL_CHECK_MS }, maxPixels: 40_000,
+    })
+    watch.catch(() => undefined)
+    await Promise.race([armed, watch.then(() => undefined, () => undefined)])
+    const err = await deps.act(text, aim)
+    const shot = await watch.catch(() => null)
+    if (shot) rmSync(shot.path, { force: true })
+    return { err, moved: shot?.changed !== false }
+  }
+  let r = await turn(box)
+  // Aimed by us, not by the caller: the middle may be a pane that does not
+  // scroll (a sidebar, a video). Try once more over the left third.
+  if (!r.err && !r.moved && !rect) {
+    r = await turn({ x: box.x, y: box.y + box.height / 4, width: box.width / 3, height: box.height / 2 })
+  }
+  if (r.err) return r.err
+  if (!r.moved) return `scrolled ${text}, but nothing moved there: the page may be at its end, or that part does not scroll`
+  return null
 }
 
 // --- Settle ---

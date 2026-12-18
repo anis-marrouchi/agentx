@@ -180,6 +180,8 @@ export function liveSessionFactory(o: {
   callOpener?: LiveCallOpener
   /** Work's answer after the agent ended an idle talk (#3076). */
   deliver?: (agent: string, answer: string) => void
+  /** A short screen command done at once, with no agent run (#3410). */
+  instant?: (agent: string, words: string[]) => Promise<string | null>
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
   memory?: (agent: string, query: string) => string
 }) {
@@ -221,6 +223,7 @@ export function liveSessionFactory(o: {
       ...(o.claude ? { askStream: o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
       ...(o.deliver ? { deliver: o.deliver } : {}),
+      ...(o.instant ? { instant: (words: string[]) => o.instant!(agent, words) } : {}),
     })
   }
 }
