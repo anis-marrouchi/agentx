@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "child_process"
 import { existsSync } from "fs"
 import { createInterface } from "readline"
+import { helperOs } from "../computer-use/helper"
 
 // Reading a hand from the Mac camera, on the device (#3458).
 //
@@ -74,7 +75,7 @@ export class CameraHands {
 
   /** Open the camera for up to `limitSeconds`; replaces a watch already open. */
   open(limitSeconds = HANDS_DEFAULT_SECONDS, timeoutMs = 15_000): Promise<HandsSession> {
-    if ((this.deps.platform ?? process.platform) !== "darwin") return Promise.reject(new Error("reading a hand needs a Mac"))
+    if (helperOs(this.deps.platform ?? process.platform) !== "macos") return Promise.reject(new Error("reading a hand needs a Mac"))
     const helper = this.helper()
     if (!helper || !existsSync(helper)) return Promise.reject(new Error("AgentX Helper is not installed — run agentx desktop install"))
     const seconds = Math.min(HANDS_MAX_SECONDS, Math.max(5, Number.isFinite(limitSeconds) ? limitSeconds : HANDS_DEFAULT_SECONDS))
