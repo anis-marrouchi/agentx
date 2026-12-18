@@ -1,0 +1,85 @@
+// --- The big text panel (#3415) ---
+//
+// Words or emoji in very large type on a dark card over the live screen:
+// "show rock, paper, scissors", then "make it bigger". One panel for the
+// machine, a mark of the marks overlay (annotate.ts) with a fixed id, so a
+// new text or size replaces it in place. Like every mark it is hidden from
+// screen capture unless a screenshot asks for marks.
+//
+// It remembers what it shows, so "bigger", "smaller" and "close" need no
+// words from the model: the voice path runs them with no model at all.
+
+import type { Annotator, PanelPlace } from "@/computer-use/annotate"
+
+/** Text size in points for each named size. */
+export const PANEL_SIZES = { S: 36, M: 64, L: 96, XL: 140, XXL: 200 } as const
+export type PanelSize = keyof typeof PANEL_SIZES
+const ORDER = Object.keys(PANEL_SIZES) as PanelSize[]
+
+/** The panel's mark id and group. */
+export const PANEL_ID = "agentx-panel"
+/** How long it stays when the call does not say; 0 keeps it until closed
+ *  (or the overlay's own 10 minutes with no draw). */
+export const PANEL_SECONDS = 30
+export const MAX_PANEL_SECONDS = 3600
+
+export type PanelStep = "bigger" | "smaller"
+
+export interface PanelShown {
+  text: string
+  size: PanelSize
+  at: PanelPlace
+  seconds: number
+}
+
+export const isPanelSize = (v: unknown): v is PanelSize => typeof v === "string" && v in PANEL_SIZES
+
+/** The next size up or down, or null at the end of the scale. */
+export function stepSize(size: PanelSize, step: PanelStep): PanelSize | null {
+  const i = ORDER.indexOf(size) + (step === "bigger" ? 1 : -1)
+  return i >= 0 && i < ORDER.length ? ORDER[i] : null
+}
+
+export class PanelHost {
+  private shown: (PanelShown & { until: number | null }) | null = null
+
+  constructor(private annotator: () => Annotator | undefined, private now: () => number = Date.now) {}
+
+  /** What is on screen now; null once closed or timed out. */
+  get up(): PanelShown | null {
+    const s = this.shown
+    if (s && s.until !== null && this.now() >= s.until) this.shown = null
+    if (!this.shown) return null
+    const { text, size, at, seconds } = this.shown
+    return { text, size, at, seconds }
+  }
+
+  /** Show `text` (replacing what is up); resolves once it is on screen. */
+  async show(p: PanelShown): Promise<{ error: string | null }> {
+    const a = this.annotator()
+    if (!a) return { error: "Showing text on the screen is not available on this computer." }
+    const seconds = Math.max(0, Math.min(MAX_PANEL_SECONDS, p.seconds))
+    const res = await a.draw([{ kind: "panel", id: PANEL_ID, group: PANEL_ID, text: p.text, size: PANEL_SIZES[p.size], at: p.at }], { fade: seconds })
+    if ("error" in res) return { error: res.error }
+    this.shown = { ...p, seconds, until: seconds > 0 ? this.now() + seconds * 1000 : null }
+    return { error: null }
+  }
+
+  /** One size up or down; its time starts again. */
+  async resize(step: PanelStep): Promise<{ error: string | null; size?: PanelSize }> {
+    const up = this.up
+    if (!up) return { error: "Nothing is shown. Show text first." }
+    const size = stepSize(up.size, step)
+    if (!size) return { error: `It is already the ${step === "bigger" ? "biggest" : "smallest"} size, ${up.size}.` }
+    const r = await this.show({ ...up, size })
+    return r.error ? r : { error: null, size }
+  }
+
+  /** Take it off the screen. False when nothing was up. */
+  close(): boolean {
+    const was = this.up !== null
+    this.shown = null
+    this.annotator()?.clear(PANEL_ID)
+    return was
+  }
+}

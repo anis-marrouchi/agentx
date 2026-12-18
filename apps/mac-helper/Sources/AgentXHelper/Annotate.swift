@@ -14,6 +14,7 @@ import AppKit
 ///    "color":"#F59E0B","width":4,"fill":true,"fade":0}
 ///   {"cmd":"shape","id":"road","kind":"line","points":[[100,700],[1200,640]]}
 ///   {"cmd":"shape","kind":"text","x":120,"y":40,"text":"Home","size":28}
+///   {"cmd":"shape","id":"agentx-panel","kind":"panel","text":"✊ ✋ ✌️","size":140,"at":"center"}
 ///   {"cmd":"clear"}            every mark
 ///   {"cmd":"shape","id":"penalty","kind":"focus","x":600,"y":300,"w":220,"h":60,
 ///    "style":{"shape":"rounded","colors":["#8B5CF6","#EC4899"],"animate":"spin"},
@@ -144,10 +145,14 @@ enum Annotate {
         case "line", "arrow", "path": if pts.count < 2 { return nil }
         case "rect", "ellipse", "underline", "highlight", "focus": if rect.width <= 0 || rect.height <= 0 { return nil }
         case "text": if (o["text"] as? String ?? "").isEmpty || (num("x") == nil) { return nil }
+        case "panel": if (o["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         default: return nil
         }
+        let size = max(8, min(200, num("size") ?? 24))
+        if kind == "panel" { rect = panelFrame(o["text"] as? String ?? "", size: size, at: o["at"] as? String ?? "center") }
         let style = Brand.FocusStyle(o["style"])
-        let tint = kind == "focus" ? style.glow : color(o["color"])
+        // A panel's words are white on its dark card unless a colour is asked.
+        let tint = kind == "focus" ? style.glow : kind == "panel" && o["color"] == nil ? .white : color(o["color"])
         let words = (o["label"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let side = (o["labelAt"] as? String).flatMap { ["above", "below", "left", "right"].contains($0) ? $0 : nil }
         let label = !words.isEmpty && ["rect", "ellipse", "highlight", "focus"].contains(kind)
@@ -155,8 +160,49 @@ enum Annotate {
         return Mark(id: o["id"] as? String ?? "m\(serial)", kind: kind, points: pts, rect: rect,
                     color: tint, width: max(1, min(40, num("width") ?? 4)),
                     fill: o["fill"] as? Bool ?? false, text: o["text"] as? String ?? "",
-                    size: max(8, min(200, num("size") ?? 24)), style: style,
+                    size: size, style: style,
                     group: o["group"] as? String ?? "", serial: serial, label: label)
+    }
+
+    /// A panel's words: bold, centred, as measured and as drawn (#3415).
+    static func panelText(_ text: String, size: CGFloat, color: NSColor = .white) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .bold), .foregroundColor: color, .paragraphStyle: para,
+        ])
+    }
+
+    /// The card's padding around the words, across and down.
+    static func panelPad(_ size: CGFloat) -> CGSize { CGSize(width: size * 0.45, height: size * 0.22) }
+
+    /// A panel's card, AppKit global: sized to its words (wrapped at 90% of
+    /// the display), on the display under the mouse, at `at`: center, top,
+    /// bottom, a corner, or beside the mouse pointer; kept on that display.
+    static func panelFrame(_ text: String, size: CGFloat, at: String) -> CGRect {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return .zero }
+        let vis = screen.visibleFrame, pad = panelPad(size), margin: CGFloat = 32
+        let box = panelText(text, size: size).boundingRect(
+            with: CGSize(width: vis.width * 0.9 - 2 * pad.width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let w = min(vis.width - 2 * margin, ceil(box.width) + 2 + 2 * pad.width)
+        let h = min(vis.height - 2 * margin, ceil(box.height) + 2 * pad.height)
+        var o: CGPoint
+        switch at {
+        case "top": o = CGPoint(x: vis.midX - w / 2, y: vis.maxY - margin - h)
+        case "bottom": o = CGPoint(x: vis.midX - w / 2, y: vis.minY + margin)
+        case "top-left": o = CGPoint(x: vis.minX + margin, y: vis.maxY - margin - h)
+        case "top-right": o = CGPoint(x: vis.maxX - margin - w, y: vis.maxY - margin - h)
+        case "bottom-left": o = CGPoint(x: vis.minX + margin, y: vis.minY + margin)
+        case "bottom-right": o = CGPoint(x: vis.maxX - margin - w, y: vis.minY + margin)
+        // Below and right of the pointer's tip, clear of the arrow.
+        case "pointer": o = CGPoint(x: mouse.x + 24, y: mouse.y - 24 - h)
+        default: o = CGPoint(x: vis.midX - w / 2, y: vis.midY - h / 2)
+        }
+        o.x = max(vis.minX + 8, min(vis.maxX - 8 - w, o.x))
+        o.y = max(vis.minY + 8, min(vis.maxY - 8 - h, o.y))
+        return CGRect(origin: o, size: CGSize(width: w, height: h))
     }
 
     /// One display's marks, drawn in its own coordinates.
@@ -233,6 +279,23 @@ enum Annotate {
                     ])
                     // x, y is the text's top-left.
                     s.draw(at: CGPoint(x: r.minX, y: r.minY - s.size().height))
+                case "panel":
+                    // A dark card, lifted by a soft shadow, the words centred in it.
+                    let card = NSBezierPath(roundedRect: r, xRadius: min(32, m.size * 0.3), yRadius: min(32, m.size * 0.3))
+                    NSGraphicsContext.saveGraphicsState()
+                    let shadow = NSShadow()
+                    shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+                    shadow.shadowBlurRadius = 24
+                    shadow.shadowOffset = NSSize(width: 0, height: -6)
+                    shadow.set()
+                    NSColor(white: 0.08, alpha: 0.9).setFill()
+                    card.fill()
+                    NSGraphicsContext.restoreGraphicsState()
+                    card.lineWidth = 1
+                    NSColor(white: 1, alpha: 0.14).setStroke()
+                    card.stroke()
+                    let pad = Annotate.panelPad(m.size)
+                    Annotate.panelText(m.text, size: m.size, color: m.color).draw(in: r.insetBy(dx: pad.width, dy: pad.height))
                 default: break
                 }
                 if let label = m.label { draw(label, shift: shift, color: m.color) }

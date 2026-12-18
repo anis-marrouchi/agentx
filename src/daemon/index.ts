@@ -359,6 +359,7 @@ import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
 import { handleComputer, isComputerPath, speakPointed, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
+import { PanelHost } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
 import { helperVerb, openOnScreen, readFront, scrollChecked, settleScreen } from "@/computer-use/act"
 import { PRIVATE_SHOT_APPS, macBanners, macCapture, macDisplays, macDrag, macGrid, macLaunch, macPlaceWindow, macWindows, maskShot, removeQuietly } from "@/computer-use/windows"
@@ -666,6 +667,8 @@ export class AgentXDaemon {
   private computerState: ComputerState = {}
   /** Marks drawn over the screen (#3414): one warm overlay, started by the first draw. */
   private annotator: AnnotateOverlay | null = null
+  /** The big text panel (#3415), a mark of that overlay; "bigger" by voice needs no model. */
+  private panel = new PanelHost(() => process.platform === "darwin" ? (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined)
   /** Voice for agents on mesh peers: see src/daemon/voice-mesh-proxy.ts. */
   private voiceMesh!: VoiceMeshProxy
   private voiceHealth?: VoiceHealth
@@ -719,6 +722,7 @@ export class AgentXDaemon {
       // Who is speaking and who waits, live for the menu and any client.
       onQueue: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:queue", ...view })),
       onFloor: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:floor", ...view })),
+      presence: { panel: () => this.panel },
     })
     this.voiceTalk.speech.pronounce = this.sayAs
     // A line waits while something outside the queue speaks here, such as
@@ -5934,7 +5938,8 @@ export class AgentXDaemon {
             if (!cmd || cmd.kind === "stop") continue
             const done = await this.voiceTalk.presence.instant(agent, cmd)
             if (!done) return null
-            return done.error ? `Could not ${cmd.what}: ${done.error}` : `Done: ${cmd.what}.`
+            const what = done.what ?? cmd.what
+            return done.error ? `Could not ${what}: ${done.error}` : `Done: ${what}.`
           }
           return null
         },
@@ -7147,6 +7152,7 @@ export class AgentXDaemon {
             under: (p) => macHitTest(p, HELPER),
           } : undefined,
           annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
+          panel: process.platform === "darwin" ? this.panel : undefined,
           menu: process.platform === "darwin" ? macMenu : undefined,
           apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
           log: (m) => this.log(m),
@@ -11501,9 +11507,10 @@ export class AgentXDaemon {
             if (instant && instant.kind !== "stop") {
               const done = await this.voiceTalk.presence.instant(agentId, instant)
               if (done) {
-                const text = done.error ? `I couldn't ${instant.what}.` : `${instant.what[0].toUpperCase()}${instant.what.slice(1)}.`
+                const what = done.what ?? instant.what
+                const text = done.error ? `I couldn't ${what}.` : `${what[0].toUpperCase()}${what.slice(1)}.`
                 this.voiceIntros.spoke(session, agentId)
-                reply(200, { agentId, voice: voiceForText(voice, text), presence: null, text, full: done.error ? `${text} ${done.error}` : text, ui: null, instant: { what: instant.what, ms: done.ms, error: done.error } })
+                reply(200, { agentId, voice: voiceForText(voice, text), presence: null, text, full: done.error ? `${text} ${done.error}` : text, ui: null, instant: { what, ms: done.ms, error: done.error } })
                 break
               }
             }

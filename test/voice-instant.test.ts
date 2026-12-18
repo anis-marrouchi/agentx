@@ -155,6 +155,28 @@ describe("PresenceHost.instant (#3382)", () => {
     expect(on.done).toEqual([])
   })
 
+  it("sizes and closes an up text panel for any agent, zoom words included (#3415)", async () => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const { PanelHost } = await import("../src/computer-use/panel")
+    const drawn: number[] = []
+    const panel = new PanelHost(() => ({ alive: true, draw: async (sh: any[]) => { drawn.push(sh[0].size); return { ids: ["p"] } }, clear() {}, share() {}, close() {} }) as any)
+    const done: string[] = []
+    const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: false } } }) as any, () => {}, {
+      frontmostApp: async () => "Safari",
+      screen: { readScreen: async () => { throw new Error("unused") }, act: async (s) => { done.push(s.action); return { error: null } } },
+      panel: () => panel,
+    })
+    const bigger = { kind: "panel", step: "bigger", what: "make it bigger" } as const
+    expect(await h.instant("a", bigger)).toBeNull()
+    await panel.show({ text: "Hi", size: "L", at: "center", seconds: 30 })
+    expect(await h.instant("a", bigger)).toMatchObject({ error: null, what: "make it bigger" })
+    expect(await h.instant("a", { kind: "key", keys: "cmd+-", what: "zoom out" })).toMatchObject({ error: null, what: "make it smaller" })
+    expect(drawn).toEqual([96, 140, 96])
+    expect(await h.instant("a", { kind: "panel", step: "close", what: "close the panel" })).toMatchObject({ error: null })
+    expect(panel.up).toBeNull()
+    expect(done).toEqual([])
+  })
+
   it("does nothing when the app in front is unknown", async () => {
     const on = await host(true, null)
     for (const cmd of [

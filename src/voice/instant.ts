@@ -16,6 +16,8 @@ export type InstantCommand =
   | { kind: "scroll"; text: string; what: string }
   | { kind: "open"; target: string; what: string }
   | { kind: "app"; name: string; what: string }
+  /** The big text panel (#3415): only when one is up, else the turn goes on. */
+  | { kind: "panel"; step: "bigger" | "smaller" | "close"; what: string }
 
 /** Politeness and fillers that do not change the command. */
 const FILLER = /(?<=^|\s)(please|now|again|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
@@ -51,6 +53,14 @@ const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
   { re: whole("(scroll|page|move) up( \\d+)?( lines)?", "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
 ]
 
+/** "Make it bigger" while a text panel is up (#3415). "Zoom in" and its
+ *  words (كبر, agrandis) size the panel too while it is up: the caller decides. */
+const PANEL: Array<{ re: RegExp; step: "bigger" | "smaller" | "close" }> = [
+  { re: whole("(make )?(it|the text|your text|the panel|the words) (bigger|larger)", "bigger", "larger", "(even )?bigger", "(en )?plus grand", "plus gros", "agrandis(-le| le texte)", "أكبر", "اكبر", "كبرها", "كبّرها", "كبرو", "كبر الكتيبة", "كبر الكتابة"), step: "bigger" },
+  { re: whole("(make )?(it|the text|your text|the panel|the words) smaller", "smaller", "(en )?plus petit", "rétrécis(-le| le texte)", "أصغر", "اصغر", "صغرها", "صغّرها", "صغرو", "صغر الكتابة"), step: "smaller" },
+  { re: whole("(close|hide|remove) (it|the text|the panel|the words|that)", "ferme(-le| le texte| le panneau)", "cache(-le| le texte| le panneau)", "سكرها", "سكّرها", "اخفيها", "خبيها", "نحيها"), step: "close" },
+]
+
 const STOPS = whole("stop( it| now)?", "cancel", "halt", "enough", "arr[eê]te(z)?", "stop[ -]toi", "annule", "ça suffit", "قف", "وقف", "توقف", "بركة", "يزي", "خلاص", "حبس")
 
 /** "open github.com" / "ouvre Safari" / "افتح سفاري" → what to open. */
@@ -81,6 +91,7 @@ export function instantCommand(text: string, app: (name: string) => string | nul
   if (!said || said.split(" ").length > 6) return null
   if (STOPS.test(said)) return { kind: "stop" }
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
+  for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? "close the panel" : `make it ${p.step}` }
   for (const s of SCROLL) {
     const m = s.re.exec(said)
     if (m) {

@@ -20,7 +20,7 @@ import { join } from "path"
 import { endRecorded, presenceDir } from "@/voice/presence"
 import type { Rect } from "@/voice/presence"
 
-export const SHAPE_KINDS = ["line", "arrow", "path", "rect", "ellipse", "underline", "highlight", "focus", "text"] as const
+export const SHAPE_KINDS = ["line", "arrow", "path", "rect", "ellipse", "underline", "highlight", "focus", "text", "panel"] as const
 export type ShapeKind = (typeof SHAPE_KINDS)[number]
 
 export interface Shape {
@@ -45,7 +45,13 @@ export interface Shape {
   labelAt?: LabelSide
   /** Marks of one group are cleared together. */
   group?: string
+  /** panel: where the helper puts it (#3415); it sizes the card itself. */
+  at?: PanelPlace
 }
+
+/** Where a panel goes: on the display under the mouse; `pointer` beside it. */
+export const PANEL_PLACES = ["center", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "pointer"] as const
+export type PanelPlace = (typeof PANEL_PLACES)[number]
 
 export const LABEL_SIDES = ["above", "below", "left", "right"] as const
 export type LabelSide = (typeof LABEL_SIDES)[number]
@@ -164,6 +170,15 @@ export function parseShape(v: unknown, at: Rect | null = null): Shape | { error:
     shape.points = points
     return shape
   }
+  if (kind === "panel") {
+    // Big words or emoji on a dark card; the helper measures and places it.
+    const text = typeof o.text === "string" ? o.text.trim().slice(0, 200) : ""
+    if (!text) return { error: "panel: text, the words or emoji to show" }
+    if (o.at !== undefined && !PANEL_PLACES.includes(o.at as never)) return { error: `panel: at is one of ${PANEL_PLACES.join(", ")}` }
+    shape.text = text
+    shape.at = (o.at as PanelPlace | undefined) ?? "center"
+    return shape
+  }
   const rect = rectOf(o.rect) ?? at
   if (kind === "text") {
     const text = typeof o.text === "string" ? o.text.slice(0, 200) : ""
@@ -199,6 +214,7 @@ export function shapeLine(s: Shape, id: string, fade: number): Record<string, un
     ...(s.label ? { label: s.label } : {}),
     ...(s.labelAt ? { labelAt: s.labelAt } : {}),
     ...(s.group ? { group: s.group } : {}),
+    ...(s.at ? { at: s.at } : {}),
     ...(fade > 0 ? { fade } : {}),
   }
 }

@@ -948,9 +948,11 @@ const TOOLS = [
       "To teach a concept, draw a focus with a short label on each part as you explain it, in one group per idea, then clear that group before the next. " +
       "with target, a shape without points or rect goes at it. Marks stay until clear (all, an id, or a group), their fade, or 10 minutes; they never touch the app or the mouse and are left out of screenshots unless marks: true. " +
       "Draw step by step as you explain (draw the road, then add the sun); reuse an id to move a mark. " +
+      "show: text (words or emoji, like ✊ ✋ ✌️) in very large type on a dark card over the screen, for the person to read from afar; size S, M, L (default), XL or XXL, at center (default), top, bottom, a corner or pointer, seconds (default 30, 0 until closed). " +
+      "When they say bigger or smaller, call show with size bigger or smaller and no text: the same panel one size up or down. close: true takes it off. One panel at a time; a new show replaces it. Hidden from your screenshots unless marks: true. " +
       "zoom: text in, out or reset on the front app, steps up to 5. select: target the words as they read on screen; they are selected and read back, then edit replace (with text) or delete changes them; delete needs confirmed. " +
       "menu: target a menu path in the front app like Image > Adjustments > Gradient Map, with app the one you mean (refused if another is in front); an unknown path lists what the menu holds; Quit, Close and Delete items need confirmed. undo: cmd+z in the app you last acted in, and it says what it undid; refused in another app. " +
-      "look, point, scroll, open, draw, clear and screenshot always work; click, type, key, hold, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
+      "look, point, scroll, open, draw, show, clear and screenshot always work; click, type, key, hold, hover, app, zoom, select, menu, undo, window, layout and drag only when the owner allowed actions for you, else point and let them do it. " +
       "Before you move or open windows (window, layout, drag, open on a display), say what you will open or move and where, ask, and pass confirmed: true only once they said yes. " +
       "Send, submit, pay, delete, Enter and a new line in typed text need the owner's spoken yes in this turn: then pass confirmed: true. " +
       "watch: app keeps one live stream of that app's windows open (only them, cropped, up to 4 frames a second, and only frames that changed are kept), ending by itself after seconds; frames: the changed frames of the last seconds as JPEG paths, the first whole and each later one only the area that changed, with no new screenshot wait; unwatch stops it; Notes, Messages, Mail and excluded apps are never watched. Watch when you will look at the same app again and again (a game, a long page), then read frames instead of screenshot. " +
@@ -958,16 +960,16 @@ const TOOLS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "watch", "unwatch", "frames"] },
+        action: { type: "string", enum: ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "watch", "unwatch", "frames"] },
         do: { type: "string", enum: ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"], description: "app: what to do to it. Default open." },
         profile: { type: "string", description: "app open, Chrome only: the profile's name as in Chrome's profile menu." },
         button: { type: "string", enum: ["left", "right"], description: "click or hold: right for the right button." },
         clicks: { type: "number", description: "click: 2 for a double-click." },
         modifiers: { type: "string", description: "click, hold or drag: keys held while clicking, holding or dragging, like cmd, alt or cmd+shift." },
-        seconds: { type: "number", description: "hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3." },
+        seconds: { type: "number", description: "hold: how long, 0.1 to 10. Default 1. watch: when the watch ends by itself, 5 to 600. Default 120. frames: how far back, default 3. show: how long the panel stays, default 30, 0 until closed." },
         until: { type: "string", description: "scroll: the words to scroll to; it scrolls a step (text) at a time, up to 12, until they show." },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
-        text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line." },
+        text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line. show: the words or emoji on the panel." },
         keys: { type: "string", description: "key or hold: one key with modifiers, like cmd+l or shift+tab." },
         sequence: { type: "array", items: { type: "string" }, description: "key: several keys in order, like [\"up\", \"right\", \"down\"], sent in one go (up to 50)." },
         delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },
@@ -989,6 +991,9 @@ const TOOLS = [
         style: { type: "object", description: "point, and draw's focus marks: {shape: square|rounded|circle, color or colors (a gradient, up to 6), animate: spin|pulse|both|none, width 1-12, seconds (how long it stays; 0 = until cleared)}. Default: the green spinning square." },
         group: { type: "string", description: "draw: the group of these marks (a shape's own group wins). clear: only the marks of this group." },
         id: { type: "string", description: "clear: only the mark with this id. Default: every mark and the point square." },
+        size: { type: "string", enum: ["S", "M", "L", "XL", "XXL", "bigger", "smaller"], description: "show: the panel's text size; bigger or smaller with no text: one step from what is up." },
+        at: { type: "string", enum: ["center", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "pointer"], description: "show: where the panel goes, on the display under the mouse; pointer: beside the mouse pointer." },
+        close: { type: "boolean", description: "show: take the panel off the screen." },
         marks: { type: "boolean", description: "screenshot: include the drawn marks (they are left out by default)." },
         confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
       },
