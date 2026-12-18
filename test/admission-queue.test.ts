@@ -912,3 +912,57 @@ describe("incident owner wake past the shortage it reports (#3177)", () => {
     expect(reportsOf([])).toBeUndefined()
   })
 })
+
+describe("claims with undo (#3288)", () => {
+  const boom = () => { throw new Error("boom") }
+
+  it("half-claim: a throwing claim undoes the ones before it, in reverse, and the run does not start", async () => {
+    const { q, logs } = setup()
+    const order: string[] = []
+    let slots = 0
+    const out = await q.admit({
+      agentId: "a", channel: "telegram",
+      claims: [
+        { kind: "slot", claim: () => { slots++; order.push("slot"); return () => { slots--; order.push("undo slot") } } },
+        { kind: "home", claim: () => { order.push("home"); return () => order.push("undo home") } },
+        { kind: "request", claim: boom },
+      ],
+    })
+    expect(out).toMatchObject({ ok: false, reason: "start-failed", blockedBy: ["request claim: boom"] })
+    expect(order).toEqual(["slot", "home", "undo home", "undo slot"])
+    expect(slots).toBe(0)
+    expect(q.snapshot().running).toHaveLength(0)
+    expect(logs.join("\n")).toMatch(/\[admission\] start of a failed at request claim: boom/)
+  })
+
+  it("a throwing onStart stops the start instead of being swallowed", async () => {
+    const { q } = setup()
+    const out = await q.admit({ agentId: "a", channel: "telegram", onStart: boom })
+    expect(out).toMatchObject({ ok: false, reason: "start-failed" })
+    expect(q.snapshot().running).toHaveLength(0)
+  })
+
+  it("admission off still runs the claims and their undo", async () => {
+    const { q } = setup({ enabled: false })
+    let slots = 0
+    const ok = await q.admit({ agentId: "a", channel: "telegram", claims: [{ kind: "slot", claim: () => { slots++; return () => { slots-- } } }] })
+    expect(ok.ok).toBe(true)
+    expect(slots).toBe(1)
+    const bad = await q.admit({
+      agentId: "b", channel: "telegram",
+      claims: [{ kind: "slot", claim: () => { slots++; return () => { slots-- } } }, { kind: "chat", claim: boom }],
+    })
+    expect(bad).toMatchObject({ ok: false, reason: "start-failed" })
+    expect(slots).toBe(1)
+  })
+
+  it("a failed start leaves no place taken: the run behind it starts", async () => {
+    const { q } = setup()
+    const bad = ask(q, "a", { claims: [{ kind: "slot", claim: boom }] })
+    const good = ask(q, "b")
+    await tick(); await tick()
+    expect(bad.ticket).toBeNull()
+    expect(good.ticket).toBeTruthy()
+    expect(q.snapshot().running.map((r) => r.agentId)).toEqual(["b"])
+  })
+})
