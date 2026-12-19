@@ -6,7 +6,7 @@ import { commandHead, ProgressFeed, progressLine, progressNews, resultGist, step
 import { clockOf, GEMINI_LIVE_DUPLEX_MODEL, GEMINI_TOOL_RULES, NOTHING_RECEIVED } from "../src/voice/live/gemini-live"
 import { LiveSession, type OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
-import { otherRunLine, workAsStream } from "../src/daemon/voice-live-wiring"
+import { otherRunLine, requestStateLine, workAsStream } from "../src/daemon/voice-live-wiring"
 import type { DaemonConfig } from "../src/daemon/config"
 import { MidTurnInbox, midTurnKey } from "../src/agents/mid-turn"
 import type { WsLike } from "../src/voice/live/qwen-live"
@@ -271,5 +271,19 @@ describe("the voice hears the run, with times, and can talk to it (#3565)", () =
     expect(otherRunLine(cfg, { ...base, channel: "voice", chatId: "voice-work:helper" })).toBeNull()
     expect(otherRunLine(cfg, { ...base, interrupted: true })).toBeNull()
     expect(otherRunLine(cfg, { ...base, agentId: "ghost" })).toBeNull()
+  })
+
+  it("names a request's state change in short; skips working, the talk's own request and unknown agents", () => {
+    const cfg = { agents: { reviewer: { name: "Reviewer" } } } as unknown as DaemonConfig
+    const r = { agentId: "reviewer", channel: "telegram", headline: "Check the nightly report", text: "raw words" }
+    expect(requestStateLine(cfg, r, "blocked")).toBe('Reviewer\'s request "Check the nightly report" is blocked.')
+    expect(requestStateLine(cfg, r, "done")).toBe('Reviewer\'s request "Check the nightly report" is done.')
+    const leaky = requestStateLine(cfg, { ...r, headline: null, text: `use ${TOKEN} in /Users/someone/.env` }, "waiting")!
+    expect(leaky).not.toContain(TOKEN)
+    expect(leaky).not.toContain("/Users")
+    expect(requestStateLine(cfg, r, "working")).toBeNull()
+    expect(requestStateLine(cfg, r, "continue")).toBeNull()
+    expect(requestStateLine(cfg, { ...r, channel: "voice" }, "done")).toBeNull()
+    expect(requestStateLine(cfg, { ...r, agentId: "ghost" }, "done")).toBeNull()
   })
 })

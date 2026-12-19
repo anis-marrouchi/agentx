@@ -66,6 +66,25 @@ export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: s
   return `${name} failed ${kind} after ${took}: ${why.length > RUN_ERROR_MAX ? why.slice(0, RUN_ERROR_MAX - 1) + "…" : why}.`
 }
 
+/** What a request's move to each job state is called in a talk (#3565).
+ *  `working` and `continue` are not news: the run's own steps say them. */
+const REQUEST_MOVES: Record<string, string> = {
+  done: "is done", dropped: "was dropped", blocked: "is blocked", waiting: "is waiting", stalled: "has stalled",
+}
+const REQUEST_WHAT_MAX = 80
+
+/** One short line for the voice when one of the owner's requests changes
+ *  state during a Gemini talk (#3565), or null when it is not news: a move
+ *  to working, the talk's own request, an agent this node does not have. */
+export function requestStateLine(cfg: DaemonConfig, r: { agentId: string; channel: string; headline?: string | null; text: string }, to: unknown): string | null {
+  const verb = typeof to === "string" ? REQUEST_MOVES[to] : undefined
+  if (!verb || r.channel === "voice" || !cfg.agents[r.agentId]) return null
+  const name = cfg.agents[r.agentId]?.name || r.agentId
+  const what = withoutPaths(redactSecrets(r.headline || r.text)).replace(/\s+/g, " ").trim()
+  if (!/\w/.test(what)) return `A request of ${name} ${verb}.`
+  return `${name}'s request "${what.length > REQUEST_WHAT_MAX ? what.slice(0, REQUEST_WHAT_MAX - 1) + "…" : what}" ${verb}.`
+}
+
 /** A provider's key as this daemon has it loaded (#2859); tests swap it. */
 export type KeyOf = (provider: string) => string | null
 

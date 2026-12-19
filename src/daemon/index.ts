@@ -391,7 +391,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, liveSessionFactory, liveSettingsChanged, otherRunLine, testLive, voiceGuestOf, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
+import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
 import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
@@ -5961,11 +5961,19 @@ export class AgentXDaemon {
           const c = claudeVoiceWorkChat(agent)
           return this.registry.offerToRun(agent, c.channel, c.chatId, message, "The owner, through the live voice (answer in your next words; they are said to him)")
         },
-        // The owner's other runs ending during a Gemini talk (#3565).
+        // The owner's other runs ending, and his requests changing state,
+        // during a Gemini talk (#3565).
         otherRuns: (on) => {
+          const bus = getAgentEventBus()
           const fn = (e: Parameters<typeof otherRunLine>[1]) => { const line = otherRunLine(this.config, e); if (line) on(line) }
-          getAgentEventBus().on("task:completed", fn)
-          return () => getAgentEventBus().off("task:completed", fn)
+          bus.on("task:completed", fn)
+          const unJobs = bus.subscribe((e, data) => {
+            if (e.type !== "job.state" || !bus.isLocal(e) || typeof data?.jobId !== "string") return
+            const r = this.requests?.store.get(data.jobId)
+            const line = r ? requestStateLine(this.config, r, data.to) : null
+            if (line) on(line)
+          })
+          return () => { bus.off("task:completed", fn); unJobs() }
         },
         // "Scroll down" in a live talk is pressed at once, as on the
         // turn-by-turn path, not handed to an agent run (#3410).
