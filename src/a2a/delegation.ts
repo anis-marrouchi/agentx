@@ -187,10 +187,24 @@ export interface CalleeRun {
   jobState?: EndState
 }
 
+/** The leading ISO date or time of an `until`/`when`, before any words
+ *  after it ("2026-12-21 08:59Z (card expiry)…", #3579). */
+const LEADING_ISO = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/i
+
 const dueOf = (v: string | undefined): number | undefined => {
-  const t = v ? Date.parse(v.trim()) : NaN
+  const s = v?.trim() ?? ""
+  let t = s ? Date.parse(s) : NaN
+  if (!Number.isFinite(t)) {
+    const lead = s.match(LEADING_ISO)
+    if (lead) t = Date.parse(lead[0])
+  }
   return Number.isFinite(t) && t > 0 ? t : undefined
 }
+
+/** Said to the caller when an `until`/`when` has no time that can be read,
+ *  so the default due time is not a silent one (#3579). */
+const unreadTime = (v: string | undefined, dueAt: number | undefined) =>
+  v && !dueAt ? ` (no time could be read from "${clip(v, 60)}", so the default due time applies)` : ""
 
 /** The state line the registry put on the end of an answer. */
 const STATE_TRAILER = /(?:^|\n+)[ \t]*\[job (?:state|stalled)\][^\n]*$/i
@@ -227,11 +241,11 @@ export function resultOfRun(r: CalleeRun, o: { callee: string; said?: Waiting; p
     case "done": return { status: "done", text: text.length > FALLBACK_CLIP ? stateFirst(text, o.callee, state) : text, state }
     case "waiting": {
       const dueAt = dueOf(state.until)
-      return { status: "waiting", text: stateFirst(text, o.callee, state), waiting: { on: clip(state.on, 300), ...(dueAt ? { dueAt } : {}) }, state }
+      return { status: "waiting", text: stateFirst(text, o.callee, state), waiting: { on: clip(state.on, 300) + unreadTime(state.until, dueAt), ...(dueAt ? { dueAt } : {}) }, state }
     }
     case "continue": {
       const dueAt = dueOf(state.when)
-      return { status: "waiting", text: stateFirst(text, o.callee, state), waiting: { on: clip(`${o.callee} to carry on: ${state.left}`, 300), ...(dueAt ? { dueAt } : {}) }, state }
+      return { status: "waiting", text: stateFirst(text, o.callee, state), waiting: { on: clip(`${o.callee} to carry on: ${state.left}`, 300) + unreadTime(state.when, dueAt), ...(dueAt ? { dueAt } : {}) }, state }
     }
     default: return { status: "error", text: stateFirst(text, o.callee, state), state }
   }

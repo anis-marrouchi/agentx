@@ -1518,10 +1518,25 @@ describe("the job's state a callee's run ended with (#1861)", () => {
     expect(w).toMatchObject({ status: "waiting", waiting: { on: "devops", dueAt: Date.UTC(2030, 0, 31, 17) } })
     expect(w.text).toBe("[Job state] waiting on devops until 2030-01-31T17:00:00Z\n\nPR open.")
     const c = resultOfRun({ content: "Half done.", jobState: { state: "continue", left: "docs", when: "tonight" } }, { callee: "worker" })
-    expect(c).toMatchObject({ status: "waiting", waiting: { on: "worker to carry on: docs" }, state: { state: "continue" } })
+    expect(c).toMatchObject({ status: "waiting", waiting: { on: 'worker to carry on: docs (no time could be read from "tonight", so the default due time applies)' }, state: { state: "continue" } })
     expect(c.waiting?.dueAt).toBeUndefined()
     expect(buildCallbackMessage(rec, c)).toMatch(/status=waiting\][\s\S]*is NOT finished: worker ended its run with work left/)
     expect(fallbackReply(rec, c)).toMatch(/^worker is not finished yet; it has work left:/)
+  })
+
+  it("reads the leading time of an until or when that has words after it (#3579)", () => {
+    const until = "2026-12-21 08:59Z (card expiry from its approvals file)…"
+    const w = resultOfRun({ content: "Set.", jobState: { state: "waiting", on: "Anis", until } }, { callee: "worker" })
+    expect(w).toMatchObject({ status: "waiting", waiting: { on: "Anis", dueAt: Date.UTC(2026, 11, 21, 8, 59) } })
+    const c = resultOfRun({ content: "Half done.", jobState: { state: "continue", left: "docs", when: "2030-01-31T17:00:00Z, after the review" } }, { callee: "worker" })
+    expect(c).toMatchObject({ status: "waiting", waiting: { on: "worker to carry on: docs", dueAt: Date.UTC(2030, 0, 31, 17) } })
+  })
+
+  it("says so when an until has no time that can be read (#3579)", () => {
+    const w = resultOfRun({ content: "Set.", jobState: { state: "waiting", on: "Anis", until: "the card expires" } }, { callee: "worker" })
+    expect(w.waiting?.dueAt).toBeUndefined()
+    expect(w.waiting?.on).toBe('Anis (no time could be read from "the card expires", so the default due time applies)')
+    expect(buildCallbackMessage(rec, w)).toContain("no time could be read")
   })
 
   it("blocked and stalled come back as not finished, for the caller to decide", () => {
