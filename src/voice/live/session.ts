@@ -329,7 +329,7 @@ export class LiveSession {
         if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
         if (!standIn) { this.told = false; this.guarded = null }
         this.ask += part
-        if (!standIn && d.gemini && d.instant) this.armQuick(words)
+        if (!standIn && d.instant) this.armQuick(words)
         // A question about the run (#3570): what is held goes now, so the
         // voice answers it with the latest step, not the one before.
         if (!standIn && this.holdFrom && /\?\s*$/.test(words) && asksAboutRun(this.ask)) this.releaseHold("the person asked about the run")

@@ -66,7 +66,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -77,6 +77,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     taskLimitMs: opts.taskLimitMs,
     claimGuardMs: opts.claimGuardMs ?? 20,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
+    ...(opts.instant ? { instant: opts.instant } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
   })
@@ -1015,6 +1016,21 @@ describe("a delegation's context (Live sends an object)", () => {
     })
     await tick(); await tick()
     expect(asked).toEqual(["Count open issues on KSI-INT\n\nThe user said: How many open issues on KSI-INT?"])
+    t.s.stop("close_requested")
+  })
+})
+
+describe("#3476: a screen command in the person's words is done at once on Qwen too", () => {
+  it("runs it 0.5 s after the last words with no agent turn, and the result goes to the voice", async () => {
+    const seen: string[][] = []
+    const asked: string[] = []
+    const t = session({ ask: async (_a, m) => { asked.push(m); return "Agent." }, instant: async (w) => { seen.push(w); return "Done: minimize the window." } })
+    expect(await t.s.start()).toBe(true)
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "minimize the current window" })
+    await new Promise((r) => setTimeout(r, 900))
+    expect(seen).toEqual([["minimize the current window"]])
+    expect(asked).toEqual([])
+    expect(JSON.stringify(t.qwen.sent)).toContain("Done: minimize the window.")
     t.s.stop("close_requested")
   })
 })
