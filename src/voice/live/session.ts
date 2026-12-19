@@ -30,7 +30,7 @@ import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./
 import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
 import type { LiveUsageStore } from "./usage-store"
-import { progressLine, progressLog, type WorkProgress } from "./work-progress"
+import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
 
 export interface OrbSocket {
@@ -75,8 +75,18 @@ export interface LiveSessionDeps {
   /** Quiet after the voice's words before a claim with no hand-over is
    *  handed over by us (CLAIM_GUARD_MS). */
   claimGuardMs?: number
+  /** Passes the voice's words to the agent's running hand-over (Gemini's
+   *  tell_run, #3565): read after its current step. Null: it cannot take
+   *  them (another runtime, or mid-run messages are off). */
+  tellRun?: (agent: string, message: string) => { taken: () => boolean; withdraw: () => void } | null
+  /** The owner's other runs and jobs finishing during the talk, one short
+   *  line each (#3565); gives back the unsubscribe. */
+  otherRuns?: (on: (line: string) => void) => () => void
   now?: () => number
 }
+
+/** How often a message passed to the run is checked for being read. */
+const TELL_POLL_MS = 1_000
 
 /** Longest task answer handed to the voice; the rest is on the Hub. */
 export const RESULT_MAX_CHARS = 2000
@@ -247,6 +257,8 @@ export class LiveSession {
   /** Results sent and not yet voiced, for the latency log. */
   private unvoiced: Array<{ task: string; sentAt: number }> = []
   private readonly now: () => number
+  /** Stops hearing the owner's other runs (#3565). */
+  private unOtherRuns: (() => void) | null = null
 
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = this.now = d.now ?? Date.now
@@ -315,8 +327,16 @@ export class LiveSession {
       error: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine} error: ${msg}`),
       note: (msg) => this.d.log(`[voice-live] ${this.id} ${this.engine}: ${msg}`),
       closed: (reason) => this.end(reason, true),
+      toRun: (message) => Promise.resolve(this.tellRun(message)),
     }
     this.q = d.gemini ? new GeminiLive(d.gemini, events, d.ws, now) : new QwenLive(d.qwen!, events, d.ws)
+    // The owner's other runs finishing reach the voice too (#3565, Gemini only:
+    // its news waits for the voice; Qwen would cut in with each).
+    if (d.gemini && d.otherRuns) this.unOtherRuns = d.otherRuns((line) => {
+      if (this.ended) return
+      this.d.log(`[voice-live] ${this.id} other run news (${line.length} chars)`)
+      this.q.sendText(line)
+    })
     orb.on("message", (data, isBinary) => {
       if (isBinary) { this.q.sendAudio(data); return }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
@@ -596,11 +616,38 @@ export class LiveSession {
   private progress(task: string, startedAt: number, p: WorkProgress): void {
     if (this.ended || this.detached || !this.tasks.has(task)) return
     this.d.log(`[voice-live] ${this.id} task ${task} step +${this.now() - startedAt}ms: ${progressLog(p)}`)
-    // A step that went fine with no safe result is news only to the log, as
+    // A step that went fine with nothing found is news only to the log, as
     // on Claude voice: the next step says the work moved on (#3481 review).
-    // A screen action's safe result ("Clicked New game") is still said.
-    if (p.kind === "done" && !p.failed && !p.said) return
-    if ("sendProgress" in this.q) this.q.sendProgress(progressLine(p))
+    // What it found (#3565) or a screen action's safe result is said.
+    if (p.kind === "done" && !p.failed && !p.said && !p.found) return
+    if ("sendProgress" in this.q) this.q.sendProgress(progressNews(p))
+  }
+
+  /** The voice's question or instruction for the running work (#3565,
+   *  Anis 12-19: "two-way, like a team"). It is offered to the run, which
+   *  reads it after its current step; the voice hears when it was read, or
+   *  that the run ended first. The run's answer comes as its next steps. */
+  private tellRun(message: string): string {
+    if (!this.tasks.size) return "No work is running now: hand it over with hand_over instead."
+    const offer = this.d.tellRun?.(this.d.agent, message) ?? null
+    if (!offer) return "The running work cannot take messages while it runs: hand it over again with hand_over once it is done."
+    this.d.log(`[voice-live] ${this.id} told the run (${message.length} chars)`)
+    const tasks = new Set(this.tasks.keys())
+    const timer = setInterval(() => {
+      if (offer.taken()) {
+        clearInterval(timer)
+        if (!this.ended) this.q.sendText("The run read your message; its answer comes with its next steps.")
+        return
+      }
+      // Every task it could reach is over: the message was never read.
+      if (this.ended || ![...tasks].some((t) => this.tasks.has(t))) {
+        clearInterval(timer)
+        offer.withdraw()
+        if (!this.ended) this.q.sendText("The run ended before it read your message: hand it over with hand_over if it still matters.")
+      }
+    }, TELL_POLL_MS)
+    timer.unref?.()
+    return "Passed to the running work: it reads it after its current step."
   }
 
   /** Queues one part of a task's result; it goes once nobody is talking. */
@@ -711,6 +758,8 @@ export class LiveSession {
     this.clearGuard()
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearInterval(this.holdTimer)
+    this.unOtherRuns?.()
+    this.unOtherRuns = null
     this.keepExchange()
     // The owner's end, or a lost connection, stops the work; the agent's
     // own end leaves it running (#3076).

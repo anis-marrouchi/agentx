@@ -2868,6 +2868,17 @@ export class AgentRegistry {
     return e.id
   }
 
+  /** A live voice's words for the agent's run in one chat (#3565: Gemini
+   *  Live's tell_run). Only a claude-code run hears them, after its current
+   *  tool call; null when none can. */
+  offerToRun(agentId: string, channel: string, chatId: string, message: string, from: string): { taken: () => boolean; withdraw: () => void } | null {
+    if (this.config.session?.midTurnMessages === false) return null
+    if (this.agents.get(agentId)?.def.tier !== "claude-code") return null
+    const e = this.midTurn.offer(midTurnKey(agentId, channel, chatId), "-", message, from)
+    this.log(`[${agentId}] message offered to the run in ${channel}:${chatId} (${e.id})`)
+    return { taken: () => this.midTurn.isTaken(e.id), withdraw: () => { this.midTurn.withdraw(e.id) } }
+  }
+
   private async executeInLane(key: string | null, task: AgentTask, onDelta?: StreamCallback, onThinking?: ThinkingCallback, onEvent?: (event: any) => void, rawMessage?: string): Promise<AgentResponse> {
     if (!key) {
       const startedAt = Date.now()

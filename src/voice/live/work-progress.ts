@@ -18,15 +18,24 @@
 // other finished step stays "done" / "did not work". Read off Claude Code's
 // stream-json, the runtime voice runs use; other runtimes give no steps and
 // keep the one answer at the end.
+//
+// Gemini Live (#3565, Anis 12-19: "it should send everything relevant"):
+// with `detail` on, a step also says WHAT it acted on (the command's own
+// description, a file's name, a search, a PR number) and a finished step
+// what it FOUND (the first lines of its result, or a count). Both are
+// cleaned first: secrets redacted, paths and links named, never spelled.
+// The voice hears them as words to use, not to read out; Claude voice,
+// which says every step aloud, keeps the label alone.
 
 import { stepLabel } from "../step-label"
 import { withoutMarkup, withoutPaths } from "../sentences"
+import { redactSecrets } from "@/agents/memory-trust"
 
 export { withoutPaths }
 
 export type WorkProgress =
-  | { kind: "step"; doing: string }
-  | { kind: "done"; doing: string; failed: boolean; said?: string }
+  | { kind: "step"; doing: string; detail?: string }
+  | { kind: "done"; doing: string; failed: boolean; said?: string; detail?: string; found?: string }
   | { kind: "text"; text: string }
   // The work is handed over but the agent has not started it yet: it is
   // finishing an earlier run (#3524). A real step, so the voice has
@@ -39,14 +48,19 @@ export const WAITING_STEP_MS = 5_000
 
 /** Longest piece of the agent's own text sent as one step. */
 export const PROGRESS_TEXT_MAX = 300
+/** Longest "what it acted on" of a step (#3565). */
+export const DETAIL_MAX = 100
+/** Longest "what it found" of a finished step (#3565). */
+export const FOUND_MAX = 160
 
 /** Turns a run's raw events and text deltas into its steps, each once. */
 export class ProgressFeed {
   private seen = new Set<string>()
-  private open = new Map<string, { doing: string; tool: string }>()
+  private open = new Map<string, { doing: string; tool: string; detail?: string }>()
   private text = ""
 
-  constructor(private emit: (p: WorkProgress) => void) {}
+  /** `detail`: each step says what it acted on and what it found (#3565). */
+  constructor(private emit: (p: WorkProgress) => void, private opts: { detail?: boolean } = {}) {}
 
   /** A text delta of the run. */
   delta(d: string): void { this.text += d }
@@ -56,19 +70,25 @@ export class ProgressFeed {
     const e = event as Record<string, any> | null
     // Its sub-agents' steps are theirs, not the agent's.
     if (!e || typeof e !== "object" || e.parent_tool_use_id) return
-    for (const t of toolStartsOf(e)) {
+    // With detail, a step waits for the snapshot: only it has the input.
+    for (const t of toolStartsOf(e, this.opts.detail === true)) {
       if (this.seen.has(t.id)) continue
       this.seen.add(t.id)
       this.flushText()
-      this.open.set(t.id, { doing: t.doing, tool: t.tool })
-      this.emit({ kind: "step", doing: t.doing })
+      const detail = this.opts.detail ? stepDetail(t.tool, t.input) : null
+      this.open.set(t.id, { doing: t.doing, tool: t.tool, ...(detail ? { detail } : {}) })
+      this.emit({ kind: "step", doing: t.doing, ...(detail ? { detail } : {}) })
     }
     for (const r of toolEndsOf(e)) {
       const call = this.open.get(r.id)
       if (!call) continue
       this.open.delete(r.id)
       const said = r.failed ? null : safeResult(call.tool, r.text)
-      this.emit({ kind: "done", doing: call.doing, failed: r.failed, ...(said ? { said } : {}) })
+      const found = this.opts.detail ? resultGist(call.tool, r.text) : null
+      this.emit({
+        kind: "done", doing: call.doing, failed: r.failed,
+        ...(said ? { said } : {}), ...(call.detail ? { detail: call.detail } : {}), ...(found ? { found } : {}),
+      })
     }
   }
 
@@ -85,8 +105,10 @@ export class ProgressFeed {
 /** Tool calls an event starts, with their plain line. A partial message
  *  opens a tool_use block (its name only) before the snapshot (with its
  *  input) comes: both carry the block's id, so a call is counted once. */
-function toolStartsOf(e: Record<string, any>): Array<{ id: string; doing: string; tool: string }> {
+type ToolStart = { id: string; doing: string; tool: string; input?: Record<string, unknown> }
+function toolStartsOf(e: Record<string, any>, snapshotOnly = false): ToolStart[] {
   if (e.type === "stream_event") {
+    if (snapshotOnly) return []
     const b = e.event?.type === "content_block_start" ? e.event.content_block : null
     // A skill's name is in its input: wait for the snapshot.
     if (b?.type !== "tool_use" || typeof b.id !== "string" || b.name === "Skill") return []
@@ -95,12 +117,13 @@ function toolStartsOf(e: Record<string, any>): Array<{ id: string; doing: string
     return doing ? [{ id: b.id, doing, tool }] : []
   }
   if (e.type !== "assistant" || !Array.isArray(e.message?.content)) return []
-  const out: Array<{ id: string; doing: string; tool: string }> = []
+  const out: ToolStart[] = []
   for (const b of e.message.content) {
     if (b?.type !== "tool_use" || typeof b.id !== "string") continue
     const tool = String(b.name ?? "")
-    const doing = stepLabel(tool, b.input && typeof b.input === "object" ? b.input : undefined)
-    if (doing) out.push({ id: b.id, doing, tool })
+    const input = b.input && typeof b.input === "object" ? b.input as Record<string, unknown> : undefined
+    const doing = stepLabel(tool, input)
+    if (doing) out.push({ id: b.id, doing, tool, ...(input ? { input } : {}) })
   }
   return out
 }
@@ -141,6 +164,80 @@ export function safeResult(tool: string, text: string): string | null {
   return line
 }
 
+/** A line cut to its words: secrets redacted, paths and links named, never
+ *  spelled, no markup, on one line, at most `max` long. */
+function clean(text: string, max: number): string {
+  // Colour codes of a terminal are not words.
+  const t = withoutPaths(withoutMarkup(redactSecrets(text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")))).replace(/\s+/g, " ").trim()
+  return t.length > max ? t.slice(0, max - 1) + "…" : t
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "")
+
+/** The plain words of a command line: its leading "cd x &&" dropped, then
+ *  its first few words, stopping at anything that is not a word. */
+export function commandHead(command: string): string {
+  const line = command.split("\n")[0]!.replace(/^\s*cd\s+\S+\s*&&\s*/, "")
+  const words: string[] = []
+  for (const w of line.trim().split(/\s+/)) {
+    if (!/^[A-Za-z0-9._#:-]+$/.test(w) || w.startsWith("-") || words.length === 5) break
+    words.push(w)
+  }
+  return words.join(" ")
+}
+
+/** What a step acts on, in a few words (#3565): the command's own
+ *  description, a file's name, a search, a page's site, a PR. */
+export function stepDetail(tool: string, input?: Record<string, unknown>): string | null {
+  if (!input) return null
+  let d = ""
+  if (tool === "Bash") d = str(input.description) || commandHead(str(input.command))
+  else if (["Read", "Edit", "MultiEdit", "Write", "NotebookEdit"].includes(tool)) d = (str(input.file_path) || str(input.notebook_path)).split("/").pop() ?? ""
+  else if (tool === "Grep" || tool === "Glob") d = str(input.pattern) ? `for ${str(input.pattern)}` : ""
+  else if (tool === "WebFetch") { try { d = new URL(str(input.url)).hostname } catch { d = "" } }
+  else if (tool === "WebSearch") d = str(input.query)
+  else if (tool === "Task" || tool === "Agent") d = str(input.description)
+  else if (tool === "Skill") d = ""
+  else if (tool.startsWith("mcp__")) {
+    const n = input.pull_number ?? input.pullNumber ?? input.merge_request_iid ?? input.issue_number ?? input.issue_iid
+    const kind = input.pull_number || input.pullNumber ? "PR" : input.merge_request_iid ? "MR" : "issue"
+    d = typeof n === "number" || (typeof n === "string" && /^\d+$/.test(n)) ? `${kind} ${n}` : str(input.title) || str(input.description) || str(input.to) || str(input.agentId)
+  }
+  const out = clean(d, DETAIL_MAX)
+  return /\w/.test(out) ? out : null
+}
+
+/** What a finished step found, in short (#3565): a count for reads and
+ *  searches, nothing for edits (the step says it), else its first lines. */
+export function resultGist(tool: string, text: string): string | null {
+  const body = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim()
+  if (["Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite"].includes(tool)) return null
+  if (tool === "Read") { const n = body ? body.split("\n").length : 0; return `${n} line${n === 1 ? "" : "s"}` }
+  if (tool === "Grep" || tool === "Glob") {
+    if (!body || /^No (files|matches) found/i.test(body)) return "nothing found"
+    const n = body.split("\n").filter((l) => l.trim()).length
+    return `${n} result${n === 1 ? "" : "s"}`
+  }
+  if (!body) return tool === "Bash" ? "no output" : null
+  const lines = body.split("\n").map((l) => l.trim()).filter((l) => /\w/.test(l))
+  const out = clean(lines.slice(0, 2).join(" · "), FOUND_MAX)
+  return /\w/.test(out) ? out : null
+}
+
+/** One step as Gemini Live hears it (#3565): its label, what it acted on
+ *  and, once finished, what it found. Words for the voice to use, so a
+ *  person asking "what is it doing" hears the real step. */
+export function progressNews(p: WorkProgress): string {
+  if (p.kind === "step") return p.detail ? `${p.doing}: ${p.detail}.` : `${p.doing}.`
+  if (p.kind === "done") {
+    const what = p.detail ? `${p.doing} (${p.detail})` : p.doing
+    if (p.failed) return `${what} did not work${p.found ? `: ${p.found}` : ""}.`
+    if (p.said) return `${p.said}.`
+    return p.found ? `${what} returned: ${p.found}` : `${what}: done.`
+  }
+  return progressLine(p)
+}
+
 /** One step as a line the voice can say. */
 export function progressLine(p: WorkProgress): string {
   if (p.kind === "step") return `${p.doing}.`
@@ -152,7 +249,8 @@ export function progressLine(p: WorkProgress): string {
 /** One step for the log: never the agent's words, only their length. */
 export function progressLog(p: WorkProgress): string {
   if (p.kind === "text") return `text (${p.text.length} chars)`
-  if (p.kind === "step") return `start "${p.doing}"`
+  const detail = "detail" in p && p.detail ? ` (detail ${p.detail.length} chars)` : ""
+  if (p.kind === "step") return `start "${p.doing}"${detail}`
   if (p.kind === "waiting") return "waiting for the agent, not started"
-  return `${p.failed ? "failed" : "done"} "${p.doing}"${p.said ? ` (result ${p.said.length} chars)` : ""}`
+  return `${p.failed ? "failed" : "done"} "${p.doing}"${detail}${p.said ? ` (result ${p.said.length} chars)` : ""}${p.found ? ` (found ${p.found.length} chars)` : ""}`
 }

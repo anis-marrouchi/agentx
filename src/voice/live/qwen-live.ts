@@ -62,6 +62,9 @@ export interface QwenLiveEvents {
   error?: (message: string) => void
   /** A line for the talk's log: what the engine saw that is no error (#3476). */
   note?: (message: string) => void
+  /** The voice passes a question or an instruction to the running work
+   *  (Gemini Live's tell_run, #3565): what to tell the voice back. */
+  toRun?: (message: string) => Promise<string>
 }
 
 /** Why a session could not open, in words a person can act on. */
