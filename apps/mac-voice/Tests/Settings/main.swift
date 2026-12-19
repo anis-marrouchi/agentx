@@ -123,6 +123,18 @@ strollsNow.general.stroll = true
 let strollPatch = strollsNow.patch(from: withStroll)["general"] as? [String: Any]
 check(strollPatch?["stroll"] as? Bool == true && strollPatch?.count == 1, "only the stroll setting is sent when it changes")
 
+// --- The orb's words on hover, or pinned (#3573) ---
+
+check(withStroll.general.orbTextAlways == nil, "a daemon from before the pin leaves it out")
+let withPin = try! JSONDecoder().decode(VoiceSettings.self, from: Data(newer.replacingOccurrences(
+    of: "\"card\":{\"timeout\":30,\"maxHeight\":320}",
+    with: "\"card\":{\"timeout\":30,\"maxHeight\":320},\"orbTextAlways\":false").utf8))
+check(withPin.general.orbTextAlways == false, "Always show the orb's text decodes")
+var pinnedNow = withPin
+pinnedNow.general.orbTextAlways = true
+let pinPatch = pinnedNow.patch(from: withPin)["general"] as? [String: Any]
+check(pinPatch?["orbTextAlways"] as? Bool == true && pinPatch?.count == 1, "only the pin is sent when it changes")
+
 // --- When an answer is ready (#1455) ---
 
 check(withStroll.general.answers == nil && withStroll.general.listOnHover == nil,

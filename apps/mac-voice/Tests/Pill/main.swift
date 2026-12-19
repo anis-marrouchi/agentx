@@ -198,6 +198,33 @@ pillForm.rendered(atRest: false, holds: false)
 pillForm.choose(reduced: true)
 check(pillForm.reduced && !pillForm.pending, "Reduce to orb while the full pill is open: reduced now")
 
+// --- The orb's words on hover, or pinned (#3573) ---
+
+var hoverForm = PillForm()
+check(hoverForm.textOnHover, "by default the orb's words show on hover")
+check(!hoverForm.peek(), "the full pill chosen: hovering changes nothing")
+hoverForm.choose(reduced: true)
+check(!hoverForm.opensByItself(call: false) && hoverForm.opensByItself(call: true),
+      "on the orb, an answer or a caption waits for the pointer; a call opens by itself")
+check(hoverForm.peek() && !hoverForm.reduced && hoverForm.peeking, "the pointer on the orb: the words open")
+check(!hoverForm.peek(), "pointed at twice: nothing more")
+check(!hoverForm.rendered(atRest: false, holds: false) && !hoverForm.rendered(atRest: true, holds: false) && !hoverForm.reduced,
+      "a turn ending while pointed at: it stays open")
+check(hoverForm.unpeek(holding: false) && hoverForm.reduced && !hoverForm.peeking, "the pointer leaves: back to the orb at once")
+check(!hoverForm.unpeek(holding: false), "leaving again changes nothing")
+hoverForm.peek()
+check(!hoverForm.unpeek(holding: true) && !hoverForm.reduced && hoverForm.pending,
+      "a call came while pointed at: the pill stays for it")
+check(hoverForm.rendered(atRest: true, holds: false) && hoverForm.reduced, "the call over: back to the orb by itself")
+hoverForm.peek()
+hoverForm.choose(reduced: false)
+check(!hoverForm.peeking && !hoverForm.reduced, "Show full pill while pointed at: the full pill, no longer peeking")
+var pinnedForm = PillForm()
+pinnedForm.textOnHover = false
+pinnedForm.choose(reduced: true)
+check(pinnedForm.opensByItself(call: false), "pinned: an answer or a caption opens the pill by itself, as before")
+check(!pinnedForm.peek() && pinnedForm.reduced, "pinned: hovering the orb does not open it")
+
 // --- The bubble never covers the character (#554) ---
 
 // The character: 56 points wide, its head 78 above the point under it.

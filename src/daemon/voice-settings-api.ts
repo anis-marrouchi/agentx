@@ -66,6 +66,7 @@ export interface VoiceSettingsPatch {
     card?: { timeout?: number; maxHeight?: number }
     look?: VoiceLook
     startReduced?: boolean
+    orbTextAlways?: boolean
     stroll?: boolean
     animations?: VoiceAnimations
     answers?: VoiceAnswers
@@ -111,6 +112,8 @@ export interface VoiceSettingsView {
     look: VoiceLook
     /** The pill starts reduced to its orb. */
     startReduced: boolean
+    /** The orb's words stay on screen; off, they show while the pointer is on the orb (#3573). */
+    orbTextAlways: boolean
     /** The character strolls when it has nothing to do. */
     stroll: boolean
     /** How often the character plays a small animation by itself. */
@@ -191,6 +194,7 @@ export function voiceSettingsView(config: DaemonConfig, installed: SystemVoice[]
       card: { timeout: v.card.timeout, maxHeight: v.card.maxHeight },
       look: v.look,
       startReduced: v.startReduced,
+      orbTextAlways: v.orbTextAlways ?? false,
       stroll: v.stroll,
       animations: v.animations,
       answers: v.answers ?? "wait",
@@ -256,13 +260,14 @@ export function checkVoiceSettings(patch: VoiceSettingsPatch, config: DaemonConf
   for (const k of Object.keys(patch)) if (k !== "general" && k !== "agents") err(k, `"${k}" is not a voice setting`)
 
   const g = patch.general ?? {}
-  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
+  for (const k of Object.keys(g)) if (!["provider", "stt", "localStt", "endOfTurn", "hotkeys", "card", "look", "startReduced", "orbTextAlways", "stroll", "animations", "answers", "readySound", "listOnHover", "pronunciations", "engine", "turnPause", "qwen", "jobs"].includes(k)) err(`general.${k}`, `"${k}" is not a general voice setting`)
   if (g.provider !== undefined && !["system", "elevenlabs"].includes(g.provider)) err("general.provider", "Voice provider must be system or elevenlabs")
   if (g.stt !== undefined && !(STT_SETTINGS as readonly string[]).includes(g.stt)) err("general.stt", `Speech to text must be one of ${STT_SETTINGS.join(", ")}`)
   if (g.localStt !== undefined && !["mlx-whisper", "parakeet"].includes(g.localStt)) err("general.localStt", "The engine on this Mac must be mlx-whisper or parakeet")
   if (g.endOfTurn !== undefined && !["vad", "volume"].includes(g.endOfTurn)) err("general.endOfTurn", "The end of a turn must be vad or volume")
   if (g.look !== undefined && !VOICE_LOOKS.includes(g.look)) err("general.look", `The assistant is shown as ${VOICE_LOOKS.join(" or ")}`)
   if (g.startReduced !== undefined && typeof g.startReduced !== "boolean") err("general.startReduced", "Start reduced must be on or off")
+  if (g.orbTextAlways !== undefined && typeof g.orbTextAlways !== "boolean") err("general.orbTextAlways", "Always show the orb's text must be on or off")
   if (g.stroll !== undefined && typeof g.stroll !== "boolean") err("general.stroll", "Character strolls when idle must be on or off")
   if (g.animations !== undefined && !VOICE_ANIMATIONS.includes(g.animations)) err("general.animations", `Character plays when idle must be ${VOICE_ANIMATIONS.slice(0, -1).join(", ")} or ${VOICE_ANIMATIONS.at(-1)}`)
   if (g.answers !== undefined && !["wait", "play"].includes(g.answers)) err("general.answers", "When an answer is ready must be wait or play")
@@ -397,6 +402,7 @@ export function applyVoiceSettings(raw: any, patch: VoiceSettingsPatch): void {
     if (g.endOfTurn !== undefined) raw.voice.endOfTurn = g.endOfTurn
     if (g.look !== undefined) raw.voice.look = g.look
     if (g.startReduced !== undefined) raw.voice.startReduced = g.startReduced
+    if (g.orbTextAlways !== undefined) raw.voice.orbTextAlways = g.orbTextAlways
     if (g.stroll !== undefined) raw.voice.stroll = g.stroll
     if (g.animations !== undefined) raw.voice.animations = g.animations
     if (g.answers !== undefined) raw.voice.answers = g.answers

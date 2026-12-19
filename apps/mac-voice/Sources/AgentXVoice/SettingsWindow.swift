@@ -380,6 +380,9 @@ private struct GeneralTab: View {
                                 startReduced: draft.general.startReduced == nil ? nil
                                     : Binding(get: { model.draft?.general.startReduced ?? false },
                                               set: { model.draft?.general.startReduced = $0 }),
+                                orbTextAlways: draft.general.orbTextAlways == nil ? nil
+                                    : Binding(get: { model.draft?.general.orbTextAlways ?? false },
+                                              set: { model.draft?.general.orbTextAlways = $0 }),
                                 stroll: draft.general.stroll == nil ? nil
                                     : Binding(get: { model.draft?.general.stroll ?? false },
                                               set: { model.draft?.general.stroll = $0 }),

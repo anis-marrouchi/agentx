@@ -294,6 +294,8 @@ final class App: NSObject, NSApplicationDelegate {
         panel.cardMaxHeight = card.maxHeight
         let asCharacter = saved.general.look == "character"
         panel.setShowsOrb(!asCharacter)
+        // voice.orbTextAlways (#3573): off, the orb's words show on hover.
+        panel.textOnHover = saved.general.orbTextAlways != true
         character.setShown(asCharacter)
         character.strolls = saved.general.stroll == true
         character.animates = IdlePlay.gap(saved.general.animations)

@@ -24,6 +24,12 @@ extension Panel {
     @MainActor
     func grow(answerHeight: CGFloat) {
         guard !dismissed else { return }
+        // On the orb with its words on hover (#3573): kept until the
+        // pointer is on the orb.
+        if reduced && showsOrb && bubble == nil && !form.opensByItself(call: false) {
+            heldAnswer = answerHeight
+            return
+        }
         // An answer to read, or one that asks: the full pill opens for it,
         // and goes back to the reduced form once it has gone.
         open()

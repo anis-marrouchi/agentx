@@ -57,6 +57,9 @@ struct LookSection: View {
     @Binding var look: String
     /// Nil hides the control: the daemon is older than the reduced pill.
     var startReduced: Binding<Bool>?
+    /// Nil hides the control: the daemon is older than the orb's text on
+    /// hover (#3573).
+    var orbTextAlways: Binding<Bool>? = nil
     /// Nil hides the control: the daemon is older than the stroll.
     var stroll: Binding<Bool>?
     /// Nil hides the control: the daemon is older than the animations.
@@ -71,6 +74,11 @@ struct LookSection: View {
             if let startReduced {
                 // The orb alone, or the character alone without its bubble.
                 Toggle("Start reduced", isOn: startReduced)
+            }
+            if let orbTextAlways {
+                // Off: the words open over the orb only while pointed at.
+                Toggle("Always show the orb's text", isOn: orbTextAlways)
+                    .disabled(look != "orb")
             }
             if let stroll {
                 Toggle("Character strolls when idle", isOn: stroll)
@@ -88,7 +96,7 @@ struct LookSection: View {
         } header: {
             Text("Assistant")
         } footer: {
-            Text("The character is the orb grown into a small creature in the agent's colours. It hovers above the bottom edge of the screen, shows what the assistant is doing, and moves out of the pointer's way. It never takes a click.")
+            Text("Reduced to its orb, the assistant shows its words while you point at the orb; turn on Always show the orb's text to have them open by themselves. A call always opens. The character is the orb grown into a small creature in the agent's colours. It hovers above the bottom edge of the screen, shows what the assistant is doing, and moves out of the pointer's way. It never takes a click.")
                 .font(.axCaption).foregroundStyle(.secondary)
         }
     }
