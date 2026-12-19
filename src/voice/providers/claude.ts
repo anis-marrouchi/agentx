@@ -12,7 +12,9 @@ export const AGENT_MODEL = "agent"
 
 export const claude: VoiceProvider = {
   id: "claude",
-  label: "Claude voice",
+  // Shown as "Agent voice" (#3583): the agent talks on any model. The id
+  // stays "claude" so saved settings keep working.
+  label: "Agent voice",
   jobs: ["live"],
   defaultModel: { live: AGENT_MODEL },
   async listModels(job) {

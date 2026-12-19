@@ -474,10 +474,10 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
   const tts = liveTtsJob(cfg.voice)
   const ears = voiceProvider(stt.provider)
   const mouth = voiceProvider(tts.provider)
-  if (!ears?.transcriber) return { refuse: `Claude voice cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs, OpenAI or This computer for speech to text.` }
-  if (!mouth?.pcmSpeaker) return { refuse: `Claude voice cannot speak through ${mouth?.label ?? tts.provider}: pick ElevenLabs, OpenAI or This computer for text to speech.` }
+  if (!ears?.transcriber) return { refuse: `Agent voice cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs, OpenAI or This computer for speech to text.` }
+  if (!mouth?.pcmSpeaker) return { refuse: `Agent voice cannot speak through ${mouth?.label ?? tts.provider}: pick ElevenLabs, OpenAI or This computer for text to speech.` }
   for (const p of [ears, mouth]) {
-    if (p.keyEnv && !keyOf(p.id)) return { refuse: `Claude voice needs the ${p.label} key (${p.keyEnv}).` }
+    if (p.keyEnv && !keyOf(p.id)) return { refuse: `Agent voice needs the ${p.label} key (${p.keyEnv}).` }
   }
   // The spare is the other cloud ear. Hearing on this computer keeps the
   // words here (no cloud spare), and a slow local Whisper is never a hidden
@@ -502,7 +502,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
   deliver?: (agent: string, answer: string) => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
-  if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
+  if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
   const io = claudeVoiceIo(cfg, agent, keyOf, o.log)
   if ("refuse" in io) return io
@@ -528,7 +528,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
 export function voiceGuestOf(cfg: DaemonConfig, agent: string, keyOf: KeyOf = (id) => providerKey(cfg.voice, id)): VoiceGuest | { refuse: string } {
   const a = cfg.agents[agent]
   if (!a) return { refuse: `No agent ${agent} on this computer.` }
-  if (liveJob(cfg.voice).provider !== "claude") return { refuse: "Guests join Claude voice talks only: Settings › Voice has another live engine." }
+  if (liveJob(cfg.voice).provider !== "claude") return { refuse: "Guests join Agent voice talks only: Settings › Voice has another live engine." }
   const io = claudeVoiceIo(cfg, agent, keyOf)
   if ("refuse" in io) return io
   return { id: agent, name: a.name || agent, mentions: a.mentions ?? [], speak: io.speak }

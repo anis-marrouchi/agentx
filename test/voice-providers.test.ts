@@ -120,7 +120,7 @@ describe("voice.jobs picks the provider, model and voice", () => {
     const sys = parse({ jobs: { live: { provider: "claude" }, stt: { provider: "system" }, tts: { provider: "system" } } })
     expect(claudeVoiceIo(sys, "pm", keys({}))).toEqual({ transcribe: expect.any(Function), speak: expect.any(Function) })
     const noKey = parse({ jobs: { live: { provider: "claude" }, stt: { provider: "openai" } } })
-    expect(claudeVoiceIo(noKey, "pm", keys({ elevenlabs: "xi" }))).toEqual({ refuse: "Claude voice needs the OpenAI key (OPENAI_API_KEY)." })
+    expect(claudeVoiceIo(noKey, "pm", keys({ elevenlabs: "xi" }))).toEqual({ refuse: "Agent voice needs the OpenAI key (OPENAI_API_KEY)." })
   })
   it("the live job's Qwen model and voice reach the session", () => {
     const cfg = parse({ live: { qwen: { apiKey: KEY, workspace: "ws-1" } }, jobs: { live: { provider: "qwen", model: "qwen-audio-4.0-realtime-preview", voice: "hannah" } } })

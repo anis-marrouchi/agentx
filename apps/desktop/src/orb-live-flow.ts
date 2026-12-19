@@ -79,7 +79,7 @@ export function liveEngineOf(settings: unknown): LiveEngine | null {
 
 /** The pill's title for a live talk. */
 export const liveTitle = (engine: LiveEngine): string =>
-  engine === "claude" ? "Claude voice" : engine === "gemini" ? "Gemini Live" : "Qwen Live"
+  engine === "claude" ? "Agent voice" : engine === "gemini" ? "Gemini Live" : "Qwen Live"
 
 /** What the pill says during a live talk. `doing`: the step the agent is
  *  on, in plain words (#2838); a daemon without it gives none. With no

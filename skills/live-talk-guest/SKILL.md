@@ -1,7 +1,7 @@
 ---
 name: live-talk-guest
 version: 1.0.0
-description: Bring another agent into the owner's live voice talk (Claude voice) without hanging up, so several agents and the owner talk at once; and how to behave as a guest in such a talk.
+description: Bring another agent into the owner's live voice talk (Agent voice) without hanging up, so several agents and the owner talk at once; and how to behave as a guest in such a talk.
 tags: [voice, live, talk, meeting, guest, invite]
 triggers:
   - pattern: "invite|bring .* in|get .* on the (call|talk|meet)|join (the|our) (call|talk)|three of us|same (call|meet|talk)"
@@ -10,7 +10,7 @@ triggers:
 
 # Live talk guest (#2979)
 
-The owner talks to one agent at a time on the orb's live talk (Claude voice).
+The owner talks to one agent at a time on the orb's live talk (Agent voice).
 A guest is another agent invited into that same talk: nobody hangs up and
 calls again.
 
@@ -38,7 +38,7 @@ curl -s -X DELETE "$AGENTX_DAEMON_URL/voice/live/guests?agent=nadia"
 ```
 
 The answer is `{"joined":[…]}` (the talks it joined), or an `error` (no
-Claude voice talk open, unknown agent, already the talk's agent). Only
+Agent voice talk open, unknown agent, already the talk's agent). Only
 agents of this node can be invited for now; mesh peers come later.
 
 ## For a guest, in the talk
