@@ -137,6 +137,10 @@ const GUARD_MIN_WORDS = 3
 const GUARD_TASK = "guard-"
 /** Opens a guard task's result, so Qwen tells it as the answer it promised. */
 export const GUARD_RESULT_PREFIX = "(The result of the check you said you were doing; tell it to me now, and correct anything you said before that it does not confirm.) "
+/** The voice hands over words the guard already handed over (#3568): the
+ *  answer to its call, instead of a second run. */
+export const ALREADY_RUNNING = "This was already handed over and is running now; its result comes as soon as it is ready. Do not hand it over again."
+export const ALREADY_ANSWERED = "This was already handed over and done; its result was sent to you. Say it only if you have not yet: "
 
 /** A short line that only narrates a step, no result in it: "Okay,
  *  double-clicking banana...", "Still clicking on that word..." (#3533:
@@ -232,6 +236,10 @@ export class LiveSession {
   private told = false
   private guardTimer: ReturnType<typeof setTimeout> | null = null
   private guardNo = 0
+  /** The task the guard handed over for the person's last words, and its
+   *  answer once told (#3568: Gemini handed the same words over 44 s
+   *  later). Cleared when the person speaks again or the task fails. */
+  private guarded: { id: string; answer?: string } | null = null
   /** When the person's last words were heard. */
   private lastHeardAt = 0
   /** Tasks run one after another: they share the agent's voice chat. */
@@ -299,7 +307,7 @@ export class LiveSession {
         // An unchecked answer waits for its question, as a claim does. Read
         // before `told` resets: a told result is checked (live-75e994f9).
         if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
-        if (!standIn) this.told = false
+        if (!standIn) { this.told = false; this.guarded = null }
         this.ask += part
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
@@ -318,6 +326,14 @@ export class LiveSession {
         // Qwen handed it over itself: nothing for the guard to do.
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
+        // The guard already handed these words over: answer from its task.
+        const dup = this.guarded
+        if (dup) {
+          this.handed--
+          this.d.log(`[voice-live] ${this.id} task ${t.id} not run: task ${dup.id} already took the same words (${dup.answer === undefined ? "running" : "answered"}): ${clipLog(t.summary)}`)
+          this.toQwen(t.id, dup.answer === undefined ? ALREADY_RUNNING : ALREADY_ANSWERED + dup.answer, true)
+          return
+        }
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
         const message = [t.summary, t.context].filter(Boolean).join("\n\n")
         if (this.d.instant) void this.instantOr(t.id, [t.summary, words], message)
@@ -438,6 +454,7 @@ export class LiveSession {
     const said = this.reply.replace(/\s+/g, " ").trim()
     this.reply = ""
     const id = `${GUARD_TASK}${++this.guardNo}`
+    this.guarded = { id }
     this.handed++
     this.d.log(unchecked
       ? `[voice-live] ${this.id} unconfirmed claim: the voice stated "${clipLog(said)}" with nothing handed over or told: task ${id} handed over by the session: ${clipLog(words)}`
@@ -582,9 +599,12 @@ export class LiveSession {
         if (!firstTextAt && pending.trim()) firstTextAt = clock()
         send(true)
         if (first) this.toQwen(id, "The agent finished but gave no answer.", true)
+        if (this.guarded?.id === id) this.guarded.answer = answer.trim().slice(0, RESULT_MAX_CHARS)
         outcome = `answered in ${clock() - startedAt}ms (${sentChars} chars)`
       }
     } catch (e: any) {
+      // It failed: a later hand-over of the same words is a real retry.
+      if (this.guarded?.id === id) this.guarded = null
       const why = ac.signal.aborted
         ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
         : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
