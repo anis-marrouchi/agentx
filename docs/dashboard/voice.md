@@ -1454,7 +1454,7 @@ With `voice.look` set to `character`, the character points instead of the arrow.
 
 ![The name tag shown with the character look: Coder, Skip · 44s, × and the bubble "You asked: open the pulls page", with no arrow (an older picture of the card)](/screenshots/voice/lesson-character-tag.png)
 
-A lesson starts in one of two ways: when presence mode chooses `teach`, `watch` or `act` for your question, or from a terminal. In a live talk (the orb's Claude voice or Qwen Live), presence mode is only asked when your words are about the screen ("show me…", "teach me…", "scroll down", "open github.com", "click…", "fill…", "highlight…", "on my screen"), so plain talk does not wait for it.
+A lesson starts in one of two ways: when presence mode chooses `teach`, `watch` or `act` for your question, or from a terminal. In a live talk (the orb's Agent voice or Qwen Live), presence mode is only asked when your words are about the screen ("show me…", "teach me…", "scroll down", "open github.com", "click…", "fill…", "highlight…", "on my screen"), so plain talk does not wait for it.
 
 ### Agents use the screen
 
@@ -1547,7 +1547,7 @@ Ask an agent "show 'Meeting with Sami at 3 pm 🎉' big on my screen" and it put
 - One card shows at a time. Showing new text replaces the old one, at the same size and place unless the agent picks others.
 - Like the other marks, your clicks go through it, and it is left out of the agent's screenshots.
 
-When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent on the orb's Claude voice, the line is said at once, while the pointer moves, in the same words as the bubble; it waits only for a sentence already playing, and stops when you start speaking. On Gemini Live or Qwen Live, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent. Click, scroll, open and draw take the same kind of line (`say`): it shows in the bubble and is said as the action starts, and the result tells the agent not to say it again.
+When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent on the orb's Agent voice, the line is said at once, while the pointer moves, in the same words as the bubble; it waits only for a sentence already playing, and stops when you start speaking. On Gemini Live or Qwen Live, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent. Click, scroll, open and draw take the same kind of line (`say`): it shows in the bubble and is said as the action starts, and the result tells the agent not to say it again.
 
 ### Start a lesson from the terminal
 
@@ -1593,7 +1593,7 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | "make it bigger", "smaller", "close it" | Sizes or closes the [big text card](#big-text-on-your-screen) while it is up. "zoom in" and "zoom out" size the card too while it is up | No |
 | "stop" | Ends the lesson | No |
 
-French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used for an agent on another computer. In a live talk on Gemini Live or Qwen Live, the voice hands your words over as usual, and a short command among them runs at once instead of going to the agent; the voice then tells you the result. In a talk with the orb's Claude voice, a short command you say on its own runs at once, before the voice thinks of an answer: for a scroll or a web page you hear its line ("Scroll down.") while it happens; for a key or an app you hear it once it is pressed, or "I couldn't …" if it was refused. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
+French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used for an agent on another computer. In a live talk on Gemini Live or Qwen Live, the voice hands your words over as usual, and a short command among them runs at once instead of going to the agent; the voice then tells you the result. In a talk with the orb's Agent voice, a short command you say on its own runs at once, before the voice thinks of an answer: for a scroll or a web page you hear its line ("Scroll down.") while it happens; for a key or an app you hear it once it is pressed, or "I couldn't …" if it was refused. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
@@ -1772,7 +1772,7 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 ## If something is wrong
 
 - **A row says Done but its request is still open on the Hub, or it has no stage line:** the app links a row to a request only for questions asked after this update, and only when the agent opened the request in that turn. Older rows keep the turn's own state. Ask again to get a linked row.
-- **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or, in a talk with the orb's Claude voice, when other words come with them.
+- **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or, in a talk with the orb's Agent voice, when other words come with them.
 - **The agent says it scrolled but nothing moved:** the page is at its end, or the middle of the window in front is not the part that scrolls. Click once in the part you want to scroll, or name it ("scroll down over the feed"). Without the Screen Recording permission for AgentX Helper the check cannot run, and the scroll goes where your mouse is.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.
 - **An agent says it cannot draw on your screen:** drawing needs the AgentX Helper from this release. **Terminal:** run `agentx desktop install`, then ask again. Drawing is not possible while someone else holds the floor. Marks that stay too long: ask the agent to clear them, or wait 10 minutes.

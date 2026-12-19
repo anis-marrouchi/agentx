@@ -186,7 +186,7 @@ describe("Settings › Voice pane", () => {
     expect(html).not.toContain("vo-classic-stt")
     expect(html).toContain("Gemini Live needs its key below.")
     // engine reads "claude" for older desktop apps (#3463); the page follows liveEngine.
-    expect(html).not.toContain("Claude voice listens hands-free")
+    expect(html).not.toContain("Agent voice listens hands-free")
     expect(render(gemini, { keys: { gemini: true } })).not.toContain("Gemini Live needs its key")
     expect(render(base)).not.toContain("Gemini Live needs its key")
   })
@@ -200,6 +200,9 @@ describe("Settings › Voice pane", () => {
     expect(paneDef("voice").group).toBe("connections")
     expect(searchSettings(index, "integrations").some((h) => h.pane === "voice")).toBe(true)
     expect(searchSettings(index, "elevenlabs")[0]).toMatchObject({ pane: "voice" })
+    // #3583: shown as Agent voice; "claude" still finds the engine row.
+    for (const q of ["agent voice", "claude"]) expect(searchSettings(index, q).some((h) => h.row === "vo-engine"), q).toBe(true)
+    expect(render(claude)).toContain("Agent voice listens hands-free")
   })
 
   it("asks for a key in a password field with no value; with one set it shows Set and Replace", () => {

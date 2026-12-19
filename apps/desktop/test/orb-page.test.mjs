@@ -1008,7 +1008,7 @@ test("#2838: the live hint says listening or speaking and always how to end", as
   p.on.onLiveFlush() // a cut-in
   assert.match(p.els.hint.textContent, /^Listening\./)
   // An agent at work: the app's text and the hint both show.
-  p.on.onState({ state: "listening", title: "Claude voice", text: "An agent is on it." })
+  p.on.onState({ state: "listening", title: "Agent voice", text: "An agent is on it." })
   assert.equal(p.text(), "An agent is on it.")
   assert.match(p.els.hint.textContent, /^Listening\./)
   p.on.onLiveEnd()

@@ -30,7 +30,7 @@ export function handleGuests(
     return left ? { status: 200, body: { left } } : { status: 404, body: { error: `${agent} is in no open talk` } }
   }
   if (method !== "POST") return { status: 405, body: { error: "GET, POST or DELETE" } }
-  if (!talks.length) return { status: 409, body: { error: "No Claude voice talk is open: start the live talk first" } }
+  if (!talks.length) return { status: 409, body: { error: "No Agent voice talk is open: start the live talk first" } }
   const guest = guestOf(agent)
   if ("refuse" in guest) return { status: 422, body: { error: guest.refuse } }
   const joined = talks.filter((t) => t.agentId !== agent && t.add(guest))

@@ -58,7 +58,7 @@ test("live is on only with engine qwen, a key and a workspace", () => {
   // Claude voice needs no Qwen key: the daemon refuses with a note when it lacks ElevenLabs.
   assert.equal(liveIsOn({ general: { engine: "claude", qwen: { keySet: false, workspace: "" } } }), true)
   assert.equal(flow.liveEngineOf({ general: { engine: "claude" } }), "claude")
-  assert.equal(flow.liveTitle("claude"), "Claude voice")
+  assert.equal(flow.liveTitle("claude"), "Agent voice")
   assert.equal(flow.liveTitle("qwen"), "Qwen Live")
 })
 

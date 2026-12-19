@@ -121,7 +121,7 @@ export default function VoicePane() {
             )}
             {g.liveEngine === "claude" && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
-                Claude voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.
+                Agent voice listens hands-free and answers with the agent itself, each sentence spoken as soon as it is written.
               </p>
             )}
             <WriteNote note={w.note} />
