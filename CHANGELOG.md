@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.458.0](https://github.com/anis-marrouchi/agentx/compare/v0.457.0...v0.458.0) (2026-12-19)
+
+
+### Features
+
+* **voice:** click, scroll, open and draw say their own line as they start ([#3437](https://github.com/anis-marrouchi/agentx/issues/3437)) ([#3581](https://github.com/anis-marrouchi/agentx/issues/3581)) ([0b7b370](https://github.com/anis-marrouchi/agentx/commit/0b7b370fa12db4c2d913e929c00fb4bc154d5670))
+
+
+### Bug Fixes
+
+* **voice:** a hand-over of words the guard already took runs once ([#3568](https://github.com/anis-marrouchi/agentx/issues/3568)) ([#3569](https://github.com/anis-marrouchi/agentx/issues/3569)) ([a1d6202](https://github.com/anis-marrouchi/agentx/commit/a1d62023109d40cb96a6a4b7a12b6595d0615a1a))
+* **voice:** a question about the run gets held steps before Gemini answers it ([#3570](https://github.com/anis-marrouchi/agentx/issues/3570)) ([#3571](https://github.com/anis-marrouchi/agentx/issues/3571)) ([2fa49da](https://github.com/anis-marrouchi/agentx/commit/2fa49da6e2dba3c9a472f34b066a7e1f21ca2120))
+
 ## [0.457.0](https://github.com/anis-marrouchi/agentx/compare/v0.456.0...v0.457.0) (2026-12-19)
 
 
