@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.457.0](https://github.com/anis-marrouchi/agentx/compare/v0.456.0...v0.457.0) (2026-12-19)
+
+
+### Features
+
+* **desktop:** the new orb's words show on hover, with Always show the orb's text in Settings › Voice ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)) ([#3577](https://github.com/anis-marrouchi/agentx/issues/3577)) ([67b857b](https://github.com/anis-marrouchi/agentx/commit/67b857bdd7e35757a1482a8cbfb9041860dca1f4))
+
 ## [0.456.0](https://github.com/anis-marrouchi/agentx/compare/v0.455.0...v0.456.0) (2026-12-19)
 
 
