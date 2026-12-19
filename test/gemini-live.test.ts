@@ -356,6 +356,11 @@ describe("a Gemini live talk", () => {
     expect(answersUnchecked("On it, checking now.")).toBe(false)
     expect(answersUnchecked("Hi, good to hear you.")).toBe(false)
     expect(answersUnchecked("I don't know yet. I'll hand it over.")).toBe(false)
+    // Small talk without a status word passes.
+    expect(answersUnchecked("I haven't heard that song yet.")).toBe(false)
+    // Known false positive, kept on purpose: "not yet" in small talk is read
+    // as a status. It costs one extra agent run, never an invented result.
+    expect(answersUnchecked("Not yet, I'm still picking a song.")).toBe(true)
   })
 
   it("#3533: the voice answers a status itself: the session hands the words over and flags it", async () => {
@@ -393,6 +398,31 @@ describe("a Gemini live talk", () => {
     s.stop("close_requested")
     const text = logs.join("\n")
     expect(text).toMatch(/turn 1: .*1 handed over/)
+    expect(text).not.toContain("unconfirmed claim")
+    expect(text).not.toContain("handed over by the session")
+  })
+
+  // live-75e994f9 turn 2 → 3 (12-18): the told result was still open when the
+  // person spoke again, was read as unchecked and joined the next answer.
+  it("#3533: a told result still open when the person speaks again is not carried into the next answer", async () => {
+    let made!: FakeGemini
+    const logs: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async () => { await wait(40); return "It is merged." }, claimGuardMs: 10,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "Is the pull request merged yet?")
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Is the pull request merged yet?" } })
+    says(made, "m0", "model", "I don't have that in front of me.")
+    await wait(80)
+    says(made, "m1", "model", "Yes, it is merged.")
+    says(made, "u2", "user", "Thanks for checking that.")
+    says(made, "m2", "model", "You're welcome.")
+    await wait(40)
+    s.stop("close_requested")
+    const text = logs.join("\n")
     expect(text).not.toContain("unconfirmed claim")
     expect(text).not.toContain("handed over by the session")
   })
