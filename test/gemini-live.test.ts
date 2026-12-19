@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
 import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError, HELD_NEWS } from "../src/voice/live/gemini-live"
-import { answersUnchecked, LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
+import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -400,6 +400,79 @@ describe("a Gemini live talk", () => {
     expect(text).toMatch(/turn 1: .*1 handed over/)
     expect(text).not.toContain("unconfirmed claim")
     expect(text).not.toContain("handed over by the session")
+  })
+
+  // live-e80f766e (12-19): guard-1 took the words, then Gemini's own
+  // function_call for them came 44 s later and the work ran twice.
+  describe("#3568: a hand-over of words the guard already took runs once", () => {
+    const ASK = "Please look up the five most recent commits on the main branch on GitHub, and tell me what each one changed"
+    const talk = (ask: (m: string) => Promise<string>) => {
+      const t = { made: undefined as unknown as FakeGemini, logs: [] as string[], asked: [] as string[], s: undefined as unknown as LiveSession }
+      t.s = new LiveSession(new FakeOrb(), {
+        gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => t.logs.push(l),
+        ask: async (_a, m) => { t.asked.push(m); return ask(m) }, claimGuardMs: 10,
+        ws: (u, h) => (t.made = new FakeGemini(u, h)),
+      })
+      return t
+    }
+    const result = (made: FakeGemini, id: string) => made.of("function_result").find((e) => e.call_id === id)?.result as string | undefined
+
+    it("answered: the call gets the guard's answer, no second run", async () => {
+      const t = talk(async () => "Two releases and three features.")
+      expect(await t.s.start()).toBe(true)
+      says(t.made, "u1", "user", ASK)
+      says(t.made, "m1", "model", "Sure, pulling up those latest GitHub commits...")
+      await wait(40)
+      expect(t.asked).toEqual([ASK])
+      t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Look up the five most recent commits on the agentx main branch" } })
+      await wait(20)
+      expect(t.asked).toEqual([ASK])
+      expect(result(t.made, "c1")).toBe(ALREADY_ANSWERED + "Two releases and three features.")
+      expect(t.logs.some((l) => /task c1 not run: task guard-1 already took the same words \(answered\)/.test(l))).toBe(true)
+      t.s.stop("close_requested")
+      expect(t.logs.join("\n")).toMatch(/turn 1: .*1 handed over/)
+    })
+
+    it("still running: the call is told it runs, no second run", async () => {
+      let finish!: (v: string) => void
+      const t = talk(() => new Promise((r) => { finish = r }))
+      expect(await t.s.start()).toBe(true)
+      says(t.made, "u1", "user", ASK)
+      says(t.made, "m1", "model", "Sure, pulling up those latest GitHub commits...")
+      await wait(40)
+      t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "five latest commits" } })
+      await wait(20)
+      expect(t.asked).toEqual([ASK])
+      expect(result(t.made, "c1")).toBe(ALREADY_RUNNING)
+      expect(ALREADY_RUNNING).toMatch(/already handed over/)
+      // Tasks run one after another: a second run would start once guard-1 ends.
+      finish("Done.")
+      await wait(20)
+      expect(t.asked).toEqual([ASK])
+      t.s.stop("close_requested")
+    })
+
+    it("new words from the person, or a failed guard task: the call runs", async () => {
+      const t = talk(async (m) => { if (m === ASK) throw new Error("boom"); return "ok" })
+      expect(await t.s.start()).toBe(true)
+      says(t.made, "u1", "user", ASK)
+      says(t.made, "m1", "model", "Sure, pulling up those latest GitHub commits...")
+      await wait(40)
+      t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "five latest commits again" } })
+      await wait(20)
+      expect(t.asked).toEqual([ASK, "five latest commits again"])
+
+      const u = talk(async () => "x")
+      expect(await u.s.start()).toBe(true)
+      says(u.made, "u1", "user", ASK)
+      says(u.made, "m1", "model", "Sure, pulling up those latest GitHub commits...")
+      await wait(40)
+      says(u.made, "u2", "user", "And open the latest pull request too.")
+      u.made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "Open the latest pull request" } })
+      await wait(20)
+      expect(u.asked).toEqual([ASK, "Open the latest pull request"])
+      t.s.stop("close_requested"); u.s.stop("close_requested")
+    })
   })
 
   // live-75e994f9 turn 2 → 3 (12-18): the told result was still open when the
