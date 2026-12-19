@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
-import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GeminiLive, GeminiLiveError, HELD_NEWS } from "../src/voice/live/gemini-live"
+import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HELD_NEWS, NOT_A_SCREEN_ACTION } from "../src/voice/live/gemini-live"
 import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -62,7 +62,7 @@ const cfg = (voice?: unknown) => daemonConfigSchema.parse({
 const onGemini = cfg({ jobs: { live: { provider: "gemini" } } })
 
 describe("Gemini Live client", () => {
-  it("opens Live Interactions with the key in the header only, Duplex 1, a 16 kHz mic and its four tools", async () => {
+  it("opens Live Interactions with the key in the header only, Duplex 1, a 16 kHz mic and its five tools", async () => {
     let made!: FakeGemini
     const g = new GeminiLive({ ...GCFG, instructions: "You are Coder." }, {}, (u, h) => (made = new FakeGemini(u, h)))
     await g.open()
@@ -78,7 +78,7 @@ describe("Gemini Live client", () => {
     expect(create.generation_config.speech_config).toEqual([{ voice: "Fola" }])
     expect((made as any).binaryType).toBe("arraybuffer")
     expect(create.system_instruction).toContain("You are Coder.")
-    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "task_news", "received", "tell_run"])
+    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "screen", "task_news", "received", "tell_run"])
     g.close()
     expect(made.of("interaction.disconnect")).toHaveLength(1)
   })
@@ -642,6 +642,71 @@ describe("a Gemini live talk", () => {
       expect(t.seen).toEqual([])
       expect(t.logs.join("\n")).not.toContain("heard a screen command")
       t.s.stop("close_requested")
+    })
+  })
+
+  describe("#3590: the screen tool runs a screen command with no agent run", () => {
+    const talk = async (act: (words: string[]) => Promise<string | null>) => {
+      let made!: FakeGemini
+      const asked: string[] = [], logs: string[] = []
+      const s = new LiveSession(new FakeOrb(), {
+        gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+        ask: async (_a, m) => { asked.push(m); return "Agent answer." },
+        instant: act,
+        ws: (u, h) => (made = new FakeGemini(u, h)),
+      })
+      expect(await s.start()).toBe(true)
+      const result = (id: string) => made.of("function_result").find((e) => e.call_id === id)
+      return { s, made: () => made, asked, logs, result }
+    }
+
+    it("answers only once the action returned, then a hand_over of the same words is not run again", async () => {
+      let press!: (said: string) => void
+      const seen: string[][] = []
+      const t = await talk((words) => { seen.push(words); return new Promise((r) => { press = r }) })
+      t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "minimize this window" } })
+      await wait(10)
+      expect(seen).toEqual([["minimize this window"]])
+      // The action has not come back: no answer yet, so the voice cannot say it is done.
+      expect(t.result("s1")).toBeUndefined()
+      press("Done: minimize the window.")
+      await wait(10)
+      expect(t.result("s1")).toMatchObject({ name: "screen", result: "Done: minimize the window." })
+      expect(t.logs.join("\n")).toMatch(/screen call: task screen-\d+ run on the Mac/)
+      t.made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Minimize this window" } })
+      await wait(10)
+      expect(t.result("c1")?.result).toContain(ALREADY_ANSWERED)
+      expect(seen).toHaveLength(1)
+      expect(t.asked).toEqual([])
+      t.s.stop("close_requested")
+    })
+
+    it("says it is no quick screen action for other words, and runs nothing", async () => {
+      const seen: string[][] = []
+      const t = await talk(async (words) => { seen.push(words); return null })
+      t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "fix the build" } })
+      await wait(10)
+      expect(t.result("s1")?.result).toBe(NOT_A_SCREEN_ACTION)
+      expect(seen).toEqual([])
+      expect(t.asked).toEqual([])
+      t.s.stop("close_requested")
+    })
+
+    it("a screen call after the quick path already ran it gets that answer, no second press", async () => {
+      const seen: string[][] = []
+      const t = await talk(async (words) => { seen.push(words); return "Done: minimize the window." })
+      t.made().emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "minimize this window" })
+      await wait(650)
+      expect(seen).toHaveLength(1)
+      t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "minimize this window" } })
+      await wait(10)
+      expect(t.result("s1")?.result).toBe("Done: minimize the window.")
+      expect(seen).toHaveLength(1)
+      t.s.stop("close_requested")
+    })
+
+    it("offers the screen tool with a command, and tells the voice to use it for short screen commands", () => {
+      expect(GEMINI_TOOL_RULES).toContain("call screen with the user's words")
     })
   })
 

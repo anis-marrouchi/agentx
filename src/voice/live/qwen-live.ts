@@ -65,6 +65,9 @@ export interface QwenLiveEvents {
   /** The voice passes a question or an instruction to the running work
    *  (Gemini Live's tell_run, #3565): what to tell the voice back. */
   toRun?: (message: string) => Promise<string>
+  /** A direct screen action (Gemini Live's screen tool, #3590): done on the
+   *  Mac with no run; what to tell the voice once it returned. */
+  screen?: (command: string) => Promise<string>
 }
 
 /** Why a session could not open, in words a person can act on. */

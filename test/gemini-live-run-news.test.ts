@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
@@ -236,6 +236,70 @@ describe("the voice hears the run, with times, and can talk to it (#3565)", () =
     await soon(() => (made.result("n1") ?? "").includes("ended before it read"))
     expect(inbox.take(midTurnKey("helper", "voice", "voice-work:helper"))).toEqual([])
     s.stop("close_requested")
+  })
+
+  describe("#3590: the run reading the message, or ending, is pushed with no timer", () => {
+    const talk = async () => {
+      let made!: FakeGemini
+      let finish: (a: string) => void = () => {}
+      const logs: string[] = []
+      const inbox = new MidTurnInbox()
+      const key = midTurnKey("helper", "voice", "voice-work:helper")
+      const s = new LiveSession(new FakeOrb(), {
+        gemini: { apiKey: "k", model: GEMINI_LIVE_DUPLEX_MODEL }, agent: "helper", usage: usage(), log: (l) => logs.push(l),
+        ask: async () => "",
+        askStream: () => new Promise((r) => { finish = r }),
+        tellRun: (agent, message) => {
+          const e = inbox.offer(midTurnKey(agent, "voice", `voice-work:${agent}`), "-", message, "voice")
+          return { taken: () => inbox.isTaken(e.id), withdraw: () => { inbox.withdraw(e.id) }, onTaken: (fn) => inbox.onTaken(e.id, fn) }
+        },
+        ws: () => (made = new FakeGemini()),
+      })
+      expect(await s.start()).toBe(true)
+      made.call("c1", "hand_over", { task: "Merge the PRs." })
+      await tick()
+      // From here no timer moves: only the events can bring the news.
+      vi.useFakeTimers()
+      made.call("t1", "tell_run", { message: "Skip the deploy." })
+      await vi.waitFor(() => expect(made.result("t1")).toMatch(/Passed to the running work/))
+      return { s, made, logs, inbox, key, finish: (a: string) => finish(a) }
+    }
+    afterEach(() => { vi.useRealTimers() })
+
+    it("the run reading it reaches the voice at once", async () => {
+      const t = await talk()
+      t.made.call("n1", "task_news")
+      expect(t.inbox.take(t.key).map((e) => e.text)).toEqual(["Skip the deploy."])
+      await Promise.resolve()
+      expect(t.made.result("n1")).toMatch(/The run read your message/)
+      expect(t.logs.join("\n")).toMatch(/message to the run read \d+ms after it was passed \(event\)/)
+      expect(t.logs.join("\n")).not.toContain("safety-net poll")
+      t.s.stop("close_requested")
+    })
+
+    it("the run ending first takes it back and says so at once", async () => {
+      const t = await talk()
+      t.made.call("n1", "task_news")
+      t.finish("Merged.")
+      for (let i = 0; i < 20 && !t.made.result("n1"); i++) await Promise.resolve()
+      expect(t.made.result("n1")).toMatch(/ended before it read/)
+      expect(t.inbox.take(t.key)).toEqual([])
+      expect(t.logs.join("\n")).toMatch(/message to the run never read \d+ms after it was passed \(event\)/)
+      t.s.stop("close_requested")
+    })
+
+    it("a read with no event is caught by the safety-net poll, which logs it", async () => {
+      const t = await talk()
+      // The take bypasses the event: only the poll can see it.
+      const offered = (t.inbox as any).listeners as Map<string, Set<() => void>>
+      offered.clear()
+      t.inbox.take(t.key)
+      t.made.call("n1", "task_news")
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(t.made.result("n1")).toMatch(/The run read your message/)
+      expect(t.logs.join("\n")).toContain("safety-net poll caught the message to the run: no event came")
+      t.s.stop("close_requested")
+    })
   })
 
   it("the owner's other runs ending reach the voice as one line each, until the talk ends", async () => {
