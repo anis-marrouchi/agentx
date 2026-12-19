@@ -971,6 +971,7 @@ const TOOLS = [
         until: { type: "string", description: "scroll: the words to scroll to; it scrolls a step (text) at a time, up to 12, until they show." },
         target: { type: "string", description: "The words on the control or text (point, scroll, click, type, select, draw), or the address or path (open). look: the words to find, listed in matches." },
         text: { type: "string", description: "type: what to type. zoom: in, out or reset. select with edit replace: the new words. scroll: up/down/left/right and lines. point: the bubble line. show: the words or emoji on the panel." },
+        say: { type: "string", description: "click, scroll, open, draw: a short line, like \"Opening Files changed\". It shows in the bubble and is said aloud as the action starts, in a live voice talk. Skip saying it again afterwards." },
         keys: { type: "string", description: "key or hold: one key with modifiers, like cmd+l or shift+tab." },
         sequence: { type: "array", items: { type: "string" }, description: "key: several keys in order, like [\"up\", \"right\", \"down\"], sent in one go (up to 50)." },
         delayMs: { type: "number", description: "key with sequence: ms between presses, 20 to 1000. Default 60." },

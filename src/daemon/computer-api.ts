@@ -321,7 +321,16 @@ export async function handleComputer(
     }
     const ms = { ...timings, totalMs: now() - t0 }
     deps.log(`[computer] ${agentId} ${action}${target ? ` "${target.slice(0, 40)}"` : ""} ${Object.entries(ms).map(([k, v]) => `${k}=${v}`).join(" ")}`)
-    return { status: 200, body: { ok: true, action, ...out, ms } }
+    return { status: 200, body: { ok: true, action, ...out, ...(narrated ? { spoken: SPOKEN_NOTE } : {}), ms } }
+  }
+  // `say`: the short line for an action, in the bubble and said aloud as
+  // the action starts, the same words together (#3437). Point has its own.
+  const line = typeof body.say === "string" ? body.say.trim().slice(0, 160) : ""
+  let narrated = false
+  const narrate = () => {
+    if (!line) return
+    deps.pointer(agentId).say(line)
+    narrated = deps.speak?.(agentId, line) === true
   }
 
   if (action !== "look" && action !== "screenshot" && action !== "clear") {
@@ -439,6 +448,7 @@ export async function handleComputer(
     }
     const fade = typeof body.fade === "number" && Number.isFinite(body.fade) ? body.fade : 0
     const t1 = now()
+    narrate()
     // Waits for the helper's word that the marks are on screen: a missing,
     // old or failing helper is a refusal, never "Drew".
     const res = await a.draw(shapes, { fade })
@@ -565,6 +575,7 @@ export async function handleComputer(
     const app = target.replace(/\/+$/, "").split("/").pop() ?? ""
     if (isExcludedApp(app, excluded)) return off(app)
     drop()
+    narrate()
     const r = await deps.open(target)
     if (r.error) return refuse(r.error, 400)
     changed()
@@ -711,6 +722,7 @@ export async function handleComputer(
   if (action === "scroll" && (given || !target)) {
     if (until) return scrollUntil(deps, { ...scrollCtx, until, step: text || "down", over: given })
     drop()
+    narrate()
     const err = await deps.scroll(text || "down", given)
     if (err) return refuse(err, 400)
     changed()
@@ -830,6 +842,7 @@ export async function handleComputer(
   if (action === "scroll") {
     if (until) return scrollUntil(deps, { ...scrollCtx, until, step: text || "down", over: rect })
     drop()
+    narrate()
     const err = await deps.scroll(text || "down", rect)
     if (err) return refuse(err, 400)
     changed()
@@ -875,6 +888,7 @@ export async function handleComputer(
   }
   // Show where first, so the person sees what is about to be pressed.
   deps.pointer(agentId).moveTo(rect, { highlight: true })
+  narrate()
   const t3 = now()
   // The hit check (`--expect`) names the words asked for too: the control
   // under the point is "Files changed", not the OCR line "E Files changed".
