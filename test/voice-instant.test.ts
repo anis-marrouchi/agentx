@@ -47,6 +47,11 @@ describe("instantCommand (#3382)", () => {
     ["mets en plein écran", { kind: "window", verb: "fullscreen" }],
     ["could you scroll down", { kind: "scroll", text: "down 8" }],
     ["switch to Safari", { kind: "app", name: "Safari" }],
+    // #3476 live-4713c99f: acknowledgements, "let's" and a hedge around it.
+    ["Okay, great. Okay, let's minimize this window probably.", { kind: "window", verb: "minimize" }],
+    ["Alright, close this window then.", { kind: "window", verb: "close" }],
+    ["Yeah, go ahead and scroll down please.", { kind: "scroll", text: "down 8" }],
+    ["right arrow", { kind: "key", keys: "right" }],
     ["arrête", { kind: "stop" }],
     ["بركة", { kind: "stop" }],
   ])("%s", (said, want) => {
@@ -63,6 +68,8 @@ describe("instantCommand (#3382)", () => {
     "close everything",
     "close the tab and the window",
     "minimize the window and open Safari",
+    "don't minimize this window",
+    "Okay, great.",
     "",
   ])("leaves a task to the planner: %s", (said) => {
     expect(instantCommand(said, apps)).toBeNull()

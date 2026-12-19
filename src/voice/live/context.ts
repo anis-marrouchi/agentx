@@ -64,7 +64,7 @@ export function claimOnly(answer: string): boolean {
 
 /** A sentence that says work is under way: "I'm opening tldraw", "pulling
  *  up the repo", "still loading", "almost there" (#3524). */
-const CLAIMS_ACTION = /\b(?:(?:i'?m|i am|we'?re|let me|i'?ll)\s+(?:now\s+|just\s+|right\s+)?(?:open(?:ing)?|check(?:ing)?|pull(?:ing)? up|look(?:ing)?(?: at| into| up)?|load(?:ing)?|run(?:ning)?|search(?:ing)?|fetch(?:ing)?|send(?:ing)?|creat(?:e|ing)|start(?:ing)?|working on)|(?:still|now)\s+(?:loading|checking|opening|working|running|searching)|almost (?:there|done)|on it)\b/i
+const CLAIMS_ACTION = /\b(?:(?:i'?m|i am|we'?re|let me|i'?ll)\s+(?:now\s+|just\s+|right\s+)?(?:open(?:ing)?|check(?:ing)?|pull(?:ing)? up|look(?:ing)?(?: at| into| up)?|load(?:ing)?|run(?:ning)?|search(?:ing)?|fetch(?:ing)?|send(?:ing)?|creat(?:e|ing)|start(?:ing)?|working on|pass(?:ing)?|hand(?:ing)?|minimi[sz](?:e|ing)|clos(?:e|ing)|scroll(?:ing)?|click(?:ing)?|press(?:ing)?|switch(?:ing)?)|(?:still|now)\s+(?:loading|checking|opening|working|running|searching)|almost (?:there|done)|on it)\b/i
 
 /** True when the voice said it is doing something: with nothing handed
  *  over and no work running, a claim the log flags (#3524). */
