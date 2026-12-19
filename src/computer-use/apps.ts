@@ -175,8 +175,29 @@ function run(argv) {
     throw new Error('its window "' + w.name() + '" is still on screen.')
   }
   if (verb === 'fullscreen') { app.activate(); w.attributes.byName('AXFullScreen').value = true; return 'ok' }
+  if (verb === 'close') {
+    // Its own close button, as a click: unsaved work asks to save first.
+    let b = null
+    try { const bs = w.buttons.whose({ subrole: 'AXCloseButton' }); b = bs.length && bs[0].enabled() ? bs[0] : null } catch (e) {}
+    const shown = w.name()
+    if (!b) throw new Error('its window "' + shown + '" cannot be closed.')
+    b.actions.byName('AXPress').perform()
+    for (let i = 0; i < 15; i++) {
+      let sheets = 0
+      try { sheets = w.sheets().length } catch (e) { return 'ok' }
+      if (sheets) throw new Error('"' + shown + '" asks whether to save first.')
+      delay(0.1)
+    }
+    throw new Error('its window "' + shown + '" is still open.')
+  }
   throw new Error('unknown verb ' + verb)
 }`
+
+/** The voice's window commands on the app in front (#3476); close is not an
+ *  app verb, so agents' app tool cannot close windows. Null when it worked. */
+export function macWindowVerb(app: string, verb: "minimize" | "close" | "fullscreen"): Promise<string | null> {
+  return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb, ""])
+}
 
 /** Do the verb to an installed app; null when it worked, else why not. */
 export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: string; profile?: string; title?: string } = {}): Promise<string | null> {

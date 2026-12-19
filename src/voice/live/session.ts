@@ -133,8 +133,10 @@ const SENTENCE_END = /[.!?…](?=\s)|\n/g
 const CLAIM_GUARD_MS = 4_000
 /** Gemini (#3476, live-8837b613): quiet after the person's words before a
  *  whole screen command in them ("minimize this window") is done by us,
- *  not after the voice's own hand-over or the claim guard (8.4 s there). */
-const QUICK_MS = HEARING_MS
+ *  not after the voice's own hand-over or the claim guard (8.4 s there).
+ *  Hakim's 2 s target (12-19) gives the end of speech about 0.5 s; the
+ *  words come one by one, each 0.2–0.8 s after the last (live-8837b613). */
+const QUICK_MS = 500
 /** Fewer words heard than this are not a question ("thanks", "ok"). */
 const GUARD_MIN_WORDS = 3
 /** Ids of the tasks we hand over ourselves: Qwen never made them, so their
@@ -584,8 +586,18 @@ export class LiveSession {
     if (said === null) { this.queueTask(id, message); return }
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
-    if (this.guarded?.id === id) this.guarded.answer = said
+    if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
     if (!this.ended) this.toQwen(id, said, true)
+  }
+
+  /** The person's screen command is done: what the voice is saying meanwhile
+   *  ("I'll hand that window minimization over") is stale, so the orb drops
+   *  what it has queued and the result is heard next (#3476, Hakim 12-19). */
+  private cutFiller(id: string): void {
+    const at = this.now()
+    if (this.ended || (at - this.lastAudioAt >= TALKING_MS && at >= this.playsUntil)) return
+    this.d.log(`[voice-live] ${this.id} task ${id} done: the voice's filler cut, ${Math.max(0, this.playsUntil - at)}ms of it queued`)
+    this.flushed = true; this.playsUntil = at; this.text({ type: "flush" })
   }
 
   /** A task handed over: counted at once, run after the ones before it. */
