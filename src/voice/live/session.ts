@@ -145,6 +145,12 @@ const CLAIM_EARLY_MS = 1_000
  *  Hakim's 2 s target (12-19) gives the end of speech about 0.5 s; the
  *  words come one by one, each 0.2–0.8 s after the last (live-8837b613). */
 const QUICK_MS = 500
+/** The same quiet before a command that cannot be taken back by the next
+ *  word: closing a window, typing, clicking. A pause of 0.5 s mid-sentence
+ *  ("close the window… on the left") would act early (pm-agent review of
+ *  #3584). 1 s still leaves the action and the spoken result under 2 s. */
+const CAREFUL_QUICK_MS = 1_000
+const careful = (cmd: { kind: string; verb?: string }) => cmd.kind === "type" || cmd.kind === "click" || (cmd.kind === "window" && cmd.verb === "close")
 /** Fewer words heard than this are not a question ("thanks", "ok"). */
 const GUARD_MIN_WORDS = 3
 /** Ids of the tasks we hand over ourselves: Qwen never made them, so their
@@ -542,6 +548,8 @@ export class LiveSession {
     if (this.ended || this.guarded || !words) return
     const cmd = instantCommand(words)
     if (!cmd || cmd.kind === "stop") return
+    const wait = careful(cmd) ? CAREFUL_QUICK_MS - (this.now() - this.lastHeardAt) : 0
+    if (wait > 0) { this.quickTimer = setTimeout(() => this.quickCheck(), wait); return }
     this.quick = ""
     this.ask = ""; this.reply = ""; this.replyOpen = false
     this.clearGuard()

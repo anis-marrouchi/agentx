@@ -63,6 +63,11 @@ export interface PresenceHostDeps {
   /** Minimizes, closes or makes full screen the named app's front window,
    *  checked (#3476). Null when it worked, else why not. */
   windowVerb?: (app: string, verb: WindowVerb) => Promise<string | null>
+  /** The agentx_computer tool's click and type, with all its checks, for
+   *  the person's own spoken "click Send" / "type hello" (#3476). Any
+   *  refusal (several matches, a risky button, nothing found) sends the
+   *  words to the agent's turn instead. */
+  computer?: (agentId: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>
   /** The big text panel (#3415): "bigger" resizes it with no model. */
   panel?: () => PanelHost | undefined
 }
@@ -181,9 +186,21 @@ export class PresenceHost {
     }
     if (cmd.kind === "panel") return null
     const look = presenceLook(agentId, this.agents()[agentId])
-    if ((cmd.kind === "key" || cmd.kind === "app" || cmd.kind === "window") && !look.allowActions) return null
+    if ((cmd.kind === "key" || cmd.kind === "app" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click") && !look.allowActions) return null
     if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
     const t0 = Date.now()
+    if (cmd.kind === "type" || cmd.kind === "click") {
+      if (!this.deps.computer) return null
+      const body = cmd.kind === "type" ? { agentId, action: "type", text: cmd.text } : { agentId, action: "click", target: cmd.target }
+      const r = await this.deps.computer(agentId, body)
+      const ms = Date.now() - t0
+      if (r.status !== 200) {
+        this.log(`[presence] ${agentId} instant ${cmd.what} not done in ${ms} ms, left to the agent: ${String((r.body as { error?: unknown } | null)?.error ?? r.status).slice(0, 160)}`)
+        return null
+      }
+      this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms`)
+      return { error: null, ms }
+    }
     const act = this.deps.screen?.act ?? helperAct
     // No "Scrolling" chip: it would show up as the page moving.
     const quietAct = this.deps.screen?.act ?? actWith(undefined, true)

@@ -184,6 +184,7 @@ function run(argv) {
     b.actions.byName('AXPress').perform()
     for (let i = 0; i < 15; i++) {
       let sheets = 0
+      // A window that is gone throws on any read: it closed, with no sheet asking first.
       try { sheets = w.sheets().length } catch (e) { return 'ok' }
       if (sheets) throw new Error('"' + shown + '" asks whether to save first.')
       delay(0.1)

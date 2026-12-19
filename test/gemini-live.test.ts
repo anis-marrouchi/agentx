@@ -611,7 +611,7 @@ describe("a Gemini live talk", () => {
       t.user("close this window")
       // Gemini starts its filler: 10 s of audio queued on the orb.
       t.made().emit({ event_type: "output.audio.append", data: Buffer.alloc(48 * 10_000).toString("base64") })
-      await wait(650)
+      await wait(1_100)
       expect(t.seen).toEqual([["close this window"]])
       expect(t.orb.events).toContainEqual({ type: "flush" })
       expect(t.logs.join("\n")).toMatch(/task guard-1 done: the voice's filler cut, \d+ms of it queued/)
@@ -633,6 +633,24 @@ describe("a Gemini live talk", () => {
       expect(t.asked).toEqual([])
       expect(t.logs.join("\n")).toMatch(/heard a screen command: task guard-1/)
       t.s.stop("close_requested")
+    })
+
+    it("waits 1 s of quiet before closing a window, so a pause mid-sentence does not close it (#3584 review)", async () => {
+      const t = await talk()
+      t.user("close the window")
+      await wait(700)
+      expect(t.seen).toEqual([])
+      t.user(" on the left")
+      await wait(1_100)
+      expect(t.seen).toEqual([])
+      t.s.stop("close_requested")
+      const u = await talk()
+      u.user("close this window")
+      await wait(700)
+      expect(u.seen).toEqual([])
+      await wait(400)
+      expect(u.seen).toEqual([["close this window"]])
+      u.s.stop("close_requested")
     })
 
     it("leaves other words to the voice", async () => {

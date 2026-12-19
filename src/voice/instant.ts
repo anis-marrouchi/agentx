@@ -21,6 +21,11 @@ export type InstantCommand =
   /** The window in front (#3476): minimized, closed or made full screen,
    *  and checked it happened. */
   | { kind: "window"; verb: WindowVerb; what: string }
+  /** "Type hello world" (#3476): the words go where the cursor is, as said. */
+  | { kind: "type"; text: string; what: string }
+  /** "Click Send" (#3476): the one control that reads it, by the computer
+   *  tool's own checks (one match only, risky buttons asked first). */
+  | { kind: "click"; target: string; what: string }
 
 export type WindowVerb = "minimize" | "close" | "fullscreen"
 
@@ -117,6 +122,34 @@ export function findApp(name: string, dirs = APP_DIRS, exists: (p: string) => bo
   return null
 }
 
+/** "Type …" / "écris …" / "اكتب …": the rest is typed as said, so it is
+ *  read off the words before they are cleaned (case and "please" kept). */
+const TYPE = /^(?:type|write|tape|écris|ecris|اكتب|أكتب)\s+(.+)$/iu
+/** What a typing request names instead of the words to type: "type a reply
+ *  to Sam", "type my address", "type hello in the search box". The planner's. */
+const NOT_WORDS = /^(?:a|an|the|my|some|something|this|that|it|in|into|un|une|le|la|les|mon|ma)\s|\s(?:in|into|on|dans) (?:the|this|that|a|le|la|ce|cette)\s/iu
+/** Words to type at most: a longer dictation is the planner's. */
+const TYPE_MAX_WORDS = 12
+
+/** "Click Send" / "press the Reply button" / "clique sur Envoyer". */
+const CLICK = /^(?:click|tap|press|clique|appuie)(?: (?:on|sur))?(?: (?:the|le|la|l'))?\s*(.+?)(?: (?:button|link|bouton|lien))?$/u
+/** What a click names that is no control's words: "click here", "click it". */
+const NOT_TARGET = /^(?:here|there|it|this|that|that one|this one|on it|ici|là|ça|enter|return|escape|esc|space|tab|delete|backspace)$/u
+
+function typeCommand(text: string): { text: string } | null {
+  const raw = text.replace(/[’`]/g, "'").replace(/\s+/g, " ").trim()
+    .replace(/[.!?,;:،؟]+$/u, "")
+  // The lead-in is found with its commas read as spaces ("Okay, can you
+  // type …"), the same length, so the words after it keep theirs.
+  const lead = new RegExp(LEAD_IN.source, "iu").exec(raw.replace(/[.!?,;:،؟](?=\s)/gu, " "))
+  const body = raw.slice(lead?.[0].length ?? 0)
+  const m = TYPE.exec(body)
+  if (!m) return null
+  const words = m[1].replace(/[,\s]+(?:please|for me|s'il te pla[iî]t|stp|svp)$/iu, "").replace(/^["«]+|["»]+$/gu, "").trim()
+  if (!words || NOT_WORDS.test(`${words} `) || words.split(" ").length > TYPE_MAX_WORDS) return null
+  return { text: words }
+}
+
 const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t)
 
 /**
@@ -124,6 +157,8 @@ const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(
  * planner. `app` finds an installed app by name (tests pass their own).
  */
 export function instantCommand(text: string, app: (name: string) => string | null = findApp): InstantCommand | null {
+  const typed = typeCommand(text)
+  if (typed) return { kind: "type", text: typed.text, what: `type "${typed.text}"` }
   const said = clean(text)
   if (!said || said.split(" ").length > 6) return null
   if (STOPS.test(said)) return { kind: "stop" }
@@ -145,5 +180,7 @@ export function instantCommand(text: string, app: (name: string) => string | nul
     const name = app(target)
     if (name) return { kind: "app", name, what: `open ${name}` }
   }
+  const c = CLICK.exec(said)
+  if (c && c[1] && !NOT_TARGET.test(c[1])) return { kind: "click", target: c[1], what: `click ${c[1]}` }
   return null
 }

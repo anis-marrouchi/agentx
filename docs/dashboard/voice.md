@@ -1590,12 +1590,15 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | "scroll down", "scroll up 3" | Moves your mouse to the middle of the window in front and scrolls it. If the page does not move (it is at its end, or that part does not scroll), you hear that instead of "done" | No |
 | "open github.com" | Opens the web page in your browser | No |
 | "open Safari" | Opens an installed app (outside a lesson only) | Yes |
+| "minimize this window", "close this window", "full screen" | Minimizes, closes or makes full screen the window of the app in front. "Close" needs the word "window". A window with unsaved work asks to save first, and you hear that. In a live talk, closing waits for 1 second of quiet after your last word, so a short pause mid-sentence does not close it | Yes |
+| "type hello world", "écris Bonjour" | Types the words you said where the cursor is, as you said them. Up to 12 words. "Type a reply to Sam" or "type it in the search box" goes to the agent instead | Yes |
+| "click Send", "press the Reply button" | Clicks the one button or link that reads those words in the window in front. If several things match, or the button sends, deletes or buys something, your words go to the agent, which asks you first | Yes |
 | "make it bigger", "smaller", "close it" | Sizes or closes the [big text card](#big-text-on-your-screen) while it is up. "zoom in" and "zoom out" size the card too while it is up | No |
 | "stop" | Ends the lesson | No |
 
 French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". A longer sentence (more than six words) or anything not in the table goes to the agent as usual. Instant commands are not used for an agent on another computer. In a live talk on Gemini Live or Qwen Live, the voice hands your words over as usual, and a short command among them runs at once instead of going to the agent; the voice then tells you the result. In a talk with the orb's Agent voice, a short command you say on its own runs at once, before the voice thinks of an answer: for a scroll or a web page you hear its line ("Scroll down.") while it happens; for a key or an app you hear it once it is pressed, or "I couldn't …" if it was refused. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
 
-During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
+During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
 Each one is written to the daemon log, for example `[presence] helper instant key cmd+[ in 140 ms`.
 
