@@ -83,19 +83,20 @@ const words = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /** A run's files split: what it made (changed, sent, attached) and what it only read. */
 export function splitRunFiles(r: RunFiles): { made: RunFiles; read: RunFiles } {
   return {
-    made: { files: r.files.filter((f) => f.op !== "read"), artifacts: r.artifacts, attached: r.attached },
+    made: { files: r.files.filter((f) => f.op !== "read"), artifacts: r.artifacts, attached: r.attached, ...(r.attachedPaths ? { attachedPaths: r.attachedPaths } : {}) },
     read: { files: r.files.filter((f) => f.op === "read"), artifacts: [], attached: [] },
   }
 }
 
 /** The Run artifacts list: what the run made, or why there is nothing. */
-export function runArtifactsHtml(made: RunFiles | null, key: string, live: boolean): string {
+/** `open`: the run's machine and agent, so its sent and attached files open (#3186). */
+export function runArtifactsHtml(made: RunFiles | null, key: string, live: boolean, open?: { node: string; agent: string } | null): string {
   if (!made || (!made.files.length && !made.artifacts.length && !made.attached.length)) {
     return live
       ? `<p class="ax-wall__empty">Nothing yet. The files this run writes, edits or sends show here as it works.</p>`
       : `<p class="ax-wall__empty">This run made no files.</p>`
   }
-  return filesTabHtml(made, { key, noRead: true })
+  return filesTabHtml(made, { key, noRead: true, open })
 }
 
 /** GET /api/task/workspace and /api/task/project: a folder's list or a text file. */
@@ -267,7 +268,7 @@ export function FilesPanel({ threadId, inSheet = false }: { threadId: string | n
     const read = split?.read.files.length ?? 0
     runBody = (
       <>
-        {markup(runArtifactsHtml(split?.made ?? null, runKey, run.live))}
+        {markup(runArtifactsHtml(split?.made ?? null, runKey, run.live, run.node && run.agent ? { node: run.node, agent: run.agent } : null))}
         {read ? (
           <Button variant="ghost" size="xs" className="-ml-2 self-start text-muted-foreground" aria-expanded={showRead} onClick={() => setShowRead((s) => !s)}>
             <Icon name={showRead ? "chevron-down" : "chevron-right"} className="size-3.5" />Files it only read ({read})

@@ -9,7 +9,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { apiGet } from "../api"
-import { attachedOf, runFileHtml, runFilesOf, wflIcon, type RunFiles } from "../../daemon/ui/pages/wall-files"
+import { attachedOf, attachedPathsOf, runFileHtml, runFilesOf, wflIcon, type RunFiles } from "../../daemon/ui/pages/wall-files"
 import { AfLoader, Button, EmptyState, Icon, cn } from "../ui"
 import {
   SESSION_RUNS_MAX, artifactHref, runName, sessionFilesOf, sessionRunsOf,
@@ -39,6 +39,8 @@ export function runFilesQuery(r: { node: string; agent: string; task: string }, 
       const rec = await apiGet<RunRecord>("/api/task/history?" + q({ node: r.node, agent: r.agent, task: r.task }))
       const files = runFilesOf(rec.transcript || "", rec.responseText || "", rec.changedFiles)
       for (const a of [...attachedOf([rec.message || ""]), ...attached]) if (!files.attached.includes(a)) files.attached.push(a)
+      const paths = attachedPathsOf([rec.message || ""])
+      if (Object.keys(paths).length) files.attachedPaths = paths
       if (comparing(rec)) files.comparing = true
       return files
     },
