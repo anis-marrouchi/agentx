@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.459.1](https://github.com/anis-marrouchi/agentx/compare/v0.459.0...v0.459.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **voice:** hedged screen commands run at once; a claim hands over in 1 s ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3589](https://github.com/anis-marrouchi/agentx/issues/3589)) ([691d30e](https://github.com/anis-marrouchi/agentx/commit/691d30e60969d9d16154f4249ad0552b34b1cb84))
+
+
+### Performance Improvements
+
+* **voice:** direct screen tools and event push for live voice ([#3590](https://github.com/anis-marrouchi/agentx/issues/3590)) ([#3592](https://github.com/anis-marrouchi/agentx/issues/3592)) ([0950473](https://github.com/anis-marrouchi/agentx/commit/0950473fffa983251921fd443f7ec7f4adcc8cb6))
+
 ## [0.459.0](https://github.com/anis-marrouchi/agentx/compare/v0.458.0...v0.459.0) (2026-12-19)
 
 
