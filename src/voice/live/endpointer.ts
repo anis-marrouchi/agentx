@@ -123,6 +123,16 @@ export class Endpointer {
     return this.o.endMs
   }
 
+  /** The silence that gives a "pause" event. */
+  get pauseMs(): number {
+    return this.o.pauseMs
+  }
+
+  /** A "pause" was given and no speech came since: its words are the turn's so far. */
+  get stillPaused(): boolean {
+    return this.paused
+  }
+
   /** Feeds PCM16LE; `loud`: the voice is playing now. Returns what happened. */
   push(pcm: Buffer, loud = false): EndpointEvent[] {
     const out: EndpointEvent[] = []
