@@ -16,12 +16,47 @@ struct PillForm: Equatable {
     /// Open over the reduced form, something has happened since that sends
     /// it back once over: a turn, a call, an answer or a caption.
     private(set) var pending = false
+    /// voice.orbTextAlways off (#3573): reduced, the words open over the
+    /// orb only while the pointer is on it, so the orb never gets in the
+    /// way. A call still opens them by itself: it must not be missed.
+    var textOnHover = true
+    /// Open over the reduced form because the pointer is on the orb.
+    private(set) var peeking = false
+
+    /// Something that happened opens the full pill by itself: a call
+    /// always; an answer or a caption only with the text pinned.
+    func opensByItself(call: Bool) -> Bool { call || !textOnHover }
 
     /// The menu or the setting: the reduced form, or the full one, from now on.
     mutating func choose(reduced on: Bool) {
         chosen = on
         reduced = on
         pending = false
+        peeking = false
+    }
+
+    /// The pointer came onto the orb: its words open over it. True when
+    /// the form changed.
+    @discardableResult
+    mutating func peek() -> Bool {
+        guard textOnHover, reduced else { return false }
+        reduced = false
+        pending = false
+        peeking = true
+        return true
+    }
+
+    /// The pointer left: back to the orb at once, unless a call came
+    /// meanwhile (`holding`), which keeps the pill until it is over. True
+    /// when the form changed.
+    @discardableResult
+    mutating func unpeek(holding: Bool) -> Bool {
+        guard peeking else { return false }
+        peeking = false
+        if holding { pending = true; return false }
+        reduced = chosen
+        pending = false
+        return reduced
     }
 
     /// The full form over the reduced one. A click opens it until a turn
@@ -42,7 +77,8 @@ struct PillForm: Equatable {
     /// something was held since it opened, and that is over.
     @discardableResult
     mutating func rendered(atRest: Bool, holds: Bool) -> Bool {
-        guard chosen, !reduced else { return false }
+        // Pointed at, it stays open until the pointer leaves.
+        guard chosen, !reduced, !peeking else { return false }
         if !atRest || holds {
             pending = true
             return false

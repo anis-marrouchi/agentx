@@ -3336,6 +3336,10 @@ export const daemonConfigSchema = z.object({
      *  small circle the person can drag, so it does not sit over the
      *  page being worked on. Off: the full pill. */
     startReduced: z.boolean().default(true),
+    /** AgentX Voice, reduced to its orb (#3573): the words (what it hears,
+     *  says or shows) open over the orb only while the pointer is on it.
+     *  On: they open by themselves, as before. */
+    orbTextAlways: z.boolean().default(false),
     /** AgentX Voice, when an answer is ready (#1455): "wait" keeps it as
      *  "not heard" in the open-requests list, with one soft sound, until
      *  the person picks it; "play" plays it at once, as before. */

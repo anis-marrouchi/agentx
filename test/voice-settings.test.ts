@@ -192,6 +192,17 @@ describe("applyVoiceSettings", () => {
     expect(raw.voice).toEqual({ answers: "play", listOnHover: false })
   })
 
+  it("shows the orb's text on hover by default, and pins it when asked (#3573)", () => {
+    expect(voiceSettingsView(config(), []).general.orbTextAlways).toBe(false)
+    expect(daemonConfigSchema.parse({ node: { id: "n", name: "n" } }).voice.orbTextAlways).toBe(false)
+    expect(checkVoiceSettings({ general: { orbTextAlways: true } }, config())).toEqual([])
+    expect(checkVoiceSettings({ general: { orbTextAlways: "yes" } } as never, config()))
+      .toEqual([{ path: "general.orbTextAlways", message: "Always show the orb's text must be on or off" }])
+    const raw: any = {}
+    applyVoiceSettings(raw, { general: { orbTextAlways: true } })
+    expect(raw.voice).toEqual({ orbTextAlways: true })
+  })
+
   it("plays a soft sound the person picks from the Mac's own (#1455)", () => {
     const view = voiceSettingsView(config(), []).general
     expect(view.readySound).toBe("Pop")
@@ -287,7 +298,7 @@ describe("voiceSettingsView", () => {
     expect(writer.colorSet).toBe(false)
     expect(writer.color).toMatch(/^#[0-9A-F]{6}$/)
     expect(researcher).toMatchObject({ color: "#123456", colorSet: true })
-    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
+    expect(view.general).toEqual({ provider: "system", fallback: "system", stt: "auto", localStt: "mlx-whisper", endOfTurn: "vad", hotkeys: { talk: "opt+space", stop: "cmd+opt+period", paste: "cmd+opt+v" }, card: { timeout: 30, maxHeight: 320 }, look: "orb", startReduced: true, orbTextAlways: false, stroll: false, animations: "sometimes", answers: "wait", readySound: "Pop", readySounds: [...VOICE_READY_SOUNDS], listOnHover: true, pronunciations: [], engine: "classic", liveEngine: "classic", turnPause: 2000, qwen: { workspace: "", region: "ap-southeast-1", model: "qwen-audio-3.1-live", keySet: false }, jobs: { live: { provider: "system", model: "classic", set: false }, stt: { provider: "elevenlabs", model: "scribe_v1", set: false }, tts: { provider: "elevenlabs", model: CLAUDE_VOICE_TTS_MODEL, set: false } } })
     expect(view.systemVoices.map((v) => v.id)).toEqual(voices.map((v) => v.id))
   })
 

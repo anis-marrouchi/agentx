@@ -54,6 +54,15 @@ final class Panel: NSPanel {
     var reduced: Bool { form.reduced }
     /// Told when the pill reduces or opens.
     var onReduced: ((Bool) -> Void)?
+    /// voice.orbTextAlways off (#3573): reduced to the orb, its words and
+    /// answers open only while the pointer is on it.
+    var textOnHover: Bool {
+        get { form.textOnHover }
+        set { form.textOnHover = newValue }
+    }
+    /// An answer that came while the words were hidden on the orb: its
+    /// height, so it opens the next time the pointer is on the orb.
+    var heldAnswer: CGFloat?
     /// Above zero while the app moves or resizes the pill, so only a drag
     /// is remembered.
     var placing = 0
@@ -585,6 +594,7 @@ final class Panel: NSPanel {
     @MainActor
     func dismiss() {
         dismissed = true
+        heldAnswer = nil
         collapse(animated: false)
         hide()
     }
@@ -636,16 +646,34 @@ final class Panel: NSPanel {
     @objc private func closeClicked() { onDismiss?() }
 
     override func mouseEntered(with event: NSEvent) {
-        closeButton.isHidden = reduced
         hovering = true
+        MainActor.assumeIsolated { peek() }
+        closeButton.isHidden = reduced
         MainActor.assumeIsolated { armCollapse() }
         onHover?(true)
     }
     override func mouseExited(with event: NSEvent) {
         closeButton.isHidden = true
         hovering = false
-        MainActor.assumeIsolated { armCollapse() }
+        MainActor.assumeIsolated {
+            // Back to the orb at once, the answer with it; a call keeps the pill.
+            if form.unpeek(holding: callBar.mode != .hidden) { reform(); render(current) }
+            armCollapse()
+        }
         onHover?(false)
+    }
+
+    /// The pointer on the orb with its words on hover (#3573): they open
+    /// over it, with an answer that came while they were hidden.
+    @MainActor
+    private func peek() {
+        guard showsOrb, bubble == nil, !dismissed else { return }
+        let held = heldAnswer
+        guard form.peek() else { return }
+        heldAnswer = nil
+        reform()
+        render(current)
+        if let held { grow(answerHeight: held) }
     }
 
     /// Esc, once the pill has been clicked and so holds the keyboard.
@@ -674,7 +702,8 @@ final class Panel: NSPanel {
         current = state
         // A call, or a caption to read, must not be missed behind the
         // reduced form: the full pill opens for it.
-        if reduced && (state.opensFullPill || caption != nil) { open() }
+        // With the words on hover, only a call does (#3573).
+        if reduced && form.opensByItself(call: state.opensFullPill) && (state.opensFullPill || caption != nil) { open() }
         // The turn over, and nothing left to read or to use: back to the
         // reduced form by itself (#457).
         if form.rendered(atRest: state.isMeta, holds: holds) { reform() }

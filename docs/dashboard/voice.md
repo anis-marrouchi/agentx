@@ -701,7 +701,7 @@ If the pill was on a screen that is no longer connected, it comes back in the bo
 
 ### Reduce the pill to its orb
 
-The pill can be reduced to its orb alone: a small circle with no name, no words and no buttons. The orb is then the assistant's place on screen: the full pill opens over it when there is something to read or to answer, and goes back to the orb by itself once that is over.
+The pill can be reduced to its orb alone: a small circle with no name, no words and no buttons. The orb is then the assistant's place on screen: point at it and the full pill opens over it with the words (what it hears, says or shows); move the pointer away and it goes back to the orb. A call opens the full pill by itself, so you do not miss it.
 
 ![The full pill at rest, reading HOLD ⌥SPACE beside its orb, and next to it the same pill reduced: a small circle holding only the orb](/screenshots/voice/pill-reduced-light.png)
 
@@ -715,10 +715,29 @@ Good to know:
 
 - **It still shows the state:** the orb has the same colours and the same motion as the orb inside the pill: it follows your voice while listening, turns while the agent works and pulses while the answer is spoken.
 - **It still listens:** hold **Option–Space** as usual. A click on the reduced orb opens the pill; it does not start the microphone.
-- **It opens by itself when you must not miss something:** an agent calling you, and an answer that has more to read or buttons to press, open the full pill.
+- **The words wait for the pointer:** an answer that has more to read or buttons to press waits under the orb; point at the orb to see it. To have the words open by themselves instead, see [always show the orb's text](#always-show-the-orbs-text).
+- **A call opens by itself:** an agent calling you opens the full pill, pointer or not, and it stays until the call ends.
 - **It goes back by itself:** however the full pill opened, with a click, a call or an answer, the orb comes back once the turn is over: the answer has been spoken, an open answer has [closed](#read-the-answer-in-the-pill), the call has ended, and the assistant is idle again. A pill opened with a click waits for a turn first, so it does not vanish while you look at it.
 - **It stays on screen:** the reduced orb shows even when idle, whatever **Show floating pill** says. **Esc** or **Hide pill** hides it until the next **Option–Space**.
 - **With the character:** the [character](#the-character) has a reduced form of its own, see [reduce the character](#reduce-the-character).
+
+#### Always show the orb's text
+
+By default, the orb keeps its words to itself until you point at it, so it does not get in the way. To have the full pill open by itself whenever there is something to read, as it did before:
+
+1. **Mac:** open **Settings…** from the AgentX menu and go to the **General** tab.
+2. **Mac:** under **Assistant**, tick **Always show the orb's text**, then choose **Save**.
+
+The change shows at once. The setting is greyed out while the [character](#the-character) is shown: the character has its own speech bubble.
+
+In `agentx.json` it is `voice.orbTextAlways`: `false` (the default, words on hover) or `true` (words open by themselves).
+
+**Check it worked:** with the setting off, move the pointer onto the orb: the full pill opens over it. Move the pointer away: the orb comes back. With the setting on, the pill opens by itself when an answer arrives, and pointing at the orb does nothing more.
+
+**If something is wrong:**
+
+- **Pointing at the orb does nothing:** check that **Always show the orb's text** is off and that the pill is reduced (the menu shows **Show full pill**). A hidden pill (**Hide pill**, **Esc**) does not open on hover; hold **Option–Space** to bring it back.
+- **The pill stays open after the pointer leaves:** a call or a turn in progress keeps it open; it goes back to the orb once that is over.
 
 #### Reduce the character
 
@@ -826,6 +845,7 @@ To hear a voice before you keep it:
 | **Open the list on hover** | Half a second's pointing at the pill opens the [open-requests list](#open-requests). Off: only a click or **Command–Option–O** opens it. Default on | `voice.listOnHover` |
 | **Shown as** | The **Orb** in the pill, or the [**Character**](#the-character) above the bottom edge of the screen, with the pill as its speech bubble. Default **Orb** | `voice.look` |
 | **Start reduced** | The app starts with the pill [reduced to its orb](#reduce-the-pill-to-its-orb), or the character [without its speech bubble](#reduce-the-character). Default on | `voice.startReduced` |
+| **Always show the orb's text** | Reduced to its orb, the full pill opens by itself whenever there is something to read. Off (the default), the words show only while the pointer is on the orb; a call always opens. [More](#always-show-the-orbs-text) | `voice.orbTextAlways` |
 | **Character strolls when idle** | The [character](#the-character) takes a [slow stroll](#let-the-character-stroll) when the assistant has nothing to do. Default off | `voice.stroll` |
 | **Character plays when idle** | How often the [character](#the-character) plays a [small animation by itself](#let-the-character-play-by-itself): **Never**, **Rarely**, **Sometimes** or **Often**. Default **Sometimes** | `voice.animations` |
 | **Keep the answer open** | How long the [answer in the pill](#read-the-answer-in-the-pill) stays open once it has been spoken, or **Until I close it** | `voice.card.timeout` |

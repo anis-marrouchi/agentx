@@ -32,6 +32,9 @@ struct VoiceSettings: Codable, Equatable {
         /// The pill starts reduced to its orb. Nil from a daemon older
         /// than the reduced pill.
         var startReduced: Bool?
+        /// Reduced to its orb, its words open by themselves (#3573). Off,
+        /// or nil from an older daemon: only while the pointer is on it.
+        var orbTextAlways: Bool?
         /// The character takes a stroll when it has nothing to do. Nil
         /// from a daemon older than the stroll.
         var stroll: Bool?
@@ -76,6 +79,7 @@ struct VoiceSettings: Codable, Equatable {
             card = try c.decodeIfPresent(Card.self, forKey: .card)
             look = try c.decodeIfPresent(String.self, forKey: .look)
             startReduced = try c.decodeIfPresent(Bool.self, forKey: .startReduced)
+            orbTextAlways = try c.decodeIfPresent(Bool.self, forKey: .orbTextAlways)
             stroll = try c.decodeIfPresent(Bool.self, forKey: .stroll)
             animations = try c.decodeIfPresent(String.self, forKey: .animations)
             answers = try c.decodeIfPresent(String.self, forKey: .answers)
@@ -142,6 +146,7 @@ struct VoiceSettings: Codable, Equatable {
         if self.general.endOfTurn != old.general.endOfTurn { general["endOfTurn"] = self.general.endOfTurn }
         if let look = self.general.look, look != old.general.look { general["look"] = look }
         if let start = self.general.startReduced, start != old.general.startReduced { general["startReduced"] = start }
+        if let pinned = self.general.orbTextAlways, pinned != old.general.orbTextAlways { general["orbTextAlways"] = pinned }
         if let stroll = self.general.stroll, stroll != old.general.stroll { general["stroll"] = stroll }
         if let often = self.general.animations, often != old.general.animations { general["animations"] = often }
         if let answers = self.general.answers, answers != old.general.answers { general["answers"] = answers }

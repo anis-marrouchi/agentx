@@ -189,7 +189,10 @@ bubble, "Reduce to character" hides the bubble instead and the character
 shows the state. The reduced form is a choice (`PillForm.swift`, tested in
 `Tests/Pill`): a click, a call, an answer to read or a caption opens the
 full pill over it, and once that turn is over it goes back by itself.
-`voice.startReduced` starts the app reduced.
+`voice.startReduced` starts the app reduced. On the orb (#3573), an answer
+or a caption waits for the pointer: hovering the orb peeks the full pill and
+leaving puts the orb back, unless a call holds it; a call always opens.
+`voice.orbTextAlways` turns that off, so the words open by themselves.
 
 ## On-device models
 
