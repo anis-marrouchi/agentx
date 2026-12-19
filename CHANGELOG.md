@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.453.2](https://github.com/anis-marrouchi/agentx/compare/v0.453.1...v0.453.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **voice:** a told result open when the person speaks again is not read as unchecked ([#3533](https://github.com/anis-marrouchi/agentx/issues/3533)) ([#3557](https://github.com/anis-marrouchi/agentx/issues/3557)) ([852c194](https://github.com/anis-marrouchi/agentx/commit/852c194c98124a8036835f474776799a92714a59))
+
 ## [0.453.1](https://github.com/anis-marrouchi/agentx/compare/v0.453.0...v0.453.1) (2026-12-18)
 
 
