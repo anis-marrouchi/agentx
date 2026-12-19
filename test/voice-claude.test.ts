@@ -515,6 +515,89 @@ describe("ClaudeVoiceSession", () => {
     expect(said).toEqual(["First sentence."])
   })
 
+  it("a whole short command is pressed before the talk model, its line said while it happens (#3410, #3437)", async () => {
+    let press!: () => void
+    const pressed: string[][] = []
+    const asked: string[] = []
+    const { s, orb, said, logs } = session({
+      transcribe: async () => "Scroll down.",
+      ask: async (_a, m) => { asked.push(m); return "" },
+      instant: async (words) => { pressed.push(words); await new Promise<void>((r) => { press = r }); return { what: "scroll down", error: null } },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1 && !!press)
+    expect(said).toEqual(["Scroll down."]) // said before the press is done
+    press()
+    await until(() => logs.some((l) => l.includes("instant scroll down")))
+    expect(pressed).toEqual([["Scroll down."]])
+    expect(asked).toEqual([])
+    expect(said).toEqual(["Scroll down."])
+    expect(logs.find((l) => l.includes("instant scroll down"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, first audio \d+ ms, pressed \d+ ms/)
+  })
+
+  it("a key is said once pressed; a refused one says so; one the agent may not press goes to the talk model (#3410)", async () => {
+    const run = async (r: { what: string; error: string | null } | null) => {
+      const asked: string[] = []
+      const x = session({ transcribe: async () => "next tab", ask: async (_a, m, on) => { asked.push(m); on.onText("Sure."); return "Sure." }, instant: async () => r })
+      await x.s.start()
+      talk(x.orb)
+      await until(() => x.said.length === 1)
+      await tick()
+      return { said: x.said, asked }
+    }
+    expect(await run({ what: "next tab", error: null })).toEqual({ said: ["Next tab."], asked: [] })
+    expect(await run({ what: "next tab", error: "the app in front could not be read" })).toEqual({ said: ["I couldn't next tab."], asked: [] })
+    expect(await run(null)).toEqual({ said: ["Sure."], asked: ["next tab"] })
+  })
+
+  it("other words are no instant command: the talk model answers (#3410)", async () => {
+    const pressed: string[][] = []
+    const { s, orb, said } = session({ instant: async (w) => { pressed.push(w); return null } })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 2)
+    expect(pressed).toEqual([])
+  })
+
+  it("sayNow: an action's line is said during the turn, never over a line playing (#3437)", async () => {
+    let release!: () => void
+    const events: string[] = []
+    let gate: (() => void) | null = null
+    const { s, orb, said, logs } = session({
+      ask: async (_a, _m, on, signal) => {
+        on.onText("Let me show you. ")
+        await new Promise<void>((r) => { release = r; signal.addEventListener("abort", () => r()) })
+        on.onText("Done.")
+        return ""
+      },
+      speak: async (text, _sig, onPcm) => {
+        events.push(`start ${text}`)
+        if (text === "Let me show you.") await new Promise<void>((r) => { gate = r })
+        said.push(text); onPcm(Buffer.alloc(4800))
+        events.push(`end ${text}`)
+      },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => !!gate)
+    expect(s.sayNow("Opening Files changed")).toBe(true)
+    await tick()
+    expect(events).toEqual(["start Let me show you."]) // waits for the line playing
+    gate!()
+    await until(() => said.length === 2)
+    // The same words as the pointer's bubble.
+    expect(said).toEqual(["Let me show you.", "Opening Files changed"])
+    expect(events).toEqual(["start Let me show you.", "end Let me show you.", "start Opening Files changed", "end Opening Files changed"])
+    expect(orb.events.filter((e) => e.type === "said").map((e) => e.text)).toContain("Opening Files changed")
+    expect(logs.some((l) => l.includes("action line said"))).toBe(true)
+    release()
+    await until(() => said.length === 3)
+    expect(said[2]).toBe("Done.")
+    s.stop("test")
+    expect(s.sayNow("Too late")).toBe(false)
+  })
+
   it("cut-in works after the turn has sent all its audio but the orb still plays it", async () => {
     const { s, orb, said } = session({
       ask: async () => "Short answer.",
