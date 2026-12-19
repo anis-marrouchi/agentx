@@ -5962,9 +5962,7 @@ export class AgentXDaemon {
             const cmd = instantCommand(w)
             if (!cmd || cmd.kind === "stop") continue
             const done = await this.voiceTalk.presence.instant(agent, cmd)
-            if (!done) return null
-            const what = done.what ?? cmd.what
-            return done.error ? `Could not ${what}: ${done.error}` : `Done: ${what}.`
+            return done ? { what: done.what ?? cmd.what, error: done.error } : null
           }
           return null
         },

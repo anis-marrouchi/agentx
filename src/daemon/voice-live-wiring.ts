@@ -189,7 +189,7 @@ export function liveSessionFactory(o: {
   /** Work's answer after the agent ended an idle talk (#3076). */
   deliver?: (agent: string, answer: string) => void
   /** A short screen command done at once, with no agent run (#3410). */
-  instant?: (agent: string, words: string[]) => Promise<string | null>
+  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
   memory?: (agent: string, query: string) => string
 }) {
@@ -234,7 +234,10 @@ export function liveSessionFactory(o: {
       ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : o.claude.ask } : {}),
       ...(chat ? { record: chat.record } : {}),
       ...(o.deliver ? { deliver: o.deliver } : {}),
-      ...(o.instant ? { instant: (words: string[]) => o.instant!(agent, words) } : {}),
+      ...(o.instant ? { instant: async (words: string[]) => {
+        const r = await o.instant!(agent, words)
+        return r && (r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
+      } } : {}),
     })
   }
 }
@@ -443,6 +446,7 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
   deliver?: (agent: string, answer: string) => void
+  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Claude voice is not available on this daemon." }
   const keyOf = o.keyOf ?? ((id) => providerKey(cfg.voice, id))
@@ -460,6 +464,8 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     endpointer: { endMs: cfg.voice.live.turnPauseMs },
     ...(opener ? { opener } : {}),
     ...(o.deliver ? { deliver: o.deliver } : {}),
+    // "Scroll down" is pressed before the talk model runs (#3410).
+    ...(o.instant ? { instant: (words: string[]) => o.instant!(agent, words) } : {}),
   })
 }
 

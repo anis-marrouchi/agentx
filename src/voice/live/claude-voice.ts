@@ -49,7 +49,9 @@
 // goes to `deliver` (the Hub chat and a push) (#3076, Anis 12-05).
 
 import { randomUUID } from "crypto"
-import { AGENT_END_NOTE, IDLE_END_MS, type OrbSocket } from "./session"
+import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
+import { instantCommand } from "../instant"
+import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
@@ -239,6 +241,9 @@ export interface ClaudeVoiceDeps {
   deliver?: (agent: string, answer: string) => void
   /** Owner silence, with work running, after which the agent ends the talk. */
   idleEndMs?: number
+  /** "Scroll down", "next tab" (#3410): pressed on this screen with no
+   *  model. Null when this agent may not: the turn goes on as usual. */
+  instant?: (words: string[]) => Promise<{ what: string; error: string | null } | null>
 }
 
 interface Turn {
@@ -311,6 +316,10 @@ export class ClaudeVoiceSession {
   private idleTimer: ReturnType<typeof setInterval> | null = null
   /** When the talk was last busy: a turn, speech, or the voice playing. */
   private quietSince = 0
+  /** The line being said now: the next waits for it, so two never overlap. */
+  private voiceFree: Promise<void> = Promise.resolve()
+  /** Action lines said now (#3437): a cut-in stops them too. */
+  private nowLines = new Set<Turn>()
   private startedAt: number
   private now: () => number
 
@@ -496,6 +505,22 @@ export class ClaudeVoiceSession {
     return true
   }
 
+  /** An action's line (the pointer's words) said now (#3437): no model
+   *  turn, and no wait for the turn under way to end, so it is heard while
+   *  the action happens. It goes after a line already playing, never over
+   *  it, nor over the person. False when the talk is over. */
+  sayNow(line: string): boolean {
+    const words = speakable(line)
+    if (this.ended || !words) return false
+    const t: Turn = { n: this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+    this.nowLines.add(t)
+    const at = this.now()
+    void this.say(t, words, () => {
+      if (!t.spoke) this.d.log(`[voice-live] ${this.id} action line said ${this.now() - at} ms after the action: ${words.slice(0, 120)}`)
+    }).finally(() => this.nowLines.delete(t))
+    return true
+  }
+
   /** A turn under way is waited out however long it runs: two turns never
    *  talk at once. Room noise (the person, or the voice still playing)
    *  holds it RELAY_WAIT_MAX_MS at most after the last turn ended. */
@@ -554,6 +579,7 @@ export class ClaudeVoiceSession {
     // The owner has the floor: a word one agent handed another drops.
     this.ownerAt = this.now()
     if (this.turn) this.abort(this.turn)
+    for (const t of this.nowLines) t.ac.abort()
   }
 
   private abort(t: Turn): void {
@@ -678,7 +704,39 @@ export class ClaudeVoiceSession {
       t.agent = (namedIn(t.words, this.people) ?? namedIn(heard, this.people))?.id ?? this.d.agent
       if (t.agent !== this.d.agent) this.d.log(`[voice-live] ${this.id} turn ${t.n} goes to ${t.agent}`)
     }
+    // Only the owner's own short command, with no earlier words waiting.
+    if (t.agent === this.d.agent && t.words === heard.trim() && await this.instantTurn(t, t.words, mark, times)) return
     await this.reply(t, mark, times)
+  }
+
+  /** "Scroll down", "next tab" (#3410): the words already say what to
+   *  press, so it is pressed now, before any talk model or hand-over. A
+   *  scroll or a web address is any agent's to do, so its line is said
+   *  while it happens (#3437); a key or an app may be refused, so its line
+   *  waits for the result. False when this is no such command, or the
+   *  agent may not: the turn goes on as usual. */
+  private async instantTurn(t: Turn, words: string, mark: (what: string) => void, times: string[]): Promise<boolean> {
+    if (!this.d.instant) return false
+    const cmd = instantCommand(words)
+    if (!cmd || cmd.kind === "stop") return false
+    const line = (what: string): string => `${what[0].toUpperCase()}${what.slice(1)}.`
+    const first = (): void => { if (!t.spoke) mark("first audio") }
+    let wheelAt = 0
+    const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
+    const early = cmd.kind === "scroll" || cmd.kind === "open" ? this.say(t, line(cmd.what), first) : null
+    let r: { what: string; error: string | null } | null = null
+    try { r = await this.d.instant([words]) } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${cmd.what} failed: ${String(e?.message ?? e).slice(0, 160)}`)
+    } finally { unwheel() }
+    await early
+    if (!r) return false
+    mark(r.error ? "refused" : "pressed")
+    if (r.error) await this.say(t, `I couldn't ${r.what}.`, first)
+    else if (!early) await this.say(t, line(r.what), first)
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
+    t.words = ""
+    if (this.turn === t) this.turn = null
+    return true
   }
 
   /** The agent's answer to `t.words`, said sentence by sentence as it is written. */
@@ -982,6 +1040,19 @@ export class ClaudeVoiceSession {
    *  still go with the next turn. */
   private async say(t: Turn, line: string, first?: () => void, filler = false): Promise<void> {
     await this.floorFree(t)
+    if (t.ac.signal.aborted || this.ended) return
+    // One line at a time: an action line said now (#3437) and a turn's
+    // line take turns, sentence by sentence.
+    const before = this.voiceFree
+    let free!: () => void
+    this.voiceFree = new Promise((r) => { free = r })
+    try {
+      await before
+      await this.sayAlone(t, line, first, filler)
+    } finally { free() }
+  }
+
+  private async sayAlone(t: Turn, line: string, first: (() => void) | undefined, filler: boolean): Promise<void> {
     if (t.ac.signal.aborted || this.ended) return
     let odd: Buffer | null = null
     // The line's words go to the orb just before its first audio, so the

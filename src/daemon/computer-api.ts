@@ -116,8 +116,9 @@ export interface ComputerDeps {
   open(target: string): Promise<{ opened: string | null; error: string | null }>
   press(step: Extract<Parameters<TeachDeps["act"]>[0], { action: "click" | "type" | "key" | "keys" | "hover" | "hold" }>): Promise<ActResult>
   log(msg: string): void
-  /** The pointer's line, to be said aloud if a voice talk is live (#3397). */
-  speak?(agentId: string, line: string): void
+  /** The pointer's line, to be said aloud if a voice talk is live (#3397).
+   *  True when it is being said now, word for word (#3437). */
+  speak?(agentId: string, line: string): boolean | void
   now?(): number
   /** The app in front, when it can be told. */
   frontApp?(): Promise<string | null>
@@ -232,17 +233,24 @@ export function matchesOf(target: string, items: ComputerItem[]): Array<{ id: nu
 const nameOf = (c: { label: string; shown?: string }) => (/\p{L}/u.test(c.label) ? c.label : c.shown ?? c.label)
 
 /** Says the pointer's line only inside a live voice talk, and never over
- *  speech (#3397): an open live talk with this agent says it at its next
- *  pause, else talk mode says it when nothing else is being said. */
+ *  speech (#3397). A Claude voice talk says it now, word for word, while
+ *  the pointer moves (#3437): true, so the result can tell the agent it
+ *  was said. Another live talk says it at its next pause, else talk mode
+ *  says it when nothing else is being said. */
 export function speakPointed(agentId: string, line: string, voice: {
-  talks(): { agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean }[]
+  talks(): { agentId: string; relay: (message: string, done: (said: boolean) => void) => boolean; sayNow?: (line: string) => boolean }[]
   talkMode(agentId: string, line: string): boolean
-}): void {
+}): boolean {
   const live = voice.talks().find((t) => t.agentId === agentId)
-  if (!live) { voice.talkMode(agentId, line); return }
+  if (!live) { voice.talkMode(agentId, line); return false }
+  if (live.sayNow?.(line)) return true
   live.relay("[Pointer] You are pointing at something on their screen, with this line beside the pointer:\n" + line +
     "\nWhen there is room, say that line in its own language. Skip it if you already said it.", () => {})
+  return false
 }
+
+/** On a point result whose line the live talk is saying now (#3437). */
+const SPOKEN_NOTE = "This line is being said aloud now: do not say it again."
 
 export interface DeskDeps {
   displays(): Promise<Display[]>
@@ -695,8 +703,8 @@ export async function handleComputer(
     const p = deps.pointer(agentId)
     p.moveTo(given, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || target)
-    if (text) deps.speak?.(agentId, text)
-    return done({ pointed: { rect: given } }, { ...waited, overlayMs: now() - t1 })
+    const spoken = !!text && deps.speak?.(agentId, text) === true
+    return done({ pointed: { rect: given }, ...(spoken ? { spoken: SPOKEN_NOTE } : {}) }, { ...waited, overlayMs: now() - t1 })
   }
   const until = action === "scroll" && typeof body.until === "string" ? body.until.trim().slice(0, 300) : ""
   const scrollCtx = { excluded, refuse, off, done, now, drop, changed, settle }
@@ -816,8 +824,8 @@ export async function handleComputer(
     const p = deps.pointer(agentId)
     p.moveTo(rect, { highlight: true, ...(style ? { style } : {}) })
     p.say(text || name)
-    if (text) deps.speak?.(agentId, text)
-    return done({ pointed: { label: name, rect, at: center(rect) } }, { ...timings, overlayMs: now() - t2 })
+    const spoken = !!text && deps.speak?.(agentId, text) === true
+    return done({ pointed: { label: name, rect, at: center(rect) }, ...(spoken ? { spoken: SPOKEN_NOTE } : {}) }, { ...timings, overlayMs: now() - t2 })
   }
   if (action === "scroll") {
     if (until) return scrollUntil(deps, { ...scrollCtx, until, step: text || "down", over: rect })

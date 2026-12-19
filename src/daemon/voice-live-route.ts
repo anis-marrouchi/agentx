@@ -31,6 +31,8 @@ interface LiveSession {
   readonly agent?: string
   readonly open?: boolean
   relay?(message: string, done?: (said: boolean) => void): boolean
+  /** Claude voice only (#3437): an action's line said now, with no model turn. */
+  sayNow?(line: string): boolean
   /** Claude voice only (#3075): another agent joins or leaves the talk. */
   addGuest?(guest: VoiceGuest): boolean
   removeGuest?(agent: string): boolean
@@ -50,6 +52,8 @@ export interface OpenTalk {
   agentId: string
   /** True when the talk takes it; `done` then says whether it was said. */
   relay: (message: string, done: (said: boolean) => void) => boolean
+  /** Says an action's line now, word for word (#3437); absent: relay only. */
+  sayNow?: (line: string) => boolean
 }
 
 export const VOICE_LIVE_PATH = "/voice/live"
@@ -146,7 +150,7 @@ export function attachVoiceLive(server: Server, deps: {
       const out: OpenTalk[] = []
       for (const s of sessions) {
         if (s.open === false || !s.agent || !s.relay) continue
-        out.push({ agentId: s.agent, relay: (m, done) => s.relay!(m, done) })
+        out.push({ agentId: s.agent, relay: (m, done) => s.relay!(m, done), ...(s.sayNow ? { sayNow: (l: string) => s.sayNow!(l) } : {}) })
       }
       return out
     },

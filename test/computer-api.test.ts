@@ -101,6 +101,23 @@ describe("POST /computer (#2955)", () => {
     expect(talkMode).toEqual(["devops-agent: Here"])
   })
 
+  it("speakPointed says the line now in a talk that can, and the point result says so (#3437)", async () => {
+    const now: string[] = []
+    const relayed: string[] = []
+    const voice = {
+      talks: () => [{ agentId: "coder-agent", relay: (m: string) => { relayed.push(m); return true }, sayNow: (l: string) => { now.push(l); return true } }],
+      talkMode: () => true,
+    }
+    expect(speakPointed("coder-agent", "Files changed is here", voice)).toBe(true)
+    expect(now).toEqual(["Files changed is here"])
+    expect(relayed).toEqual([])
+    const s = setup({ speak: (id, line) => speakPointed(id, line, voice) })
+    const r = await s.call({ action: "point", target: "people", text: "Your team is here" })
+    expect(r.body).toMatchObject({ ok: true, spoken: expect.stringContaining("do not say it again") })
+    const quiet = await s.call({ action: "point", target: "people" })
+    expect(quiet.body).not.toHaveProperty("spoken")
+  })
+
   it("point with a rect skips the read: the fastest path", async () => {
     const s = setup()
     const r = await s.call({ action: "point", rect: { x: 1, y: 2, width: 3, height: 4 }, text: "here" })
