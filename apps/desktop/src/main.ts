@@ -19,6 +19,7 @@ import { callLive, setupOrbLive } from "./orb-live.js"
 import { hideOrb, isOrbContents, orbVisible, sendToOrb, setupOrb, showOrb, showOrbState, whenOrbLoaded } from "./orb-window.js"
 import { nodeDefault, note, orbAgents, setupOrbVoice, voiceBusy } from "./orb-voice.js"
 import { orbClosed, setupOrbCalls } from "./orb-calls.js"
+import { orbTextAlwaysOf } from "./orb-flow.js"
 import { applyGlobalKey, askForGlobalKey, globalKeyMode, KEY_LABEL, stopGlobalKey } from "./global-key.js"
 import { isWayland, talkModeLine } from "./talk-key.js"
 import { buildLine, readBuildInfo } from "./build-info.js"
@@ -309,6 +310,27 @@ async function pollDaemon(): Promise<void> {
   if (changed) refreshTray()
 }
 
+/** "Always show the orb's text" (#3576): the daemon's voice.orbTextAlways,
+ *  set in Settings › Voice. Off (the default): the words show on hover. */
+let orbTextAlways = false
+let orbTextFailed = false
+async function readOrbText(): Promise<void> {
+  try {
+    const r = await fetch(`${DAEMON.url}/voice/settings`, { signal: AbortSignal.timeout(3_000) })
+    if (!r.ok) throw new Error(`voice settings answered ${r.status}`)
+    const next = orbTextAlwaysOf(await r.json())
+    orbTextFailed = false
+    if (next === null || next === orbTextAlways) return
+    orbTextAlways = next
+    log(`orb: words ${next ? "always shown" : "shown on hover"} (voice.orbTextAlways)`)
+    sendToOrb("orb:text-always", next)
+  } catch (err) {
+    // Logged once per outage; the orb keeps what it had.
+    if (!orbTextFailed) log("orb: could not read voice.orbTextAlways; keeping the last value", err)
+    orbTextFailed = true
+  }
+}
+
 const BUSY_LABEL = { start: "starting", stop: "stopping", restart: "restarting when idle" } as const
 
 /** Restart waits for running tasks, but still restarts the daemon: ask first. */
@@ -511,6 +533,7 @@ if (!app.requestSingleInstanceLock()) {
         live: callLive,
       })
       ipcMain.handle("orb:sounds", (e) => isOrbContents(e.sender) && settings.orbSounds)
+      ipcMain.handle("orb:text-always", (e) => isOrbContents(e.sender) && orbTextAlways)
       // #2721: the agent's name on the pill (or a right-click on the orb)
       // opens the same list as the tray's "Orb talks to"; the pick is the
       // orbAgent setting, so the next talk goes to it.
@@ -537,7 +560,12 @@ if (!app.requestSingleInstanceLock()) {
       }
       createTray(RESOURCES, trayActions, trayState())
       void pollDaemon()
-      setInterval(() => void pollDaemon(), 5000)
+      void readOrbText()
+      setInterval(() => {
+        void pollDaemon()
+        // A change in Settings › Voice reaches a shown orb within 5 s, no restart.
+        if (orbVisible()) void readOrbText()
+      }, 5000)
       // Off: the app starts in the tray only; the window loads on first Show.
       if (settings.showOnLaunch) showWindow()
       registerDeepLink()
