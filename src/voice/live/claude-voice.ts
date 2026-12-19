@@ -271,6 +271,8 @@ interface Turn {
   opener?: boolean
   /** When the owner stopped speaking; absent on turns they did not speak. */
   speechEnd?: number
+  /** The silence that ended the turn: shorter for a screen command (#3476). */
+  silenceMs?: number
   /** Its work was handed over: once per turn. */
   handed?: boolean
 }
@@ -561,7 +563,9 @@ export class ClaudeVoiceSession {
         const ac = new AbortController()
         const words = this.d.transcribe(wavOf(ev.audio), ac.signal)
         words.catch(() => { /* the turn writes it down again */ })
-        this.early = { words, ac }
+        const early = { words, ac }
+        this.early = early
+        void this.quickEnd(early)
       } else {
         const early = ev.early ? this.early : null
         if (!early) this.early?.ac.abort()
@@ -569,6 +573,24 @@ export class ClaudeVoiceSession {
         void this.run(ev.audio, ev.level, early)
       }
     }
+  }
+
+  /** The words written down at a pause are one whole screen command
+   *  ("minimize this window"): the turn ends now, not after the rest of the
+   *  silence wait (2 s by default, turnPauseMs), so it is done within
+   *  Hakim's 2 s (#3476, 12-19). Speech after the pause keeps the wait. */
+  private async quickEnd(early: { words: Promise<string>; ac: AbortController }): Promise<void> {
+    if (!this.d.instant) return
+    const words = (await early.words.catch(() => "")).trim()
+    if (this.ended || this.early !== early || !words) return
+    const cmd = instantCommand(words)
+    if (!cmd || cmd.kind === "stop") return
+    const quiet = this.ep.quietMs
+    const end = this.ep.endNow()
+    if (!end) return
+    this.early = null
+    this.d.log(`[voice-live] ${this.id} heard a screen command at the pause: turn ended after ${quiet} ms of silence, not ${this.ep.endMs}: ${words.slice(0, 120)}`)
+    void this.run(end.audio, end.level, early, quiet)
   }
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
@@ -593,9 +615,9 @@ export class ClaudeVoiceSession {
     if (this.turn === t) this.turn = null
   }
 
-  private async run(audio: Buffer, level = 0, early: { words: Promise<string>; ac: AbortController } | null = null): Promise<void> {
+  private async run(audio: Buffer, level = 0, early: { words: Promise<string>; ac: AbortController } | null = null, silenceMs = this.ep.endMs): Promise<void> {
     const endAt = this.now()
-    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - this.ep.endMs, ...(early ? { fromPause: true } : {}) }
+    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - silenceMs, silenceMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
     const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
@@ -734,7 +756,7 @@ export class ClaudeVoiceSession {
     mark(r.error ? "refused" : "pressed")
     if (r.error) await this.say(t, `I couldn't ${r.what}.`, first)
     else if (!early) await this.say(t, line(r.what), first)
-    this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${t.silenceMs ?? this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
     t.words = ""
     if (this.turn === t) this.turn = null
     return true
@@ -853,7 +875,7 @@ export class ClaudeVoiceSession {
     }
     await chain
     if (live()) {
-      this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${t.fromPause ? " (written down during the pause)" : ""}`)
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${t.silenceMs ?? this.ep.endMs} ms of silence: ${times.join(", ")}${t.fromPause ? " (written down during the pause)" : ""}`)
       t.words = "" // answered, even if its speech failed
       this.turn = null
       this.handTheWord(t)
