@@ -181,6 +181,14 @@ export function answersUnchecked(said: string): boolean {
   return false
 }
 
+/** Words that ask how the running work stands: "which step is it on?",
+ *  "what is the run doing?", "any news?", "is it done yet?" (#3570). */
+const ASKS_ABOUT_RUN = /\b(?:steps?|doing|progress|status|updates?|news|going on|happening|how far|found|done yet|finished|still (?:working|running|going))\b/i
+
+export function asksAboutRun(words: string): boolean {
+  return ASKS_ABOUT_RUN.test(words)
+}
+
 /** Longest words kept in one log line. */
 const LOG_WORDS_MAX = 300
 /** ", wheel turned N ms after the last words", for a timings line (#3410):
@@ -309,6 +317,9 @@ export class LiveSession {
         if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
         if (!standIn) { this.told = false; this.guarded = null }
         this.ask += part
+        // A question about the run (#3570): what is held goes now, so the
+        // voice answers it with the latest step, not the one before.
+        if (!standIn && this.holdFrom && /\?\s*$/.test(words) && asksAboutRun(this.ask)) this.releaseHold("the person asked about the run")
         // The words can come after the voice's answer: wait for the rest.
         if (this.reply) this.armGuard()
       },
@@ -494,12 +505,12 @@ export class LiveSession {
     this.releaseHold()
   }
 
-  private releaseHold(): void {
+  private releaseHold(why?: string): void {
     if (!this.holdFrom) return
     if (this.holdTimer) clearInterval(this.holdTimer)
     this.holdTimer = null
     const held = this.now() - this.holdFrom
-    const answered = this.replyAt ? `answered ${this.replyAt - this.personAt}ms after the last words` : "not answered"
+    const answered = why ?? (this.replyAt ? `answered ${this.replyAt - this.personAt}ms after the last words` : "not answered")
     this.holdFrom = 0
     if (!("hold" in this.q)) return
     const n = this.q.hold(false)
