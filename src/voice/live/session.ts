@@ -76,6 +76,9 @@ export interface LiveSessionDeps {
   /** Quiet after the voice's words before a claim with no hand-over is
    *  handed over by us (CLAIM_GUARD_MS). */
   claimGuardMs?: number
+  /** After the voice's first claim with no hand-over, before we hand the
+   *  words over however long it talks on (CLAIM_EARLY_MS). */
+  claimEarlyMs?: number
   /** Passes the voice's words to the agent's running hand-over (Gemini's
    *  tell_run, #3565): read after its current step. Null: it cannot take
    *  them (another runtime, or mid-run messages are off). */
@@ -131,6 +134,11 @@ const SENTENCE_END = /[.!?…](?=\s)|\n/g
  *  answer with no hand-over is handed over by us. Qwen's own hand-over came
  *  1.9 s after the last words heard (live-8620e9b0, 12-03). */
 const CLAIM_GUARD_MS = 4_000
+/** After the voice first claims it is doing something with nothing handed
+ *  over ("I'll pass that window minimization request along"), the words go
+ *  to the agent this soon, however long the voice talks on (#3476,
+ *  live-4713c99f: its filler re-armed the 4 s guard for 31 s). */
+const CLAIM_EARLY_MS = 1_000
 /** Gemini (#3476, live-8837b613): quiet after the person's words before a
  *  whole screen command in them ("minimize this window") is done by us,
  *  not after the voice's own hand-over or the claim guard (8.4 s there).
@@ -156,6 +164,10 @@ const NARRATES = /^(?:(?:ok(?:ay)?|sure|right|alright)[,.!]?\s+)?(?:still\s+|now
 /** A narrated line that reports an outcome is an answer, not a claim:
  *  "Scrolling is done.", "Saving worked." */
 const REPORTS_RESULT = /\b(?:is|was|are|were|has been|have been)\s+(?:done|finished|complete|completed|over|ready|open|selected|saved|sent)\b|\b(?:done|finished|completed|worked|failed|succeeded)\b/i
+
+/** The voice says it is checking or doing something: a claim the guard
+ *  hands over when nothing else was (#2796, #3476). */
+const claimed = (said: string): boolean => onlyClaims(said) || claimsAction(said)
 
 function narratesOnly(sentence: string): boolean {
   return NARRATES.test(sentence) && !REPORTS_RESULT.test(sentence)
@@ -256,6 +268,7 @@ export class LiveSession {
   private quick = ""
   private quickReset = false
   private quickTimer: ReturnType<typeof setTimeout> | null = null
+  private claimTimer: ReturnType<typeof setTimeout> | null = null
   /** The task the guard handed over for the person's last words, and its
    *  answer once told (#3568: Gemini handed the same words over 44 s
    *  later). Cleared when the person speaks again or the task fails. */
@@ -326,8 +339,8 @@ export class LiveSession {
         // The voice already answered something real: these words are new.
         // An unchecked answer waits for its question, as a claim does. Read
         // before `told` resets: a told result is checked (live-75e994f9).
-        if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
-        if (!standIn) { this.told = false; this.guarded = null }
+        if (this.reply && !claimed(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
+        if (!standIn) { this.told = false; this.guarded = null; this.clearClaim() }
         this.ask += part
         if (!standIn && d.gemini && d.instant) this.armQuick(words)
         // A question about the run (#3570): what is held goes now, so the
@@ -337,11 +350,18 @@ export class LiveSession {
         if (this.reply) this.armGuard()
       },
       voiceSpeech: (words) => {
-        this.quickReset = true
+        // The voice talking over the person mid-command does not cut their words (live-4713c99f).
+        if (this.now() - this.lastHeardAt >= HEARING_MS) this.quickReset = true
         this.said += words
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
         this.armGuard()
+        if (!this.claimTimer && !this.delegated && this.ask.trim() && claimed(this.reply)) {
+          this.claimTimer = setTimeout(() => {
+            this.claimTimer = null
+            if (!this.delegated && claimed(this.reply)) this.guard()
+          }, this.d.claimEarlyMs ?? CLAIM_EARLY_MS)
+        }
       },
       delegation: (t) => {
         this.handed++
@@ -351,6 +371,7 @@ export class LiveSession {
         // Qwen handed it over itself: nothing for the guard to do.
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
+        this.clearClaim()
         // The voice took the words: the short path must not do them again.
         this.dropQuick()
         // The guard already handed these words over: answer from its task.
@@ -457,6 +478,11 @@ export class LiveSession {
     this.guardTimer = null
   }
 
+  private clearClaim(): void {
+    if (this.claimTimer) clearTimeout(this.claimTimer)
+    this.claimTimer = null
+  }
+
   /** The voice went quiet after its answer. When that answer only said it
    *  is checking and Qwen handed nothing over, the person's words go to the
    *  agent from here, so the question is never lost (#2796). */
@@ -466,7 +492,7 @@ export class LiveSession {
     this.replyOpen = false
     if (!this.reply.trim()) return
     const unchecked = this.uncheckedReply()
-    if (!unchecked && !onlyClaims(this.reply)) {
+    if (!unchecked && !claimed(this.reply)) {
       // The voice answered by itself (a greeting, a result told).
       this.ask = ""; this.reply = ""; this.delegated = false
       return
@@ -855,6 +881,7 @@ export class LiveSession {
     if (this.ended) return
     this.ended = true
     this.clearGuard()
+    this.clearClaim()
     this.dropQuick()
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearInterval(this.holdTimer)

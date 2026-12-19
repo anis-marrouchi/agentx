@@ -38,9 +38,11 @@ function clean(text: string): string {
     .replace(LEAD_IN, "").replace(TAIL, "")
 }
 
-/** A spoken lead-in and tail around the command itself. */
-const LEAD_IN = /^(?:(?:so|okay|ok)\s+)?(?:i want you to|i'd like you to|i need you to|can you|could you|would you|will you)\s+/u
-const TAIL = /\s+(?:(?:that )?i(?:'ve| have)(?: got)? open(?: in front of me)?|in front of me)$/u
+/** A spoken lead-in and tail around the command itself. Acknowledgements
+ *  and "let's" before it, hedges after it: "Okay, great. Okay, let's
+ *  minimize this window probably." (#3476, live-4713c99f). */
+const LEAD_IN = /^(?:(?:so|okay|ok|great|good|alright|all right|yes|yeah|well|perfect|nice|cool|thanks|thank you|and|then|d'accord|bon|bien|parfait)\s+)*(?:(?:i want you to|i'd like you to|i need you to|can you|could you|would you|will you|let's|let us|go ahead and)\s+)?/u
+const TAIL = /\s+(?:(?:that )?i(?:'ve| have)(?: got)? open(?: in front of me)?|in front of me|probably|maybe|perhaps|i think|i guess|then|too|as well|if you can|if you could|right away)$/u
 
 /** One whole request: any of the phrasings, nothing before or after. */
 const whole = (...ps: string[]) => new RegExp(`^(?:${ps.join("|")})$`, "u")

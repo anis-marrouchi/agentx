@@ -500,6 +500,29 @@ describe("a Gemini live talk", () => {
     expect(text).not.toContain("handed over by the session")
   })
 
+  it("#3476 live-4713c99f: a claim with nothing handed over goes to the agent 1 s after it, however long the voice talks on", async () => {
+    let made!: FakeGemini
+    const asked: string[] = [], logs: string[] = []
+    const s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+      ask: async (_a, m) => { asked.push(m); return "Done." }, claimEarlyMs: 60,
+      ws: (u, h) => (made = new FakeGemini(u, h)),
+    })
+    expect(await s.start()).toBe(true)
+    says(made, "u1", "user", "What is the build status on main?")
+    says(made, "m1", "model", "Sure... I'll pass that request along.")
+    // The voice talks on: each line re-arms the 4 s quiet guard, not this one.
+    for (let i = 0; i < 4; i++) { await wait(30); says(made, `m${i + 2}`, "model", "Still keeping an eye on that for you.") }
+    await wait(30)
+    expect(asked).toEqual(["What is the build status on main?"])
+    expect(logs.join("\n")).toMatch(/handed over by the session: What is the build status on main\?/)
+    // Gemini hands the same words over late: not run again.
+    made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "build status on main" } })
+    await wait(30)
+    expect(asked).toHaveLength(1)
+    s.stop("close_requested")
+  })
+
   it("#3533: a stated result kept as a turn with nothing handed over is flagged in the turn log", async () => {
     let made!: FakeGemini
     const logs: string[] = []
@@ -592,6 +615,23 @@ describe("a Gemini live talk", () => {
       expect(t.seen).toEqual([["close this window"]])
       expect(t.orb.events).toContainEqual({ type: "flush" })
       expect(t.logs.join("\n")).toMatch(/task guard-1 done: the voice's filler cut, \d+ms of it queued/)
+      t.s.stop("close_requested")
+    })
+
+    it("live-4713c99f: \"Okay, great. Okay, let's minimize this window probably.\" is done at once, the voice talking over it", async () => {
+      const t = await talk()
+      t.user("Okay, great.")
+      t.user(" Okay, let's")
+      t.user(" minimize")
+      // The voice's earlier answer is still being told while the person speaks.
+      says(t.made(), "m1", "model", "Yeah, the newest version is already running.")
+      t.user(" this window")
+      await wait(650)
+      t.user(" probably.")
+      await wait(650)
+      expect(t.seen).toEqual([["Okay, great. Okay, let's minimize this window"]])
+      expect(t.asked).toEqual([])
+      expect(t.logs.join("\n")).toMatch(/heard a screen command: task guard-1/)
       t.s.stop("close_requested")
     })
 
