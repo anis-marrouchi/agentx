@@ -23,6 +23,8 @@ import { startsComputerCall, startsToolCall } from "@/voice/first-line"
 import { onWheelTurned } from "@/computer-use/wheel"
 import { stepLabelOf } from "@/voice/step-label"
 import { ProgressFeed, WAITING_STEP_MS } from "@/voice/live/work-progress"
+import { redactSecrets } from "@/agents/memory-trust"
+import { withoutPaths } from "@/voice/sentences"
 import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 
 /** A talk on /voice/live, whichever engine runs it. */
@@ -35,7 +37,33 @@ export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
  *  every step streamed, stopped with the talk. The whole answer comes back
  *  at the end, as Gemini takes it. */
 export function workAsStream(work: NonNullable<ClaudeVoiceRuns["work"]>): NonNullable<LiveSessionDeps["askStream"]> {
-  return (agent, message, on, signal) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal)
+  // Gemini hears what each step acted on and found (#3565).
+  return (agent, message, on, signal) => work(agent, message, () => on.onTool(), undefined, on.onProgress, signal, true)
+}
+
+/** What another run's end is called in a talk (#3565), by its channel. */
+const RUN_KINDS: Record<string, string> = {
+  cron: "a scheduled job", a2a: "a hand-off from another agent", workflow: "a workflow step",
+  github: "a GitHub task", gitlab: "a GitLab task", telegram: "a Telegram reply", whatsapp: "a WhatsApp reply",
+  discord: "a Discord reply", slack: "a Slack reply", app: "a phone app reply", dashboard: "a Hub chat reply",
+}
+const RUN_ERROR_MAX = 100
+
+/** One short line for the voice when another of the owner's runs ends
+ *  during a Gemini talk (#3565), or null when it is not news: the talk's
+ *  own work (its result comes as the hand-over's answer), another voice
+ *  talk, a cut-in, an agent this node does not have. */
+export function otherRunLine(cfg: DaemonConfig, e: { agentId: string; channel: string; chatId: string; durationMs: number; error?: string; interrupted?: boolean; stopped?: boolean }): string | null {
+  if (e.channel === "voice" || e.interrupted || !cfg.agents[e.agentId]) return null
+  const name = cfg.agents[e.agentId]?.name || e.agentId
+  const job = e.channel === "cron" ? e.chatId.replace(/^cron:/, "") : ""
+  const kind = job && /^[\w-]{1,40}$/.test(job) ? `the scheduled job ${job}` : RUN_KINDS[e.channel] ?? "a run"
+  const s = Math.max(1, Math.round(e.durationMs / 1000))
+  const took = s < 120 ? `${s} s` : `${Math.round(s / 60)} min`
+  if (e.stopped) return `${name} stopped ${kind} after ${took}.`
+  if (!e.error) return `${name} finished ${kind} in ${took}.`
+  const why = withoutPaths(redactSecrets(e.error)).replace(/\s+/g, " ").trim()
+  return `${name} failed ${kind} after ${took}: ${why.length > RUN_ERROR_MAX ? why.slice(0, RUN_ERROR_MAX - 1) + "…" : why}.`
 }
 
 /** A provider's key as this daemon has it loaded (#2859); tests swap it. */
@@ -192,6 +220,10 @@ export function liveSessionFactory(o: {
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
   memory?: (agent: string, query: string) => string
+  /** The voice's words for the agent's running hand-over (#3565). */
+  tellRun?: LiveSessionDeps["tellRun"]
+  /** The owner's other runs ending, one line each (#3565). */
+  otherRuns?: LiveSessionDeps["otherRuns"]
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
@@ -232,6 +264,9 @@ export function liveSessionFactory(o: {
       // as Claude voice's hand-overs do, so a voice turn left over in the
       // talk chat cannot hold it in the queue (#3524: 126 s, then lost).
       ...(o.claude ? { askStream: gemini && o.claude.work ? workAsStream(o.claude.work) : o.claude.ask } : {}),
+      // Two-way with the running work, and the owner's other runs (#3565).
+      ...(gemini && o.tellRun ? { tellRun: o.tellRun } : {}),
+      ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(chat ? { record: chat.record } : {}),
       ...(o.deliver ? { deliver: o.deliver } : {}),
       ...(o.instant ? { instant: async (words: string[]) => {
@@ -317,9 +352,9 @@ export function claudeVoiceRuns(o: {
     },
     // Work a talk model handed over (#2902): the agent's own model, at its
     // own effort, in its own chat. Not stopped by a cut-in.
-    work: async (agent, brief, onStep, onMark, onProgress, signal) => {
+    work: async (agent, brief, onStep, onMark, onProgress, signal, detail) => {
       // Its steps as they land, said by the voice while it works (#3476).
-      const feed = onProgress ? new ProgressFeed(onProgress) : null
+      const feed = onProgress ? new ProgressFeed(onProgress, { detail }) : null
       // Still queued behind an earlier run: say so, as a real step (#3524).
       let started = false
       const waiting = onProgress ? setTimeout(() => { if (!started) onProgress({ kind: "waiting" }) }, WAITING_STEP_MS) : undefined

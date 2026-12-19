@@ -46,7 +46,10 @@ export const GEMINI_TOOL_RULES =
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
   "While a hand_over call has not returned, keep calling task_news: each answer is the agent's newest steps as it works. " +
   "Tell the user each one in a few words, then call task_news again. " +
-  "The user always comes first: when they speak, stop telling steps and answer them, then go back to task_news."
+  "The user always comes first: when they speak, stop telling steps and answer them, then go back to task_news. " +
+  "Each update starts with the time it reached you. When the user asks what is going on, what the agent did or found, or what you received and when, " +
+  "call received and answer only from it, with its times: never guess or invent a step, a result or a time it does not show. " +
+  "To ask the running work a question or give it a new instruction while it works, call tell_run; its answer comes back as news."
 
 const OPEN_MS = 10_000
 /** Silence sent while the mic is quiet: 250 ms of 16 kHz PCM16 every 250 ms
@@ -58,6 +61,13 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 const NEWS_WAIT_MS = 12_000
 /** A task_news answer while the person has the floor (#3510). */
 export const HELD_NEWS = "The user is talking: answer them first. The agent's updates are kept for your next task_news call."
+/** Updates kept for the received tool (#3565), and how many it gives back. */
+const RECEIVED_KEPT = 200
+const RECEIVED_SHOWN = 40
+/** Longest one update in the received tool's answer. */
+const RECEIVED_LINE_MAX = 400
+/** The received tool's answer when nothing came in yet. */
+export const NOTHING_RECEIVED = "Nothing has reached you from the agent in this talk yet."
 /** Steps of running work said one by one in a task_news answer (#3476);
  *  older ones are summed up in one line with their counts, never dropped (#3510). */
 const STEPS_KEPT = 6
@@ -74,7 +84,24 @@ const TOOLS = [
     description: "Hear what the agent sent since: more of a result, or a message for the user.",
     parameters: { type: "object", properties: {} },
   },
+  {
+    type: "function", name: "received",
+    description: "Everything the agent sent you in this talk, oldest first, each with the time it reached you: its steps, what each found, results and other runs that finished. " +
+      "Answer what is going on, what was done or found, and what you received and when only from this.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    type: "function", name: "tell_run",
+    description: "Pass a question or a new instruction to the work running now (handed over with hand_over). It reads it after its current step; its answer comes back as news.",
+    parameters: { type: "object", properties: { message: { type: "string", description: "The question or instruction, in full." } }, required: ["message"] },
+  },
 ]
+
+/** A time of day as the voice says it: 14:05:09, local time. */
+export function clockOf(at: number): string {
+  const d = new Date(at)
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":")
+}
 
 export class GeminiLive {
   readonly label = "Gemini Live"
@@ -94,7 +121,10 @@ export class GeminiLive {
   private calls = new Set<string>()
   /** Words for the voice with no call to answer; task_news reads them.
    *  Steps of running work (#3476) are marked, so older ones can be summed up. */
-  private news: Array<{ text: string; step?: boolean }> = []
+  private news: Array<{ text: string; step?: boolean; at?: number }> = []
+  /** Every update the voice was given in this talk, with its time (#3565):
+   *  the received tool answers from it, so the voice never invents one. */
+  private received: Array<{ at: number; text: string }> = []
   /** A task_news call waiting for news. */
   private newsCall: { id: string; timer: ReturnType<typeof setTimeout> } | null = null
   /** The person has the floor (#3510): results and news wait, so the voice
@@ -174,6 +204,7 @@ export class GeminiLive {
     if (!this.calls.has(callId)) { this.addNews(content); return }
     if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content }); return }
     this.calls.delete(callId)
+    this.keep(`Result of the work: ${content}`)
     this.send({ event_type: "function_result", call_id: callId, name: "hand_over", is_error: false, result: content })
   }
 
@@ -184,7 +215,8 @@ export class GeminiLive {
   /** A step of running work (#3476): news at once, answering a waiting
    *  task_news call unless the person has the floor. */
   sendProgress(content: string): void {
-    this.news.push({ text: content, step: true })
+    this.news.push({ text: content, step: true, at: this.now() })
+    this.keep(content)
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
   }
 
@@ -298,6 +330,24 @@ export class GeminiLive {
 
   private call(id: string, name: string, args: unknown): void {
     if (!id) return
+    if (name === "received") {
+      const shown = this.received.slice(-RECEIVED_SHOWN)
+      const skipped = this.received.length - shown.length
+      const result = shown.length
+        ? `${skipped ? `(${skipped} earlier updates not shown.) ` : ""}${shown.map((r) => `[${clockOf(r.at)}] ${r.text}`).join("\n")}\nNow: ${clockOf(this.now())}.`
+        : NOTHING_RECEIVED
+      this.send({ event_type: "function_result", call_id: id, name, is_error: false, result })
+      return
+    }
+    if (name === "tell_run") {
+      const a = typeof args === "string" ? parse(args) ?? { message: args } : (args ?? {}) as Record<string, unknown>
+      const message = String((a as any).message ?? "").trim()
+      const answer = (r: string) => this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: r })
+      if (!message) { answer("Say what to tell the run."); return }
+      if (!this.on.toRun) { answer("The running work cannot take messages in this talk."); return }
+      this.on.toRun(message).then(answer, () => answer("Could not reach the running work."))
+      return
+    }
     if (name === "task_news") {
       if (this.news.length && !this.held) { this.answerNews(id); return }
       if (this.newsCall) this.answerNews(this.newsCall.id)
@@ -315,8 +365,16 @@ export class GeminiLive {
     this.on.delegation?.(d)
   }
 
+  /** Keeps one update for the received tool, with its time. */
+  private keep(text: string): void {
+    const t = text.length > RECEIVED_LINE_MAX ? text.slice(0, RECEIVED_LINE_MAX - 1) + "…" : text
+    this.received.push({ at: this.now(), text: t })
+    if (this.received.length > RECEIVED_KEPT) this.received.splice(0, this.received.length - RECEIVED_KEPT)
+  }
+
   private addNews(content: string): void {
-    this.news.push({ text: content })
+    this.news.push({ text: content, at: this.now() })
+    this.keep(content)
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
   }
 
@@ -364,19 +422,24 @@ export class GeminiLive {
 /** The news as one answer. Past the newest STEPS_KEPT steps, the older
  *  ones are summed up in one line with their counts: every step is still
  *  told, but a long hold does not become a long recital (#3510). */
-export function newsText(news: Array<{ text: string; step?: boolean }>): string {
+export function newsText(news: Array<{ text: string; step?: boolean; at?: number }>): string {
   const steps = news.filter((n) => n.step)
   const old = new Set(steps.slice(0, Math.max(0, steps.length - STEPS_KEPT)))
-  if (!old.size) return news.map((n) => n.text).join(" ")
+  // Each update opens with the time it came (#3565).
+  const said = (n: { text: string; at?: number }) => (n.at != null ? `[${clockOf(n.at)}] ${n.text}` : n.text)
+  if (!old.size) return news.map(said).join(" ")
   const counts = new Map<string, number>()
   for (const n of old) {
-    const line = n.text.replace(/[.\s]+$/, "")
+    // Summed up by their label: what each acted on and found stays in `received` (#3565).
+    const text = n.text.replace(/[.\s]+$/, "")
+    const label = text.split(/: | \(| returned/)[0]!
+    const line = / did not work/.test(text) && !/ did not work/.test(label) ? `${label} did not work` : label
     counts.set(line, (counts.get(line) ?? 0) + 1)
   }
   const summary = `Earlier steps: ${[...counts].map(([line, n]) => (n > 1 ? `${line} (${n} times)` : line)).join("; ")}.`
   const out: string[] = []
   for (const n of news) {
-    if (!old.has(n)) out.push(n.text)
+    if (!old.has(n)) out.push(said(n))
     else if (!out.includes(summary)) out.push(summary)
   }
   return out.join(" ")

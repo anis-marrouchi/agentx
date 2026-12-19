@@ -214,8 +214,9 @@ export interface ClaudeVoiceDeps {
    *  takes, in plain words, while it runs, `onMark` the steps its timings
    *  line reports (#3410), `onProgress` each step started or finished and
    *  the text it wrote before a step, to say while it works (#3476).
-   *  `signal` stops it (a Gemini talk's task limit or end, #3524). */
-  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void, signal?: AbortSignal) => Promise<string>
+   *  `signal` stops it (a Gemini talk's task limit or end, #3524).
+   *  `detail`: its steps say what they acted on and found (Gemini, #3565). */
+  work?: (agent: string, brief: string, onStep?: (doing: string) => void, onMark?: (mark: WorkMark) => void, onProgress?: (p: WorkProgress) => void, signal?: AbortSignal, detail?: boolean) => Promise<string>
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */

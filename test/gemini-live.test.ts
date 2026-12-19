@@ -62,7 +62,7 @@ const cfg = (voice?: unknown) => daemonConfigSchema.parse({
 const onGemini = cfg({ jobs: { live: { provider: "gemini" } } })
 
 describe("Gemini Live client", () => {
-  it("opens Live Interactions with the key in the header only, Duplex 1, a 16 kHz mic and two tools", async () => {
+  it("opens Live Interactions with the key in the header only, Duplex 1, a 16 kHz mic and its four tools", async () => {
     let made!: FakeGemini
     const g = new GeminiLive({ ...GCFG, instructions: "You are Coder." }, {}, (u, h) => (made = new FakeGemini(u, h)))
     await g.open()
@@ -78,7 +78,7 @@ describe("Gemini Live client", () => {
     expect(create.generation_config.speech_config).toEqual([{ voice: "Fola" }])
     expect((made as any).binaryType).toBe("arraybuffer")
     expect(create.system_instruction).toContain("You are Coder.")
-    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "task_news"])
+    expect(create.tools.map((t: any) => t.name)).toEqual(["hand_over", "task_news", "received", "tell_run"])
     g.close()
     expect(made.of("interaction.disconnect")).toHaveLength(1)
   })
@@ -186,12 +186,12 @@ describe("Gemini Live client", () => {
     g.sendResult("c1", "One needs review.")
     g.sendCommentary("Build is green.")
     made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
-    expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n1", name: "task_news", result: "One needs review. Build is green." })
+    expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n1", name: "task_news", result: expect.stringMatching(/^\[\d\d:\d\d:\d\d\] One needs review\. \[\d\d:\d\d:\d\d\] Build is green\.$/) })
     // A task_news call with nothing waiting is answered when news comes.
     made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
     expect(made.of("function_result").some((e) => e.call_id === "n2")).toBe(false)
     g.sendText("The deploy finished.")
-    expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: "The deploy finished." })
+    expect(made.of("function_result").at(-1)).toMatchObject({ call_id: "n2", result: expect.stringMatching(/^\[\d\d:\d\d:\d\d\] The deploy finished\.$/) })
     g.close()
   })
 

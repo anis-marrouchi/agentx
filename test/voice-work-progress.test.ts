@@ -10,6 +10,9 @@ import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { claudeVoiceRuns } from "../src/daemon/voice-live-wiring"
 import type { WsLike } from "../src/voice/live/qwen-live"
 
+/** A task_news answer without the time each update opens with (#3565). */
+const untimed = (s: unknown) => String(s ?? "").replace(/\[\d\d:\d\d:\d\d\] /g, "")
+
 // #3476 (Anis 12-17: "the stream of the agent response while it's acting"):
 // handed-over work streams each step to the live voice as it lands, on
 // Gemini Live and on Claude voice mode.
@@ -147,11 +150,12 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     await g.open()
     made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
     g.sendProgress("Reading a web page.")
-    expect(made.results("n1")[0]).toMatchObject({ name: "task_news", result: "Reading a web page." })
+    expect(made.results("n1")[0]).toMatchObject({ name: "task_news" })
+    expect(untimed(made.results("n1")[0].result)).toBe("Reading a web page.")
     for (let i = 1; i <= 9; i++) g.sendProgress(`Step ${i}.`)
     g.sendCommentary("More of the answer.")
     made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
-    expect(made.results("n2")[0].result).toBe("Earlier steps: Step 1; Step 2; Step 3. Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
+    expect(untimed(made.results("n2")[0].result)).toBe("Earlier steps: Step 1; Step 2; Step 3. Step 4. Step 5. Step 6. Step 7. Step 8. Step 9. More of the answer.")
     expect(GEMINI_TOOL_RULES).toMatch(/keep calling task_news/)
     g.close()
   })
@@ -175,11 +179,11 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     made.emit({ event_type: "output.audio.append", data: Buffer.alloc(480_000).toString("base64") })
     made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
     on.onProgress!({ kind: "step", doing: "Using the browser" })
-    expect(made.results("n1")[0]?.result).toBe("Using the browser.")
+    expect(untimed(made.results("n1")[0]?.result)).toBe("Using the browser.")
     // A finished screen action's safe result reaches Gemini as its line.
     on.onProgress!({ kind: "done", doing: "Using the screen", failed: false, said: "Clicked New game" })
     made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
-    expect(made.results("n2")[0]?.result).toBe("Clicked New game.")
+    expect(untimed(made.results("n2")[0]?.result)).toBe("Clicked New game.")
     expect(logs.some((l) => /task c1 step \+\d+ms: start "Using the browser"/.test(l))).toBe(true)
     // A step that went fine is logged, not sent; a failed one is sent.
     made.emit({ event_type: "function_call", call_id: "n3", name: "task_news", arguments: {} })
@@ -187,7 +191,7 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     expect(made.results("n3")).toHaveLength(0)
     expect(logs.some((l) => /task c1 step \+\d+ms: done "Using the browser"/.test(l))).toBe(true)
     on.onProgress!({ kind: "done", doing: "Reading a web page", failed: true })
-    expect(made.results("n3")[0]?.result).toBe("Reading a web page did not work.")
+    expect(untimed(made.results("n3")[0]?.result)).toBe("Reading a web page did not work.")
     finish("The game is open.")
     await wait(10)
     s.stop("close_requested")
@@ -229,7 +233,7 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     t += 1_000
     await wait(150)
     // Every held update goes: the steps as news, the answer as its call's result.
-    expect(made.results("n1")[0]?.result).toBe("Running a command. Reading a file. Running a command did not work.")
+    expect(untimed(made.results("n1")[0]?.result)).toBe("Running a command. Reading a file. Running a command did not work.")
     expect(made.results("c1")[0]?.result).toContain("The build is green.")
     expect(logs.some((l) => /held 3 step\(s\) and 1 other update\(s\) \d+ms while the person spoke \(answered \d+ms after the last words\), now sent/.test(l))).toBe(true)
     s.stop("close_requested")
@@ -253,7 +257,7 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     on.onProgress!({ kind: "step", doing: "Running a command" })
     t += 8_001
     await wait(150)
-    expect(made.results("n1")[0]?.result).toBe("Running a command.")
+    expect(untimed(made.results("n1")[0]?.result)).toBe("Running a command.")
     s.stop("close_requested")
   })
 
