@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.455.0](https://github.com/anis-marrouchi/agentx/compare/v0.454.0...v0.455.0) (2026-12-19)
+
+
+### Features
+
+* **voice:** Gemini Live hears what each step did and found, with times; received and tell_run tools; other runs ([#3565](https://github.com/anis-marrouchi/agentx/issues/3565)) ([#3566](https://github.com/anis-marrouchi/agentx/issues/3566)) ([f3e3600](https://github.com/anis-marrouchi/agentx/commit/f3e3600f27ebb815438d69b9ebd739ddc73cac07))
+
 ## [0.454.0](https://github.com/anis-marrouchi/agentx/compare/v0.453.3...v0.454.0) (2026-12-19)
 
 
