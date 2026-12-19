@@ -131,7 +131,7 @@ const SENTENCE_END = /[.!?…](?=\s)|\n/g
  *  answer with no hand-over is handed over by us. Qwen's own hand-over came
  *  1.9 s after the last words heard (live-8620e9b0, 12-03). */
 const CLAIM_GUARD_MS = 4_000
-/** Gemini (#3476, live-8837b613): quiet after the person's words before a
+/** Gemini and Qwen (#3476, live-8837b613): quiet after the person's words before a
  *  whole screen command in them ("minimize this window") is done by us,
  *  not after the voice's own hand-over or the claim guard (8.4 s there).
  *  Hakim's 2 s target (12-19) gives the end of speech about 0.5 s; the
@@ -251,8 +251,8 @@ export class LiveSession {
   private told = false
   private guardTimer: ReturnType<typeof setTimeout> | null = null
   private guardNo = 0
-  /** The person's words since the voice last spoke, for the short path on
-   *  Gemini (#3476); a new set starts after the voice's words. */
+  /** The person's words since the voice last spoke, for the short path
+   *  (#3476); a new set starts after the voice's words. */
   private quick = ""
   private quickReset = false
   private quickTimer: ReturnType<typeof setTimeout> | null = null
@@ -329,7 +329,8 @@ export class LiveSession {
         if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
         if (!standIn) { this.told = false; this.guarded = null }
         this.ask += part
-        if (!standIn && d.gemini && d.instant) this.armQuick(words)
+        // Both engines send the person's words as they come (#3476).
+        if (!standIn && d.instant) this.armQuick(words)
         // A question about the run (#3570): what is held goes now, so the
         // voice answers it with the latest step, not the one before.
         if (!standIn && this.holdFrom && /\?\s*$/.test(words) && asksAboutRun(this.ask)) this.releaseHold("the person asked about the run")

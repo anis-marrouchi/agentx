@@ -536,6 +536,44 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("instant scroll down"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, first audio \d+ ms, pressed \d+ ms/)
   })
 
+  describe("#3476: a whole screen command ends the turn at the pause, not after the 2 s silence wait", () => {
+    it("is done at the 0.6 s pause; the rest of the quiet makes no second turn", async () => {
+      const pressed: string[][] = []
+      const asked: string[] = []
+      const { s, orb, logs } = session({
+        transcribe: async () => "Minimize this window.",
+        ask: async (_a, m) => { asked.push(m); return "" },
+        instant: async (words) => { pressed.push(words); return { what: "minimize the window", error: null } },
+        endpointer: {},
+      })
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(700, QUIET)]))
+      await until(() => pressed.length === 1)
+      expect(pressed).toEqual([["Minimize this window."]])
+      expect(logs.join("\n")).toMatch(/heard a screen command at the pause: turn ended after \d+ ms of silence, not 2000/)
+      orb.mic(ms(2000, QUIET))
+      await tick(); await tick()
+      expect(pressed).toHaveLength(1)
+      expect(asked).toEqual([])
+    })
+
+    it("other words keep the whole silence wait", async () => {
+      const asked: string[] = []
+      const { s, orb } = session({
+        transcribe: async () => "what is on my list",
+        ask: async (_a, m) => { asked.push(m); return "" },
+        instant: async () => null,
+        endpointer: {},
+      })
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(700, QUIET)]))
+      await tick(); await tick(); await tick()
+      expect(asked).toEqual([])
+      orb.mic(ms(1400, QUIET))
+      await until(() => asked.length === 1)
+    })
+  })
+
   it("a key is said once pressed; a refused one says so; one the agent may not press goes to the talk model (#3410)", async () => {
     const run = async (r: { what: string; error: string | null } | null) => {
       const asked: string[] = []

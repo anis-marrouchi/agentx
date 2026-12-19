@@ -136,6 +136,19 @@ export class Endpointer {
     return out
   }
 
+  /** Ends the turn now, when a "pause" was given and no speech came after
+   *  it: its words are a whole short command, so the rest of the silence
+   *  wait is not needed (#3476). Null otherwise. */
+  endNow(): Extract<EndpointEvent, { type: "end" }> | null {
+    if (!this.inSpeech || !this.paused) return null
+    return this.finish()
+  }
+
+  /** The quiet since the last speech in the turn under way. */
+  get quietMs(): number {
+    return this.below * FRAME_MS
+  }
+
   /** The loudest microphone level heard while the voice played, since the last call. */
   takePlayPeak(): PlayPeak | null {
     const p = this.playPeak
@@ -255,6 +268,10 @@ export class Endpointer {
       this.paused = true
       return { type: "pause", audio: Buffer.concat(this.frames) }
     }
+    return this.finish()
+  }
+
+  private finish(): Extract<EndpointEvent, { type: "end" }> | null {
     const early = this.paused
     this.paused = false
     const audio = Buffer.concat(this.frames)

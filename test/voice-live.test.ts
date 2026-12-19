@@ -66,7 +66,7 @@ const dirs: string[] = []
 function usage() { const d = mkdtempSync(join(tmpdir(), "live-usage-")); dirs.push(d); return new LiveUsageStore(join(d, "u.jsonl")) }
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }) })
 
-function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number } = {}) {
+function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?: (a: string, m: string, s: AbortSignal) => Promise<string>; askStream?: LiveSessionDeps["askStream"]; taskLimitMs?: number; claimGuardMs?: number; deliver?: LiveSessionDeps["deliver"]; idleEndMs?: number; instant?: LiveSessionDeps["instant"] } = {}) {
   const orb = new FakeOrb()
   const logs: string[] = []
   let qwen!: FakeQwen
@@ -78,6 +78,7 @@ function session(opts: { auto?: ConstructorParameters<typeof FakeQwen>[2]; ask?:
     claimGuardMs: opts.claimGuardMs ?? 20,
     ...(opts.askStream ? { askStream: opts.askStream } : {}),
     ...(opts.deliver ? { deliver: opts.deliver, idleEndMs: opts.idleEndMs } : {}),
+    ...(opts.instant ? { instant: opts.instant } : {}),
     ws: (url, headers) => (qwen = new FakeQwen(url, headers, opts.auto ?? "ok")),
   })
   return { s, orb, logs, store, get qwen() { return qwen } }
@@ -1015,6 +1016,47 @@ describe("a delegation's context (Live sends an object)", () => {
     })
     await tick(); await tick()
     expect(asked).toEqual(["Count open issues on KSI-INT\n\nThe user said: How many open issues on KSI-INT?"])
+    t.s.stop("close_requested")
+  })
+})
+
+describe("#3476: Qwen Live does a screen command in the person's words at once", () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const talk = async () => {
+    const asked: string[] = [], seen: string[][] = []
+    const t = session({
+      ask: async (_a, m) => { asked.push(m); return "Agent answer." },
+      claimGuardMs: 4_000,
+      instant: async (words) => { seen.push(words); return words.some((w) => /minimi[sz]e/i.test(w)) ? "Done: minimize the window." : null },
+    })
+    await t.s.start()
+    const heard = (w: string) => t.qwen.emit({ type: "session.input_transcript.delta", delta: w })
+    return { ...t, asked, seen, heard }
+  }
+
+  it("is done 0.5 s after the last words with no hand-over, and sent to Qwen", async () => {
+    const t = await talk()
+    for (const w of ["Can you", " minimize the current", " window?"]) t.heard(w)
+    await wait(650)
+    expect(t.seen).toEqual([["Can you minimize the current window?"]])
+    // Sent once the person has the floor no more (0.8 s of quiet, HEARING_MS).
+    await wait(400)
+    expect(JSON.stringify(t.qwen.sent)).toContain("Done: minimize the window.")
+    expect(t.logs.join("\n")).toMatch(/heard a screen command: task guard-1 handed over by the session \d+ms after the last words/)
+    // Qwen hands the same words over late: answered, not run again.
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Minimize the current window" })
+    await wait(20)
+    expect(t.logs.join("\n")).toMatch(/task d1 not run: task guard-1 already took the same words \(answered\)/)
+    expect(t.seen).toHaveLength(1)
+    expect(t.asked).toEqual([])
+    t.s.stop("close_requested")
+  })
+
+  it("leaves other words to the voice", async () => {
+    const t = await talk()
+    t.heard("how many issues are open?")
+    await wait(650)
+    expect(t.seen).toEqual([])
     t.s.stop("close_requested")
   })
 })
