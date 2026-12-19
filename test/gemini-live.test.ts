@@ -539,6 +539,59 @@ describe("a Gemini live talk", () => {
     s.stop("close_requested")
   })
 
+  describe("#3476 live-8837b613: a screen command in the person's words is done at once", () => {
+    const talk = async () => {
+      let made!: FakeGemini
+      const asked: string[] = [], seen: string[][] = [], logs: string[] = []
+      const s = new LiveSession(new FakeOrb(), {
+        gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+        ask: async (_a, m) => { asked.push(m); return "Agent answer." },
+        instant: async (words) => { seen.push(words); return words.some((w) => /minimi[sz]e/i.test(w)) ? "Done: minimize the window." : null },
+        ws: (u, h) => (made = new FakeGemini(u, h)),
+      })
+      expect(await s.start()).toBe(true)
+      const user = (text: string) => made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text })
+      return { s, made: () => made, asked, seen, logs, user }
+    }
+
+    it("is done 0.8 s after the last words with no hand-over; the open task_news call gets the result", async () => {
+      const t = await talk()
+      // Gemini is waiting on task_news while the person speaks (held).
+      t.made().emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+      for (const w of ["Now, I want you to", " just uh uh minimize", " the current window", " I have open in front of me."]) t.user(w)
+      await wait(950)
+      expect(t.seen).toEqual([["Now, I want you to just uh uh minimize the current window I have open in front of me."]])
+      expect(t.made().of("function_result").find((e) => e.call_id === "n1")?.result).toContain("Done: minimize the window.")
+      expect(t.logs.join("\n")).toMatch(/heard a screen command: task guard-1 handed over by the session \d+ms after the last words/)
+      // Gemini hands the same words over late: answered from the done task, not run again.
+      t.made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Minimize the current window" } })
+      await wait(30)
+      expect(t.made().of("function_result").find((e) => e.call_id === "c1")?.result).toContain(ALREADY_ANSWERED)
+      expect(t.seen).toHaveLength(1)
+      expect(t.asked).toEqual([])
+      t.s.stop("close_requested")
+    })
+
+    it("runs once when Gemini hands it over before the person's quiet", async () => {
+      const t = await talk()
+      t.user("minimize this window")
+      t.made().emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Minimize this window" } })
+      await wait(950)
+      expect(t.seen).toHaveLength(1)
+      expect(t.made().of("function_result").find((e) => e.call_id === "c1")?.result).toContain("Done: minimize the window.")
+      t.s.stop("close_requested")
+    })
+
+    it("leaves other words to the voice", async () => {
+      const t = await talk()
+      t.user("what's going on with the build?")
+      await wait(950)
+      expect(t.seen).toEqual([])
+      expect(t.logs.join("\n")).not.toContain("heard a screen command")
+      t.s.stop("close_requested")
+    })
+  })
+
   it("#3476: a finished answer goes back at once while Gemini is still talking, not after a 60 s hold", async () => {
     let made!: FakeGemini
     const logs: string[] = []

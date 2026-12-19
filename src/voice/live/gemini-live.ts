@@ -44,6 +44,7 @@ export class GeminiLiveError extends Error {
 export const GEMINI_TOOL_RULES =
   "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer. " +
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
+  "A short screen command (scroll, an arrow key, minimize the window) is often done as soon as the user says it, before you hand it over: call task_news at once and tell its result. " +
   "While a hand_over call has not returned, keep calling task_news: each answer is the agent's newest steps as it works. " +
   "Tell the user each one in a few words, then call task_news again. " +
   "The user always comes first: when they speak, stop telling steps and answer them, then go back to task_news. " +
@@ -126,7 +127,7 @@ export class GeminiLive {
    *  the received tool answers from it, so the voice never invents one. */
   private received: Array<{ at: number; text: string }> = []
   /** A task_news call waiting for news. */
-  private newsCall: { id: string; timer: ReturnType<typeof setTimeout> } | null = null
+  private newsCall: { id: string; timer: ReturnType<typeof setTimeout>; at: number } | null = null
   /** The person has the floor (#3510): results and news wait, so the voice
    *  answers them first. Set by the session; nothing held is dropped. */
   private held = false
@@ -355,7 +356,7 @@ export class GeminiLive {
       // held open until the hold ends could pass Gemini's 15–20 s limit.
       const timer = setTimeout(() => this.answerNews(id), NEWS_WAIT_MS)
       timer.unref?.()
-      this.newsCall = { id, timer }
+      this.newsCall = { id, timer, at: this.now() }
       return
     }
     const a = typeof args === "string" ? parse(args) ?? { task: args } : (args ?? {}) as Record<string, unknown>
@@ -379,7 +380,13 @@ export class GeminiLive {
   }
 
   private answerNews(id: string): void {
+    const askedAt = this.newsCall?.id === id ? this.newsCall.at : 0
     if (this.newsCall?.id === id) { clearTimeout(this.newsCall.timer); this.newsCall = null }
+    // How long news waited for the voice to ask for it: the last hop (#3476).
+    if (!this.held && this.news.length) {
+      const waited = this.now() - Math.min(...this.news.map((n) => n.at ?? this.now()))
+      this.on.note?.(`task_news answered with ${this.news.length} update(s), the oldest ${waited}ms old${askedAt ? `, the call waited ${this.now() - askedAt}ms` : ""}`)
+    }
     // The person has the floor: the news stays for the next call (#3510).
     const result = this.held
       ? HELD_NEWS

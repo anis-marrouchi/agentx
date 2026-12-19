@@ -18,9 +18,11 @@ export type InstantCommand =
   | { kind: "app"; name: string; what: string }
   /** The big text panel (#3415): only when one is up, else the turn goes on. */
   | { kind: "panel"; step: "bigger" | "smaller" | "close"; what: string }
+  /** The window in front (#3476): minimized and checked it left the screen. */
+  | { kind: "window"; verb: "minimize"; what: string }
 
 /** Politeness and fillers that do not change the command. */
-const FILLER = /(?<=^|\s)(please|now|again|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
+const FILLER = /(?<=^|\s)(please|now|just|uh|um|again|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
 
 function clean(text: string): string {
   return text.toLowerCase().replace(/[\u2019`]/g, "'")
@@ -29,7 +31,13 @@ function clean(text: string): string {
     .replace(/\s+/g, " ")
     .replace(FILLER, " ")
     .replace(/\s+/g, " ").trim()
+    // "I want you to minimize the window I have open in front of me" (#3476, live-8837b613).
+    .replace(LEAD_IN, "").replace(TAIL, "")
 }
+
+/** A spoken lead-in and tail around the command itself. */
+const LEAD_IN = /^(?:(?:so|okay|ok)\s+)?(?:i want you to|i'd like you to|i need you to|can you|could you|would you|will you)\s+/u
+const TAIL = /\s+(?:(?:that )?i(?:'ve| have)(?: got)? open(?: in front of me)?|in front of me)$/u
 
 /** One whole request: any of the phrasings, nothing before or after. */
 const whole = (...ps: string[]) => new RegExp(`^(?:${ps.join("|")})$`, "u")
@@ -76,10 +84,13 @@ const PANEL: Array<{ re: RegExp; step: "bigger" | "smaller" | "close" }> = [
   { re: whole("(close|hide|remove) (it|the text|the panel|the words|that)", "ferme(-le| le texte| le panneau)", "cache(-le| le texte| le panneau)", "سكرها", "سكّرها", "اخفيها", "خبيها", "نحيها"), step: "close" },
 ]
 
+/** Minimize the window in front: never close, it could lose work. */
+const WINDOW = whole("minimi[sz]e( (it|this|that|the|my))?( (current|front|active|open))?( (window|app))?", "(réduis|minimise)( (la|cette))?( fenêtre)?")
+
 const STOPS = whole("stop( it| now)?", "cancel", "halt", "enough", "arr[eê]te(z)?", "stop[ -]toi", "annule", "ça suffit", "قف", "وقف", "توقف", "بركة", "يزي", "خلاص", "حبس")
 
 /** "open github.com" / "ouvre Safari" / "افتح سفاري" → what to open. */
-const OPEN = /^(open|launch|start|go to|ouvre|ouvrir|lance|va sur|افتح|إفتح|حل|طلق)\s+(.+)$/u
+const OPEN = /^(open|launch|start|go to|switch to|bring up|focus(?: on)?|ouvre|passe à|ouvrir|lance|va sur|افتح|إفتح|حل|طلق)\s+(.+)$/u
 
 /** Apps named in Arabic script, by their usual spoken names. */
 const APP_ALIASES: Record<string, string> = { "سفاري": "Safari", "كروم": "Google Chrome", "الرسائل": "Messages", "ميساجات": "Messages", "الملاحظات": "Notes", "الخرائط": "Maps", "الحاسبة": "Calculator", "التقويم": "Calendar", "البريد": "Mail", "واتساب": "WhatsApp", "فايندر": "Finder", "الإعدادات": "System Settings" }
@@ -107,6 +118,7 @@ export function instantCommand(text: string, app: (name: string) => string | nul
   if (STOPS.test(said)) return { kind: "stop" }
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
   for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? "close the panel" : `make it ${p.step}` }
+  if (WINDOW.test(said)) return { kind: "window", verb: "minimize", what: "minimize the window" }
   for (const s of SCROLL) {
     const m = s.re.exec(said)
     if (m) {
