@@ -1272,6 +1272,25 @@ describe("Wall v2 pages (#1355)", () => {
     expect(rows.join("")).not.toContain("⚠")
   })
 
+  it("puts an open request's plan step under its status word, in the Tasks words; red when blocked (#3562)", async () => {
+    const step = (n: number, state: string) => ({ n, of: 4, name: "Release", state, agentId: "cx" })
+    const data = { ...WALL, posts: [
+      post("s1", "cx", "in_progress", { step: step(2, "working") }),
+      post("s2", "cx", "waiting_other", { step: step(3, "blocked") }),
+      post("s3", "cx", "in_progress"),
+      post("s4", "reviewer", "done", { step: step(4, "working") }),
+    ] }
+    const w = openWall({ data, hash: "#status=&view=list" })
+    await w.settle()
+    const rows = w.el("wall-list").innerHTML.split('<tr class="fl__r"').slice(1)
+    const status = (id: string) => (rows.find((r: string) => r.includes(`data-open="${id}"`)) ?? "").split('<td class="fl__st">')[1]?.split("</td>")[0] ?? ""
+    expect(status("s1")).toContain('<span class="fd-stage" title="Step 2 of 4 · Release">Step 2 of 4 · Release</span>')
+    expect(status("s2")).toContain('<span class="fd-stage is-blocked" title="Step 3 of 4 blocked · Release">Step 3 of 4 blocked · Release</span>')
+    // No plan, or a closed request: the status word alone.
+    expect(status("s3")).not.toContain("fd-stage")
+    expect(status("s4")).not.toContain("fd-stage")
+  })
+
   it("empties the Creator after a post, so a second click sends nothing", async () => {
     let answer: (v: unknown) => void = () => {}
     const pending = new Promise((r) => { answer = r })

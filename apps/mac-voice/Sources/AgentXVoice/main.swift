@@ -1258,7 +1258,8 @@ final class App: NSObject, NSApplicationDelegate {
                 cue: cue, isNew: r.isNew,
                 tint: statusMenu.color(of: r.agentID), colors: statusMenu.palette(of: r.agentID),
                 voiceOver: OpenRequests.voiceOver(name: name, r, now: now), action: action, reason: reason,
-                hub: OpenRequests.hubState(r))
+                hub: OpenRequests.hubState(r),
+                stage: OpenRequests.stage(r), stageBlocked: OpenRequests.stageBlocked(r))
         }
     }
 

@@ -41,6 +41,9 @@ final class RequestsWindow: NSPanel {
     /// The header, one row, and the padding under the last row.
     private static let headerHeight: CGFloat = 40
     private static let rowHeight: CGFloat = 52
+    /// A row with its request's step under the words (#3562).
+    private static let stageRowHeight: CGFloat = 66
+    static func height(of row: RequestsModel.Row) -> CGFloat { row.stage == nil ? rowHeight : stageRowHeight }
     private static let bottomPadding: CGFloat = 8
     /// "Close heard", and Undo after a close.
     private static let footerHeight: CGFloat = 34
@@ -166,16 +169,17 @@ final class RequestsWindow: NSPanel {
         // The agent opened has no rows left: back to every agent.
         if model.opened != nil && rows(true).isEmpty { model.opened = nil }
         let count = rows(true).count
+        let rowsHeight = rows(true).reduce(CGFloat(0)) { $0 + Self.height(of: $1) }
         let footer = count > 0 || model.undo != nil ? Self.footerHeight : 0
         var height: CGFloat
         switch model.status {
         case .loading where count == 0:
             height = Self.headerHeight + CGFloat(Self.loadingRows) * Self.rowHeight + Self.bottomPadding
         case .unreachable:
-            height = Self.headerHeight + Self.unreachableHeight + CGFloat(count) * Self.rowHeight + Self.bottomPadding + footer
+            height = Self.headerHeight + Self.unreachableHeight + rowsHeight + Self.bottomPadding + footer
         default:
             height = (count == 0 ? Self.emptyHeight
-                : Self.headerHeight + CGFloat(count) * Self.rowHeight + Self.bottomPadding) + footer
+                : Self.headerHeight + rowsHeight + Self.bottomPadding) + footer
         }
         if let open = model.expanded, rows(true).contains(where: { $0.id == open && $0.reason != nil }) {
             height += Self.reasonHeight
@@ -332,6 +336,10 @@ final class RequestsModel: ObservableObject {
         var reason: String? = nil
         /// Its state as the side menu draws it: the icon before the words.
         var hub: HubState = .idle
+        /// The plan step of the request its turn works on, in the Hub
+        /// Tasks words (#3562): a third line, red when blocked.
+        var stage: String? = nil
+        var stageBlocked = false
     }
 
     /// Where the list stands with the daemon that keeps it.
@@ -672,6 +680,13 @@ struct RequestRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if let stage = row.stage {
+                    Text(stage)
+                        .font(.ax(size:11))
+                        .foregroundStyle(row.stageBlocked ? Self.red : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             Spacer(minLength: 4)
             if (hovering || selected) && row.agent == nil {
@@ -691,7 +706,7 @@ struct RequestRow: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: RequestsWindow.height(of: row), maxHeight: RequestsWindow.height(of: row), alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(Color.primary.opacity(hovering || selected ? 0.06 : 0)))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)

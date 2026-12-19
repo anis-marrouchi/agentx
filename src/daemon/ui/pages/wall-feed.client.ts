@@ -236,6 +236,12 @@ export const WALL_FEED_SCRIPT = String.raw`
     var m = Math.max(0, Math.floor((Date.now() - p.lastMoveAt) / 60000));
     return m < 60 ? m + ' m' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d';
   }
+  /** An open request's current plan step, under its status word, in the
+   *  Tasks page's words (hub/tasks.ts stepStage, #3562); red when blocked. */
+  function fdStageHtml(p) {
+    var t = isOpen(p) ? stepStage(p.step) : '';
+    return t ? '<span class="fd-stage' + (p.step.state === 'blocked' ? ' is-blocked' : '') + '" title="' + esc(t) + '">' + esc(t) + '</span>' : '';
+  }
   function fdFlag(text) { return '<span class="fd-flag">' + fdIcon('triangle-alert') + esc(text) + '</span>'; }
   function fdCell(p, k, s) {
     if (k === 'state') {
@@ -244,7 +250,7 @@ export const WALL_FEED_SCRIPT = String.raw`
       if (forgeOpenClosed(p)) flags.push(fdFlag('Open on ' + forgeName(p.forgeState)));
       if (p.concurrent && p.concurrent.length) flags.push(fdFlag((p.concurrent[0].runs || []).length + ' runs going'));
       if (p.awaitingQa) flags.push(fdFlag('Awaiting QA'));
-      return '<td class="fl__st">' + fdStateHtml(s) + flags.join('') + '</td>';
+      return '<td class="fl__st">' + fdStateHtml(s) + fdStageHtml(p) + flags.join('') + '</td>';
     }
     if (k === 'post') {
       var ref = fdRef(p);
@@ -701,6 +707,8 @@ button.fp__mi { cursor: pointer; }
 .fl__st .fd-st { margin: 0; display: flex; white-space: nowrap; }
 .fd-flag { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: var(--ax-fs-xs); color: var(--ax-amber-ink); white-space: nowrap; }
 .fd-flag svg { width: 14px; height: 14px; flex: none; }
+.fd-stage { display: block; margin-top: 4px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ax-fs-xs); color: var(--ax-text-2); }
+.fd-stage.is-blocked { color: var(--ax-red-ink); }
 .num .fd-flag { justify-content: flex-end; }
 .fl__task { min-width: 220px; }
 .fl__task a { font-weight: 500; color: var(--ax-text); text-decoration: none; overflow-wrap: anywhere; }

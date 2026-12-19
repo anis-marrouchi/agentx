@@ -8,7 +8,9 @@
 //
 //   GET  /voice/requests
 //        {requests}: the open rows, oldest first (the order they were sent).
-//        Summaries: the question, the state, heard or not, why it failed.
+//        Summaries: the question, the state, heard or not, why it failed,
+//        and `work`: the AgentX request its turn works on, with that
+//        request's state and current plan step (#3562), or null.
 //   POST /voice/requests  {agentId, question, waiting?}
 //        A new row, thinking, or waiting behind another request for the
 //        same agent. 201 {request}. The client then asks with
@@ -42,6 +44,9 @@ import type Database from "better-sqlite3"
 import { randomBytes } from "crypto"
 import type { Reply } from "@/daemon/voice-talk-api"
 import { AppChatStore } from "@/daemon/app-chat-store"
+import type { TaskStep } from "@/hub/tasks"
+import { OPEN_STATES, type RequestStore } from "@/requests/store"
+import { stepOf, type WallDeps } from "@/daemon/wall-api"
 
 export type VoiceRequestState = "waiting" | "thinking" | "answered" | "failed"
 
@@ -65,7 +70,16 @@ export interface VoiceRequest {
   closed: boolean
   /** The phone app's conversation it ran in, if any. */
   conversationId: string | null
+  /** Its last turn's run id, once that turn started: the AgentX request
+   *  the turn works on is found by it (#3562). */
+  runId: string | null
 }
+
+/** The AgentX request a row's turn works on (#3562): its id, its state
+ *  ("in_progress", "waiting_owner", "waiting_other", "needs_attention",
+ *  "done", "declined", "dropped") and, while open, its current plan step
+ *  in the Hub's terms (src/hub/tasks.ts currentStep). */
+export interface VoiceWork { id: string; state: string; step: TaskStep | null }
 
 export const LIMITS = {
   question: 2_000,
@@ -127,6 +141,7 @@ export class VoiceRequestStore {
     // the daemon was down is one row, not two (#2502).
     if (!cols.some((c) => c.name === "client_key")) db.exec("ALTER TABLE voice_requests ADD COLUMN client_key TEXT")
     if (!cols.some((c) => c.name === "session")) db.exec("ALTER TABLE voice_requests ADD COLUMN session TEXT")
+    if (!cols.some((c) => c.name === "run_id")) db.exec("ALTER TABLE voice_requests ADD COLUMN run_id TEXT")
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS voice_requests_client_key ON voice_requests(client_key) WHERE client_key IS NOT NULL")
     this.chats = new AppChatStore(db)
     // A row kept for an upgrade waits for replayKept(), unless it is too old.
@@ -235,10 +250,12 @@ export class VoiceRequestStore {
       ORDER BY v.sent_at, v.rowid`).all(HELD_UPGRADE) as any[]).map((r) => ({ ...toRequest(r), session: r.session ?? null }))
   }
 
-  /** Its turn started: it is no longer held. */
-  started(id: string): void {
+  /** Its turn started: it is no longer held. `runId`: the turn's run,
+   *  which names the AgentX request it works on (#3562). */
+  started(id: string, runId?: string): void {
     if (!ID_RE.test(id)) return
-    this.db.prepare("UPDATE voice_requests SET held = NULL WHERE id = ?").run(id)
+    if (runId) this.db.prepare("UPDATE voice_requests SET held = NULL, run_id = ? WHERE id = ?").run(runId.slice(0, 100), id)
+    else this.db.prepare("UPDATE voice_requests SET held = NULL WHERE id = ?").run(id)
   }
 
   /** /ask answered with `status` and `body`. A 2xx without an error is an
@@ -322,6 +339,7 @@ function toRequest(r: any): VoiceRequest {
     held: r.state !== "thinking" ? null : r.held === HELD_UPGRADE ? UPGRADE_HELD_LINE : r.held ?? null,
     closed: r.closed_at != null,
     conversationId: r.conversation_id ?? null,
+    runId: r.run_id ?? null,
   }
 }
 
@@ -337,6 +355,32 @@ export interface VoiceRequestsDeps {
   /** Stop the request's turn: its agent's run in the request's phone
    *  conversation, else its voice turn. How many runs were stopped. */
   stop: (request: VoiceRequest) => number
+  /** The AgentX request a run works on (#3562), or null: none, or only a
+   *  candidate. Never throws. */
+  workOf?: (runId: string) => VoiceWork | null
+}
+
+/** The AgentX request run `runId` works on, with its state and, while
+ *  open, its plan step as the Tasks page and the Hub feed read it
+ *  (wall-api.ts stepOf). Null: no request store, no request, or a
+ *  candidate (a turn nobody follows yet). */
+export function voiceWorkOf(
+  reqs: { store: Pick<RequestStore, "byLink">; plans: WallDeps["plans"] } | null,
+  runId: string,
+): VoiceWork | null {
+  const r = reqs?.store.byLink("run", runId)
+  if (!r || r.state === "candidate") return null
+  const open = (OPEN_STATES as readonly string[]).includes(r.state)
+  return { id: r.id, state: r.state, step: open ? stepOf(r.id, reqs!.plans) : null }
+}
+
+/** Rows as GET /voice/requests lists them: each with its work (#3562). */
+function withWork(rows: VoiceRequest[], workOf: VoiceRequestsDeps["workOf"]): Array<VoiceRequest & { work: VoiceWork | null }> {
+  return rows.map((r) => {
+    let work: VoiceWork | null = null
+    if (r.runId && workOf) { try { work = workOf(r.runId) } catch { work = null } }
+    return { ...r, work }
+  })
 }
 
 export function handleVoiceRequests(
@@ -349,7 +393,7 @@ export function handleVoiceRequests(
   if (!store) return { status: 503, body: { error: "sqlite not opened" } }
 
   if (path === "/voice/requests") {
-    if (method === "GET") return { status: 200, body: { requests: store.list() } }
+    if (method === "GET") return { status: 200, body: { requests: withWork(store.list(), deps.workOf) } }
     if (method !== "POST") return { status: 405, body: { error: "GET or POST" } }
     const agentId = typeof body.agentId === "string" ? body.agentId.trim() : ""
     const question = typeof body.question === "string" ? body.question.trim() : ""

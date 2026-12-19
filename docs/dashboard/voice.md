@@ -128,6 +128,14 @@ Open it one of three ways:
 | **Done** | You have heard it | See its text again. **Listen again** in the pill plays it |
 | **Failed** | The agent could not answer | See why, under the row, with **Ask again** |
 
+**The request's stage.** When the agent opened an AgentX request for what you asked, the row follows that request, as the Hub does:
+
+- A third line shows the step its plan is on, in the words of the Hub's **Tasks** page, for example **Step 2 of 4 · Release**. A blocked step reads **Step 2 of 4 blocked · Release** in red. A request with no plan, or a closed one, has no third line.
+- Once you have heard the answer, the state word follows the request instead of saying **Done**: **Working** while it is worked on, **Waiting** while it waits on another agent, **Waiting on you** when it needs you, **Failed** when it needs attention, then **Done** (or **Cancelled**) when it closes.
+- The app reads the list from AgentX every few seconds, so the line and the word move on their own.
+
+![The open-requests list, made-up data: a heard row still Working with Step 2 of 3 under the words, and a Waiting row whose blocked step is in red](/screenshots/voice/requests-stage-light.png)
+
 These are the same words, icons and colours as the [Hub](./hub.md) side menu, so a state reads the same on the Mac and in the browser: a turning circle for **Working**, an amber **!** for **Waiting on you**, a green tick for **Done** and a red **×** for **Failed**. The turning circle stands still when **Reduce motion** is on in macOS.
 
 Picking a row also makes its agent the one you talk to next: see [Continue a conversation](#continue-a-conversation).
@@ -1737,9 +1745,11 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 6. **Mac:** ask that agent two things, and wait until both rows say **Waiting on you**. Pick one. The other still says **Waiting on you**, and the phone still shows **New**.
 7. **Terminal:** stop the daemon, then press **Command–Option–O** on the Mac. The list says **Can't reach AgentX on this Mac**. Start the daemon and choose **Try now**: the rows come back.
 8. **Mac:** in **Settings › General**, pick another **Soft sound**. It plays once; the next answer that waits plays it.
+9. **Mac:** ask an agent for work it turns into an AgentX request with a plan, and listen to the answer. Press **Command–Option–O**: the row still says **Working**, and a third line reads **Step 1 of** and the plan's length, the same words as the request's row on the Hub's **Tasks** page. When the request moves on, the line changes within a few seconds.
 
 ## If something is wrong
 
+- **A row says Done but its request is still open on the Hub, or it has no stage line:** the app links a row to a request only for questions asked after this update, and only when the agent opened the request in that turn. Older rows keep the turn's own state. Ask again to get a linked row.
 - **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or, in a talk with the orb's Claude voice, when other words come with them.
 - **The agent says it scrolled but nothing moved:** the page is at its end, or the middle of the window in front is not the part that scrolls. Click once in the part you want to scroll, or name it ("scroll down over the feed"). Without the Screen Recording permission for AgentX Helper the check cannot run, and the scroll goes where your mouse is.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.

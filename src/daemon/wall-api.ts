@@ -833,7 +833,7 @@ const EVIDENCE_MAX = 500
 
 /** A request's current plan step, its name cleaned as the plan's (#3466).
  *  Null: no plan, or the plan was closed. */
-function stepOf(requestId: string, plans: WallDeps["plans"]): TaskStep | null {
+export function stepOf(requestId: string, plans: WallDeps["plans"]): TaskStep | null {
   const plan = plans?.get(requestId)
   if (!plan || plan.state === "closed") return null
   const s = currentStep(plans!.steps(requestId))

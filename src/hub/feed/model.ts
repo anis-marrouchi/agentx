@@ -13,6 +13,7 @@ import { wsFold } from "../../daemon/ui/pages/wall-sidebar"
 import { ltRequestId, type LtTask } from "../../daemon/ui/pages/wall-tree"
 import { buildHash } from "../router"
 import { taskHash } from "../task/old-links"
+import { stepStage } from "../tasks"
 
 /** The review id (pages.ts); the old feed stays on `#status=open`. */
 export const FEED_PAGE = "feed-preview"
@@ -25,6 +26,8 @@ export const FEED_STALE_MS = 120_000
 export type FeedPost = Pick<WallPost,
   "id" | "state" | "headline" | "need" | "owner" | "project" | "lastMoveAt" | "runs" | "runMs" | "lastFailure" | "lastRun" | "result" | "blocked"
 > & {
+  /** An open request's current plan step (#3466); absent from a node too old to send it. */
+  step?: WallPost["step"]
   ownerCards?: WallOwnerCard[]
   goal?: WallPost["goal"]
   /** Set on posts read across the mesh: the node that keeps it. */
@@ -147,6 +150,11 @@ export function waitLine(p: FeedPost, now = Date.now(), nameOf: (id: string) => 
   if (p.state === "waiting_owner") return "Waits on you"
   return ""
 }
+
+/** The stage an open post is in, as the Tasks page says it (#3562):
+ *  "Step 2 of 4 · Release", "Step 2 of 4 blocked · Release". "": closed,
+ *  or no plan. */
+export const feedStage = (p: Pick<FeedPost, "state" | "step">): string => (isOpen(p) ? stepStage(p.step) : "")
 
 /** A post's Task page (#2101 T3), on the node that keeps it. */
 export const postHash = (p: Pick<FeedPost, "id" | "node">) => taskHash({ id: p.id, peer: p.node?.peer })

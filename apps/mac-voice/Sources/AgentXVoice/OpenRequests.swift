@@ -60,6 +60,9 @@ struct OpenRequests {
         /// The daemon could not be reached: the words wait here and go
         /// once AgentX answers again, oldest first (#2502).
         var awaitsDaemon = false
+        /// The AgentX request its turn works on, from the daemon (#3562):
+        /// its state and plan step. Nil: none, or not known yet.
+        var work: Work? = nil
 
         /// Thinking, but its turn has not started: it waits for room.
         var isHeld: Bool { phase == .thinking && held != nil }
@@ -263,6 +266,27 @@ struct OpenRequests {
 
     // MARK: The daemon's list
 
+    /// The AgentX request a voice turn works on (GET /voice/requests
+    /// `work`, #3562): what the Hub's Feed and Tasks show for it.
+    struct Work: Equatable {
+        /// The request's state: "in_progress", "waiting_owner",
+        /// "waiting_other", "needs_attention", "done", "declined", "dropped".
+        let state: String
+        /// Its current plan step while open; nil without a plan.
+        var step: Step? = nil
+
+        var isOpen: Bool { ["in_progress", "waiting_owner", "waiting_other", "needs_attention"].contains(state) }
+    }
+
+    /// A plan step, as src/hub/tasks.ts TaskStep: its place (1-based)
+    /// among `of` steps; `n` past `of` once every step is done.
+    struct Step: Equatable {
+        let n: Int
+        let of: Int
+        let name: String
+        let state: String
+    }
+
     /// One row of GET /voice/requests.
     struct Remote: Equatable {
         let key: String
@@ -276,6 +300,8 @@ struct OpenRequests {
         let error: String?
         /// Why its turn has not started yet, while it thinks.
         var held: String? = nil
+        /// The AgentX request its turn works on (#3562).
+        var work: Work? = nil
 
         var phase: Phase {
             switch state {
@@ -301,6 +327,8 @@ struct OpenRequests {
         for i in requests.indices {
             guard let key = requests[i].key, let theirs = byKey[key] else { continue }
             if theirs.heard { requests[i].heard = true }
+            // The request's own state and step are the daemon's, always.
+            requests[i].work = theirs.work
             // Held or not is the daemon's to say, for a row this app runs
             // too: its /ask is still open while the turn waits for room.
             if requests[i].phase == .thinking, theirs.state == "thinking" { requests[i].held = theirs.held }
@@ -319,7 +347,8 @@ struct OpenRequests {
             nextID += 1
             restore(Request(id: id, agentID: theirs.agentID, question: theirs.question, sentAt: theirs.sentAt,
                             phase: theirs.phase, since: theirs.since, heard: theirs.heard,
-                            key: theirs.key, local: false, held: theirs.state == "thinking" ? theirs.held : nil))
+                            key: theirs.key, local: false, held: theirs.state == "thinking" ? theirs.held : nil,
+                            work: theirs.work))
             joined.append(id)
         }
         return joined
@@ -456,13 +485,44 @@ struct OpenRequests {
     }
 
     /// A request's state in the Hub side menu's terms (#2101 R11): an
-    /// answer not heard waits on the owner, a heard one is done.
+    /// answer not heard waits on the owner. A heard one follows the AgentX
+    /// request its turn works on (#3562), and is done when there is none.
     static func hubState(_ r: Request) -> HubState {
         switch r.phase {
         case .waiting, .thinking: return .working
-        case .answered: return r.heard ? .done : .needs
+        case .answered: return r.heard ? (r.work.map { workState($0.state).hub } ?? .done) : .needs
         case .failed: return .failed
         }
+    }
+
+    /// An AgentX request's state, drawn and worded as the Hub Feed does
+    /// (wall-feed-model.ts fdStates): Working, Waiting on you, Waiting,
+    /// Failed, Done, Cancelled. "Waiting" (on an agent) and "Cancelled"
+    /// have no side menu state: they take the quiet one's icon.
+    static func workState(_ state: String) -> (hub: HubState, word: String) {
+        switch state {
+        case "in_progress": return (.working, HubState.working.word)
+        case "waiting_owner": return (.needs, HubState.needs.word)
+        case "waiting_other": return (.idle, "Waiting")
+        case "needs_attention": return (.failed, HubState.failed.word)
+        case "declined", "dropped": return (.idle, "Cancelled")
+        default: return (.done, HubState.done.word)
+        }
+    }
+
+    /// The stage of the request a row's turn works on, in the Hub Tasks
+    /// page's words (src/hub/tasks.ts stepStage, #3562): "Step 2 of 4 ·
+    /// Release", "Step 2 of 4 blocked · Release", "All 4 steps done". Nil:
+    /// no open request, or no plan.
+    static func stage(_ r: Request) -> String? {
+        guard let w = r.work, w.isOpen, let s = w.step, s.of > 0 else { return nil }
+        if s.n > s.of { return s.of == 1 ? "The one step is done" : "All \(s.of) steps done" }
+        return "Step \(s.n) of \(s.of)" + (s.state == "blocked" ? " blocked" : "") + (s.name.isEmpty ? "" : " · " + s.name)
+    }
+
+    /// The stage is blocked: drawn in red, as on the Hub.
+    static func stageBlocked(_ r: Request) -> Bool {
+        stage(r) != nil && r.work?.step?.state == "blocked"
     }
 
     /// The row's state, after the agent's name: the side menu's word
@@ -474,7 +534,8 @@ struct OpenRequests {
         case .waiting: return word + " · waits its turn"
         case .thinking:
             return word + " " + clock(Int(now.timeIntervalSince(r.since))) + (r.isHeld ? " · waits for room" : "")
-        case .answered, .failed: return word
+        case .answered: return r.heard ? (r.work.map { workState($0.state).word } ?? word) : word
+        case .failed: return word
         }
     }
 
@@ -489,13 +550,14 @@ struct OpenRequests {
             let s = Int(now.timeIntervalSince(r.since))
             let held = r.isHeld ? ", waiting for room on this computer" : ""
             state = word + (s < 60 ? "" : ", \(s / 60) minute\(s / 60 == 1 ? "" : "s")") + held
-        case .answered: state = r.heard ? word + ", heard" : word + ", answer not heard"
+        case .answered: state = r.heard ? (r.work.map { workState($0.state).word } ?? word) + ", heard" : word + ", answer not heard"
         case .failed: state = r.heard ? word : word + ", not seen"
         }
         let asked = flatLower(r.question)
         let s = Int(now.timeIntervalSince(r.sentAt))
         let when = s < 60 ? "Just now" : s < 3600 ? "\(s / 60) minute\(s / 60 == 1 ? "" : "s") ago" : "\(s / 3600) hour\(s / 3600 == 1 ? "" : "s") ago"
-        return "\(name). \(state). You asked: \(asked). \(when)."
+        let stageLine = Self.stage(r).map { " \($0)." } ?? ""
+        return "\(name). \(state).\(stageLine) You asked: \(asked). \(when)."
     }
 
     private static func flatLower(_ text: String) -> String {
