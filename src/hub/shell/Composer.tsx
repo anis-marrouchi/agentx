@@ -313,7 +313,7 @@ export function Composer({ agent, node, busy, onSend, onStop, pause, children }:
   const { recording, lastUrl } = recorder
 
   return (
-    <form onSubmit={submit} className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4" data-shell="composer">
+    <form onSubmit={submit} className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4" data-shell="composer" data-toast-clear>
       <div
         onDragOver={(e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault() }} onDrop={onDrop}
         className={cn(
