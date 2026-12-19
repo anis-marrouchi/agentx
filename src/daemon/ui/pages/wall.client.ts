@@ -119,6 +119,7 @@ import { ltRunIndex, ltWorkerState, ltWorkersOf, ltAddWorkers, ltWorkerHtml, ltW
 import { mtModel, mtCountWords, mtRowTitle, mtListed, mtPointerHtml, mtWorkersHtml, mtTreeHtml } from "./wall-machines"
 import { engineIconKey, engineIcon } from "./engine-icons"
 import { newSettingsHref } from "@/hub/settings/old-sections"
+import { stepStage } from "@/hub/tasks"
 import { taskFallback, taskHash, taskRedirect } from "@/hub/task/old-links"
 
 export const WALL_PAGE_SCRIPT = String.raw`
@@ -143,7 +144,7 @@ export const WALL_PAGE_SCRIPT = String.raw`
   ${injectFns({ tcCtlHtml, cfDuration, cfClock, outStamp, newSettingsHref })}
   ${injectFns({ atList, atPickerHtml, atNextHtml, atFields })}
   ${injectFns({ wsKey, wsFold, wsCopiesHtml })}
-  ${injectFns({ fdStates, fdState, fdGroupOf, fdGroupTitle, fdGroupPosts, fdExcerpt, fdInTab, fdCounts, fdClock, fdSortBy, fdPatch })}
+  ${injectFns({ fdStates, fdState, fdGroupOf, fdGroupTitle, fdGroupPosts, fdExcerpt, fdInTab, fdCounts, fdClock, fdSortBy, fdPatch, stepStage })}
   ${injectFns({ wsProject, wsLast, wsHeadHtml })}
   ${injectFns({ haFace, haPreview, hubAgentRows, haChatHref, haStateIcon, haStateIconName, haStateWord, haRowHref, haGroups, haRowHtml, haListHtml, haRailHtml, haDownHtml, haFold, haSwitchHits, haSwitchHtml, haHitCount, haChannelLabel, haRunAt, haRunStart, haRunsHtml, haRunsToday })}
   ${injectFns({ engineIconKey, engineIcon })}

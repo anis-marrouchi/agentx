@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import { fdGroupTitle, fdStates } from "../src/daemon/ui/pages/wall-feed-model"
 import {
-  FEED_PAGE, FEED_TABS, agentNames, feedFilters, feedHash, feedMatches, feedState, feedView, initials, liveRunOf, postHash, until, waitLine,
+  FEED_PAGE, FEED_TABS, agentNames, feedFilters, feedHash, feedMatches, feedStage, feedState, feedView, initials, liveRunOf, postHash, until, waitLine,
   type FeedLive, type FeedPost,
 } from "../src/hub/feed/model"
 import { FeedActionsContext, FeedEmpty, FeedRow, FeedSection, StateLabel, type FeedActions } from "../src/hub/feed/parts"
@@ -221,6 +221,24 @@ describe("the parts (shared with the List view)", () => {
     expect(sec(true, 3)).not.toContain("Show all")
     expect(sec(false, 5)).toContain('data-state="closed"')
     expect(sec(false, 5)).toMatch(/id="fd-rows-working" hidden=""/)
+  })
+  // #3562: the card says the stage an open request is in, in the Tasks
+  // page's words, red when blocked, and nothing once it is closed.
+  it("an open request's card shows its current plan step; it moves with the step", () => {
+    const step = (n: number, state = "running") => ({ n, of: 4, name: n === 2 ? "Build" : "Release", state, agentId: "coder" })
+    const at2 = { ...posts[0], step: step(2) } as FeedPost
+    expect(feedStage(at2)).toBe("Step 2 of 4 · Build")
+    const out = html(createElement(FeedRow, { post: at2, state: "working", running: true, now }))
+    expect(out).toMatch(/data-slot="feed-stage"[^>]*>Step 2 of 4 · Build</)
+    expect(out).not.toContain("text-err-ink")
+    const at3 = html(createElement(FeedRow, { post: { ...at2, step: step(3) }, state: "working", running: true, now }))
+    expect(at3).toMatch(/data-slot="feed-stage"[^>]*>Step 3 of 4 · Release</)
+    const blocked = html(createElement(FeedRow, { post: { ...at2, step: step(3, "blocked") }, state: "working", running: true, now }))
+    expect(blocked).toMatch(/data-slot="feed-stage"[^>]*text-err-ink[^>]*>Step 3 of 4 blocked · Release</)
+    // No plan, an old node, or closed: no line.
+    expect(html(createElement(FeedRow, { post: posts[0], state: "working", running: true, now }))).not.toContain("feed-stage")
+    expect(feedStage({ state: "done", step: step(2) })).toBe("")
+    expect(feedStage({ state: "in_progress", step: null })).toBe("")
   })
   it("the empty state gives an action", () => {
     expect(html(createElement(FeedEmpty, { onClear: () => {} }))).toContain(">Clear filters<")

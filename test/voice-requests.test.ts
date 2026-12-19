@@ -5,7 +5,7 @@ import path from "path"
 import type Database from "better-sqlite3"
 import { openDb, closeDb } from "../src/storage/sqlite"
 import {
-  LIMITS, RESTART_REASON, VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath, type VoiceRequest,
+  LIMITS, RESTART_REASON, VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath, voiceWorkOf, type VoiceRequest,
 } from "../src/daemon/voice-requests-api"
 import { beginPhoneThread, finishPhoneThread } from "../src/daemon/voice-phone-thread"
 import { isMeshGatedPath } from "../src/daemon/mesh-auth"
@@ -78,7 +78,45 @@ describe("VoiceRequestStore", () => {
     const src = readFileSync(path.join(__dirname, "../src/daemon/index.ts"), "utf8")
     const ask = src.slice(src.indexOf('case "POST /ask":'), src.indexOf('case "POST /mesh/task":'))
     expect(ask).toContain("onHeld: (w: { blockedBy: string[] }) => this.voiceRequests?.hold(requestId, heldLine(w.blockedBy))")
-    expect(ask).toContain("onStart: () => this.voiceRequests?.started(requestId)")
+    expect(ask).toContain("onStart: (runId: string) => this.voiceRequests?.started(requestId, runId)")
+  })
+
+  // #3562: a row names the AgentX request its turn works on, and the list
+  // says that request's state and current plan step.
+  it("keeps its turn's run id and lists the request that run works on", () => {
+    const store = new VoiceRequestStore(db, T0)
+    const r = store.create("writer", "ship the release", false, T0)
+    expect(store.get(r.id)?.runId).toBeNull()
+    store.started(r.id, "task-1")
+    expect(store.get(r.id)?.runId).toBe("task-1")
+    // Held again and started without a run id: the run stays.
+    store.started(r.id)
+    expect(store.get(r.id)?.runId).toBe("task-1")
+
+    const work = { id: "req-task-1", state: "in_progress", step: { n: 2, of: 4, name: "Release", state: "running", agentId: "writer" } }
+    const d = { ...deps(store), workOf: (run: string) => (run === "task-1" ? work : null) }
+    const listed = handleVoiceRequests(d, "GET", "/voice/requests", {}).body as { requests: Array<{ work: unknown }> }
+    expect(listed.requests[0].work).toEqual(work)
+    // A lookup that throws never breaks the list.
+    const broken = { ...deps(store), workOf: () => { throw new Error("db closed") } }
+    expect((handleVoiceRequests(broken, "GET", "/voice/requests", {}).body as any).requests[0].work).toBeNull()
+  })
+
+  it("voiceWorkOf: the request's state and plan step; none for a candidate", () => {
+    const rec = (state: string) => ({ id: "req-task-1", state }) as any
+    const plan = [
+      { idx: 1, name: "Build", state: "done", agentId: "writer" },
+      { idx: 2, name: "Release", state: "blocked", agentId: "writer" },
+    ]
+    const plans = { get: () => ({ state: "active" }), steps: () => plan, events: () => [] } as any
+    const reqs = (state: string) => ({ store: { byLink: (_k: string, ref: string) => (ref === "task-1" ? rec(state) : null) } as any, plans })
+    expect(voiceWorkOf(reqs("in_progress"), "task-1")).toEqual({
+      id: "req-task-1", state: "in_progress", step: { n: 2, of: 2, name: "Release", state: "blocked", agentId: "writer" },
+    })
+    expect(voiceWorkOf(reqs("done"), "task-1")).toEqual({ id: "req-task-1", state: "done", step: null })
+    expect(voiceWorkOf(reqs("candidate"), "task-1")).toBeNull()
+    expect(voiceWorkOf(reqs("in_progress"), "task-2")).toBeNull()
+    expect(voiceWorkOf(null, "task-1")).toBeNull()
   })
 
   it("a second request for a busy agent waits, and thinks once /ask takes it", () => {

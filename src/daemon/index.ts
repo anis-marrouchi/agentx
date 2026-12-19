@@ -378,7 +378,7 @@ import { channelNotes, NOTES_LIMITS, type ChatRef } from "@/requests/channel-not
 import { handleVoiceHistory, isVoiceHistoryPath } from "@/daemon/voice-history-api"
 import { recordVoiceSwitch } from "@/storage/voice-switches"
 import { handleVoiceThread, isVoiceThreadPath } from "@/daemon/hub-voice-thread-api"
-import { VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath } from "@/daemon/voice-requests-api"
+import { VoiceRequestStore, handleVoiceRequests, isVoiceRequestsPath, voiceWorkOf } from "@/daemon/voice-requests-api"
 import { beginPhoneThread, finishPhoneThread, VOICE_SENDER, type PhoneThread } from "@/daemon/voice-phone-thread"
 import { safeUi } from "@/daemon/app-chat-relay"
 import { toSpeakable } from "@/voice/speakable"
@@ -7256,6 +7256,8 @@ export class AgentXDaemon {
           stop: (r) => r.conversationId
             ? this.registry.cancelChatTasks(r.agentId, "app", `app:${r.conversationId}`, "stopped from the open-requests list", VOICE_SENDER)
             : this.registry.cancelChatTasks(r.agentId, "voice", `voice:${r.agentId}`, "stopped from the open-requests list"),
+          // The request the row's turn works on, in the Tasks page's terms (#3562).
+          workOf: (runId) => voiceWorkOf(this.requests, runId),
         }, req.method || "GET", path, body)
         this.json(res, reply.status, reply.body)
         return
@@ -11686,7 +11688,7 @@ export class AgentXDaemon {
               // says so, so the client shows "waiting for room", not silence.
               ...(requestId && this.voiceRequests ? {
                 onHeld: (w: { blockedBy: string[] }) => this.voiceRequests?.hold(requestId, heldLine(w.blockedBy)),
-                onStart: () => this.voiceRequests?.started(requestId),
+                onStart: (runId: string) => this.voiceRequests?.started(requestId, runId),
               } : {}),
             }, early?.onDelta, undefined, early?.onEvent)
             early?.end()

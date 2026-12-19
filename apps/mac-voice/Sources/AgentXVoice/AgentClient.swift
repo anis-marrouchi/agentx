@@ -382,12 +382,31 @@ enum AgentClient {
         let heard: Bool
         let error: String?
         let held: String?
+        /// The AgentX request its turn works on (#3562); absent from an
+        /// older daemon.
+        let work: Work?
+
+        struct Work: Decodable {
+            let state: String
+            let step: Step?
+        }
+        struct Step: Decodable {
+            let n: Int
+            let of: Int
+            let name: String
+            let state: String
+        }
 
         var remote: OpenRequests.Remote {
             OpenRequests.Remote(key: id, agentID: agentId, question: question,
                                 sentAt: Date(timeIntervalSince1970: sentAt / 1000),
                                 since: Date(timeIntervalSince1970: since / 1000),
-                                state: state, heard: heard, error: error, held: held)
+                                state: state, heard: heard, error: error, held: held,
+                                work: work.map { w in
+                                    OpenRequests.Work(state: w.state, step: w.step.map {
+                                        OpenRequests.Step(n: $0.n, of: $0.of, name: $0.name, state: $0.state)
+                                    })
+                                })
         }
     }
 

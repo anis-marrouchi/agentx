@@ -341,6 +341,49 @@ check(down.startNext(for: "pm", at: at(8)) == nil, "the third waits for the firs
 down.answered(a, at: at(9))
 check(down.startNext(for: "pm", at: at(9)) == c, "then the third goes")
 
+// #3562: a row's turn works on an AgentX request; the daemon sends its
+// state and plan step. The row shows the step in the Hub Tasks words, and
+// once the answer is heard its state word follows the request.
+var plan = OpenRequests()
+let p1 = plan.add(agentID: "pm", question: "ship the release", at: at(0))
+plan.setKey(p1, "rplan0001")
+plan.answered(p1, at: at(5))
+func work(_ state: String, _ n: Int, _ stepState: String = "working") -> OpenRequests.Work {
+    OpenRequests.Work(state: state, step: OpenRequests.Step(n: n, of: 4, name: "Release", state: stepState))
+}
+func remoteFor(_ w: OpenRequests.Work?, heard: Bool = false) -> OpenRequests.Remote {
+    OpenRequests.Remote(key: "rplan0001", agentID: "pm", question: "ship the release", sentAt: at(0), since: at(5),
+                        state: "answered", heard: heard, error: nil, work: w)
+}
+plan.sync([remoteFor(work("in_progress", 2))])
+var row = plan.request(p1)!
+check(OpenRequests.stage(row) == "Step 2 of 4 · Release", "the row shows its request's step, as Tasks words it")
+check(!OpenRequests.stageBlocked(row), "a working step is not red")
+check(OpenRequests.hubState(row) == .needs && OpenRequests.stateWords(row, now: at(9)) == "Waiting on you",
+      "an answer not heard still waits on the owner")
+check(OpenRequests.voiceOver(name: "PM", row, now: at(9)).contains("Step 2 of 4 · Release."), "VoiceOver reads the step")
+plan.heard(p1)
+row = plan.request(p1)!
+check(OpenRequests.hubState(row) == .working && OpenRequests.stateWords(row, now: at(9)) == "Working",
+      "heard, with the request still worked on: Working, not Done")
+plan.sync([remoteFor(work("in_progress", 3, "blocked"), heard: true)])
+row = plan.request(p1)!
+check(OpenRequests.stage(row) == "Step 3 of 4 blocked · Release" && OpenRequests.stageBlocked(row),
+      "the step moves with the plan; blocked is red")
+plan.sync([remoteFor(work("waiting_other", 3), heard: true)])
+check(OpenRequests.stateWords(plan.request(p1)!, now: at(9)) == "Waiting", "waiting on an agent: the Feed's word")
+plan.sync([remoteFor(work("waiting_owner", 3), heard: true)])
+check(OpenRequests.hubState(plan.request(p1)!) == .needs, "the request waits on the owner: Waiting on you")
+plan.sync([remoteFor(OpenRequests.Work(state: "done"), heard: true)])
+row = plan.request(p1)!
+check(OpenRequests.stage(row) == nil && OpenRequests.hubState(row) == .done && OpenRequests.stateWords(row, now: at(9)) == "Done",
+      "the request done: Done, no step")
+plan.sync([remoteFor(nil, heard: true)])
+check(OpenRequests.stage(plan.request(p1)!) == nil && OpenRequests.hubState(plan.request(p1)!) == .done,
+      "no request behind the turn: as before")
+plan.sync([remoteFor(OpenRequests.Work(state: "in_progress", step: OpenRequests.Step(n: 5, of: 4, name: "", state: "done")), heard: true)])
+check(OpenRequests.stage(plan.request(p1)!) == "All 4 steps done", "every step done: said as Tasks says it")
+
 if failures > 0 {
     print("\(failures) failed")
     exit(1)

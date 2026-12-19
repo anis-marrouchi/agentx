@@ -31,6 +31,9 @@ const shots = [
   { name: "wall/result-first", path: "/hub#status=", wait: "#post-req-docs-wall-done .wp__result", clipTo: "#post-req-docs-wall-done" },
   { name: "wall/result-request", path: "/hub#status=", wait: "#post-req-docs-wall-done .wp__ask", steps: [{ click: "#post-req-docs-wall-done .wp__ask summary" }, { wait: "#post-req-docs-wall-done .wp__ask[open]" }], clipTo: "#post-req-docs-wall-done" },
   { name: "wall/list", path: "/hub#status=&grp=owner&view=list", wait: ".wl__g" },
+  // #3562: an open request's plan step on the Feed card and in the List's Status cell.
+  { name: "hub-feed/stage", path: "/hub#page=feed-preview", wait: '[data-slot="feed-stage"]', clipTo: '[data-slot="feed-row"]:has([data-slot="feed-stage"])' },
+  { name: "hub-feed/stage-list", path: "/hub#status=open&view=list", wait: ".fd-stage", clipTo: ".fl__r:has(.fd-stage)" },
   // #1316: a post on its own with its thread, and the nav's own pages.
   { name: "wall/post", path: "/hub#status=&post=req-docs-wall-done", wait: "#open-req-docs-wall-done .wt li" },
   { name: "wall/task", path: "/hub#status=&post=req-docs-plan", wait: "#open-req-docs-plan .wtk__plan", clipTo: "#open-req-docs-plan" },

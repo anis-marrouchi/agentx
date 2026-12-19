@@ -22,7 +22,7 @@ import {
 } from "../ui"
 import { fdAgo, fdExcerpt } from "../../daemon/ui/pages/wall-feed-model"
 import type { WallOwnerCard } from "../../daemon/wall-api"
-import { initials, mins, postHash, stamp, stateInfo, until, waitLine, type FeedPost } from "./model"
+import { feedStage, initials, mins, postHash, stamp, stateInfo, until, waitLine, type FeedPost } from "./model"
 
 // --- What a row can do, given by the page ---
 
@@ -260,6 +260,7 @@ export function FeedRow({ post, state, running, now }: { post: FeedPost; state: 
   const wait = state === "waiting" || (state === "needs" && !cards.length) ? waitLine(post, now, a.nameOf) : ""
   const said = a.said[post.id]
   const name = a.nameOf(post.owner)
+  const stage = feedStage(post)
   return (
     <article
       data-slot="feed-row" data-key={"p:" + post.id} id={"post-" + post.id} tabIndex={0} aria-label={post.headline}
@@ -279,6 +280,11 @@ export function FeedRow({ post, state, running, now }: { post: FeedPost; state: 
         <h3 className="text-sm font-medium leading-[1.4] text-foreground [overflow-wrap:anywhere]">{post.headline}</h3>
         {text && text !== post.headline && <p className="line-clamp-2 text-[13px] leading-normal text-foreground-2 [overflow-wrap:anywhere]">{text}</p>}
         {post.copies && post.copies.length > 0 && <p className="text-xs text-muted-foreground">{post.copies.length === 1 ? "1 more copy of this task" : post.copies.length + " more copies of this task"}</p>}
+        {stage && (
+          <p data-slot="feed-stage" data-step={post.step!.state} className={cn("truncate text-xs text-muted-foreground", post.step!.state === "blocked" && "text-err-ink")} title={stage}>
+            {stage}
+          </p>
+        )}
         {wait && <p className="text-xs text-muted-foreground">{wait}</p>}
         {cards.map((c) => <OwnerCard key={c.id} post={post} card={c} now={now} />)}
         {state === "failed" && <FailLine post={post} />}
