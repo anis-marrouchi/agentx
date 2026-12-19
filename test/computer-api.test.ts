@@ -87,6 +87,17 @@ describe("POST /computer (#2955)", () => {
     expect(spoken).toEqual(["Your team is here"])
   })
 
+  it("click, scroll and open say their own line as they start (#3437)", async () => {
+    const spoken: string[] = []
+    const s = setup({ allow: true, speak: (_id, line) => { spoken.push(line); return true } })
+    const c = await s.call({ action: "click", target: "People", say: "Opening People" })
+    expect(c.body).toMatchObject({ ok: true, spoken: expect.any(String) })
+    await s.call({ action: "scroll", text: "down", say: "Scrolling down" })
+    await s.call({ action: "click", target: "People" })
+    expect(spoken).toEqual(["Opening People", "Scrolling down"])
+    expect(s.moves).toContain("say Opening People")
+  })
+
   it("speakPointed uses the agent's live talk, else talk mode (#3397)", () => {
     const relayed: string[] = []
     const talkMode: string[] = []

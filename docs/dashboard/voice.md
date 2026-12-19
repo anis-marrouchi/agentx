@@ -1547,7 +1547,7 @@ Ask an agent "show 'Meeting with Sami at 3 pm 🎉' big on my screen" and it put
 - One card shows at a time. Showing new text replaces the old one, at the same size and place unless the agent picks others.
 - Like the other marks, your clicks go through it, and it is left out of the agent's screenshots.
 
-When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent on the orb's Claude voice, the line is said at once, while the pointer moves, in the same words as the bubble; it waits only for a sentence already playing, and stops when you start speaking. On Gemini Live or Qwen Live, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent.
+When an agent points with its own line of text during a live voice talk, the line is also said aloud. In a live talk with that agent on the orb's Claude voice, the line is said at once, while the pointer moves, in the same words as the bubble; it waits only for a sentence already playing, and stops when you start speaking. On Gemini Live or Qwen Live, the voice says it at its next pause. In talk mode it is said only if nothing else is being said. With no talk open, the pointer is silent. Click, scroll, open and draw take the same kind of line (`say`): it shows in the bubble and is said as the action starts, and the result tells the agent not to say it again.
 
 ### Start a lesson from the terminal
 
