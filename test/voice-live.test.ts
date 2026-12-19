@@ -583,6 +583,31 @@ describe("a live talk", () => {
     }
     expect(all.join("\n")).not.toContain(KEY)
   })
+
+  it("#3590: a screen command in the person's words is done on Qwen with no delegation, its result told to the voice", async () => {
+    let qwen!: FakeQwen
+    const logs: string[] = [], asked: string[] = [], seen: string[][] = []
+    const s = new LiveSession(new FakeOrb(), {
+      qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l),
+      ask: async (_a, m) => { asked.push(m); return "x" },
+      instant: async (words) => { seen.push(words); return words.some((w) => /minimi[sz]e/i.test(w)) ? "Done: minimize the window." : null },
+      ws: (url, headers) => (qwen = new FakeQwen(url, headers)),
+    })
+    expect(await s.start()).toBe(true)
+    qwen.emit({ type: "session.input_transcript.delta", delta: "minimize this window" })
+    await new Promise((r) => setTimeout(r, 650))
+    expect(seen).toEqual([["minimize this window"]])
+    expect(asked).toEqual([])
+    expect(logs.join("\n")).toMatch(/heard a screen command: task guard-1 handed over by the session/)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(qwen.sent.some((e) => e.type === "session.item.create" && e.item.content[0].text === GUARD_RESULT_PREFIX + "Done: minimize the window.")).toBe(true)
+    // Qwen hands the same words over late: not run again.
+    qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Minimize this window" })
+    await tick()
+    expect(seen).toHaveLength(1)
+    expect(asked).toEqual([])
+    s.stop("close_requested")
+  })
 })
 
 describe("usage survives a restart (C4)", () => {

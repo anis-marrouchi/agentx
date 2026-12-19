@@ -536,6 +536,43 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("instant scroll down"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, first audio \d+ ms, pressed \d+ ms/)
   })
 
+  it("#3590: a screen command is pressed on the 600 ms pause, before the 2 s end; the turn says it once, no second press", async () => {
+    const pressed: string[][] = []
+    const { s, orb, said, logs } = session({
+      endpointer: { endMs: 2_000 },
+      transcribe: async () => "Minimize this window.",
+      instant: async (words) => { pressed.push(words); return { what: "minimize the window", error: null } },
+    })
+    await s.start()
+    orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)]))
+    await until(() => pressed.length === 1)
+    // Pressed on the pause: the turn has not ended, nothing is said yet.
+    expect(said).toEqual([])
+    expect(logs.join("\n")).toMatch(/instant minimize the window done at once on the pause in \d+ ms, \d+ms after the last words/)
+    orb.mic(ms(1_500, QUIET))
+    await until(() => said.length === 1)
+    expect(said).toEqual(["Minimize the window."])
+    expect(pressed).toHaveLength(1)
+  })
+
+  it("#3590: speech that goes on after the pause presses nothing on it", async () => {
+    const pressed: string[][] = []
+    let write!: (w: string) => void
+    const { s, orb } = session({
+      endpointer: { endMs: 2_000 },
+      transcribe: () => new Promise<string>((r) => { write = r }),
+      instant: async (words) => { pressed.push(words); return { what: "minimize the window", error: null } },
+    })
+    await s.start()
+    orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(700, QUIET)]))
+    await until(() => !!write)
+    orb.mic(ms(300, SPEECH)) // "… and then open Safari"
+    write("Minimize this window.")
+    await tick(); await tick()
+    expect(pressed).toEqual([])
+    s.stop("close_requested")
+  })
+
   it("a key is said once pressed; a refused one says so; one the agent may not press goes to the talk model (#3410)", async () => {
     const run = async (r: { what: string; error: string | null } | null) => {
       const asked: string[] = []

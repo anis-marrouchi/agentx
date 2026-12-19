@@ -247,6 +247,16 @@ export interface ClaudeVoiceDeps {
   instant?: (words: string[]) => Promise<{ what: string; error: string | null } | null>
 }
 
+/** Words written down on a pause, before the turn ends (#3590: and a
+ *  screen command they hold, done at once). */
+interface Early {
+  words: Promise<string>
+  ac: AbortController
+  /** When the last words were heard: the pause's silence before it. */
+  wordsAt: number
+  fired?: { words: string; result: Promise<{ what: string; error: string | null } | null>; wheelAt: () => number }
+}
+
 interface Turn {
   n: number
   /** The agent that answers this turn: the host, or a guest (#3075). */
@@ -284,7 +294,7 @@ export class ClaudeVoiceSession {
   /** Turns whose speech is still being written down. */
   private hearing = new Set<Turn>()
   /** The speech so far, being written down at a pause before its turn ends. */
-  private early: { words: Promise<string>; ac: AbortController } | null = null
+  private early: Early | null = null
   private cancelledAt = 0
   private turns = 0
   /** Turns dropped as not words, by why: for the per-talk log (#2848). */
@@ -560,8 +570,11 @@ export class ClaudeVoiceSession {
         this.early?.ac.abort()
         const ac = new AbortController()
         const words = this.d.transcribe(wavOf(ev.audio), ac.signal)
-        words.catch(() => { /* the turn writes it down again */ })
-        this.early = { words, ac }
+        const early: Early = { words, ac, wordsAt: this.now() - this.ep.pauseMs }
+        this.early = early
+        // Words first (#3590): a screen command is done on the pause, not
+        // after the turn's end silence (endMs, 2 s by default).
+        words.then((w) => this.instantOnPause(early, w), () => { /* the turn writes it down again */ })
       } else {
         const early = ev.early ? this.early : null
         if (!early) this.early?.ac.abort()
@@ -569,6 +582,30 @@ export class ClaudeVoiceSession {
         void this.run(ev.audio, ev.level, early)
       }
     }
+  }
+
+  /** The words of a pause are one whole screen command and no speech came
+   *  since (#3590): it is done now, ~600 ms after the last words, not after
+   *  the 2 s end silence. The turn that ends on this pause takes its result
+   *  (instantTurn); words carried from an earlier turn or a guest in the
+   *  talk leave it to the turn, as before. */
+  private instantOnPause(early: Early, words: string): void {
+    const said = words.trim()
+    if (!this.d.instant || this.ended || early.ac.signal.aborted || this.early !== early || !this.ep.stillPaused) return
+    const cmd = instantCommand(said)
+    if (!cmd || cmd.kind === "stop" || this.guests.size || unfinished(said)) return
+    const waiting = !!this.last && !this.last.spoke && !!this.last.words && !this.last.pass
+    if (waiting) return
+    const t0 = this.now()
+    let wheelAt = 0
+    const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
+    const result = this.d.instant([said]).then((r) => {
+      if (r) this.d.log(`[voice-live] ${this.id} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done at once on the pause in ${this.now() - t0} ms, ` +
+        `${this.now() - early.wordsAt}ms after the last words`)
+      return r
+    }).finally(unwheel)
+    result.catch(() => { /* the turn logs it */ })
+    early.fired = { words: said, result, wheelAt: () => wheelAt }
   }
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
@@ -593,7 +630,7 @@ export class ClaudeVoiceSession {
     if (this.turn === t) this.turn = null
   }
 
-  private async run(audio: Buffer, level = 0, early: { words: Promise<string>; ac: AbortController } | null = null): Promise<void> {
+  private async run(audio: Buffer, level = 0, early: Early | null = null): Promise<void> {
     const endAt = this.now()
     const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - this.ep.endMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
@@ -706,7 +743,7 @@ export class ClaudeVoiceSession {
       if (t.agent !== this.d.agent) this.d.log(`[voice-live] ${this.id} turn ${t.n} goes to ${t.agent}`)
     }
     // Only the owner's own short command, with no earlier words waiting.
-    if (t.agent === this.d.agent && t.words === heard.trim() && await this.instantTurn(t, t.words, mark, times)) return
+    if (t.agent === this.d.agent && t.words === heard.trim() && await this.instantTurn(t, t.words, mark, times, early?.fired)) return
     await this.reply(t, mark, times)
   }
 
@@ -716,17 +753,19 @@ export class ClaudeVoiceSession {
    *  while it happens (#3437); a key or an app may be refused, so its line
    *  waits for the result. False when this is no such command, or the
    *  agent may not: the turn goes on as usual. */
-  private async instantTurn(t: Turn, words: string, mark: (what: string) => void, times: string[]): Promise<boolean> {
+  private async instantTurn(t: Turn, words: string, mark: (what: string) => void, times: string[], fired?: Early["fired"]): Promise<boolean> {
     if (!this.d.instant) return false
     const cmd = instantCommand(words)
     if (!cmd || cmd.kind === "stop") return false
     const line = (what: string): string => `${what[0].toUpperCase()}${what.slice(1)}.`
     const first = (): void => { if (!t.spoke) mark("first audio") }
-    let wheelAt = 0
+    // Done on the pause already (#3590): its result is this turn's, never a second press.
+    const onPause = fired?.words === words ? fired : undefined
+    let wheelAt = onPause?.wheelAt() ?? 0
     const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
-    const early = cmd.kind === "scroll" || cmd.kind === "open" ? this.say(t, line(cmd.what), first) : null
+    const early = !onPause && (cmd.kind === "scroll" || cmd.kind === "open") ? this.say(t, line(cmd.what), first) : null
     let r: { what: string; error: string | null } | null = null
-    try { r = await this.d.instant([words]) } catch (e: any) {
+    try { r = await (onPause ? onPause.result : this.d.instant([words])) } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${cmd.what} failed: ${String(e?.message ?? e).slice(0, 160)}`)
     } finally { unwheel() }
     await early

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { mkdtempSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
@@ -57,7 +57,7 @@ class FakeGemini implements WsLike {
 }
 
 let dirs: string[] = []
-afterEach(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
+afterEach(() => { vi.useRealTimers(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
 const usage = () => { const d = mkdtempSync(join(tmpdir(), "wp-")); dirs.push(d); return new LiveUsageStore(join(d, "usage.jsonl")) }
 
 describe("ProgressFeed", () => {
@@ -212,6 +212,9 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     expect(await s.start()).toBe(true)
     made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "fix the build" } })
     await until(() => !!on)
+    // The hold ends on a timer, not a poll (#3590): time moves on the clock and the timers together.
+    vi.useFakeTimers()
+    const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
     made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
     // The person cuts in: the voice hears them first, nothing reaches it.
     made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "interim", text: "wait, what" })
@@ -224,19 +227,20 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     expect(made.results("c1")).toHaveLength(0)
     // Quiet now, but the voice has not answered yet: still held.
     t += 1_000
-    await wait(150)
+    await wait(1_000)
     expect(made.results("n1")).toHaveLength(0)
     // The voice answers the person, then stops.
     made.emit({ event_type: "output.audio.append", data: Buffer.alloc(48 * 300).toString("base64") })
     await wait(150)
     expect(made.results("c1")).toHaveLength(0)
     t += 1_000
-    await wait(150)
+    await wait(1_000)
     // Every held update goes: the steps as news, the answer as its call's result.
     expect(untimed(made.results("n1")[0]?.result)).toBe("Running a command. Reading a file. Running a command did not work.")
     expect(made.results("c1")[0]?.result).toContain("The build is green.")
     expect(logs.some((l) => /held 3 step\(s\) and 1 other update\(s\) \d+ms while the person spoke \(answered \d+ms after the last words\), now sent/.test(l))).toBe(true)
     s.stop("close_requested")
+    vi.useRealTimers()
   })
 
   it("#3570: a question about the run gets what was held as the question ends, before the voice answers it", async () => {
@@ -306,13 +310,15 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     expect(await s.start()).toBe(true)
     made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "fix the build" } })
     await until(() => !!on)
+    vi.useFakeTimers()
     made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
     made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text: "hello?" })
     on.onProgress!({ kind: "step", doing: "Running a command" })
     t += 8_001
-    await wait(150)
+    await vi.advanceTimersByTimeAsync(8_001)
     expect(untimed(made.results("n1")[0]?.result)).toBe("Running a command.")
     s.stop("close_requested")
+    vi.useRealTimers()
   })
 
   it("#3510: the talk ends while a result is held: the answer reaches the owner another way, a relayed call rings instead", async () => {

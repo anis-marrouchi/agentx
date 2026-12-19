@@ -44,13 +44,17 @@ export class GeminiLiveError extends Error {
 export const GEMINI_TOOL_RULES =
   "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer. " +
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
-  "A short screen command (scroll, an arrow key, minimize the window) is often done as soon as the user says it, before you hand it over: call task_news at once and tell its result. " +
+  "For a short screen command (minimize or close the window, open or switch to an app, scroll, an arrow key, next tab), call screen with the user's words, " +
+  "and say it is done only when its answer says so; when it answers that it is no quick screen action, call hand_over instead. " +
   "While a hand_over call has not returned, keep calling task_news: each answer is the agent's newest steps as it works. " +
   "Tell the user each one in a few words, then call task_news again. " +
   "The user always comes first: when they speak, stop telling steps and answer them, then go back to task_news. " +
   "Each update starts with the time it reached you. When the user asks what is going on, what the agent did or found, or what you received and when, " +
   "call received and answer only from it, with its times: never guess or invent a step, a result or a time it does not show. " +
   "To ask the running work a question or give it a new instruction while it works, call tell_run; its answer comes back as news."
+
+/** The screen tool's answer for words that are no quick screen action (#3590). */
+export const NOT_A_SCREEN_ACTION = "Not a quick screen action: hand it over with hand_over."
 
 const OPEN_MS = 10_000
 /** Silence sent while the mic is quiet: 250 ms of 16 kHz PCM16 every 250 ms
@@ -77,8 +81,15 @@ const TOOLS = [
   {
     type: "function", name: "hand_over",
     description: "Hand real work to the agent's own run: something to do, or a fact you do not already know from the talk or your memory. " +
-      "The run sees and acts on the user's screen (look, point, click, type, keys, open apps and pages, play games): hand every screen request over here.",
+      "The run sees and acts on the user's screen (look, point, click, type, keys, open apps and pages, play games): hand every screen request over here, except a quick screen command, which goes to screen.",
     parameters: { type: "object", properties: { task: { type: "string", description: "The user's request, in full." } }, required: ["task"] },
+  },
+  {
+    type: "function", name: "screen",
+    description: "Do a quick screen action on the user's Mac at once, with no run (#3590): minimize, close or fullscreen the window, " +
+      "open or switch to an app, scroll, press a key (back, forward, next tab, reload, arrows). Its answer comes when it is done. " +
+      "For anything else on the screen, use hand_over.",
+    parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'minimize the window', 'scroll down', 'open Safari'." } }, required: ["command"] },
   },
   {
     type: "function", name: "task_news",
@@ -347,6 +358,15 @@ export class GeminiLive {
       if (!message) { answer("Say what to tell the run."); return }
       if (!this.on.toRun) { answer("The running work cannot take messages in this talk."); return }
       this.on.toRun(message).then(answer, () => answer("Could not reach the running work."))
+      return
+    }
+    if (name === "screen") {
+      const a = typeof args === "string" ? parse(args) ?? { command: args } : (args ?? {}) as Record<string, unknown>
+      const command = String((a as any).command ?? "").trim()
+      const answer = (r: string) => this.send({ event_type: "function_result", call_id: id, name, is_error: false, result: r })
+      if (!command) { answer("Say the screen command."); return }
+      if (!this.on.screen) { answer(NOT_A_SCREEN_ACTION); return }
+      this.on.screen(command).then(answer, (e) => answer(`Could not do it: ${e instanceof Error ? e.message : String(e)}`))
       return
     }
     if (name === "task_news") {
