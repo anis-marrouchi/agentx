@@ -22,6 +22,23 @@ describe("MidTurnInbox", () => {
     expect(inbox.pending(midTurnKey("coder", "app", "chat-2"))).toBe(1)
   })
 
+  it("tells who waits on an offer the moment the run takes it, once; a withdrawn or unsubscribed one is never told (#3590)", () => {
+    const inbox = new MidTurnInbox()
+    const a = inbox.offer(KEY, "run-1", "skip the deploy", "voice")
+    const b = inbox.offer(KEY, "run-1", "and tag it", "voice")
+    const c = inbox.offer(KEY, "run-1", "never mind", "voice")
+    const told: string[] = []
+    inbox.onTaken(a.id, () => told.push("a"))
+    const off = inbox.onTaken(b.id, () => told.push("b"))
+    inbox.onTaken(c.id, () => told.push("c"))
+    off()
+    inbox.withdraw(c.id)
+    inbox.take(KEY)
+    expect(told).toEqual(["a"])
+    inbox.take(KEY)
+    expect(told).toEqual(["a"])
+  })
+
   it("drops what a run never took when its chat's run ends", () => {
     const inbox = new MidTurnInbox()
     const a = inbox.offer(KEY, "run-1", "late", "owner")

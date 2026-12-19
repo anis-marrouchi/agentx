@@ -63,6 +63,8 @@ export function midTurnChat(channel: string | undefined, chatId: string | undefi
 export class MidTurnInbox {
   private byKey = new Map<string, MidTurnEntry[]>()
   private taken = new Map<string, number>()
+  /** Who waits for an offer to be taken, by offer id. */
+  private listeners = new Map<string, Set<() => void>>()
   private seq = 0
 
   constructor(private readonly opts: { now?: () => number } = {}) {}
@@ -87,6 +89,13 @@ export class MidTurnInbox {
     const now = this.now()
     for (const e of list) this.taken.set(e.id, now)
     this.prune(now)
+    for (const e of list) {
+      const fns = this.listeners.get(e.id)
+      this.listeners.delete(e.id)
+      for (const fn of fns ?? []) {
+        try { fn() } catch { /* a listener's failure never stops the take */ }
+      }
+    }
     return list
   }
 
@@ -94,9 +103,22 @@ export class MidTurnInbox {
     return !!id && this.taken.has(id)
   }
 
+  /** Calls `fn` once, the moment the run takes this offer (#3590: pushed,
+   *  not polled). Gives back the unsubscribe. */
+  onTaken(id: string, fn: () => void): () => void {
+    const fns = this.listeners.get(id) ?? new Set()
+    fns.add(fn)
+    this.listeners.set(id, fns)
+    return () => {
+      fns.delete(fn)
+      if (!fns.size && this.listeners.get(id) === fns) this.listeners.delete(id)
+    }
+  }
+
   /** Take back an offer nobody read (#2891). True when it was already
    *  taken: the reader has it, so the caller must not run it again. */
   withdraw(id: string): boolean {
+    this.listeners.delete(id)
     if (this.taken.has(id)) return true
     for (const [key, list] of this.byKey) {
       const left = list.filter((e) => e.id !== id)
