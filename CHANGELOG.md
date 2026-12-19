@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.459.0](https://github.com/anis-marrouchi/agentx/compare/v0.458.0...v0.459.0) (2026-12-19)
+
+
+### Features
+
+* **voice:** show the Claude voice engine as Agent voice ([#3583](https://github.com/anis-marrouchi/agentx/issues/3583)) ([#3585](https://github.com/anis-marrouchi/agentx/issues/3585)) ([f08e374](https://github.com/anis-marrouchi/agentx/commit/f08e374f1523589a246de63efdd9255e021faf62))
+
+
+### Bug Fixes
+
+* **voice:** do screen commands from the person's words at once on Gemini Live ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3584](https://github.com/anis-marrouchi/agentx/issues/3584)) ([bedce67](https://github.com/anis-marrouchi/agentx/commit/bedce67cc61a9e50c29a613988c190873fc8269e))
+
 ## [0.458.0](https://github.com/anis-marrouchi/agentx/compare/v0.457.0...v0.458.0) (2026-12-19)
 
 
