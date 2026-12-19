@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import flow from "../dist/orb-flow.js"
 
-const { mdSpans, mdPlain, withSpans, livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, askedOf, RECAP_MAX, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
+const { orbTextAlwaysOf, mdSpans, mdPlain, withSpans, livePass, phrasesOf, readMs, readingOf, readingMs, newestPhrase, pageTokenOf, pickAgent, answerOf, askedOf, RECAP_MAX, LIVE_WORDS_CAP_MS, LIVE_WORDS_EVERY_MS, PHRASE_MAX, PHRASE_FLOOR_MS, PHRASE_FADE_MS, READ_WPM } = flow
 
 test("C11: one rolling pass at a time, not too often, none past the 30 s cap", () => {
   assert.equal(LIVE_WORDS_CAP_MS, 30_000)
@@ -307,4 +307,12 @@ test("#2724: the orb keeps the daemon's recap length", async () => {
   const { readFile } = await import("node:fs/promises")
   const daemon = await readFile(new URL("../../../src/daemon/assistant-recap.ts", import.meta.url), "utf8")
   assert.equal(Number(/export const RECAP_MAX = (\d+)/.exec(daemon)[1]), RECAP_MAX)
+})
+
+test("#3576: orbTextAlwaysOf reads voice.orbTextAlways from the daemon's voice settings", () => {
+  assert.equal(orbTextAlwaysOf({ general: { orbTextAlways: true } }), true)
+  assert.equal(orbTextAlwaysOf({ general: { orbTextAlways: false } }), false)
+  assert.equal(orbTextAlwaysOf({ general: {} }), null, "an older daemon: keep what the app had")
+  assert.equal(orbTextAlwaysOf({ general: { orbTextAlways: "yes" } }), null)
+  assert.equal(orbTextAlwaysOf(null), null)
 })

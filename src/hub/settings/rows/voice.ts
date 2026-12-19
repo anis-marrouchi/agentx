@@ -14,6 +14,7 @@ export const VOICE_ROWS = [
   { id: "vo-tts-model", label: "Speaking model", words: "voice tts model flash" },
   { id: "vo-tts-voice", label: "Voice", help: "Empty keeps each agent's own voice.", words: "voice tts speaker pick" },
   { id: "vo-provider", label: "Speaking voice", help: "Who speaks classic answers, narration and calls: the Mac's voices or ElevenLabs.", words: "voice provider elevenlabs system mac say tts integrations" },
+  { id: "vo-orb-text", label: "Always show the orb's text", help: "Off: the words show while you point at the orb. Calls and live talks always show.", words: "voice orb text words pill hover pin always show caption" },
   { id: "keys", label: "Service keys", help: "Kept in this machine's .env and never shown again.", words: "voice keys secret token credentials api integrations" },
   { id: "key-elevenlabs", label: "ElevenLabs", words: "elevenlabs key secret token credentials integrations" },
   { id: "key-openai", label: "OpenAI", words: "openai key secret token credentials integrations" },

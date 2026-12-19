@@ -69,6 +69,11 @@ function page(opts = {}) {
   const sample = { value: undefined }
   const ringStub = { start: () => rings.push("start"), stop: () => rings.push("stop") }
   bridge.sounds = () => Promise.resolve(true)
+  // Words on hover (#3576): only when the test gives the app's setting.
+  if (opts.textAlways !== undefined) {
+    bridge.textAlways = () => Promise.resolve(opts.textAlways)
+    bridge.onTextAlways = (cb) => (on.onTextAlways = cb)
+  }
   // The sound cues (#2626): what the page asked for, in order.
   const cues = []
   let waiting = false // what the waiting cue was last told (#2731)
@@ -1209,4 +1214,35 @@ test("#2724: the same answer sent again keeps it open", () => {
   p.els.asked.listeners.click({})
   p.on.onState({ ...answer2724, unread: 1 })
   assert.equal(p.els["asked-panel"].hidden, false)
+})
+
+test("#3576: the orb's words show while pointed at; a call and the setting show them by themselves", async () => {
+  const p = page({ textAlways: false })
+  await settle()
+  const pill = () => p.els.pill.hidden
+  p.on.onState({ state: "speaking", text: "Done, the file is saved." })
+  assert.equal(pill(), true, "an answer waits for the pointer")
+  p.els.stage.listeners.mouseenter()
+  assert.equal(pill(), false, "pointed at: the words open")
+  assert.equal(p.text(), "Done, the file is saved.")
+  p.els.stage.listeners.mouseleave()
+  assert.equal(pill(), true, "the pointer left: back to the orb")
+  p.on.onState({ state: "callback", title: "Hakim is calling" })
+  assert.equal(pill(), false, "an agent's call opens by itself")
+  p.on.onState({ state: "speaking", text: "On the call.", call: true })
+  assert.equal(pill(), false, "a call in progress stays open")
+  p.on.onState({ state: "idle" })
+  assert.equal(pill(), true, "nothing to show: hidden")
+  // Settings › Voice: "Always show the orb's text" on, live.
+  p.on.onTextAlways(true)
+  p.on.onState({ state: "speaking", text: "Pinned words." })
+  assert.equal(pill(), false, "pinned: the words open without the pointer")
+  p.on.onTextAlways(false)
+  assert.equal(pill(), true, "turned off again: hidden until pointed at")
+})
+
+test("#3576: without the app's setting (screenshots, an older app) the words stay pinned", () => {
+  const p = page()
+  p.on.onState({ state: "speaking", text: "Hello" })
+  assert.equal(p.els.pill.hidden, false)
 })

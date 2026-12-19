@@ -343,3 +343,14 @@ export function writingNote(engine: string | null, waitedMs: number): { title?: 
   if (waitedMs >= SLOW_STT_MS) return { title: "Still writing it down…", text: "If the cloud is down, this Mac does it, slower." }
   return { text: "Writing it down…" }
 }
+
+/**
+ * "Always show the orb's text" (#3576) from the daemon's voice settings
+ * (GET /voice/settings): true pins the orb's words open, false shows them
+ * only while the pointer is on the orb. Null when the daemon does not know
+ * the setting (older than #3573): the app keeps what it had.
+ */
+export function orbTextAlwaysOf(settings: unknown): boolean | null {
+  const v = (settings as { general?: { orbTextAlways?: unknown } } | null)?.general?.orbTextAlways
+  return typeof v === "boolean" ? v : null
+}

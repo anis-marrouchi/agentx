@@ -10,7 +10,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { apiFetch, apiGet } from "../api"
-import { Button } from "../ui"
+import { Button, Switch } from "../ui"
 import { Choice, SETTINGS_API, TextField, WriteNote, useWrite } from "./fields"
 import { Disclosure, ErrorLine, INPUT, PaneHeader, SettingsGroup, SettingsRow, SkeletonRows, ToneDot } from "./parts"
 import { paneDef, rowDef } from "./panes"
@@ -27,6 +27,8 @@ interface VoiceView {
     /** For desktop apps before #3463; this page reads liveEngine. */
     engine: "classic" | "qwen" | "claude"
     liveEngine: "classic" | "qwen" | "claude" | "gemini"
+    /** The orb's words always shown, or only on hover (#3576). */
+    orbTextAlways?: boolean
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
     jobs: Record<VoiceJob, JobChoice>
   }
@@ -100,6 +102,13 @@ export default function VoicePane() {
                 control={<Choice label={rowDef(PANE, "vo-provider").label} value={g.provider} options={PROVIDERS} disabled={off} className="h-8 w-[220px]" onChange={(provider) => save({ provider })} />}
               />
             </div>
+            {g.orbTextAlways !== undefined && (
+              <SettingsRow
+                pane={PANE} row="vo-orb-text"
+                control={<Switch checked={g.orbTextAlways} disabled={off} aria-label={rowDef(PANE, "vo-orb-text").label}
+                  onCheckedChange={(orbTextAlways) => void w.write("POST", "voice/settings", { general: { orbTextAlways } }, "Saved. The orb follows it within a few seconds.")} />}
+              />
+            )}
             {qwenMissing && (
               <p role="status" className="py-2.5 text-xs text-muted-foreground">
                 Qwen Live needs its key and workspace below. Until then the orb talks turn by turn.

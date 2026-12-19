@@ -124,4 +124,10 @@ contextBridge.exposeInMainWorld("agentxOrb", {
   onSounds: (cb: (on: boolean) => void) => {
     ipcRenderer.on("orb:sounds", (_e, on: boolean) => cb(on === true))
   },
+  /** "Always show the orb's text" (#3576, voice.orbTextAlways): off, the
+   *  words show only while the pointer is on the orb. Asked once, then sent on every change. */
+  textAlways: (): Promise<boolean> => ipcRenderer.invoke("orb:text-always"),
+  onTextAlways: (cb: (on: boolean) => void) => {
+    ipcRenderer.on("orb:text-always", (_e, on: boolean) => cb(on === true))
+  },
 })

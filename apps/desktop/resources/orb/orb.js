@@ -57,6 +57,13 @@
 // audio (orb:live-said); the pill shows it when that audio starts to play,
 // the hint under it. A cut-in drops the lines not yet said.
 //
+// Words on hover (#3576): the pill opens only while the pointer is on the
+// orb and goes away when it leaves; an agent call, its ring and a live talk
+// open it by themselves, so they are not missed. The daemon's
+// voice.orbTextAlways (Settings › Voice, "Always show the orb's text") pins
+// the words open, as before; the app sends it on every change. Without the
+// app (screenshots, an older app) the words stay pinned.
+//
 // Sound cues (#2626, orb-cues.js): ready once the microphone is open, sent on
 // release, waiting while "thinking" (not over a calm notice, #2731), error on
 // a failure.
@@ -79,6 +86,15 @@
   const stage = $("stage")
   const orb = $("orb")
   let shown = { state: "idle" }
+  // Words on hover (#3576): pinned shows them always; pointed is the pointer on the orb.
+  let pinned = !bridge?.textAlways
+  let pointed = false
+  let hasWords = false // the pill has something to show
+  let mustShow = false // a call, its ring or a live talk: shown without the pointer
+  /** The pill shows its words when it has some and they are pinned, pointed at or must show. */
+  function showPill() {
+    $("pill").hidden = !(hasWords || live) || !(pinned || pointed || mustShow || live)
+  }
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
   function render(s) {
@@ -107,7 +123,9 @@
     read(phrases.length ? phrases : null, { text: s.text || "", spans: s.spans }, s.voiced === true && state === "speaking")
     whole(typeof s.full === "string" && s.full.trim() !== (s.text || "").trim() ? s.full.trim() : "")
     setAsked(s.asked)
-    $("pill").hidden = !s.title && !s.text && !phrases.length && !live
+    hasWords = !!(s.title || s.text || phrases.length)
+    mustShow = state === "callback" || s.call === true
+    showPill()
     liveChrome()
     $("actions").hidden = state !== "callback"
     // An agent call in progress (#2523): Hang up stays on the pill.
@@ -994,4 +1012,22 @@
   // The tray's "Orb sounds" (#2626): asked once, then told on every change.
   bridge?.onSounds?.((yes) => cues?.enable(yes))
   bridge?.sounds?.().then((yes) => cues?.enable(yes), () => {})
+  // Words on hover (#3576): the pointer on the orb opens them, leaving puts them away.
+  const pointAt = (on) => {
+    if (pointed === on) return
+    pointed = on
+    if (pinned) return
+    showPill()
+    fit()
+  }
+  stage.addEventListener("mouseenter", () => pointAt(true))
+  stage.addEventListener("mouseleave", () => pointAt(false))
+  // "Always show the orb's text" (voice.orbTextAlways): asked once, then told on every change.
+  const pin = (yes) => {
+    pinned = yes === true
+    showPill()
+    fit()
+  }
+  bridge?.onTextAlways?.(pin)
+  bridge?.textAlways?.().then(pin, () => {})
 })()
