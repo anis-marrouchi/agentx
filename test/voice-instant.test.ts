@@ -34,6 +34,19 @@ describe("instantCommand (#3382)", () => {
     ["افتح سفاري", { kind: "app", name: "Safari" }],
     ["open the messages app", { kind: "app", name: "Messages" }],
     ["stop", { kind: "stop" }],
+    // #3476 live-8837b613: Anis's own words.
+    ["Now, I want you to just uh uh minimize the current window I have open in front of me.", { kind: "window", verb: "minimize" }],
+    ["minimize this window", { kind: "window", verb: "minimize" }],
+    ["Can you minimize it?", { kind: "window", verb: "minimize" }],
+    ["réduis la fenêtre", { kind: "window", verb: "minimize" }],
+    ["close this window", { kind: "window", verb: "close" }],
+    ["could you close the current window", { kind: "window", verb: "close" }],
+    ["ferme la fenêtre", { kind: "window", verb: "close" }],
+    ["make it full screen", { kind: "window", verb: "fullscreen" }],
+    ["full screen", { kind: "window", verb: "fullscreen" }],
+    ["mets en plein écran", { kind: "window", verb: "fullscreen" }],
+    ["could you scroll down", { kind: "scroll", text: "down 8" }],
+    ["switch to Safari", { kind: "app", name: "Safari" }],
     ["arrête", { kind: "stop" }],
     ["بركة", { kind: "stop" }],
   ])("%s", (said, want) => {
@@ -47,6 +60,9 @@ describe("instantCommand (#3382)", () => {
     "open Photoshop", // not installed
     "what is on my screen",
     "back up my files",
+    "close everything",
+    "close the tab and the window",
+    "minimize the window and open Safari",
     "",
   ])("leaves a task to the planner: %s", (said) => {
     expect(instantCommand(said, apps)).toBeNull()
@@ -139,6 +155,7 @@ describe("PresenceHost.instant (#3382)", () => {
       frontmostApp: async () => front,
       screen: { readScreen: async () => { throw new Error("unused") }, act: async (s) => { done.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } } },
       openApp: async (name) => { done.push(`app ${name}`); return { error: null } },
+      windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
     })
     return { h, done }
   }
@@ -154,6 +171,16 @@ describe("PresenceHost.instant (#3382)", () => {
     await on.h.instant("a", { kind: "key", keys: "ctrl+tab", what: "next tab" })
     await on.h.instant("a", { kind: "app", name: "Safari", what: "open Safari" })
     expect(on.done).toEqual(["key ctrl+tab", "app Safari"])
+  })
+
+  it("minimizes the window of the app in front, only for an agent allowed to act (#3476)", async () => {
+    const off = await host(false)
+    expect(await off.h.instant("a", { kind: "window", verb: "minimize", what: "minimize the window" })).toBeNull()
+    expect(off.done).toEqual([])
+    const on = await host(true, "Notes")
+    expect(await on.h.instant("a", { kind: "window", verb: "minimize", what: "minimize the window" })).toMatchObject({ error: null })
+    expect(await on.h.instant("a", { kind: "window", verb: "close", what: "close the window" })).toMatchObject({ error: null })
+    expect(on.done).toEqual(["minimize Notes", "close Notes"])
   })
 
   it("never presses a key that leaves the app or closes a window", async () => {

@@ -29,6 +29,7 @@ import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { GeminiLive, GeminiLiveError, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
+import { instantCommand } from "../instant"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
@@ -130,6 +131,12 @@ const SENTENCE_END = /[.!?…](?=\s)|\n/g
  *  answer with no hand-over is handed over by us. Qwen's own hand-over came
  *  1.9 s after the last words heard (live-8620e9b0, 12-03). */
 const CLAIM_GUARD_MS = 4_000
+/** Gemini (#3476, live-8837b613): quiet after the person's words before a
+ *  whole screen command in them ("minimize this window") is done by us,
+ *  not after the voice's own hand-over or the claim guard (8.4 s there).
+ *  Hakim's 2 s target (12-19) gives the end of speech about 0.5 s; the
+ *  words come one by one, each 0.2–0.8 s after the last (live-8837b613). */
+const QUICK_MS = 500
 /** Fewer words heard than this are not a question ("thanks", "ok"). */
 const GUARD_MIN_WORDS = 3
 /** Ids of the tasks we hand over ourselves: Qwen never made them, so their
@@ -244,6 +251,11 @@ export class LiveSession {
   private told = false
   private guardTimer: ReturnType<typeof setTimeout> | null = null
   private guardNo = 0
+  /** The person's words since the voice last spoke, for the short path on
+   *  Gemini (#3476); a new set starts after the voice's words. */
+  private quick = ""
+  private quickReset = false
+  private quickTimer: ReturnType<typeof setTimeout> | null = null
   /** The task the guard handed over for the person's last words, and its
    *  answer once told (#3568: Gemini handed the same words over 44 s
    *  later). Cleared when the person speaks again or the task fails. */
@@ -317,6 +329,7 @@ export class LiveSession {
         if (this.reply && !onlyClaims(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
         if (!standIn) { this.told = false; this.guarded = null }
         this.ask += part
+        if (!standIn && d.gemini && d.instant) this.armQuick(words)
         // A question about the run (#3570): what is held goes now, so the
         // voice answers it with the latest step, not the one before.
         if (!standIn && this.holdFrom && /\?\s*$/.test(words) && asksAboutRun(this.ask)) this.releaseHold("the person asked about the run")
@@ -324,6 +337,7 @@ export class LiveSession {
         if (this.reply) this.armGuard()
       },
       voiceSpeech: (words) => {
+        this.quickReset = true
         this.said += words
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
@@ -337,6 +351,8 @@ export class LiveSession {
         // Qwen handed it over itself: nothing for the guard to do.
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
+        // The voice took the words: the short path must not do them again.
+        this.dropQuick()
         // The guard already handed these words over: answer from its task.
         const dup = this.guarded
         if (dup) {
@@ -467,10 +483,47 @@ export class LiveSession {
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.guarded = { id }
     this.handed++
+    this.dropQuick()
     this.d.log(unchecked
       ? `[voice-live] ${this.id} unconfirmed claim: the voice stated "${clipLog(said)}" with nothing handed over or told: task ${id} handed over by the session: ${clipLog(words)}`
       : `[voice-live] ${this.id} voice said "${clipLog(said)}" and handed nothing over: task ${id} handed over by the session: ${clipLog(words)}`)
-    this.queueTask(id, words)
+    // A screen command the voice only said it would do is still done at once (#3476).
+    if (this.d.instant) void this.instantOr(id, [words], words)
+    else this.queueTask(id, words)
+  }
+
+  private armQuick(words: string): void {
+    if (this.quickReset) { this.quick = ""; this.quickReset = false }
+    this.quick += words
+    if (this.quickTimer) clearTimeout(this.quickTimer)
+    this.quickTimer = setTimeout(() => this.quickCheck(), QUICK_MS)
+  }
+
+  private dropQuick(): void {
+    if (this.quickTimer) clearTimeout(this.quickTimer)
+    this.quickTimer = null
+    this.quick = ""
+  }
+
+  /** The person went quiet and their words are one whole screen command
+   *  ("minimize the window I have open"): it is done now, not once Gemini
+   *  hands it over or the claim guard does (#3476, live-8837b613: 8.4 s to
+   *  the guard's hand-over, then a full agent turn). A later hand-over of
+   *  the same words is answered from it (#3568). */
+  private quickCheck(): void {
+    this.quickTimer = null
+    const words = this.quick.replace(/\s+/g, " ").trim()
+    if (this.ended || this.guarded || !words) return
+    const cmd = instantCommand(words)
+    if (!cmd || cmd.kind === "stop") return
+    this.quick = ""
+    this.ask = ""; this.reply = ""; this.replyOpen = false
+    this.clearGuard()
+    const id = `${GUARD_TASK}${++this.guardNo}`
+    this.guarded = { id }
+    this.handed++
+    this.d.log(`[voice-live] ${this.id} heard a screen command: task ${id} handed over by the session ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(words)}`)
+    void this.instantOr(id, [words], words)
   }
 
   /** The voice's answer states a result nobody checked: nothing handed
@@ -531,8 +584,20 @@ export class LiveSession {
       this.d.log(`[voice-live] ${this.id} task ${id} instant failed: ${e?.message ?? e}`)
     } finally { unwheel() }
     if (said === null) { this.queueTask(id, message); return }
-    this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
+    this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
+      `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
+    if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
     if (!this.ended) this.toQwen(id, said, true)
+  }
+
+  /** The person's screen command is done: what the voice is saying meanwhile
+   *  ("I'll hand that window minimization over") is stale, so the orb drops
+   *  what it has queued and the result is heard next (#3476, Hakim 12-19). */
+  private cutFiller(id: string): void {
+    const at = this.now()
+    if (this.ended || (at - this.lastAudioAt >= TALKING_MS && at >= this.playsUntil)) return
+    this.d.log(`[voice-live] ${this.id} task ${id} done: the voice's filler cut, ${Math.max(0, this.playsUntil - at)}ms of it queued`)
+    this.flushed = true; this.playsUntil = at; this.text({ type: "flush" })
   }
 
   /** A task handed over: counted at once, run after the ones before it. */
@@ -699,6 +764,9 @@ export class LiveSession {
         // Gemini takes a result without cutting itself (#3476).
         if (!("ownsFloor" in this.q)) await this.floorFree(this.parts[0].task)
         if (this.ended) break
+        // The answer to the person's own words is what the hold waits for:
+        // it goes now, not after the voice's 15 s reply hold (#3476).
+        if (this.holdFrom && this.parts[0].asResult && this.guarded?.id === this.parts[0].task) this.releaseHold("the answer to their words is ready")
         const p = this.parts.shift()!
         let content = p.content
         const sent = [p.done]
@@ -787,6 +855,7 @@ export class LiveSession {
     if (this.ended) return
     this.ended = true
     this.clearGuard()
+    this.dropQuick()
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearInterval(this.holdTimer)
     this.unOtherRuns?.()

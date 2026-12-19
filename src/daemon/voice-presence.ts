@@ -15,7 +15,8 @@ import { HELPER } from "@/computer-use/screen"
 import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import { scrollChecked } from "@/computer-use/act"
-import type { InstantCommand } from "@/voice/instant"
+import { macWindowVerb } from "@/computer-use/apps"
+import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
@@ -59,6 +60,9 @@ export interface PresenceHostDeps {
   screen?: Pick<TeachDeps, "readScreen" | "act">
   frontmostApp?: () => Promise<string | null>
   openApp?: (name: string) => Promise<{ error: string | null }>
+  /** Minimizes, closes or makes full screen the named app's front window,
+   *  checked (#3476). Null when it worked, else why not. */
+  windowVerb?: (app: string, verb: WindowVerb) => Promise<string | null>
   /** The big text panel (#3415): "bigger" resizes it with no model. */
   panel?: () => PanelHost | undefined
 }
@@ -155,7 +159,8 @@ export class PresenceHost {
   /**
    * An instant command (src/voice/instant.ts) run on this screen with no
    * seat and no model (#3382). Scroll and opening a web address change
-   * nothing, so any agent may; keys and opening an app only for an agent
+   * nothing, so any agent may; keys, opening an app and minimizing,
+   * closing or making full screen the window in front (#3476) only for an agent
    * allowed to act (`presence.allowActions`), and never a key that leaves
    * the app or closes a window. Null when this agent may not: the turn
    * goes on as usual.
@@ -176,7 +181,7 @@ export class PresenceHost {
     }
     if (cmd.kind === "panel") return null
     const look = presenceLook(agentId, this.agents()[agentId])
-    if ((cmd.kind === "key" || cmd.kind === "app") && !look.allowActions) return null
+    if ((cmd.kind === "key" || cmd.kind === "app" || cmd.kind === "window") && !look.allowActions) return null
     if (cmd.kind === "key" && (leavesApp(cmd.keys) || closesByKeys(cmd.keys))) return null
     const t0 = Date.now()
     const act = this.deps.screen?.act ?? helperAct
@@ -196,6 +201,8 @@ export class PresenceHost {
       return { error: `${off} is an excluded app`, ms: Date.now() - t0 }
     }
     const r = cmd.kind === "app" ? await (this.deps.openApp ?? openApp)(cmd.name)
+      // The app in front's own window, never the orb (#3488).
+      : cmd.kind === "window" ? { error: await (this.deps.windowVerb ?? macWindowVerb)(front, cmd.verb) }
       : cmd.kind === "key" ? await act({ action: "key", keys: cmd.keys })
       // Over the front window, checked that it moved (#3410).
       : cmd.kind === "scroll" ? { error: await scrollChecked(cmd.text, null, { act: (t, rect) => quietAct({ action: "scroll", text: t, rect }).then((x) => x.error) }) }
