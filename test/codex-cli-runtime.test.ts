@@ -102,6 +102,7 @@ process.exit(0);
     expect(args).toContain("--json")
     expect(args).toContain("--skip-git-repo-check")
     expect(args).toContain("mcp_servers.agentx.command=" + JSON.stringify(process.execPath))
+    expect(args).toContain('mcp_servers.agentx.default_tools_approval_mode="approve"')
     expect(args).not.toContain("--ask-for-approval")
     expect(args).toContain("--output-last-message")
     expect(args).toContain("--model")
