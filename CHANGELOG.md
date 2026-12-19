@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.453.3](https://github.com/anis-marrouchi/agentx/compare/v0.453.2...v0.453.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **annotate:** reset warmed when the helper goes away ([#3414](https://github.com/anis-marrouchi/agentx/issues/3414)) ([#3558](https://github.com/anis-marrouchi/agentx/issues/3558)) ([89cec26](https://github.com/anis-marrouchi/agentx/commit/89cec260402b8275ab836628148af33750988af1))
+
 ## [0.453.2](https://github.com/anis-marrouchi/agentx/compare/v0.453.1...v0.453.2) (2026-12-19)
 
 
