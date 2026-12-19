@@ -2,6 +2,14 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.454.0](https://github.com/anis-marrouchi/agentx/compare/v0.453.3...v0.454.0) (2026-12-19)
+
+
+### Features
+
+* **hub,voice:** show an open request's plan step on the Feed, List and Mac Requests window ([#3562](https://github.com/anis-marrouchi/agentx/issues/3562)) ([#3563](https://github.com/anis-marrouchi/agentx/issues/3563)) ([f6cc364](https://github.com/anis-marrouchi/agentx/commit/f6cc364ee821feb268fb0b9dcd6a5abfe0a1228b))
+* **voice:** an action's line is said while it happens on Claude voice ([#3437](https://github.com/anis-marrouchi/agentx/issues/3437), [#3410](https://github.com/anis-marrouchi/agentx/issues/3410) step 1) ([#3561](https://github.com/anis-marrouchi/agentx/issues/3561)) ([5640c83](https://github.com/anis-marrouchi/agentx/commit/5640c8331f95cb98b71b61cc19a214daee5034a9))
+
 ## [0.453.3](https://github.com/anis-marrouchi/agentx/compare/v0.453.2...v0.453.3) (2026-12-19)
 
 
