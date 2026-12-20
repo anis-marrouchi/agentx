@@ -26,6 +26,8 @@ export type InstantCommand =
   /** "Click Send" (#3476): the one control that reads it, by the computer
    *  tool's own checks (one match only, risky buttons asked first). */
   | { kind: "click"; target: string; what: string }
+  /** "What's queued" (#3612): answered from the talk's own state, no screen. */
+  | { kind: "queue"; what: string }
 
 export type WindowVerb = "minimize" | "close" | "fullscreen" | "maximize"
 
@@ -119,7 +121,23 @@ const WINDOW: { re: RegExp; verb: WindowVerb; what: string }[] = [
   { re: whole("((make|put) (it|this|the window|this window) |go |enter )?full ?screen( (it|this|the window|this window|mode))?", "(mets )?(en )?plein écran"), verb: "fullscreen", what: "make the window full screen" },
 ]
 
-const STOPS = whole("stop( it| now)?", "cancel", "halt", "enough", "arr[eê]te(z)?", "stop[ -]toi", "annule", "ça suffit", "قف", "وقف", "توقف", "بركة", "يزي", "خلاص", "حبس")
+const STOPS = whole("stop( it| now)?", "cancel", "(cancel|stop|drop) (it )?(all|everything)( of it)?", "annule tout", "arr[eê]te tout", "الغي الكل", "ألغي الكل", "بطل كل شي", "حبس كل شي", "halt", "enough", "arr[eê]te(z)?", "stop[ -]toi", "annule", "ça suffit", "قف", "وقف", "توقف", "بركة", "يزي", "خلاص", "حبس")
+
+/** "What's queued", "what are you doing" (#3612). */
+const QUEUE = whole("what('s| is) (queued|waiting|in the queue|pending|left|next)", "what are you (doing|working on)", "what('s| is) (running|going on)", "(is )?anything (queued|waiting|running)", "qu'est-ce qui (reste|attend)", "tu fais quoi", "شنوة (باقي|تعمل|قاعد تعمل)", "ماذا (بقي|تفعل)")
+
+/** "No, scroll up", "instead, go back" (#3612): a correction. The newest
+ *  words win: steps still waiting from earlier words are dropped. */
+const CORRECTION = /^(?:no|nope|not that|instead|actually|rather|wait|non|plutôt|en fait|لا|لالا|مش هكا)(?=[\s,.!;:،]|$)[\s,.!;:،]*/iu
+
+/** The words after a correction lead-in, or null when they are none. */
+export function correction(text: string): string | null {
+  const t = text.trim()
+  const m = CORRECTION.exec(t)
+  if (!m) return null
+  const rest = t.slice(m[0].length).trim()
+  return rest || null
+}
 
 /** "open github.com" / "ouvre Safari" / "افتح سفاري" → what to open. */
 const OPEN = /^(open|launch|start|go to|switch to|bring up|focus(?: on)?|ouvre|passe à|ouvrir|lance|va sur|افتح|إفتح|حل|طلق)\s+(.+)$/u
@@ -198,6 +216,8 @@ const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(
  * planner. `app` finds an installed app by name (tests pass their own).
  */
 export function instantCommand(text: string, app: (name: string) => string | null = findApp): InstantCommand | null {
+  const corrected = correction(text)
+  if (corrected) return instantCommand(corrected, app)
   const typed = typeCommand(text)
   if (typed) return { kind: "type", text: typed.text, what: `type "${typed.text}"` }
   const small = SMALL.test(text)
@@ -243,6 +263,7 @@ function oneCommand(text: string, app: (name: string) => string | null, small: b
   const said = clean(text)
   if (!said || said.split(" ").length > 6) return null
   if (STOPS.test(said)) return { kind: "stop" }
+  if (QUEUE.test(said)) return { kind: "queue", what: "what's queued" }
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
   const combo = keyCombo(said)
   if (combo === false) return null

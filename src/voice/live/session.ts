@@ -29,7 +29,9 @@ import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
-import { instantCommand } from "../instant"
+import { correction, instantCommand } from "../instant"
+import { queueLine, type InstantQueue } from "../instant-queue"
+import { timingLine } from "./command-timing"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
@@ -66,6 +68,8 @@ export interface LiveSessionDeps {
    *  voice hears as the result. Null: not one, or not allowed; the agent
    *  runs the task. */
   instant?: (words: string[]) => Promise<string | null>
+  /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
+  instantQueue?: InstantQueue
   /** Longest a task may run before the voice says it gave up. */
   taskLimitMs?: number
   /** A task's answer after the agent ended the talk (#3076): it reaches
@@ -255,6 +259,7 @@ export class LiveSession {
   readonly id = `live-${randomUUID().slice(0, 8)}`
   private q: QwenLive | GeminiLive
   private readonly engine: string
+  private readonly engineId: "gemini" | "qwen"
   private startedAt: number
   private seconds = 0
   private lastAudioAt = 0
@@ -262,6 +267,8 @@ export class LiveSession {
   private tasks = new Map<string, AbortController>()
   /** Tasks the person stopped (#3476): they end saying nothing. */
   private stopped = new Set<string>()
+  /** Tasks whose run began; the rest still wait their turn (#3612). */
+  private begun = new Set<string>()
   /** Called when a task leaves or the talk ends (#3590: tell_run waits on it). */
   private onTaskGone = new Set<() => void>()
   private ended = false
@@ -338,6 +345,7 @@ export class LiveSession {
     const now = this.now = d.now ?? Date.now
     this.startedAt = now()
     this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
+    this.engineId = d.gemini ? "gemini" : "qwen"
     // The person spoke over the voice: the orb drops what it has queued.
     const cutIn = () => {
       this.personSpeaks()
@@ -595,11 +603,25 @@ export class LiveSession {
       this.toQwen(id, this.stopWork(id, "the short path", words), true)
       return
     }
+    if (cmd.kind === "queue") {
+      this.quick = ""
+      this.ask = ""; this.reply = ""; this.replyOpen = false
+      this.clearGuard()
+      const id = `${GUARD_TASK}${++this.guardNo}`
+      const said = this.queueSaid()
+      this.guarded = { id, answer: said }
+      this.handed++
+      this.d.log(`[voice-live] ${this.id} what's queued, answered by the session: ${clipLog(said)}`)
+      this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - this.lastHeardAt))
+      this.toQwen(id, said, true)
+      return
+    }
     const wait = careful(cmd) ? CAREFUL_QUICK_MS - (this.now() - this.lastHeardAt) : 0
     if (wait > 0) { this.quickTimer = setTimeout(() => this.quickCheck(), wait); return }
     this.quick = ""
     this.ask = ""; this.reply = ""; this.replyOpen = false
     this.clearGuard()
+    this.newestWins(words, "the short path")
     const id = `${GUARD_TASK}${++this.guardNo}`
     this.guarded = { id }
     this.handed++
@@ -671,6 +693,7 @@ export class LiveSession {
    *  it is pressed now and its result goes back, with no agent run
    *  (#3410). Anything else goes to the agent as usual. */
   private async instantOr(id: string, words: string[], message: string): Promise<void> {
+    if (words.some((w) => instantCommand(w)?.kind === "queue")) { if (!this.ended) this.toQwen(id, this.queueSaid(), true); return }
     const done = this.runInstant(id, words)
     if (this.guarded?.id === id) this.guarded.done = done
     const said = await done
@@ -692,6 +715,8 @@ export class LiveSession {
       this.d.log(`[voice-live] ${this.id} task ${id} instant failed: ${e?.message ?? e}`)
     } finally { unwheel() }
     if (said === null) return null
+    const cmd = words.map((w) => instantCommand(w)).find(Boolean)
+    if (cmd) this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - (wordsAt || t0), `${wordsAt ? `heard to start ${t0 - wordsAt} ms, ` : ""}action ${this.now() - t0} ms`))
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }
@@ -720,6 +745,13 @@ export class LiveSession {
       return said ?? ALREADY_RUNNING
     }
     const cmd = instantCommand(command)
+    if (cmd?.kind === "queue") {
+      const said = this.queueSaid()
+      this.told = true
+      this.d.log(`[voice-live] ${this.id} screen call what's queued: ${clipLog(said)}`)
+      return said
+    }
+    if (cmd && !this.ended) this.newestWins(command, "Gemini's screen call")
     if (this.ended || !this.d.instant || !cmd || cmd.kind === "stop") {
       this.d.log(`[voice-live] ${this.id} screen call is no quick screen action: ${clipLog(command)}`)
       return NOT_A_SCREEN_ACTION
@@ -780,9 +812,29 @@ export class LiveSession {
     let steps = 0
     if ("dropSteps" in this.q) for (const t of ids) steps += this.q.dropSteps(t)
     this.flushed = true; this.playsUntil = this.now(); this.text({ type: "flush" })
+    const presses = this.d.instantQueue?.cancel() ?? []
+    if (presses.length) this.d.log(`[voice-live] ${this.id} stop dropped ${presses.length} waiting screen command(s): ${presses.join(", ")}`)
     this.guarded = { id, answer: STOPPED_SAID }
     this.d.log(`[voice-live] ${this.id} stop heard: task ${id} by ${by} stopped ${ids.length} task(s) (${ids.join(", ")}) ${this.now() - this.lastHeardAt}ms after the last words, dropped ${parts} part(s) and ${steps} step(s): ${clipLog(words)}`)
     return STOPPED_SAID
+  }
+
+  /** "No, scroll up" (#3612): the newest words win. Tasks not started yet
+   *  and screen commands still waiting are dropped; a running task goes on
+   *  (only "stop" ends it). */
+  private newestWins(words: string, by: string): void {
+    if (!correction(words)) return
+    const waiting = [...this.tasks.keys()].filter((t) => !this.begun.has(t) && !this.stopped.has(t))
+    for (const t of waiting) { this.stopped.add(t); this.tasks.get(t)!.abort() }
+    const presses = this.d.instantQueue?.cancel() ?? []
+    if (waiting.length || presses.length) this.d.log(`[voice-live] ${this.id} newest words win on ${by}: ${waiting.length} waiting task(s) (${waiting.join(", ")}) and ${presses.length} waiting screen command(s) (${presses.join(", ")}) dropped`)
+  }
+
+  /** "What's queued" (#3612): screen commands, then the tasks handed over. */
+  private queueSaid(): string {
+    const q = this.d.instantQueue?.list() ?? { doing: null, waiting: [] }
+    const work = [...this.tasks.keys()].filter((t) => !this.stopped.has(t)).map((t) => this.begun.has(t) ? `task ${t} running` : `task ${t} waiting`)
+    return queueLine(q, work)
   }
 
   /** A task handed over: counted at once, run after the ones before it. */
@@ -831,6 +883,7 @@ export class LiveSession {
       this.text({ type: "working", tasks: this.tasks.size })
       return
     }
+    this.begun.add(id)
     // The talk is over: the answer reaches the owner another way (#3076).
     const handOn = (text: string): void => {
       try { this.d.deliver?.(this.d.agent, text) } catch (e: any) {
@@ -904,6 +957,7 @@ export class LiveSession {
     await this.outbox
     this.tasks.delete(id)
     this.stopped.delete(id)
+    this.begun.delete(id)
     this.taskGone()
     this.text({ type: "working", tasks: this.tasks.size })
   }

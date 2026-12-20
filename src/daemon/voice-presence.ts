@@ -175,7 +175,7 @@ export class PresenceHost {
    * the app or closes a window. Null when this agent may not: the turn
    * goes on as usual.
    */
-  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
+  async instant(agentId: string, cmd: Exclude<InstantCommand, { kind: "stop" | "queue" }>): Promise<{ error: string | null; ms: number; what?: string } | null> {
     // A text panel is up (#3415): "bigger", and "zoom in" with it, size the
     // panel; it touches no app, so any agent may. With none up, panel words
     // go to the turn and zoom words zoom.

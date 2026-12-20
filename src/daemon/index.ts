@@ -6032,7 +6032,7 @@ export class AgentXDaemon {
         instant: async (agent, words) => {
           for (const w of words) {
             const cmd = instantCommand(w)
-            if (!cmd || cmd.kind === "stop") continue
+            if (!cmd || cmd.kind === "stop" || cmd.kind === "queue") continue
             const done = await this.voiceTalk.presence.instant(agent, cmd)
             return done ? { what: done.what ?? cmd.what, error: done.error } : null
           }
@@ -11621,7 +11621,7 @@ export class AgentXDaemon {
             // lesson runs (its door takes the words). An agent not allowed
             // to act gets the usual turn.
             const instant = remote || this.voiceTalk.live ? null : instantCommand(message)
-            if (instant && instant.kind !== "stop") {
+            if (instant && instant.kind !== "stop" && instant.kind !== "queue") {
               const done = await this.voiceTalk.presence.instant(agentId, instant)
               if (done) {
                 const what = done.what ?? instant.what

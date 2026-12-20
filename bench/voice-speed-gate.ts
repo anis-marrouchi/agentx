@@ -66,7 +66,7 @@ export const CHECKLIST: GateCommand[] = [
 /** How long the action itself takes, by kind. window: measured (above);
  *  the rest are estimates, not checked: a key or scroll through the screen
  *  helper, an app opened, and type or click with the 1 s safety wait (#3593). */
-export const ACTION_MS: Record<Kind, number> = { stop: 0, key: 100, scroll: 100, panel: 50, window: 1_650, app: 400, open: 400, type: 1_200, click: 1_300 }
+export const ACTION_MS: Record<Kind, number> = { stop: 0, queue: 0, key: 100, scroll: 100, panel: 50, window: 1_650, app: 400, open: 400, type: 1_200, click: 1_300 }
 
 const FRAME_BYTES = 640 // 20 ms at 16 kHz, PCM16
 const FRAME_MS = 20

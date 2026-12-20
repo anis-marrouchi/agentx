@@ -2,6 +2,7 @@ import { spawn } from "child_process"
 import { accessSync, constants, readFileSync } from "fs"
 import { homedir } from "os"
 import { basename, delimiter, dirname, extname, join } from "path"
+import { mlxRepo } from "./whisper-worker"
 
 // --- Speech to text for the phone app (and anything else holding a file) ---
 //
@@ -241,9 +242,9 @@ export function runStt(engine: SttEngine, file: string, mime: string, host: SttH
 /** A Whisper CLI on this computer. Both write <name>.txt into `outDir`;
  *  stdout is never taken as the words (mlx_whisper prints "Skipping …" there
  *  and exits 0 when it fails). */
-export async function localWhisper(engine: "mlx-whisper" | "whisper", bin: string, file: string, ffmpeg: string, outDir: string, signal?: AbortSignal): Promise<string> {
+export async function localWhisper(engine: "mlx-whisper" | "whisper", bin: string, file: string, ffmpeg: string, outDir: string, signal?: AbortSignal, mlxModel?: string): Promise<string> {
   const args = engine === "mlx-whisper"
-    ? ["--model", process.env.AGENTX_MLX_MODEL || "mlx-community/whisper-large-v3-turbo", "--output-format", "txt", "--output-dir", outDir, file]
+    ? ["--model", mlxRepo(mlxModel), "--output-format", "txt", "--output-dir", outDir, file]
     : [file, "--model", process.env.AGENTX_WHISPER_MODEL || "base", "--output_format", "txt", "--output_dir", outDir, "--fp16", "False"]
   // Both read the recording through ffmpeg, found by PATH.
   const env = { ...process.env, PATH: `${dirname(ffmpeg)}${delimiter}${process.env.PATH ?? ""}` }
