@@ -307,7 +307,7 @@ export class ClaudeVoiceSession {
   /** Results of handed-over work, told to the next turn (#2902). */
   private results: Array<{ agent: string; text: string }> = []
   /** Handed-over work still running, by the turn that handed it over. */
-  private running = new Map<number, { agent: string; brief: string; at: number; doing?: string }>()
+  private running = new Map<number, { agent: string; brief: string; at: number; doing?: string; ac: AbortController }>()
   /** Steps of handed-over work waiting for the voice to be free (#3476). */
   private progressLines: Array<{ n: number; agent: string; line: string; step: boolean; at: number }> = []
   private progressSaying = false
@@ -593,7 +593,13 @@ export class ClaudeVoiceSession {
     const said = words.trim()
     if (!this.d.instant || this.ended || early.ac.signal.aborted || this.early !== early || !this.ep.stillPaused) return
     const cmd = instantCommand(said)
-    if (!cmd || cmd.kind === "stop" || this.guests.size || unfinished(said)) return
+    // "Stop" (#3597): the work stops on the pause; the turn says so.
+    if (cmd?.kind === "stop") {
+      this.stopWork(said, "the pause")
+      early.fired = { words: said, result: Promise.resolve({ what: "stop", error: null }), wheelAt: () => 0 }
+      return
+    }
+    if (!cmd || this.guests.size || unfinished(said)) return
     const waiting = !!this.last && !this.last.spoke && !!this.last.words && !this.last.pass
     if (waiting) return
     const t0 = this.now()
@@ -606,6 +612,16 @@ export class ClaudeVoiceSession {
     }).finally(unwheel)
     result.catch(() => { /* the turn logs it */ })
     early.fired = { words: said, result, wheelAt: () => wheelAt }
+  }
+
+  /** "Stop" (#3597): every handed-over job of this talk is cancelled at
+   *  once and its steps not said yet are dropped. */
+  private stopWork(words: string, by: string): void {
+    const jobs = [...this.running.values()]
+    for (const job of jobs) job.ac.abort()
+    const steps = this.progressLines.length
+    this.progressLines = []
+    this.d.log(`[voice-live] ${this.id} stop on ${by}: ${jobs.length} handed-over job(s) cancelled, ${steps} step(s) dropped: ${words.slice(0, 80)}`)
   }
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
@@ -756,9 +772,20 @@ export class ClaudeVoiceSession {
   private async instantTurn(t: Turn, words: string, mark: (what: string) => void, times: string[], fired?: Early["fired"]): Promise<boolean> {
     if (!this.d.instant) return false
     const cmd = instantCommand(words)
-    if (!cmd || cmd.kind === "stop") return false
+    if (!cmd) return false
     const line = (what: string): string => `${what[0].toUpperCase()}${what.slice(1)}.`
     const first = (): void => { if (!t.spoke) mark("first audio") }
+    // "Stop" (#3597): handed-over work is cancelled and its steps dropped,
+    // with no agent turn; a stop already done on the pause is not redone.
+    if (cmd.kind === "stop") {
+      if (fired?.words !== words) this.stopWork(words, "the turn")
+      mark("stopped")
+      await this.say(t, "Stopped.", first)
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} stop, timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}`)
+      t.words = ""
+      if (this.turn === t) this.turn = null
+      return true
+    }
     // Done on the pause already (#3590): its result is this turn's, never a second press.
     const onPause = fired?.words === words ? fired : undefined
     let wheelAt = onPause?.wheelAt() ?? 0
@@ -981,14 +1008,15 @@ export class ClaudeVoiceSession {
     const ms = (v?: number): string => (v === undefined ? "none" : `${v} ms`)
     this.d.log(`[voice-live] ${this.id} turn ${n} handed work to the agent's model`)
     let answer: string
-    const job: { agent: string; brief: string; at: number; doing?: string } = { agent, brief, at }
+    const job = { agent, brief, at, doing: undefined as string | undefined, ac: new AbortController() }
     this.running.set(n, job)
     const progress = (p: WorkProgress): void => this.workProgress(n, agent, at, p)
     try {
-      answer = (await this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress)).trim()
+      answer = (await this.d.work!(agent, brief, (doing) => { job.doing = doing }, (mark) => { marks[mark] ??= this.now() - from }, progress, job.ac.signal)).trim()
     } catch (e: any) {
-      this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work failed after ${this.now() - at} ms: ${String(e?.message ?? e).slice(0, 160)}`)
-      answer = "Sorry, the work I started failed. Ask me again."
+      // Stopped by the person (#3597): "Stopped." was said already.
+      answer = job.ac.signal.aborted ? "" : "Sorry, the work I started failed. Ask me again."
+      this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work ${job.ac.signal.aborted ? "stopped by the person" : "failed"} after ${this.now() - at} ms: ${String(e?.message ?? e).slice(0, 160)}`)
     } finally {
       this.running.delete(n)
       // Steps not said yet are stale: the answer comes next.
@@ -997,12 +1025,13 @@ export class ClaudeVoiceSession {
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
     if (this.detached) {
+      if (job.ac.signal.aborted) return
       try { this.d.deliver?.(agent, answer || "The agent finished the work from your voice talk but gave no answer.") } catch (e: any) {
         this.d.log(`[voice-live] ${this.id} turn ${n} answer not delivered: ${e?.message ?? e}`)
       }
       return
     }
-    if (this.ended || !answer) return
+    if (this.ended || !answer || job.ac.signal.aborted) return
     this.results.push({ agent, text: answer })
     // The voice is free first: no answer under way.
     while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))

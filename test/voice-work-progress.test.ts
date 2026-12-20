@@ -434,6 +434,34 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     expect(logs.join("\n")).not.toContain("Opening the game now.")
   })
 
+  it("#3597: \"stop\" cancels the handed-over work and its steps, says \"Stopped.\", and no failure line follows", async () => {
+    let signal!: AbortSignal
+    let heard = "open a 2048 game"
+    const asked: string[] = []
+    const { s, orb, said, logs } = session({
+      transcribe: async () => heard,
+      ask: async (_a, m, on) => { asked.push(m); on.onText("On it. HANDOFF: open a 2048 game"); return "" },
+      instant: async () => null,
+      work: (_a, _b, _step, _mark, _p, sig) => {
+        signal = sig!
+        return new Promise((_r, rej) => sig!.addEventListener("abort", () => rej(new Error("aborted"))))
+      },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1 && !!signal)
+    heard = "Stop."
+    talk(orb)
+    await until(() => said.length === 2)
+    expect(signal.aborted).toBe(true)
+    expect(said).toEqual(["On it.", "Stopped."])
+    expect(asked).toHaveLength(1)
+    await wait(20)
+    expect(said).toHaveLength(2)
+    expect(logs.some((l) => /stop on the (pause|turn): 1 handed-over job\(s\) cancelled/.test(l))).toBe(true)
+    expect(logs.some((l) => /handed-over work stopped by the person/.test(l))).toBe(true)
+  })
+
   it("says a finished step's safe result; a finished step without one stays unsaid, and the log keeps only its length", async () => {
     let progress!: (p: WorkProgress) => void
     let finish: (a: string) => void = () => {}

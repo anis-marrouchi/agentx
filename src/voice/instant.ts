@@ -27,7 +27,7 @@ export type InstantCommand =
    *  tool's own checks (one match only, risky buttons asked first). */
   | { kind: "click"; target: string; what: string }
 
-export type WindowVerb = "minimize" | "close" | "fullscreen"
+export type WindowVerb = "minimize" | "close" | "fullscreen" | "maximize"
 
 /** Politeness and fillers that do not change the command. */
 const FILLER = /(?<=^|\s)(please|now|just|uh|um|again|also|slowly|slightly|gently|a little bit|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
@@ -74,8 +74,15 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("zoom in", "zoome", "agrandis", "zoom avant", "كبر", "كبّر", "زوم"), keys: "cmd+=", what: "zoom in" },
   { re: whole("zoom out", "dézoome", "rétrécis", "zoom arrière", "صغر", "صغّر"), keys: "cmd+-", what: "zoom out" },
   // "scroll back on top" (#3476, live-25cfd3e1).
-  { re: whole("(go to )?(the )?top( of the page)?", "((scroll|go) )?(back )?(up )?(on|to) (the )?top( of the page)?( back)?", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
-  { re: whole("(go to )?(the )?bottom( of the page)?", "((scroll|go) )?(down )?(to|on) (the )?bottom( of the page)?", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
+  { re: whole("(go to )?(the )?top( of the page)?", "((scroll|go) )?(back )?(up )?(on|to) (the )?top( of the page)?( back)?", "(go|scroll|jump)( all the way)?( (up|back))?( to)? (the )?very top( of the page)?", "(scroll|go) all the way up", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
+  { re: whole("(go to )?(the )?bottom( of the page)?", "((scroll|go) )?(down )?(to|on) (the )?bottom( of the page)?", "(go|scroll|jump)( all the way)?( down)?( to)? (the )?very bottom( of the page)?", "(scroll|go) all the way down", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
+  // Editing (#3597): select, copy, cut, paste, undo, redo, in any app.
+  { re: whole("select all( (the )?(text|of it))?", "(tout )?sélectionne(r)?( tout)?", "حدد الكل", "اختار الكل"), keys: "cmd+a", what: "select all" },
+  { re: whole("copy( (it|this|that|the selection|the text))?", "copie(-le| ça)?", "انسخ", "كوبي"), keys: "cmd+c", what: "copy" },
+  { re: whole("cut( (it|this|that|the selection|the text))?", "coupe(-le| ça)?", "قص"), keys: "cmd+x", what: "cut" },
+  { re: whole("paste( (it|this|that))?( here)?", "colle(-le| ça| ici)?", "الصق", "بيستي"), keys: "cmd+v", what: "paste" },
+  { re: whole("undo( (it|this|that|the last (change|thing)))?", "annule (ça|la dernière action)", "تراجع"), keys: "cmd+z", what: "undo" },
+  { re: whole("redo( (it|this|that))?", "rétablis", "refais"), keys: "cmd+shift+z", what: "redo" },
   // Game moves (Skydive 2048, #3476): a whole "press left" is one arrow key at once, with no agent turn per move.
   // A bare "left" is not one: the verb or the word "arrow" says it is a key.
   // "move up" and "move down" stay scrolls (SCROLL below), so "move" is a key verb only sideways.
@@ -107,6 +114,8 @@ const PANEL: Array<{ re: RegExp; step: "bigger" | "smaller" | "close" }> = [
 const WINDOW: { re: RegExp; verb: WindowVerb; what: string }[] = [
   { re: whole("minimi[sz]e( (it|this|that|the|my))?( (current|front|active|open))?( (window|app))?", "(réduis|minimise)( (la|cette))?( fenêtre)?"), verb: "minimize", what: "minimize the window" },
   { re: whole("close( (this|that|the|my))?( (current|front|active|open))? window", "ferme (la|cette) fenêtre"), verb: "close", what: "close the window" },
+  // Fills the screen's free area, unlike full screen (#3597).
+  { re: whole("maximi[sz]e( (it|this|that|the|my))?( (current|front|active|open))?( (window|app))?", "(make|put) (it|this|the window|this window) (as big as it goes|fill the screen)", "fill the screen", "agrandis (la|cette) fenêtre", "maximise la fenêtre"), verb: "maximize", what: "maximize the window" },
   { re: whole("((make|put) (it|this|the window|this window) |go |enter )?full ?screen( (it|this|the window|this window|mode))?", "(mets )?(en )?plein écran"), verb: "fullscreen", what: "make the window full screen" },
 ]
 
@@ -137,6 +146,31 @@ const TYPE = /^(?:type|write|tape|écris|ecris|اكتب|أكتب)\s+(.+)$/iu
 const NOT_WORDS = /^(?:a|an|the|my|some|something|this|that|it|in|into|un|une|le|la|les|mon|ma)\s|\s(?:in|into|on|dans) (?:the|this|that|a|le|la|ce|cette)\s/iu
 /** Words to type at most: a longer dictation is the planner's. */
 const TYPE_MAX_WORDS = 12
+
+/** "Press command shift 4", "hit escape" (#3597): keys said by name. A
+ *  combination needs a modifier; a lone key only the ones that send
+ *  nothing (enter and delete stay with the planner, which checks them). */
+const MOD_WORD = "(?:cmd|command|shift|option|opt|alt|control|ctrl|fn)"
+const KEY_WORD = "(?:[a-z0-9]|f[1-9]|f1[0-2]|escape|esc|tab|space|up|down|left|right|home|end|page ?up|page ?down|enter|return|delete|backspace|minus|equals?|comma|period|slash)"
+const COMBO = new RegExp(`^(?:press|hit|tap|push|do|use)?\\s*(?:the )?((?:${MOD_WORD}(?:\\s*(?:\\+|plus)\\s*|\\s+))+)(${KEY_WORD})(?: key| shortcut)?$`, "u")
+const LONE = /^(?:press|hit|tap|push)\s+(?:the )?(escape|esc|tab|space|page ?up|page ?down|home|end)(?: key)?$/u
+/** Keys a voice combination never sends at once: they submit or delete. */
+const RISKY_KEY = /^(?:enter|return|delete|backspace)$/u
+
+/** The keys said, null when none were, false for a risky one: then the
+ *  words are no click either ("press command enter"). */
+function keyCombo(said: string): { keys: string; what: string } | null | false {
+  const lone = LONE.exec(said)
+  if (lone) { const k = lone[1].replace(/\s+/g, "").replace(/^esc$/, "escape"); return { keys: k, what: `press ${k}` } }
+  const m = COMBO.exec(said)
+  if (!m) return null
+  const alias: Record<string, string> = { command: "cmd", control: "ctrl", option: "alt", opt: "alt" }
+  const mods = [...new Set(m[1].split(/\s*(?:\+|plus)\s*|\s+/u).filter(Boolean).map((w) => alias[w] ?? w))]
+  const key = m[2].replace(/\s+/g, "")
+  if (RISKY_KEY.test(key)) return false
+  const keys = [...mods, key].join("+")
+  return { keys, what: `press ${keys}` }
+}
 
 /** "Click Send" / "press the Reply button" / "clique sur Envoyer". */
 const CLICK = /^(?:click|tap|press|clique|appuie)(?: (?:on|sur))?(?: (?:the|le|la|l'))?\s*(.+?)(?: (?:button|link|bouton|lien))?$/u
@@ -189,12 +223,17 @@ export function instantCommand(text: string, app: (name: string) => string | nul
 const MAX_CLAUSES = 4
 const sameKind = (a: InstantCommand, b: InstantCommand): boolean =>
   a.kind === b.kind && (a.kind !== "window" || (b.kind === "window" && a.verb === b.verb && a.app === b.app))
+  // "Select all, copy" is two keys (#3597): only the same keys count once.
+  && (a.kind !== "key" || (b.kind === "key" && a.keys === b.keys))
 
 /** "a little bit", "slowly": a short scroll. Read before the words are cleaned. */
 const SMALL = /\b(?:little|bit|slowly|slightly|gently)\b|un peu|شوية|شويا/iu
 /** Lines a scroll moves when no number is said, and when it is "a little". */
 const SCROLL_LINES = 8
 const SMALL_SCROLL_LINES = 3
+/** A page step (#3597): "scroll down a page", "by one screen". */
+const PAGE = /(?<=^|\s)(by )?((a|one) (full )?(page|screen)(ful)?|une page|d'une page)(?=\s|$)/u
+const PAGE_SCROLL_LINES = 25
 
 /** "minimize also the Telegram window" (#3476, live-25cfd3e1): an
  *  installed app named by the person. Close still needs the word "window". */
@@ -205,6 +244,9 @@ function oneCommand(text: string, app: (name: string) => string | null, small: b
   if (!said || said.split(" ").length > 6) return null
   if (STOPS.test(said)) return { kind: "stop" }
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
+  const combo = keyCombo(said)
+  if (combo === false) return null
+  if (combo) return { kind: "key", ...combo }
   for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? "close the panel" : `make it ${p.step}` }
   for (const w of WINDOW) if (w.re.test(said)) return { kind: "window", verb: w.verb, what: w.what }
   const nw = NAMED_WINDOW.exec(said)
@@ -213,12 +255,14 @@ function oneCommand(text: string, app: (name: string) => string | null, small: b
     const verb: WindowVerb = /^(?:close|ferme)$/.test(nw[1]) ? "close" : "minimize"
     if (name) return { kind: "window", verb, app: name, what: `${verb} the ${name} window` }
   }
+  const page = PAGE.test(said)
+  const scrolled = page ? said.replace(PAGE, " ").replace(/\s+/g, " ").trim() : said
   for (const s of SCROLL) {
-    const m = s.re.exec(said)
+    const m = s.re.exec(scrolled)
     if (m) {
-      const n = Number.parseInt(/\d+/.exec(said)?.[0] ?? "", 10)
-      const lines = Number.isFinite(n) ? Math.min(n, 50) : small ? SMALL_SCROLL_LINES : SCROLL_LINES
-      return { kind: "scroll", text: `${s.dir} ${lines}`, what: `scroll ${s.dir}` }
+      const n = Number.parseInt(/\d+/.exec(scrolled)?.[0] ?? "", 10)
+      const lines = Number.isFinite(n) ? Math.min(n, 50) : page ? PAGE_SCROLL_LINES : small ? SMALL_SCROLL_LINES : SCROLL_LINES
+      return { kind: "scroll", text: `${s.dir} ${lines}`, what: page ? `scroll ${s.dir} a page` : `scroll ${s.dir}` }
     }
   }
   const o = OPEN.exec(said)

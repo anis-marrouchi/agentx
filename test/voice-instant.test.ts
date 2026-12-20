@@ -71,6 +71,28 @@ describe("instantCommand (#3382)", () => {
     ["Can you click on the Reply button?", { kind: "click", target: "reply" }],
     ["press Sign in", { kind: "click", target: "sign in" }],
     ["clique sur Envoyer", { kind: "click", target: "envoyer" }],
+    // #3597: page steps, maximize, keys by name, editing.
+    ["scroll down slowly", { kind: "scroll", text: "down 3" }],
+    ["Scroll up a bit, please.", { kind: "scroll", text: "up 3" }],
+    ["scroll down a page", { kind: "scroll", text: "down 25" }],
+    ["scroll up by one screen", { kind: "scroll", text: "up 25" }],
+    ["scroll to the bottom", { kind: "key", keys: "cmd+down" }],
+    ["scroll all the way up", { kind: "key", keys: "cmd+up" }],
+    ["jump to the very top", { kind: "key", keys: "cmd+up" }],
+    ["maximize the window", { kind: "window", verb: "maximize" }],
+    ["Can you maximize it?", { kind: "window", verb: "maximize" }],
+    ["press command shift 4", { kind: "key", keys: "cmd+shift+4" }],
+    ["hit control plus c", { kind: "key", keys: "ctrl+c" }],
+    ["press option tab", { kind: "key", keys: "alt+tab" }],
+    ["press escape", { kind: "key", keys: "escape" }],
+    ["press page down", { kind: "key", keys: "pagedown" }],
+    ["select all", { kind: "key", keys: "cmd+a" }],
+    ["copy", { kind: "key", keys: "cmd+c" }],
+    ["copy that", { kind: "key", keys: "cmd+c" }],
+    ["paste it here", { kind: "key", keys: "cmd+v" }],
+    ["undo", { kind: "key", keys: "cmd+z" }],
+    ["redo", { kind: "key", keys: "cmd+shift+z" }],
+    ["Copy. Copy.", { kind: "key", keys: "cmd+c" }],
   ])("%s", (said, want) => {
     expect(instantCommand(said, apps)).toMatchObject(want)
   })
@@ -93,6 +115,11 @@ describe("instantCommand (#3382)", () => {
     "type one two three four five six seven eight nine ten eleven twelve thirteen",
     "click here",
     "press enter",
+    // #3597: keys that submit or delete stay with the planner, and two different keys too.
+    "press command enter",
+    "press command delete",
+    "copy the file to my desktop",
+    "Select all, copy.",
     "click the second link and then scroll down",
     // #3476: clauses of different commands, or an app that is not installed.
     "scroll down, click Buy",

@@ -86,8 +86,9 @@ const TOOLS = [
   },
   {
     type: "function", name: "screen",
-    description: "Do a quick screen action on the user's Mac at once, with no run (#3590): minimize, close or fullscreen the window, " +
-      "open or switch to an app, scroll, press a key (back, forward, next tab, reload, arrows). Its answer comes when it is done. " +
+    description: "Do a quick screen action on the user's Mac at once, with no run (#3590): minimize, close, maximize or fullscreen the window, " +
+      "open or switch to an app, scroll (a little, a page, to the top), press a key (back, forward, next tab, reload, arrows, " +
+      "or keys by name such as 'command shift 4'), select all, copy, cut, paste, undo, redo. Its answer comes when it is done. " +
       "For anything else on the screen, use hand_over.",
     parameters: { type: "object", properties: { command: { type: "string", description: "The screen command in the user's words, e.g. 'minimize the window', 'scroll down', 'open Safari'." } }, required: ["command"] },
   },
