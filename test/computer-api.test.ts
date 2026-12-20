@@ -843,6 +843,47 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
     expect(dragged).toEqual(["alt", ""])
   })
 
+  it("clicks at a bare point or rect with no words: a canvas (#3603)", async () => {
+    const hits: string[] = []
+    let under: { role: string; label: string; app: string; ancestors: string[] } | null = { role: "AXGroup", label: "", app: "Chili3D", ancestors: [] }
+    const text = { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), typeHere: async () => ({ error: null }),
+      under: async (p: { x: number; y: number }) => { hits.push(`${p.x},${p.y}`); return under } }
+    expect((await setup({ text }).call({ action: "click", rect: { x: 700, y: 560 } })).status).toBe(403)
+    const s = setup({ allow: true, text })
+    const r = await s.call({ action: "click", rect: { x: 700, y: 560 } })
+    expect(r.body).toMatchObject({ ok: true, clicked: { at: "700,560" } })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Clicked at 700,560/)
+    const d = await s.call({ action: "click", x: 10, y: 20, clicks: 2, button: "right" })
+    expect(describeComputer(d.body, d.status)).toMatch(/^Clicked \(right double\) at 10,20/)
+    await s.call({ action: "click", rect: { x: 0, y: 0, width: 100, height: 40 } })
+    expect(s.reads).toEqual([])
+    expect(hits).toEqual(["700,560", "10,20", "50,20"])
+    expect(s.pressed).toEqual(["click", "click right x2", "click"])
+    // What is at the point still counts: Send needs the yes.
+    under = { role: "AXButton", label: "Send", app: "Mail", ancestors: [] }
+    expect((await s.call({ action: "click", x: 5, y: 5 })).status).toBe(409)
+    expect((await s.call({ action: "click", x: 5, y: 5, confirmed: true })).status).toBe(200)
+    expect((await s.call({ action: "click", x: "a", y: 5 })).status).toBe(400)
+  })
+
+  it("drags a mouse path: down, through each point, up, in one go (#3603)", async () => {
+    const paths: string[] = []
+    const desk = { drag: async () => ({ error: null }),
+      path: async (pts: Array<{ x: number; y: number }>, m?: string[]) => { paths.push(pts.map((p) => `${p.x},${p.y}`).join(" ") + (m?.length ? ` ${m.join("+")}` : "")); return { error: null } } } as any
+    expect((await setup({ allow: true, desk }).call({ action: "drag", points: [[1, 2], [3, 4]] })).status).toBe(409)
+    const s = setup({ allow: true, desk })
+    const r = await s.call({ action: "drag", points: [[100, 100], { x: 200, y: 100 }, [200, 200]], modifiers: "shift", confirmed: true })
+    expect(r.body).toMatchObject({ ok: true, dragged: { points: 3 }, modifiers: ["shift"] })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Dragged from 99,99 2x2 to 199,199 2x2 through 3 points holding shift/)
+    for (const points of [[[1, 2]], [[1, 2], ["x", 3]], "1,2"]) expect((await s.call({ action: "drag", points, confirmed: true })).status).toBe(400)
+    expect(paths).toEqual(["100,100 200,100 200,200 shift"])
+    expect(s.reads).toEqual([])
+    // Bare points work for from and to too.
+    const t = setup({ allow: true, desk })
+    expect((await t.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, confirmed: true })).status).toBe(200)
+    expect((await setup({ allow: true, desk: { drag: async () => ({ error: null }) } as any }).call({ action: "drag", points: [[1, 2], [3, 4]], confirmed: true })).status).toBe(501)
+  })
+
   it("scroll until reads first, then a step at a time until the words show", async () => {
     let page = 0
     const pages = [["Intro"], ["Intro", "Setup"], ["Setup", "Pricing"]]

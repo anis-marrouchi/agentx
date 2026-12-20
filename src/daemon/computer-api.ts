@@ -18,8 +18,12 @@
 //           `target`, held for `seconds` (#3457)
 //   window  `app` (and `title`) to a `tile`, a `rect` or a `display` (#3412)
 //   layout  `items` [{app or url, tile, display?}]: several windows at once
+//           click with no target: at a bare `rect` or `x`, `y` (a canvas
+//           has no words, #3603), what is there hit-tested for risk first
 //   drag    from `target` or `rect` to `to` or `toRect`, the real mouse,
-//           `modifiers` held the whole way
+//           `modifiers` held the whole way; or `points`: down at the
+//           first, through each, up at the last (#3603). Click, hover,
+//           point, scroll and drag take a bare point {x, y} as their rect
 //   screenshot  all displays, a `display`, an `app`'s window or a framed
 //           `rect`; Notes, Messages, Mail and excluded apps painted over;
 //           `marks: true` keeps the drawn marks in it
@@ -263,6 +267,8 @@ export interface DeskDeps {
   launch(app: string): Promise<{ app: string | null; error: string | null }>
   /** `modifiers` are held from press to release. */
   drag(from: Rect, to: Rect, modifiers?: string[]): Promise<{ error: string | null }>
+  /** Mouse down at the first point, moved through each, up at the last (#3603). */
+  path?(points: Array<{ x: number; y: number }>, modifiers?: string[]): Promise<{ error: string | null }>
   /** A PNG of the region (points), or of the focused window when null. */
   capture(region: Rect | null): Promise<{ path: string; region: Rect }>
   /** The region (or the focused window when null) as cols x rows hex colours. */
@@ -291,6 +297,30 @@ function asRect(v: unknown): Rect | null {
   if (!r || typeof r !== "object") return null
   const [x, y, width, height] = [r.x, r.y, r.width ?? r.w, r.height ?? r.h].map(Number)
   return [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0 ? { x, y, width, height } : null
+}
+
+/** A rect, or a bare point {x, y} as a small rect centred on it: a canvas
+ *  (CAD, games, maps) has no words and no size to aim at (#3603). */
+function asSpot(v: unknown): Rect | null {
+  const r = asRect(v)
+  if (r) return r
+  const p = v as Record<string, unknown> | null
+  if (!p || typeof p !== "object" || typeof p.x !== "number" || typeof p.y !== "number") return null
+  return Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x - 1, y: p.y - 1, width: 2, height: 2 } : null
+}
+
+/** Actions that take a bare point for their rect (#3603). */
+const SPOT_ACTIONS = new Set<ComputerAction>(["click", "hover", "point", "scroll", "drag"])
+
+/** At most this many points in one mouse path. */
+export const MAX_PATH_POINTS = 200
+
+/** A mouse path: 2 to MAX_PATH_POINTS of {x, y} or [x, y]; null otherwise. */
+function asPoints(v: unknown): Array<{ x: number; y: number }> | null {
+  if (!Array.isArray(v) || v.length < 2 || v.length > MAX_PATH_POINTS) return null
+  const out = v.map((p) => Array.isArray(p) ? { x: p[0], y: p[1] } : (p ?? {}) as { x: unknown; y: unknown })
+  return out.every((p) => typeof p.x === "number" && typeof p.y === "number" && Number.isFinite(p.x) && Number.isFinite(p.y))
+    ? out as Array<{ x: number; y: number }> : null
 }
 
 const center = (r: Rect) => `${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)}`
@@ -507,10 +537,11 @@ export async function handleComputer(
   if (front && isExcludedApp(front, excluded) && action !== "window" && action !== "layout") return off(front)
   // Key, open and a point, scroll or drag that brings its own rects never
   // read the screen, so the front app is their only check: unknown is a no.
-  const given = asRect(body.rect)
+  const given = SPOT_ACTIONS.has(action) ? asSpot(body.rect) ?? asSpot({ x: body.x, y: body.y }) : asRect(body.rect)
   const unread = action === "key" || action === "open" || action === "zoom" || here || (action === "hold" && body.keys !== undefined) ||
     (action === "hover" && (given || !target)) || (action === "point" && given) || (action === "scroll" && (given || !target)) ||
-    (action === "drag" && !!given && !!asRect(body.toRect))
+    (action === "click" && given && !target) ||
+    (action === "drag" && ((!!given && !!asSpot(body.toRect)) || body.points !== undefined))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
   // Another app came forward since the last call: the highlight marks
@@ -706,6 +737,31 @@ export async function handleComputer(
     return done({ hovered: given ? { rect: given } : { by } }, { hoverMs: now() - t0 })
   }
 
+  // A click at a bare place, no words (#3603, Chili3D 12-20): a canvas has
+  // none to find, so it is pressed where asked with no word check. What is
+  // at that point is still asked first: send, pay or delete needs the yes.
+  if (action === "click" && given && !target) {
+    const how = clickHow(body)
+    if ("error" in how) return refuse(how.error, 400)
+    const t1 = now()
+    const hit = await deps.text?.under({ x: given.x + given.width / 2, y: given.y + given.height / 2 })
+    const hitMs = now() - t1
+    if (hit && isExcludedApp(hit.app, excluded)) return off(hit.app)
+    if (hit?.label && riskyClick(hit.label, hit.role) && !confirmed) {
+      return refuse(`At that point ${hit.app} shows ${hit.role} "${hit.label}", which commits something: ask the person, and call again with confirmed: true once they said yes.`)
+    }
+    deps.pointer(agentId).moveTo(given, { highlight: true })
+    narrate()
+    const t2 = now()
+    const r = await deps.press({ action: "click", rect: given, label: "", ...how })
+    drop()
+    changed()
+    if (r.error) return refuse(r.error, 502)
+    const still = r.changed === false
+      ? { changed: false, note: "Clicked there, but nothing in the window changed: it may not have worked. Look before going on." } : {}
+    return done({ clicked: { at: center(given), rect: given }, ...how, ...still }, { hitMs, actMs: now() - t2 })
+  }
+
   // look, point, scroll, hover, click, type: a read of the front window,
   // unless point, scroll or hover came with the rect (the fastest path).
   if (action === "point" && given) {
@@ -730,14 +786,31 @@ export async function handleComputer(
   }
 
   if (action === "drag") {
-    const fromRect = given
-    const toRect = asRect(body.toRect)
-    const toWords = typeof body.to === "string" ? body.to.trim().slice(0, 300) : ""
-    if (!fromRect && !target) return refuse("target (the words on what to drag) or rect: where the drag starts", 400)
-    if (!toRect && !toWords) return refuse("to (the words on where it goes) or toRect: where the drag ends", 400)
     // Held the whole way: option copies, shift keeps a line straight.
     const modifiers = parseModifiers(String(body.modifiers ?? ""))
     if (!modifiers) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    // A mouse path (#3603): down at the first point, through each, up at
+    // the last, in one go, so the button is never left down between calls.
+    if (body.points !== undefined) {
+      const points = asPoints(body.points)
+      if (!points) return refuse(`points: 2 to ${MAX_PATH_POINTS} of {x, y} or [x, y], in screen points`, 400)
+      if (!deps.desk!.path) return refuse("A mouse path is not available on this computer.", 501)
+      const from = asSpot(points[0])!, to = asSpot(points[points.length - 1])!
+      const p = deps.pointer(agentId)
+      p.moveTo(from, { highlight: true })
+      p.say(text || "Drawing")
+      const t1 = now()
+      const r = await deps.desk!.path(points, modifiers)
+      p.clear()
+      changed()
+      if (r.error) return refuse(r.error, 502)
+      return done({ dragged: { from, to, points: points.length }, ...(modifiers.length ? { modifiers } : {}) }, { dragMs: now() - t1 })
+    }
+    const fromRect = given
+    const toRect = asSpot(body.toRect)
+    const toWords = typeof body.to === "string" ? body.to.trim().slice(0, 300) : ""
+    if (!fromRect && !target) return refuse("target (the words on what to drag), rect or x, y: where the drag starts; or points: a mouse path", 400)
+    if (!toRect && !toWords) return refuse("to (the words on where it goes) or toRect: where the drag ends", 400)
     let from = fromRect, to = toRect, readMs = 0
     let waited: Record<string, number> = {}
     if (!from || !to) {
@@ -1336,12 +1409,12 @@ export function describeComputer(data: any, status: number): string {
     case "layout": return [`Placed ${data.placed.length} window${data.placed.length === 1 ? "" : "s"}${ms}:`,
       ...data.placed.map((p: Placed) => `- ${placedLine(p)}`),
       ...(data.failed?.length ? [`Not placed: ${data.failed.join("; ")}`] : [])].join("\n")
-    case "drag": return `Dragged from ${r(data.dragged.from)} to ${r(data.dragged.to)}${data.modifiers ? ` holding ${data.modifiers.join("+")}` : ""}${ms}.`
+    case "drag": return `Dragged from ${r(data.dragged.from)} to ${r(data.dragged.to)}${data.dragged.points ? ` through ${data.dragged.points} points` : ""}${data.modifiers ? ` holding ${data.modifiers.join("+")}` : ""}${ms}.`
     case "screenshot": if (data.cells) return `Colours of the ${data.of} at ${r(data.region)}, ${data.cols}x${data.rows} cells, rows from the top, hex rrggbb${ms}:\n${(data.cells as string[][]).map((row) => row.join(" ")).join("\n")}`
       return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
     case "click": {
       const kind = [data.modifiers?.join("+"), data.button, data.clicks === 2 ? "double" : data.clicks === 3 ? "triple" : ""].filter(Boolean).join(" ")
-      return `Clicked${kind ? ` (${kind})` : ""} "${data.clicked?.label}"${ms}.`
+      return `Clicked${kind ? ` (${kind})` : ""} ${data.clicked?.label ? `"${data.clicked.label}"` : `at ${data.clicked?.at}`}${ms}.`
     }
     case "hover": return data.hovered?.by
       ? `Moved the mouse by ${data.hovered.by.dx},${data.hovered.by.dy}${ms}.`

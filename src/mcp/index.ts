@@ -929,7 +929,7 @@ const TOOLS = [
       "look with target (and ocr: true): also matches, every place those words are written, each with its own tight rect, also inside a longer sentence; mark words with those rects, not an item's whole line. " +
       "point: your own drawn cursor glides to target (the words on it) or rect and puts an animated green square on it, text in its bubble; it never moves the owner's mouse or blocks clicks. The square stays until the next point, clear, or 60 s; style changes it. " +
       "scroll: text 'down 5', 'up', 'page down', 'a little down', 'to the top' or 'bottom', over target when given; until: words to scroll to, a step at a time, answered with where they showed (refused at the end of the page). open: target a web address (github.com) or a file or folder path. " +
-      "click: target; button right, clicks 2 (double) or modifiers cmd/shift/alt when asked. type: target (the field) and text; with no target it types where the cursor is (dictation), refused when that is not an editable field. " +
+      "click: target; button right, clicks 2 (double) or modifiers cmd/shift/alt when asked. click with no target and rect or x, y: clicks that exact place, for a canvas with no words (CAD, games, maps); a send, pay or delete control there still needs confirmed. type: target (the field) and text; with no target it types where the cursor is (dictation), refused when that is not an editable field. " +
       "hold: keys (one key) held for seconds (default 1, up to 10), or the mouse held down on target (button, modifiers), checked as a click. " +
       "key: keys like cmd+l, tab, down, pageup, home, end, forwarddelete, f5, cmd+plus, cmd+-, cmd+[. " +
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
@@ -941,7 +941,7 @@ const TOOLS = [
       "app: app by name (Photoshop, Freeform) and do open (default), focus, minimize, restore, fullscreen, hide or quit; open takes a target file or address to open in it, and profile for Chrome; minimize answers only once the window left the screen. " +
       "When the name is not one app for sure you get the close matches: ask which, never guess. quit needs the owner's spoken yes: then confirmed: true. " +
       "layout: items [{app or url, tile, display?}] places several windows in one call (four quarters: top-left, top-right, bottom-left, bottom-right). " +
-      "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect, modifiers (alt, shift, cmd) held the whole way. " +
+      "open with display (and tile) opens it on that display. drag: from target or rect to to or toRect, modifiers (alt, shift, cmd) held the whole way. drag with points [[x,y],…] (2 to 200): mouse down at the first, moved through each, up at the last, to draw a stroke on a canvas. For click, move, click tools: click at x, y, hover at the next x, y, click again. " +
       "screenshot: all displays, a display, an app's window or a framed rect; returns a PNG path, Notes, Messages, Mail and excluded apps covered. screenshot with grid {cols, rows} answers a grid of colours instead, fast, for a board with no readable text. " +
       "draw: shapes [{kind: line|arrow|path|rect|ellipse|underline|highlight|text|focus, points [[x,y],…] or rect, text, color, width, fill, id, label, labelAt, group}] on a see-through layer over the screen, in screen points from a look; " +
       "focus is the animated square of point, as a mark: several can show at once, each with its own style. label puts a card with an arrow beside a rect, ellipse, highlight or focus mark. " +
@@ -979,12 +979,15 @@ const TOOLS = [
         grid: { type: "object", description: "screenshot: {cols, rows} (each 1 to 32) answers a grid of average colours (hex rrggbb per cell) of the app window or rect, in one fast capture with no text reading, instead of a picture. Use it to read a board with no readable text, like 2048 tiles, between moves. Refused when a private window is in the area." },
         steps: { type: "number", description: "zoom: how many steps in or out, 1 to 5. Default 1." },
         edit: { type: "string", enum: ["replace", "delete"], description: "select: what to do with the words once read back. replace types text over them; delete needs confirmed." },
-        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. window: where the window goes. drag: where it starts. screenshot: the framed region." },
+        rect: { type: "object", description: "point or scroll: {x, y, width, height} from a look, to skip reading the screen again (fastest). click or type: with target, which one when several read the same; nothing is pressed when no match is at that rect. click with no target: the place to click. point, scroll, click, hover, drag: a bare {x, y} is that point. window: where the window goes. drag: where it starts. screenshot: the framed region." },
         app: { type: "string", description: "app, window, screenshot or watch: the app, like Safari or Chrome." },
         title: { type: "string", description: "window, screenshot, or app minimize/fullscreen: words in the window's title, when the app has several." },
         tile: { type: "string", enum: ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right", "full", "center"], description: "window, open: the part of the display's visible area (no menu bar, no Dock)." },
         display: { type: "string", description: "window, open, layout, screenshot: a display index, main, or words of its name. Default: the window's own display." },
         items: { type: "array", items: { type: "object" }, description: "layout: up to 6 of {app or url, tile, display?, title?}." },
+        x: { type: "number", description: "click, hover, point, scroll or drag: a screen point to act at, with y, instead of rect." },
+        y: { type: "number", description: "With x: the screen point." },
+        points: { type: "array", items: { type: "array", items: { type: "number" } }, description: "drag: a mouse path [[x,y],…], 2 to 200 screen points: down at the first, through each, up at the last." },
         to: { type: "string", description: "drag: the words on where it goes." },
         toRect: { type: "object", description: "drag: {x, y, width, height} where it goes." },
         ocr: { type: "boolean", description: "look: also read the words off the window (web pages publish little). Slower (~0.7 s)." },
