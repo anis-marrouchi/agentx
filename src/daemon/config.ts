@@ -3380,6 +3380,9 @@ export const daemonConfigSchema = z.object({
       engine: z.enum(LIVE_ENGINES).default("classic"),
       /** Claude voice: the quiet, in ms, that ends the owner's turn (#3312). */
       turnPauseMs: z.number().int().min(TURN_PAUSE_MIN_MS).max(TURN_PAUSE_MAX_MS).default(DEFAULT_END_MS),
+      /** Claude voice: a short command is written down after this much quiet
+       *  and done at once, before the normal pause (#3615). 0 = off. */
+      quickPauseMs: z.number().int().min(0).max(400).default(0),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),

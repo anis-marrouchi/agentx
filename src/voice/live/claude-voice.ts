@@ -50,7 +50,7 @@
 
 import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
-import { correction, instantCommand, type InstantCommand } from "../instant"
+import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
 import { timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
@@ -258,6 +258,10 @@ interface Early {
   ac: AbortController
   /** When the last words were heard: the pause's silence before it. */
   wordsAt: number
+  /** The endpointer's frame where the pause's silence began. */
+  at: number
+  /** Written down on the quick pause (#3615): careful commands wait for the normal one. */
+  quick?: boolean
   fired?: { words: string; result: Promise<{ what: string; error: string | null } | null>; wheelAt: () => number }
 }
 
@@ -572,11 +576,19 @@ export class ClaudeVoiceSession {
           if (p) this.d.log(`[voice-live] ${this.id} voice played, no cut-in: ${peakText(p)}`)
         }
       } else if (ev.type === "pause") {
+        const prev = this.early
+        if (prev?.quick && !ev.quick && prev.at === ev.at && !prev.ac.signal.aborted) {
+          // The normal pause of the same silence (#3615): the quick pause's
+          // words stand, and a careful command may be done now.
+          prev.quick = false
+          if (!prev.fired) prev.words.then((w) => this.instantOnPause(prev, w), () => { /* the turn writes it down again */ })
+          continue
+        }
         // Written down now, used if the turn ends with no more speech.
-        this.early?.ac.abort()
+        prev?.ac.abort()
         const ac = new AbortController()
         const words = this.d.transcribe(wavOf(ev.audio), ac.signal)
-        const early: Early = { words, ac, wordsAt: this.now() - this.ep.quietMs }
+        const early: Early = { words, ac, wordsAt: this.now() - this.ep.quietMs, at: ev.at, quick: ev.quick }
         this.early = early
         // Words first (#3590): a screen command is done on the pause, not
         // after the turn's end silence (endMs, 2 s by default).
@@ -606,6 +618,8 @@ export class ClaudeVoiceSession {
       return
     }
     if (!cmd || cmd.kind === "queue" || this.guests.size || unfinished(said)) return
+    // The quick pause (#3615): the next word could still change these.
+    if (early.quick && careful(cmd)) return
     const waiting = !!this.last && !this.last.spoke && !!this.last.words && !this.last.pass
     if (waiting) return
     this.newestWins(said, "the pause")
