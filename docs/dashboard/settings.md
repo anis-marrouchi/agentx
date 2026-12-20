@@ -278,7 +278,7 @@ In the Hub, open **Settings › Voice**:
 
 1. **Talk engine** picks the live talk's provider. When the engine has more than one model or any voices (Qwen Live, Agent voice), **Engine model** and **Engine voice** appear under it.
 2. With **Agent voice**, two more rows appear: **Hears with** (speech to text) and **Speaks with** (text to speech). They list only the providers that can hear or speak inside a live talk: **ElevenLabs**, **OpenAI** and **This computer**. Under each, pick a model and, for speaking, a **Voice**. **Default** names the provider's own default. For speaking, the default is each agent's own voice. A provider whose key is not saved yet shows **(needs a key)** in the list.
-   - **This computer** for **Hears with** writes your words down with Whisper running on this computer (speech-to-text software that works offline): nothing is sent to an online service. It needs mlx-whisper and ffmpeg (an audio tool Whisper uses to read the recording) installed. It is slower than the online services, often several seconds per turn.
+   - **This computer** for **Hears with** writes your words down with Whisper running on this computer (speech-to-text software that works offline): nothing is sent to an online service. It needs mlx-whisper and ffmpeg (an audio tool Whisper uses to read the recording) installed. Pick its size under **Model**: **Whisper** (the default, all languages, about 2 s a turn), **Whisper small** (about 0.5 s a turn, still good in French and Arabic) or **Whisper base** (about 0.2 s a turn, makes more mistakes). The model loads once, when the talk starts, and stays loaded for the next turns, so only the first turn waits for it. Set `AGENTX_MLX_WORKER=0` in `.env` to load it again on every turn, as before.
    - **This computer** for **Speaks with** uses the computer's own voices: the Mac voices, including Siri voices, or on Windows the voices Windows ships with. On Windows the agent speaks with the default Windows voice unless you name one. Other systems must pick ElevenLabs or OpenAI.
 3. **Service keys** has a row for each provider that needs a key: paste it and press Enter or **Save**. A key that is set shows **Set** and **Replace**. Qwen Live keeps its key in its own group.
 
@@ -296,6 +296,8 @@ The picks are saved in `agentx.json` as `voice.jobs`:
   "providers": { "openai": { "apiKey": "${OPENAI_API_KEY}" } }
 }
 ```
+
+To write your words down on this computer with the small Whisper, set `"stt": { "provider": "system", "model": "mlx-whisper-small" }` (or `mlx-whisper-base`, or `mlx-whisper` for the default).
 
 A job you leave out keeps what the older settings give: the live talk follows **Talk engine** (`voice.live.engine`), and an Agent voice talk hears and speaks through ElevenLabs. So a setup made before this works as it did. With Agent voice, an agent that has its own ElevenLabs voice keeps it when ElevenLabs speaks; the voice picked for the job is for the other agents. With Agent voice, an agent with its own Mac voice keeps it when **This computer** speaks. When **This computer** hears, a turn Whisper cannot write down is not sent to an online service instead.
 

@@ -16,6 +16,7 @@ import { join } from "path"
 import { listSystemVoices } from "../system-voices"
 import { label } from "../agent-voice"
 import { detectSttHost, localWhisper } from "../transcribe"
+import { MLX_MODELS, whisperWorker, type WhisperWorker } from "../whisper-worker"
 import { sayRate, siriSayScript } from "../speaker"
 import { isSiriVoice } from "../siri"
 import { sayToFileCommand } from "../../native/say-to-file"
@@ -29,19 +30,22 @@ export const system: VoiceProvider = {
   async listModels(job) {
     if (job === "live") return [{ id: "classic", label: "Turn by turn" }]
     // The talk's ears; Parakeet runs only in the Mac voice app (voice.localStt).
-    if (job === "stt") return [{ id: "mlx-whisper", label: "Whisper", detail: "all languages" }]
+    if (job === "stt") return Object.entries(MLX_MODELS).map(([id, m]) => ({ id, label: m.label, detail: m.detail }))
     return []
   },
   async listVoices(job) {
     if (job !== "tts") return []
     return listSystemVoices().map((v) => ({ id: v.id, label: label(v), detail: v.locale }))
   },
-  transcriber: () => localTranscriber(),
+  transcriber: (_ctx, model) => localTranscriber(undefined, model),
   pcmSpeaker: (_ctx, _model, voice) => localSpeaker(voice),
 }
 
-/** A talk turn written down by a Whisper on this computer. */
-export function localTranscriber(host = detectSttHost(null)): Transcriber {
+/** A talk turn written down by a Whisper on this computer. mlx-whisper
+ *  runs in a worker that keeps the model loaded (#3612), started here so it
+ *  is warm by the first word; the command is the fallback. */
+export function localTranscriber(host = detectSttHost(null), model?: string, worker: (bin: string, ffmpeg: string, model?: string) => WhisperWorker | null = whisperWorker): Transcriber {
+  if (host.mlx && host.ffmpeg) worker(host.mlx, host.ffmpeg, model)
   return (wav, signal) => withLimit(signal, 120_000, async (s) => {
     if (!host.ffmpeg) throw new Error("This computer has no ffmpeg for Whisper to read the turn.")
     const engine = host.mlx ? "mlx-whisper" : host.whisper ? "whisper" : null
@@ -50,7 +54,11 @@ export function localTranscriber(host = detectSttHost(null)): Transcriber {
     try {
       const file = join(dir, "turn.wav")
       writeFileSync(file, wav)
-      return await localWhisper(engine, (engine === "mlx-whisper" ? host.mlx : host.whisper)!, file, host.ffmpeg, dir, s)
+      const live = engine === "mlx-whisper" ? worker(host.mlx!, host.ffmpeg, model) : null
+      if (live && !live.failed) {
+        try { return await live.transcribe(file, s) } catch (e) { if (s.aborted) throw e }
+      }
+      return await localWhisper(engine, (engine === "mlx-whisper" ? host.mlx : host.whisper)!, file, host.ffmpeg, dir, s, model)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

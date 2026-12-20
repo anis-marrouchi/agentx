@@ -10,6 +10,7 @@ import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, claudeVoiceWorkChat, liveCallOf, liveSessionFactory, talkModelOf, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
+import { InstantQueue } from "../src/voice/instant-queue"
 
 // #2796: the Claude voice engine — hands-free turns, the agent's answer
 // said sentence by sentence as it is written, and cut-in.
@@ -1621,5 +1622,110 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     const steps: string[] = []
     await r.work!("pm-agent", "look it up", (d) => steps.push(d))
     expect(steps).toEqual(["Searching the web"])
+  })
+})
+
+describe("#3612: instructions that pile up (Claude voice)", () => {
+  const nap = (n: number) => new Promise((r) => setTimeout(r, n))
+
+  it("logs one timing line per command against the 300 ms bar", async () => {
+    const { s, orb, logs } = session({
+      transcribe: async () => "Next tab.",
+      instant: async () => ({ what: "next tab", error: null }),
+    })
+    await s.start()
+    talk(orb)
+    await until(() => logs.some((l) => l.startsWith("[voice-timing]")))
+    expect(logs.find((l) => l.startsWith("[voice-timing]"))).toMatch(/^\[voice-timing\] claude \S+ key "next tab": \d+ ms word to action \(bar 300 ms: (within|over)\)/)
+  })
+
+  it("\"what's queued\" is answered from the talk, with no press and no agent run", async () => {
+    const queue = new InstantQueue()
+    let hold!: () => void
+    void queue.run("scroll down", () => new Promise<void>((r) => { hold = r }))
+    void queue.run("next tab", async () => {})
+    const asked: string[] = []
+    const pressed: string[][] = []
+    const { s, orb, said } = session({
+      transcribe: async () => "What's queued?",
+      ask: async (_a, m) => { asked.push(m); return "" },
+      instant: async (w) => { pressed.push(w); return null },
+      instantQueue: queue,
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    expect(said).toEqual(["Doing scroll down, then next tab."])
+    expect(asked).toEqual([])
+    expect(pressed).toEqual([])
+    hold()
+  })
+
+  it("\"cancel all\" drops the screen commands still waiting", async () => {
+    const queue = new InstantQueue()
+    let hold!: () => void
+    void queue.run("scroll down", () => new Promise<void>((r) => { hold = r }))
+    const left = queue.run("next tab", async () => {})
+    const { s, orb, said, logs } = session({ transcribe: async () => "Cancel all.", instant: async () => null, instantQueue: queue })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    expect(said).toEqual(["Stopped."])
+    expect(logs.some((l) => /1 waiting screen command\(s\) dropped/.test(l))).toBe(true)
+    hold()
+    expect(await left).toEqual({ dropped: true })
+  })
+
+  it("a correction drops what waits from earlier words; the new command runs", async () => {
+    const queue = new InstantQueue()
+    let hold!: () => void
+    void queue.run("scroll down", () => new Promise<void>((r) => { hold = r }))
+    const stale = queue.run("next tab", async () => {})
+    const pressed: string[][] = []
+    const { s, orb, logs } = session({
+      transcribe: async () => "No, scroll up.",
+      instant: async (w) => { pressed.push(w); return { what: "scroll up", error: null } },
+      instantQueue: queue,
+    })
+    await s.start()
+    talk(orb)
+    await until(() => pressed.length === 1)
+    expect(pressed).toEqual([["No, scroll up."]])
+    expect(logs.some((l) => /newest words win on the (pause|turn): 1 waiting screen command\(s\) \(next tab\)/.test(l))).toBe(true)
+    hold()
+    expect(await stale).toEqual({ dropped: true })
+  })
+
+  it("a screen command said over an answer is done at once; the answer goes on", async () => {
+    let gap!: () => void
+    let n = 0
+    const asked: string[] = []
+    const said: string[] = []
+    const pressed: string[][] = []
+    const { s, orb, logs } = session({
+      transcribe: async () => (++n === 1 ? "what is on my list" : "Scroll down."),
+      ask: async (_a, m, on, signal) => {
+        asked.push(m)
+        on.onText("First sentence. ")
+        await new Promise<void>((r) => { gap = r; signal.addEventListener("abort", () => r()) })
+        on.onText("Second sentence.")
+        return ""
+      },
+      speak: async (text, _sig, onPcm) => { said.push(text); await nap(5); onPcm(Buffer.alloc(48)) },
+      instant: async (w) => { pressed.push(w); return { what: "scroll down", error: null } },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    await nap(320)
+    talk(orb)
+    await until(() => pressed.length === 1)
+    // Pressed while turn 1 still has its second sentence to say.
+    expect(said).toEqual(["First sentence."])
+    expect(logs.some((l) => /instant scroll down done over turn 1's answer, which goes on/.test(l))).toBe(true)
+    gap()
+    await until(() => said.length === 2)
+    expect(said).toEqual(["First sentence.", "Second sentence."])
+    expect(asked).toHaveLength(1)
   })
 })

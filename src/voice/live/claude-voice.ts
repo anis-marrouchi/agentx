@@ -50,7 +50,9 @@
 
 import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
-import { instantCommand } from "../instant"
+import { correction, instantCommand, type InstantCommand } from "../instant"
+import { queueLine, type InstantQueue } from "../instant-queue"
+import { timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
@@ -245,6 +247,8 @@ export interface ClaudeVoiceDeps {
   /** "Scroll down", "next tab" (#3410): pressed on this screen with no
    *  model. Null when this agent may not: the turn goes on as usual. */
   instant?: (words: string[]) => Promise<{ what: string; error: string | null } | null>
+  /** The order those run in (#3612): "cancel all" empties it, "what's queued" reads it. */
+  instantQueue?: InstantQueue
 }
 
 /** Words written down on a pause, before the turn ends (#3590: and a
@@ -601,15 +605,19 @@ export class ClaudeVoiceSession {
       early.fired = { words: said, result: Promise.resolve({ what: "stop", error: null }), wheelAt: () => 0 }
       return
     }
-    if (!cmd || this.guests.size || unfinished(said)) return
+    if (!cmd || cmd.kind === "queue" || this.guests.size || unfinished(said)) return
     const waiting = !!this.last && !this.last.spoke && !!this.last.words && !this.last.pass
     if (waiting) return
+    this.newestWins(said, "the pause")
     const t0 = this.now()
     let wheelAt = 0
     const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
     const result = this.d.instant([said]).then((r) => {
-      if (r) this.d.log(`[voice-live] ${this.id} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done at once on the pause in ${this.now() - t0} ms, ` +
-        `${this.now() - early.wordsAt}ms after the last words`)
+      if (r) {
+        this.d.log(`[voice-live] ${this.id} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done at once on the pause in ${this.now() - t0} ms, ` +
+          `${this.now() - early.wordsAt}ms after the last words`)
+        this.d.log(timingLine("claude", this.id, cmd, this.now() - early.wordsAt, `pause and writing down ${t0 - early.wordsAt} ms, action ${this.now() - t0} ms`))
+      }
       return r
     }).finally(unwheel)
     result.catch(() => { /* the turn logs it */ })
@@ -632,7 +640,25 @@ export class ClaudeVoiceSession {
     for (const job of jobs) job.ac.abort()
     const steps = this.progressLines.length
     this.progressLines = []
-    this.d.log(`[voice-live] ${this.id} stop on ${by}: ${jobs.length} handed-over job(s) cancelled, ${steps} step(s) dropped: ${words.slice(0, 80)}`)
+    const presses = this.d.instantQueue?.cancel() ?? []
+    this.d.log(`[voice-live] ${this.id} stop on ${by}: ${jobs.length} handed-over job(s) cancelled, ${steps} step(s) and ${presses.length} waiting screen command(s) dropped: ${words.slice(0, 80)}`)
+  }
+
+  /** "No, scroll up" (#3612): the newest words win. Screen commands and
+   *  spoken steps still waiting from earlier words are dropped; work
+   *  already running goes on (only "stop" or "cancel all" ends it). */
+  private newestWins(words: string, by: string): void {
+    if (!correction(words)) return
+    const presses = this.d.instantQueue?.cancel() ?? []
+    const steps = this.progressLines.filter((l) => l.step).length
+    this.progressLines = this.progressLines.filter((l) => !l.step)
+    if (presses.length || steps) this.d.log(`[voice-live] ${this.id} newest words win on ${by}: ${presses.length} waiting screen command(s) (${presses.join(", ")}) and ${steps} step line(s) dropped`)
+  }
+
+  /** "What's queued" (#3612): the screen commands, then the handed-over work. */
+  private queueSaid(): string {
+    const q = this.d.instantQueue?.list() ?? { doing: null, waiting: [] }
+    return queueLine(q, [...this.running.values()].map((w) => w.doing || w.brief))
   }
 
   /** The person spoke over the voice: the orb drops its queue, the turn stops. */
@@ -701,6 +727,17 @@ export class ClaudeVoiceSession {
     // answered right after it, never dropped (#2902: turns 16 and 17 of a
     // 12-02 talk lost their answers to "stopped: new words"). A cut-in over
     // the voice still stops it.
+    // A screen command said over an answer (#3612, Anis 12-20: act while
+    // speaking): done now, not after the answer. "Stop" ends the answer too.
+    if (!failed && this.turn?.spoke && this.d.instant && !this.guests.size && !unfinished(heard)) {
+      const cmd = instantCommand(heard)
+      if (cmd?.kind === "stop") {
+        this.d.log(`[voice-live] ${this.id} stop said over turn ${this.turn.n}'s answer: it stops now`)
+        this.text({ type: "flush" })
+        this.playUntil = 0
+        this.abort(this.turn)
+      } else if (cmd && cmd.kind !== "queue" && await this.actOverAnswer(t, heard, cmd, early?.fired)) return
+    }
     if (this.turn?.spoke) {
       const going = this.turn
       this.d.log(`[voice-live] ${this.id} turn ${going.n} goes on, turn ${t.n} is answered after it`)
@@ -797,15 +834,29 @@ export class ClaudeVoiceSession {
       if (this.turn === t) this.turn = null
       return true
     }
+    // "What's queued" (#3612): read from the talk, no screen, no model.
+    if (cmd.kind === "queue") {
+      const said = this.queueSaid()
+      mark("read the queue")
+      await this.say(t, said, first)
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} what's queued: ${said.slice(0, 160)}`)
+      this.d.log(timingLine("claude", this.id, cmd, this.now() - (t.speechEnd ?? this.now())))
+      t.words = ""
+      if (this.turn === t) this.turn = null
+      return true
+    }
+    if (!fired) this.newestWins(words, "the turn")
     // Done on the pause already (#3590): its result is this turn's, never a second press.
     const onPause = fired?.words === words ? fired : undefined
     let wheelAt = onPause?.wheelAt() ?? 0
     const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
     const early = !onPause && (cmd.kind === "scroll" || cmd.kind === "open") ? this.say(t, line(cmd.what), first) : null
     let r: { what: string; error: string | null } | null = null
+    const t0 = this.now()
     try { r = await (onPause ? onPause.result : this.d.instant([words])) } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${cmd.what} failed: ${String(e?.message ?? e).slice(0, 160)}`)
     } finally { unwheel() }
+    if (r && !onPause) this.d.log(timingLine("claude", this.id, cmd, this.now() - (t.speechEnd ?? t0), `${times.join(", ")}, action ${this.now() - t0} ms`))
     await early
     if (!r) return false
     mark(r.error ? "refused" : "pressed")
@@ -814,6 +865,25 @@ export class ClaudeVoiceSession {
     this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${t.silenceMs ?? this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
     t.words = ""
     if (this.turn === t) this.turn = null
+    return true
+  }
+
+  /** A screen command said while an answer is being spoken (#3612): it is
+   *  done at once and the answer goes on; only a failure is said, after the
+   *  sentence under way. False when the agent may not: the turn then waits
+   *  for the answer, as before. */
+  private async actOverAnswer(t: Turn, words: string, cmd: InstantCommand, fired?: Early["fired"]): Promise<boolean> {
+    const onPause = fired?.words === words ? fired : undefined
+    if (!onPause) this.newestWins(words, "words over an answer")
+    const t0 = this.now()
+    let r: { what: string; error: string | null } | null = null
+    try { r = await (onPause ? onPause.result : this.d.instant!([words])) } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${cmd.kind} failed: ${String(e?.message ?? e).slice(0, 160)}`)
+    }
+    if (!r || this.ended || t.ac.signal.aborted) return !!r
+    if (!onPause) this.d.log(timingLine("claude", this.id, cmd, this.now() - (t.speechEnd ?? t0), `over an answer, action ${this.now() - t0} ms`))
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done over turn ${this.turn?.n ?? "?"}'s answer, which goes on`)
+    if (r.error) await this.say(t, `I couldn't ${r.what}.`)
     return true
   }
 

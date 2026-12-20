@@ -4,6 +4,8 @@
 // which engine and key a talk opens with, which agent its tasks go to,
 // and the Settings › Voice test (open a session, then close it).
 
+import { InstantQueue, DROPPED } from "@/voice/instant-queue"
+import { instantCommand } from "@/voice/instant"
 import type { IncomingMessage } from "http"
 import type { DaemonConfig } from "./config"
 import { LiveSession, type LiveSessionDeps, type OrbSocket } from "@/voice/live/session"
@@ -288,11 +290,30 @@ export function liveSessionFactory(o: {
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
       ...(chat ? { record: chat.record } : {}),
       ...(o.deliver ? { deliver: o.deliver } : {}),
-      ...(o.instant ? { instant: async (words: string[]) => {
-        const r = await o.instant!(agent, words)
-        return r && (r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
-      } } : {}),
+      ...(o.instant ? (() => {
+        // One at a time, in the order said (#3612).
+        const queue = new InstantQueue()
+        const run = queuedInstant(queue, o.instant!, agent)
+        return {
+          instantQueue: queue,
+          instant: async (words: string[]) => {
+            const r = await run(words)
+            return r && (r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
+          },
+        }
+      })() : {}),
     })
+  }
+}
+
+/** A talk's screen commands through its queue (#3612): each waits for the
+ *  one before it; one dropped by "cancel all" or a correction is not done. */
+export function queuedInstant(queue: InstantQueue, instant: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>, agent: string) {
+  return async (words: string[]): Promise<{ what: string; error: string | null } | null> => {
+    const cmd = words.map((w) => instantCommand(w)).find((c) => c && c.kind !== "stop" && c.kind !== "queue")
+    if (!cmd || cmd.kind === "stop" || cmd.kind === "queue") return null
+    const r = await queue.run(cmd.kind === "type" ? "typing" : cmd.what, () => instant(agent, words))
+    return r.dropped ? { what: cmd.kind === "type" ? "type" : cmd.what, error: DROPPED } : r.value
   }
 }
 
@@ -519,7 +540,11 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     ...(opener ? { opener } : {}),
     ...(o.deliver ? { deliver: o.deliver } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
-    ...(o.instant ? { instant: (words: string[]) => o.instant!(agent, words) } : {}),
+    ...(o.instant ? (() => {
+      // One at a time, in the order said (#3612).
+      const queue = new InstantQueue()
+      return { instantQueue: queue, instant: queuedInstant(queue, o.instant!, agent) }
+    })() : {}),
   })
 }
 

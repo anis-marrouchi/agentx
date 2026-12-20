@@ -886,7 +886,8 @@ In `agentx.json` a shortcut is written as modifiers and a key joined by `+`, for
 | `AGENTX_VOICE_ID` | ElevenLabs voice ID for `elevenlabs` agents without `voice.elevenlabsVoiceId` |
 | `AGENTX_VOICE_PROVIDER` | `system`; which engine speaks before the daemon has named one (e.g. an error line) |
 | `AGENTX_MLX_WHISPER` | `~/.local/bin/mlx_whisper`, the local transcription executable |
-| `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo` |
+| `AGENTX_MLX_MODEL` | `mlx-community/whisper-large-v3-turbo`; when set, it wins over the model picked in Settings |
+| `AGENTX_MLX_WORKER` | On by default: in a live talk, Whisper stays loaded between turns. `0` loads it again on every turn |
 | `AGENTX_VOICE_PATH` | Read by the installer, not the app: the full `PATH` to give the login service. By default, this is the folder of the `ffmpeg` found at install time plus macOS's standard folders. The installer skips an `ffmpeg` that is a script (a file starting with `#!`, such as a wrapper you put earlier in your `PATH`) and uses the first real program instead |
 | `AGENTX_MODELS_DIR` | `~/.agentx/models`, where the voice detection and Parakeet models are downloaded |
 
@@ -1598,10 +1599,25 @@ Some short commands go straight to the Mac, with no model in between, so they ha
 | "click Send", "press the Reply button" | Clicks the one button or link that reads those words in the window in front. If several things match, or the button sends, deletes or buys something, your words go to the agent, which asks you first | Yes |
 | "make it bigger", "smaller", "close it" | Sizes or closes the [big text card](#big-text-on-your-screen) while it is up. "zoom in" and "zoom out" size the card too while it is up | No |
 | "stop" | Ends the lesson. In a live talk, stops the work the voice handed over, at once: see below | No |
+| "cancel all", "stop everything", "annule tout", "الغي الكل" | In a live talk, the same as "stop", and drops the screen commands still waiting their turn | No |
+| "what's queued?", "what are you doing?", "qu'est-ce qui reste ?" | In a live talk, says what is being done now and what waits, for example "Doing scroll down, then next tab." Nothing is pressed | No |
 
 French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safari", "défile vers le bas", "افتح سفاري" and "وقف". Filler words around a command still count: "Okay, minimize also the Notes window." and "Scroll down, scroll down. Slowly." are one command each, and saying it several times ("stop, stop, stop") runs it once. Two different commands in one sentence ("scroll down, click Buy") go to the agent. A longer sentence (more than six words) or anything not in the table goes to the agent as usual.
 
 **Stop in a live talk.** On Gemini Live, Qwen Live or Agent voice, say "stop" while handed-over work runs. About half a second after your last word, every running and waiting task from the talk is cancelled, the voice stops what it was saying, and you hear "Stopped". A scroll the agent was doing stops with it. The log shows `stop heard: task … stopped 2 task(s) … after the last words` and, for each task, `stopped by the person after … ms`. On Agent voice the log says `stop on the pause: 1 handed-over job(s) cancelled` and you hear "Stopped." with no failure line after it. Instant commands are not used for an agent on another computer. In a live talk on Gemini Live or Qwen Live, a short command runs on the Mac about half a second after your last word, without going to the agent, and the voice then tells you the result. Gemini Live also has a `screen` tool for this: it says "done" only once the action has happened, and hands anything else over to the agent as usual. The log says `done at once … after the last words` with the time it took. In a talk with the orb's Agent voice, a short command you say on its own runs on your first short pause, before the voice thinks of an answer. That pause is 0.4 seconds of quiet after a few words, and 0.6 seconds after longer speech. For a scroll or a web page you hear its line ("Scroll down.") while it happens; for a key, an app or a window you hear it as soon as it is done, or "I couldn't …" if it was refused. The voice does not wait out the 2 seconds of quiet that end other turns; the log says `screen command at the pause: turn ended after … ms of silence`. An agent without `allowActions` gets your words as a normal question instead of a shortcut.
+
+**When commands pile up.** In a live talk (Gemini Live, Qwen Live or Agent voice), commands you say quickly run one after the other, in the order you said them: "left. left. up." is three presses. The newest words win:
+
+- Start with "no", "not that", "actually", "instead", "non", "en fait" or "لا" ("no, scroll up"), and the commands still waiting from your earlier words are dropped; the new one runs. The one being done finishes, since a key half sent cannot be taken back. The log says `newest words win on …`.
+- Say a command while the voice is still speaking an answer, and it runs at once; the answer goes on. On Agent voice the log says `done over turn N's answer, which goes on`. Only "stop" silences the answer.
+
+**How fast each command was.** Each command writes one line to the daemon log, the same on every engine:
+
+```
+[voice-timing] claude live-1a2b key "next tab": 412 ms word to action (bar 300 ms: over); pause and writing down 380 ms, action 32 ms
+```
+
+It gives the time from your last word to the action, and the bar it is held to: 300 ms for a simple command, 1 second for a click (it looks at the screen first). A typed command is logged only as `type`, never with its words. On Agent voice, most of the time is the pause that tells the end of a sentence (0.4 to 0.6 seconds), plus writing the words down: pick **Whisper base** or **Whisper small** in [Settings › Voice](./settings.md#voice-providers-for-each-job) for the shortest.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
@@ -1764,6 +1780,7 @@ Every change to the speaking queue is also sent on the live event stream (`GET /
 36. **Mac:** with a map or a web page in front, ask an agent "draw a red line under the title, then a yellow sun in the top right corner". The line shows within a moment, then the sun. Click the page under the line: the click reaches the page. Ask "clear the drawing": the marks go. **Terminal:** run `grep '\[annotate\]' ~/.agentx/logs/daemon-stderr.log | tail -2`: each line names a mark and its time in ms.
 37. **Mac:** open a page with the same word in a heading and inside a sentence, and ask an agent "highlight every voice on my screen". Each mark sits on its word, the one inside the sentence too, not on the whole line.
 38. **Mac:** ask an agent "show 'Build passed ✅' big on my screen". A large dark card with the words shows in the middle of the screen. Hold **Option–Space** and say "make it bigger": the card grows within a second. Say "close it": it goes. **Terminal:** run `grep 'instant make it bigger' ~/.agentx/logs/daemon-stderr.log | tail -1`: the line gives its time in ms.
+39. **Mac:** in a live talk, with a web page in front, say "scroll down", then "what's queued?". You hear "Nothing queued." once the scroll is done. **Terminal:** run `grep '\[voice-timing\]' ~/.agentx/logs/daemon-stderr.log | tail -2`: one line names `scroll`, with its time in ms and its bar.
 
 To check the phone side, with the [phone app](./mobile-chat.md) paired and a past conversation with one agent:
 
@@ -1780,6 +1797,8 @@ To check the phone side, with the [phone app](./mobile-chat.md) paired and a pas
 ## If something is wrong
 
 - **A row says Done but its request is still open on the Hub, or it has no stage line:** the app links a row to a request only for questions asked after this update, and only when the agent opened the request in that turn. Older rows keep the turn's own state. Ask again to get a linked row.
+- **A `[voice-timing]` line says `over` on Agent voice:** the time after it says where it went. A long `pause and writing down` means Whisper is slow: pick **Whisper base** or **Whisper small** in Settings › Voice. If every turn is slow, the log says why Whisper could not stay loaded (`Whisper stopped …`); it is tried again after 5 minutes, and meanwhile it loads on every turn.
+- **"Cancel all" or "what's queued" goes to the agent as a question:** these work only in a live talk (Gemini Live, Qwen Live or Agent voice), not with **Option–Space**.
 - **"Next tab" or "back" goes to the agent as a question instead of pressing the key:** that agent has `allowActions` off, so only scrolling and opening a web page run at once. The words also go to the agent when they are more than six, or, in a talk with the orb's Agent voice, when other words come with them.
 - **The agent says it scrolled but nothing moved:** the page is at its end, or the middle of the window in front is not the part that scrolls. Click once in the part you want to scroll, or name it ("scroll down over the feed"). Without the Screen Recording permission for AgentX Helper the check cannot run, and the scroll goes where your mouse is.
 - **An agent says it cannot click or type on your screen:** `allowActions` is off for it; it can still look, point, scroll and open. See [Agents use the screen](#agents-use-the-screen). Each refusal is in the daemon log as a `[computer] … refused:` line with the reason.

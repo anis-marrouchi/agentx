@@ -238,7 +238,7 @@ export class LiveTeach {
     if (!cmd) return false
     if (cmd.kind === "stop") { this.stop("stopped by the listener"); return true }
     // Clicks and typing in a lesson are planned steps, checked on its screen.
-    if (cmd.kind === "app" || cmd.kind === "panel" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click") return false
+    if (cmd.kind === "app" || cmd.kind === "panel" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click" || cmd.kind === "queue") return false
     const allowed = cmd.kind === "key" ? this.opts.mode === "act" && this.opts.actionsAllowed && !leavesApp(cmd.keys) : this.opts.mode !== "watch"
     if (!allowed) return false
     this.emit({ type: "door", text })
