@@ -688,6 +688,17 @@ describe("ClaudeVoiceSession", () => {
       expect(pressed).toEqual([])
       s.stop("close_requested")
     })
+
+    it("#3597: speech right after a command done on the quick pause logs a false start", async () => {
+      const { s, orb, pressed, logs } = quick("Next tab.")
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(200, QUIET)]))
+      await until(() => pressed.length === 1)
+      expect(logs.join("\n")).not.toContain("[voice-false-start]")
+      orb.mic(ms(300, SPEECH)) // "… on the right"
+      expect(logs.find((l) => l.startsWith("[voice-false-start]"))).toMatch(/^\[voice-false-start\] claude \S+ key "next tab": done \d+ ms after the last loud mic audio \(quick pause\); speech again \d+ ms after the action$/)
+      s.stop("close_requested")
+    })
   })
 
   it("a key is said once pressed; a refused one says so; one the agent may not press goes to the talk model (#3410)", async () => {
