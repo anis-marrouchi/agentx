@@ -54,6 +54,15 @@ describe("instantCommand (#3382)", () => {
     ["right arrow", { kind: "key", keys: "right" }],
     ["arrête", { kind: "stop" }],
     ["بركة", { kind: "stop" }],
+    // #3476 live-25cfd3e1: Anis's own words, the claim guard took each of them.
+    ["Stop, stop, stop, stop, stop.", { kind: "stop" }],
+    ["Okay, minimize also the Safari window.", { kind: "window", verb: "minimize", app: "Safari" }],
+    ["close the Notes window", { kind: "window", verb: "close", app: "Notes" }],
+    ["Fine, okay, scroll on the X down, scroll down. Slowly", { kind: "scroll", text: "down 3" }],
+    ["Okay, scroll back on top, scroll back a little bit on top back.", { kind: "key", keys: "cmd+up" }],
+    ["Scroll back.", { kind: "scroll", text: "up 8" }],
+    ["scroll down a little bit", { kind: "scroll", text: "down 3" }],
+    ["Minimize the window?", { kind: "window", verb: "minimize" }],
     // Type and click (#3476): typed words keep their case, as said.
     ["Type Hello World.", { kind: "type", text: "Hello World" }],
     ["Okay, can you type see you at 5 please", { kind: "type", text: "see you at 5" }],
@@ -85,6 +94,12 @@ describe("instantCommand (#3382)", () => {
     "click here",
     "press enter",
     "click the second link and then scroll down",
+    // #3476: clauses of different commands, or an app that is not installed.
+    "scroll down, click Buy",
+    "Scroll, scroll a little bit... back...",
+    "Forget that, pause the video, can you just open that?",
+    "close safari", // a named app closes only with "window"
+    "minimize the Telegram window",
     "",
   ])("leaves a task to the planner: %s", (said) => {
     expect(instantCommand(said, apps)).toBeNull()
@@ -185,6 +200,29 @@ describe("PresenceHost.instant (#3382)", () => {
     })
     return { h, done }
   }
+
+  it("#3476 live-25cfd3e1: the window is the front app's, never the AgentX orb's; a named app's window is that app's", async () => {
+    const { PresenceHost } = await import("../src/daemon/voice-presence")
+    const run = async (front: string, behind: string | null) => {
+      const done: string[] = [], logs: string[] = []
+      const h = new PresenceHost(() => ({ a: { name: "A", presence: { allowActions: true } } }) as any, (m) => logs.push(m), {
+        frontmostApp: async () => front,
+        appBehind: async (skip) => { done.push(`behind ${skip}`); return behind },
+        windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
+      })
+      return { h, done, logs }
+    }
+    const orb = await run("AgentX", "Google Chrome")
+    expect(await orb.h.instant("a", { kind: "window", verb: "minimize", what: "minimize the window" })).toMatchObject({ error: null })
+    expect(orb.done).toEqual(["behind AgentX", "minimize Google Chrome"])
+    expect(orb.logs.join("\n")).toContain("AgentX is in front")
+    const none = await run("AgentX", null)
+    expect(await none.h.instant("a", { kind: "window", verb: "minimize", what: "minimize the window" })).toMatchObject({ error: expect.stringContaining("AgentX orb") })
+    expect(none.done).toEqual(["behind AgentX"])
+    const named = await run("AgentX", "Google Chrome")
+    expect(await named.h.instant("a", { kind: "window", verb: "minimize", app: "Telegram", what: "minimize the Telegram window" })).toMatchObject({ error: null })
+    expect(named.done).toEqual(["minimize Telegram"])
+  })
 
   it("closes a window only for an agent allowed to act (#3584 review)", async () => {
     const off = await host(false, "Notes")

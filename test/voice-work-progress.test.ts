@@ -235,10 +235,11 @@ describe("Gemini Live hears each step at once (#3476)", () => {
     expect(made.results("c1")).toHaveLength(0)
     t += 1_000
     await wait(1_000)
-    // Every held update goes: the steps as news, the answer as its call's result.
-    expect(untimed(made.results("n1")[0]?.result)).toBe("Running a command. Reading a file. Running a command did not work.")
+    // The held updates go: the task's newest step as news (the older ones are
+    // stale by now, live-25cfd3e1), the answer as its call's result.
+    expect(untimed(made.results("n1")[0]?.result)).toBe("Running a command did not work.")
     expect(made.results("c1")[0]?.result).toContain("The build is green.")
-    expect(logs.some((l) => /held 3 step\(s\) and 1 other update\(s\) \d+ms while the person spoke \(answered \d+ms after the last words\), now sent/.test(l))).toBe(true)
+    expect(logs.some((l) => /held 1 step\(s\) and 1 other update\(s\) \d+ms while the person spoke \(answered \d+ms after the last words\), now sent; 2 older step\(s\) dropped/.test(l))).toBe(true)
     s.stop("close_requested")
     vi.useRealTimers()
   })
