@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.463.0](https://github.com/anis-marrouchi/agentx/compare/v0.462.0...v0.463.0) (2026-12-20)
+
+
+### Features
+
+* **computer-use:** click at a bare point and drag a mouse path on a canvas ([#3603](https://github.com/anis-marrouchi/agentx/issues/3603)) ([#3604](https://github.com/anis-marrouchi/agentx/issues/3604)) ([b920af3](https://github.com/anis-marrouchi/agentx/commit/b920af3e159f6a1503cab4e266d57949a3443417))
+
+
+### Bug Fixes
+
+* **desktop:** a live talk follows the orb's hide-text setting, so the pill no longer covers the app ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)) ([#3606](https://github.com/anis-marrouchi/agentx/issues/3606)) ([b5d38c5](https://github.com/anis-marrouchi/agentx/commit/b5d38c55b904ed6151450f9d33d59826f52fcb15))
+* **voice:** Agent voice says a screen command's line at the pause; short speech pauses 0.4 s ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476), [#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3602](https://github.com/anis-marrouchi/agentx/issues/3602)) ([996d1a1](https://github.com/anis-marrouchi/agentx/commit/996d1a155c4309b1bdbddaf81008a9ab21e1264e))
+
 ## [0.462.0](https://github.com/anis-marrouchi/agentx/compare/v0.461.0...v0.462.0) (2026-12-20)
 
 
