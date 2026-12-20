@@ -175,6 +175,18 @@ function run(argv) {
     throw new Error('its window "' + w.name() + '" is still on screen.')
   }
   if (verb === 'fullscreen') { app.activate(); w.attributes.byName('AXFullScreen').value = true; return 'ok' }
+  if (verb === 'maximize') {
+    // Fills the screen's free area (no menu bar or Dock), not full screen (#3597).
+    ObjC.import('AppKit')
+    const f = $.NSScreen.mainScreen.visibleFrame
+    const top = $.NSScreen.screens.objectAtIndex(0).frame.size.height
+    app.activate()
+    w.position = [f.origin.x, top - f.origin.y - f.size.height]
+    w.size = [f.size.width, f.size.height]
+    const s = w.size()
+    if (Math.abs(s[0] - f.size.width) > 40 || Math.abs(s[1] - f.size.height) > 40) throw new Error('its window "' + w.name() + '" cannot be made that big.')
+    return 'ok'
+  }
   if (verb === 'close') {
     // Its own close button, as a click: unsaved work asks to save first.
     let b = null
@@ -196,7 +208,7 @@ function run(argv) {
 
 /** The voice's window commands on the app in front (#3476); close is not an
  *  app verb, so agents' app tool cannot close windows. Null when it worked. */
-export function macWindowVerb(app: string, verb: "minimize" | "close" | "fullscreen"): Promise<string | null> {
+export function macWindowVerb(app: string, verb: "minimize" | "close" | "fullscreen" | "maximize"): Promise<string | null> {
   return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb, ""])
 }
 
