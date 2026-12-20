@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.469.0](https://github.com/anis-marrouchi/agentx/compare/v0.468.0...v0.469.0) (2026-12-20)
+
+
+### Features
+
+* **computer-use:** find targets in the tree first and say where ([#3625](https://github.com/anis-marrouchi/agentx/issues/3625)) ([#3631](https://github.com/anis-marrouchi/agentx/issues/3631)) ([a5c5dc2](https://github.com/anis-marrouchi/agentx/commit/a5c5dc26a3625b10849243769e85066228b1dd3c))
+
+
+### Performance Improvements
+
+* **computer-use:** window commands through the warm helper, about 0.6 s ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3630](https://github.com/anis-marrouchi/agentx/issues/3630)) ([9f7d048](https://github.com/anis-marrouchi/agentx/commit/9f7d0482d9be2de7b1822453460449b0b52c4890))
+
 ## [0.468.0](https://github.com/anis-marrouchi/agentx/compare/v0.467.1...v0.468.0) (2026-12-20)
 
 
