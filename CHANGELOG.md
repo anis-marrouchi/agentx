@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.464.0](https://github.com/anis-marrouchi/agentx/compare/v0.463.0...v0.464.0) (2026-12-20)
+
+
+### Features
+
+* **computer:** mouse down, move and up at a point; a move event before every press ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3608](https://github.com/anis-marrouchi/agentx/issues/3608)) ([49a125c](https://github.com/anis-marrouchi/agentx/commit/49a125cedc90cf530298f7da661240d67ade3117))
+
 ## [0.463.0](https://github.com/anis-marrouchi/agentx/compare/v0.462.0...v0.463.0) (2026-12-20)
 
 
