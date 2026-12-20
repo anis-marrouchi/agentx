@@ -230,6 +230,18 @@ export async function macDrag(from: Rect, to: Rect, modifiers: string[] = []): P
     ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
 }
 
+/** Mouse down at the first point, moved through each, up at the last, in
+ *  one helper call (#3603): a canvas tool that draws while the button is
+ *  down. The button is never left down between calls. */
+export async function macPath(points: Array<{ x: number; y: number }>, modifiers: string[] = []): Promise<{ error: string | null }> {
+  const { helperVerb } = await import("./act")
+  const [first] = points
+  const pointed = await helperVerb(["point", "--x", String(first.x - 1), "--y", String(first.y - 1), "--w", "2", "--h", "2", "--instant", "--hold", "0"])
+  if (pointed) return { error: pointed }
+  return { error: await helperVerb(["drag", "--path", points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(";"),
+    ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+}
+
 /** A PNG of `region` (screen points), or of the focused window when null,
  *  through the helper's capture verb. */
 export async function macCapture(region: Rect | null): Promise<{ path: string; region: Rect }> {

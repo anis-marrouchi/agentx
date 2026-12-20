@@ -431,6 +431,18 @@ case "scroll":
     FileHandle.standardOutput.write(#"{"ok":true,"scrolled":true}"#.data(using: .utf8)!)
 
 case "drag":
+    // --path "x,y;x,y;…": down where the cursor is, through each point, up
+    // at the last, so a canvas tool draws the whole stroke (#3603).
+    if let path = flag("path") {
+        let points = path.split(separator: ";").compactMap { pair -> CGPoint? in
+            let xy = pair.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            return xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
+        }
+        guard points.count >= 2 else { fail("drag --path needs at least two x,y points, joined with ;") }
+        Typer.drag(through: points, modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
+        FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
+        break
+    }
     guard let tx = Double(flag("to-x") ?? ""), let ty = Double(flag("to-y") ?? "") else {
         fail("drag needs --to-x --to-y (press starts wherever the cursor is)")
     }

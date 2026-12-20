@@ -232,4 +232,33 @@ enum Typer {
         }
         post(.leftMouseUp, target)
     }
+
+    /// Press at the first point, move through each in turn, release at the
+    /// last: a stroke on a canvas (#3603). One call, so the button is never
+    /// left down between calls.
+    static func drag(through points: [CGPoint], modifiers: [String] = []) {
+        guard let first = points.first, let last = points.last else { return }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let mods = flags(from: modifiers)
+        func post(_ type: CGEventType, _ at: CGPoint) {
+            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+            e?.flags = mods
+            e?.post(tap: .cghidEventTap)
+        }
+        post(.mouseMoved, first)
+        post(.leftMouseDown, first)
+        Thread.sleep(forTimeInterval: 0.06)
+        var from = first
+        for to in points.dropFirst() {
+            // About one event per 4 points of travel, so the app sees a line.
+            let steps = max(2, min(60, Int(hypot(to.x - from.x, to.y - from.y) / 4)))
+            for i in 1...steps {
+                let t = Double(i) / Double(steps)
+                post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+                Thread.sleep(forTimeInterval: 0.008)
+            }
+            from = to
+        }
+        post(.leftMouseUp, last)
+    }
 }
