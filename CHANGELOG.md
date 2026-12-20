@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.467.1](https://github.com/anis-marrouchi/agentx/compare/v0.467.0...v0.467.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **voice:** Gemini Live speaks a slow task's result instead of filler ([#3620](https://github.com/anis-marrouchi/agentx/issues/3620)) ([#3621](https://github.com/anis-marrouchi/agentx/issues/3621)) ([3e13d41](https://github.com/anis-marrouchi/agentx/commit/3e13d411a17599d71aa2fbf73036d28555a9faa1))
+
 ## [0.467.0](https://github.com/anis-marrouchi/agentx/compare/v0.466.0...v0.467.0) (2026-12-20)
 
 
