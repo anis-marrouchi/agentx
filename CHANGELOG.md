@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.465.0](https://github.com/anis-marrouchi/agentx/compare/v0.464.0...v0.465.0) (2026-12-20)
+
+
+### Features
+
+* **computer:** every mouse button, a key held across actions, and the full key map ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3610](https://github.com/anis-marrouchi/agentx/issues/3610)) ([f84dad1](https://github.com/anis-marrouchi/agentx/commit/f84dad147cb02cbdcb42596c6c1191014f03303a))
+
 ## [0.464.0](https://github.com/anis-marrouchi/agentx/compare/v0.463.0...v0.464.0) (2026-12-20)
 
 
