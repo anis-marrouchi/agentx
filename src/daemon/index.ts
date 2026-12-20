@@ -357,7 +357,7 @@ import { handleGuide, isGuidePath } from "@/daemon/voice-guide-api"
 import { handleFloor, isFloorPath } from "@/daemon/voice-floor-api"
 import { GUIDE_INSTRUCTION } from "@/voice/guide"
 import { handleCalls, isCallsPath } from "@/daemon/calls-api"
-import { handleComputer, isComputerPath, speakPointed, type ComputerState } from "@/daemon/computer-api"
+import { handleComputer, isComputerPath, speakPointed, type ComputerDeps, type ComputerState } from "@/daemon/computer-api"
 import { AnnotateOverlay } from "@/computer-use/annotate"
 import { PanelHost } from "@/computer-use/panel"
 import { HELPER } from "@/computer-use/screen"
@@ -726,7 +726,12 @@ export class AgentXDaemon {
       // Who is speaking and who waits, live for the menu and any client.
       onQueue: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:queue", ...view })),
       onFloor: (view) => this.broadcastSSE("voice", JSON.stringify({ kind: "voice:floor", ...view })),
-      presence: { panel: () => this.panel },
+      presence: {
+        panel: () => this.panel,
+        // The person's own "click Send" / "type hello": their words are the ask,
+        // so no agent turn has to be running (#3476).
+        computer: (_agent, body) => handleComputer({ ...this.computerDeps(), isRunningTurn: () => true }, "POST", body),
+      },
     })
     this.voiceTalk.speech.pronounce = this.sayAs
     // A line waits while something outside the queue speaks here, such as
@@ -1978,6 +1983,51 @@ export class AgentXDaemon {
 
   /** Send the rows the last daemon kept during its upgrade drain, once,
    *  oldest first, through this daemon's own /ask (#2502). */
+  /** What the agentx_computer tool acts with on this screen (#2955): the
+   *  HTTP route for agents' turns, and the voice's own spoken click and
+   *  type (#3476), so both pass the same checks. */
+  private computerDeps(): Omit<ComputerDeps, "isRunningTurn"> {
+    return {
+      allowActions: (id) => presenceLook(id, this.config.agents[id]).allowActions,
+      floorHeldByOther: (id) => {
+        const f = this.voiceTalk.floor.view()
+        return f.held && f.agentId !== id ? f.holder ?? "someone" : null
+      },
+      pointer: (id) => this.voiceTalk.presence.pointer(id),
+      speak: (id, line) => speakPointed(id, line, {
+        talks: () => this.voiceLive?.talks() ?? [],
+        talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
+      }),
+      read: readFront,
+      // Over the front window when no target is named, and checked (#3410).
+      scroll: (text, rect) => scrollChecked(text, rect, {
+        act: (t, r) => actWith(undefined, true)({ action: "scroll", text: t, rect: r }).then((x) => x.error),
+        settings: screenSettings(this.config.screen),
+      }),
+      open: (target) => openOnScreen(target),
+      // The drawn pointer shows the target: no real-mouse travel (#3410).
+      press: actWith(undefined, true),
+      frontApp: helperFrontmostApp,
+      excludedApps: () => this.config.voice?.excludedApps,
+      settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),
+      state: this.computerState,
+      desk: process.platform === "darwin" ? {
+        displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
+        drag: macDrag, capture: macCapture, grid: macGrid, mask: maskShot, remove: removeQuietly,
+      } : undefined,
+      text: process.platform === "darwin" ? {
+        zoom: macZoom, selected: macSelectedText,
+        typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
+        under: (p) => macHitTest(p, HELPER),
+      } : undefined,
+      annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
+      panel: process.platform === "darwin" ? this.panel : undefined,
+      menu: process.platform === "darwin" ? macMenu : undefined,
+      apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
+      log: (m) => this.log(m),
+    }
+  }
+
   private replayKeptAsks(port: number, host?: string): void {
     const store = this.voiceRequests
     // One replay at a time: a second would send the same kept rows again.
@@ -7176,44 +7226,8 @@ export class AgentXDaemon {
         const h = (name: string) => { const v = req.headers[name]; return (Array.isArray(v) ? v[0] : v) || undefined }
         const proof = { taskId: h("x-agentx-task"), channel: h("x-agentx-channel"), chatId: h("x-agentx-chat") }
         const reply = await handleComputer({
+          ...this.computerDeps(),
           isRunningTurn: (id, p) => !!this.registry.findRunningTurn(id, p.taskId ? { taskId: p.taskId } : { channel: p.channel, chatId: p.chatId }),
-          allowActions: (id) => presenceLook(id, this.config.agents[id]).allowActions,
-          floorHeldByOther: (id) => {
-            const f = this.voiceTalk.floor.view()
-            return f.held && f.agentId !== id ? f.holder ?? "someone" : null
-          },
-          pointer: (id) => this.voiceTalk.presence.pointer(id),
-          speak: (id, line) => speakPointed(id, line, {
-            talks: () => this.voiceLive?.talks() ?? [],
-            talkMode: (agent, text) => this.voiceTalk.sayPointed(agent, text),
-          }),
-          read: readFront,
-          // Over the front window when no target is named, and checked (#3410).
-          scroll: (text, rect) => scrollChecked(text, rect, {
-            act: (t, r) => actWith(undefined, true)({ action: "scroll", text: t, rect: r }).then((x) => x.error),
-            settings: screenSettings(this.config.screen),
-          }),
-          open: (target) => openOnScreen(target),
-          // The drawn pointer shows the target: no real-mouse travel (#3410).
-          press: actWith(undefined, true),
-          frontApp: helperFrontmostApp,
-          excludedApps: () => this.config.voice?.excludedApps,
-          settle: (sinceMs) => settleScreen(sinceMs, screenSettings(this.config.screen)),
-          state: this.computerState,
-          desk: process.platform === "darwin" ? {
-            displays: macDisplays, windows: macWindows, banners: macBanners, place: macPlaceWindow, launch: macLaunch,
-            drag: macDrag, capture: macCapture, grid: macGrid, mask: maskShot, remove: removeQuietly,
-          } : undefined,
-          text: process.platform === "darwin" ? {
-            zoom: macZoom, selected: macSelectedText,
-            typeHere: (t) => helperVerb(["type", "--text", t], HELPER).then((error) => ({ error })),
-            under: (p) => macHitTest(p, HELPER),
-          } : undefined,
-          annotate: process.platform === "darwin" ? () => (this.annotator ??= new AnnotateOverlay(HELPER, (m) => this.log(m))) : undefined,
-          panel: process.platform === "darwin" ? this.panel : undefined,
-          menu: process.platform === "darwin" ? macMenu : undefined,
-          apps: process.platform === "darwin" ? { installed: () => macInstalledApps(), profiles: macChromeProfiles, run: macAppVerb } : undefined,
-          log: (m) => this.log(m),
         }, req.method || "GET", body, proof)
         this.json(res, reply.status, reply.body)
         return

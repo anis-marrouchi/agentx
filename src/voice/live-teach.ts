@@ -237,7 +237,8 @@ export class LiveTeach {
     const cmd = instantCommand(text, () => null) // opening another app is the planner's call: the lesson stays in its app
     if (!cmd) return false
     if (cmd.kind === "stop") { this.stop("stopped by the listener"); return true }
-    if (cmd.kind === "app" || cmd.kind === "panel" || cmd.kind === "window") return false
+    // Clicks and typing in a lesson are planned steps, checked on its screen.
+    if (cmd.kind === "app" || cmd.kind === "panel" || cmd.kind === "window" || cmd.kind === "type" || cmd.kind === "click") return false
     const allowed = cmd.kind === "key" ? this.opts.mode === "act" && this.opts.actionsAllowed && !leavesApp(cmd.keys) : this.opts.mode !== "watch"
     if (!allowed) return false
     this.emit({ type: "door", text })

@@ -54,6 +54,14 @@ describe("instantCommand (#3382)", () => {
     ["right arrow", { kind: "key", keys: "right" }],
     ["arrête", { kind: "stop" }],
     ["بركة", { kind: "stop" }],
+    // Type and click (#3476): typed words keep their case, as said.
+    ["Type Hello World.", { kind: "type", text: "Hello World" }],
+    ["Okay, can you type see you at 5 please", { kind: "type", text: "see you at 5" }],
+    ["écris Bonjour", { kind: "type", text: "Bonjour" }],
+    ["click Send", { kind: "click", target: "send" }],
+    ["Can you click on the Reply button?", { kind: "click", target: "reply" }],
+    ["press Sign in", { kind: "click", target: "sign in" }],
+    ["clique sur Envoyer", { kind: "click", target: "envoyer" }],
   ])("%s", (said, want) => {
     expect(instantCommand(said, apps)).toMatchObject(want)
   })
@@ -70,6 +78,13 @@ describe("instantCommand (#3382)", () => {
     "minimize the window and open Safari",
     "don't minimize this window",
     "Okay, great.",
+    "type a reply to Sam saying I'm late",
+    "type my address",
+    "type hello in the search box",
+    "type one two three four five six seven eight nine ten eleven twelve thirteen",
+    "click here",
+    "press enter",
+    "click the second link and then scroll down",
     "",
   ])("leaves a task to the planner: %s", (said) => {
     expect(instantCommand(said, apps)).toBeNull()
@@ -163,9 +178,33 @@ describe("PresenceHost.instant (#3382)", () => {
       screen: { readScreen: async () => { throw new Error("unused") }, act: async (s) => { done.push(s.action === "key" ? `key ${s.keys}` : s.action); return { error: null } } },
       openApp: async (name) => { done.push(`app ${name}`); return { error: null } },
       windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
+      computer: async (_id, body) => {
+        done.push(`${body.action} ${body.text ?? body.target}`)
+        return body.target === "delete" ? { status: 409, body: { ok: false, error: '"Delete" commits something' } } : { status: 200, body: { ok: true } }
+      },
     })
     return { h, done }
   }
+
+  it("closes a window only for an agent allowed to act (#3584 review)", async () => {
+    const off = await host(false, "Notes")
+    expect(await off.h.instant("a", { kind: "window", verb: "close", what: "close the window" })).toBeNull()
+    expect(await off.h.instant("a", { kind: "window", verb: "fullscreen", what: "make the window full screen" })).toBeNull()
+    expect(off.done).toEqual([])
+  })
+
+  it("clicks and types through the computer tool's checks, only for an agent allowed to act (#3476)", async () => {
+    const off = await host(false)
+    expect(await off.h.instant("a", { kind: "click", target: "send", what: "click send" })).toBeNull()
+    expect(await off.h.instant("a", { kind: "type", text: "Hello", what: 'type "Hello"' })).toBeNull()
+    expect(off.done).toEqual([])
+    const on = await host(true)
+    expect(await on.h.instant("a", { kind: "click", target: "send", what: "click send" })).toMatchObject({ error: null })
+    expect(await on.h.instant("a", { kind: "type", text: "Hello", what: 'type "Hello"' })).toMatchObject({ error: null })
+    // A refusal (a risky button, several matches) leaves the words to the agent's turn.
+    expect(await on.h.instant("a", { kind: "click", target: "delete", what: "click delete" })).toBeNull()
+    expect(on.done).toEqual(["click send", "type Hello", "click delete"])
+  })
 
   it("scrolls and opens addresses for any agent; keys and apps only for one allowed to act", async () => {
     const off = await host(false)
