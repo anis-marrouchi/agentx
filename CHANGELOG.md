@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.466.0](https://github.com/anis-marrouchi/agentx/compare/v0.465.0...v0.466.0) (2026-12-20)
+
+
+### Features
+
+* **voice:** newest words win, cancel all, what's queued, act while speaking, timing per command, Whisper kept loaded ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3613](https://github.com/anis-marrouchi/agentx/issues/3613)) ([a7cc899](https://github.com/anis-marrouchi/agentx/commit/a7cc899e1e9f1268051c9e6016966d16e65423f9))
+
 ## [0.465.0](https://github.com/anis-marrouchi/agentx/compare/v0.464.0...v0.465.0) (2026-12-20)
 
 
