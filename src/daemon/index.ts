@@ -6021,7 +6021,7 @@ export class AgentXDaemon {
           return this.registry.offerToRun(agent, c.channel, c.chatId, message, "The owner, through the live voice (answer in your next words; they are said to him)")
         },
         // The owner's other runs ending, and his requests changing state,
-        // during a Gemini talk (#3565).
+        // during a Gemini (#3565) or Claude voice (#3572) talk.
         otherRuns: (on) => {
           const bus = getAgentEventBus()
           const fn = (e: Parameters<typeof otherRunLine>[1]) => { const line = otherRunLine(this.config, e); if (line) on(line) }
