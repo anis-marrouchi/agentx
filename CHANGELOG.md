@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.462.0](https://github.com/anis-marrouchi/agentx/compare/v0.461.0...v0.462.0) (2026-12-20)
+
+
+### Features
+
+* **voice:** spoken speed gate for releases; keys by name, copy/paste, maximize, page scroll; stop on Agent voice ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3600](https://github.com/anis-marrouchi/agentx/issues/3600)) ([3e3210b](https://github.com/anis-marrouchi/agentx/commit/3e3210bac54d06eebd287b5a10554eb683b7f716))
+
+
+### Bug Fixes
+
+* **voice:** do screen commands from the person's words at once on Qwen Live too ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3587](https://github.com/anis-marrouchi/agentx/issues/3587)) ([33b69a4](https://github.com/anis-marrouchi/agentx/commit/33b69a43b709055f3a6d0ba690a106aa7294d68c))
+
 ## [0.461.0](https://github.com/anis-marrouchi/agentx/compare/v0.460.0...v0.461.0) (2026-12-20)
 
 
