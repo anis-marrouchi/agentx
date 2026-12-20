@@ -282,6 +282,11 @@ case "type":
 case "key":
     answer { try Press.key($0) }
 
+case "window":
+    // window minimize|maximize|fullscreen|close --app NAME: the voice's
+    // window commands, on the app's front document window.
+    answer { try Window.run($0) }
+
 case "keys":
     // A burst of keys in one process (Skydive 2048 run, 12-17): a new
     // helper per key cost ~200 ms each. --names "up,left,cmd+z" in order,
@@ -487,5 +492,5 @@ case "ask-access":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, window, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
 }
