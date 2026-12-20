@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.460.0](https://github.com/anis-marrouchi/agentx/compare/v0.459.1...v0.460.0) (2026-12-20)
+
+
+### Features
+
+* **voice:** short path types and clicks, waits 1 s before close/type/click ([#3593](https://github.com/anis-marrouchi/agentx/issues/3593)) ([d133496](https://github.com/anis-marrouchi/agentx/commit/d13349639aa4f116d84562c2a01855ef693fa8dd))
+
 ## [0.459.1](https://github.com/anis-marrouchi/agentx/compare/v0.459.0...v0.459.1) (2026-12-19)
 
 
