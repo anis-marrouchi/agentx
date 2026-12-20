@@ -728,7 +728,7 @@ By default, the orb keeps its words to itself until you point at it, so it does 
 1. **Mac:** open **Settings…** from the AgentX menu and go to the **General** tab.
 2. **Mac:** under **Assistant**, tick **Always show the orb's text**, then choose **Save**.
 
-**Desktop app orb** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): in the Hub, open **Settings › Voice** and turn on **Always show the orb's text**. It saves at once, and the orb follows within about 5 seconds. Off, the orb's words show while you point at it; a call and a live talk still show by themselves. It is the same `voice.orbTextAlways` setting, so it changes both orbs.
+**Desktop app orb** ([#3576](https://github.com/anis-marrouchi/agentx/issues/3576)): in the Hub, open **Settings › Voice** and turn on **Always show the orb's text**. It saves at once, and the orb follows within about 5 seconds. Off, the orb's words show while you point at it; a call and its ring still show by themselves. A live talk follows the setting too ([#3605](https://github.com/anis-marrouchi/agentx/issues/3605)): its words, **Mute** and **End** show while you point at the orb, and a press on the orb ends the talk, so the pill never covers the app beneath. It is the same `voice.orbTextAlways` setting, so it changes both orbs.
 
 The change shows at once. The setting is greyed out while the [character](#the-character) is shown: the character has its own speech bubble.
 

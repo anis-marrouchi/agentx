@@ -481,7 +481,8 @@
   /** Shows a spoken line on the pill, the hint stays under it (#2950). */
   function liveSay(text) {
     put({ text })
-    $("pill").hidden = false
+    // #3605: a spoken line follows the setting too, it does not open the pill.
+    showPill()
     fit()
   }
 

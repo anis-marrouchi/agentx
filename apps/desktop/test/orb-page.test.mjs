@@ -1065,6 +1065,12 @@ test("#3605: with the orb's text on hover, a live talk keeps the pill closed unt
   assert.equal(p.els["live-actions"].hidden, false)
   p.els.stage.listeners.mouseleave()
   assert.equal(p.els.pill.hidden, true, "the pointer left: back to the orb")
+  // A line the agent says (#2950) changes the words but does not open the pill.
+  p.on.onLiveSaid("Clicking Cancel now.")
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  p.tick()
+  assert.equal(p.text(), "Clicking Cancel now.")
+  assert.equal(p.els.pill.hidden, true, "a spoken line keeps the pill closed")
   p.on.onTextAlways(true)
   assert.equal(p.els.pill.hidden, false, "pinned again: the live pill shows as before")
 })
