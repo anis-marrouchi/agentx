@@ -58,8 +58,10 @@
 // the hint under it. A cut-in drops the lines not yet said.
 //
 // Words on hover (#3576): the pill opens only while the pointer is on the
-// orb and goes away when it leaves; an agent call, its ring and a live talk
-// open it by themselves, so they are not missed. The daemon's
+// orb and goes away when it leaves; an agent call and its ring open it by
+// themselves, so they are not missed. A live talk follows the setting too
+// (#3605): its words, Mute and End show on hover, and a press on the orb
+// still ends it, so the pill never covers the app beneath. The daemon's
 // voice.orbTextAlways (Settings › Voice, "Always show the orb's text") pins
 // the words open, as before; the app sends it on every change. Without the
 // app (screenshots, an older app) the words stay pinned.
@@ -90,10 +92,10 @@
   let pinned = !bridge?.textAlways
   let pointed = false
   let hasWords = false // the pill has something to show
-  let mustShow = false // a call, its ring or a live talk: shown without the pointer
-  /** The pill shows its words when it has some and they are pinned, pointed at or must show. */
+  let mustShow = false // a call or its ring: shown without the pointer
+  /** The pill shows its words (or a live talk's controls) when pinned, pointed at or a call must show. */
   function showPill() {
-    $("pill").hidden = !(hasWords || live) || !(pinned || pointed || mustShow || live)
+    $("pill").hidden = !(hasWords || live) || !(pinned || pointed || mustShow)
   }
 
   /** @param {{state?: string, title?: string, text?: string, unread?: number, level?: number, tone?: string, agent?: boolean}} s */
@@ -433,7 +435,7 @@
     $("live-actions").hidden = !live
     $("mute").textContent = liveMuted ? "Unmute" : "Mute"
     $("mute").setAttribute("aria-pressed", String(liveMuted))
-    if (live) $("pill").hidden = false
+    showPill()
   }
   /** Redraws the hint when it changed (the voice started or stopped playing). */
   function liveHintChanged() {
@@ -547,6 +549,7 @@
     level(0)
     liveMuted = false
     liveChrome()
+    fit()
     if (tell) bridge?.liveStop()
   }
 
