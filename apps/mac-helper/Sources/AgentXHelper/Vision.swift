@@ -276,6 +276,41 @@ enum Vision {
             })
     }
 
+    /// Roles whose Accessibility press is the same as a plain click.
+    static let pressRoles: Set<String> = ["AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXMenuItem",
+                                          "AXMenuButton", "AXPopUpButton", "AXDisclosureTriangle"]
+
+    /// The control at a point that takes an Accessibility press, when it is
+    /// the one asked for (#3504): the element there or a near parent, as a
+    /// web button's words are a child of the button. `expect` must be in
+    /// the role or name of one of them, as the click's hit check asks.
+    static func pressable(x: Double, y: Double, expect: String?) -> (element: AXUIElement, role: String, label: String, window: CGRect?)? {
+        let system = AXUIElementCreateSystemWide()
+        var ref: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(system, Float(x), Float(y), &ref) == .success, var node = ref else { return nil }
+        let want = (expect ?? "").lowercased()
+        var seen: [String] = []
+        for _ in 0..<4 {
+            let role = attr(node, kAXRoleAttribute) ?? ""
+            if ClickGuard.pageRoles.contains(role) || role == "AXWindow" { return nil }
+            seen.append("\(role) \(name(node))".lowercased())
+            var names: CFArray?
+            if pressRoles.contains(role), AXUIElementCopyActionNames(node, &names) == .success,
+               ((names as? [String]) ?? []).contains(kAXPressAction as String) {
+                guard want.isEmpty || seen.contains(where: { $0.contains(want) }) else { return nil }
+                var win: CFTypeRef?
+                let window = AXUIElementCopyAttributeValue(node, kAXWindowAttribute as CFString, &win) == .success
+                    && win.map { CFGetTypeID($0) == AXUIElementGetTypeID() } == true ? frame(win as! AXUIElement) : nil
+                return (node, role, name(node), window)
+            }
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parent) == .success,
+                  let p = parent, CFGetTypeID(p) == AXUIElementGetTypeID() else { return nil }
+            node = p as! AXUIElement
+        }
+        return nil
+    }
+
     private static func name(_ node: AXUIElement) -> String {
         [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
             .compactMap { attr(node, $0) }

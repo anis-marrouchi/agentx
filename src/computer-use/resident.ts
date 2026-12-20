@@ -12,7 +12,7 @@ import { helperCall, type HelperReply } from "./act"
 import { HELPER } from "./screen"
 
 /** The verbs `serve` answers; anything else runs on its own. */
-export const SERVED = new Set(["key", "click", "point", "window", "read", "scroll"])
+export const SERVED = new Set(["key", "click", "press", "point", "window", "read", "scroll"])
 
 /** How a serving helper refuses a verb it does not serve (Press.swift). */
 const NOT_SERVED = /^serve answers /
