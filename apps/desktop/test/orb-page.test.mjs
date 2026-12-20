@@ -986,8 +986,8 @@ test("#2796 follow-up: a drag never opens a live talk", async () => {
 
 // --- Live talk caption and mute (#2838 follow-up, Anis 12-01) ---
 
-async function openTalk() {
-  const p = page({ liveStart: async () => ({ ok: true }) })
+async function openTalk(opts = {}) {
+  const p = page({ liveStart: async () => ({ ok: true }), ...opts })
   p.on.onTalk("start")
   await settle()
   p.mic.requests[0].grant()
@@ -1053,6 +1053,26 @@ test("#2838: the pill stays up during a live talk even with no text", async () =
   const p = await openTalk()
   p.on.onState({ state: "listening", title: "", text: "" })
   assert.equal(p.els.pill.hidden, false)
+})
+
+test("#3605: with the orb's text on hover, a live talk keeps the pill closed until pointed at", async () => {
+  const p = await openTalk({ textAlways: false })
+  await settle()
+  p.on.onState({ state: "speaking", text: "Clicking Cancel now." })
+  assert.equal(p.els.pill.hidden, true, "the setting holds during a live talk: the app beneath stays clear")
+  p.els.stage.listeners.mouseenter()
+  assert.equal(p.els.pill.hidden, false, "pointed at: the words, Mute and End show")
+  assert.equal(p.els["live-actions"].hidden, false)
+  p.els.stage.listeners.mouseleave()
+  assert.equal(p.els.pill.hidden, true, "the pointer left: back to the orb")
+  // A line the agent says (#2950) changes the words but does not open the pill.
+  p.on.onLiveSaid("Clicking Cancel now.")
+  p.on.onLiveAudio(new Int16Array(2400).buffer)
+  p.tick()
+  assert.equal(p.text(), "Clicking Cancel now.")
+  assert.equal(p.els.pill.hidden, true, "a spoken line keeps the pill closed")
+  p.on.onTextAlways(true)
+  assert.equal(p.els.pill.hidden, false, "pinned again: the live pill shows as before")
 })
 
 test("#2838: Mute sends silence, says so, and Unmute brings the microphone back", async () => {
