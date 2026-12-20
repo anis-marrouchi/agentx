@@ -593,8 +593,9 @@ export class LiveSession {
     const cmd = instantCommand(words)
     if (!cmd) return
     if (cmd.kind === "stop") {
-      // Nothing running: the voice itself stops talking.
-      if (!this.liveTasks()) return
+      // Nothing running: the voice itself stops talking. Its words are
+      // used up, so the next command is not read after them (#3612 soak).
+      if (!this.liveTasks()) { this.quick = ""; return }
       this.quick = ""
       this.ask = ""; this.reply = ""; this.replyOpen = false
       this.clearGuard()
