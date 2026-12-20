@@ -655,8 +655,6 @@ export class LiveSession {
     void this.instantOr(id, [words], words)
   }
 
-  /** The voice's answer states a result nobody checked: nothing handed
-   *  over and nothing told to it since the person spoke (#3533). */
   /** From the last loud microphone audio up to `wordsAt` to now (#3615);
    *  from `wordsAt` when the microphone heard nothing before it. */
   private micMs(wordsAt: number): number {
@@ -669,6 +667,8 @@ export class LiveSession {
     return at === null ? "" : `mic quiet to words ${wordsAt - at} ms, `
   }
 
+  /** The voice's answer states a result nobody checked: nothing handed
+   *  over and nothing told to it since the person spoke (#3533). */
   private uncheckedReply(): boolean {
     return !this.delegated && !this.told && answersUnchecked(this.reply)
   }
