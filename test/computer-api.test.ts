@@ -767,13 +767,37 @@ describe("key bursts and honest clicks (Skydive 2048 run, 12-17)", () => {
     expect(((await t.call({ action: "key", sequence: ["up"], forSeconds: 10 })).body as any).error).toMatch(/^keys stopped having an effect.* after 70 keys/)
   })
 
-  it("a click that changed nothing says so instead of a plain clicked", async () => {
+  it("a click that changed nothing is refused as not done (#3612 AC3)", async () => {
     const s = setup({ allow: true, press: async () => ({ error: null, changed: false }) })
     const r = await s.call({ action: "click", target: "People" })
-    expect(r.body).toMatchObject({ ok: true, clicked: { label: "People" }, changed: false })
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject({ ok: false })
+    expect((r.body as any).error).toMatch(/^Clicked "People", but nothing in the window changed, so it is not done/)
+    const at = await s.call({ action: "click", rect: { x: 10, y: 10, width: 20, height: 20 } })
+    expect((at.body as any).error).toMatch(/^Clicked at 20,20, but nothing in the window changed/)
+    const t = setup({ allow: true, press: async () => ({ error: null, changed: true }) })
+    expect((await t.call({ action: "click", target: "People" })).body).toMatchObject({ ok: true, effect: "changed" })
+  })
+
+  it("expectNoChange lets a click meant to change nothing through, said as no change", async () => {
+    const s = setup({ allow: true, press: async () => ({ error: null, changed: false }) })
+    const r = await s.call({ action: "click", target: "People", expectNoChange: true })
+    expect(r.body).toMatchObject({ ok: true, clicked: { label: "People" }, effect: "no change" })
+    const u = setup({ allow: true, press: async () => ({ error: null }) })
+    expect((await u.call({ action: "click", target: "People" })).body).toMatchObject({ ok: true, effect: "unknown" })
+  })
+
+  it("one key is checked and answers its effect, never refused for no change", async () => {
+    const steps: any[] = []
+    const s = setup({ allow: true, press: async (st: any) => { steps.push(st); return { error: null, changed: false } } })
+    const r = await s.call({ action: "key", keys: "cmd+c" })
+    expect(steps[0]).toMatchObject({ action: "key", keys: "cmd+c", check: true })
+    expect(r.body).toMatchObject({ ok: true, pressed: "cmd+c", effect: "no change" })
     expect((r.body as any).note).toMatch(/nothing in the window changed/)
     const t = setup({ allow: true, press: async () => ({ error: null, changed: true }) })
-    expect((await t.call({ action: "click", target: "People" })).body).not.toHaveProperty("note")
+    const k = (await t.call({ action: "key", keys: "up" })).body
+    expect(k).toMatchObject({ ok: true, effect: "changed" })
+    expect(k).not.toHaveProperty("note")
   })
 })
 

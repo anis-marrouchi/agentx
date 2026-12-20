@@ -50,4 +50,12 @@ describe("act: key bursts and the click's own check (Skydive 2048 run, 12-17)", 
     const act = actWith(async (argv) => argv[0] === "click" ? { error: null, out: { ok: true, clicked: true, changed: false } } : null, true)
     expect(await act(step)).toEqual({ error: null, changed: false })
   })
+
+  it("one key with check asks the helper to compare the window (#3612)", async () => {
+    const seen: string[][] = []
+    const act = actWith(async (argv) => { seen.push(argv); return { error: null, out: { ok: true, pressed: true, changed: true } } }, true)
+    expect(await act({ action: "key", keys: "cmd+z", check: true })).toEqual({ error: null, changed: true })
+    expect(await act({ action: "key", keys: "up" })).toEqual({ error: null })
+    expect(seen).toEqual([["key", "--name", "z", "--mod", "cmd", "--check"], ["key", "--name", "up"]])
+  })
 })

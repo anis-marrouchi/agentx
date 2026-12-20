@@ -49,7 +49,10 @@ export const actWith = (call: Run = helper, quick = false): TeachDeps["act"] => 
     const parts = step.keys.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean)
     const name = parts.pop()
     if (!name) return { error: `no key in "${step.keys}"` }
-    return { error: await run(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]) }
+    const argv = ["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : [])]
+    if (!step.check) return { error: await run(argv) }
+    const r = replyOf(await call([...argv, "--check"]))
+    return { error: r.error, changed: changedOf(r.out) }
   }
   if (step.action === "keys") {
     // One helper for the whole burst (Skydive 2048 run, 12-17).

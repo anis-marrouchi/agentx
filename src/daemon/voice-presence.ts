@@ -199,6 +199,12 @@ export class PresenceHost {
       const body = cmd.kind === "type" ? { agentId, action: "type", text: cmd.text } : { agentId, action: "click", target: cmd.target }
       const r = await this.deps.computer(agentId, body)
       const ms = Date.now() - t0
+      // Pressed, and nothing changed (#3612): said, never handed on to be
+      // pressed a second time.
+      if ((r.body as { effect?: unknown } | null)?.effect === "no change") {
+        this.log(`[presence] ${agentId} instant ${cmd.what} in ${ms} ms changed nothing`)
+        return { error: "it was clicked, but nothing changed on screen", ms }
+      }
       if (r.status !== 200) {
         this.log(`[presence] ${agentId} instant ${cmd.what} not done in ${ms} ms, left to the agent: ${String((r.body as { error?: unknown } | null)?.error ?? r.status).slice(0, 160)}`)
         return null

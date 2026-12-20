@@ -222,6 +222,7 @@ describe("PresenceHost.instant (#3382)", () => {
       windowVerb: async (app, verb) => { done.push(`${verb} ${app}`); return null },
       computer: async (_id, body) => {
         done.push(`${body.action} ${body.text ?? body.target}`)
+        if (body.target === "play again") return { status: 409, body: { ok: false, error: 'Clicked "Play Again", but nothing in the window changed', effect: "no change" } }
         return body.target === "delete" ? { status: 409, body: { ok: false, error: '"Delete" commits something' } } : { status: 200, body: { ok: true } }
       },
     })
@@ -269,6 +270,13 @@ describe("PresenceHost.instant (#3382)", () => {
     // A refusal (a risky button, several matches) leaves the words to the agent's turn.
     expect(await on.h.instant("a", { kind: "click", target: "delete", what: "click delete" })).toBeNull()
     expect(on.done).toEqual(["click send", "type Hello", "click delete"])
+  })
+
+  it("a click that changed nothing is said, never handed to the agent to press again (#3612)", async () => {
+    const on = await host(true)
+    expect(await on.h.instant("a", { kind: "click", target: "play again", what: "click play again" }))
+      .toMatchObject({ error: "it was clicked, but nothing changed on screen" })
+    expect(on.done).toEqual(["click play again"])
   })
 
   it("scrolls and opens addresses for any agent; keys and apps only for one allowed to act", async () => {
