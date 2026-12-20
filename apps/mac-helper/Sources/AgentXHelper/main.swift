@@ -299,6 +299,16 @@ case "key":
     let key = name.count == 1 && mods.isEmpty ? Focus.shown(name) : name.prefix(1).uppercased() + name.dropFirst()
     let pressing = args.contains("--quiet")
         ? nil : Pointer.chip((mods.map { $0.prefix(1).uppercased() + $0.dropFirst() } + [key]).joined(separator: " + "))
+    // --step down|up (#3457): the key goes down and stays, or comes up.
+    if let step = flag("step") {
+        guard step == "down" || step == "up" else { fail("key --step is down or up") }
+        pressing?.close(after: 0.35)
+        guard Typer.step(name, modifiers: mods, down: step == "down", pid: Target.forKeys().pid) else {
+            fail("key \"\(name)\" cannot be held down")
+        }
+        FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
+        break
+    }
     guard Typer.press(name, modifiers: mods) else { fail("unknown key \"\(name)\"") }
     pressing?.close(after: 0.35)
     FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
@@ -317,7 +327,7 @@ case "keys":
         let name = parts.popLast() ?? ""
         return (name, parts)
     }
-    if let bad = steps.first(where: { Typer.code($0.name) == nil }) { fail("unknown key \"\(bad.name)\"") }
+    if let bad = steps.first(where: { !Typer.known($0.name) }) { fail("unknown key \"\(bad.name)\"") }
     if !args.contains("--force"), steps.contains(where: { ["return", "enter"].contains($0.name.lowercased()) }),
        let f = Focus.current(), f.publishRisk {
         fail("refusing to press return: focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
@@ -398,7 +408,9 @@ case "click":
     let clickWindow = OCR.focusedWindowFrame()
     let windowBefore = clickWindow.flatMap { Vision.snapshot($0) }
 
-    Typer.click(button: flag("button") ?? "left",
+    let clickButton = flag("button") ?? "left"
+    guard Typer.button(clickButton) != nil else { fail("click --button is \(Typer.buttonNames.joined(separator: ", "))") }
+    Typer.click(button: clickButton,
                 clicks: Int(flag("clicks") ?? "1") ?? 1,
                 modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
 
@@ -433,13 +445,15 @@ case "scroll":
 case "drag":
     // --path "x,y;x,y;…": down where the cursor is, through each point, up
     // at the last, so a canvas tool draws the whole stroke (#3603).
+    let dragButton = flag("button") ?? "left"
+    guard Typer.button(dragButton) != nil else { fail("drag --button is \(Typer.buttonNames.joined(separator: ", "))") }
     if let path = flag("path") {
         let points = path.split(separator: ";").compactMap { pair -> CGPoint? in
             let xy = pair.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             return xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
         }
         guard points.count >= 2 else { fail("drag --path needs at least two x,y points, joined with ;") }
-        Typer.drag(through: points, modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
+        Typer.drag(through: points, modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init), button: dragButton)
         FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
         break
     }
@@ -448,19 +462,20 @@ case "drag":
     }
     Typer.drag(to: CGPoint(x: tx, y: ty),
                durationSeconds: Double(flag("duration") ?? "") ?? 0.6,
-               modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
+               modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init),
+               button: dragButton)
     FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
 
 case "mouse":
     // A press in parts (#3457): --do down|move|up at --x --y, with
-    // --button left|right|middle and --mod. Chili3D's rectangle is
+    // --button left|right|middle|back|forward and --mod. Chili3D's rectangle is
     // click, click; a drag the app paces itself is down, move, up.
     guard let step = flag("do"), ["down", "move", "up"].contains(step),
           let x = Double(flag("x") ?? ""), let y = Double(flag("y") ?? "") else {
         fail("mouse needs --do down|move|up --x --y")
     }
     let button = flag("button") ?? "left"
-    guard ["left", "right", "middle"].contains(button) else { fail("mouse --button is left, right or middle") }
+    guard Typer.button(button) != nil else { fail("mouse --button is \(Typer.buttonNames.joined(separator: ", "))") }
     Typer.mouse(step, at: CGPoint(x: x, y: y), button: button,
                 modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
     FileHandle.standardOutput.write(#"{"ok":true}"#.data(using: .utf8)!)
@@ -475,7 +490,7 @@ case "hold":
            let f = Focus.current(), f.publishRisk {
             fail("refusing to hold \(name): focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
         }
-        guard Typer.code(name) != nil else { fail("unknown key \"\(name)\"") }
+        guard Typer.known(name) else { fail("unknown key \"\(name)\"") }
         // As a key burst (#3410, 2026-12-18): past the orb, and the window
         // compared before and after, so a hold that moved nothing says so.
         let (pid, window) = Target.forKeys()
@@ -491,7 +506,7 @@ case "hold":
         FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: holdOut)) ?? Data())
     } else {
         let button = flag("button") ?? "left"
-        guard ["left", "right"].contains(button) else { fail("hold needs --name (a key) or --button left|right") }
+        guard Typer.button(button) != nil else { fail("hold needs --name (a key) or --button \(Typer.buttonNames.joined(separator: "|"))") }
         if !args.contains("--quiet") { Pointer.clickFlourish() }
         Typer.hold(button: button, seconds: seconds, modifiers: mods)
         FileHandle.standardOutput.write(#"{"ok":true,"held":true}"#.data(using: .utf8)!)
