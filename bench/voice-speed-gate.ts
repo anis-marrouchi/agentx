@@ -53,20 +53,21 @@ export const CHECKLIST: GateCommand[] = [
   { say: "Copy.", kind: "key", targetMs: TARGET_MS.key },
   { say: "Paste.", kind: "key", targetMs: TARGET_MS.key },
   { say: "Undo.", kind: "key", targetMs: TARGET_MS.key },
-  // The window helper measured 1566 and 1735 ms on the Mac (daemon log, 2026-12-20).
-  { say: "Minimize the window.", kind: "window", targetMs: TARGET_MS.window, gapUntil: "2026-12-23" },
-  { say: "Maximize the window.", kind: "window", targetMs: TARGET_MS.window, gapUntil: "2026-12-23" },
-  { say: "Make it full screen.", kind: "window", targetMs: TARGET_MS.window, gapUntil: "2026-12-23" },
+  { say: "Minimize the window.", kind: "window", targetMs: TARGET_MS.window },
+  { say: "Maximize the window.", kind: "window", targetMs: TARGET_MS.window },
+  { say: "Make it full screen.", kind: "window", targetMs: TARGET_MS.window },
   // An app name is checked against this machine's apps; an address is the same path anywhere.
   { say: "Open example.com.", kind: "open", targetMs: TARGET_MS.open },
   { say: "Type hello world.", kind: "type", targetMs: TARGET_MS.type },
   { say: "Click Send.", kind: "click", targetMs: TARGET_MS.click },
 ]
 
-/** How long the action itself takes, by kind. window: measured (above);
+/** How long the action itself takes, by kind. window: the warm helper's
+ *  slowest verb, minimize, measured at 555 to 639 ms on the Mac (2026-12-20,
+ *  its animation; osascript took 1566 and 1735 ms in the daemon log);
  *  the rest are estimates, not checked: a key or scroll through the screen
  *  helper, an app opened, and type or click with the 1 s safety wait (#3593). */
-export const ACTION_MS: Record<Kind, number> = { stop: 0, queue: 0, key: 100, scroll: 100, panel: 50, window: 1_650, app: 400, open: 400, type: 1_200, click: 1_300 }
+export const ACTION_MS: Record<Kind, number> = { stop: 0, queue: 0, key: 100, scroll: 100, panel: 50, window: 650, app: 400, open: 400, type: 1_200, click: 1_300 }
 
 const FRAME_BYTES = 640 // 20 ms at 16 kHz, PCM16
 const FRAME_MS = 20

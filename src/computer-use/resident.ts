@@ -1,4 +1,4 @@
-// One warm helper for key, click and point (#3626). A new helper per
+// One warm helper for key, click, point and window (#3626, #3597). A new helper per
 // action cost little to start (~20 ms) but a checked key spent ~0.8 s in
 // its chip and fixed waits; `agentx-mac-helper serve` draws beside the
 // action and answers when the action is done.
@@ -12,7 +12,7 @@ import { helperCall, type HelperReply } from "./act"
 import { HELPER } from "./screen"
 
 /** The verbs `serve` answers; anything else runs on its own. */
-export const SERVED = new Set(["key", "click", "point"])
+export const SERVED = new Set(["key", "click", "point", "window"])
 
 /** Seconds a quiet helper stays up before it leaves by itself. */
 export const SERVE_IDLE_SECONDS = 600

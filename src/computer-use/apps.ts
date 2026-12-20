@@ -11,6 +11,9 @@ import { execFile } from "child_process"
 import { readdirSync, readFileSync } from "fs"
 import { homedir } from "os"
 import { join } from "path"
+import type { HelperReply } from "./act"
+import { residentCall } from "./resident"
+import { HELPER } from "./screen"
 
 export const APP_VERBS = ["open", "focus", "minimize", "restore", "fullscreen", "hide", "quit"] as const
 export type AppVerb = (typeof APP_VERBS)[number]
@@ -206,9 +209,21 @@ function run(argv) {
   throw new Error('unknown verb ' + verb)
 }`
 
+/** A helper too old for the `window` verb says so in one of these ways. */
+const NO_WINDOW_VERB = /unknown verb|on its own/
+
 /** The voice's window commands on the app in front (#3476); close is not an
- *  app verb, so agents' app tool cannot close windows. Null when it worked. */
-export function macWindowVerb(app: string, verb: "minimize" | "close" | "fullscreen" | "maximize"): Promise<string | null> {
+ *  app verb, so agents' app tool cannot close windows. Null when it worked.
+ *  Through the warm helper (#3597): no osascript start, so a minimize costs
+ *  its animation (~0.6 s). A helper without the verb uses osascript. */
+export async function macWindowVerb(
+  app: string, verb: "minimize" | "close" | "fullscreen" | "maximize",
+  helper: { path: string; call: (argv: string[]) => Promise<HelperReply> } = { path: HELPER, call: residentCall },
+): Promise<string | null> {
+  if (helper.path) {
+    const r = await helper.call(["window", verb, "--app", app])
+    if (!r.error || !NO_WINDOW_VERB.test(r.error)) return r.error
+  }
   return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb, ""])
 }
 

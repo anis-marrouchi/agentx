@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describeComputer, handleComputer, type AppDeps, type ComputerDeps, type DeskDeps } from "../src/daemon/computer-api"
-import { macInstalledApps, resolveApp, resolveProfile } from "../src/computer-use/apps"
+import { macInstalledApps, macWindowVerb, resolveApp, resolveProfile } from "../src/computer-use/apps"
 import type { Presence } from "../src/voice/presence"
 
 const INSTALLED = ["Adobe Photoshop 2025", "ChatGPT", "DaVinci Resolve", "Freeform", "Google Chrome", "Google Chrome Canary", "Photo Booth", "Safari", "1Password"]
@@ -175,5 +175,31 @@ describe("POST /computer action app (#3413)", () => {
       .toMatchObject({ ok: false, error: "Freeform was not minimized: Freeform has no window open." })
     expect((await setup({ apps: null }).call({ app: "Freeform" })).status).toBe(501)
     expect((await setup().call({ app: "Freeform", do: "explode" })).status).toBe(400)
+  })
+})
+
+describe("macWindowVerb through the warm helper (#3597)", () => {
+  function helper(error: string | null) {
+    const sent: string[][] = []
+    return { sent, h: { path: "/helper", call: async (argv: string[]) => { sent.push(argv); return { error, out: {} } } } }
+  }
+
+  it("sends the verb and app to the helper; done is null", async () => {
+    const { sent, h } = helper(null)
+    expect(await macWindowVerb("Google Chrome", "minimize", h)).toBeNull()
+    expect(sent).toEqual([["window", "minimize", "--app", "Google Chrome"]])
+  })
+
+  it("the helper's refusal is the answer, with no second try", async () => {
+    const { sent, h } = helper('its window "AgentX orb" cannot be minimized.')
+    expect(await macWindowVerb("AgentX", "minimize", h)).toBe('its window "AgentX orb" cannot be minimized.')
+    expect(sent).toHaveLength(1)
+  })
+
+  it("an older helper without the verb goes to osascript", async () => {
+    for (const old of ['unknown verb "window" — expected read, screens', 'serve answers key, click and point; run "window" on its own']) {
+      const { h } = helper(old)
+      expect(await macWindowVerb("No Such App 3597", "maximize", h)).not.toBe(old)
+    }
   })
 })

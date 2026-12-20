@@ -231,8 +231,9 @@ enum Press {
                     case "key": reply = try key(argv, resident: true)
                     case "click": reply = try click(argv, resident: true)
                     case "point": reply = try point(argv, resident: true)
+                    case "window": reply = try Window.run(argv)
                     case "ping": reply = ["ok": true]
-                    default: throw Refusal(message: "serve answers key, click and point; run \"\(argv.list.first ?? "")\" on its own")
+                    default: throw Refusal(message: "serve answers key, click, point and window; run \"\(argv.list.first ?? "")\" on its own")
                     }
                 } catch let r as Refusal {
                     reply = ["ok": false, "error": r.message]
