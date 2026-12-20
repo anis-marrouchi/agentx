@@ -1514,7 +1514,11 @@ async function screenshot(desk: DeskDeps, body: Record<string, unknown>, exclude
 /** The tool's answer, for the agent: what happened, or why not. */
 export function describeComputer(data: any, status: number): string {
   if (!data || data.ok !== true) return `Not done (${status}): ${data?.error ?? "no answer from the daemon"}`
-  const ms = data.ms ? ` (${Object.entries(data.ms).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`).join(", ")})` : ""
+  // Where the target was found, so the agent knows a text match from a
+  // declared control (#3625).
+  const via = data.source === "tree" ? ["found in the Accessibility tree"] : data.source === "ocr" ? ["found by reading the window's text"] : []
+  const parts = [...via, ...Object.entries(data.ms ?? {}).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`)]
+  const ms = parts.length ? ` (${parts.join(", ")})` : ""
   const r = (x: Rect) => `${x.x},${x.y} ${x.width}x${x.height}`
   switch (data.action) {
     case "look": {
