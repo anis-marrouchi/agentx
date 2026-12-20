@@ -55,6 +55,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "hold", tier: "act", does: "hold a key, or a mouse button where the cursor is, for some seconds", macos: "CGEvent", windows: "SendInput" },
   { verb: "type", tier: "act", does: "type text into the focused control", macos: "CGEvent", windows: "SendInput or UIA Value" },
   { verb: "key", tier: "act", does: "press one key with modifiers", macos: "CGEvent", windows: "SendInput" },
+  { verb: "window", tier: "act", does: "minimize, maximize, full screen or close one app's main window, never a floating panel", macos: "AXUIElement", windows: "UI Automation (WindowPattern)" },
   { verb: "keys", tier: "act", does: "press several keys in one go, repeated for a while, and tell whether the window changed", macos: "CGEvent", windows: "SendInput" },
   { verb: "serve", tier: "act", does: "stay running and answer key, click and point, one JSON line each, so an action does not start a process", longLived: true, macos: "CGEvent + NSPanel, stdin lines", windows: "SendInput + layered window, stdin lines" },
   { verb: "hud", tier: "overlay", does: "the lesson heads-up display", longLived: true, macos: "NSPanel", windows: "layered WS_EX_TRANSPARENT top-most window" },
