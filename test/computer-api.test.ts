@@ -145,6 +145,16 @@ describe("POST /computer (#2955)", () => {
     expect((await s.call({ action: "point", target: "Wallet" })).status).toBe(404)
   })
 
+  it("says where the target was found and how long finding it took (#3625)", async () => {
+    const s = setup()
+    const tree = await s.call({ action: "point", target: "people" })
+    expect(tree.body).toMatchObject({ source: "tree", ms: { readMs: 80, findMs: 80 } })
+    expect(s.log[0]).toMatch(/^\[computer\] coder-agent point "people" source=tree readMs=80 findMs=80 /)
+    const ocr = await s.call({ action: "point", target: "Pinned repositories" })
+    expect(ocr.body).toMatchObject({ source: "ocr", ms: { readMs: 80, ocrMs: 700, findMs: 780 } })
+    expect(s.log[1]).toMatch(/ source=ocr /)
+  })
+
   it("scroll, open and point work with actions off; nothing is pressed", async () => {
     const s = setup({ allow: false })
     expect((await s.call({ action: "scroll", text: "down 5" })).status).toBe(200)

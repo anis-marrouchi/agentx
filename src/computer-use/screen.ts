@@ -5,7 +5,7 @@ import { execFile } from "child_process"
 import { promisify } from "util"
 import { existsSync } from "fs"
 import { resolve } from "path"
-import { buildCandidates, type RawElement } from "./candidates"
+import { buildCandidates, namesRequest, type RawElement } from "./candidates"
 import type { UICandidate } from "@/decisions/seats/ui-element"
 
 const run = promisify(execFile)
@@ -82,7 +82,9 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
   const ocrRects = new Map<number, { x: number; y: number; width: number; height: number }>()
   const ocrWords: ScreenRead["ocrWords"] = new Map()
 
-  const wantOCR = opts.ocr === "always" || (opts.ocr !== false && candidates.length < THIN_TREE)
+  // A thin tree that already names the request needs no OCR (#3625).
+  const wantOCR = opts.ocr === "always" || (opts.ocr !== false && candidates.length < THIN_TREE
+    && !(opts.request && namesRequest(opts.request, candidates)))
   if (!wantOCR) {
     return {
       app: snap.app, window: snap.window ?? null,

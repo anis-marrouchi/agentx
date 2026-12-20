@@ -119,6 +119,13 @@ function overlap(label: string, words: string[]): number {
   return words.filter((w) => have.some((h) => h === w || (w.length >= 4 && h.startsWith(w)))).length
 }
 
+/** Some candidate carries every word of the request (#3625): the tree
+ *  already has the target, so reading pixels would only cost time. */
+export function namesRequest(request: string, candidates: Array<{ label: string; shown?: string }>): boolean {
+  const words = requestWords(request)
+  return words.length > 0 && candidates.some((c) => overlap(`${c.label} ${c.shown ?? ""}`, words) === words.length)
+}
+
 export interface CandidateOptions {
   /** What the person asked for. Lets labels that share its words survive
    *  the cap on a long page. */
