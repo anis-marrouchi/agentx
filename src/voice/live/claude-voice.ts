@@ -62,6 +62,7 @@ import { isLiveNoise, NOISE_REPLY } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
 import type { Addressable } from "../address"
 import { progressLine, progressLog, type WorkProgress } from "./work-progress"
+import { BRIDGE_FALLBACK, bridgeOf, HANDOFF, HandoffTap, LateResults, TOLD, type LateResult } from "./late-results"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -97,64 +98,24 @@ export const FILLER_LINES: readonly string[] = [
 /** Most pieces of handed-over work's own text waiting to be said (#3476). */
 const PROGRESS_TEXTS_MAX = 3
 
-/** Starts the line a talk model writes to hand real work over (#2902). */
-export const HANDOFF = "HANDOFF:"
+export { HANDOFF, HandoffTap, TOLD } from "./late-results"
 
 /** What a talk model is told (#2902): talk short, hand real work over. */
 export const TALK_MODEL_RULE = [
   "You are the quick voice of this agent in a live talk. Answer short questions yourself, at once, in a sentence or two.",
   "When the question needs real work (looking things up, reading files, running commands, writing, sending, anything that takes more than a quick look), do not do it yourself:",
-  `say one short line that you are on it, then end your answer with one line that starts with "${HANDOFF}" followed by a clear brief of the work, with everything the person said that it needs.`,
-  "That line is never spoken. The agent's own model does the work in the background and its answer is said when it is ready.",
+  `say one short line that you are on it, then end your answer with one line that starts with "${HANDOFF}", then a short name of what it is about in the talk's language, "|", and a clear brief of the work with everything the person said that it needs. For example: "${HANDOFF} About the deploy | Check whether today's deploy finished and say what failed."`,
+  "That line is never spoken. The agent's own model does the work in the background; its answer is said at the next pause, after that short name (#3346).",
+  `A note may say a hand-over finished but is not said yet. Answer the person first. If your answer gives that result, end with one line "${TOLD} <its number>", never spoken, so it is not said twice.`,
   // #3524 (Anis 12-18: "the agent is saying things not true").
   "Say only what the work's own steps and answer have told you: never what it found, did or is about to finish before they say so. With no step yet, say it is still being worked on.",
 ].join(" ")
-
-/**
- * Splits a talk model's streamed answer into what is said and the brief
- * after HANDOFF:. Text that may be the start of the marker is held back
- * until the next piece shows it is not.
- */
-export class HandoffTap {
-  private held = ""
-  private brief: string | null = null
-
-  /** One piece of the answer in; the part to say out. */
-  push(delta: string): string {
-    if (this.brief !== null) { this.brief += delta; return "" }
-    const s = this.held + delta
-    const i = s.indexOf(HANDOFF)
-    if (i >= 0) {
-      this.brief = s.slice(i + HANDOFF.length)
-      this.held = ""
-      return s.slice(0, i)
-    }
-    let keep = 0
-    for (let k = Math.min(HANDOFF.length - 1, s.length); k > 0; k--) {
-      if (HANDOFF.startsWith(s.slice(-k))) { keep = k; break }
-    }
-    this.held = s.slice(s.length - keep)
-    return s.slice(0, s.length - keep)
-  }
-
-  /** The end of the answer: what was held back, to say. */
-  flush(): string {
-    const h = this.held
-    this.held = ""
-    return h
-  }
-
-  /** The work to hand over; "" when there is none. */
-  get work(): string { return (this.brief ?? "").trim() }
-}
 
 /** A step of handed-over work, for its timings line (#3410): the run's first
  *  event, its first tool call, its first `agentx_computer` call, the first
  *  time a scroll's wheel turned. */
 export type WorkMark = "ready" | "tool" | "computer" | "wheel"
 
-/** Longest result of handed-over work told to the next turn. */
-const RESULT_NOTE_MAX = 1_500
 /** Longest brief of still-running work told to a turn. */
 const BRIEF_NOTE_MAX = 300
 
@@ -242,9 +203,13 @@ export interface ClaudeVoiceDeps {
    *  and one of them as a guest. Absent: no spoken invites. */
   invitable?: () => Addressable[]
   guestOf?: (agent: string) => VoiceGuest | { refuse: string }
-  /** Handed-over work's answer after the agent ended the talk (#3076).
-   *  Without it the talk is never ended for idling. */
-  deliver?: (agent: string, answer: string) => void
+  /** Handed-over work's answer to the agent's Hub chat and as a push
+   *  (#3076). `only` "chat": written to the chat when it arrives in an open
+   *  talk; "push": already in the chat, pushed because the talk ended before
+   *  it was heard (#3346). Without it the talk is never ended for idling. */
+  deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
+  /** Quiet needed before a late result is said; absent: the turn pause (#3346). */
+  latePauseMs?: number
   /** Owner silence, with work running, after which the agent ends the talk. */
   idleEndMs?: number
   /** "Scroll down", "next tab" (#3410): pressed on this screen with no
@@ -322,8 +287,9 @@ export class ClaudeVoiceSession {
   private playUntil = 0
   /** The last filler said in this talk, so the next one differs. */
   private lastFiller = ""
-  /** Results of handed-over work, told to the next turn (#2902). */
-  private results: Array<{ agent: string; text: string }> = []
+  /** Results of handed-over work: held until a pause, said, told to the next turn (#2902, #3346). */
+  private late = new LateResults()
+  private lateSaying = false
   /** Handed-over work still running, by the turn that handed it over. */
   private running = new Map<number, { agent: string; brief: string; at: number; doing?: string; ac: AbortController }>()
   /** Steps of handed-over work waiting for the voice to be free (#3476). */
@@ -442,6 +408,7 @@ export class ClaudeVoiceSession {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
     this.saveTalk(reason)
+    this.pushUnheard(this.late.takeUnheard(), "the talk ended")
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${seconds} s of audio, ${this.turns} turn(s)`)
     // Levels and counts only, never audio or words: to tune the near gate.
     const st = this.ep.stats
@@ -481,6 +448,8 @@ export class ClaudeVoiceSession {
   removeGuest(agent: string): boolean {
     if (!this.guests.delete(agent)) return false
     if (this.turn?.agent === agent) this.abort(this.turn)
+    // Its held results are never said in the host's voice: they stay in its chat.
+    for (const r of this.late.takeUnheard(agent)) this.d.log(`[voice-live] ${this.id} turn ${r.n} late result of ${agent} not said: the guest left (it is in the chat)`)
     this.d.log(`[voice-live] ${this.id} ${agent} left the talk`)
     this.members()
     return true
@@ -983,11 +952,9 @@ export class ClaudeVoiceSession {
       }, true))
     }
     t.asking = true
-    const told = this.results.filter((r) => r.agent === t.agent)
-    this.results = this.results.filter((r) => r.agent !== t.agent)
     const room = this.roomNotes(t)
     const notes = [
-      ...told.map((r) => `[The work you handed over is done; the person was told its answer: ${r.text.slice(0, RESULT_NOTE_MAX)}]`),
+      ...this.late.notes(t.agent),
       ...[...this.running.values()].filter((w) => w.agent === t.agent).map((w) => runningNote(w.brief, this.now() - w.at, w.doing)),
       ...room.notes,
     ]
@@ -997,7 +964,7 @@ export class ClaudeVoiceSession {
       t.handed = true
       t.words = "" // handed over: a cut-in's next turn does not carry it again
       mark("handed work over")
-      void this.handOver(t, withOwnerWords(tap.work, room.owner))
+      void this.handOver(t, withOwnerWords(tap.work, room.owner), bridgeOf(tap.work))
     }
     try {
       const answer = await this.d.ask(t.agent, message, {
@@ -1059,7 +1026,15 @@ export class ClaudeVoiceSession {
       this.d.log(`[voice-live] ${this.id} turn ${t.n} timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${t.fromPause ? " (written down during the pause)" : ""}`)
       t.words = "" // answered, even if its speech failed
       this.turn = null
+      // Said in full: the held results it gave are not said again (#3346).
+      for (const n of tap?.told ?? []) {
+        const r = this.late.told(n, t.agent)
+        this.d.log(`[voice-live] ${this.id} turn ${t.n} told hand-over ${n}${r ? `: its late result held ${this.now() - r.at} ms is not said again` : ", which is not held (ignored)"}`)
+      }
       this.handTheWord(t)
+      void this.sayLate()
+    } else if (tap?.told.length) {
+      this.d.log(`[voice-live] ${this.id} turn ${t.n} said it told hand-over ${tap.told.join(", ")} but was not said in full: still held`)
     }
   }
 
@@ -1136,9 +1111,10 @@ export class ClaudeVoiceSession {
   }
 
   /** Handed-over work (#2902): the agent's own model does it in the
-   *  background; its answer is said once the voice is free, and the next
-   *  turn is told it. A cut-in stops the saying, not the work. */
-  private async handOver({ agent, n, speechEnd }: Turn, brief: string): Promise<void> {
+   *  background. Its answer goes to the agent's chat when it arrives and
+   *  is held until a pause, then said after its bridge (#3346). A cut-in
+   *  stops the saying, not the work. */
+  private async handOver({ agent, n, speechEnd }: Turn, brief: string, bridge = bridgeOf(brief)): Promise<void> {
     const at = this.now()
     const from = speechEnd ?? at
     const marks: Partial<Record<WorkMark, number>> = {}
@@ -1161,25 +1137,87 @@ export class ClaudeVoiceSession {
       this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}, wheel turned ${ms(marks.wheel)}`)
     }
     this.d.log(`[voice-live] ${this.id} turn ${n} handed-over work done after ${this.now() - at} ms`)
-    if (this.detached) {
-      if (job.ac.signal.aborted) return
-      try { this.d.deliver?.(agent, answer || "The agent finished the work from your voice talk but gave no answer.") } catch (e: any) {
-        this.d.log(`[voice-live] ${this.id} turn ${n} answer not delivered: ${e?.message ?? e}`)
-      }
-      return
+    if (job.ac.signal.aborted) return
+    // Any end of the talk, the owner's too: to the chat and as a push (#3346).
+    if (this.ended) { this.deliverSafe(n, agent, answer || "The agent finished the work from your voice talk but gave no answer."); return }
+    if (!answer) return
+    this.deliverSafe(n, agent, answer, "chat")
+    this.late.add({ n, agent, bridge: bridge ?? BRIDGE_FALLBACK, text: answer, at: this.now() })
+    this.d.log(`[voice-live] ${this.id} turn ${n} late result held for a pause${bridge ? "" : " (no bridge from the talk model: the fallback is said)"}`)
+    void this.sayLate()
+  }
+
+  private deliverSafe(n: number, agent: string, answer: string, only?: "chat" | "push"): void {
+    try { this.d.deliver?.(agent, answer, only) } catch (e: any) {
+      this.d.log(`[voice-live] ${this.id} turn ${n} answer not delivered: ${e?.message ?? e}`)
     }
-    if (this.ended || !answer || job.ac.signal.aborted) return
-    this.results.push({ agent, text: answer })
-    // The voice is free first: no answer under way.
-    while (this.turn && !this.ended) await new Promise((r) => setTimeout(r, HOLD_POLL_MS))
-    if (this.ended) return
-    const t: Turn = { n, agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
+  }
+
+  /** Late results not heard in full when the talk ended: pushed (they are in the chat already). */
+  private pushUnheard(rs: LateResult[], why: string): void {
+    for (const r of rs) {
+      this.d.log(`[voice-live] ${this.id} turn ${r.n} late result ${r.state === "held" ? "held" : r.state === "cut" ? "partly said" : "being said"} when ${why}: pushed`)
+      this.deliverSafe(r.n, r.agent, r.text, "push")
+    }
+  }
+
+  /** The talk is at a pause: no turn, no one speaking or being written
+   *  down, the voice quiet, no work step being said (#3346). */
+  private get atPause(): boolean {
+    return !this.turn && !this.ep.speaking && !this.hearing.size && !this.early && !this.playing && !this.progressSaying
+  }
+
+  /** Says held late results one by one, each after a pause as long as the
+   *  turn pause (#3346). No pause, no saying: it waits, and goes out as a
+   *  push if the talk ends first. */
+  private async sayLate(): Promise<void> {
+    if (this.lateSaying) return
+    this.lateSaying = true
+    const pauseMs = this.d.latePauseMs ?? this.ep.endMs
+    try {
+      let quietFrom = this.now()
+      while (!this.ended && this.late.waiting) {
+        const pause = this.atPause
+        if (!pause) quietFrom = this.now()
+        if (!pause || this.now() - quietFrom < pauseMs) { await new Promise((r) => setTimeout(r, HOLD_POLL_MS)); continue }
+        const r = this.late.next((a) => a === this.d.agent || this.guests.has(a))
+        if (!r) break
+        await this.sayResult(r)
+        quietFrom = this.now()
+      }
+    } finally {
+      this.lateSaying = false
+    }
+  }
+
+  /** One late result, its bridge first. Cut before any of it was heard: held
+   *  again at the front. Cut later: not said again, the next turn is told. */
+  private async sayResult(r: LateResult): Promise<void> {
+    r.state = "saying"
+    const t: Turn = { n: r.n, agent: r.agent, ac: new AbortController(), words: "", spoke: false, asking: false, opener: true }
     this.turn = t
-    for (const s of new SentenceCutter().push(answer + "\n")) {
+    // Settled the moment it is cut, so the turn that cut it already reads
+    // its note. An ended talk pushes it as it is.
+    t.ac.signal.addEventListener("abort", () => {
+      if (this.ended || r.state !== "saying") return
+      // Only its bridge heard: nothing of the answer yet.
+      if (!t.spoke || t.said === r.bridge) {
+        this.late.putBack(r)
+        this.d.log(`[voice-live] ${this.id} turn ${r.n} late result cut before it was heard: held again`)
+        return
+      }
+      r.state = "cut"
+      r.heard = t.said
+      this.d.log(`[voice-live] ${this.id} turn ${r.n} late result cut after part of it was heard: not said again`)
+    }, { once: true })
+    this.d.log(`[voice-live] ${this.id} turn ${r.n} late result said after ${this.now() - r.at} ms held`)
+    await this.say(t, r.bridge)
+    for (const s of new SentenceCutter().push(r.text + "\n")) {
       const line = speakable(s)
       if (line) await this.say(t, line)
     }
     if (this.turn === t) this.turn = null
+    if (!this.ended && !t.ac.signal.aborted) r.state = "said"
   }
 
   /** A step of handed-over work landed (#3476, Anis 12-17: "the stream of

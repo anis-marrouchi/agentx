@@ -161,6 +161,8 @@ export function askVia(askUrl: string) {
 /** The question a delivered answer is kept under in the Hub chat, after
  *  the agent ended an idle talk (#3076). */
 export const VOICE_WORK_QUESTION = "(Work from the voice talk, finished after the talk ended)"
+/** The question a late result is kept under when it arrives in an open talk (#3346). */
+export const VOICE_WORK_HELD_QUESTION = "(Work from the voice talk, finished during the talk)"
 
 /** One agent's chat as a live talk sees it: what was said, and where a
  *  talk's own exchanges are kept. */
@@ -239,8 +241,8 @@ export function liveSessionFactory(o: {
   keyOf?: KeyOf
   /** An agent's call the talk answers (?call=): its agent and opener. */
   callOpener?: LiveCallOpener
-  /** Work's answer after the agent ended an idle talk (#3076). */
-  deliver?: (agent: string, answer: string) => void
+  /** Work's answer to the agent's chat and as a push (#3076); `only`: one of the two (#3346). */
+  deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   /** A short screen command done at once, with no agent run (#3410). */
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
   /** The agent's memory block for a query, as its runs get it (#3449 AC6). */
@@ -549,7 +551,7 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
 function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via: "orb" | "phone", o: {
   usage: LiveUsageStore; log: (line: string) => void; claude?: ClaudeVoiceRuns; keyOf?: KeyOf
   records?: TalkRecordStore
-  deliver?: (agent: string, answer: string) => void
+  deliver?: (agent: string, answer: string, only?: "chat" | "push") => void
   instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
 }, opener?: string): ClaudeVoiceSession | { refuse: string } {
   if (!o.claude) return { refuse: "Agent voice is not available on this daemon." }
