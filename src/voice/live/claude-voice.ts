@@ -79,7 +79,7 @@ export const UNFINISHED_WAIT_MS = 2_000
 const RELAY_WAIT_MAX_MS = 60_000
 /** Least time between two spoken filler lines: quick calls in a row are
  *  shown on the pill but filled once (#2838). */
-const STEP_GAP_MS = 3_000
+const STEP_GAP_MS = 1_500
 /** What the voice says while the agent works: human words only, never
  *  what the step is (that is on the pill) (#2838, Anis 12-01). */
 export const FILLER_LINES: readonly string[] = [
