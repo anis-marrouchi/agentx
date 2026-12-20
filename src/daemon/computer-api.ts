@@ -368,6 +368,16 @@ export async function handleComputer(
     deps.log(`[computer] ${agentId} ${action} refused: ${error}`)
     return { status, body: { ok: false, action, error } }
   }
+  // A press that changed nothing is not done (#3612 AC3), unless the
+  // caller said nothing should change (expectNoChange). Null: it changed,
+  // or it could not be watched, which `effect` says.
+  // `effect` marks that the press happened, so no caller presses again.
+  const noEffect = (changedFlag: boolean | null | undefined, what: string): Reply | null => {
+    if (changedFlag !== false || body.expectNoChange === true) return null
+    const r = refuse(`${what}, but nothing in the window changed, so it is not done. Something may be in the way, like a dialog, ` +
+      "or it missed: look before going on. When nothing is meant to change, pass expectNoChange: true.")
+    return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change" } }
+  }
   const done = (out: Record<string, unknown>, timings: Record<string, number>): Reply => {
     if (state && state.front && (action === "click" || action === "type" || action === "key" || action === "zoom" || action === "select" || action === "menu")) {
       state.last = { app: state.front, what: `${action}${target ? ` "${target.slice(0, 60)}"` : ""}${action === "key" ? ` ${String(body.keys ?? "")}` : ""}${action === "type" ? ` "${text.slice(0, 40)}"` : ""}` }
@@ -711,10 +721,12 @@ export async function handleComputer(
     const no = keyRefusal(keys, confirmed, target || text)
     if (no) return refuse(no)
     drop()
-    const r = await deps.press({ action: "key", keys })
+    const r = await deps.press({ action: "key", keys, check: true })
     if (r.error) return refuse(r.error, 502)
     changed()
-    return done({ pressed: keys }, { keyMs: now() - t0 })
+    // Reported, not refused: cmd+c or cmd+s rightly change nothing seen.
+    const still = r.changed === false ? { note: `Pressed ${keys}, but nothing in the window changed. If it should have, look before going on.` } : {}
+    return done({ pressed: keys, effect: effectOf(r.changed), ...still }, { keyMs: now() - t0 })
   }
 
   // Press and hold (#3457): a key, or a mouse button on a rect or on the
@@ -731,7 +743,7 @@ export async function handleComputer(
     // As a key burst (#3410): a hold that moved nothing says so.
     if (r.changed === false) return refuse(`hold had no effect: nothing in the window changed while ${hold.keys} was held for ${hold.seconds} s. ` +
       "Something may be in the way, like a dialog, or the key does nothing here: look before holding again.")
-    return done({ held: { keys: hold.keys, seconds: hold.seconds } }, { holdMs: now() - t0 })
+    return done({ held: { keys: hold.keys, seconds: hold.seconds }, effect: effectOf(r.changed) }, { holdMs: now() - t0 })
   }
   // The mouse is held on what target names, checked as a click is.
   if (hold && !target) return refuse("keys (one key to hold), or target: the words on what to hold the mouse down on", 400)
@@ -781,9 +793,9 @@ export async function handleComputer(
     drop()
     changed()
     if (r.error) return refuse(r.error, 502)
-    const still = r.changed === false
-      ? { changed: false, note: "Clicked there, but nothing in the window changed: it may not have worked. Look before going on." } : {}
-    return done({ clicked: { at: center(given), rect: given }, ...how, ...still }, { hitMs, actMs: now() - t2 })
+    const none = noEffect(r.changed, `Clicked at ${center(given)}`)
+    if (none) return none
+    return done({ clicked: { at: center(given), rect: given }, ...how, effect: effectOf(r.changed) }, { hitMs, actMs: now() - t2 })
   }
 
   // A key held across other actions (#3457): down with keys presses it
@@ -1068,9 +1080,10 @@ export async function handleComputer(
   changed()
   if (r.error) return refuse(r.error, 502)
   // Said clicked, changed nothing (Skydive 2048 "Play Again", 12-17).
-  const still = action === "click" && r.changed === false
-    ? { changed: false, note: `Clicked "${name}", but nothing in the window changed: it may not have worked. Look before going on.` } : {}
-  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how, ...still }, { ...timings, actMs: now() - t3 })
+  const none = action === "click" ? noEffect(r.changed, `Clicked "${name}"`) : null
+  if (none) return none
+  const effect = action === "click" ? { effect: effectOf(r.changed) } : {}
+  return done({ [action === "click" ? "clicked" : "typed"]: { label: name, rect }, ...how, ...effect }, { ...timings, actMs: now() - t3 })
 }
 
 /** Longest list of keys one burst takes, how long it may repeat, and
@@ -1115,7 +1128,13 @@ async function keyBurst(deps: ComputerDeps, body: Record<string, unknown>, c: {
     return refuse(`${what} after ${pressed} keys. ` +
       "Something may be in the way, like a dialog: look before sending more.")
   }
-  return c.done({ pressed, keys, changed: r.changed ?? null }, { keyMs: now() - t0 })
+  return c.done({ pressed, keys, changed: r.changed ?? null, effect: effectOf(r.changed) }, { keyMs: now() - t0 })
+}
+
+/** What a press did to the window, in one word (#3612): `unknown` when
+ *  it could not be watched, never read as done-and-checked. */
+export function effectOf(changed: boolean | null | undefined): "changed" | "no change" | "unknown" {
+  return changed === true ? "changed" : changed === false ? "no change" : "unknown"
 }
 
 /** Select words on screen, read them back, then replace or delete them

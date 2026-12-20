@@ -934,7 +934,7 @@ const TOOLS = [
       "key: keys like cmd+l, tab, down, pageup, home, end, forwarddelete, f5 to f20, cmd+plus, cmd+-, cmd+[, capslock, a lone shift or cmd, keypad5, keypadenter, volumeup, volumedown, mute, brightnessup, brightnessdown, playpause, nexttrack, previoustrack. " +
       "key with sequence (up, right, down, left): several keys in one call, delayMs apart (default 60), repeated for forSeconds (up to 30) when given; far faster than one call per key. " +
       "A held key does not repeat: for a long scroll use scroll with until, for repeats a key sequence. " +
-      "It answers 'keys had no effect' (a hold: 'hold had no effect') when the window did not change (a dialog may be in the way): look before sending more. A click that changed nothing says so in note. " +
+      "It answers 'keys had no effect' (a hold: 'hold had no effect') when the window did not change (a dialog may be in the way): look before sending more. click, key, a key sequence and a held key answer effect: changed, no change or unknown (not watched); say done only on changed. A click that changed nothing is refused as not done, unless you pass expectNoChange: true for a click meant to change nothing. " +
       "App switcher (cmd+tab), Spotlight (cmd+space), hide, minimise, quit, Mission Control and Spaces (ctrl+arrows) need the owner's spoken yes: then confirmed: true. " +
       "hover: puts their real mouse on target or rect, or nudges it with text like 'left 40' or 'a bit down'. " +
       "window: app (and title) to a tile, a rect or a display (an index, main, or words of its name); a closed app is started. " +
@@ -1003,6 +1003,7 @@ const TOOLS = [
         close: { type: "boolean", description: "show: take the panel off the screen." },
         marks: { type: "boolean", description: "screenshot: include the drawn marks (they are left out by default)." },
         confirmed: { type: "boolean", description: "The owner said yes, in this turn, to the send, submit, pay, delete, Enter or new line this does." },
+        expectNoChange: { type: "boolean", description: "click: nothing on screen is meant to change (focusing an already focused field, a toggle shown elsewhere), so no change is not refused." },
       },
       required: ["action"],
     },

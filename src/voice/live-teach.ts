@@ -63,7 +63,8 @@ export interface TeachDeps {
    *  (#2955). */
   act(step:
     | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; button?: "right" | "middle" | "back" | "forward"; clicks?: number; modifiers?: string[] }
-    | { action: "key"; keys: string }
+    /** `check`: compare the window before and after, for `changed` (#3612). */
+    | { action: "key"; keys: string; check?: boolean }
     /** Several keys in one go, repeated for `forMs` when given. */
     | { action: "keys"; keys: string[]; delayMs: number; forMs?: number }
     /** The real pointer, onto a rect or by so many points (#3457). */

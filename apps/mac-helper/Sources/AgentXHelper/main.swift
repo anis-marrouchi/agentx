@@ -309,9 +309,25 @@ case "key":
         FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
         break
     }
-    guard Typer.press(name, modifiers: mods) else { fail("unknown key \"\(name)\"") }
+    // --check (#3612): the window is compared before and after, as a burst
+    // does, so a key that moved nothing says so instead of "pressed".
+    guard args.contains("--check") else {
+        guard Typer.press(name, modifiers: mods) else { fail("unknown key \"\(name)\"") }
+        pressing?.close(after: 0.35)
+        FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
+        break
+    }
+    guard Typer.known(name) else { fail("unknown key \"\(name)\"") }
+    let (keyPid, keyWindow) = Target.forKeys()
+    let keySample = { keyWindow.flatMap { Vision.quickGrid($0) } }
+    let keyFirst = keySample()
+    _ = Typer.press(name, modifiers: mods, hold: 0.025, pid: keyPid)
     pressing?.close(after: 0.35)
-    FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
+    Burst.wait(Double(flag("settle") ?? "") ?? 0.15)
+    var keyChanged: Bool?
+    if let a = keyFirst, let b = keySample() { keyChanged = Burst.moved(a, b) }
+    let keyOut: [String: Any] = ["ok": true, "pressed": true, "changed": keyChanged as Any]
+    FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: keyOut)) ?? Data())
 
 case "keys":
     // A burst of keys in one process (Skydive 2048 run, 12-17): a new
