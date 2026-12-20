@@ -31,7 +31,7 @@ import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig
 import { claimOnly, claimsAction } from "./context"
 import { careful, correction, instantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
-import { timingLine } from "./command-timing"
+import { MicClock, timingLine } from "./command-timing"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
@@ -335,6 +335,8 @@ export class LiveSession {
   } | null = null
   /** When the person's last words were heard. */
   private lastHeardAt = 0
+  /** When the microphone last heard speech, for the timing lines (#3615). */
+  private mic!: MicClock
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
@@ -364,6 +366,7 @@ export class LiveSession {
 
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = this.now = d.now ?? Date.now
+    this.mic = new MicClock(now)
     this.startedAt = now()
     this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
     this.engineId = d.gemini ? "gemini" : "qwen"
@@ -473,7 +476,7 @@ export class LiveSession {
       this.q.sendText(line)
     })
     orb.on("message", (data, isBinary) => {
-      if (isBinary) { this.q.sendAudio(data); return }
+      if (isBinary) { this.mic.push(data, this.now() < this.playsUntil); this.q.sendAudio(data); return }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
     })
     orb.on("close", () => this.stop("close_requested"))
@@ -635,7 +638,7 @@ export class LiveSession {
       this.guarded = { id, answer: said }
       this.handed++
       this.d.log(`[voice-live] ${this.id} what's queued, answered by the session: ${clipLog(said)}`)
-      this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - this.lastHeardAt))
+      this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - this.lastHeardAt, "", this.micMs(this.lastHeardAt)))
       this.toQwen(id, said, true)
       return
     }
@@ -650,6 +653,18 @@ export class LiveSession {
     this.handed++
     this.d.log(`[voice-live] ${this.id} heard a screen command: task ${id} handed over by the session ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(words)}`)
     void this.instantOr(id, [words], words)
+  }
+
+  /** From the last loud microphone audio up to `wordsAt` to now (#3615);
+   *  from `wordsAt` when the microphone heard nothing before it. */
+  private micMs(wordsAt: number): number {
+    return this.now() - (this.mic.lastBefore(wordsAt) ?? wordsAt)
+  }
+
+  /** How long the engine took from the microphone's quiet to its words. */
+  private micParts(wordsAt: number): string {
+    const at = wordsAt ? this.mic.lastBefore(wordsAt) : null
+    return at === null ? "" : `mic quiet to words ${wordsAt - at} ms, `
   }
 
   /** The voice's answer states a result nobody checked: nothing handed
@@ -739,7 +754,7 @@ export class LiveSession {
     } finally { unwheel() }
     if (said === null) return null
     const cmd = words.map((w) => instantCommand(w)).find(Boolean)
-    if (cmd) this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - (wordsAt || t0), `${wordsAt ? `heard to start ${t0 - wordsAt} ms, ` : ""}action ${this.now() - t0} ms`))
+    if (cmd) this.d.log(timingLine(this.engineId, this.id, cmd, this.now() - (wordsAt || t0), `${this.micParts(wordsAt)}${wordsAt ? `heard to start ${t0 - wordsAt} ms, ` : ""}action ${this.now() - t0} ms`, this.micMs(wordsAt || t0)))
     this.d.log(`[voice-live] ${this.id} task ${id} done at once in ${this.now() - t0} ms` +
       `${wordsAt ? `, ${this.now() - wordsAt}ms after the last words` : ""}${wheelTimings(wordsAt, wheelAt)}: ${clipLog(said)}`)
     if (this.guarded?.id === id) { this.guarded.answer = said; this.cutFiller(id) }

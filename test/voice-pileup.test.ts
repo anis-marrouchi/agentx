@@ -106,8 +106,13 @@ describe("timingLine (#3612)", () => {
     expect(barOf("click")).toBe(1000)
     expect(barOf("key")).toBe(300)
     expect(timingLine("gemini", "live-1", { kind: "key", keys: "ctrl+tab", what: "next tab" } as any, 120, "heard to start 20 ms"))
-      .toBe('[voice-timing] gemini live-1 key "next tab": 120 ms word to action (bar 300 ms: within); heard to start 20 ms')
+      .toBe('[voice-timing] gemini live-1 key "next tab": 120 ms word to action, 120 ms mic to action (bar 300 ms: within); heard to start 20 ms')
     expect(timingLine("qwen", "live-1", { kind: "click", what: "Send" } as any, 1200)).toMatch(/bar 1000 ms: over\)$/)
+  })
+
+  it("judges the bar from the microphone (#3615)", () => {
+    expect(timingLine("qwen", "live-1", { kind: "key", keys: "end", what: "bottom of the page" } as any, 250, "", 900))
+      .toBe('[voice-timing] qwen live-1 key "bottom of the page": 250 ms word to action, 900 ms mic to action (bar 300 ms: over)')
   })
 
   it("never logs typed text", () => {

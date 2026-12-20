@@ -1706,7 +1706,7 @@ describe("#3612: instructions that pile up (Claude voice)", () => {
     await s.start()
     talk(orb)
     await until(() => logs.some((l) => l.startsWith("[voice-timing]")))
-    expect(logs.find((l) => l.startsWith("[voice-timing]"))).toMatch(/^\[voice-timing\] claude \S+ key "next tab": \d+ ms word to action \(bar 300 ms: (within|over)\)/)
+    expect(logs.find((l) => l.startsWith("[voice-timing]"))).toMatch(/^\[voice-timing\] claude \S+ key "next tab": (\d+) ms word to action, \1 ms mic to action \(bar 300 ms: (within|over)\)/)
   })
 
   it("\"what's queued\" is answered from the talk, with no press and no agent run", async () => {

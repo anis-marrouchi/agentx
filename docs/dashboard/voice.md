@@ -1614,10 +1614,11 @@ French and Arabic or Darija work too, for example "onglet suivant", "ouvre Safar
 **How fast each command was.** Each command writes one line to the daemon log, the same on every engine:
 
 ```
-[voice-timing] claude live-1a2b key "next tab": 412 ms word to action (bar 300 ms: over); pause and writing down 380 ms, action 32 ms
+[voice-timing] claude live-1a2b key "next tab": 412 ms word to action, 412 ms mic to action (bar 300 ms: over); pause and writing down 380 ms, action 32 ms
+[voice-timing] qwen live-1a2b key "bottom of the page": 1200 ms word to action, 1800 ms mic to action (bar 300 ms: over); mic quiet to words 600 ms, heard to start 500 ms, action 700 ms
 ```
 
-It gives the time from your last word to the action, and the bar it is held to: 300 ms for a simple command, 1 second for a click (it looks at the screen first). A typed command is logged only as `type`, never with its words. On Agent voice, most of the time is the pause that tells the end of a sentence (0.4 to 0.6 seconds), plus writing the words down: pick **Whisper base** or **Whisper small** in [Settings › Voice](./settings.md#voice-providers-for-each-job) for the shortest.
+It gives two times. **Mic to action** runs from the last loud sound the microphone sent to the action done, the same on every engine: this is the one held to the bar. **Word to action** runs from when the words were known: on Agent voice that is the same moment; on Gemini Live and Qwen Live it is when their transcript came, so the difference (`mic quiet to words`) is the engine's own wait for silence. The orb sends the microphone in 64 ms pieces, so your real last word can be up to 64 ms earlier still. The bar is 300 ms for a simple command, 1 second for a click (it looks at the screen first). A typed command is logged only as `type`, never with its words. On Agent voice, most of the time is the pause that tells the end of a sentence (0.4 to 0.6 seconds), plus writing the words down: pick **Whisper base** or **Whisper small** in [Settings › Voice](./settings.md#voice-providers-for-each-job) for the shortest.
 
 During a lesson in `teach` mode, only scrolling and opening a web page run at once; in `act` mode, shortcuts run too. Typing and clicking in a lesson stay planned steps. A shortcut that would leave or close the app, such as ⌘Q or ⌘W, is never pressed.
 
