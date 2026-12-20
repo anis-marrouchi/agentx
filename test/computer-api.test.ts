@@ -153,6 +153,8 @@ describe("POST /computer (#2955)", () => {
     const ocr = await s.call({ action: "point", target: "Pinned repositories" })
     expect(ocr.body).toMatchObject({ source: "ocr", ms: { readMs: 80, ocrMs: 700, findMs: 780 } })
     expect(s.log[1]).toMatch(/ source=ocr /)
+    expect(describeComputer(tree.body, 200)).toMatch(/^Pointing at "People" \(found in the Accessibility tree, read 80 ms, /)
+    expect(describeComputer(ocr.body, 200)).toContain("(found by reading the window's text, read 80 ms, ocr 700 ms")
   })
 
   it("scroll, open and point work with actions off; nothing is pressed", async () => {

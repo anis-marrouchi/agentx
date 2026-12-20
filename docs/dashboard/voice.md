@@ -1488,6 +1488,8 @@ Any agent's session, on any channel (voice included), has the `agentx_computer` 
 
 So with `allowActions` off, an agent can find, show, scroll, open and take screenshots, and tells you what to click or type. With it on, it can also go to a page, follow links, fill fields, submit forms and arrange windows.
 
+A target named in words is looked for first in the Accessibility tree, the list of controls the app declares. Only when nothing there matches are the window's words read off the screen. Each answer says which one found it, with the time, for example `Clicked "Save" (found in the Accessibility tree, read 80 ms, find 80 ms, …)`. The daemon log line for it says `source=tree` or `source=ocr`.
+
 Some rules always apply:
 
 - Send, submit, pay, delete, buy and Enter, and typing text with a new line in it, happen only after you said yes in the same turn. The agent itself reports that you said yes, so keep `allowActions` off for an agent you do not trust with this.
