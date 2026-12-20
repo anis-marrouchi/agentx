@@ -207,6 +207,30 @@ enum Press {
         return ["ok": true, "clicked": true, "changed": changed as Any]
     }
 
+    /// The accessibility tree, as `read` prints it (#3635).
+    static func read(_ a: Argv) throws -> [String: Any] {
+        guard AXTree.trusted() else {
+            throw Refusal(message: "accessibility permission not granted — System Settings › Privacy & Security › Accessibility, then add this binary")
+        }
+        // --find: the words to box inside longer texts (#3475).
+        let snap = AXTree.snapshot(maxElements: Int(a.flag("max") ?? "400") ?? 400, find: a.flag("find"))
+        guard let data = try? JSONEncoder().encode(snap),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw Refusal(message: "failed to encode tree")
+        }
+        return obj
+    }
+
+    static func scroll(_ a: Argv, resident: Bool = false) throws -> [String: Any] {
+        let dx = Int32(a.flag("dx") ?? "0") ?? 0, dy = Int32(a.flag("dy") ?? "0") ?? 0
+        // Negative is down and right, as the wheel reports it.
+        let way = abs(dy) >= abs(dx) ? (dy < 0 ? "down" : "up") : (dx < 0 ? "right" : "left")
+        let close = a.has("quiet") ? { _ in } : chip("Scrolling \(way)", resident: resident)
+        Typer.scroll(dx: dx, dy: dy, steps: Int(a.flag("steps") ?? "10") ?? 10)
+        close(0.35)
+        return ["ok": true, "scrolled": true]
+    }
+
     /// The resident helper (#3626): one process for every key, click and
     /// point. A line in, {"id", "argv"}; a line out, the verb's own answer
     /// with the same id. Started fresh, a helper spends ~0.8 s per checked
@@ -232,8 +256,10 @@ enum Press {
                     case "click": reply = try click(argv, resident: true)
                     case "point": reply = try point(argv, resident: true)
                     case "window": reply = try Window.run(argv)
+                    case "read": reply = try read(argv)
+                    case "scroll": reply = try scroll(argv, resident: true)
                     case "ping": reply = ["ok": true]
-                    default: throw Refusal(message: "serve answers key, click, point and window; run \"\(argv.list.first ?? "")\" on its own")
+                    default: throw Refusal(message: "serve answers key, click, point, window, read and scroll; run \"\(argv.list.first ?? "")\" on its own")
                     }
                 } catch let r as Refusal {
                     reply = ["ok": false, "error": r.message]

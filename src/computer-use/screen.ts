@@ -6,6 +6,7 @@ import { promisify } from "util"
 import { existsSync } from "fs"
 import { resolve } from "path"
 import { buildCandidates, namesRequest, type RawElement } from "./candidates"
+import { residentCall } from "./resident"
 import type { UICandidate } from "@/decisions/seats/ui-element"
 
 const run = promisify(execFile)
@@ -72,8 +73,10 @@ export async function readScreen(opts: { max?: number; ocr?: boolean | "always";
   // --find: the helper boxes the request's words inside longer texts
   // (#3475); an older helper ignores the flag.
   const find = opts.request?.trim() ? ["--find", opts.request.trim().slice(0, 200)] : []
-  const { stdout } = await run(HELPER, ["read", "--max", String(READ_MAX), ...find], { maxBuffer: 8 * 1024 * 1024 })
-  const snap = JSON.parse(stdout) as {
+  // Through the warm helper: no process start per read (#3635).
+  const r = await residentCall(["read", "--max", String(READ_MAX), ...find])
+  if (r.error) throw new Error(r.error)
+  const snap = r.out as unknown as {
     app: string
     window?: string | null
     elements: RawElement[]
