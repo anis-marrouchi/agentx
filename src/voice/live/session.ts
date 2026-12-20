@@ -68,6 +68,9 @@ export interface LiveSessionDeps {
   /** Keeps one exchange (the person's words, the voice's answer) in the
    *  agent's chat, so the Hub and the next talk know what was said. */
   record?: (said: string, answer: string) => void
+  /** Puts misheard words back in their written form (voice.pronunciations
+   *  `heard`, #2996): in a hand-over brief and the exchange kept in the chat. */
+  hear?: (text: string) => string
   /** A whole short screen command in the hand-over or the person's words
    *  ("scroll down"), done now with no agent run (#3410): the line the
    *  voice hears as the result. Null: not one, or not allowed; the agent
@@ -477,7 +480,9 @@ export class LiveSession {
           return
         }
         this.d.log(`[voice-live] ${this.id} task ${t.id} handed over: ${clipLog(t.summary)}`)
-        const message = [t.summary, t.context].filter(Boolean).join("\n\n")
+        const brief = [t.summary, t.context].filter(Boolean).join("\n\n")
+        const message = this.d.hear ? this.d.hear(brief) : brief
+        if (message !== brief) this.d.log(`[voice-live] ${this.id} task ${t.id} brief: heard names put in their written form`)
         if (this.d.instant) void this.instantOr(t.id, [t.summary, words], message)
         else this.queueTask(t.id, message)
       },
@@ -1232,7 +1237,8 @@ export class LiveSession {
     }
     if (!this.d.record) return
     try {
-      this.d.record(said, answer)
+      const hear = this.d.hear ?? ((s: string) => s)
+      this.d.record(hear(said), hear(answer))
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} exchange not kept in the chat: ${e?.message ?? e}`)
     }
