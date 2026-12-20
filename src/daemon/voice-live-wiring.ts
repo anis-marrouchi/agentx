@@ -459,8 +459,18 @@ export function claudeVoiceOf(cfg: DaemonConfig, agent: string, tts: JobChoice):
 /** One way to write speech down, named for the log. */
 export interface Ears { label: string; run: Transcriber }
 
-/** How long one cloud try may take in a live talk before the next (#3410). */
-export const CLOUD_EARS_CAP_MS = 10_000
+/** How long one cloud try may take in a live talk before the next (#3410):
+ *  4 s for a normal turn. A long turn gets 0.4 s per second of audio, up to
+ *  10 s, so it is not cut before a cloud ear can finish it. */
+export const CLOUD_EARS_CAP_MS = 4_000
+const CLOUD_EARS_MAX_MS = 10_000
+
+/** The cap for one cloud try on this WAV: its length from the header. */
+export function cloudEarsCap(wav: Buffer): number {
+  const byteRate = wav.length >= 44 && wav.toString("ascii", 0, 4) === "RIFF" ? wav.readUInt32LE(28) : 0
+  const audioMs = byteRate ? ((wav.length - 44) / byteRate) * 1000 : 0
+  return Math.round(Math.min(CLOUD_EARS_MAX_MS, Math.max(CLOUD_EARS_CAP_MS, audioMs * 0.4)))
+}
 /** A try slower than this is logged even when it works. */
 const SLOW_EARS_MS = 5_000
 
@@ -471,9 +481,10 @@ const SLOW_EARS_MS = 5_000
  * A try over `capMs` counts as failed. A stopped turn (its signal aborted)
  * is not retried.
  */
-export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: string) => void, capMs?: number): Transcriber {
+export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: string) => void, cap?: number | ((wav: Buffer) => number)): Transcriber {
   const tries = [first, first, ...(other ? [other] : [])]
   return async (wav, signal) => {
+    const capMs = typeof cap === "function" ? cap(wav) : cap
     let failed: unknown
     for (let i = 0; i < tries.length; i++) {
       // One try's own stop: the turn's, or the cap.
@@ -528,7 +539,7 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
       spare ? { label: spare.label, run: spare.transcriber!({ key: keyOf(spare.id) }, "") } : null,
       log,
       // A local Whisper on a long turn may rightly be slow: no cap there.
-      ears.id === "system" ? undefined : CLOUD_EARS_CAP_MS,
+      ears.id === "system" ? undefined : cloudEarsCap,
     ),
     speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
   }
