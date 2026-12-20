@@ -2,6 +2,15 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.467.0](https://github.com/anis-marrouchi/agentx/compare/v0.466.0...v0.467.0) (2026-12-20)
+
+
+### Features
+
+* **computer:** every press answers its effect; a click that changed nothing is not done ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3619](https://github.com/anis-marrouchi/agentx/issues/3619)) ([36ab7dd](https://github.com/anis-marrouchi/agentx/commit/36ab7ddec94b1b33bd49bdb03b5a635c9d307104))
+* **voice:** quick pause for short commands on Agent voice, off by default ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615)) ([#3617](https://github.com/anis-marrouchi/agentx/issues/3617)) ([6bcbe42](https://github.com/anis-marrouchi/agentx/commit/6bcbe42a8ea42c146887605cdda1e61a5f8de15d))
+* **voice:** seven-scenario bench and 200-command soak on Claude, Gemini, Qwen; queue limit per command ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3616](https://github.com/anis-marrouchi/agentx/issues/3616)) ([3beb972](https://github.com/anis-marrouchi/agentx/commit/3beb9726a776af996a2a3132dc6eed72dc8cbecb))
+
 ## [0.466.0](https://github.com/anis-marrouchi/agentx/compare/v0.465.0...v0.466.0) (2026-12-20)
 
 
