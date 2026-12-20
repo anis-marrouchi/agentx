@@ -16,6 +16,9 @@ const ALIASES: Record<string, string> = {
   minus: "-", equal: "=", equals: "=", comma: ",", period: ".", dot: ".",
   slash: "/", backslash: "\\", semicolon: ";", quote: "'", backtick: "`",
   leftbracket: "[", rightbracket: "]",
+  // The media row and the keypad (#3457).
+  play: "playpause", pause: "playpause", next: "nexttrack", previous: "previoustrack", prev: "previoustrack",
+  volumemute: "mute", unmute: "mute", ins: "insert",
 }
 
 /** "page up" → "pageup"; a lone "-" stays a key. */
@@ -39,7 +42,8 @@ export function normalizeKeys(raw: string): string | null {
   const last = squeeze(parts.pop() ?? "")
   const mods = parseModifiers(parts.join("+"))
   if (!last || !mods) return null
-  return [...mods, ALIASES[last] ?? last].join("+")
+  const key = last.replace(/^(?:numpad|num)(?=.)/, "keypad")
+  return [...mods, ALIASES[key] ?? key].join("+")
 }
 
 /** A small move, when none is said. */

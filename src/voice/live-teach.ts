@@ -62,7 +62,7 @@ export interface TeachDeps {
    *  address or a file) change nothing, so they run in teach mode too
    *  (#2955). */
   act(step:
-    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; button?: "right"; clicks?: number; modifiers?: string[] }
+    | { action: "click" | "type"; rect: Rect; label: string; role?: string; text?: string; button?: "right" | "middle" | "back" | "forward"; clicks?: number; modifiers?: string[] }
     | { action: "key"; keys: string }
     /** Several keys in one go, repeated for `forMs` when given. */
     | { action: "keys"; keys: string[]; delayMs: number; forMs?: number }
@@ -70,7 +70,7 @@ export interface TeachDeps {
     | { action: "hover"; rect?: Rect; dx?: number; dy?: number }
     /** Press and hold for `seconds` (#3457): one key ("shift+a"), or a
      *  mouse button on `rect`. */
-    | { action: "hold"; keys?: string; rect?: Rect; button?: "left" | "right"; seconds: number; modifiers?: string[] }
+    | { action: "hold"; keys?: string; rect?: Rect; button?: "left" | "right" | "middle" | "back" | "forward"; seconds: number; modifiers?: string[] }
     | { action: "scroll"; text: string; rect: Rect | null }
     | { action: "open"; target: string }): Promise<ActResult>
   /** A model's second look at a step the fixed words let through; it can

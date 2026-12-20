@@ -149,15 +149,28 @@ export interface ComputerDeps {
   menu?(path: string[]): Promise<MenuResult>
   /** One step of a press in parts (#3457): down, move or up at a point. */
   mouse?(step: MouseStep, at: { x: number; y: number }, button: MouseButton, modifiers: string[]): Promise<{ error: string | null }>
+  /** A key with its modifiers down and left there, or up (#3457). */
+  keyStep?(step: "down" | "up", keys: string): Promise<{ error: string | null }>
 }
 
 export type MouseStep = "down" | "move" | "up"
-export type MouseButton = "left" | "right" | "middle"
+export const MOUSE_BUTTONS = ["left", "right", "middle", "back", "forward"] as const
+export type MouseButton = typeof MOUSE_BUTTONS[number]
+const isButton = (b: string): b is MouseButton => (MOUSE_BUTTONS as readonly string[]).includes(b)
+const BUTTON_HINT = `button: ${MOUSE_BUTTONS.join(", ")}`
 /** A button left down is let go by itself after this long (#3457). */
 export const MAX_DOWN_MS = 15_000
 /** The one mouse button an agent left down, so up, a time limit or the
  *  next down lets it go. */
 let held: { button: MouseButton; at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null
+/** The one key chord an agent left down (#3457), let go the same ways. */
+let keysDown: { keys: string; timer: ReturnType<typeof setTimeout> } | null = null
+/** Modifiers of the chord left down, joined into every mouse action, so
+ *  "hold shift, click, click, let go" selects the way a hand does. */
+const withHeld = (mods: string[]): string[] => {
+  const down = keysDown ? keysDown.keys.split("+").flatMap((k) => parseModifiers(k) ?? []) : []
+  return [...new Set([...mods, ...down])]
+}
 
 export interface AppDeps {
   /** Installed app names. */
@@ -276,9 +289,9 @@ export interface DeskDeps {
   /** Start an installed app by name, or bring it forward. */
   launch(app: string): Promise<{ app: string | null; error: string | null }>
   /** `modifiers` are held from press to release. */
-  drag(from: Rect, to: Rect, modifiers?: string[]): Promise<{ error: string | null }>
+  drag(from: Rect, to: Rect, modifiers?: string[], button?: MouseButton): Promise<{ error: string | null }>
   /** Mouse down at the first point, moved through each, up at the last (#3603). */
-  path?(points: Array<{ x: number; y: number }>, modifiers?: string[]): Promise<{ error: string | null }>
+  path?(points: Array<{ x: number; y: number }>, modifiers?: string[], button?: MouseButton): Promise<{ error: string | null }>
   /** A PNG of the region (points), or of the focused window when null. */
   capture(region: Rect | null): Promise<{ path: string; region: Rect }>
   /** The region (or the focused window when null) as cols x rows hex colours. */
@@ -773,14 +786,42 @@ export async function handleComputer(
     return done({ clicked: { at: center(given), rect: given }, ...how, ...still }, { hitMs, actMs: now() - t2 })
   }
 
+  // A key held across other actions (#3457): down with keys presses it
+  // and leaves it, up lets it go (keys, or no point while a key is down).
+  if ((action === "down" && body.keys !== undefined) || (action === "up" && (body.keys !== undefined || (!given && keysDown)))) {
+    if (!deps.keyStep) return refuse("Holding a key down is not available on this computer.", 501)
+    if (action === "up") {
+      if (!keysDown) return refuse("No key is down.", 400)
+      clearTimeout(keysDown.timer)
+      const was = keysDown.keys
+      keysDown = null
+      const r = await deps.keyStep("up", was)
+      if (r.error) return refuse(r.error, 502)
+      drop(); changed()
+      return done({ keyStep: { step: "up", keys: was } }, { keyMs: now() - t0 })
+    }
+    const keys = normalizeKeys(String(body.keys))
+    if (!keys) return refuse("keys: the key to hold down, with modifiers, like shift, space or cmd+shift", 400)
+    const no = keyRefusal(keys, confirmed, target || text)
+    if (no) return refuse(no)
+    const keyStep = deps.keyStep
+    if (keysDown) { clearTimeout(keysDown.timer); const was = keysDown.keys; keysDown = null; await keyStep("up", was) }
+    const r = await keyStep("down", keys)
+    if (r.error) return refuse(r.error, 502)
+    keysDown = { keys, timer: setTimeout(() => { const was = keysDown; keysDown = null; if (was) void keyStep("up", was.keys) }, MAX_DOWN_MS) }
+    drop(); changed()
+    return done({ keyStep: { step: "down", keys }, note: `${keys} is down; it is joined to your clicks and drags. Call up to let go; it is let go by itself after ${MAX_DOWN_MS / 1000} s.` }, { keyMs: now() - t0 })
+  }
+
   if (action === "down" || action === "move" || action === "up") {
     if (!deps.mouse) return refuse("Mouse down, move and up are not available on this computer.", 501)
     if (!given) return refuse("x, y (or rect): the screen point, in screen points", 400)
     // Move and up go with the button that is down; down starts with left.
-    const button = String(body.button ?? (action === "down" ? "left" : held?.button ?? "left")) as MouseButton
-    if (!["left", "right", "middle"].includes(button)) return refuse("button: left, right or middle", 400)
-    const modifiers = parseModifiers(String(body.modifiers ?? ""))
-    if (!modifiers) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    const button = String(body.button ?? (action === "down" ? "left" : held?.button ?? "left"))
+    if (!isButton(button)) return refuse(BUTTON_HINT, 400)
+    const said = parseModifiers(String(body.modifiers ?? ""))
+    if (!said) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    const modifiers = withHeld(said)
     const at = { x: Math.round(given.x + given.width / 2), y: Math.round(given.y + given.height / 2) }
     let hitMs = 0
     if (action === "down") {
@@ -837,8 +878,13 @@ export async function handleComputer(
 
   if (action === "drag") {
     // Held the whole way: option copies, shift keeps a line straight.
-    const modifiers = parseModifiers(String(body.modifiers ?? ""))
-    if (!modifiers) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    const said = parseModifiers(String(body.modifiers ?? ""))
+    if (!said) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    const modifiers = withHeld(said)
+    // Right or middle orbits and pans a 3D view.
+    const button = String(body.button ?? "left")
+    if (!isButton(button)) return refuse(BUTTON_HINT, 400)
+    const by = button !== "left" ? { button } : {}
     // A mouse path (#3603): down at the first point, through each, up at
     // the last, in one go, so the button is never left down between calls.
     if (body.points !== undefined) {
@@ -850,11 +896,11 @@ export async function handleComputer(
       p.moveTo(from, { highlight: true })
       p.say(text || "Drawing")
       const t1 = now()
-      const r = await deps.desk!.path(points, modifiers)
+      const r = await deps.desk!.path(points, modifiers, button)
       p.clear()
       changed()
       if (r.error) return refuse(r.error, 502)
-      return done({ dragged: { from, to, points: points.length }, ...(modifiers.length ? { modifiers } : {}) }, { dragMs: now() - t1 })
+      return done({ dragged: { from, to, points: points.length, ...by }, ...(modifiers.length ? { modifiers } : {}) }, { dragMs: now() - t1 })
     }
     const fromRect = given
     const toRect = asSpot(body.toRect)
@@ -879,13 +925,13 @@ export async function handleComputer(
     p.moveTo(from, { highlight: true })
     p.say(text || `Dragging ${target || "this"} to ${toWords || "here"}`)
     const t1 = now()
-    const r = await deps.desk!.drag(from, to, modifiers)
+    const r = await deps.desk!.drag(from, to, modifiers, button)
     // Dragged or not, what was under either end may have moved.
     p.moveTo(to, { highlight: true })
     p.clear()
     changed()
     if (r.error) return refuse(r.error, 502)
-    return done({ dragged: { from, to }, ...(modifiers.length ? { modifiers } : {}) },{ ...waited, ...(readMs ? { readMs } : {}), dragMs: now() - t1 })
+    return done({ dragged: { from, to, ...by }, ...(modifiers.length ? { modifiers } : {}) },{ ...waited, ...(readMs ? { readMs } : {}), dragMs: now() - t1 })
   }
 
   const waited = await settle()
@@ -1204,7 +1250,7 @@ export const MAX_HOLD_SECONDS = 10
 /** How long, and what, a hold holds (#3457): `keys` one key, else the
  *  mouse `button` with `modifiers`. */
 function holdHow(body: Record<string, unknown>):
-  { seconds: number; keys?: string; button?: "left" | "right"; modifiers?: string[] } | { error: string } {
+  { seconds: number; keys?: string; button?: Exclude<MouseButton, "left">; modifiers?: string[] } | { error: string } {
   const seconds = body.seconds === undefined ? 1 : Number(body.seconds)
   if (!Number.isFinite(seconds) || seconds < 0.1 || seconds > MAX_HOLD_SECONDS) return { error: `seconds: 0.1 to ${MAX_HOLD_SECONDS}` }
   if (body.keys !== undefined) {
@@ -1216,16 +1262,18 @@ function holdHow(body: Record<string, unknown>):
   return { seconds, ...(how.button ? { button: how.button } : {}), ...(how.modifiers ? { modifiers: how.modifiers } : {}) }
 }
 
-/** Double, right and modifier-clicks, as asked (#3457). */
-function clickHow(body: Record<string, unknown>): { button?: "right"; clicks?: number; modifiers?: string[] } | { error: string } {
+/** Double, right, middle, side-button and modifier-clicks, as asked
+ *  (#3457); a key left down adds its modifiers. */
+function clickHow(body: Record<string, unknown>): { button?: Exclude<MouseButton, "left">; clicks?: number; modifiers?: string[] } | { error: string } {
   const button = String(body.button ?? "left")
-  if (button !== "left" && button !== "right") return { error: "button: left or right" }
+  if (!isButton(button)) return { error: BUTTON_HINT }
   const clicks = Number(body.clicks ?? 1)
   if (![1, 2, 3].includes(clicks)) return { error: "clicks: 1, 2 (double) or 3" }
-  const modifiers = parseModifiers(String(body.modifiers ?? ""))
-  if (!modifiers) return { error: "modifiers: cmd, shift, alt or ctrl, joined with +" }
+  const said = parseModifiers(String(body.modifiers ?? ""))
+  if (!said) return { error: "modifiers: cmd, shift, alt or ctrl, joined with +" }
+  const modifiers = withHeld(said)
   return {
-    ...(button === "right" ? { button } : {}),
+    ...(button !== "left" ? { button } : {}),
     ...(clicks > 1 ? { clicks } : {}),
     ...(modifiers.length ? { modifiers } : {}),
   }
@@ -1474,7 +1522,8 @@ export function describeComputer(data: any, status: number): string {
     case "key": return `Pressed ${data.pressed}${ms}.`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
-    case "down": case "move": case "up": return `${data.mouse.step === "down" ? "Pressed" : data.mouse.step === "up" ? "Let go of" : "Moved"} ${data.mouse.step === "move" ? "the mouse" : `the ${data.mouse.button} button`} at ${data.mouse.at}${ms}.`
+    case "down": case "move": case "up": if (data.keyStep) return `${data.keyStep.step === "down" ? "Holding" : "Let go of"} ${data.keyStep.keys}${ms}.`
+      return `${data.mouse.step === "down" ? "Pressed" : data.mouse.step === "up" ? "Let go of" : "Moved"} ${data.mouse.step === "move" ? "the mouse" : `the ${data.mouse.button} button`} at ${data.mouse.at}${ms}.`
     case "show": return data.closed !== undefined
       ? (data.closed ? `Closed the panel${ms}.` : `No panel was up${ms}.`)
       : `Showing "${data.shown}" at size ${data.size}, ${data.at}${data.seconds ? ` for ${data.seconds} s` : " until closed"}${ms}. Hidden from your screenshots unless marks: true.`

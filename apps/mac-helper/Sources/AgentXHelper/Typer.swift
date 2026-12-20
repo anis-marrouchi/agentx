@@ -56,13 +56,57 @@ enum Typer {
         // Punctuation by its place on a US/ABC keyboard. "plus" is = with shift.
         "=": 24, "plus": 24, "-": 27, "]": 30, "[": 33, "'": 39, ";": 41,
         "\\": 42, "/": 44, "`": 50,
+        // Every other key on a full keyboard (#3457): caps lock, a
+        // modifier on its own, F13-F20, help/insert and the keypad.
+        "capslock": 57, "help": 114, "insert": 114,
+        "cmd": 55, "command": 55, "rightcmd": 54, "shift": 56, "rightshift": 60,
+        "alt": 58, "opt": 58, "option": 58, "rightalt": 61, "ctrl": 59, "control": 59, "rightctrl": 62,
+        "fn": 63,
+        "f13": 105, "f14": 107, "f15": 113, "f16": 106, "f17": 64, "f18": 79, "f19": 80, "f20": 90,
+        "keypad0": 82, "keypad1": 83, "keypad2": 84, "keypad3": 85, "keypad4": 86,
+        "keypad5": 87, "keypad6": 88, "keypad7": 89, "keypad8": 91, "keypad9": 92,
+        "keypaddecimal": 65, "keypadmultiply": 67, "keypadplus": 69, "keypadclear": 71,
+        "keypaddivide": 75, "keypadenter": 76, "keypadminus": 78, "keypadequals": 81,
     ]
+
+    /// The keys over the function row: volume, brightness, media and the
+    /// keyboard light. They are system events, not key codes (NX_KEYTYPE).
+    private static let mediaKeys: [String: Int] = [
+        "volumeup": 0, "volumedown": 1, "brightnessup": 2, "brightnessdown": 3, "mute": 7,
+        "playpause": 16, "nexttrack": 17, "previoustrack": 18,
+        "keyboardlightup": 21, "keyboardlightdown": 22,
+    ]
+
+    private static let keypadCodes: Set<CGKeyCode> = [65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
+
+    /// A modifier key's own flag, so a lone shift goes down as shift.
+    private static let modifierOfCode: [CGKeyCode: CGEventFlags] = [
+        55: .maskCommand, 54: .maskCommand, 56: .maskShift, 60: .maskShift,
+        58: .maskAlternate, 61: .maskAlternate, 59: .maskControl, 62: .maskControl,
+        57: .maskAlphaShift, 63: .maskSecondaryFn,
+    ]
+
+    /// Whether the helper can press this key at all.
+    static func known(_ name: String) -> Bool { code(name) != nil || mediaKeys[name.lowercased()] != nil }
+
+    /// Press a media key: down, then up, as the keyboard sends it.
+    private static func media(_ key: Int) {
+        for down in [true, false] {
+            let state = down ? 0xa : 0xb
+            NSEvent.otherEvent(with: .systemDefined, location: .zero,
+                               modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                               timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                               data1: (key << 16) | (state << 8), data2: -1)?
+                .cgEvent?.post(tap: .cghidEventTap)
+            Burst.wait(0.02)
+        }
+    }
 
     /// Keys a real keyboard marks as function keys; system shortcuts such
     /// as ctrl+arrow (Spaces) are not seen without the mark.
     private static let functionKeys: Set<CGKeyCode> = [
         96, 97, 98, 99, 100, 101, 103, 109, 111, 115, 116, 117, 118, 119, 120, 121, 122,
-        123, 124, 125, 126,
+        123, 124, 125, 126, 105, 107, 113, 106, 64, 79, 80, 90, 114,
     ]
 
     private static let modifierCodes: [(CGEventFlags, CGKeyCode)] = [
@@ -93,6 +137,7 @@ enum Typer {
     /// `pid` sends it to that app instead of to whatever has focus. Waits
     /// are `Burst.wait`: `Thread.sleep` ran 3-4 times long here.
     static func press(_ name: String, modifiers: [String] = [], hold: TimeInterval = 0.025, pid: pid_t? = nil) -> Bool {
+        if let m = mediaKeys[name.lowercased()] { media(m); return true }
         guard let code = code(name) else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
         var mods = flags(from: modifiers)
@@ -110,10 +155,37 @@ enum Typer {
         for (flag, key) in used { held.insert(flag); post(key, true, held) }
         var own = mods
         if functionKeys.contains(code) { own.insert(.maskSecondaryFn) }
-        if (123...126).contains(code) { own.insert(.maskNumericPad) }
-        post(code, true, own, gap: hold)
+        if (123...126).contains(code) || keypadCodes.contains(code) { own.insert(.maskNumericPad) }
+        post(code, true, own.union(modifierOfCode[code] ?? []), gap: hold)
         post(code, false, own, gap: used.isEmpty ? 0 : 0.012)
         for (flag, key) in used.reversed() { held.remove(flag); post(key, false, held) }
+        return true
+    }
+
+    /// Half a press (#3457): the key (and its modifiers) `down` and left
+    /// there, or let `up`, so it is held across other actions, like space
+    /// held to pan while the mouse drags. A media key has no halves.
+    static func step(_ name: String, modifiers: [String] = [], down: Bool, pid: pid_t? = nil) -> Bool {
+        guard let code = code(name) else { return false }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let mods = flags(from: modifiers)
+        let used = modifierCodes.filter { mods.contains($0.0) }
+        func post(_ code: CGKeyCode, _ isDown: Bool, _ flags: CGEventFlags) {
+            let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: isDown)
+            e?.flags = flags
+            if let pid { e?.postToPid(pid) } else { e?.post(tap: .cghidEventTap) }
+            Burst.wait(0.012)
+        }
+        let own = mods.union(modifierOfCode[code] ?? [])
+        if down {
+            var held = CGEventFlags()
+            for (flag, key) in used { held.insert(flag); post(key, true, held) }
+            post(code, true, own)
+        } else {
+            post(code, false, mods)
+            var held = mods
+            for (flag, key) in used.reversed() { held.remove(flag); post(key, false, held) }
+        }
         return true
     }
 
@@ -132,35 +204,58 @@ enum Typer {
 
     // MARK: Mouse
 
+    /// A mouse button's events. Back and forward are the side buttons
+    /// (numbers 3 and 4), sent as "other" button events like the middle one.
+    struct Button {
+        let number: Int64
+        let down: CGEventType, up: CGEventType, dragged: CGEventType
+        var cg: CGMouseButton { number == 0 ? .left : number == 1 ? .right : .center }
+    }
+
+    /// The buttons every mouse verb takes (#3457).
+    static let buttonNames = ["left", "right", "middle", "back", "forward"]
+
+    static func button(_ name: String) -> Button? {
+        switch name.lowercased() {
+        case "left": Button(number: 0, down: .leftMouseDown, up: .leftMouseUp, dragged: .leftMouseDragged)
+        case "right": Button(number: 1, down: .rightMouseDown, up: .rightMouseUp, dragged: .rightMouseDragged)
+        case "middle": Button(number: 2, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
+        case "back": Button(number: 3, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
+        case "forward": Button(number: 4, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
+        default: nil
+        }
+    }
+
+    /// One mouse event of `b`, with its button number and modifiers.
+    private static func post(_ type: CGEventType, _ at: CGPoint, _ b: Button, _ mods: CGEventFlags,
+                             source: CGEventSource?, clickState: Int64? = nil) {
+        let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: b.cg)
+        e?.setIntegerValueField(.mouseEventButtonNumber, value: b.number)
+        // clickState is what makes the OS read two clicks as a
+        // double-click rather than two separate ones.
+        if let clickState { e?.setIntegerValueField(.mouseEventClickState, value: clickState) }
+        e?.flags = mods
+        e?.post(tap: .cghidEventTap)
+    }
+
+    private static let left = button("left")!
+
     /// Click where the cursor already is.
     ///
     /// Separate from `point` on purpose: point is safe to run against
     /// anything, and keeping the click a distinct call means nothing
     /// clicks merely because it was located.
-    static func click(button: String = "left", clicks: Int = 1, modifiers: [String] = []) {
+    static func click(button name: String = "left", clicks: Int = 1, modifiers: [String] = []) {
         let p = CGEvent(source: nil)?.location ?? .zero
         let source = CGEventSource(stateID: .combinedSessionState)
         arrive(at: p, source: source)
-        let right = button.lowercased() == "right"
-        let downType: CGEventType = right ? .rightMouseDown : .leftMouseDown
-        let upType: CGEventType = right ? .rightMouseUp : .leftMouseUp
-        let mouseButton: CGMouseButton = right ? .right : .left
+        let b = button(name) ?? left
         let mods = flags(from: modifiers)
 
         for i in 1...max(1, clicks) {
-            let down = CGEvent(mouseEventSource: source, mouseType: downType,
-                               mouseCursorPosition: p, mouseButton: mouseButton)
-            let up = CGEvent(mouseEventSource: source, mouseType: upType,
-                             mouseCursorPosition: p, mouseButton: mouseButton)
-            // clickState is what makes the OS read two clicks as a
-            // double-click rather than two separate ones.
-            down?.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-            up?.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-            down?.flags = mods
-            up?.flags = mods
-            down?.post(tap: .cghidEventTap)
+            post(b.down, p, b, mods, source: source, clickState: Int64(i))
             Thread.sleep(forTimeInterval: Double.random(in: 0.05...0.09))
-            up?.post(tap: .cghidEventTap)
+            post(b.up, p, b, mods, source: source, clickState: Int64(i))
             // Inside the system double-click interval, or the second click
             // starts a new sequence.
             if i < clicks { Thread.sleep(forTimeInterval: 0.08) }
@@ -169,21 +264,15 @@ enum Typer {
 
     /// Press a mouse button where the cursor is and keep it down for
     /// `seconds`, with modifiers held: a long press (#3457).
-    static func hold(button: String = "left", seconds: Double, modifiers: [String] = []) {
+    static func hold(button name: String = "left", seconds: Double, modifiers: [String] = []) {
         let p = CGEvent(source: nil)?.location ?? .zero
         let source = CGEventSource(stateID: .combinedSessionState)
-        let right = button.lowercased() == "right"
-        let down = CGEvent(mouseEventSource: source, mouseType: right ? .rightMouseDown : .leftMouseDown,
-                           mouseCursorPosition: p, mouseButton: right ? .right : .left)
-        let up = CGEvent(mouseEventSource: source, mouseType: right ? .rightMouseUp : .leftMouseUp,
-                         mouseCursorPosition: p, mouseButton: right ? .right : .left)
+        let b = button(name) ?? left
         let mods = flags(from: modifiers)
-        down?.flags = mods
-        up?.flags = mods
         arrive(at: p, source: source)
-        down?.post(tap: .cghidEventTap)
+        post(b.down, p, b, mods, source: source)
         Thread.sleep(forTimeInterval: max(0.05, seconds))
-        up?.post(tap: .cghidEventTap)
+        post(b.up, p, b, mods, source: source)
     }
 
     /// Scroll by wheel units at the cursor. Negative dy scrolls down.
@@ -210,18 +299,15 @@ enum Typer {
     /// Press at the current point, move, release. Used for sliders,
     /// reordering and selection.
     /// `modifiers` stay held the whole way: option-drag copies, shift-drag
-    /// keeps a line straight (#3457).
-    static func drag(to target: CGPoint, durationSeconds: Double = 0.6, modifiers: [String] = []) {
+    /// keeps a line straight (#3457). `button` right or middle drags with
+    /// that button (orbit and pan in a 3D view).
+    static func drag(to target: CGPoint, durationSeconds: Double = 0.6, modifiers: [String] = [], button name: String = "left") {
         let from = CGEvent(source: nil)?.location ?? target
         let source = CGEventSource(stateID: .combinedSessionState)
+        let b = button(name) ?? left
         let mods = flags(from: modifiers)
-        func post(_ type: CGEventType, _ at: CGPoint) {
-            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
-            e?.flags = mods
-            e?.post(tap: .cghidEventTap)
-        }
         arrive(at: from, source: source)
-        post(.leftMouseDown, from)
+        post(b.down, from, b, mods, source: source)
         Thread.sleep(forTimeInterval: 0.06)
 
         let steps = max(12, Int(durationSeconds * 90))
@@ -230,26 +316,22 @@ enum Typer {
             let e = 10 * pow(t, 3) - 15 * pow(t, 4) + 6 * pow(t, 5)
             let p = CGPoint(x: from.x + (target.x - from.x) * e,
                             y: from.y + (target.y - from.y) * e)
-            post(.leftMouseDragged, p)
+            post(b.dragged, p, b, mods, source: source)
             Thread.sleep(forTimeInterval: durationSeconds / Double(steps))
         }
-        post(.leftMouseUp, target)
+        post(b.up, target, b, mods, source: source)
     }
 
     /// Press at the first point, move through each in turn, release at the
     /// last: a stroke on a canvas (#3603). One call, so the button is never
     /// left down between calls.
-    static func drag(through points: [CGPoint], modifiers: [String] = []) {
+    static func drag(through points: [CGPoint], modifiers: [String] = [], button name: String = "left") {
         guard let first = points.first, let last = points.last else { return }
         let source = CGEventSource(stateID: .combinedSessionState)
+        let b = button(name) ?? left
         let mods = flags(from: modifiers)
-        func post(_ type: CGEventType, _ at: CGPoint) {
-            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
-            e?.flags = mods
-            e?.post(tap: .cghidEventTap)
-        }
         arrive(at: first, source: source)
-        post(.leftMouseDown, first)
+        post(b.down, first, b, mods, source: source)
         Thread.sleep(forTimeInterval: 0.06)
         var from = first
         for to in points.dropFirst() {
@@ -257,12 +339,12 @@ enum Typer {
             let steps = max(2, min(60, Int(hypot(to.x - from.x, to.y - from.y) / 4)))
             for i in 1...steps {
                 let t = Double(i) / Double(steps)
-                post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+                post(b.dragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t), b, mods, source: source)
                 Thread.sleep(forTimeInterval: 0.008)
             }
             from = to
         }
-        post(.leftMouseUp, last)
+        post(b.up, last, b, mods, source: source)
     }
 
     /// Tell the app the pointer is here before a press. A warp alone sends
@@ -277,32 +359,23 @@ enum Typer {
     /// One step of a press done in parts (#3457): `down` or `up` at `at`,
     /// or `move` to it. A move with a button down is a drag, in steps so
     /// the app sees a line rather than a jump.
-    static func mouse(_ step: String, at: CGPoint, button: String = "left", modifiers: [String] = []) {
+    static func mouse(_ step: String, at: CGPoint, button name: String = "left", modifiers: [String] = []) {
         let source = CGEventSource(stateID: .combinedSessionState)
         let mods = flags(from: modifiers)
-        let (cg, downT, upT, dragT): (CGMouseButton, CGEventType, CGEventType, CGEventType) = switch button.lowercased() {
-        case "right": (.right, .rightMouseDown, .rightMouseUp, .rightMouseDragged)
-        case "middle": (.center, .otherMouseDown, .otherMouseUp, .otherMouseDragged)
-        default: (.left, .leftMouseDown, .leftMouseUp, .leftMouseDragged)
-        }
-        func post(_ type: CGEventType, _ p: CGPoint) {
-            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: cg)
-            e?.flags = mods
-            e?.post(tap: .cghidEventTap)
-        }
+        let b = button(name) ?? left
         switch step {
         case "down":
             arrive(at: at, source: source)
-            post(downT, at)
+            post(b.down, at, b, mods, source: source)
         case "up":
-            post(upT, at)
+            post(b.up, at, b, mods, source: source)
         default:
             let from = CGEvent(source: nil)?.location ?? at
-            let held = CGEventSource.buttonState(.combinedSessionState, button: cg)
+            let held = CGEventSource.buttonState(.combinedSessionState, button: CGMouseButton(rawValue: UInt32(b.number)) ?? b.cg)
             let steps = max(1, min(60, Int(hypot(at.x - from.x, at.y - from.y) / 4)))
             for i in 1...steps {
                 let t = Double(i) / Double(steps)
-                post(held ? dragT : .mouseMoved, CGPoint(x: from.x + (at.x - from.x) * t, y: from.y + (at.y - from.y) * t))
+                post(held ? b.dragged : .mouseMoved, CGPoint(x: from.x + (at.x - from.x) * t, y: from.y + (at.y - from.y) * t), b, mods, source: source)
                 Thread.sleep(forTimeInterval: 0.008)
             }
         }

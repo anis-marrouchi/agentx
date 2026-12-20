@@ -203,7 +203,7 @@ describe("POST /computer (#2955)", () => {
     const r = await s.call({ action: "click", target: "people", modifiers: "Command+Shift" })
     expect(describeComputer(r.body, r.status)).toContain('(cmd+shift) "People"')
     expect(s.pressed).toEqual(["click People x2", "click People right", "click People cmd+shift"])
-    for (const bad of [{ button: "middle" }, { clicks: 9 }, { modifiers: "hyper" }]) {
+    for (const bad of [{ button: "side" }, { clicks: 9 }, { modifiers: "hyper" }]) {
       expect((await s.call({ action: "click", target: "people", ...bad })).status).toBe(400)
     }
     expect(s.pressed).toHaveLength(3)
@@ -807,7 +807,7 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
     expect(r.body).toMatchObject({ ok: true, held: { label: "People", seconds: 1 } })
     expect(describeComputer(r.body, r.status)).toMatch(/^Held the mouse on "People" for 1 s/)
     expect((await s.call({ action: "hold", target: "Send" })).status).toBe(409)
-    expect((await s.call({ action: "hold", target: "people", button: "middle" })).status).toBe(400)
+    expect((await s.call({ action: "hold", target: "people", button: "side" })).status).toBe(400)
     expect(s.pressed).toEqual(["hold @100 alt right 1s"])
     expect(s.moves).toContain("move 100,200 highlight")
   })
@@ -908,6 +908,43 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
       await vi.advanceTimersByTimeAsync(MAX_DOWN_MS)
       expect(steps).toEqual(["down 620,480 left", "move 860,620 left shift", "up 860,620 left",
         "down 5,5 middle", "up 5,5 middle", "down 7,7 left", "up 7,7 left"])
+    } finally { vi.useRealTimers() }
+  })
+
+  it("holds a key across clicks and drags, every mouse button, the full key map (#3457)", async () => {
+    vi.useFakeTimers()
+    try {
+      const keySteps: string[] = []
+      const keyStep = async (step: "down" | "up", keys: string) => { keySteps.push(`${step} ${keys}`); return { error: null } }
+      const drags: string[] = []
+      const desk = { drag: async (_f: unknown, _t: unknown, m?: string[], b?: string) => { drags.push(`${b} ${m?.join("+") ?? ""}`); return { error: null } } } as any
+      const text = { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), typeHere: async () => ({ error: null }), under: async () => null }
+      expect((await setup({ allow: true }).call({ action: "down", keys: "shift" })).status).toBe(501)
+      const s = setup({ allow: true, keyStep, desk, text })
+      expect((await s.call({ action: "up", keys: "shift" })).status).toBe(400)
+      const d = await s.call({ action: "down", keys: "Shift" })
+      expect(d.body).toMatchObject({ ok: true, keyStep: { step: "down", keys: "shift" } })
+      expect(describeComputer(d.body, d.status)).toMatch(/^Holding shift/)
+      // The held shift joins each click and drag; buttons past left and right.
+      await s.call({ action: "click", x: 10, y: 10 })
+      await s.call({ action: "click", x: 10, y: 10, button: "middle", modifiers: "cmd" })
+      await s.call({ action: "click", x: 10, y: 10, button: "back" })
+      await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, button: "right", confirmed: true })
+      expect((await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, button: "side", confirmed: true })).status).toBe(400)
+      expect(s.pressed).toEqual(["click shift", "click cmd+shift middle", "click shift back"])
+      expect(drags).toEqual(["right shift"])
+      // Up with no point lets the key go; then clicks are plain again.
+      expect(describeComputer((await s.call({ action: "up" })).body, 200)).toMatch(/^Let go of shift/)
+      await s.call({ action: "click", x: 10, y: 10, button: "forward" })
+      expect(s.pressed.at(-1)).toBe("click forward")
+      // A key left down is let go by itself; Enter down still needs the yes.
+      await s.call({ action: "down", keys: "space" })
+      await vi.advanceTimersByTimeAsync(MAX_DOWN_MS)
+      expect((await s.call({ action: "down", keys: "return" })).status).toBe(409)
+      expect(keySteps).toEqual(["down shift", "up shift", "down space", "up space"])
+      // The keypad, the media row and lone modifiers reach the helper by name.
+      for (const k of ["numpad 5", "Volume Up", "play", "caps lock", "cmd", "f19"]) await s.call({ action: "key", keys: k })
+      expect(s.pressed.slice(-6)).toEqual(["key keypad5", "key volumeup", "key playpause", "key capslock", "key cmd", "key f19"])
     } finally { vi.useRealTimers() }
   })
 

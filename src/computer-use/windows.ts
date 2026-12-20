@@ -221,25 +221,34 @@ export async function macLaunch(name: string): Promise<{ app: string | null; err
 
 /** Press at `from`'s center and drag to `to`'s, with the real mouse,
  *  holding `modifiers` (option to copy, shift to constrain) the whole way. */
-export async function macDrag(from: Rect, to: Rect, modifiers: string[] = []): Promise<{ error: string | null }> {
+export async function macDrag(from: Rect, to: Rect, modifiers: string[] = [], button = "left"): Promise<{ error: string | null }> {
   const { helperVerb } = await import("./act")
   const pointed = await helperVerb(["point", "--x", String(from.x), "--y", String(from.y), "--w", String(from.width), "--h", String(from.height), "--hold", "0.1"])
   if (pointed) return { error: pointed }
   const cx = Math.round(to.x + to.width / 2), cy = Math.round(to.y + to.height / 2)
   return { error: await helperVerb(["drag", "--to-x", String(cx), "--to-y", String(cy), "--duration", "0.6",
-    ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+    ...(button !== "left" ? ["--button", button] : []), ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
 }
 
 /** Mouse down at the first point, moved through each, up at the last, in
  *  one helper call (#3603): a canvas tool that draws while the button is
  *  down. The button is never left down between calls. */
-export async function macPath(points: Array<{ x: number; y: number }>, modifiers: string[] = []): Promise<{ error: string | null }> {
+export async function macPath(points: Array<{ x: number; y: number }>, modifiers: string[] = [], button = "left"): Promise<{ error: string | null }> {
   const { helperVerb } = await import("./act")
   const [first] = points
   const pointed = await helperVerb(["point", "--x", String(first.x - 1), "--y", String(first.y - 1), "--w", "2", "--h", "2", "--instant", "--hold", "0"])
   if (pointed) return { error: pointed }
   return { error: await helperVerb(["drag", "--path", points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(";"),
-    ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+    ...(button !== "left" ? ["--button", button] : []), ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+}
+
+/** A key (with modifiers) down and left there, or up (#3457): held across
+ *  other actions, like space held while the mouse drags. */
+export async function macKeyStep(step: "down" | "up", keys: string): Promise<{ error: string | null }> {
+  const { helperVerb } = await import("./act")
+  const parts = keys.split("+")
+  const name = parts.pop() ?? ""
+  return { error: await helperVerb(["key", "--name", name, ...(parts.length ? ["--mod", parts.join("+")] : []), "--step", step, "--quiet"]) }
 }
 
 /** One step of a press in parts (#3457): down, move or up at a point,
