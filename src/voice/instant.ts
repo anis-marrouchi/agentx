@@ -31,6 +31,12 @@ export type InstantCommand =
 
 export type WindowVerb = "minimize" | "close" | "fullscreen" | "maximize"
 
+/** A command the next word could change and that cannot be taken back:
+ *  closing a window, typing, clicking (pm-agent review of #3584). It waits
+ *  a longer quiet before it is done. */
+export const careful = (cmd: { kind: string; verb?: string }): boolean =>
+  cmd.kind === "type" || cmd.kind === "click" || (cmd.kind === "window" && cmd.verb === "close")
+
 /** Politeness and fillers that do not change the command. */
 const FILLER = /(?<=^|\s)(please|now|just|uh|um|again|also|slowly|slightly|gently|a little bit|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
 

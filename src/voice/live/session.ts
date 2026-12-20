@@ -29,7 +29,7 @@ import { randomUUID } from "crypto"
 import { QwenLive, QwenLiveError, type QwenLiveConfig, type WsFactory } from "./qwen-live"
 import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig } from "./gemini-live"
 import { claimOnly, claimsAction } from "./context"
-import { correction, instantCommand } from "../instant"
+import { careful, correction, instantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
 import { timingLine } from "./command-timing"
 import type { LiveUsageStore } from "./usage-store"
@@ -166,7 +166,6 @@ const QUICK_MS = 500
  *  ("close the window… on the left") would act early (pm-agent review of
  *  #3584). 1 s still leaves the action and the spoken result under 2 s. */
 const CAREFUL_QUICK_MS = 1_000
-const careful = (cmd: { kind: string; verb?: string }) => cmd.kind === "type" || cmd.kind === "click" || (cmd.kind === "window" && cmd.verb === "close")
 /** Fewer words heard than this are not a question ("thanks", "ok"). */
 const GUARD_MIN_WORDS = 3
 /** Ids of the tasks we hand over ourselves: Qwen never made them, so their

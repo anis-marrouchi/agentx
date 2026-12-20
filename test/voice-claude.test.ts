@@ -99,6 +99,25 @@ describe("Endpointer", () => {
       expect(long.push(ms(200, QUIET)).map((e) => e.type)).toEqual(["pause"])
     })
 
+    it("#3615: a quick pause comes first for short speech, rounded up to whole frames; both pauses of one silence share `at`", () => {
+      const short = new Endpointer({ quickPauseMs: 150 })
+      short.push(Buffer.concat([ms(200, QUIET), ms(400, SPEECH)]))
+      expect(short.push(ms(140, QUIET))).toEqual([])
+      const [quick] = short.push(ms(20, QUIET)) as Array<{ type: string; quick?: boolean; at: number }>
+      expect(quick).toMatchObject({ type: "pause", quick: true })
+      const [normal] = short.push(ms(240, QUIET)) as Array<{ type: string; quick?: boolean; at: number }>
+      expect(normal.type).toBe("pause")
+      expect(normal.quick).toBeUndefined()
+      expect(normal.at).toBe(quick.at)
+      // Longer speech, or none set: no quick pause.
+      const long = new Endpointer({ quickPauseMs: 150 })
+      long.push(Buffer.concat([ms(200, QUIET), ms(1_600, SPEECH)]))
+      expect(long.push(ms(580, QUIET))).toEqual([])
+      const off = new Endpointer({})
+      off.push(Buffer.concat([ms(200, QUIET), ms(400, SPEECH)]))
+      expect(off.push(ms(380, QUIET))).toEqual([])
+    })
+
     it("#3476: endNow ends a turn only on a pause with no speech after it", () => {
       const ep = new Endpointer({})
       ep.push(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(200, QUIET)]))
@@ -619,6 +638,56 @@ describe("ClaudeVoiceSession", () => {
     await tick(); await tick()
     expect(pressed).toEqual([])
     s.stop("close_requested")
+  })
+
+  describe("#3615: the quick pause", () => {
+    const quick = (words: string, write?: () => Promise<string>) => {
+      const pressed: string[][] = []
+      let heard = 0
+      const x = session({
+        endpointer: { endMs: 2_000, quickPauseMs: 100 },
+        transcribe: async () => { heard++; return write ? write() : words },
+        instant: async (w) => { pressed.push(w); return { what: w[0], error: null } },
+      })
+      return { ...x, pressed, heard: () => heard }
+    }
+
+    it("a simple command is pressed after the quick pause, written down once", async () => {
+      const { s, orb, pressed, heard, logs } = quick("Next tab.")
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(200, QUIET)]))
+      await until(() => pressed.length === 1)
+      expect(logs.join("\n")).toMatch(/turn ended after (1[0-9]{2}|200) ms of silence, not 2000/)
+      orb.mic(ms(2_000, QUIET))
+      await tick(); await tick()
+      expect(pressed).toEqual([["Next tab."]])
+      expect(heard()).toBe(1)
+    })
+
+    it("typing waits for the normal pause, and uses the quick pause's words", async () => {
+      const { s, orb, pressed, heard } = quick("Type hello world.")
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(300, QUIET)]))
+      await tick(); await tick(); await tick()
+      expect(pressed).toEqual([])
+      orb.mic(ms(120, QUIET))
+      await until(() => pressed.length === 1)
+      expect(pressed).toEqual([["Type hello world."]])
+      expect(heard()).toBe(1)
+    })
+
+    it("speech after the quick pause presses nothing on it", async () => {
+      let write!: (w: string) => void
+      const { s, orb, pressed } = quick("", () => new Promise<string>((r) => { write = r }))
+      await s.start()
+      orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(120, QUIET)]))
+      await until(() => !!write)
+      orb.mic(ms(300, SPEECH)) // "Next… tab over there"
+      write("Next tab.")
+      await tick(); await tick()
+      expect(pressed).toEqual([])
+      s.stop("close_requested")
+    })
   })
 
   it("a key is said once pressed; a refused one says so; one the agent may not press goes to the talk model (#3410)", async () => {

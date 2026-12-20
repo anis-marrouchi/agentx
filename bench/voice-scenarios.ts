@@ -27,6 +27,7 @@
  *   pnpm voice:bench --soak 300            # plus a 300-command talk per engine
  *   pnpm voice:bench --soak 300 --audio    # Agent voice on recorded audio + Whisper
  *   pnpm voice:bench --engines claude --json
+ *   pnpm voice:bench --engines claude --quick-pause 150   # voice.live.quickPauseMs (#3615)
  *   pnpm voice:bench --hold                # how long an aborted turn holds Whisper
  */
 import { ClaudeVoiceSession, type ClaudeVoiceDeps } from "../src/voice/live/claude-voice"
@@ -213,7 +214,7 @@ interface Driver {
   listeners(): number
 }
 
-interface ClaudeOpts { sttMs: number; worker?: WhisperWorker | null; audioDir?: string; onAbort?: () => void }
+interface ClaudeOpts { sttMs: number; /** voice.live.quickPauseMs (#3615). */ quickPauseMs?: number; worker?: WhisperWorker | null; audioDir?: string; onAbort?: () => void }
 
 async function claudeDriver(o: ClaudeOpts): Promise<Driver> {
   const screen = new Screen()
@@ -244,6 +245,7 @@ async function claudeDriver(o: ClaudeOpts): Promise<Driver> {
     random: () => 0,
     instant: screen.instant,
     instantQueue: screen.queue,
+    endpointer: { quickPauseMs: o.quickPauseMs ?? 0 },
   }
   const s = new ClaudeVoiceSession(orb, deps)
   await s.start()
@@ -499,6 +501,7 @@ async function main(): Promise<void> {
   const opt = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined }
   const runs = Number(opt("--runs") ?? 3)
   const sttMs = Number(opt("--stt-ms") ?? 150)
+  const quickPauseMs = Number(opt("--quick-pause") ?? 0)
   const soakN = Number(opt("--soak") ?? 0)
   const engines = (opt("--engines")?.split(",") ?? ENGINES) as Engine[]
   const json = args.includes("--json")
@@ -508,7 +511,7 @@ async function main(): Promise<void> {
   const real = audio || args.includes("--hold") ? realWorker(model) : null
   if ((audio || args.includes("--hold")) && !real) { console.error("No mlx-whisper script or ffmpeg here: --audio and --hold need them."); process.exit(2) }
   const dir = mkdtempSync(join(tmpdir(), "voice-bench-audio-"))
-  const claudeOpts: ClaudeOpts = real && audio ? { sttMs: 0, worker: real, audioDir: dir } : { sttMs }
+  const claudeOpts: ClaudeOpts = real && audio ? { sttMs: 0, quickPauseMs, worker: real, audioDir: dir } : { sttMs, quickPauseMs }
   if (real) { const t = Date.now(); await real.start(); log(`Whisper ${model} loaded in ${Date.now() - t} ms`) }
   try {
     if (args.includes("--hold") && real) {
@@ -517,7 +520,7 @@ async function main(): Promise<void> {
       else log(`Aborted turn (${model}): a short command takes ${h.cleanMs} ms alone, ${h.afterAbortMs} ms right after a long turn stopped 50 ms in: held ${h.holdMs} ms (the long turn takes ${h.longMs} ms)\n`)
     }
     if (runs > 0) {
-      log(`Voice scenarios: ${engines.join(", ")}; ${runs} runs each; Agent voice speech to text ${claudeOpts.worker ? `real Whisper ${model} on recorded audio` : `${sttMs} ms (modelled)`}; actions modelled (ACTION_MS)\n`)
+      log(`Voice scenarios: ${engines.join(", ")}; ${runs} runs each; Agent voice speech to text ${claudeOpts.worker ? `real Whisper ${model} on recorded audio` : `${sttMs} ms (modelled)`}${quickPauseMs ? `; quick pause ${quickPauseMs} ms` : ""}; actions modelled (ACTION_MS)\n`)
       log(`${"scenario".padEnd(16)} ${"engine".padEnd(7)} ${"line".padEnd(22)} ${"to start".padStart(8)} ${"to done".padStart(8)} ${"bar".padStart(5)}  path`)
       for (const sc of SCENARIOS) for (const e of engines) {
         const all: Timed[][] = []

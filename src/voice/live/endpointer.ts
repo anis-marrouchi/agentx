@@ -45,6 +45,12 @@
 // its "pause" comes after shortPauseMs (400 ms), not pauseMs (600 ms). Only
 // the pause is shorter: the turn still ends after END_MS, unless its words
 // were a screen command already done on the pause (`endNow`).
+//
+// Quick pause (#3615, off by default): with quickPauseMs set, short speech
+// gives a first "pause" (`quick`) after that much quiet, before its normal
+// one. Its words are written down while the person is still quiet, so a
+// simple command is done about quickPauseMs + one transcription after the
+// last word. Both pauses of one silence carry the same `at`.
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -61,6 +67,8 @@ export interface EndpointerOptions {
   /** The pause after short speech (at most shortSpeechMs voiced), #3597. */
   shortPauseMs?: number
   shortSpeechMs?: number
+  /** A first, quick "pause" for short speech (#3615); 0 = none. */
+  quickPauseMs?: number
   minVoicedMs?: number
   prerollMs?: number
   maxMs?: number
@@ -83,7 +91,9 @@ export const TURN_PAUSE_MAX_MS = 5_000
  *  `early`: no speech since the last "pause", so its audio has the same words. */
 export type EndpointEvent =
   | { type: "start" }
-  | { type: "pause"; audio: Buffer }
+  /** `at`: where the silence began, in frames, the same for both pauses
+   *  of one silence; `quick`: the quick pause (#3615). */
+  | { type: "pause"; audio: Buffer; at: number; quick?: boolean }
   | { type: "end"; audio: Buffer; voicedMs: number; level: number; early: boolean }
 
 /** The levels behind the gate, for the per-talk log (#2848). */
@@ -118,7 +128,7 @@ export class Endpointer {
 
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
-      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, shortPauseMs: 400, shortSpeechMs: 1_200, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
+      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, shortPauseMs: 400, shortSpeechMs: 1_200, quickPauseMs: 0, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
       loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, nearShare: 0.5, ...opts,
     }
   }
@@ -135,6 +145,12 @@ export class Endpointer {
   /** The silence that gives a "pause" event, for the speech under way. */
   get pauseMs(): number {
     return this.voiced * FRAME_MS <= this.o.shortSpeechMs ? Math.min(this.o.shortPauseMs, this.o.pauseMs) : this.o.pauseMs
+  }
+
+  /** The quick pause for the speech under way (#3615), in whole frames; 0: none. */
+  get quickPauseMs(): number {
+    const q = Math.ceil(this.o.quickPauseMs / FRAME_MS) * FRAME_MS
+    return q > 0 && q < this.pauseMs && this.voiced * FRAME_MS <= this.o.shortSpeechMs ? q : 0
   }
 
   /** The quiet since the last speech in the turn under way. */
@@ -283,9 +299,13 @@ export class Endpointer {
     const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
     if (this.below * FRAME_MS < this.o.endMs && !tooLong) {
       if (over) return { type: "start" }
-      if (on || this.below * FRAME_MS !== this.pauseMs || this.voiced * FRAME_MS < this.o.minVoicedMs) return null
+      if (on || this.voiced * FRAME_MS < this.o.minVoicedMs) return null
+      const quiet = this.below * FRAME_MS
+      const quick = quiet === this.quickPauseMs
+      if (!quick && quiet !== this.pauseMs) return null
       this.paused = true
-      return { type: "pause", audio: Buffer.concat(this.frames) }
+      const at = this.frames.length - this.below
+      return quick ? { type: "pause", audio: Buffer.concat(this.frames), at, quick } : { type: "pause", audio: Buffer.concat(this.frames), at }
     }
     return this.finish()
   }

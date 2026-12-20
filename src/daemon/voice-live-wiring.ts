@@ -540,7 +540,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     guestOf: (a) => voiceGuestOf(cfg, a, keyOf),
     ...(talkModelOf(cfg) ? { talkModel: talkModelOf(cfg) } : {}),
     usage: o.usage, log: o.log,
-    endpointer: { endMs: cfg.voice.live.turnPauseMs },
+    endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
     ...(opener ? { opener } : {}),
     ...(o.deliver ? { deliver: o.deliver } : {}),
     // "Scroll down" is pressed before the talk model runs (#3410).
