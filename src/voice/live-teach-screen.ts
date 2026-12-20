@@ -3,7 +3,8 @@
 // live-teach.ts so the lesson loop can be tested without a Mac.
 
 import { HELPER, readScreen, rectFor } from "@/computer-use/screen"
-import { helperCall, helperScroll, openOnScreen, type HelperReply } from "@/computer-use/act"
+import { helperScroll, openOnScreen, type HelperReply } from "@/computer-use/act"
+import { residentCall } from "@/computer-use/resident"
 import { execFile } from "child_process"
 import { promisify } from "util"
 import type { ActResult, ScreenView, TeachDeps } from "./live-teach"
@@ -21,7 +22,8 @@ export async function readScreenView(): Promise<ScreenView> {
   }
 }
 
-const helper = (argv: string[]) => helperCall(argv, HELPER)
+// key, click and point go through one warm helper (#3626).
+const helper = (argv: string[]) => residentCall(argv, HELPER)
 
 /** A helper run: its error alone, or its whole reply. */
 type Run = (argv: string[]) => Promise<string | null | HelperReply>
