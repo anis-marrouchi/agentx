@@ -330,7 +330,7 @@ export class Endpointer {
  *  the speech came in pieces the count did not hold together. */
 export interface PlayPeak { peak: number; gate: number; runMs: number; needMs: number; allMs: number }
 
-function rms(f: Buffer): number {
+export function rms(f: Buffer): number {
   let sum = 0
   const n = f.length >> 1
   for (let i = 0; i < n; i++) {

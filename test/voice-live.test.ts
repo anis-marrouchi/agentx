@@ -638,6 +638,31 @@ describe("a live talk", () => {
     expect(asked).toEqual([])
     s.stop("close_requested")
   })
+
+  it("#3615: the timing line starts at the last loud microphone audio, not at Qwen's transcript", async () => {
+    let qwen!: FakeQwen
+    const logs: string[] = []
+    const orb = new FakeOrb()
+    const s = new LiveSession(orb, {
+      qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l),
+      ask: async () => "x",
+      instant: async () => "Done: scroll down.",
+      ws: (url, headers) => (qwen = new FakeQwen(url, headers)),
+    })
+    expect(await s.start()).toBe(true)
+    const loud = Buffer.alloc(2048)
+    for (let i = 0; i < 1024; i++) loud.writeInt16LE(i % 2 ? 8000 : -8000, i * 2)
+    orb.say(loud, true)
+    orb.say(Buffer.alloc(2048), true) // quiet after the last word
+    await new Promise((r) => setTimeout(r, 300)) // Qwen's own wait for silence
+    qwen.emit({ type: "session.input_transcript.delta", delta: "scroll down" })
+    for (let i = 0; i < 100 && !logs.some((l) => l.startsWith("[voice-timing]")); i++) await new Promise((r) => setTimeout(r, 20))
+    const line = logs.find((l) => l.startsWith("[voice-timing]"))!
+    const [, word, mic, quiet] = /: (\d+) ms word to action, (\d+) ms mic to action .*mic quiet to words (\d+) ms/.exec(line)!.map(Number)
+    expect(quiet).toBeGreaterThanOrEqual(280)
+    expect(mic - word).toBe(quiet)
+    s.stop("close_requested")
+  })
 })
 
 describe("usage survives a restart (C4)", () => {
