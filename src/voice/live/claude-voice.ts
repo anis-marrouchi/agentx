@@ -51,7 +51,7 @@
 import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
 import { correction, instantCommand, type InstantCommand } from "../instant"
-import { queueLine, type InstantQueue } from "../instant-queue"
+import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
 import { timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
@@ -860,7 +860,8 @@ export class ClaudeVoiceSession {
     await early
     if (!r) return false
     mark(r.error ? "refused" : "pressed")
-    if (r.error) await this.say(t, `I couldn't ${r.what}.`, first)
+    // A command the person cancelled was not done, and that is no failure (#3613 review).
+    if (r.error) { if (r.error !== DROPPED) await this.say(t, `I couldn't ${r.what}.`, first) }
     else if (!early) await this.say(t, line(r.what), first)
     this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${t.silenceMs ?? this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
     t.words = ""
@@ -883,7 +884,7 @@ export class ClaudeVoiceSession {
     if (!r || this.ended || t.ac.signal.aborted) return !!r
     if (!onPause) this.d.log(timingLine("claude", this.id, cmd, this.now() - (t.speechEnd ?? t0), `over an answer, action ${this.now() - t0} ms`))
     this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""} done over turn ${this.turn?.n ?? "?"}'s answer, which goes on`)
-    if (r.error) await this.say(t, `I couldn't ${r.what}.`)
+    if (r.error && r.error !== DROPPED) await this.say(t, `I couldn't ${r.what}.`)
     return true
   }
 

@@ -24,6 +24,10 @@ describe("instantCommand: cancel all, what's queued, corrections (#3612)", () =>
     expect(correction("No, scroll up.")).toBe("scroll up.")
     expect(correction("actually next tab")).toBe("next tab")
     expect(correction("scroll up")).toBeNull()
+    // A lead-in alone is no command (pm-agent review of #3613, N2).
+    expect(correction("wait")).toBeNull()
+    expect(instantCommand("wait", () => null)).toBeNull()
+    expect(instantCommand("Wait.", () => null)).toBeNull()
     expect(instantCommand("No, scroll up.", () => null)).toMatchObject({ kind: "scroll", text: "up 8" })
   })
 })
@@ -66,6 +70,28 @@ describe("InstantQueue (#3612)", () => {
     const b = q.run("good", async () => 1)
     await expect(a).rejects.toThrow("no")
     expect(await b).toEqual({ dropped: false, value: 1 })
+  })
+
+  it("a command stuck past the limit frees the queue for the next one (#3613 review, S1)", async () => {
+    const limited: string[] = []
+    const q = new InstantQueue({ limitMs: 30, onLimit: (what) => limited.push(what) })
+    let hold!: () => void
+    const stuck = q.run("left", () => new Promise<string>((r) => { hold = () => r("late") }))
+    const next = q.run("up", async () => 2)
+    expect(await next).toEqual({ dropped: false, value: 2 })
+    expect(limited).toEqual(["left"])
+    expect(q.size).toBe(0)
+    // The stuck one still answers when it ends.
+    hold()
+    expect(await stuck).toEqual({ dropped: false, value: "late" })
+    expect(q.size).toBe(0)
+  })
+
+  it("a command within the limit is not reported", async () => {
+    const limited: string[] = []
+    const q = new InstantQueue({ limitMs: 1_000, onLimit: (what) => limited.push(what) })
+    expect(await q.run("left", async () => 1)).toEqual({ dropped: false, value: 1 })
+    expect(limited).toEqual([])
   })
 
   it("queueLine says it in a few words", () => {

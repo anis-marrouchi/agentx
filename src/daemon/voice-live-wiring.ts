@@ -292,13 +292,13 @@ export function liveSessionFactory(o: {
       ...(o.deliver ? { deliver: o.deliver } : {}),
       ...(o.instant ? (() => {
         // One at a time, in the order said (#3612).
-        const queue = new InstantQueue()
+        const queue = new InstantQueue({ onLimit: limitLog(o.log, agent) })
         const run = queuedInstant(queue, o.instant!, agent)
         return {
           instantQueue: queue,
           instant: async (words: string[]) => {
             const r = await run(words)
-            return r && (r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
+            return r && (r.error === DROPPED ? `Cancelled: ${r.what}.` : r.error ? `Could not ${r.what}: ${r.error}` : `Done: ${r.what}.`)
           },
         }
       })() : {}),
@@ -316,6 +316,10 @@ export function queuedInstant(queue: InstantQueue, instant: (agent: string, word
     return r.dropped ? { what: cmd.kind === "type" ? "type" : cmd.what, error: DROPPED } : r.value
   }
 }
+
+/** A screen command held the queue past its limit: said in the log, the next one runs. */
+const limitLog = (log: (line: string) => void, agent: string) => (what: string, ms: number) =>
+  log(`[voice-live] ${agent} screen command "${what}" still running after ${ms} ms: the next command goes ahead`)
 
 /** The chat a Claude voice talk runs in: the agent's voice conversation. */
 export const claudeVoiceChat = (agent: string) => ({ channel: "voice", chatId: `voice:${agent}` })
@@ -542,7 +546,7 @@ function claudeSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, via:
     // "Scroll down" is pressed before the talk model runs (#3410).
     ...(o.instant ? (() => {
       // One at a time, in the order said (#3612).
-      const queue = new InstantQueue()
+      const queue = new InstantQueue({ onLimit: limitLog(o.log, agent) })
       return { instantQueue: queue, instant: queuedInstant(queue, o.instant!, agent) }
     })() : {}),
   })

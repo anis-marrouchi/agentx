@@ -8,6 +8,7 @@ import { ClaudeVoiceSession, CLAUDE_VOICE_MODEL, unfinished, FILLER_LINES, Hando
 import { elevenLabsPcmSpeaker } from "../src/voice/live/elevenlabs-stream"
 import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
+import { DROPPED } from "../src/voice/instant-queue"
 import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, claudeVoiceWorkChat, liveCallOf, liveSessionFactory, talkModelOf, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { InstantQueue } from "../src/voice/instant-queue"
@@ -1727,5 +1728,17 @@ describe("#3612: instructions that pile up (Claude voice)", () => {
     await until(() => said.length === 2)
     expect(said).toEqual(["First sentence.", "Second sentence."])
     expect(asked).toHaveLength(1)
+  })
+
+  it("a command the person cancelled is not said as a failure (#3613 review, N1)", async () => {
+    const { s, orb, said, logs } = session({
+      transcribe: async () => "Next tab.",
+      instant: async () => ({ what: "next tab", error: DROPPED }),
+    })
+    await s.start()
+    talk(orb)
+    await until(() => logs.some((l) => /instant next tab failed: dropped/.test(l)))
+    await nap(50)
+    expect(said.filter((x) => /couldn't/.test(x))).toEqual([])
   })
 })
