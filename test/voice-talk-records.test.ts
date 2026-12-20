@@ -100,7 +100,7 @@ describe("the talks route (owner only, read only)", () => {
 describe("the Hub's Talks pane, as data", () => {
   it("the link the daemon logs opens the pane on that talk", () => {
     expect(talksHref("live-dddd4444")).toBe("#page=home&pane=talks&open=live-dddd4444")
-    expect(shellPane(new URLSearchParams("page=home&pane=talks&open=live-dddd4444"))).toEqual({ pane: "talks", open: "live-dddd4444", project: null })
+    expect(shellPane(new URLSearchParams("page=home&pane=talks&open=live-dddd4444"))).toEqual({ pane: "talks", open: "live-dddd4444", project: null, by: null })
   })
 
   it("names, length and end in plain words", () => {
