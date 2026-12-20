@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { daemonConfigSchema, literalSecretProblems } from "../src/daemon/config"
-import { claudeVoiceIo, liveConfigOf, sturdyTranscriber, testLive } from "../src/daemon/voice-live-wiring"
+import { claudeVoiceIo, cloudEarsCap, liveConfigOf, sturdyTranscriber, testLive } from "../src/daemon/voice-live-wiring"
+import { wavOf } from "../src/voice/live/endpointer"
 import { providerOptions, ProviderOptionsError } from "../src/daemon/voice-providers-api"
 import { applyVoiceSettings, checkVoiceSettings, voiceSettingsView } from "../src/daemon/voice-settings-api"
 import { missingProviders, providersFor, voiceProvider, VOICE_KEY_ENVS, VOICE_PROVIDER_IDS, VOICE_PROVIDERS } from "../src/voice/providers"
@@ -318,6 +319,27 @@ describe("speech to text in a Claude voice talk survives a failed request (#2902
     const logs: string[] = []
     expect(await sturdyTranscriber(first, null, (l) => logs.push(l), 20)(Buffer.alloc(4), signal())).toBe("hello")
     expect(logs).toEqual(["[voice-live] speech to text failed on ElevenLabs (no answer in 20 ms), trying again"])
+  })
+
+  it("a cloud try gets 4 s on a normal turn, more on a long one, never over 10 s (#3410)", () => {
+    const wav = (seconds: number) => wavOf(Buffer.alloc(seconds * 16_000 * 2), 16_000)
+    expect(cloudEarsCap(wav(3))).toBe(4_000)
+    expect(cloudEarsCap(wav(10))).toBe(4_000)
+    expect(cloudEarsCap(wav(20))).toBe(8_000)
+    expect(cloudEarsCap(wav(60))).toBe(10_000)
+    expect(cloudEarsCap(Buffer.alloc(4))).toBe(4_000)
+  })
+
+  it("the cap can be worked out from the turn's audio", async () => {
+    let calls = 0
+    const first = {
+      label: "ElevenLabs",
+      run: (_: Buffer, s: AbortSignal) => ++calls > 1 ? Promise.resolve("hello")
+        : new Promise<string>((_, reject) => s.addEventListener("abort", () => reject(new Error("This operation was aborted")))),
+    }
+    const logs: string[] = []
+    expect(await sturdyTranscriber(first, null, (l) => logs.push(l), (w) => w.length * 5)(Buffer.alloc(4), signal())).toBe("hello")
+    expect(logs[0]).toContain("(no answer in 20 ms)")
   })
 
   it("a stopped turn is not retried", async () => {
