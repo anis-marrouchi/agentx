@@ -39,6 +39,12 @@
 // PAUSE_MS of quiet hands over the speech so far: it can be written down
 // while the endpointer waits, and the "end" says whether any speech came
 // after that pause (`early`).
+//
+// Short speech, short pause (#3597): a short command ("scroll down",
+// "minimize the window") has at most SHORT_SPEECH_MS of voiced speech, and
+// its "pause" comes after shortPauseMs (400 ms), not pauseMs (600 ms). Only
+// the pause is shorter: the turn still ends after END_MS, unless its words
+// were a screen command already done on the pause (`endNow`).
 
 export const SAMPLE_RATE = 16_000
 const FRAME = 320 // 20 ms at 16 kHz
@@ -52,6 +58,9 @@ export interface EndpointerOptions {
   endMs?: number
   /** Quiet after which the speech so far is handed over early (a "pause"). */
   pauseMs?: number
+  /** The pause after short speech (at most shortSpeechMs voiced), #3597. */
+  shortPauseMs?: number
+  shortSpeechMs?: number
   minVoicedMs?: number
   prerollMs?: number
   maxMs?: number
@@ -109,7 +118,7 @@ export class Endpointer {
 
   constructor(opts: EndpointerOptions = {}) {
     this.o = {
-      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
+      threshold: 0.012, startMs: 60, endMs: DEFAULT_END_MS, pauseMs: 600, shortPauseMs: 400, shortSpeechMs: 1_200, minVoicedMs: 200, prerollMs: 300, maxMs: 60_000,
       loudFactor: 3, loudStartMs: 240, loudWindowMs: 600, nearShare: 0.5, ...opts,
     }
   }
@@ -123,9 +132,22 @@ export class Endpointer {
     return this.o.endMs
   }
 
-  /** The silence that gives a "pause" event. */
+  /** The silence that gives a "pause" event, for the speech under way. */
   get pauseMs(): number {
-    return this.o.pauseMs
+    return this.voiced * FRAME_MS <= this.o.shortSpeechMs ? Math.min(this.o.shortPauseMs, this.o.pauseMs) : this.o.pauseMs
+  }
+
+  /** The quiet since the last speech in the turn under way. */
+  get quietMs(): number {
+    return this.below * FRAME_MS
+  }
+
+  /** Ends the turn now, when a "pause" was given and no speech came after
+   *  it: its words were a screen command already done, so the rest of the
+   *  END_MS wait is not needed (#3476). Null otherwise. */
+  endNow(): Extract<EndpointEvent, { type: "end" }> | null {
+    if (!this.inSpeech || !this.paused) return null
+    return this.finish()
   }
 
   /** A "pause" was given and no speech came since: its words are the turn's so far. */
@@ -261,10 +283,14 @@ export class Endpointer {
     const tooLong = this.frames.length * FRAME_MS >= this.o.maxMs
     if (this.below * FRAME_MS < this.o.endMs && !tooLong) {
       if (over) return { type: "start" }
-      if (on || this.below * FRAME_MS !== this.o.pauseMs || this.voiced * FRAME_MS < this.o.minVoicedMs) return null
+      if (on || this.below * FRAME_MS !== this.pauseMs || this.voiced * FRAME_MS < this.o.minVoicedMs) return null
       this.paused = true
       return { type: "pause", audio: Buffer.concat(this.frames) }
     }
+    return this.finish()
+  }
+
+  private finish(): Extract<EndpointEvent, { type: "end" }> | null {
     const early = this.paused
     this.paused = false
     const audio = Buffer.concat(this.frames)

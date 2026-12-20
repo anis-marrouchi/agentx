@@ -31,9 +31,9 @@ import { join } from "path"
 type Kind = InstantCommand["kind"]
 
 /** The checklist (#3597 section 1) and each command's target, in ms from
- *  the end of speech to the action done. The 600 ms pause before the words
- *  are written down is in every one; type and click hold the 1 s safety
- *  wait (#3593). */
+ *  the end of speech to the action done. The pause before the words are
+ *  written down is in every one (400 ms for short speech, 600 ms for
+ *  longer, #3597); type and click hold the 1 s safety wait (#3593). */
 export interface GateCommand { say: string; kind: Kind; targetMs: number; gapUntil?: string }
 export const TARGET_MS = { stop: 1_000, key: 1_200, scroll: 1_200, window: 1_500, app: 1_500, open: 1_500, type: 2_500, click: 2_500 } as const
 

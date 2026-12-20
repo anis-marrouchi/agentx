@@ -85,6 +85,29 @@ describe("Endpointer", () => {
       expect(ep.endMs).toBe(2000)
     })
 
+    it("#3597: short speech gets its pause after 400 ms, longer speech after 600 ms; the end stays at 2 s", () => {
+      const short = new Endpointer({})
+      short.push(Buffer.concat([ms(200, QUIET), ms(400, SPEECH)]))
+      expect(short.push(ms(380, QUIET)).map((e) => e.type)).toEqual([])
+      expect(short.push(ms(20, QUIET)).map((e) => e.type)).toEqual(["pause"])
+      expect(short.push(ms(1_600, QUIET)).map((e) => e.type)).toEqual(["end"])
+      const long = new Endpointer({})
+      long.push(Buffer.concat([ms(200, QUIET), ms(1_600, SPEECH)]))
+      expect(long.push(ms(400, QUIET)).map((e) => e.type)).toEqual([])
+      expect(long.push(ms(200, QUIET)).map((e) => e.type)).toEqual(["pause"])
+    })
+
+    it("#3476: endNow ends a turn only on a pause with no speech after it", () => {
+      const ep = new Endpointer({})
+      ep.push(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(200, QUIET)]))
+      expect(ep.endNow()).toBeNull()
+      ep.push(ms(200, QUIET))
+      expect(ep.quietMs).toBe(400)
+      expect(ep.endNow()?.type).toBe("end")
+      expect(ep.speaking).toBe(false)
+      expect(ep.push(ms(2_000, QUIET))).toEqual([])
+    })
+
     it("the pause that ends a turn is set in voice settings", () => {
       const ep = new Endpointer({ endMs: 1200 })
       ep.push(ms(200, QUIET))
@@ -536,23 +559,46 @@ describe("ClaudeVoiceSession", () => {
     expect(logs.find((l) => l.includes("instant scroll down"))).toMatch(/timings after 800 ms of silence: written down \d+ ms, first audio \d+ ms, pressed \d+ ms/)
   })
 
-  it("#3590: a screen command is pressed on the 600 ms pause, before the 2 s end; the turn says it once, no second press", async () => {
+  it("#3590, #3476: a screen command is pressed on the pause and its line said then, not after the 2 s end; no second press", async () => {
     const pressed: string[][] = []
+    const asked: string[] = []
     const { s, orb, said, logs } = session({
       endpointer: { endMs: 2_000 },
       transcribe: async () => "Minimize this window.",
+      ask: async (_a, m) => { asked.push(m); return "" },
       instant: async (words) => { pressed.push(words); return { what: "minimize the window", error: null } },
     })
     await s.start()
     orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)]))
-    await until(() => pressed.length === 1)
-    // Pressed on the pause: the turn has not ended, nothing is said yet.
-    expect(said).toEqual([])
-    expect(logs.join("\n")).toMatch(/instant minimize the window done at once on the pause in \d+ ms, \d+ms after the last words/)
-    orb.mic(ms(1_500, QUIET))
     await until(() => said.length === 1)
+    // Said within the 900 ms of quiet: the turn ended on the pause.
     expect(said).toEqual(["Minimize the window."])
+    const log = logs.join("\n")
+    expect(log).toMatch(/instant minimize the window done at once on the pause in \d+ ms, \d+ms after the last words/)
+    expect(log).toMatch(/screen command at the pause: turn ended after \d+ ms of silence, not 2000/)
+    expect(logs.find((l) => l.includes("turn 1 instant minimize"))).not.toMatch(/after 2000 ms of silence/)
+    // The rest of the quiet makes no second turn and no second press.
+    orb.mic(ms(2_000, QUIET))
+    await tick(); await tick()
+    expect(said).toHaveLength(1)
     expect(pressed).toHaveLength(1)
+    expect(asked).toEqual([])
+  })
+
+  it("#3476: words that are no screen command keep the whole 2 s silence wait", async () => {
+    const asked: string[] = []
+    const { s, orb } = session({
+      endpointer: { endMs: 2_000 },
+      transcribe: async () => "what is on my list",
+      ask: async (_a, m) => { asked.push(m); return "" },
+      instant: async () => null,
+    })
+    await s.start()
+    orb.mic(Buffer.concat([ms(200, QUIET), ms(400, SPEECH), ms(900, QUIET)]))
+    await tick(); await tick(); await tick()
+    expect(asked).toEqual([])
+    orb.mic(ms(1_200, QUIET))
+    await until(() => asked.length === 1)
   })
 
   it("#3590: speech that goes on after the pause presses nothing on it", async () => {
