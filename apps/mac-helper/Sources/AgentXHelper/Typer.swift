@@ -140,6 +140,7 @@ enum Typer {
     static func click(button: String = "left", clicks: Int = 1, modifiers: [String] = []) {
         let p = CGEvent(source: nil)?.location ?? .zero
         let source = CGEventSource(stateID: .combinedSessionState)
+        arrive(at: p, source: source)
         let right = button.lowercased() == "right"
         let downType: CGEventType = right ? .rightMouseDown : .leftMouseDown
         let upType: CGEventType = right ? .rightMouseUp : .leftMouseUp
@@ -179,6 +180,7 @@ enum Typer {
         let mods = flags(from: modifiers)
         down?.flags = mods
         up?.flags = mods
+        arrive(at: p, source: source)
         down?.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: max(0.05, seconds))
         up?.post(tap: .cghidEventTap)
@@ -218,6 +220,7 @@ enum Typer {
             e?.flags = mods
             e?.post(tap: .cghidEventTap)
         }
+        arrive(at: from, source: source)
         post(.leftMouseDown, from)
         Thread.sleep(forTimeInterval: 0.06)
 
@@ -245,7 +248,7 @@ enum Typer {
             e?.flags = mods
             e?.post(tap: .cghidEventTap)
         }
-        post(.mouseMoved, first)
+        arrive(at: first, source: source)
         post(.leftMouseDown, first)
         Thread.sleep(forTimeInterval: 0.06)
         var from = first
@@ -260,5 +263,48 @@ enum Typer {
             from = to
         }
         post(.leftMouseUp, last)
+    }
+
+    /// Tell the app the pointer is here before a press. A warp alone sends
+    /// no move event, and a web canvas (Chili3D, 12-20) aims its next press
+    /// at the last move it saw, so the press went nowhere.
+    static func arrive(at p: CGPoint, source: CGEventSource?) {
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.03)
+    }
+
+    /// One step of a press done in parts (#3457): `down` or `up` at `at`,
+    /// or `move` to it. A move with a button down is a drag, in steps so
+    /// the app sees a line rather than a jump.
+    static func mouse(_ step: String, at: CGPoint, button: String = "left", modifiers: [String] = []) {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let mods = flags(from: modifiers)
+        let (cg, downT, upT, dragT): (CGMouseButton, CGEventType, CGEventType, CGEventType) = switch button.lowercased() {
+        case "right": (.right, .rightMouseDown, .rightMouseUp, .rightMouseDragged)
+        case "middle": (.center, .otherMouseDown, .otherMouseUp, .otherMouseDragged)
+        default: (.left, .leftMouseDown, .leftMouseUp, .leftMouseDragged)
+        }
+        func post(_ type: CGEventType, _ p: CGPoint) {
+            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: cg)
+            e?.flags = mods
+            e?.post(tap: .cghidEventTap)
+        }
+        switch step {
+        case "down":
+            arrive(at: at, source: source)
+            post(downT, at)
+        case "up":
+            post(upT, at)
+        default:
+            let from = CGEvent(source: nil)?.location ?? at
+            let held = CGEventSource.buttonState(.combinedSessionState, button: cg)
+            let steps = max(1, min(60, Int(hypot(at.x - from.x, at.y - from.y) / 4)))
+            for i in 1...steps {
+                let t = Double(i) / Double(steps)
+                post(held ? dragT : .mouseMoved, CGPoint(x: from.x + (at.x - from.x) * t, y: from.y + (at.y - from.y) * t))
+                Thread.sleep(forTimeInterval: 0.008)
+            }
+        }
     }
 }

@@ -94,7 +94,7 @@ import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -147,7 +147,17 @@ export interface ComputerDeps {
   text?: TextDeps
   /** Click a menu item by its path in the front app (#3418); unset: not here. */
   menu?(path: string[]): Promise<MenuResult>
+  /** One step of a press in parts (#3457): down, move or up at a point. */
+  mouse?(step: MouseStep, at: { x: number; y: number }, button: MouseButton, modifiers: string[]): Promise<{ error: string | null }>
 }
+
+export type MouseStep = "down" | "move" | "up"
+export type MouseButton = "left" | "right" | "middle"
+/** A button left down is let go by itself after this long (#3457). */
+export const MAX_DOWN_MS = 15_000
+/** The one mouse button an agent left down, so up, a time limit or the
+ *  next down lets it go. */
+let held: { button: MouseButton; at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null
 
 export interface AppDeps {
   /** Installed app names. */
@@ -310,7 +320,7 @@ function asSpot(v: unknown): Rect | null {
 }
 
 /** Actions that take a bare point for their rect (#3603). */
-const SPOT_ACTIONS = new Set<ComputerAction>(["click", "hover", "point", "scroll", "drag"])
+const SPOT_ACTIONS = new Set<ComputerAction>(["click", "hover", "point", "scroll", "drag", "down", "move", "up"])
 
 /** At most this many points in one mouse path. */
 export const MAX_PATH_POINTS = 200
@@ -367,7 +377,8 @@ export async function handleComputer(
     const other = deps.floorHeldByOther(agentId)
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
-  const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select" || action === "menu" || action === "undo" || action === "hold"
+  const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select" || action === "menu" || action === "undo" || action === "hold" ||
+    action === "down" || action === "move" || action === "up"
   if (action === "app" && !deps.allowActions(agentId)) {
     return refuse(`Opening, switching and quitting apps is off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
       "Tell the person which app to open, or ask the owner to allow actions.", 403)
@@ -540,7 +551,7 @@ export async function handleComputer(
   const given = SPOT_ACTIONS.has(action) ? asSpot(body.rect) ?? asSpot({ x: body.x, y: body.y }) : asRect(body.rect)
   const unread = action === "key" || action === "open" || action === "zoom" || here || (action === "hold" && body.keys !== undefined) ||
     (action === "hover" && (given || !target)) || (action === "point" && given) || (action === "scroll" && (given || !target)) ||
-    (action === "click" && given && !target) ||
+    (action === "click" && given && !target) || action === "down" || action === "move" || action === "up" ||
     (action === "drag" && ((!!given && !!asSpot(body.toRect)) || body.points !== undefined))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
@@ -760,6 +771,45 @@ export async function handleComputer(
     const still = r.changed === false
       ? { changed: false, note: "Clicked there, but nothing in the window changed: it may not have worked. Look before going on." } : {}
     return done({ clicked: { at: center(given), rect: given }, ...how, ...still }, { hitMs, actMs: now() - t2 })
+  }
+
+  if (action === "down" || action === "move" || action === "up") {
+    if (!deps.mouse) return refuse("Mouse down, move and up are not available on this computer.", 501)
+    if (!given) return refuse("x, y (or rect): the screen point, in screen points", 400)
+    // Move and up go with the button that is down; down starts with left.
+    const button = String(body.button ?? (action === "down" ? "left" : held?.button ?? "left")) as MouseButton
+    if (!["left", "right", "middle"].includes(button)) return refuse("button: left, right or middle", 400)
+    const modifiers = parseModifiers(String(body.modifiers ?? ""))
+    if (!modifiers) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    const at = { x: Math.round(given.x + given.width / 2), y: Math.round(given.y + given.height / 2) }
+    let hitMs = 0
+    if (action === "down") {
+      const t1 = now()
+      const hit = await deps.text?.under(at)
+      hitMs = now() - t1
+      if (hit && isExcludedApp(hit.app, excluded)) return off(hit.app)
+      if (hit?.label && riskyClick(hit.label, hit.role) && !confirmed) {
+        return refuse(`At that point ${hit.app} shows ${hit.role} "${hit.label}", which commits something: ask the person, and call again with confirmed: true once they said yes.`)
+      }
+      // One button down at a time: let go of the last one first.
+      if (held) { clearTimeout(held.timer); const was = held; held = null; await deps.mouse("up", was.at, was.button, []) }
+    }
+    deps.pointer(agentId).moveTo(given, { highlight: action !== "move" })
+    narrate()
+    const t2 = now()
+    const r = await deps.mouse(action, at, button, modifiers)
+    if (r.error) return refuse(r.error, 502)
+    const mouse = deps.mouse
+    if (action === "down") {
+      held = { button, at, timer: setTimeout(() => { const was = held; held = null; if (was) void mouse("up", was.at, was.button, []) }, MAX_DOWN_MS) }
+    } else if (action === "move" && held) {
+      held.at = at
+    } else if (action === "up" && held) {
+      clearTimeout(held.timer); held = null
+    }
+    if (action !== "move") { drop(); changed() }
+    const note = action === "down" ? { note: `The ${button} button is down; move, then up. It is let go by itself after ${MAX_DOWN_MS / 1000} s.` } : {}
+    return done({ mouse: { step: action, at: `${at.x},${at.y}`, button, ...(modifiers.length ? { modifiers } : {}) }, ...note }, { hitMs, actMs: now() - t2 })
   }
 
   // look, point, scroll, hover, click, type: a read of the front window,
@@ -1424,6 +1474,7 @@ export function describeComputer(data: any, status: number): string {
     case "key": return `Pressed ${data.pressed}${ms}.`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
+    case "down": case "move": case "up": return `${data.mouse.step === "down" ? "Pressed" : data.mouse.step === "up" ? "Let go of" : "Moved"} ${data.mouse.step === "move" ? "the mouse" : `the ${data.mouse.button} button`} at ${data.mouse.at}${ms}.`
     case "show": return data.closed !== undefined
       ? (data.closed ? `Closed the panel${ms}.` : `No panel was up${ms}.`)
       : `Showing "${data.shown}" at size ${data.size}, ${data.at}${data.seconds ? ` for ${data.seconds} s` : " until closed"}${ms}. Hidden from your screenshots unless marks: true.`
