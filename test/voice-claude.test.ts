@@ -1064,6 +1064,43 @@ describe("ClaudeVoiceSession", () => {
       expect(room).not.toMatch(/children/)
     })
 
+    it("two noise turns in a row in a quiet room: asked once to say it again", async () => {
+      const { s, orb, said, logs } = session({ transcribe: async () => "Hmm." })
+      await s.start()
+      talk(orb)
+      await until(() => logs.some((l) => l.includes("turn 1 dropped: noise")))
+      expect(said).toEqual([])
+      talk(orb)
+      await until(() => said.length === 1)
+      expect(said).toEqual(["I didn't catch that."])
+      expect(logs.some((l) => l.includes("turn 2: two dropped turns in a quiet room"))).toBe(true)
+    })
+
+    it("words between two noise turns: nothing said", async () => {
+      const heard = ["Hmm.", "what is on my list", "Hmm."]
+      const { s, orb, said, logs } = session({ transcribe: async () => heard.shift() ?? "" })
+      await s.start()
+      talk(orb)
+      await until(() => logs.some((l) => l.includes("turn 1 dropped")))
+      talk(orb)
+      await until(() => logs.some((l) => l.includes("timings")))
+      talk(orb)
+      await until(() => logs.some((l) => l.includes("turn 3 dropped")))
+      expect(said).not.toContain("I didn't catch that.")
+    })
+
+    it("two noise turns in a noisy room: dropped quietly", async () => {
+      const noisy = (orb: FakeOrb) => orb.mic(Buffer.concat([ms(200, 0.008), ms(400, SPEECH), ms(900, 0.008)]))
+      const { s, orb, said, logs } = session({ transcribe: async () => "(children talking)" })
+      await s.start()
+      noisy(orb)
+      await until(() => logs.some((l) => l.includes("turn 1 dropped")))
+      noisy(orb)
+      await until(() => logs.some((l) => l.includes("turn 2 dropped")))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(said).toEqual([])
+    })
+
     it("words teach the owner's level, so a far voice after them opens no turn", async () => {
       let heardN = 0
       const { s, orb, logs } = session({ transcribe: async () => { heardN++; return "what is on my list" } })

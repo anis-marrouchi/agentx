@@ -201,6 +201,11 @@ export class Endpointer {
     return { floor: this.floor, owner: this.owner, farStarts: this.farStarts }
   }
 
+  /** The room is quiet: its level does not raise the gate (#2848). */
+  get quiet(): boolean {
+    return this.floor * 3 <= this.o.threshold
+  }
+
   /** Drops a turn under way (the talk ended). */
   reset(): void {
     this.carry = Buffer.alloc(0)

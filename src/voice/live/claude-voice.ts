@@ -57,7 +57,7 @@ import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
 import { SentenceCutter, speakable } from "../sentences"
-import { isLiveNoise } from "../noise"
+import { isLiveNoise, NOISE_REPLY } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
 import type { Addressable } from "../address"
 import { progressLine, progressLog, type WorkProgress } from "./work-progress"
@@ -312,6 +312,8 @@ export class ClaudeVoiceSession {
   private turns = 0
   /** Turns dropped as not words, by why: for the per-talk log (#2848). */
   private dropped = { empty: 0, noise: 0 }
+  /** Dropped turns in a row, since the last words (#2848). */
+  private droppedRun = 0
   private ended = false
   private micBytes = 0
   private playUntil = 0
@@ -737,8 +739,16 @@ export class ClaudeVoiceSession {
       const why = heard.trim() ? "noise" : "empty"
       this.dropped[why]++
       this.d.log(`[voice-live] ${this.id} turn ${t.n} dropped: ${why}${this.turn ? `, turn ${this.turn.n} goes on` : ""}`)
+      // Two in a row in a quiet room: more likely the person, not heard,
+      // than the room. Asked once, and only with no answer under way.
+      if (++this.droppedRun >= 2 && this.ep.quiet && !this.turn) {
+        this.droppedRun = 0
+        this.d.log(`[voice-live] ${this.id} turn ${t.n}: two dropped turns in a quiet room, asks again`)
+        await this.say(t, NOISE_REPLY)
+      }
       return
     }
+    this.droppedRun = 0
     // Words from the owner: the near gate learns how loud they speak.
     if (!failed) this.ep.learnOwner(level)
     // The owner spoke: a word one agent handed another drops, and the
