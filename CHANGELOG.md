@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.468.0](https://github.com/anis-marrouchi/agentx/compare/v0.467.1...v0.468.0) (2026-12-20)
+
+
+### Features
+
+* **voice:** log mic to action per command ([#3615](https://github.com/anis-marrouchi/agentx/issues/3615)) ([#3628](https://github.com/anis-marrouchi/agentx/issues/3628)) ([4060595](https://github.com/anis-marrouchi/agentx/commit/4060595d06cc7c5906e2a72612545212effb088b))
+
+
+### Performance Improvements
+
+* **computer-use:** key and click under 100 ms through a resident helper ([#3626](https://github.com/anis-marrouchi/agentx/issues/3626)) ([#3627](https://github.com/anis-marrouchi/agentx/issues/3627)) ([01b4e72](https://github.com/anis-marrouchi/agentx/commit/01b4e72cd8a79c8d851cc673d6eb75f01ae66035))
+
 ## [0.467.1](https://github.com/anis-marrouchi/agentx/compare/v0.467.0...v0.467.1) (2026-12-20)
 
 
