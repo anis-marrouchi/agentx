@@ -11,27 +11,56 @@ export interface Queued { what: string; at: number }
 /** What a dropped command resolves to: it was not done. */
 export const DROPPED = "dropped: newer words came first"
 
+/** How long one command may hold the queue (pm-agent review of #3613): a
+ *  stuck helper or a screen call that never returns must not hold every
+ *  later command. The longest action today is a window move, about 1.7 s. */
+export const COMMAND_LIMIT_MS = 5_000
+
+export interface QueueOptions {
+  now?: () => number
+  limitMs?: number
+  /** A command ran past the limit: the queue went on without it. */
+  onLimit?: (what: string, limitMs: number) => void
+}
+
 export class InstantQueue {
   private tail: Promise<unknown> = Promise.resolve()
   private waiting: Array<Queued & { drop: () => void }> = []
   private doing: Queued | null = null
+  private readonly now: () => number
+  private readonly limitMs: number
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly o: QueueOptions = {}) {
+    this.now = o.now ?? Date.now
+    this.limitMs = o.limitMs ?? COMMAND_LIMIT_MS
+  }
 
   /** Runs `fn` after the commands before it; `{ dropped: true }` when it
-   *  was dropped before its turn came. */
+   *  was dropped before its turn came. A command past the limit frees the
+   *  queue for the next one; its own result still comes when it ends. */
   run<T>(what: string, fn: () => Promise<T>): Promise<{ dropped: true } | { dropped: false; value: T }> {
     let dropped = false
     const item = { what, at: this.now(), drop: () => { dropped = true } }
     this.waiting.push(item)
+    let release!: () => void
+    const freed = new Promise<void>((r) => { release = r })
     const go = async (): Promise<{ dropped: true } | { dropped: false; value: T }> => {
       this.waiting = this.waiting.filter((w) => w !== item)
-      if (dropped) return { dropped: true }
+      if (dropped) { release(); return { dropped: true } }
       this.doing = item
-      try { return { dropped: false, value: await fn() } } finally { this.doing = null }
+      const timer = setTimeout(() => {
+        if (this.doing === item) this.doing = null
+        this.o.onLimit?.(what, this.limitMs)
+        release()
+      }, this.limitMs)
+      try { return { dropped: false, value: await fn() } } finally {
+        clearTimeout(timer)
+        if (this.doing === item) this.doing = null
+        release()
+      }
     }
     const p = this.tail.then(go, go)
-    this.tail = p.catch(() => {})
+    this.tail = freed
     return p
   }
 
