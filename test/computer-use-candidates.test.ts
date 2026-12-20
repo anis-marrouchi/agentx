@@ -422,3 +422,15 @@ describe("close, quit: never by accident (#1094)", () => {
     expect(out.map((c) => c.closes)).toEqual([true, true, undefined])
   })
 })
+
+describe("namesRequest (#3625)", () => {
+  it("is true only when one candidate carries every word of the request", async () => {
+    const { namesRequest } = await import("../src/computer-use/candidates")
+    const list = [{ label: "Restart when idle" }, { label: "Save", shown: "Save draft" }]
+    expect(namesRequest("restart", list)).toBe(true)
+    expect(namesRequest("the save draft button", list)).toBe(true)
+    expect(namesRequest("restart draft", list)).toBe(false)
+    expect(namesRequest("Pinned repositories", list)).toBe(false)
+    expect(namesRequest("", list)).toBe(false)
+  })
+})

@@ -378,13 +378,16 @@ export async function handleComputer(
       "or it missed: look before going on. When nothing is meant to change, pass expectNoChange: true.")
     return { ...r, body: { ...(r.body as Record<string, unknown>), effect: "no change" } }
   }
+  // Where the target was found: a control in the accessibility tree, or
+  // text read off the window (#3625).
+  let source: "tree" | "ocr" | null = null
   const done = (out: Record<string, unknown>, timings: Record<string, number>): Reply => {
     if (state && state.front && (action === "click" || action === "type" || action === "key" || action === "zoom" || action === "select" || action === "menu")) {
       state.last = { app: state.front, what: `${action}${target ? ` "${target.slice(0, 60)}"` : ""}${action === "key" ? ` ${String(body.keys ?? "")}` : ""}${action === "type" ? ` "${text.slice(0, 40)}"` : ""}` }
     }
     const ms = { ...timings, totalMs: now() - t0 }
-    deps.log(`[computer] ${agentId} ${action}${target ? ` "${target.slice(0, 40)}"` : ""} ${Object.entries(ms).map(([k, v]) => `${k}=${v}`).join(" ")}`)
-    return { status: 200, body: { ok: true, action, ...out, ...(narrated ? { spoken: SPOKEN_NOTE } : {}), ms } }
+    deps.log(`[computer] ${agentId} ${action}${target ? ` "${target.slice(0, 40)}"` : ""}${source ? ` source=${source}` : ""} ${Object.entries(ms).map(([k, v]) => `${k}=${v}`).join(" ")}`)
+    return { status: 200, body: { ok: true, action, ...out, ...(source ? { source } : {}), ...(narrated ? { spoken: SPOKEN_NOTE } : {}), ms } }
   }
   // `say`: the short line for an action, in the bubble and said aloud as
   // the action starts, the same words together (#3437). Point has its own.
@@ -1010,7 +1013,9 @@ export async function handleComputer(
   // Files changed"): aim at the words asked for, not the whole line.
   const rect = tight(target, found as ComputerItem & { rect: Rect })
   const name = nameOf(found)
-  const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}), ...(loadMs ? { loadMs } : {}) }
+  source = found.role === "OCRText" ? "ocr" : "tree"
+  // findMs: from the first read to the target in hand, OCR included.
+  const timings = { ...waited, readMs, ...(ocrMs ? { ocrMs } : {}), ...(loadMs ? { loadMs } : {}), findMs: now() - tRead }
 
   if (action === "point") {
     const t2 = now()
