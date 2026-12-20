@@ -1,0 +1,255 @@
+import AppKit
+
+/// The arguments of one helper call: the command line, or one line sent to
+/// the resident helper (`serve`, #3626).
+struct Argv {
+    let list: [String]
+    func flag(_ name: String) -> String? {
+        guard let i = list.firstIndex(of: "--\(name)"), i + 1 < list.count else { return nil }
+        return list[i + 1]
+    }
+    func has(_ name: String) -> Bool { list.contains("--\(name)") }
+}
+
+/// Why a verb did not act, said back as {"ok":false,"error":…}.
+struct Refusal: Error { let message: String }
+
+/// key, click and point, shared by the one-shot CLI and the resident helper
+/// (#3626). A one-shot run keeps its chip up and closes it before exiting;
+/// the resident helper hands every drawing to the main thread and answers
+/// at once, so a key costs what the key costs.
+enum Press {
+
+    static let clock = { ProcessInfo.processInfo.systemUptime }
+
+    /// Wait at most `settle` for `sample` to differ from `first`; true at
+    /// the first change (#3626: no fixed wait when the window answers at
+    /// once), false when nothing moved in the whole time, nil when it could
+    /// not be watched.
+    static func watch(settle: Double, first: [UInt8]?, sample: () -> [UInt8]?) -> Bool? {
+        guard let a = first else { Burst.wait(settle); return nil }
+        let end = clock() + settle
+        // A sample takes ~20 ms itself, so the next starts almost at once:
+        // an app that reacted on key down is seen on the first one.
+        while true {
+            guard let b = sample() else { return nil }
+            if Burst.moved(a, b) { return true }
+            guard clock() < end else { return false }
+            Burst.wait(min(0.004, end - clock()))
+        }
+    }
+
+    /// The key or click chip. One-shot: up now, closed by the returned
+    /// call. Resident: drawn on the main thread, gone by itself, and hidden
+    /// from screen capture so the effect check never sees it.
+    static func chip(_ text: String, resident: Bool) -> (Double) -> Void {
+        guard resident else {
+            let c = Pointer.chip(text)
+            return { c?.close(after: $0) }
+        }
+        DispatchQueue.main.async {
+            guard let c = Pointer.chip(text, hidden: true) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { c.panel.orderOut(nil) }
+        }
+        return { _ in }
+    }
+
+    static func key(_ a: Argv, resident: Bool = false) throws -> [String: Any] {
+        guard let name = a.flag("name") else { throw Refusal(message: "key needs --name (return, tab, escape, a…z, 0…9)") }
+        // Return is the commit key. Pressing it into a composer publishes.
+        if !a.has("force"), ["return", "enter"].contains(name.lowercased()),
+           let f = Focus.current(), f.publishRisk {
+            throw Refusal(message: "refusing to press \(name): focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
+        }
+        let mods = (a.flag("mod") ?? "").split(separator: "+").map(String.init)
+        // A lone letter or digit is typing, so it is dotted like typing.
+        let key = name.count == 1 && mods.isEmpty ? Focus.shown(name) : name.prefix(1).uppercased() + name.dropFirst()
+        let close = a.has("quiet") ? { _ in } : chip((mods.map { $0.prefix(1).uppercased() + $0.dropFirst() } + [key]).joined(separator: " + "), resident: resident)
+        // --step down|up (#3457): the key goes down and stays, or comes up.
+        if let step = a.flag("step") {
+            guard step == "down" || step == "up" else { throw Refusal(message: "key --step is down or up") }
+            close(0.35)
+            guard Typer.step(name, modifiers: mods, down: step == "down", pid: Target.forKeys().pid) else {
+                throw Refusal(message: "key \"\(name)\" cannot be held down")
+            }
+            return ["ok": true, "pressed": true]
+        }
+        // --check (#3612): the window is compared before and after, as a
+        // burst does, so a key that moved nothing says so.
+        guard a.has("check") else {
+            guard Typer.press(name, modifiers: mods) else { throw Refusal(message: "unknown key \"\(name)\"") }
+            close(0.35)
+            return ["ok": true, "pressed": true]
+        }
+        guard Typer.known(name) else { throw Refusal(message: "unknown key \"\(name)\"") }
+        let (pid, window) = Target.forKeys()
+        let sample = { window.flatMap { Vision.quickGrid($0) } }
+        let first = sample()
+        _ = Typer.press(name, modifiers: mods, hold: 0.025, pid: pid)
+        close(0.35)
+        let changed = watch(settle: Double(a.flag("settle") ?? "") ?? 0.15, first: first, sample: sample)
+        return ["ok": true, "pressed": true, "changed": changed as Any]
+    }
+
+    static func point(_ a: Argv, resident: Bool = false) throws -> [String: Any] {
+        // --dx/--dy move the pointer from where it is, in screen points.
+        if a.flag("dx") != nil || a.flag("dy") != nil {
+            Pointer.nudge(dx: Double(a.flag("dx") ?? "") ?? 0, dy: Double(a.flag("dy") ?? "") ?? 0)
+            return ["ok": true, "pointed": true]
+        }
+        guard let x = Double(a.flag("x") ?? ""), let y = Double(a.flag("y") ?? ""),
+              let w = Double(a.flag("w") ?? ""), let h = Double(a.flag("h") ?? "") else {
+            throw Refusal(message: "point needs --x --y --w --h")
+        }
+        let label = a.flag("label") ?? ""
+        // Hold long enough to be seen, short enough not to be an
+        // obstruction. 0 is useful for scripted sequences where the next
+        // point follows immediately.
+        let hold = Double(a.flag("hold") ?? "") ?? 2.5
+        // Skip the human-speed move when something is stepping through
+        // many targets and the motion would just be slow.
+        let instant = a.has("instant")
+        if resident {
+            // The pointer moves here; its ring is drawn beside, not waited for.
+            Pointer.move(x: x, y: y, width: w, height: h, instant: instant)
+            DispatchQueue.main.async { Pointer.ring(CGRect(x: x, y: y, width: w, height: h), label: label, holdSeconds: hold) }
+        } else {
+            Pointer.point(x: x, y: y, width: w, height: h, label: label, holdSeconds: hold, instant: instant)
+        }
+        // --hover: tell the app under the pointer that it arrived.
+        if a.has("hover") { Pointer.nudge(dx: 0, dy: 0) }
+        return ["ok": true, "pointed": true]
+    }
+
+    static func click(_ a: Argv, resident: Bool = false) throws -> [String: Any] {
+        // Clicks where the cursor already is, so a caller must point first.
+        // Deliberately not folded into `point`: locating something should
+        // never be the same act as pressing it.
+        //
+        // Before pressing, LOOK. The accessibility tree reports what exists,
+        // not what is visible, so a control can be reported exactly where an
+        // overlay is covering it — this tool's own HUD did precisely that.
+        // The hit test resolves through the window server and sees what a
+        // click would really land on.
+        if !a.has("force"), let p = CGEvent(source: nil)?.location {
+            if let hit = Vision.hitTest(x: p.x, y: p.y),
+               let expected = a.flag("expect"), !expected.isEmpty {
+                let role = hit.subrole.isEmpty ? hit.role : "\(hit.role) \(hit.subrole)"
+                if !ClickGuard.allows(expected: expected, role: role, label: hit.label,
+                                      ancestors: hit.ancestors,
+                                      windowShows: { Vision.windowShows(expected, at: p) }) {
+                    throw Refusal(message: "refusing to click: \(hit.app) shows \(role) \"\(hit.label)\" at the cursor, not \"\(expected)\" — something is covering it")
+                }
+            }
+        }
+        let clickButton = a.flag("button") ?? "left"
+        guard Typer.button(clickButton) != nil else { throw Refusal(message: "click --button is \(Typer.buttonNames.joined(separator: ", "))") }
+        // Visual first: a press people can see leads the reaction slightly,
+        // the way a real one does. The resident helper draws it beside.
+        if !a.has("quiet") {
+            if resident { DispatchQueue.main.async { Pointer.clickFlourish(wait: false) } } else { Pointer.clickFlourish() }
+        }
+
+        // Snapshot a patch around the cursor so the caller can be told whether
+        // anything actually happened, rather than inferring it from a
+        // successful call. And the whole front window: a "Play Again" that restarts nothing
+        // leaves both the same (Skydive 2048 run, 12-17).
+        let clickWindow = OCR.focusedWindowFrame()
+        var windowBefore: CGImage?
+        var beforeShot: CGImage?
+        var patch = CGRect.zero
+        let cursor = CGEvent(source: nil)?.location
+        if let p = cursor { patch = CGRect(x: p.x.rounded() - 90, y: p.y.rounded() - 60, width: 180, height: 120) }
+        if resident {
+            // Warm, one capture covers both and each is cut from it: a
+            // second capture straight after the first can stall for half a
+            // second (#3626 bench).
+            let region = [cursor == nil ? nil : patch, clickWindow].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
+            if !region.isNull, let shot = Vision.snapshot(region, nominal: true) {
+                if cursor != nil { beforeShot = Vision.crop(shot, of: region, to: patch) }
+                if let w = clickWindow { windowBefore = Vision.crop(shot, of: region, to: w) }
+            }
+        } else {
+            if cursor != nil { beforeShot = Vision.snapshot(patch) }
+            windowBefore = clickWindow.flatMap { Vision.snapshot($0) }
+        }
+
+        Typer.click(button: clickButton,
+                    clicks: Int(a.flag("clicks") ?? "1") ?? 1,
+                    modifiers: (a.flag("mod") ?? "").split(separator: "+").map(String.init),
+                    quick: resident)
+
+        // A UI needs a frame or two to react; the patch is watched for that
+        // long and the answer comes at its first change (#3626).
+        let settle = Double(a.flag("settle") ?? "") ?? 0.45
+        var changed: Bool?
+        if beforeShot != nil {
+            let end = clock() + settle
+            // One frame for the app to draw, then the patch until it changes.
+            // Warm, the first look goes at once: most apps answer the press
+            // on mouse down, so it is often already drawn.
+            if !resident { Burst.wait(min(0.016, settle)) }
+            while true {
+                // 1.5% mean absolute difference over a 16x16 grid: enough to
+                // catch a button state or a menu opening, high enough to
+                // ignore a blinking caret.
+                guard let diff = Vision.difference(patch, beforeShot, nominal: resident) else { break }
+                changed = diff > 0.015
+                if changed == true || clock() >= end { break }
+                Burst.wait(min(0.008, end - clock()))
+            }
+        } else {
+            Burst.wait(settle)
+        }
+        if changed != true, let w = clickWindow, let d = Vision.difference(w, windowBefore, nominal: resident) {
+            changed = d > 0.004
+        }
+        return ["ok": true, "clicked": true, "changed": changed as Any]
+    }
+
+    /// The resident helper (#3626): one process for every key, click and
+    /// point. A line in, {"id", "argv"}; a line out, the verb's own answer
+    /// with the same id. Started fresh, a helper spends ~0.8 s per checked
+    /// key on its first chip and fixed waits; warm, the press is the cost.
+    /// Leaves when stdin closes, its parent goes, or after `idle` seconds.
+    static func serve(parent: pid_t?, idle: TimeInterval) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        var last = Date()
+        let out = FileHandle.standardOutput
+        let write = DispatchQueue(label: "tn.acme.agentx.serve.out")
+        DispatchQueue(label: "tn.acme.agentx.serve.stdin", qos: .userInteractive).async {
+            while let line = readLine(strippingNewline: true) {
+                guard let data = line.data(using: .utf8),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                let id = obj["id"] ?? NSNull()
+                let argv = Argv(list: (obj["argv"] as? [String]) ?? [])
+                DispatchQueue.main.async { last = Date() }
+                var reply: [String: Any]
+                do {
+                    switch argv.list.first ?? "" {
+                    case "key": reply = try key(argv, resident: true)
+                    case "click": reply = try click(argv, resident: true)
+                    case "point": reply = try point(argv, resident: true)
+                    case "ping": reply = ["ok": true]
+                    default: throw Refusal(message: "serve answers key, click and point; run \"\(argv.list.first ?? "")\" on its own")
+                    }
+                } catch let r as Refusal {
+                    reply = ["ok": false, "error": r.message]
+                } catch {
+                    reply = ["ok": false, "error": "\(error)"]
+                }
+                reply["id"] = id
+                let d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
+                write.sync { out.write(d + Data([0x0A])) }
+            }
+            DispatchQueue.main.async { exit(0) }
+        }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            let orphaned = getppid() == 1 || (parent.map { kill($0, 0) != 0 && errno == ESRCH } ?? false)
+            if orphaned || (idle > 0 && Date().timeIntervalSince(last) > idle) { exit(0) }
+        }
+        write.sync { out.write(Data(#"{"event":"ready"}"#.utf8) + Data([0x0A])) }
+        app.run()
+    }
+}

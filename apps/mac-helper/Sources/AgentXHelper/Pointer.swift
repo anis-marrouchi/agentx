@@ -22,6 +22,14 @@ enum Pointer {
 
     static func point(x: Double, y: Double, width: Double, height: Double, label: String,
                       holdSeconds: Double = 2.5, instant: Bool = false) {
+        move(x: x, y: y, width: width, height: height, instant: instant)
+        annotate(CGRect(x: x, y: y, width: width, height: height),
+                 label: label, holdSeconds: holdSeconds)
+    }
+
+    /// The pointer to the middle of a rect, at once or like a hand. Plain
+    /// CoreGraphics, so the resident helper runs it off the main thread.
+    static func move(x: Double, y: Double, width: Double, height: Double, instant: Bool) {
         let target = CGPoint(x: x + width / 2, y: y + height / 2)
         if instant {
             CGWarpMouseCursorPosition(target)
@@ -29,8 +37,12 @@ enum Pointer {
             humanMove(to: target, targetSize: min(width, height))
         }
         CGAssociateMouseAndMouseCursorPosition(1)
-        annotate(CGRect(x: x, y: y, width: width, height: height),
-                 label: label, holdSeconds: holdSeconds)
+    }
+
+    /// The point ring for the resident helper (#3626): on the main thread,
+    /// gone by itself, never waited for and never in a screen capture.
+    static func ring(_ rect: CGRect, label: String, holdSeconds: Double) {
+        annotate(rect, label: label, holdSeconds: holdSeconds, wait: false)
     }
 
     // MARK: Movement
@@ -136,7 +148,10 @@ enum Pointer {
     /// releases, which is how a fingertip reads — compression then
     /// release, not a flash. Runs before the event so the visual leads the reaction by a
     /// frame or two, the way a real press does.
-    static func clickFlourish(durationSeconds: Double = 0.42) {
+    /// `wait: false` is the resident helper (#3626): the halo plays on the
+    /// main thread while the click goes ahead, hidden from screen capture
+    /// so the effect check does not see it.
+    static func clickFlourish(durationSeconds: Double = 0.42, wait: Bool = true) {
         guard let p = CGEvent(source: nil)?.location,
               let screen = NSScreen.screens.first(where: {
                   $0.frame.contains(CGPoint(x: p.x, y: $0.frame.maxY - p.y))
@@ -195,6 +210,12 @@ enum Pointer {
         group.fillMode = .forwards
         ring.add(group, forKey: "click")
 
+        guard wait else {
+            panel.sharingType = .none
+            panel.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + durationSeconds) { panel.orderOut(nil) }
+            return
+        }
         panel.orderFrontRegardless()
         let deadline = Date().addingTimeInterval(durationSeconds)
         while Date() < deadline {
@@ -218,7 +239,9 @@ enum Pointer {
 
     /// Just below and right of the pointer, inside its screen. Click-through
     /// and non-activating, so focus stays where the typing goes.
-    static func chip(_ text: String) -> Chip? {
+    /// `hidden`: the resident helper's chip (#3626), left out of screen
+    /// captures and not pumped, since its run loop is already turning.
+    static func chip(_ text: String, hidden: Bool = false) -> Chip? {
         let m = NSEvent.mouseLocation
         guard let v = (NSScreen.screens.first(where: { $0.frame.contains(m) }) ?? NSScreen.main)?.visibleFrame
         else { return nil }
@@ -230,8 +253,9 @@ enum Pointer {
         card.setFrameOrigin(NSPoint(x: pad, y: pad))
         panel.contentView?.addSubview(card)
         if let layer = card.layer { Brand.enter(layer) }
+        if hidden { panel.sharingType = .none }
         panel.orderFrontRegardless()
-        pump(0.05)
+        if !hidden { pump(0.05) }
         return Chip(panel: panel)
     }
 
@@ -263,7 +287,7 @@ enum Pointer {
     /// The Hub's focus ring on the target and a small card naming it. The
     /// ring eases in from 95% and then holds still; under Reduce Motion it
     /// only fades.
-    private static func annotate(_ rect: CGRect, label: String, holdSeconds: Double) {
+    private static func annotate(_ rect: CGRect, label: String, holdSeconds: Double, wait: Bool = true) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(
             CGPoint(x: rect.midX, y: $0.frame.maxY - rect.midY)) }) ?? NSScreen.main else { return }
 
@@ -293,13 +317,22 @@ enum Pointer {
             if let layer = card.layer { Brand.enter(layer) }
         }
 
+        let leave = {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = Brand.durExit
+                ctx.timingFunction = Brand.easeIn
+                panel.animator().alphaValue = 0
+            }, completionHandler: wait ? nil : { panel.orderOut(nil) })
+        }
+        guard wait else {
+            panel.sharingType = .none
+            panel.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.3, holdSeconds), execute: leave)
+            return
+        }
         panel.orderFrontRegardless()
         pump(holdSeconds)
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = Brand.durExit
-            ctx.timingFunction = Brand.easeIn
-            panel.animator().alphaValue = 0
-        }
+        leave()
         pump(Brand.durExit + 0.04)
         panel.orderOut(nil)
     }
