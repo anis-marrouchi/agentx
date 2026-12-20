@@ -203,7 +203,7 @@ describe("POST /computer (#2955)", () => {
     const r = await s.call({ action: "click", target: "people", modifiers: "Command+Shift" })
     expect(describeComputer(r.body, r.status)).toContain('(cmd+shift) "People"')
     expect(s.pressed).toEqual(["click People x2", "click People right", "click People cmd+shift"])
-    for (const bad of [{ button: "middle" }, { clicks: 9 }, { modifiers: "hyper" }]) {
+    for (const bad of [{ button: "side" }, { clicks: 9 }, { modifiers: "hyper" }]) {
       expect((await s.call({ action: "click", target: "people", ...bad })).status).toBe(400)
     }
     expect(s.pressed).toHaveLength(3)
@@ -807,7 +807,7 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
     expect(r.body).toMatchObject({ ok: true, held: { label: "People", seconds: 1 } })
     expect(describeComputer(r.body, r.status)).toMatch(/^Held the mouse on "People" for 1 s/)
     expect((await s.call({ action: "hold", target: "Send" })).status).toBe(409)
-    expect((await s.call({ action: "hold", target: "people", button: "middle" })).status).toBe(400)
+    expect((await s.call({ action: "hold", target: "people", button: "side" })).status).toBe(400)
     expect(s.pressed).toEqual(["hold @100 alt right 1s"])
     expect(s.moves).toContain("move 100,200 highlight")
   })
@@ -909,6 +909,56 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
       expect(steps).toEqual(["down 620,480 left", "move 860,620 left shift", "up 860,620 left",
         "down 5,5 middle", "up 5,5 middle", "down 7,7 left", "up 7,7 left"])
     } finally { vi.useRealTimers() }
+  })
+
+  it("every mouse button on click, hold and drag: a middle-drag orbits (#3457)", async () => {
+    const text = { zoom: async () => ({ via: null }), selected: async () => ({ text: null, role: "" }), typeHere: async () => ({ error: null }),
+      under: async () => ({ role: "AXGroup", label: "", app: "Chili3D", ancestors: [] }) }
+    const drags: string[] = []
+    const desk = { drag: async (_f: unknown, _t: unknown, m?: string[], b?: string) => { drags.push(`${b} ${m?.join("+")}`); return { error: null } },
+      path: async (_p: unknown, m?: string[], b?: string) => { drags.push(`path ${b} ${m?.join("+")}`); return { error: null } } } as any
+    const s = setup({ allow: true, text, desk })
+    for (const button of ["middle", "back", "forward"]) {
+      const r = await s.call({ action: "click", x: 10, y: 10, button, clicks: 3 })
+      expect(describeComputer(r.body, r.status)).toMatch(new RegExp(`^Clicked \\(${button} triple\\) at 10,10`))
+    }
+    expect((await s.call({ action: "click", x: 10, y: 10, button: "side" })).status).toBe(400)
+    await s.call({ action: "hold", target: "People", button: "middle", seconds: 0.5 })
+    expect(s.pressed).toEqual(["click middle x3", "click back x3", "click forward x3", "hold @100 middle 0.5s"])
+    const d = await s.call({ action: "drag", x: 400, y: 300, toRect: { x: 500, y: 300 }, button: "middle", modifiers: "shift", confirmed: true })
+    expect(describeComputer(d.body, d.status)).toMatch(/^Dragged with the middle button from 399,299 .* holding shift/)
+    await s.call({ action: "drag", points: [[1, 1], [2, 2]], button: "right", confirmed: true })
+    await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 2, y: 2 }, confirmed: true })
+    expect((await s.call({ action: "drag", x: 1, y: 1, toRect: { x: 2, y: 2 }, button: "side", confirmed: true })).status).toBe(400)
+    expect(drags).toEqual(["middle shift", "path right ", "left "])
+  })
+
+  it("the wheel with keys held, a pinch and a swipe, at a point (#3457)", async () => {
+    const wheels: string[] = []
+    const wheel = async (at: { x: number; y: number } | null, dx: number, dy: number, o: { modifiers: string[]; trackpad: boolean }) => {
+      wheels.push(`${at ? `${at.x},${at.y}` : "cursor"} ${dx},${dy} ${o.modifiers.join("+")}${o.trackpad ? " trackpad" : ""}`); return { error: null }
+    }
+    // Plain scroll is unchanged and needs no allowActions; with keys held it does.
+    const off = setup({ wheel })
+    expect((await off.call({ action: "scroll", text: "down" })).status).toBe(200)
+    expect(off.pressed).toEqual(["scroll down"])
+    expect((await off.call({ action: "scroll", text: "down", modifiers: "ctrl" })).status).toBe(403)
+    expect((await off.call({ action: "pinch", text: "in" })).status).toBe(403)
+    expect((await setup({ allow: true }).call({ action: "pinch", text: "in" })).status).toBe(501)
+    const s = setup({ allow: true, wheel })
+    const r = await s.call({ action: "scroll", text: "down 3", modifiers: "shift", x: 600, y: 400 })
+    expect(describeComputer(r.body, r.status)).toMatch(/^Scrolled down 3 at 600,400 holding shift/)
+    const p = await s.call({ action: "pinch", text: "in", steps: 2, x: 600, y: 400 })
+    expect(describeComputer(p.body, p.status)).toMatch(/^Zoomed in with a pinch at 600,400/)
+    await s.call({ action: "pinch", text: "out" })
+    const w = await s.call({ action: "swipe", text: "left 2", rect: { x: 0, y: 0, width: 100, height: 100 } })
+    expect(describeComputer(w.body, w.status)).toMatch(/^Scrolled left 2 with a two-finger swipe at 50,50/)
+    expect(wheels).toEqual(["600,400 0,-120 shift", "600,400 0,200 ctrl trackpad", "cursor 0,-100 ctrl trackpad", "50,50 80,0  trackpad"])
+    expect((await s.call({ action: "pinch", text: "reset" })).status).toBe(400)
+    expect((await s.call({ action: "swipe", text: "sideways" })).status).toBe(400)
+    expect((await s.call({ action: "pinch", text: "in", target: "People" })).status).toBe(400)
+    expect((await s.call({ action: "scroll", modifiers: "hyper" })).status).toBe(400)
+    expect(s.reads).toEqual([])
   })
 
   it("scroll until reads first, then a step at a time until the words show", async () => {

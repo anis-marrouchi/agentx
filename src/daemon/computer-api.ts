@@ -24,6 +24,13 @@
 //           `modifiers` held the whole way; or `points`: down at the
 //           first, through each, up at the last (#3603). Click, hover,
 //           point, scroll and drag take a bare point {x, y} as their rect
+//           `button` any of left, right, middle, back, forward (#3457)
+//   down, move, up  one step of a press at x, y with any `button` (#3457)
+//   scroll  also `modifiers` held (shift sideways, ctrl zooms a canvas) at
+//           x, y or where the cursor is (#3457)
+//   pinch   `text` in or out, `steps`, at x, y: ctrl + trackpad wheel, the
+//           pinch a browser or web canvas sees (#3457)
+//   swipe   `text` as scroll, a two-finger trackpad swipe at x, y (#3457)
 //   screenshot  all displays, a `display`, an `app`'s window or a framed
 //           `rect`; Notes, Messages, Mail and excluded apps painted over;
 //           `marks: true` keeps the drawn marks in it
@@ -78,7 +85,7 @@
 // Mesh-gated (isMeshGatedPath): it acts on this host's screen.
 
 import { asksToClose, closeBlocked } from "@/computer-use/candidates"
-import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
+import { coversMost, coversRequest, matchByLabel, narrowToWords, openTarget, pickTarget, scrollDelta, wordPlaces, wordsOf, type WordBox } from "@/computer-use/act"
 import { APP_VERBS, isAppVerb, PROFILE_APPS, resolveApp, resolveProfile, type AppVerb } from "@/computer-use/apps"
 import { closesByKeys, leavesApp } from "@/voice/live-teach-plan"
 import { normalizeKeys, nudge, parseModifiers } from "@/computer-use/keys"
@@ -94,7 +101,7 @@ import { menuRisk, parseMenuPath, type MenuResult } from "@/computer-use/menu"
 import { MAX_ZOOM_STEPS, ZOOM_KEYS, firstWordAim, notText, parseZoom, sameWords, type Hit, type Zoom } from "@/computer-use/text"
 import { PRIVATE_SHOT_APPS, intersect, isTile, pickDisplay, tileRect, TILES, type Display, type WindowInfo } from "@/computer-use/windows"
 
-export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up"] as const
+export const COMPUTER_ACTIONS = ["look", "point", "scroll", "open", "click", "type", "key", "hover", "window", "layout", "drag", "screenshot", "draw", "clear", "app", "zoom", "select", "menu", "undo", "hold", "show", "down", "move", "up", "pinch", "swipe"] as const
 export type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 
 export interface ComputerItem {
@@ -149,12 +156,20 @@ export interface ComputerDeps {
   menu?(path: string[]): Promise<MenuResult>
   /** One step of a press in parts (#3457): down, move or up at a point. */
   mouse?(step: MouseStep, at: { x: number; y: number }, button: MouseButton, modifiers: string[]): Promise<{ error: string | null }>
+  /** The wheel at a point (or where the cursor is, null), `modifiers`
+   *  held; `trackpad`: continuous, with gesture phases (#3457). */
+  wheel?(at: { x: number; y: number } | null, dx: number, dy: number, opts: { modifiers: string[]; trackpad: boolean }): Promise<{ error: string | null }>
 }
 
 export type MouseStep = "down" | "move" | "up"
-export type MouseButton = "left" | "right" | "middle"
+export const MOUSE_BUTTONS = ["left", "right", "middle", "back", "forward"] as const
+export type MouseButton = (typeof MOUSE_BUTTONS)[number]
+const isButton = (b: string): b is MouseButton => (MOUSE_BUTTONS as readonly string[]).includes(b)
+const BUTTONS_SAID = "left, right, middle, back or forward"
 /** A button left down is let go by itself after this long (#3457). */
 export const MAX_DOWN_MS = 15_000
+/** One pinch step's wheel, in pixels: about one browser zoom step. */
+export const PINCH_PX = 100
 /** The one mouse button an agent left down, so up, a time limit or the
  *  next down lets it go. */
 let held: { button: MouseButton; at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null
@@ -276,9 +291,9 @@ export interface DeskDeps {
   /** Start an installed app by name, or bring it forward. */
   launch(app: string): Promise<{ app: string | null; error: string | null }>
   /** `modifiers` are held from press to release. */
-  drag(from: Rect, to: Rect, modifiers?: string[]): Promise<{ error: string | null }>
+  drag(from: Rect, to: Rect, modifiers?: string[], button?: string): Promise<{ error: string | null }>
   /** Mouse down at the first point, moved through each, up at the last (#3603). */
-  path?(points: Array<{ x: number; y: number }>, modifiers?: string[]): Promise<{ error: string | null }>
+  path?(points: Array<{ x: number; y: number }>, modifiers?: string[], button?: string): Promise<{ error: string | null }>
   /** A PNG of the region (points), or of the focused window when null. */
   capture(region: Rect | null): Promise<{ path: string; region: Rect }>
   /** The region (or the focused window when null) as cols x rows hex colours. */
@@ -320,7 +335,7 @@ function asSpot(v: unknown): Rect | null {
 }
 
 /** Actions that take a bare point for their rect (#3603). */
-const SPOT_ACTIONS = new Set<ComputerAction>(["click", "hover", "point", "scroll", "drag", "down", "move", "up"])
+const SPOT_ACTIONS = new Set<ComputerAction>(["click", "hover", "point", "scroll", "drag", "down", "move", "up", "pinch", "swipe"])
 
 /** At most this many points in one mouse path. */
 export const MAX_PATH_POINTS = 200
@@ -378,7 +393,8 @@ export async function handleComputer(
     if (other) return refuse(`${other} holds the floor; nothing is done on screen until it is free.`)
   }
   const acts = action === "click" || action === "type" || action === "key" || action === "hover" || action === "zoom" || action === "select" || action === "menu" || action === "undo" || action === "hold" ||
-    action === "down" || action === "move" || action === "up"
+    action === "down" || action === "move" || action === "up" || action === "pinch" || action === "swipe" ||
+    (action === "scroll" && body.modifiers !== undefined && body.modifiers !== "")
   if (action === "app" && !deps.allowActions(agentId)) {
     return refuse(`Opening, switching and quitting apps is off for ${agentId} (agents.${agentId}.presence.allowActions), the same as clicking. ` +
       "Tell the person which app to open, or ask the owner to allow actions.", 403)
@@ -551,7 +567,7 @@ export async function handleComputer(
   const given = SPOT_ACTIONS.has(action) ? asSpot(body.rect) ?? asSpot({ x: body.x, y: body.y }) : asRect(body.rect)
   const unread = action === "key" || action === "open" || action === "zoom" || here || (action === "hold" && body.keys !== undefined) ||
     (action === "hover" && (given || !target)) || (action === "point" && given) || (action === "scroll" && (given || !target)) ||
-    (action === "click" && given && !target) || action === "down" || action === "move" || action === "up" ||
+    (action === "click" && given && !target) || action === "down" || action === "move" || action === "up" || action === "pinch" || action === "swipe" ||
     (action === "drag" && ((!!given && !!asSpot(body.toRect)) || body.points !== undefined))
   if (front === null && unread) return refuse("The app in front could not be read, so nothing is done; look first and try again.")
 
@@ -778,7 +794,7 @@ export async function handleComputer(
     if (!given) return refuse("x, y (or rect): the screen point, in screen points", 400)
     // Move and up go with the button that is down; down starts with left.
     const button = String(body.button ?? (action === "down" ? "left" : held?.button ?? "left")) as MouseButton
-    if (!["left", "right", "middle"].includes(button)) return refuse("button: left, right or middle", 400)
+    if (!isButton(button)) return refuse(`button: ${BUTTONS_SAID}`, 400)
     const modifiers = parseModifiers(String(body.modifiers ?? ""))
     if (!modifiers) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
     const at = { x: Math.round(given.x + given.width / 2), y: Math.round(given.y + given.height / 2) }
@@ -825,6 +841,39 @@ export async function handleComputer(
   }
   const until = action === "scroll" && typeof body.until === "string" ? body.until.trim().slice(0, 300) : ""
   const scrollCtx = { excluded, refuse, off, done, now, drop, changed, settle }
+  // The wheel with keys held, a trackpad swipe or a pinch (#3457): at the
+  // point given, else where the cursor is. Shift+wheel scrolls sideways,
+  // ctrl+wheel zooms a web canvas or map as a trackpad pinch does.
+  const wheelMods = action === "scroll" ? parseModifiers(String(body.modifiers ?? "")) : []
+  if (!wheelMods) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+  if ((action === "pinch" || action === "swipe" || (action === "scroll" && wheelMods.length)) && (given || !target)) {
+    if (!deps.wheel) return refuse("The wheel with keys held, swipes and pinches are not available on this computer.", 501)
+    if (until) return refuse("until works with a plain scroll, not with modifiers", 400)
+    let dx = 0, dy = 0
+    if (action === "pinch") {
+      const zoom = parseZoom(body.zoom ?? text)
+      if (zoom !== "in" && zoom !== "out") return refuse("text: in or out", 400)
+      const steps = Math.min(MAX_ZOOM_STEPS, Math.max(1, Math.round(Number(body.steps ?? 1)) || 1))
+      dy = (zoom === "in" ? 1 : -1) * steps * PINCH_PX
+    } else {
+      const d = scrollDelta(text || "down")
+      if (!d) return refuse(`text: a direction, up, down, left or right, and how far, like "left 5"`, 400)
+      dx = d.dx; dy = d.dy
+    }
+    const at = given ? { x: Math.round(given.x + given.width / 2), y: Math.round(given.y + given.height / 2) } : null
+    if (given) deps.pointer(agentId).moveTo(given, { highlight: false })
+    drop()
+    narrate()
+    const t1 = now()
+    const r = await deps.wheel(at, dx, dy, { modifiers: action === "pinch" ? ["ctrl"] : wheelMods, trackpad: action !== "scroll" })
+    if (r.error) return refuse(r.error, 502)
+    changed()
+    const where = at ? { at: `${at.x},${at.y}` } : {}
+    if (action === "pinch") return done({ pinched: dy > 0 ? "in" : "out", ...where }, { wheelMs: now() - t1 })
+    return done({ [action === "swipe" ? "swiped" : "scrolled"]: text || "down", ...where, ...(wheelMods.length ? { modifiers: wheelMods } : {}) }, { wheelMs: now() - t1 })
+  }
+  // Left: a pinch or swipe on words, which have no single point.
+  if (action === "pinch" || action === "swipe") return refuse("rect or x, y: where to pinch or swipe (a look gives rects), or none: where the cursor is", 400)
   if (action === "scroll" && (given || !target)) {
     if (until) return scrollUntil(deps, { ...scrollCtx, until, step: text || "down", over: given })
     drop()
@@ -839,6 +888,10 @@ export async function handleComputer(
     // Held the whole way: option copies, shift keeps a line straight.
     const modifiers = parseModifiers(String(body.modifiers ?? ""))
     if (!modifiers) return refuse("modifiers: cmd, shift, alt or ctrl, joined with +", 400)
+    // Any button (#3457): a middle-drag orbits a 3D view.
+    const button = String(body.button ?? "left")
+    if (!isButton(button)) return refuse(`button: ${BUTTONS_SAID}`, 400)
+    const by = button === "left" ? {} : { button }
     // A mouse path (#3603): down at the first point, through each, up at
     // the last, in one go, so the button is never left down between calls.
     if (body.points !== undefined) {
@@ -850,11 +903,11 @@ export async function handleComputer(
       p.moveTo(from, { highlight: true })
       p.say(text || "Drawing")
       const t1 = now()
-      const r = await deps.desk!.path(points, modifiers)
+      const r = await deps.desk!.path(points, modifiers, button)
       p.clear()
       changed()
       if (r.error) return refuse(r.error, 502)
-      return done({ dragged: { from, to, points: points.length }, ...(modifiers.length ? { modifiers } : {}) }, { dragMs: now() - t1 })
+      return done({ dragged: { from, to, points: points.length, ...by }, ...(modifiers.length ? { modifiers } : {}) }, { dragMs: now() - t1 })
     }
     const fromRect = given
     const toRect = asSpot(body.toRect)
@@ -879,13 +932,13 @@ export async function handleComputer(
     p.moveTo(from, { highlight: true })
     p.say(text || `Dragging ${target || "this"} to ${toWords || "here"}`)
     const t1 = now()
-    const r = await deps.desk!.drag(from, to, modifiers)
+    const r = await deps.desk!.drag(from, to, modifiers, button)
     // Dragged or not, what was under either end may have moved.
     p.moveTo(to, { highlight: true })
     p.clear()
     changed()
     if (r.error) return refuse(r.error, 502)
-    return done({ dragged: { from, to }, ...(modifiers.length ? { modifiers } : {}) },{ ...waited, ...(readMs ? { readMs } : {}), dragMs: now() - t1 })
+    return done({ dragged: { from, to, ...by }, ...(modifiers.length ? { modifiers } : {}) },{ ...waited, ...(readMs ? { readMs } : {}), dragMs: now() - t1 })
   }
 
   const waited = await settle()
@@ -1204,7 +1257,7 @@ export const MAX_HOLD_SECONDS = 10
 /** How long, and what, a hold holds (#3457): `keys` one key, else the
  *  mouse `button` with `modifiers`. */
 function holdHow(body: Record<string, unknown>):
-  { seconds: number; keys?: string; button?: "left" | "right"; modifiers?: string[] } | { error: string } {
+  { seconds: number; keys?: string; button?: MouseButton; modifiers?: string[] } | { error: string } {
   const seconds = body.seconds === undefined ? 1 : Number(body.seconds)
   if (!Number.isFinite(seconds) || seconds < 0.1 || seconds > MAX_HOLD_SECONDS) return { error: `seconds: 0.1 to ${MAX_HOLD_SECONDS}` }
   if (body.keys !== undefined) {
@@ -1217,15 +1270,15 @@ function holdHow(body: Record<string, unknown>):
 }
 
 /** Double, right and modifier-clicks, as asked (#3457). */
-function clickHow(body: Record<string, unknown>): { button?: "right"; clicks?: number; modifiers?: string[] } | { error: string } {
+function clickHow(body: Record<string, unknown>): { button?: Exclude<MouseButton, "left">; clicks?: number; modifiers?: string[] } | { error: string } {
   const button = String(body.button ?? "left")
-  if (button !== "left" && button !== "right") return { error: "button: left or right" }
+  if (!isButton(button)) return { error: `button: ${BUTTONS_SAID}` }
   const clicks = Number(body.clicks ?? 1)
   if (![1, 2, 3].includes(clicks)) return { error: "clicks: 1, 2 (double) or 3" }
   const modifiers = parseModifiers(String(body.modifiers ?? ""))
   if (!modifiers) return { error: "modifiers: cmd, shift, alt or ctrl, joined with +" }
   return {
-    ...(button === "right" ? { button } : {}),
+    ...(button !== "left" ? { button } : {}),
     ...(clicks > 1 ? { clicks } : {}),
     ...(modifiers.length ? { modifiers } : {}),
   }
@@ -1453,13 +1506,13 @@ export function describeComputer(data: any, status: number): string {
     case "point": return `Pointing at ${data.pointed?.label ? `"${data.pointed.label}"` : r(data.pointed.rect)}${ms}.`
     case "scroll": return data.found
       ? `"${data.found.label}" shows at ${r(data.found.rect)} after ${data.steps} scroll${data.steps === 1 ? "" : "s"} ${data.scrolled}${ms}.`
-      : `Scrolled ${data.scrolled}${data.over ? ` over "${data.over}"` : ""}${ms}.`
+      : `Scrolled ${data.scrolled}${data.over ? ` over "${data.over}"` : ""}${data.at ? ` at ${data.at}` : ""}${data.modifiers ? ` holding ${data.modifiers.join("+")}` : ""}${ms}.`
     case "open": return `Opened ${data.opened}${data.moved ? `, ${placedLine(data.moved)}` : ""}${ms}.`
     case "window": return `Moved ${placedLine(data.moved)}${ms}.`
     case "layout": return [`Placed ${data.placed.length} window${data.placed.length === 1 ? "" : "s"}${ms}:`,
       ...data.placed.map((p: Placed) => `- ${placedLine(p)}`),
       ...(data.failed?.length ? [`Not placed: ${data.failed.join("; ")}`] : [])].join("\n")
-    case "drag": return `Dragged from ${r(data.dragged.from)} to ${r(data.dragged.to)}${data.dragged.points ? ` through ${data.dragged.points} points` : ""}${data.modifiers ? ` holding ${data.modifiers.join("+")}` : ""}${ms}.`
+    case "drag": return `Dragged${data.dragged.button ? ` with the ${data.dragged.button} button` : ""} from ${r(data.dragged.from)} to ${r(data.dragged.to)}${data.dragged.points ? ` through ${data.dragged.points} points` : ""}${data.modifiers ? ` holding ${data.modifiers.join("+")}` : ""}${ms}.`
     case "screenshot": if (data.cells) return `Colours of the ${data.of} at ${r(data.region)}, ${data.cols}x${data.rows} cells, rows from the top, hex rrggbb${ms}:\n${(data.cells as string[][]).map((row) => row.join(" ")).join("\n")}`
       return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
     case "click": {
@@ -1479,6 +1532,8 @@ export function describeComputer(data: any, status: number): string {
       ? (data.closed ? `Closed the panel${ms}.` : `No panel was up${ms}.`)
       : `Showing "${data.shown}" at size ${data.size}, ${data.at}${data.seconds ? ` for ${data.seconds} s` : " until closed"}${ms}. Hidden from your screenshots unless marks: true.`
     case "clear": return data.cleared === "all" ? `Cleared every mark${ms}.` : `Cleared ${data.cleared}${ms}.`
+    case "pinch": return `Zoomed ${data.pinched} with a pinch${data.at ? ` at ${data.at}` : ""}${ms}.`
+    case "swipe": return `Scrolled ${data.swiped} with a two-finger swipe${data.at ? ` at ${data.at}` : ""}${ms}.`
     case "zoom": return `Zoomed ${data.zoomed}${data.steps > 1 ? ` ${data.steps} times` : ""}${data.app ? ` in ${data.app}` : ""} (${data.via})${ms}.`
     case "menu": return `Chose ${data.clicked}${data.app ? ` in ${data.app}` : ""}${ms}.`
     case "undo": return `Undid ${data.undone} in ${data.app}${ms}.`

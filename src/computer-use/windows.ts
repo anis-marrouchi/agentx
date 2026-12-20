@@ -221,24 +221,24 @@ export async function macLaunch(name: string): Promise<{ app: string | null; err
 
 /** Press at `from`'s center and drag to `to`'s, with the real mouse,
  *  holding `modifiers` (option to copy, shift to constrain) the whole way. */
-export async function macDrag(from: Rect, to: Rect, modifiers: string[] = []): Promise<{ error: string | null }> {
+export async function macDrag(from: Rect, to: Rect, modifiers: string[] = [], button = "left"): Promise<{ error: string | null }> {
   const { helperVerb } = await import("./act")
   const pointed = await helperVerb(["point", "--x", String(from.x), "--y", String(from.y), "--w", String(from.width), "--h", String(from.height), "--hold", "0.1"])
   if (pointed) return { error: pointed }
   const cx = Math.round(to.x + to.width / 2), cy = Math.round(to.y + to.height / 2)
-  return { error: await helperVerb(["drag", "--to-x", String(cx), "--to-y", String(cy), "--duration", "0.6",
+  return { error: await helperVerb(["drag", "--to-x", String(cx), "--to-y", String(cy), "--duration", "0.6", "--button", button,
     ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
 }
 
 /** Mouse down at the first point, moved through each, up at the last, in
  *  one helper call (#3603): a canvas tool that draws while the button is
  *  down. The button is never left down between calls. */
-export async function macPath(points: Array<{ x: number; y: number }>, modifiers: string[] = []): Promise<{ error: string | null }> {
+export async function macPath(points: Array<{ x: number; y: number }>, modifiers: string[] = [], button = "left"): Promise<{ error: string | null }> {
   const { helperVerb } = await import("./act")
   const [first] = points
   const pointed = await helperVerb(["point", "--x", String(first.x - 1), "--y", String(first.y - 1), "--w", "2", "--h", "2", "--instant", "--hold", "0"])
   if (pointed) return { error: pointed }
-  return { error: await helperVerb(["drag", "--path", points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(";"),
+  return { error: await helperVerb(["drag", "--path", points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(";"), "--button", button,
     ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
 }
 
@@ -248,6 +248,17 @@ export async function macMouse(step: "down" | "move" | "up", at: { x: number; y:
   const { helperVerb } = await import("./act")
   return { error: await helperVerb(["mouse", "--do", step, "--x", String(at.x), "--y", String(at.y), "--button", button,
     ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+}
+
+/** The wheel at a point, or where the cursor is when null, `modifiers`
+ *  held; `trackpad` sends it continuous with gesture phases, as a
+ *  two-finger swipe (#3457). Ctrl + trackpad is what a web page reads as
+ *  a pinch. */
+export async function macWheel(at: { x: number; y: number } | null, dx: number, dy: number, opts: { modifiers: string[]; trackpad: boolean }): Promise<{ error: string | null }> {
+  const { helperVerb } = await import("./act")
+  return { error: await helperVerb(["scroll", ...(at ? ["--x", String(at.x), "--y", String(at.y)] : []),
+    "--dx", String(Math.round(dx)), "--dy", String(Math.round(dy)),
+    ...(opts.modifiers.length ? ["--mod", opts.modifiers.join("+")] : []), ...(opts.trackpad ? ["--trackpad"] : []), "--quiet"]) }
 }
 
 /** A PNG of `region` (screen points), or of the focused window when null,

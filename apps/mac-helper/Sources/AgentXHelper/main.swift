@@ -425,21 +425,33 @@ case "scroll":
     let dx = Int32(flag("dx") ?? "0") ?? 0, dy = Int32(flag("dy") ?? "0") ?? 0
     // Negative is down and right, as the wheel reports it.
     let way = abs(dy) >= abs(dx) ? (dy < 0 ? "down" : "up") : (dx < 0 ? "right" : "left")
+    // --x --y: at that point, the app told the pointer arrived (#3457).
+    if let x = Double(flag("x") ?? ""), let y = Double(flag("y") ?? "") {
+        let p = CGPoint(x: x, y: y)
+        CGWarpMouseCursorPosition(p)
+        Typer.arrive(at: p, source: CGEventSource(stateID: .combinedSessionState))
+    }
     let scrolling = args.contains("--quiet") ? nil : Pointer.chip("Scrolling \(way)")
-    Typer.scroll(dx: dx, dy: dy, steps: Int(flag("steps") ?? "10") ?? 10)
+    Typer.scroll(dx: dx, dy: dy, steps: Int(flag("steps") ?? "10") ?? 10,
+                 modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init),
+                 trackpad: args.contains("--trackpad"))
     scrolling?.close(after: 0.35)
     FileHandle.standardOutput.write(#"{"ok":true,"scrolled":true}"#.data(using: .utf8)!)
 
 case "drag":
     // --path "x,y;x,y;…": down where the cursor is, through each point, up
     // at the last, so a canvas tool draws the whole stroke (#3603).
+    // --button: any button, so a middle-drag orbits a 3D view (#3457).
+    let dragButton = flag("button") ?? "left"
+    guard Typer.button(dragButton) != nil else { fail("drag --button is left, right, middle, back or forward") }
     if let path = flag("path") {
         let points = path.split(separator: ";").compactMap { pair -> CGPoint? in
             let xy = pair.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             return xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
         }
         guard points.count >= 2 else { fail("drag --path needs at least two x,y points, joined with ;") }
-        Typer.drag(through: points, modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
+        Typer.drag(through: points, modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init),
+                   button: dragButton)
         FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
         break
     }
@@ -448,7 +460,8 @@ case "drag":
     }
     Typer.drag(to: CGPoint(x: tx, y: ty),
                durationSeconds: Double(flag("duration") ?? "") ?? 0.6,
-               modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
+               modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init),
+               button: dragButton)
     FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
 
 case "mouse":
@@ -460,7 +473,7 @@ case "mouse":
         fail("mouse needs --do down|move|up --x --y")
     }
     let button = flag("button") ?? "left"
-    guard ["left", "right", "middle"].contains(button) else { fail("mouse --button is left, right or middle") }
+    guard Typer.button(button) != nil else { fail("mouse --button is left, right, middle, back or forward") }
     Typer.mouse(step, at: CGPoint(x: x, y: y), button: button,
                 modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
     FileHandle.standardOutput.write(#"{"ok":true}"#.data(using: .utf8)!)
@@ -491,7 +504,7 @@ case "hold":
         FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: holdOut)) ?? Data())
     } else {
         let button = flag("button") ?? "left"
-        guard ["left", "right"].contains(button) else { fail("hold needs --name (a key) or --button left|right") }
+        guard Typer.button(button) != nil else { fail("hold needs --name (a key) or --button left|right|middle|back|forward") }
         if !args.contains("--quiet") { Pointer.clickFlourish() }
         Typer.hold(button: button, seconds: seconds, modifiers: mods)
         FileHandle.standardOutput.write(#"{"ok":true,"held":true}"#.data(using: .utf8)!)
