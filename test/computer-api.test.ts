@@ -1,8 +1,8 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
+import { describeComputer, handleComputer, matchesOf, LOAD_POLL_MS, MAX_DOWN_MS, OPEN_LOAD_MS, speakPointed, type ComputerDeps, type ComputerScreen, type ComputerState } from "../src/daemon/computer-api"
 import { coversMost, matchByLabel, narrowToWords, openTarget, pickTarget, wordPlaces, wordsOf, scrollChecked, scrollDelta, settleScreen } from "../src/computer-use/act"
 import { wantsScreen } from "../src/daemon/voice-presence"
 import { onWheelTurned } from "../src/computer-use/wheel"
@@ -882,6 +882,33 @@ describe("hold, dictation, drag modifiers and scroll until (#3457)", () => {
     const t = setup({ allow: true, desk })
     expect((await t.call({ action: "drag", x: 1, y: 1, toRect: { x: 9, y: 9 }, confirmed: true })).status).toBe(200)
     expect((await setup({ allow: true, desk: { drag: async () => ({ error: null }) } as any }).call({ action: "drag", points: [[1, 2], [3, 4]], confirmed: true })).status).toBe(501)
+  })
+
+  it("presses the mouse in parts: down, move, up, at bare points (#3457)", async () => {
+    vi.useFakeTimers()
+    try {
+      const steps: string[] = []
+      const mouse = async (step: string, at: { x: number; y: number }, button: string, m: string[]) => {
+        steps.push(`${step} ${at.x},${at.y} ${button}${m.length ? ` ${m.join("+")}` : ""}`); return { error: null }
+      }
+      expect((await setup({ mouse }).call({ action: "down", x: 620, y: 480 })).status).toBe(403)
+      expect((await setup({ allow: true }).call({ action: "down", x: 620, y: 480 })).status).toBe(501)
+      const s = setup({ allow: true, mouse })
+      expect((await s.call({ action: "down" })).status).toBe(400)
+      expect((await s.call({ action: "down", x: 1, y: 1, button: "side" })).status).toBe(400)
+      const d = await s.call({ action: "down", x: 620, y: 480 })
+      expect(d.body).toMatchObject({ ok: true, mouse: { step: "down", at: "620,480", button: "left" } })
+      expect(describeComputer(d.body, d.status)).toMatch(/^Pressed the left button at 620,480/)
+      await s.call({ action: "move", x: 860, y: 620, modifiers: "shift" })
+      expect(describeComputer((await s.call({ action: "up", rect: { x: 860, y: 620 } })).body, 200)).toMatch(/^Let go of the left button at 860,620/)
+      expect(s.reads).toEqual([])
+      // A button left down is let go by itself; a second down lets go of the first.
+      await s.call({ action: "down", x: 5, y: 5, button: "middle" })
+      await s.call({ action: "down", x: 7, y: 7 })
+      await vi.advanceTimersByTimeAsync(MAX_DOWN_MS)
+      expect(steps).toEqual(["down 620,480 left", "move 860,620 left shift", "up 860,620 left",
+        "down 5,5 middle", "up 5,5 middle", "down 7,7 left", "up 7,7 left"])
+    } finally { vi.useRealTimers() }
   })
 
   it("scroll until reads first, then a step at a time until the words show", async () => {

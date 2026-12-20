@@ -451,6 +451,20 @@ case "drag":
                modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
     FileHandle.standardOutput.write(#"{"ok":true,"dragged":true}"#.data(using: .utf8)!)
 
+case "mouse":
+    // A press in parts (#3457): --do down|move|up at --x --y, with
+    // --button left|right|middle and --mod. Chili3D's rectangle is
+    // click, click; a drag the app paces itself is down, move, up.
+    guard let step = flag("do"), ["down", "move", "up"].contains(step),
+          let x = Double(flag("x") ?? ""), let y = Double(flag("y") ?? "") else {
+        fail("mouse needs --do down|move|up --x --y")
+    }
+    let button = flag("button") ?? "left"
+    guard ["left", "right", "middle"].contains(button) else { fail("mouse --button is left, right or middle") }
+    Typer.mouse(step, at: CGPoint(x: x, y: y), button: button,
+                modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
+    FileHandle.standardOutput.write(#"{"ok":true}"#.data(using: .utf8)!)
+
 case "hold":
     // Press and hold (#3457): --name a key (with --mod), or --button a
     // mouse button where the cursor is, down for --seconds (at most 10).

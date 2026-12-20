@@ -242,6 +242,14 @@ export async function macPath(points: Array<{ x: number; y: number }>, modifiers
     ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
 }
 
+/** One step of a press in parts (#3457): down, move or up at a point,
+ *  the cursor taken there with a move event the app sees. */
+export async function macMouse(step: "down" | "move" | "up", at: { x: number; y: number }, button: string, modifiers: string[] = []): Promise<{ error: string | null }> {
+  const { helperVerb } = await import("./act")
+  return { error: await helperVerb(["mouse", "--do", step, "--x", String(at.x), "--y", String(at.y), "--button", button,
+    ...(modifiers.length ? ["--mod", modifiers.join("+")] : [])]) }
+}
+
 /** A PNG of `region` (screen points), or of the focused window when null,
  *  through the helper's capture verb. */
 export async function macCapture(region: Rect | null): Promise<{ path: string; region: Rect }> {

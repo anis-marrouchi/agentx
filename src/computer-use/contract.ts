@@ -51,6 +51,7 @@ export const HELPER_VERBS: readonly HelperVerb[] = [
   { verb: "click", tier: "act", does: "press where the cursor is", macos: "CGEvent", windows: "SendInput or UIA Invoke" },
   { verb: "scroll", tier: "act", does: "scroll where the cursor is", macos: "CGEvent", windows: "SendInput" },
   { verb: "drag", tier: "act", does: "drag from the cursor to a point, modifiers held", macos: "CGEvent", windows: "SendInput" },
+  { verb: "mouse", tier: "act", does: "a mouse button down, a move (a drag while down) or up, at a point", macos: "CGEvent", windows: "SendInput" },
   { verb: "hold", tier: "act", does: "hold a key, or a mouse button where the cursor is, for some seconds", macos: "CGEvent", windows: "SendInput" },
   { verb: "type", tier: "act", does: "type text into the focused control", macos: "CGEvent", windows: "SendInput or UIA Value" },
   { verb: "key", tier: "act", does: "press one key with modifiers", macos: "CGEvent", windows: "SendInput" },
