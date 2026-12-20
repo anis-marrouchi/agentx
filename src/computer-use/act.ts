@@ -68,9 +68,15 @@ export function scrollDelta(text: string): { dx: number; dy: number; lines: numb
 /** Scroll where the cursor is, `text` as for scrollDelta. `quiet` drops
  *  the helper's "Scrolling" chip, which would itself count as a change. */
 export async function helperScroll(text: string, helper = HELPER, quiet = false): Promise<string | null> {
+  const argv = scrollArgv(text, quiet)
+  return typeof argv === "string" ? argv : helperVerb(argv, helper)
+}
+
+/** The helper's scroll line for `text`, else why there is none. */
+export function scrollArgv(text: string, quiet = false): string[] | string {
   const d = scrollDelta(text)
   if (!d) return `no direction in "${text}": say up, down, left or right`
-  return helperVerb(["scroll", "--dx", String(d.dx), "--dy", String(d.dy), ...(quiet ? ["--quiet"] : [])], helper)
+  return ["scroll", "--dx", String(d.dx), "--dy", String(d.dy), ...(quiet ? ["--quiet"] : [])]
 }
 
 /** How long a scroll has to show on screen before it counts as not done. */

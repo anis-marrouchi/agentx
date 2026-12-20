@@ -14,8 +14,9 @@ const helpers: ResidentHelper[] = []
 afterEach(() => { for (const h of helpers.splice(0)) h.close(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
 /** mode: "serve" answers each line; "old" refuses the verb like a helper
- *  without serve; "die" is ready, then leaves on the first line. */
-function fake(mode: "serve" | "old" | "die") {
+ *  without serve; "die" is ready, then leaves on the first line; "keys"
+ *  serves key, click and point only, like a helper from before #3635. */
+function fake(mode: "serve" | "old" | "die" | "keys") {
   const dir = mkdtempSync(join(tmpdir(), "resident-"))
   dirs.push(dir)
   const script = join(dir, "helper.js")
@@ -29,6 +30,10 @@ function fake(mode: "serve" | "old" | "die") {
       for (const l of lines) {
         const { id, argv } = JSON.parse(l)
         if (mode === "die") process.exit(3)
+        if (mode === "keys" && !["key", "click", "point"].includes(argv[0])) {
+          process.stdout.write(JSON.stringify({ ok: false, error: 'serve answers key, click, point and window; run "' + argv[0] + '" on its own', id }) + "\\n")
+          continue
+        }
         const reply = argv[0] === "click" && argv.includes("--refuse") ? { ok: false, error: "nothing to click there" } : { ok: true, verb: argv[0], changed: true }
         process.stdout.write(JSON.stringify({ ...reply, id }) + "\\n")
       }
@@ -55,6 +60,22 @@ describe("resident helper (#3626)", () => {
     expect(replies.every((r) => r.error === null && r.out.changed === true && !("id" in r.out))).toBe(true)
     expect(spawned).toEqual([["serve", "--parent", String(process.pid), "--idle", "600"]])
     expect(oneShots).toEqual([])
+  })
+
+  it("serves the tree read and scroll too (#3635)", async () => {
+    const { h, oneShots } = fake("serve")
+    const [read, scroll] = await Promise.all([h.call(["read", "--max", "400"]), h.call(["scroll", "--dx", "0", "--dy", "-120"])])
+    expect([read.out.verb, scroll.out.verb]).toEqual(["read", "scroll"])
+    expect(oneShots).toEqual([])
+  })
+
+  it("runs a verb an older serve refuses on its own, that call and after (#3635)", async () => {
+    const { h, spawned, oneShots } = fake("keys")
+    expect(await h.call(["read", "--max", "400"])).toMatchObject({ error: null, out: { oneShot: "read" } })
+    expect(await h.call(["read", "--max", "400"])).toMatchObject({ out: { oneShot: "read" } })
+    expect(await h.call(["key", "--name", "f19"])).toMatchObject({ error: null, out: { verb: "key" } })
+    expect(oneShots.map((a) => a[0])).toEqual(["read", "read"])
+    expect(spawned.length).toBe(1)
   })
 
   it("passes a refusal back as the error", async () => {

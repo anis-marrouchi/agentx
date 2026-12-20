@@ -347,13 +347,7 @@ case "click":
     answer { try Press.click($0) }
 
 case "scroll":
-    let dx = Int32(flag("dx") ?? "0") ?? 0, dy = Int32(flag("dy") ?? "0") ?? 0
-    // Negative is down and right, as the wheel reports it.
-    let way = abs(dy) >= abs(dx) ? (dy < 0 ? "down" : "up") : (dx < 0 ? "right" : "left")
-    let scrolling = args.contains("--quiet") ? nil : Pointer.chip("Scrolling \(way)")
-    Typer.scroll(dx: dx, dy: dy, steps: Int(flag("steps") ?? "10") ?? 10)
-    scrolling?.close(after: 0.35)
-    FileHandle.standardOutput.write(#"{"ok":true,"scrolled":true}"#.data(using: .utf8)!)
+    answer { try Press.scroll($0) }
 
 case "drag":
     // --path "x,y;x,y;…": down where the cursor is, through each point, up

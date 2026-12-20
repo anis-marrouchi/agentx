@@ -12,7 +12,10 @@ import { helperCall, type HelperReply } from "./act"
 import { HELPER } from "./screen"
 
 /** The verbs `serve` answers; anything else runs on its own. */
-export const SERVED = new Set(["key", "click", "point", "window"])
+export const SERVED = new Set(["key", "click", "point", "window", "read", "scroll"])
+
+/** How a serving helper refuses a verb it does not serve (Press.swift). */
+const NOT_SERVED = /^serve answers /
 
 /** Seconds a quiet helper stays up before it leaves by itself. */
 export const SERVE_IDLE_SECONDS = 600
@@ -29,6 +32,8 @@ export class ResidentHelper {
   private ready = false
   /** An older helper without `serve`: every call runs on its own. */
   private unsupported = false
+  /** Verbs this helper's serve refused: they run on their own. */
+  private notServed = new Set<string>()
   private next = 1
   private pending = new Map<number, Pending>()
 
@@ -40,7 +45,8 @@ export class ResidentHelper {
   ) {}
 
   call(argv: string[]): Promise<HelperReply> {
-    if (this.unsupported || !SERVED.has(argv[0] ?? "")) return this.oneShot(argv, this.helper)
+    const verb = argv[0] ?? ""
+    if (this.unsupported || !SERVED.has(verb) || this.notServed.has(verb)) return this.oneShot(argv, this.helper)
     const child = this.ensure()
     if (!child) return this.oneShot(argv, this.helper)
     const id = this.next++
@@ -49,7 +55,18 @@ export class ResidentHelper {
       const timer = setTimeout(() => this.settle(id, { error: `the helper did not answer ${argv[0]} within ${SERVE_TIMEOUT_MS} ms`, out: {} }), SERVE_TIMEOUT_MS)
       this.pending.set(id, {
         argv, timer,
-        resolve: (r) => { this.log(`[helper] serve ${argv[0]} ${Date.now() - t0} ms${r.error ? ` error=${r.error}` : ""}`); resolve(r) },
+        resolve: (r) => {
+          // A helper from before this verb was served (#3635): the verb runs
+          // on its own from now on, this call too.
+          if (r.error && NOT_SERVED.test(r.error)) {
+            this.notServed.add(verb)
+            this.log(`[helper] serve does not answer ${verb} yet, one process for it`)
+            this.oneShot(argv, this.helper).then(resolve)
+            return
+          }
+          this.log(`[helper] serve ${verb} ${Date.now() - t0} ms${r.error ? ` error=${r.error}` : ""}`)
+          resolve(r)
+        },
       })
       child.stdin.write(JSON.stringify({ id, argv }) + "\n")
     })
