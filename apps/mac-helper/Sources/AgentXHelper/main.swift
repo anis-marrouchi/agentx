@@ -35,6 +35,19 @@ func flag(_ name: String) -> String? {
     return args[i + 1]
 }
 
+/// One verb shared with the resident helper (Press.swift): its answer
+/// printed, or its refusal as a failure.
+func answer(_ verb: (Argv) throws -> [String: Any]) {
+    do {
+        let out = try verb(Argv(list: args))
+        FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: out)) ?? Data())
+    } catch let r as Refusal {
+        fail(r.message)
+    } catch {
+        fail("\(error)")
+    }
+}
+
 /// The region a capture or buffer covers: an explicit rect, a named part
 /// of a screen, or the focused window.
 func captureRegion() -> CGRect {
@@ -76,28 +89,7 @@ case "read":
     FileHandle.standardOutput.write(data)
 
 case "point":
-    // --dx/--dy move the pointer from where it is, in screen points.
-    if flag("dx") != nil || flag("dy") != nil {
-        Pointer.nudge(dx: Double(flag("dx") ?? "") ?? 0, dy: Double(flag("dy") ?? "") ?? 0)
-        FileHandle.standardOutput.write(#"{"ok":true,"pointed":true}"#.data(using: .utf8)!)
-        break
-    }
-    guard let x = Double(flag("x") ?? ""), let y = Double(flag("y") ?? ""),
-          let w = Double(flag("w") ?? ""), let h = Double(flag("h") ?? "") else {
-        fail("point needs --x --y --w --h")
-    }
-    Pointer.point(x: x, y: y, width: w, height: h,
-                  label: flag("label") ?? "",
-                  // Hold long enough to be seen, short enough not to be an
-                  // obstruction. 0 is useful for scripted sequences where
-                  // the next point follows immediately.
-                  holdSeconds: Double(flag("hold") ?? "") ?? 2.5,
-                  // Skip the human-speed move when something is stepping
-                  // through many targets and the motion would just be slow.
-                  instant: args.contains("--instant"))
-    // --hover: tell the app under the pointer that it arrived.
-    if args.contains("--hover") { Pointer.nudge(dx: 0, dy: 0) }
-    FileHandle.standardOutput.write(#"{"ok":true,"pointed":true}"#.data(using: .utf8)!)
+    answer { try Press.point($0) }
 
 case "hittest":
     // What is actually on top at this point. The occlusion check.
@@ -288,46 +280,7 @@ case "type":
     FileHandle.standardOutput.write(#"{"ok":true,"typed":true}"#.data(using: .utf8)!)
 
 case "key":
-    guard let name = flag("name") else { fail("key needs --name (return, tab, escape, a…z, 0…9)") }
-    // Return is the commit key. Pressing it into a composer publishes.
-    if !args.contains("--force"), ["return", "enter"].contains(name.lowercased()),
-       let f = Focus.current(), f.publishRisk {
-        fail("refusing to press \(name): focus looks like a compose or send field (\(f.role) \"\(f.label)\")")
-    }
-    let mods = (flag("mod") ?? "").split(separator: "+").map(String.init)
-    // A lone letter or digit is typing, so it is dotted like typing.
-    let key = name.count == 1 && mods.isEmpty ? Focus.shown(name) : name.prefix(1).uppercased() + name.dropFirst()
-    let pressing = args.contains("--quiet")
-        ? nil : Pointer.chip((mods.map { $0.prefix(1).uppercased() + $0.dropFirst() } + [key]).joined(separator: " + "))
-    // --step down|up (#3457): the key goes down and stays, or comes up.
-    if let step = flag("step") {
-        guard step == "down" || step == "up" else { fail("key --step is down or up") }
-        pressing?.close(after: 0.35)
-        guard Typer.step(name, modifiers: mods, down: step == "down", pid: Target.forKeys().pid) else {
-            fail("key \"\(name)\" cannot be held down")
-        }
-        FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
-        break
-    }
-    // --check (#3612): the window is compared before and after, as a burst
-    // does, so a key that moved nothing says so instead of "pressed".
-    guard args.contains("--check") else {
-        guard Typer.press(name, modifiers: mods) else { fail("unknown key \"\(name)\"") }
-        pressing?.close(after: 0.35)
-        FileHandle.standardOutput.write(#"{"ok":true,"pressed":true}"#.data(using: .utf8)!)
-        break
-    }
-    guard Typer.known(name) else { fail("unknown key \"\(name)\"") }
-    let (keyPid, keyWindow) = Target.forKeys()
-    let keySample = { keyWindow.flatMap { Vision.quickGrid($0) } }
-    let keyFirst = keySample()
-    _ = Typer.press(name, modifiers: mods, hold: 0.025, pid: keyPid)
-    pressing?.close(after: 0.35)
-    Burst.wait(Double(flag("settle") ?? "") ?? 0.15)
-    var keyChanged: Bool?
-    if let a = keyFirst, let b = keySample() { keyChanged = Burst.moved(a, b) }
-    let keyOut: [String: Any] = ["ok": true, "pressed": true, "changed": keyChanged as Any]
-    FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: keyOut)) ?? Data())
+    answer { try Press.key($0) }
 
 case "keys":
     // A burst of keys in one process (Skydive 2048 run, 12-17): a new
@@ -386,68 +339,7 @@ case "keys":
     FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: burstOut)) ?? Data())
 
 case "click":
-    // Clicks where the cursor already is, so a caller must point first.
-    // Deliberately not folded into `point`: locating something should
-    // never be the same act as pressing it.
-    //
-    // Before pressing, LOOK. The accessibility tree reports what exists,
-    // not what is visible, so a control can be reported exactly where an
-    // overlay is covering it — this tool's own HUD did precisely that.
-    // The hit test resolves through the window server and sees what a
-    // click would really land on.
-    if !args.contains("--force"), let p = CGEvent(source: nil)?.location {
-        if let hit = Vision.hitTest(x: p.x, y: p.y),
-           let expected = flag("expect"), !expected.isEmpty {
-            let role = hit.subrole.isEmpty ? hit.role : "\(hit.role) \(hit.subrole)"
-            if !ClickGuard.allows(expected: expected, role: role, label: hit.label,
-                                  ancestors: hit.ancestors,
-                                  windowShows: { Vision.windowShows(expected, at: p) }) {
-                fail("refusing to click: \(hit.app) shows \(role) \"\(hit.label)\" at the cursor, not \"\(expected)\" — something is covering it")
-            }
-        }
-    }
-    // Visual first: a press people can see leads the reaction slightly,
-    // the way a real one does.
-    if !args.contains("--quiet") { Pointer.clickFlourish() }
-
-    // Snapshot a patch around the cursor so the caller can be told whether
-    // anything actually happened, rather than inferring it from a
-    // successful call.
-    var beforeShot: CGImage?
-    var patch = CGRect.zero
-    if let p = CGEvent(source: nil)?.location {
-        patch = CGRect(x: p.x - 90, y: p.y - 60, width: 180, height: 120)
-        beforeShot = Vision.snapshot(patch)
-    }
-    // And the whole front window: a "Play Again" that restarts nothing
-    // leaves both the same (Skydive 2048 run, 12-17).
-    let clickWindow = OCR.focusedWindowFrame()
-    let windowBefore = clickWindow.flatMap { Vision.snapshot($0) }
-
-    let clickButton = flag("button") ?? "left"
-    guard Typer.button(clickButton) != nil else { fail("click --button is \(Typer.buttonNames.joined(separator: ", "))") }
-    Typer.click(button: clickButton,
-                clicks: Int(flag("clicks") ?? "1") ?? 1,
-                modifiers: (flag("mod") ?? "").split(separator: "+").map(String.init))
-
-    // A UI needs a frame or two to react.
-    Thread.sleep(forTimeInterval: Double(flag("settle") ?? "") ?? 0.45)
-    var changed: Bool?
-    if beforeShot != nil, let diff = Vision.difference(patch, beforeShot) {
-        // 1.5% mean absolute difference over a 16x16 grid: enough to catch
-        // a button state or a menu opening, high enough to ignore a
-        // blinking caret.
-        changed = diff > 0.015
-    }
-    if changed != true, let w = clickWindow, let d = Vision.difference(w, windowBefore) {
-        changed = d > 0.004
-    }
-    let payload: [String: Any] = [
-        "ok": true, "clicked": true,
-        "changed": changed as Any,
-    ]
-    FileHandle.standardOutput.write(
-        (try? JSONSerialization.data(withJSONObject: payload)) ?? Data())
+    answer { try Press.click($0) }
 
 case "scroll":
     let dx = Int32(flag("dx") ?? "0") ?? 0, dy = Int32(flag("dy") ?? "0") ?? 0
@@ -549,6 +441,11 @@ case "annotate":
     Annotate.run(parent: flag("parent").flatMap { pid_t($0) },
                  idle: flag("idle").flatMap { TimeInterval($0) } ?? 600)
 
+case "serve":
+    // Long-lived: key, click and point from one warm process (#3626).
+    Press.serve(parent: flag("parent").flatMap { pid_t($0) },
+                idle: flag("idle").flatMap { TimeInterval($0) } ?? 600)
+
 case "notify":
     // A banner under AgentX Helper's name and icon. Exit 2 means macOS has
     // not allowed it (yet), so the caller can fall back to osascript.
@@ -590,5 +487,5 @@ case "ask-access":
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: payload))
 
 default:
-    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, buffer, notify, notify-status, trusted or ask-access")
+    fail("unknown verb \"\(verb)\" — expected read, screens, point, click, type, key, scroll, drag, ocr, capture, hittest, focused, hud, presence, annotate, serve, buffer, notify, notify-status, trusted or ask-access")
 }

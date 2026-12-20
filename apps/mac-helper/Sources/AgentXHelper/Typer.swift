@@ -245,16 +245,20 @@ enum Typer {
     /// Separate from `point` on purpose: point is safe to run against
     /// anything, and keeping the click a distinct call means nothing
     /// clicks merely because it was located.
-    static func click(button name: String = "left", clicks: Int = 1, modifiers: [String] = []) {
+    /// `quick` (#3626): one frame for the move and a short press, the
+    /// resident helper's pace; Burst.wait, as Thread.sleep runs long.
+    static func click(button name: String = "left", clicks: Int = 1, modifiers: [String] = [], quick: Bool = false) {
         let p = CGEvent(source: nil)?.location ?? .zero
         let source = CGEventSource(stateID: .combinedSessionState)
-        arrive(at: p, source: source)
+        // p is where the cursor already is; quick keeps the move only so
+        // the app sees a hover before the press.
+        arrive(at: p, source: source, settle: quick ? 0.005 : 0.03)
         let b = button(name) ?? left
         let mods = flags(from: modifiers)
 
         for i in 1...max(1, clicks) {
             post(b.down, p, b, mods, source: source, clickState: Int64(i))
-            Thread.sleep(forTimeInterval: Double.random(in: 0.05...0.09))
+            if quick { Burst.wait(Double.random(in: 0.02...0.03)) } else { Thread.sleep(forTimeInterval: Double.random(in: 0.05...0.09)) }
             post(b.up, p, b, mods, source: source, clickState: Int64(i))
             // Inside the system double-click interval, or the second click
             // starts a new sequence.
@@ -350,10 +354,10 @@ enum Typer {
     /// Tell the app the pointer is here before a press. A warp alone sends
     /// no move event, and a web canvas (Chili3D, 12-20) aims its next press
     /// at the last move it saw, so the press went nowhere.
-    static func arrive(at p: CGPoint, source: CGEventSource?) {
+    static func arrive(at p: CGPoint, source: CGEventSource?, settle: Double = 0.03) {
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?
             .post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.03)
+        Thread.sleep(forTimeInterval: settle)
     }
 
     /// One step of a press done in parts (#3457): `down` or `up` at `at`,

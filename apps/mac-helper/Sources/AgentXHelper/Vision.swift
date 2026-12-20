@@ -181,8 +181,8 @@ enum Vision {
     /// Downsamples hard before comparing: the question is "did this change
     /// meaningfully", not "is a single antialiased pixel different", and a
     /// small grid also makes the comparison immune to a one-pixel shift.
-    static func difference(_ a: CGRect, _ b: CGImage?) -> Double? {
-        guard let now = CGWindowListCreateImage(a, .optionOnScreenOnly, kCGNullWindowID, [.bestResolution]),
+    static func difference(_ a: CGRect, _ b: CGImage?, nominal: Bool = false) -> Double? {
+        guard let now = snapshot(a, nominal: nominal),
               let before = b
         else { return nil }
         guard let g1 = grid(before), let g2 = grid(now) else { return nil }
@@ -197,8 +197,19 @@ enum Vision {
         return grid(image, side: side)
     }
 
-    static func snapshot(_ rect: CGRect) -> CGImage? {
-        CGWindowListCreateImage(rect, .optionOnScreenOnly, kCGNullWindowID, [.bestResolution])
+    /// The part of `shot`, a capture of `region`, that shows `rect` (screen
+    /// points). nil when `rect` is not inside `region`.
+    static func crop(_ shot: CGImage, of region: CGRect, to rect: CGRect) -> CGImage? {
+        guard region.width > 0, region.contains(rect) else { return nil }
+        let scale = CGFloat(shot.width) / region.width
+        return shot.cropping(to: CGRect(x: (rect.minX - region.minX) * scale, y: (rect.minY - region.minY) * scale,
+                                        width: rect.width * scale, height: rect.height * scale).integral)
+    }
+
+    /// `nominal` captures one pixel per point: a quarter of the work on a
+    /// Retina screen, and all a 16×16 comparison grid can use.
+    static func snapshot(_ rect: CGRect, nominal: Bool = false) -> CGImage? {
+        CGWindowListCreateImage(rect, .optionOnScreenOnly, kCGNullWindowID, [nominal ? .nominalResolution : .bestResolution])
     }
 
     /// 16×16 greyscale, which is plenty to notice a page changing and
