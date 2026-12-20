@@ -281,6 +281,8 @@ interface Turn {
   opener?: boolean
   /** When the owner stopped speaking; absent on turns they did not speak. */
   speechEnd?: number
+  /** The silence that ended the turn: shorter when a screen command ended it at the pause (#3476). */
+  silenceMs?: number
   /** Its work was handed over: once per turn. */
   handed?: boolean
 }
@@ -570,7 +572,7 @@ export class ClaudeVoiceSession {
         this.early?.ac.abort()
         const ac = new AbortController()
         const words = this.d.transcribe(wavOf(ev.audio), ac.signal)
-        const early: Early = { words, ac, wordsAt: this.now() - this.ep.pauseMs }
+        const early: Early = { words, ac, wordsAt: this.now() - this.ep.quietMs }
         this.early = early
         // Words first (#3590): a screen command is done on the pause, not
         // after the turn's end silence (endMs, 2 s by default).
@@ -612,6 +614,15 @@ export class ClaudeVoiceSession {
     }).finally(unwheel)
     result.catch(() => { /* the turn logs it */ })
     early.fired = { words: said, result, wheelAt: () => wheelAt }
+    // Its line is said as soon as it is done, not after the rest of the
+    // end silence (#3476, #3588): the turn ends here. Speech after this
+    // pause makes a new turn.
+    const quiet = this.ep.quietMs
+    const end = this.ep.endNow()
+    if (!end) return
+    this.early = null
+    this.d.log(`[voice-live] ${this.id} screen command at the pause: turn ended after ${quiet} ms of silence, not ${this.ep.endMs}`)
+    void this.run(end.audio, end.level, early, quiet)
   }
 
   /** "Stop" (#3597): every handed-over job of this talk is cancelled at
@@ -646,9 +657,9 @@ export class ClaudeVoiceSession {
     if (this.turn === t) this.turn = null
   }
 
-  private async run(audio: Buffer, level = 0, early: Early | null = null): Promise<void> {
+  private async run(audio: Buffer, level = 0, early: Early | null = null, silenceMs = this.ep.endMs): Promise<void> {
     const endAt = this.now()
-    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - this.ep.endMs, ...(early ? { fromPause: true } : {}) }
+    const t: Turn = { n: ++this.turns, agent: this.d.agent, ac: new AbortController(), words: "", spoke: false, asking: false, speechEnd: endAt - silenceMs, silenceMs, ...(early ? { fromPause: true } : {}) }
     const live = (): boolean => this.turn === t && !t.ac.signal.aborted && !this.ended
     const times: string[] = []
     const mark = (what: string): void => { times.push(`${what} ${this.now() - endAt} ms`) }
@@ -800,7 +811,7 @@ export class ClaudeVoiceSession {
     mark(r.error ? "refused" : "pressed")
     if (r.error) await this.say(t, `I couldn't ${r.what}.`, first)
     else if (!early) await this.say(t, line(r.what), first)
-    this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
+    this.d.log(`[voice-live] ${this.id} turn ${t.n} instant ${r.what}${r.error ? ` failed: ${r.error}` : ""}, timings after ${t.silenceMs ?? this.ep.endMs} ms of silence: ${times.join(", ")}${wheelTimings(t.speechEnd ?? 0, wheelAt)}`)
     t.words = ""
     if (this.turn === t) this.turn = null
     return true

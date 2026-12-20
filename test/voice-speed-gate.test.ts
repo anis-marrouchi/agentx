@@ -19,7 +19,8 @@ describe("spoken speed gate (#3597)", () => {
   it("times one spoken key from the end of speech, on the short path", async () => {
     const r = await timeCommand({ say: "Copy.", kind: "key", targetMs: 1_200 }, 0)
     expect(r.path).toBe("short")
-    expect(r.ms).toBeGreaterThanOrEqual(600)
+    // The short-speech pause (400 ms, #3597) comes before any action.
+    expect(r.ms).toBeGreaterThanOrEqual(400)
     expect(r.ms).toBeLessThan(1_200)
   }, 10_000)
 
