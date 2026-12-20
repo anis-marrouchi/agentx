@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.461.0](https://github.com/anis-marrouchi/agentx/compare/v0.460.0...v0.461.0) (2026-12-20)
+
+
+### Features
+
+* **voice:** Agent voice says a filler line every 1.5 s of steps, not 3 s ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3596](https://github.com/anis-marrouchi/agentx/issues/3596)) ([fe21261](https://github.com/anis-marrouchi/agentx/commit/fe212614a7047deeb51880ea14d80c4b7c6bc0ac))
+
+
+### Bug Fixes
+
+* **voice:** wider short path, stop cancels at once, stale held steps dropped, orb skipped ([#3476](https://github.com/anis-marrouchi/agentx/issues/3476)) ([#3598](https://github.com/anis-marrouchi/agentx/issues/3598)) ([7ff8253](https://github.com/anis-marrouchi/agentx/commit/7ff8253423ec05428800989f207b53fe2561018a))
+
 ## [0.460.0](https://github.com/anis-marrouchi/agentx/compare/v0.459.1...v0.460.0) (2026-12-20)
 
 
