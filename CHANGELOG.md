@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.470.0](https://github.com/anis-marrouchi/agentx/compare/v0.469.0...v0.470.0) (2026-12-20)
+
+
+### Features
+
+* **voice:** simple commands go on 300 ms of mic quiet, log false starts ([#3597](https://github.com/anis-marrouchi/agentx/issues/3597)) ([#3637](https://github.com/anis-marrouchi/agentx/issues/3637)) ([f4c23de](https://github.com/anis-marrouchi/agentx/commit/f4c23dec45b0ef244bfec32370acd8316f15aacc))
+
 ## [0.469.0](https://github.com/anis-marrouchi/agentx/compare/v0.468.0...v0.469.0) (2026-12-20)
 
 
