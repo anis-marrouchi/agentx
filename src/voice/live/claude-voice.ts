@@ -52,7 +52,7 @@ import { randomUUID } from "crypto"
 import { AGENT_END_NOTE, IDLE_END_MS, wheelTimings, type OrbSocket } from "./session"
 import { careful, correction, instantCommand, type InstantCommand } from "../instant"
 import { DROPPED, queueLine, type InstantQueue } from "../instant-queue"
-import { timingLine } from "./command-timing"
+import { FalseStart, MicClock, timingLine } from "./command-timing"
 import { onWheelTurned } from "../../computer-use/wheel"
 import { Endpointer, wavOf, type EndpointerOptions, type PlayPeak } from "./endpointer"
 import type { LiveUsageStore } from "./usage-store"
@@ -305,6 +305,9 @@ export class ClaudeVoiceSession {
   private hearing = new Set<Turn>()
   /** The speech so far, being written down at a pause before its turn ends. */
   private early: Early | null = null
+  /** The person speaking again right after a command done on a pause (#3597). */
+  private mic: MicClock
+  private falseStart: FalseStart
   private cancelledAt = 0
   private turns = 0
   /** Turns dropped as not words, by why: for the per-talk log (#2848). */
@@ -348,6 +351,8 @@ export class ClaudeVoiceSession {
     this.now = d.now ?? Date.now
     this.startedAt = this.now()
     this.ep = new Endpointer(d.endpointer)
+    this.mic = new MicClock(this.now)
+    this.falseStart = new FalseStart(this.now, (l) => this.d.log(l))
     orb.on("message", (data, isBinary) => {
       if (isBinary) { this.audio(data); return }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
@@ -563,6 +568,7 @@ export class ClaudeVoiceSession {
   private audio(pcm: Buffer): void {
     if (this.ended) return
     this.micBytes += pcm.length
+    if (this.mic.push(pcm, this.playing)) this.falseStart.heard()
     for (const ev of this.ep.push(pcm, this.playing)) {
       if (ev.type === "start") {
         // The voice may still play after its turn has sent all its audio
@@ -624,6 +630,8 @@ export class ClaudeVoiceSession {
     if (waiting) return
     this.newestWins(said, "the pause")
     const t0 = this.now()
+    // Speech right after this says the pause came mid-command (quickPauseMs, #3615).
+    this.falseStart.acted("claude", this.id, cmd, t0 - early.wordsAt, early.quick ? "quick pause" : "pause")
     let wheelAt = 0
     const unwheel = onWheelTurned(() => { wheelAt ||= this.now() })
     const result = this.d.instant([said]).then((r) => {

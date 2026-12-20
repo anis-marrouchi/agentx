@@ -663,6 +663,74 @@ describe("a live talk", () => {
     expect(mic - word).toBe(quiet)
     s.stop("close_requested")
   })
+
+  describe("#3597 fix b: a simple command goes on the microphone's quiet, not 500 ms after the words", () => {
+    const talk = async () => {
+      let qwen!: FakeQwen
+      const logs: string[] = [], seen: string[][] = []
+      const orb = new FakeOrb()
+      const s = new LiveSession(orb, {
+        qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l),
+        ask: async () => "x",
+        instant: async (w) => { seen.push(w); return "Done." },
+        ws: (url, headers) => (qwen = new FakeQwen(url, headers)),
+      })
+      expect(await s.start()).toBe(true)
+      const loud = Buffer.alloc(2048)
+      for (let i = 0; i < 1024; i++) loud.writeInt16LE(i % 2 ? 8000 : -8000, i * 2)
+      return { s, orb, logs, seen, loud, qwen: () => qwen, said: (delta: string) => qwen.emit({ type: "session.input_transcript.delta", delta }) }
+    }
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+    it("words that come 300 ms after the person went quiet are done at once", async () => {
+      const t = await talk()
+      t.orb.say(t.loud, true)
+      await sleep(320)
+      t.said("scroll down")
+      await sleep(60)
+      expect(t.seen).toEqual([["scroll down"]])
+      t.s.stop("close_requested")
+    })
+
+    it("words that come while the person still talks wait for 300 ms of quiet", async () => {
+      const t = await talk()
+      t.orb.say(t.loud, true)
+      t.said("scroll down")
+      await sleep(150)
+      expect(t.seen).toEqual([])
+      await sleep(250)
+      expect(t.seen).toEqual([["scroll down"]])
+      t.s.stop("close_requested")
+    })
+
+    it("a careful command still waits 1 s, and without microphone audio the 500 ms wait stays", async () => {
+      const t = await talk()
+      t.orb.say(t.loud, true)
+      await sleep(320)
+      t.said("close this window")
+      await sleep(400)
+      expect(t.seen).toEqual([])
+      t.s.stop("close_requested")
+      const u = await talk()
+      u.said("scroll down")
+      await sleep(300)
+      expect(u.seen).toEqual([])
+      await sleep(300)
+      expect(u.seen).toEqual([["scroll down"]])
+      u.s.stop("close_requested")
+    })
+
+    it("speech right after an early command logs a false start", async () => {
+      const t = await talk()
+      t.orb.say(t.loud, true)
+      await sleep(320)
+      t.said("scroll down")
+      await sleep(60)
+      t.orb.say(t.loud, true) // "… a little"
+      expect(t.logs.find((l) => l.startsWith("[voice-false-start]"))).toMatch(/^\[voice-false-start\] qwen \S+ scroll "scroll down": done \d+ ms after the last loud mic audio \(short quiet\); speech again \d+ ms after the action$/)
+      t.s.stop("close_requested")
+    })
+  })
 })
 
 describe("usage survives a restart (C4)", () => {

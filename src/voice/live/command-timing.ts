@@ -59,15 +59,16 @@ export class MicClock {
   constructor(private readonly now: () => number = Date.now) {}
 
   /** A microphone message (16 kHz PCM16LE); `playing`: the voice plays, so
-   *  its echo must not count as the person. */
-  push(pcm: Buffer, playing = false): void {
+   *  its echo must not count as the person. True when it held speech. */
+  push(pcm: Buffer, playing = false): boolean {
     const gate = playing ? GATE * PLAYING_FACTOR : GATE
     let loud = false
     for (let i = 0; i + FRAME_BYTES <= pcm.length && !loud; i += FRAME_BYTES) loud = rms(pcm.subarray(i, i + FRAME_BYTES)) >= gate
-    if (!loud) return
+    if (!loud) return false
     const t = this.now()
     this.voiced.push(t)
     while (this.voiced[0] < t - KEEP_MS) this.voiced.shift()
+    return true
   }
 
   /** The last loud microphone audio at or before `at`; null when none in the KEEP_MS before it. */
@@ -76,5 +77,36 @@ export class MicClock {
       if (this.voiced[i] <= at) return at - this.voiced[i] <= KEEP_MS ? this.voiced[i] : null
     }
     return null
+  }
+}
+
+/** Speech this soon after a command done early counts as a false start. */
+export const FALSE_START_MS = 1_500
+
+/** A command done before the person was surely finished (#3597): the quick
+ *  pause on Claude (quickPauseMs), the short quiet on Gemini and Qwen. When
+ *  the microphone hears them again within FALSE_START_MS, one line says so,
+ *  so the early start can be judged from live talks:
+ *
+ *    [voice-false-start] gemini live-1a2b scroll "scroll down": done 310 ms after the last loud mic audio (short quiet); speech again 420 ms after the action
+ *
+ *  Speech that comes later is a new command, and nothing is logged. */
+export class FalseStart {
+  private armed: { at: number; line: string } | null = null
+  constructor(private readonly now: () => number, private readonly log: (line: string) => void) {}
+
+  /** A command is done early: `quietMs` of quiet microphone before it, `how` the early path. */
+  acted(engine: Engine, talk: string, cmd: InstantCommand, quietMs: number, how: string): void {
+    const what = cmd.kind === "type" ? "type" : cmd.kind === "stop" ? "stop" : cmd.what
+    this.armed = { at: this.now(), line: `[voice-false-start] ${engine} ${talk} ${cmd.kind} "${what}": done ${Math.max(0, Math.round(quietMs))} ms after the last loud mic audio (${how})` }
+  }
+
+  /** The microphone heard the person. */
+  heard(): void {
+    const a = this.armed
+    if (!a) return
+    this.armed = null
+    const ms = this.now() - a.at
+    if (ms <= FALSE_START_MS) this.log(`${a.line}; speech again ${ms} ms after the action`)
   }
 }

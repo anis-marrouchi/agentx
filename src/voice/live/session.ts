@@ -31,7 +31,7 @@ import { GeminiLive, GeminiLiveError, NOT_A_SCREEN_ACTION, type GeminiLiveConfig
 import { claimOnly, claimsAction } from "./context"
 import { careful, correction, instantCommand } from "../instant"
 import { queueLine, type InstantQueue } from "../instant-queue"
-import { MicClock, timingLine } from "./command-timing"
+import { FalseStart, MicClock, timingLine } from "./command-timing"
 import type { LiveUsageStore } from "./usage-store"
 import { progressLog, progressNews, type WorkProgress } from "./work-progress"
 import { onWheelTurned } from "../../computer-use/wheel"
@@ -161,6 +161,12 @@ const CLAIM_EARLY_MS = 1_000
  *  Hakim's 2 s target (12-19) gives the end of speech about 0.5 s; the
  *  words come one by one, each 0.2–0.8 s after the last (live-8837b613). */
 const QUICK_MS = 500
+/** A simple command (a key, a scroll, a window that comes back) is done
+ *  once the microphone itself has been quiet this long, not QUICK_MS after
+ *  the words (#3597 fix b): the engine's words came 0.5–0.8 s after the
+ *  person went quiet (live-f0c12d8a, 12-20), so the quiet is often already
+ *  there. With no microphone audio, QUICK_MS as before. */
+const QUIET_MS = 300
 /** The same quiet before a command that cannot be taken back by the next
  *  word: closing a window, typing, clicking. A pause of 0.5 s mid-sentence
  *  ("close the window… on the left") would act early (pm-agent review of
@@ -337,6 +343,7 @@ export class LiveSession {
   private lastHeardAt = 0
   /** When the microphone last heard speech, for the timing lines (#3615). */
   private mic!: MicClock
+  private falseStart!: FalseStart
   /** Tasks run one after another: they share the agent's voice chat. */
   private runs: Promise<void> = Promise.resolve()
   /** Parts waiting to be told, in order; one goes when nobody is talking. */
@@ -367,6 +374,7 @@ export class LiveSession {
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = this.now = d.now ?? Date.now
     this.mic = new MicClock(now)
+    this.falseStart = new FalseStart(now, (l) => this.d.log(l))
     this.startedAt = now()
     this.engine = d.gemini ? "Gemini Live" : "Qwen Live"
     this.engineId = d.gemini ? "gemini" : "qwen"
@@ -476,7 +484,7 @@ export class LiveSession {
       this.q.sendText(line)
     })
     orb.on("message", (data, isBinary) => {
-      if (isBinary) { this.mic.push(data, this.now() < this.playsUntil); this.q.sendAudio(data); return }
+      if (isBinary) { if (this.mic.push(data, this.now() < this.playsUntil)) this.falseStart.heard(); this.q.sendAudio(data); return }
       try { if (JSON.parse(data.toString("utf8"))?.type === "stop") this.stop("close_requested") } catch { /* not ours */ }
     })
     orb.on("close", () => this.stop("close_requested"))
@@ -597,7 +605,25 @@ export class LiveSession {
     if (this.quickReset) { this.quick = ""; this.quickReset = false }
     this.quick += words
     if (this.quickTimer) clearTimeout(this.quickTimer)
-    this.quickTimer = setTimeout(() => this.quickCheck(), QUICK_MS)
+    this.quickTimer = setTimeout(() => this.quickCheck(), this.quickWait())
+  }
+
+  /** How long before the words so far are checked as a command: a simple
+   *  one once the microphone has been quiet QUIET_MS, never later than
+   *  QUICK_MS after the words; anything else QUICK_MS. */
+  private quickWait(armed = true): number {
+    const cmd = instantCommand(this.quick.replace(/\s+/g, " ").trim())
+    const quiet = this.micQuiet()
+    const left = Math.max(0, QUICK_MS - (this.now() - this.lastHeardAt))
+    if (!cmd || careful(cmd) || quiet === null) return armed ? QUICK_MS : left
+    return Math.min(Math.max(0, QUIET_MS - quiet), left)
+  }
+
+  /** Quiet microphone up to now; null with no microphone audio heard. */
+  private micQuiet(): number | null {
+    const at = this.now()
+    const last = this.mic.lastBefore(at)
+    return last === null ? null : at - last
   }
 
   private dropQuick(): void {
@@ -642,8 +668,11 @@ export class LiveSession {
       this.toQwen(id, said, true)
       return
     }
-    const wait = careful(cmd) ? CAREFUL_QUICK_MS - (this.now() - this.lastHeardAt) : 0
+    const wait = careful(cmd) ? CAREFUL_QUICK_MS - (this.now() - this.lastHeardAt) : this.quickWait(false)
     if (wait > 0) { this.quickTimer = setTimeout(() => this.quickCheck(), wait); return }
+    const quiet = this.micQuiet()
+    // Done before QUICK_MS: if the person goes on talking, it was early.
+    if (!careful(cmd) && quiet !== null && this.now() - this.lastHeardAt < QUICK_MS) this.falseStart.acted(this.engineId, this.id, cmd, quiet, "short quiet")
     this.quick = ""
     this.ask = ""; this.reply = ""; this.replyOpen = false
     this.clearGuard()
