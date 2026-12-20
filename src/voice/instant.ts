@@ -177,7 +177,7 @@ const TYPE_MAX_WORDS = 12
 const MOD_WORD = "(?:cmd|command|shift|option|opt|alt|control|ctrl|fn)"
 const KEY_WORD = "(?:[a-z0-9]|f[1-9]|f1[0-2]|escape|esc|tab|space|up|down|left|right|home|end|page ?up|page ?down|enter|return|delete|backspace|minus|equals?|comma|period|slash)"
 const COMBO = new RegExp(`^(?:press|hit|tap|push|do|use)?\\s*(?:the )?((?:${MOD_WORD}(?:\\s*(?:\\+|plus)\\s*|\\s+))+)(${KEY_WORD})(?: key| shortcut)?$`, "u")
-const LONE = /^(?:press|hit|tap|push)\s+(?:the )?(escape|esc|tab|space|page ?up|page ?down|home|end)(?: key)?$/u
+const LONE = /^(?:press|hit|tap|push)\s+(?:the )?(escape|esc|tab|space|page ?up|page ?down|home|end|f[1-9]|f1[0-2])(?: key)?$/u
 /** Keys a voice combination never sends at once: they submit or delete. */
 const RISKY_KEY = /^(?:enter|return|delete|backspace)$/u
 
@@ -199,7 +199,7 @@ function keyCombo(said: string): { keys: string; what: string } | null | false {
 /** "Click Send" / "press the Reply button" / "clique sur Envoyer". */
 const CLICK = /^(?:click|tap|press|clique|appuie)(?: (?:on|sur))?(?: (?:the|le|la|l'))?\s*(.+?)(?: (?:button|link|bouton|lien))?$/u
 /** What a click names that is no control's words: "click here", "click it". */
-const NOT_TARGET = /^(?:here|there|it|this|that|that one|this one|on it|ici|là|ça|enter|return|escape|esc|space|tab|delete|backspace)$/u
+const NOT_TARGET = /^(?:here|there|it|this|that|that one|this one|on it|ici|là|ça|enter|return|escape|esc|space|tab|delete|backspace|forward delete|and hold .+|(?:command|cmd|control|ctrl|option|alt|shift)(?: (?:plus|minus|equals?|comma|period|slash|left bracket|right bracket|[a-z0-9]))?)$/u
 
 function typeCommand(text: string): { text: string } | null {
   const raw = text.replace(/[’`]/g, "'").replace(/\s+/g, " ").trim()
