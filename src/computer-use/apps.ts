@@ -200,6 +200,29 @@ export function macWindowVerb(app: string, verb: "minimize" | "close" | "fullscr
   return run("osascript", ["-l", "JavaScript", "-e", WINDOWS_JS, app, verb, ""])
 }
 
+/** The app of the front-most normal window that is not `skip`'s, front to
+ *  back as the window server lists them: the app behind AgentX when the
+ *  orb took the focus (#3476, live-25cfd3e1). Null when none is found. */
+const BEHIND_JS = `
+ObjC.import('CoreGraphics')
+function run(argv) {
+  const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0))) || []
+  for (const w of list) {
+    if (w.kCGWindowLayer !== 0 || !w.kCGWindowOwnerName || w.kCGWindowOwnerName === argv[0]) continue
+    const b = w.kCGWindowBounds || {}
+    if ((b.Width || 0) < 100 || (b.Height || 0) < 100) continue
+    return w.kCGWindowOwnerName
+  }
+  return ''
+}`
+
+export function macAppBehind(skip: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile("osascript", ["-l", "JavaScript", "-e", BEHIND_JS, skip], { timeout: 3_000 }, (err, out) =>
+      resolve(err ? null : String(out).trim() || null))
+  })
+}
+
 /** Do the verb to an installed app; null when it worked, else why not. */
 export async function macAppVerb(app: string, verb: AppVerb, opts: { target?: string; profile?: string; title?: string } = {}): Promise<string | null> {
   switch (verb) {

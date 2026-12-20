@@ -133,14 +133,15 @@ export class GeminiLive {
   private calls = new Set<string>()
   /** Words for the voice with no call to answer; task_news reads them.
    *  Steps of running work (#3476) are marked, so older ones can be summed up. */
-  private news: Array<{ text: string; step?: boolean; at?: number }> = []
+  private news: Array<{ text: string; step?: boolean; at?: number; task?: string }> = []
   /** Every update the voice was given in this talk, with its time (#3565):
    *  the received tool answers from it, so the voice never invents one. */
   private received: Array<{ at: number; text: string }> = []
   /** A task_news call waiting for news. */
   private newsCall: { id: string; timer: ReturnType<typeof setTimeout>; at: number } | null = null
   /** The person has the floor (#3510): results and news wait, so the voice
-   *  answers them first. Set by the session; nothing held is dropped. */
+   *  answers them first. Set by the session; no held result is dropped,
+   *  only a task's older steps (#3476). */
   private held = false
   private heldResults: Array<{ callId: string; content: string }> = []
   /** Calls open when the person started speaking: their results wait. A
@@ -226,22 +227,38 @@ export class GeminiLive {
 
   /** A step of running work (#3476): news at once, answering a waiting
    *  task_news call unless the person has the floor. */
-  sendProgress(content: string): void {
-    this.news.push({ text: content, step: true, at: this.now() })
+  sendProgress(content: string, task?: string): void {
+    this.news.push({ text: content, step: true, at: this.now(), task })
     this.keep(content)
     if (this.newsCall && !this.held) this.answerNews(this.newsCall.id)
+  }
+
+  /** Drops the steps not told yet of a task that ended or was stopped
+   *  (#3476, live-25cfd3e1: 8, 14 and 18 held steps replayed up to 45 s
+   *  late): its result or the stop says where it stands. Returns how many. */
+  dropSteps(task: string): number {
+    const before = this.news.length
+    this.news = this.news.filter((n) => !(n.step && n.task === task))
+    return before - this.news.length
   }
 
   /** The person speaks (#3510, Anis 12-18: "she gives priority to me"):
    *  while held, no result or news reaches the voice, so it answers the
    *  person instead of the agent's steps. On release everything held goes
-   *  at once; the count of what was held comes back for the log. */
-  hold(on: boolean): { steps: number; other: number } {
-    const counts = { steps: this.news.filter((n) => n.step).length, other: this.news.filter((n) => !n.step).length + this.heldResults.length }
+   *  at once, but of each task's steps only the newest: the older ones are
+   *  stale by then (#3476). The counts come back for the log. */
+  hold(on: boolean): { steps: number; other: number; dropped: number } {
+    const counts = { steps: this.news.filter((n) => n.step).length, other: this.news.filter((n) => !n.step).length + this.heldResults.length, dropped: 0 }
     if (on === this.held) return counts
     this.held = on
     this.heldCalls = on ? new Set(this.calls) : new Set()
     if (on) return counts
+    const newest = new Map<string | undefined, object>()
+    for (const n of this.news) if (n.step) newest.set(n.task, n)
+    const kept = this.news.filter((n) => !n.step || newest.get(n.task) === n)
+    counts.dropped = this.news.length - kept.length
+    counts.steps -= counts.dropped
+    this.news = kept
     for (const r of this.heldResults.splice(0)) this.sendResult(r.callId, r.content)
     if (this.newsCall && this.news.length) this.answerNews(this.newsCall.id)
     return counts

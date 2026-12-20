@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
 import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HELD_NEWS, NOT_A_SCREEN_ACTION } from "../src/voice/live/gemini-live"
-import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, LiveSession, onlyClaims, type OrbSocket } from "../src/voice/live/session"
+import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, LiveSession, onlyClaims, STOPPED_RESULT, STOPPED_SAID, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -726,6 +726,82 @@ describe("a Gemini live talk", () => {
     it("offers the screen tool with a command, and tells the voice to use it for short screen commands", () => {
       expect(GEMINI_TOOL_RULES).toContain("call screen with the user's words")
     })
+  })
+
+  describe("#3476 live-25cfd3e1: \"stop\" cancels the running work at once", () => {
+    const talk = async () => {
+      let made!: FakeGemini
+      const asked: string[] = [], aborted: string[] = [], logs: string[] = []
+      const orb = new FakeOrb()
+      const s = new LiveSession(orb, {
+        gemini: GCFG, agent: "coder", usage: { record: () => {} } as any, log: (l) => logs.push(l),
+        // The work runs until it is aborted, as a long scroll does.
+        ask: (_a, m, signal) => new Promise<string>((_r, reject) => {
+          asked.push(m)
+          signal?.addEventListener("abort", () => { aborted.push(m); reject(new Error("aborted")) })
+        }),
+        instant: async () => null,
+        ws: (u, h) => (made = new FakeGemini(u, h)),
+      })
+      expect(await s.start()).toBe(true)
+      const result = (id: string) => made.of("function_result").find((e) => e.call_id === id)
+      const user = (text: string) => made.emit({ event_type: "output.transcript.delta", source: "user", transcription_type: "final", text })
+      made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Scroll slowly through the feed" } })
+      made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "Then read the top post" } })
+      await wait(20)
+      return { s, orb, made: () => made, asked, aborted, logs, result, user }
+    }
+
+    it("spoken: the running task is aborted, the queued one never starts, both calls are answered", async () => {
+      const t = await talk()
+      expect(t.asked).toHaveLength(1)
+      t.user("Stop, stop, stop.")
+      await wait(650)
+      expect(t.aborted).toEqual(["Scroll slowly through the feed"])
+      expect(t.asked).toHaveLength(1)
+      expect(t.result("c1")?.result).toBe(STOPPED_RESULT)
+      expect(t.result("c2")?.result).toBe(STOPPED_RESULT)
+      expect(t.orb.events).toContainEqual({ type: "flush" })
+      expect(t.logs.join("\n")).toMatch(/stop heard: task guard-\d+ by the short path stopped 2 task\(s\) \(c1, c2\) \d+ms after the last words/)
+      expect(t.logs.join("\n")).toMatch(/task c1 stopped by the person after \d+ms/)
+      t.made().emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+      await wait(10)
+      expect(t.result("n1")?.result).toContain(STOPPED_SAID)
+      t.s.stop("close_requested")
+    })
+
+    it("by Gemini's screen tool: answered at once, not after the task it stops", async () => {
+      const t = await talk()
+      t.made().emit({ event_type: "function_call", call_id: "s1", name: "screen", arguments: { command: "stop" } })
+      await wait(20)
+      expect(t.result("s1")?.result).toBe(STOPPED_SAID)
+      expect(t.aborted).toEqual(["Scroll slowly through the feed"])
+      expect(t.result("c1")?.result).toBe(STOPPED_RESULT)
+      t.s.stop("close_requested")
+    })
+  })
+
+  it("#3476: of each task's held steps only the newest goes on release; a stopped task's untold steps are dropped", async () => {
+    let made!: FakeGemini
+    const g = new GeminiLive(GCFG, {}, (u, h) => (made = new FakeGemini(u, h)))
+    await g.open()
+    g.hold(true)
+    for (const n of [1, 2, 3]) g.sendProgress(`Scroll step ${n}.`, "t1")
+    g.sendProgress("Read step 1.", "t2")
+    g.sendCommentary("Other news.")
+    expect(g.hold(false)).toEqual({ steps: 2, other: 1, dropped: 2 })
+    made.emit({ event_type: "function_call", call_id: "n1", name: "task_news", arguments: {} })
+    const said = made.of("function_result").find((e) => e.call_id === "n1")?.result
+    expect(said).toContain("Scroll step 3.")
+    expect(said).toContain("Read step 1.")
+    expect(said).toContain("Other news.")
+    expect(said).not.toContain("Scroll step 1.")
+    g.sendProgress("Read step 2.", "t2")
+    g.sendProgress("Scroll step 4.", "t1")
+    expect(g.dropSteps("t2")).toBe(1)
+    made.emit({ event_type: "function_call", call_id: "n2", name: "task_news", arguments: {} })
+    expect(made.of("function_result").find((e) => e.call_id === "n2")?.result).not.toContain("Read step 2.")
+    g.close()
   })
 
   it("#3476: a finished answer goes back at once while Gemini is still talking, not after a 60 s hold", async () => {

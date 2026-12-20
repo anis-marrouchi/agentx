@@ -15,7 +15,7 @@ import { HELPER } from "@/computer-use/screen"
 import { LiveTeach, closesByKeys, leavesApp, teachSystemPrompt, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { actWith, helperAct, openApp, readScreenView } from "@/voice/live-teach-screen"
 import { scrollChecked } from "@/computer-use/act"
-import { macWindowVerb } from "@/computer-use/apps"
+import { macAppBehind, macWindowVerb } from "@/computer-use/apps"
 import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp } from "@/voice/safety"
@@ -26,6 +26,8 @@ import { talkSpeaker, type VoiceSettings } from "@/voice/agent-voice"
 import { DEFAULT_LISTENER } from "@/voice/talk"
 
 const run = promisify(execFile)
+/** AgentX's own app (the orb and the Hub window), as the front app's name. */
+const AGENTX_APP = /^agentx$/i
 /** Budget for the per-turn decision; Jev answers in about half a second. */
 const DECIDE_MS = 2_500
 /** Held overlays are pinged this often, well inside the helper's idle timeout. */
@@ -63,6 +65,9 @@ export interface PresenceHostDeps {
   /** Minimizes, closes or makes full screen the named app's front window,
    *  checked (#3476). Null when it worked, else why not. */
   windowVerb?: (app: string, verb: WindowVerb) => Promise<string | null>
+  /** The app behind `skip` (front to back), for a window command said while
+   *  AgentX's orb is in front (#3476, live-25cfd3e1). */
+  appBehind?: (skip: string) => Promise<string | null>
   /** The agentx_computer tool's click and type, with all its checks, for
    *  the person's own spoken "click Send" / "type hello" (#3476). Any
    *  refusal (several matches, a risky button, nothing found) sends the
@@ -205,7 +210,18 @@ export class PresenceHost {
     // No "Scrolling" chip: it would show up as the page moving.
     const quietAct = this.deps.screen?.act ?? actWith(undefined, true)
     const excluded = this.deps.voiceSettings?.().excludedApps
-    const front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
+    let front = await (this.deps.frontmostApp ?? helperFrontmostApp)()
+    // A window command acts on the app named, else the one in front; with
+    // AgentX itself in front (the orb took the focus), the app behind it.
+    if (cmd.kind === "window") {
+      if (cmd.app) front = cmd.app
+      else if (front && AGENTX_APP.test(front)) {
+        const behind = await (this.deps.appBehind ?? macAppBehind)(front)
+        this.log(`[presence] ${agentId} instant ${cmd.what}: ${front} is in front, so the app behind it (${behind ?? "none found"})`)
+        if (!behind) return { error: "no window behind the AgentX orb was found", ms: Date.now() - t0 }
+        front = behind
+      }
+    }
     // No instant command reads the screen, so the front app is its only
     // check: unknown is a no, as in the computer API.
     if (front === null) {

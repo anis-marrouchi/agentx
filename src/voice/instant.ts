@@ -20,7 +20,7 @@ export type InstantCommand =
   | { kind: "panel"; step: "bigger" | "smaller" | "close"; what: string }
   /** The window in front (#3476): minimized, closed or made full screen,
    *  and checked it happened. */
-  | { kind: "window"; verb: WindowVerb; what: string }
+  | { kind: "window"; verb: WindowVerb; what: string; /** A named app's window, else the front app's. */ app?: string }
   /** "Type hello world" (#3476): the words go where the cursor is, as said. */
   | { kind: "type"; text: string; what: string }
   /** "Click Send" (#3476): the one control that reads it, by the computer
@@ -30,7 +30,7 @@ export type InstantCommand =
 export type WindowVerb = "minimize" | "close" | "fullscreen"
 
 /** Politeness and fillers that do not change the command. */
-const FILLER = /(?<=^|\s)(please|now|just|uh|um|again|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
+const FILLER = /(?<=^|\s)(please|now|just|uh|um|again|also|slowly|slightly|gently|a little bit|a bit|a little|for me|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci|un peu|encore|من فضلك|عافاك|لو سمحت|شوية|شويا|توا|دابا)(?=\s|$)/giu
 
 function clean(text: string): string {
   return text.toLowerCase().replace(/[\u2019`]/g, "'")
@@ -46,7 +46,10 @@ function clean(text: string): string {
 /** A spoken lead-in and tail around the command itself. Acknowledgements
  *  and "let's" before it, hedges after it: "Okay, great. Okay, let's
  *  minimize this window probably." (#3476, live-4713c99f). */
-const LEAD_IN = /^(?:(?:so|okay|ok|great|good|alright|all right|yes|yeah|well|perfect|nice|cool|thanks|thank you|and|then|d'accord|bon|bien|parfait)\s+)*(?:(?:i want you to|i'd like you to|i need you to|can you|could you|would you|will you|let's|let us|go ahead and)\s+)?/u
+const ACK = "so|okay|ok|fine|great|good|alright|all right|yes|yeah|well|perfect|nice|cool|beautiful|thanks|thank you|and|then|d'accord|bon|bien|parfait"
+const LEAD_IN = new RegExp(`^(?:(?:${ACK})\\s+)*(?:(?:i want you to|i'd like you to|i need you to|can you|could you|would you|will you|let's|let us|go ahead and)\\s+)?`, "u")
+/** A clause that only acknowledges ("Fine", "okay"): no command, nor a different one. */
+const ACK_ONLY = new RegExp(`^(?:(?:${ACK})\\s*)*$`, "u")
 const TAIL = /\s+(?:(?:that )?i(?:'ve| have)(?: got)? open(?: in front of me)?|in front of me|probably|maybe|perhaps|i think|i guess|then|too|as well|if you can|if you could|right away)$/u
 
 /** One whole request: any of the phrasings, nothing before or after. */
@@ -70,8 +73,9 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("(reload|refresh)( the page)?", "(actualise|recharge|rafraîchis)( la page)?", "حدث الصفحة", "عاود حمل", "ريفريش"), keys: "cmd+r", what: "reload" },
   { re: whole("zoom in", "zoome", "agrandis", "zoom avant", "كبر", "كبّر", "زوم"), keys: "cmd+=", what: "zoom in" },
   { re: whole("zoom out", "dézoome", "rétrécis", "zoom arrière", "صغر", "صغّر"), keys: "cmd+-", what: "zoom out" },
-  { re: whole("(go to )?(the )?top( of the page)?", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
-  { re: whole("(go to )?(the )?bottom( of the page)?", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
+  // "scroll back on top" (#3476, live-25cfd3e1).
+  { re: whole("(go to )?(the )?top( of the page)?", "((scroll|go) )?(back )?(up )?(on|to) (the )?top( of the page)?( back)?", "(tout )?en haut", "remonte tout en haut", "لفوق", "الفوق"), keys: "cmd+up", what: "top of the page" },
+  { re: whole("(go to )?(the )?bottom( of the page)?", "((scroll|go) )?(down )?(to|on) (the )?bottom( of the page)?", "(tout )?en bas", "لتحت"), keys: "cmd+down", what: "bottom of the page" },
   // Game moves (Skydive 2048, #3476): a whole "press left" is one arrow key at once, with no agent turn per move.
   // A bare "left" is not one: the verb or the word "arrow" says it is a key.
   // "move up" and "move down" stay scrolls (SCROLL below), so "move" is a key verb only sideways.
@@ -81,9 +85,12 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   })),
 ]
 
+/** "scroll on the X down" (#3476, live-25cfd3e1): the scroll goes over the
+ *  window in front, so the page or app named is only heard. */
+const ON = "( on (the )?[\\p{L}\\d.-]+( page| app| window| site| tab)?)?"
 const SCROLL: Array<{ re: RegExp; dir: "up" | "down" }> = [
-  { re: whole("(scroll|page|move) down( \\d+)?( lines)?", "scroll", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
-  { re: whole("(scroll|page|move) up( \\d+)?( lines)?", "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
+  { re: whole(`(scroll|page|move)${ON} down( \\d+)?( lines)?${ON}`, "scroll", "descends", "défile( vers le bas)?", "fais défiler( vers le bas)?", "plus bas", "(انزل|إنزل|هبط|اهبط|نزل)( لتحت)?"), dir: "down" },
+  { re: whole(`(scroll|page|move)${ON} (up|back( up)?)( \\d+)?( lines)?${ON}`, "monte", "remonte", "défile vers le haut", "fais défiler vers le haut", "plus haut", "(اطلع|طلع|اصعد)( لفوق)?"), dir: "up" },
 ]
 
 /** "Make it bigger" while a text panel is up (#3415). "Zoom in" and its
@@ -159,17 +166,58 @@ const looksLikeAddress = (t: string) => /^https?:\/\//i.test(t) || /^[a-z0-9-]+(
 export function instantCommand(text: string, app: (name: string) => string | null = findApp): InstantCommand | null {
   const typed = typeCommand(text)
   if (typed) return { kind: "type", text: typed.text, what: `type "${typed.text}"` }
+  const small = SMALL.test(text)
+  const cmd = oneCommand(text, app, small)
+  if (cmd) return cmd
+  // Said in clauses (#3476, live-25cfd3e1): "Fine, okay, scroll on the X
+  // down, scroll down. Slowly" or "Stop, stop, stop." Clauses that only
+  // acknowledge drop out, a repeated one counts once; the rest must all be
+  // the same kind of command, and the last one wins (the person corrected
+  // or repeated it). Mixed commands ("scroll down, click Buy") are the planner's.
+  const parts = [...new Set(text.split(/[.!?,;:،؟…]+(?=\s|$)/u).map((p) => p.trim()).filter((p) => { const c = clean(p); return c && !ACK_ONLY.test(c) }).map((p) => p.toLowerCase()))]
+  if (parts.length < 1 || parts.length > MAX_CLAUSES) return null
+  let last: InstantCommand | null = null
+  for (const p of parts) {
+    const c = oneCommand(p, app, small)
+    if (!c || (last && !sameKind(last, c))) return null
+    last = c
+  }
+  return last
+}
+
+/** Most clauses one spoken command is read from. */
+const MAX_CLAUSES = 4
+const sameKind = (a: InstantCommand, b: InstantCommand): boolean =>
+  a.kind === b.kind && (a.kind !== "window" || (b.kind === "window" && a.verb === b.verb && a.app === b.app))
+
+/** "a little bit", "slowly": a short scroll. Read before the words are cleaned. */
+const SMALL = /\b(?:little|bit|slowly|slightly|gently)\b|un peu|شوية|شويا/iu
+/** Lines a scroll moves when no number is said, and when it is "a little". */
+const SCROLL_LINES = 8
+const SMALL_SCROLL_LINES = 3
+
+/** "minimize also the Telegram window" (#3476, live-25cfd3e1): an
+ *  installed app named by the person. Close still needs the word "window". */
+const NAMED_WINDOW = /^(minimi[sz]e|close|réduis|ferme)\s+(?:the |my |la fenêtre (?:de |d')?)?(.+?)(?:\s+(window|app|fenêtre))?$/u
+
+function oneCommand(text: string, app: (name: string) => string | null, small: boolean): InstantCommand | null {
   const said = clean(text)
   if (!said || said.split(" ").length > 6) return null
   if (STOPS.test(said)) return { kind: "stop" }
   for (const k of KEYS) if (k.re.test(said)) return { kind: "key", keys: k.keys, what: k.what }
   for (const p of PANEL) if (p.re.test(said)) return { kind: "panel", step: p.step, what: p.step === "close" ? "close the panel" : `make it ${p.step}` }
   for (const w of WINDOW) if (w.re.test(said)) return { kind: "window", verb: w.verb, what: w.what }
+  const nw = NAMED_WINDOW.exec(said)
+  if (nw && (nw[3] || !/^(?:close|ferme)$/.test(nw[1]))) {
+    const name = app(nw[2])
+    const verb: WindowVerb = /^(?:close|ferme)$/.test(nw[1]) ? "close" : "minimize"
+    if (name) return { kind: "window", verb, app: name, what: `${verb} the ${name} window` }
+  }
   for (const s of SCROLL) {
     const m = s.re.exec(said)
     if (m) {
       const n = Number.parseInt(/\d+/.exec(said)?.[0] ?? "", 10)
-      const lines = Number.isFinite(n) ? Math.min(n, 50) : 8
+      const lines = Number.isFinite(n) ? Math.min(n, 50) : small ? SMALL_SCROLL_LINES : SCROLL_LINES
       return { kind: "scroll", text: `${s.dir} ${lines}`, what: `scroll ${s.dir}` }
     }
   }

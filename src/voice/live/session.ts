@@ -173,7 +173,12 @@ export const GUARD_RESULT_PREFIX = "(The result of the check you said you were d
 /** The voice hands over words the guard already handed over (#3568): the
  *  answer to its call, instead of a second run. */
 export const ALREADY_RUNNING = "This was already handed over and is running now; its result comes as soon as it is ready. Do not hand it over again."
-export const ALREADY_ANSWERED = "This was already handed over and done; its result was sent to you. Say it only if you have not yet: "
+/** What the person hears when their "stop" cancelled the running work (#3476). */
+export const STOPPED_SAID = "Stopped: the running work was cancelled."
+/** The answer of a hand_over call whose work the person stopped. */
+export const STOPPED_RESULT = "The user stopped this work and it was cancelled. Do not start it again unless they ask."
+const isStop = (words: string): boolean => instantCommand(words)?.kind === "stop"
+export const ALREADY_ANSWERED ="This was already handed over and done; its result was sent to you. Say it only if you have not yet: "
 
 /** A short line that only narrates a step, no result in it: "Okay,
  *  double-clicking banana...", "Still clicking on that word..." (#3533:
@@ -255,6 +260,8 @@ export class LiveSession {
   private lastAudioAt = 0
   private flushed = false
   private tasks = new Map<string, AbortController>()
+  /** Tasks the person stopped (#3476): they end saying nothing. */
+  private stopped = new Set<string>()
   /** Called when a task leaves or the talk ends (#3590: tell_run waits on it). */
   private onTaskGone = new Set<() => void>()
   private ended = false
@@ -402,6 +409,11 @@ export class LiveSession {
         this.clearClaim()
         // The voice took the words: the short path must not do them again.
         this.dropQuick()
+        // "Stop" handed over: the running work is cancelled now, never queued behind it.
+        if ([words, t.summary].some(isStop) && this.liveTasks()) {
+          this.toQwen(t.id, this.stopWork(t.id, "the hand-over", words), true)
+          return
+        }
         // The guard already handed these words over: answer from its task.
         const dup = this.guarded
         if (dup) {
@@ -539,6 +551,7 @@ export class LiveSession {
     this.guarded = { id }
     this.handed++
     this.dropQuick()
+    if (isStop(words) && this.liveTasks()) { this.toQwen(id, this.stopWork(id, "the claim guard", words), true); return }
     this.d.log(unchecked
       ? `[voice-live] ${this.id} unconfirmed claim: the voice stated "${clipLog(said)}" with nothing handed over or told: task ${id} handed over by the session: ${clipLog(words)}`
       : `[voice-live] ${this.id} voice said "${clipLog(said)}" and handed nothing over: task ${id} handed over by the session: ${clipLog(words)}`)
@@ -570,7 +583,18 @@ export class LiveSession {
     const words = this.quick.replace(/\s+/g, " ").trim()
     if (this.ended || this.guarded || !words) return
     const cmd = instantCommand(words)
-    if (!cmd || cmd.kind === "stop") return
+    if (!cmd) return
+    if (cmd.kind === "stop") {
+      // Nothing running: the voice itself stops talking.
+      if (!this.liveTasks()) return
+      this.quick = ""
+      this.ask = ""; this.reply = ""; this.replyOpen = false
+      this.clearGuard()
+      const id = `${GUARD_TASK}${++this.guardNo}`
+      this.handed++
+      this.toQwen(id, this.stopWork(id, "the short path", words), true)
+      return
+    }
     const wait = careful(cmd) ? CAREFUL_QUICK_MS - (this.now() - this.lastHeardAt) : 0
     if (wait > 0) { this.quickTimer = setTimeout(() => this.quickCheck(), wait); return }
     this.quick = ""
@@ -640,7 +664,7 @@ export class LiveSession {
     if (!("hold" in this.q)) return
     const n = this.q.hold(false)
     for (const done of this.heldDone.splice(0)) done(true)
-    if (n.steps || n.other) this.d.log(`[voice-live] ${this.id} held ${n.steps} step(s) and ${n.other} other update(s) ${held}ms while the person spoke (${answered}), now sent`)
+    if (n.steps || n.other || n.dropped) this.d.log(`[voice-live] ${this.id} held ${n.steps} step(s) and ${n.other} other update(s) ${held}ms while the person spoke (${answered}), now sent; ${n.dropped} older step(s) dropped`)
   }
 
   /** "Scroll down", "next tab": the words already say what to press, so
@@ -679,6 +703,15 @@ export class LiveSession {
    *  voice says "done" when it is. Words the session already acts on
    *  (the quick path, the guard) are answered from that task, never run twice. */
   private async screenTool(command: string): Promise<string> {
+    // "Stop" is never answered from the task it stops.
+    if (isStop(command) && this.liveTasks()) {
+      const id = `screen-${++this.guardNo}`
+      this.handed++
+      const said = this.stopWork(id, "Gemini's screen call", command)
+      this.guarded = { id, answer: said, byTool: true }
+      this.told = true
+      return said
+    }
     const dup = this.guarded
     if (dup) {
       dup.byTool = true
@@ -719,6 +752,39 @@ export class LiveSession {
     this.flushed = true; this.playsUntil = at; this.text({ type: "flush" })
   }
 
+  /** How many tasks run or wait that the person has not stopped. */
+  private liveTasks(): number {
+    let n = 0
+    for (const t of this.tasks.keys()) if (!this.stopped.has(t)) n++
+    return n
+  }
+
+  /** The person said "stop" (#3476, live-25cfd3e1: guard-4 waited 2945 ms
+   *  behind guard-3 and the scroll went on): every task, running or
+   *  queued, is aborted now; their untold parts and steps are dropped and
+   *  the voice's audio is cut. A hand_over call still gets its answer.
+   *  Returns what the person hears. */
+  private stopWork(id: string, by: string, words: string): string {
+    const ids = [...this.tasks.keys()].filter((t) => !this.stopped.has(t))
+    for (const t of ids) { this.stopped.add(t); this.tasks.get(t)!.abort() }
+    const gone = new Set(ids)
+    let parts = 0
+    this.parts = this.parts.filter((p) => {
+      if (!gone.has(p.task)) return true
+      // A hand_over call's answer still goes, as the stop.
+      if (p.asResult && !p.task.startsWith(GUARD_TASK)) { p.content = STOPPED_RESULT; return true }
+      parts++
+      p.done?.(false)
+      return false
+    })
+    let steps = 0
+    if ("dropSteps" in this.q) for (const t of ids) steps += this.q.dropSteps(t)
+    this.flushed = true; this.playsUntil = this.now(); this.text({ type: "flush" })
+    this.guarded = { id, answer: STOPPED_SAID }
+    this.d.log(`[voice-live] ${this.id} stop heard: task ${id} by ${by} stopped ${ids.length} task(s) (${ids.join(", ")}) ${this.now() - this.lastHeardAt}ms after the last words, dropped ${parts} part(s) and ${steps} step(s): ${clipLog(words)}`)
+    return STOPPED_SAID
+  }
+
   /** A task handed over: counted at once, run after the ones before it. */
   private queueTask(id: string, message: string): void {
     const ac = new AbortController()
@@ -756,7 +822,15 @@ export class LiveSession {
       if (first) { first = false; firstSentAt = clock() }
     }
     let outcome: string
-    if (ac.signal.aborted) { this.tasks.delete(id); this.taskGone(); return }
+    const stopped = () => this.stopped.has(id)
+    // A hand_over call is answered even when its work never started.
+    const sayStopped = () => { if (first && !id.startsWith(GUARD_TASK) && !this.ended) this.toQwen(id, STOPPED_RESULT, true) }
+    if (ac.signal.aborted) {
+      if (stopped()) { sayStopped(); await this.outbox; this.stopped.delete(id); this.d.log(`[voice-live] ${this.id} task ${id} stopped by the person before it started`) }
+      this.tasks.delete(id); this.taskGone()
+      this.text({ type: "working", tasks: this.tasks.size })
+      return
+    }
     // The talk is over: the answer reaches the owner another way (#3076).
     const handOn = (text: string): void => {
       try { this.d.deliver?.(this.d.agent, text) } catch (e: any) {
@@ -771,7 +845,7 @@ export class LiveSession {
       const answer = this.d.askStream
         ? await this.d.askStream(this.d.agent, message, {
           onText: (delta) => {
-            if (!delta || this.detached) return
+            if (!delta || this.detached || stopped()) return
             streamed = true
             if (!firstTextAt) firstTextAt = clock()
             pending += delta
@@ -781,7 +855,7 @@ export class LiveSession {
             if (first && !whole) send(false)
           },
           // A tool call is a pause in the text: what came before it goes now.
-          onTool: () => { if (!this.detached && !whole) send(true) },
+          onTool: () => { if (!this.detached && !whole && !stopped()) send(true) },
           // Gemini hears each step as it lands (#3476): see progress().
           ...(whole ? { onProgress: (p: WorkProgress) => this.progress(id, startedAt, p) } : {}),
         }, ac.signal)
@@ -789,6 +863,10 @@ export class LiveSession {
       if (this.detached) {
         handOn(answer.trim() || "The agent finished the work from your voice talk but gave no answer.")
         outcome = `answered in ${clock() - startedAt}ms after the talk ended, delivered`
+      } else if (stopped()) {
+        // It ended anyway: the person stopped it, so its answer is not told.
+        sayStopped()
+        outcome = `stopped by the person after ${clock() - startedAt}ms`
       } else {
         if (!streamed) pending = answer
         if (!firstTextAt && pending.trim()) firstTextAt = clock()
@@ -800,15 +878,20 @@ export class LiveSession {
     } catch (e: any) {
       // It failed: a later hand-over of the same words is a real retry.
       if (this.guarded?.id === id) this.guarded = null
-      const why = ac.signal.aborted
-        ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
-        : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
-      if (this.detached) handOn(ac.signal.aborted
-        ? "The work from your voice talk did not finish in time, so it was stopped. Ask again if you still need it."
-        : `The work from your voice talk failed (${String(e?.message ?? e).slice(0, 200)}).`)
-      else if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
-      // Aborted with the talk over: stopped by the end, not by the limit.
-      outcome = `${ac.signal.aborted ? (this.ended && !this.detached ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
+      if (stopped()) {
+        sayStopped()
+        outcome = `stopped by the person after ${clock() - startedAt}ms`
+      } else {
+        const why = ac.signal.aborted
+          ? "The agent did not finish in time, so this task was stopped. Tell the user it did not work and that they can ask again."
+          : `The agent's run failed (${String(e?.message ?? e).slice(0, 200)}). Tell the user it did not work.`
+        if (this.detached) handOn(ac.signal.aborted
+          ? "The work from your voice talk did not finish in time, so it was stopped. Ask again if you still need it."
+          : `The work from your voice talk failed (${String(e?.message ?? e).slice(0, 200)}).`)
+        else if (!this.ended) this.toQwen(id, first ? why : MORE_PREFIX + why, first)
+        // Aborted with the talk over: stopped by the end, not by the limit.
+        outcome = `${ac.signal.aborted ? (this.ended && !this.detached ? "stopped, talk ended" : "timed out") : "failed"} after ${clock() - startedAt}ms`
+      }
     } finally {
       clearTimeout(limit)
       unwheel()
@@ -820,6 +903,7 @@ export class LiveSession {
       `first text ${ms(firstTextAt)}, first part sent ${ms(firstSentAt)}${wheelTimings(wordsAt, wheelAt)}`)
     await this.outbox
     this.tasks.delete(id)
+    this.stopped.delete(id)
     this.taskGone()
     this.text({ type: "working", tasks: this.tasks.size })
   }
@@ -835,13 +919,13 @@ export class LiveSession {
    *  hears on its next task_news call and says in its own time, so it cuts
    *  no sentence. Each step is logged with its time since the task started. */
   private progress(task: string, startedAt: number, p: WorkProgress): void {
-    if (this.ended || this.detached || !this.tasks.has(task)) return
+    if (this.ended || this.detached || !this.tasks.has(task) || this.stopped.has(task)) return
     this.d.log(`[voice-live] ${this.id} task ${task} step +${this.now() - startedAt}ms: ${progressLog(p)}`)
     // A step that went fine with nothing found is news only to the log, as
     // on Claude voice: the next step says the work moved on (#3481 review).
     // What it found (#3565) or a screen action's safe result is said.
     if (p.kind === "done" && !p.failed && !p.said && !p.found) return
-    if ("sendProgress" in this.q) this.q.sendProgress(progressNews(p))
+    if ("sendProgress" in this.q) this.q.sendProgress(progressNews(p), task)
   }
 
   /** The voice's question or instruction for the running work (#3565,
