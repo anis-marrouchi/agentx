@@ -427,7 +427,36 @@ describe("a live talk", () => {
     expect(logs.some((l) => /task d12 answered in 0ms .*handed over 6300ms after the last words/.test(l))).toBe(true)
     now += 2_100
     qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
-    expect(logs.at(-1)).toMatch(/task d12 voiced 2100ms after its part was sent/)
+    // A sound is no proof the result was said (#3620): only its words are.
+    expect(logs.at(-1)).toMatch(/task d12: the voice started 2100ms after its part was sent/)
+    qwen.emit({ type: "session.output_transcript.delta", delta: "Still checking. " })
+    expect(logs.some((l) => / voiced /.test(l))).toBe(false)
+    now += 400
+    qwen.emit({ type: "session.output_transcript.delta", delta: "It's done." })
+    expect(logs.at(-1)).toMatch(/task d12 voiced 2500ms after its part was sent/)
+  })
+
+  it("#3620: a result the voice never says is logged as never voiced when the talk ends", async () => {
+    let now = 1_000
+    const logs: string[] = []
+    let qwen!: FakeQwen
+    const s = new LiveSession(new FakeOrb(), {
+      qwen: QCFG, agent: "coder", usage: usage(), log: (l) => logs.push(l), now: () => now,
+      ask: async () => "AgentX 0.466.0 is deployed on the Mac.",
+      ws: (url, headers) => (qwen = new FakeQwen(url, headers, "ok")),
+    })
+    await s.start()
+    qwen.emit({ type: "session.input_transcript.delta", delta: "what version is deployed" })
+    now += 1_000
+    qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "s" })
+    await new Promise((r) => setTimeout(r, 20))
+    now += 500
+    qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+    qwen.emit({ type: "session.output_transcript.delta", delta: "Still looking into the version details for AgentX." })
+    expect(logs.some((l) => /task d1 voiced/.test(l))).toBe(false)
+    now += 1_000
+    s.stop("test")
+    expect(logs.some((l) => /task d1 never voiced: sent 1500ms before the end/.test(l))).toBe(true)
   })
 
   it("a long answer is cut for the voice", async () => {

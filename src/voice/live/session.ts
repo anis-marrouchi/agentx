@@ -241,6 +241,27 @@ const LOG_WORDS_MAX = 300
 export const wheelTimings = (wordsAt: number, wheelAt: number): string =>
   !wheelAt ? "" : wordsAt ? `, wheel turned ${wheelAt - wordsAt}ms after the last words` : ", wheel turned"
 
+/** Parts kept for the voiced log (#3620). */
+const UNVOICED_KEPT = 20
+const COMMON = new Set(["that", "this", "with", "from", "have", "were", "will", "your", "what", "they", "there", "their", "about", "into", "been", "then", "than", "them", "just", "also", "result", "work"])
+
+/** The words that mark a part as said: four letters or more, or a number (#3620). */
+export function keyWords(text: string): Set<string> {
+  const all = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+  const key = all.filter((w) => /\d/.test(w) || (w.length >= 4 && !COMMON.has(w)))
+  return new Set(key.length ? key : all)
+}
+
+/** The voice said the part: three of its key words (all, when it has fewer)
+ *  are in the voice's words. A guess by words, not by meaning. */
+export function voices(part: Set<string>, said: string): boolean {
+  if (!part.size) return true
+  const heard = keyWords(said)
+  let n = 0
+  for (const w of part) if (heard.has(w) && ++n >= Math.min(3, part.size)) return true
+  return false
+}
+
 const clipLog = (s: string): string => {
   const t = s.replace(/\s+/g, " ").trim()
   return t.length > LOG_WORDS_MAX ? t.slice(0, LOG_WORDS_MAX - 1) + "…" : t
@@ -334,8 +355,9 @@ export class LiveSession {
   private holdTimer: ReturnType<typeof setTimeout> | null = null
   /** Relayed calls sent while held: told only once the hold ends (#2854). */
   private heldDone: Array<(sent: boolean) => void> = []
-  /** Results sent and not yet voiced, for the latency log. */
-  private unvoiced: Array<{ task: string; sentAt: number }> = []
+  /** Parts sent and not yet voiced, for the latency log: voiced only when the
+   *  voice's words carry the part's words, not when it next makes a sound (#3620). */
+  private unvoiced: Array<{ task: string; sentAt: number; words: Set<string>; said: string; started?: boolean }> = []
   private readonly now: () => number
   /** Stops hearing the owner's other runs (#3565). */
   private unOtherRuns: (() => void) | null = null
@@ -395,6 +417,7 @@ export class LiveSession {
         // The voice talking over the person mid-command does not cut their words (live-4713c99f).
         if (this.now() - this.lastHeardAt >= HEARING_MS) this.quickReset = true
         this.said += words
+        this.voicedCheck(words)
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
         this.armGuard()
@@ -1066,7 +1089,8 @@ export class LiveSession {
         for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
         this.told = true
         this.partSentAt = this.now()
-        this.unvoiced.push({ task: p.task, sentAt: this.partSentAt })
+        this.unvoiced.push({ task: p.task, sentAt: this.partSentAt, words: keyWords(content), said: "" })
+        if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)
       }
     } finally {
       this.draining = false
@@ -1104,11 +1128,28 @@ export class LiveSession {
 
   /** The voice starts saying something: log how long the person waited. */
   private voiceStarts(at: number): void {
-    const sent = this.unvoiced.shift()
-    // The last hop of the chain: from the end of the person's speech to the voice telling the result.
-    if (sent) this.d.log(`[voice-live] ${this.id} task ${sent.task} voiced ${at - sent.sentAt}ms after its part was sent` +
-      (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
-    else if (this.lastHeardAt > this.lastAudioAt) this.d.log(`[voice-live] ${this.id} voice answered ${at - this.lastHeardAt}ms after the last words heard`)
+    const sent = this.unvoiced.find((u) => !u.started)
+    // The voice made a sound after a part went: not yet proof it said it (#3620).
+    if (sent) {
+      sent.started = true
+      this.d.log(`[voice-live] ${this.id} task ${sent.task}: the voice started ${at - sent.sentAt}ms after its part was sent` +
+        (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
+    } else if (this.lastHeardAt > this.lastAudioAt) this.d.log(`[voice-live] ${this.id} voice answered ${at - this.lastHeardAt}ms after the last words heard`)
+  }
+
+  /** The voice's words carry a sent part's words: that part is voiced. The
+   *  last hop of the chain, from the end of the person's speech to the voice
+   *  telling the result (#3476); "voiced" only when said, never on a sound (#3620). */
+  private voicedCheck(words: string): void {
+    const at = this.now()
+    for (let i = 0; i < this.unvoiced.length; i++) {
+      const u = this.unvoiced[i]!
+      u.said += ` ${words}`
+      if (!voices(u.words, u.said)) continue
+      this.unvoiced.splice(i--, 1)
+      this.d.log(`[voice-live] ${this.id} task ${u.task} voiced ${at - u.sentAt}ms after its part was sent` +
+        (this.lastHeardAt ? `, ${at - this.lastHeardAt}ms after the last words heard` : ""))
+    }
   }
 
   /** Logs the finished exchange and writes it to the chat, when the person
@@ -1181,6 +1222,8 @@ export class LiveSession {
     } catch (e: any) {
       this.d.log(`[voice-live] ${this.id} usage not saved: ${e?.message ?? e}`)
     }
+    // A result the voice never said is a fault to see in the log (#3620).
+    for (const u of this.unvoiced.splice(0)) this.d.log(`[voice-live] ${this.id} task ${u.task} never voiced: sent ${now - u.sentAt}ms before the end`)
     this.d.log(`[voice-live] ${this.id} ended: ${reason}, ${this.seconds} s of audio`)
   }
 

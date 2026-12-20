@@ -43,6 +43,9 @@ export class GeminiLiveError extends Error {
 /** What the voice is told on top of the talk's own instructions. */
 export const GEMINI_TOOL_RULES =
   "To hand a task over, call hand_over with the user's request in full; its result comes back as the call's answer. " +
+  "When hand_over answers that the work is still running, call task_news at once and keep calling it until a result comes: " +
+  "an update that says \"Result of\" is the work's result, so tell the user what it says right away, in your own words. " +
+  "Say that you are still waiting or checking at most once per task; after that say nothing about it until its result comes. " +
   "When you told the user something is still running, or after a pause, call task_news to hear what came in since. " +
   "For a short screen command (minimize or close the window, open or switch to an app, scroll, an arrow key, next tab), call screen with the user's words, " +
   "and say it is done only when its answer says so; when it answers that it is no quick screen action, call hand_over instead. " +
@@ -64,6 +67,18 @@ const SILENCE = Buffer.alloc(16_000 * 2 * KEEPALIVE_MS / 1000)
 /** Longest a task_news call waits for news before it answers "nothing yet"
  *  (the docs: keep calls under 15–20 s). */
 const NEWS_WAIT_MS = 12_000
+/** A hand_over call still open after this is answered "still running"
+ *  (#3620): Gemini dropped results that came 30 s (live-96f7f79e) and 52 s
+ *  (live-b3d686c8) after the call, and talked filler instead. The docs say
+ *  to keep calls under 15–20 s; this value is a margin under that, not measured.
+ *  The result then comes as a task_news answer. */
+export const HAND_OVER_ANSWER_MS = 8_000
+/** The early answer of a hand_over call whose work runs on (#3620). */
+export const STILL_RUNNING =
+  "Started; the work is still running. Do not say again that you are waiting or checking. " +
+  "Call task_news now: it answers with the result as soon as it is ready."
+/** A task_news answer with nothing new while handed-over work runs (#3620). */
+export const STILL_RUNNING_NEWS = "Nothing new yet; the work is still running. Say nothing about it to the user, and call task_news again."
 /** A task_news answer while the person has the floor (#3510). */
 export const HELD_NEWS = "The user is talking: answer them first. The agent's updates are kept for your next task_news call."
 /** Updates kept for the received tool (#3565), and how many it gives back. */
@@ -132,6 +147,11 @@ export class GeminiLive {
   private keepalive: ReturnType<typeof setInterval> | null = null
   /** hand_over calls not answered yet, by call id. */
   private calls = new Set<string>()
+  /** Each open hand_over call's timer to its early answer (#3620). */
+  private callTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** hand_over calls answered "still running", by call id, with their task:
+   *  their result comes as news (#3620). */
+  private running = new Map<string, string>()
   /** Words for the voice with no call to answer; task_news reads them.
    *  Steps of running work (#3476) are marked, so older ones can be summed up. */
   private news: Array<{ text: string; step?: boolean; at?: number; task?: string }> = []
@@ -215,9 +235,18 @@ export class GeminiLive {
 
   /** A task's result: the answer of its hand_over call, else news. */
   sendResult(callId: string, content: string): void {
+    const task = this.running.get(callId)
+    if (task != null) {
+      // Its call was answered "still running": the result is news, and a
+      // waiting task_news call takes it now (#3620).
+      this.running.delete(callId)
+      this.addNews(`Result of "${task}": ${content}`)
+      return
+    }
     if (!this.calls.has(callId)) { this.addNews(content); return }
     if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content }); return }
     this.calls.delete(callId)
+    this.clearCallTimer(callId)
     this.keep(`Result of the work: ${content}`)
     this.send({ event_type: "function_result", call_id: callId, name: "hand_over", is_error: false, result: content })
   }
@@ -400,8 +429,30 @@ export class GeminiLive {
     const a = typeof args === "string" ? parse(args) ?? { task: args } : (args ?? {}) as Record<string, unknown>
     const task = String((a as any).task ?? "").trim()
     this.calls.add(id)
+    const timer = setTimeout(() => this.answerRunning(id, task), HAND_OVER_ANSWER_MS)
+    timer.unref?.()
+    this.callTimers.set(id, timer)
     const d: Delegation = { id, summary: task, context: "" }
     this.on.delegation?.(d)
+  }
+
+  /** A hand_over call with no result yet is answered "still running", so
+   *  Gemini never waits on a call past its limit; the result comes as news
+   *  (#3620). A result held for the person (#3510) is no longer waiting. */
+  private answerRunning(id: string, task: string): void {
+    this.callTimers.delete(id)
+    if (!this.calls.has(id) || this.heldResults.some((r) => r.callId === id)) return
+    this.calls.delete(id)
+    this.heldCalls.delete(id)
+    this.running.set(id, task)
+    this.on.note?.(`hand_over call answered "still running" after ${HAND_OVER_ANSWER_MS}ms; its result comes as task_news`)
+    this.send({ event_type: "function_result", call_id: id, name: "hand_over", is_error: false, result: STILL_RUNNING })
+  }
+
+  private clearCallTimer(id: string): void {
+    const t = this.callTimers.get(id)
+    if (t) clearTimeout(t)
+    this.callTimers.delete(id)
   }
 
   /** Keeps one update for the received tool, with its time. */
@@ -428,7 +479,7 @@ export class GeminiLive {
     // The person has the floor: the news stays for the next call (#3510).
     const result = this.held
       ? HELD_NEWS
-      : this.news.length ? newsText(this.news.splice(0)) : "Nothing new yet."
+      : this.news.length ? newsText(this.news.splice(0)) : this.running.size ? STILL_RUNNING_NEWS : "Nothing new yet."
     this.send({ event_type: "function_result", call_id: id, name: "task_news", is_error: false, result })
   }
 
@@ -445,6 +496,8 @@ export class GeminiLive {
     this.keepalive = null
     if (this.newsCall) clearTimeout(this.newsCall.timer)
     this.newsCall = null
+    for (const t of this.callTimers.values()) clearTimeout(t)
+    this.callTimers.clear()
   }
 
   private finish(fallback: string): void {
