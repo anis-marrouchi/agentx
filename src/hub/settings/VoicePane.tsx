@@ -29,6 +29,8 @@ interface VoiceView {
     liveEngine: "classic" | "qwen" | "claude" | "gemini"
     /** The orb's words always shown, or only on hover (#3576). */
     orbTextAlways?: boolean
+    /** Gemini Live sees the front window (#3693). */
+    liveScreen?: boolean
     qwen: { workspace: string; region: "ap-southeast-1" | "cn-beijing"; model: string; keySet: boolean }
     jobs: Record<VoiceJob, JobChoice>
   }
@@ -72,6 +74,12 @@ export default function VoicePane() {
           <div data-mirage-shot="voice-talk">
           <SettingsGroup pane={PANE} row="talk">
             {job("live")}
+            {onGemini && g.liveScreen !== undefined && (
+              <SettingsRow
+                pane={PANE} row="vo-live-screen"
+                control={<Switch checked={g.liveScreen} disabled={off} aria-label={rowDef(PANE, "vo-live-screen").label} onCheckedChange={(liveScreen) => void save({ liveScreen })} />}
+              />
+            )}
             {g.liveEngine === "classic" && <>
               <SettingsRow pane={PANE} row="vo-classic-stt" control={
                 <Choice label={rowDef(PANE, "vo-classic-stt").label}
