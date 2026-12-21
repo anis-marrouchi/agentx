@@ -1441,7 +1441,15 @@ Say “stop” or press × to end
 
 The first line names the control of the current step ("this control" when it has no name), the second what you asked for. Between steps the pointer keeps the last two lines.
 
-A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit.
+A lesson stays in the app it started in, except when the agent opens a web page or a file itself: the lesson then goes on in the app that opened it. If you switch to another app, the agent asks you to bring it back and waits without doing anything else. After 45 seconds it ends. A lesson stops after 12 steps unless you set another limit, or after 40 when the agent does the steps itself (`act`).
+
+In `act` mode, one instruction can take many steps ("fill in this form", "play the game"). The agent looks at the screen, does one step, checks what that step changed, and only then goes on, until the goal is reached or you say "stop":
+
+- A step that changed nothing is not repeated: the rest of that plan is dropped and the agent looks for another way.
+- After three tries in a row that failed or changed nothing, it says so and stops.
+- When it reaches the step limit first, it says the task is not finished.
+
+Each step leaves one line in the daemon log, for example `[teach] 2026-01-05T10:00:00.000Z 3. effect: changed`. The other answers are `no change` and `unknown` (the screen could not be compared, or the key is one with nothing to see, such as ⌘C). A moving advert in the same window also counts as a change.
 
 A lesson also ends by itself when you have not done two steps in a row: the screen did not change and you said nothing. The agent says "I'll leave it there. Ask me to show you again whenever you like." and its pointer goes.
 
