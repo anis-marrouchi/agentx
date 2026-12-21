@@ -10,6 +10,7 @@ import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { DROPPED } from "../src/voice/instant-queue"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
+import { bridgeOf } from "../src/voice/live/late-results"
 import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, claudeVoiceWorkChat, liveCallOf, liveSessionFactory, talkModelOf, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { InstantQueue } from "../src/voice/instant-queue"
@@ -1585,7 +1586,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       talkModel: "claude-haiku-5-5",
       ask: async (_a, m, on, _sig, opts) => {
         asks.push({ m, model: opts?.model })
-        if (asks.length === 1) { on.onText("Sure, I'm on it. HANDOFF: list"); on.onText(" the open PRs"); return "" }
+        if (asks.length === 1) { on.onText("Sure, I'm on it. HANDOFF: About the PRs | list"); on.onText(" the open PRs"); return "" }
         on.onText("Yes."); return "Yes."
       },
       work: (_a, brief) => { briefs.push(brief); return new Promise((r) => { finish = r }) },
@@ -1594,18 +1595,19 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     talk(orb)
     await until(() => briefs.length === 1)
     expect(asks[0]).toEqual({ m: "what is on my list", model: "claude-haiku-5-5" })
-    expect(briefs).toEqual(["list the open PRs"])
+    expect(briefs).toEqual(["About the PRs | list the open PRs"])
     await until(() => said.length === 1)
     expect(said).toEqual(["Sure, I'm on it."])
     await until(() => logs.some((l) => l.includes("timings")))
     expect(logs.find((l) => l.includes("timings"))).toMatch(/handed work over \d+ ms/)
     finish("Three PRs are open. All green.")
-    await until(() => said.length === 3)
-    expect(said.slice(1)).toEqual(["Three PRs are open.", "All green."])
+    // Held until a pause, then said after its bridge (#3346).
+    await until(() => said.length === 4, 3_000)
+    expect(said.slice(1)).toEqual(["About the PRs:", "Three PRs are open.", "All green."])
     expect(logs.some((l) => l.includes("handed-over work done"))).toBe(true)
     talk(orb)
     await until(() => asks.length === 2)
-    expect(asks[1].m).toBe("[The work you handed over is done; the person was told its answer: Three PRs are open. All green.]\nwhat is on my list")
+    expect(asks[1].m).toBe("[Hand-over 1 is done; the person was told its answer: Three PRs are open. All green.]\nwhat is on my list")
     expect(asks[1].model).toBe("claude-haiku-5-5")
   })
 
@@ -1681,7 +1683,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       t.s.stop("close_requested")
     })
 
-    it("the owner's end keeps today's way: nothing is delivered", async () => {
+    it("the owner's end: work finishing after it goes to the chat and as a push (#3346)", async () => {
       const delivered: string[] = []
       const t = handing({ deliver: (_a, a) => delivered.push(a), idleEndMs: 10_000 })
       await t.s.start()
@@ -1689,9 +1691,158 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       await until(() => t.said.length === 1)
       t.orb.say(JSON.stringify({ type: "stop" }))
       t.finish("Three PRs are open.")
-      await new Promise((r) => setTimeout(r, 20))
-      expect(delivered).toEqual([])
+      await until(() => delivered.length === 1)
+      expect(delivered).toEqual(["Three PRs are open."])
+      expect(t.said).toEqual(["On it."])
       expect(t.orb.events.find((e) => e.type === "end")).toEqual({ type: "end", reason: "close_requested", fallback: false })
+    })
+  })
+
+  describe("late results wait for a pause and name their thread (#3346)", () => {
+    const late = (over: Partial<ClaudeVoiceDeps> & { answers?: string[] } = {}) => {
+      const asks: string[] = []
+      const delivered: string[] = []
+      let finish: (a: string) => void = () => {}
+      const answers = over.answers ?? ["On it. HANDOFF: About the PRs | list the open PRs", "Sure."]
+      const t = session({
+        talkModel: "claude-haiku-5-5",
+        ask: async (_a, m, on) => { asks.push(m); const a = answers[Math.min(asks.length, answers.length) - 1]; on.onText(a); return "" },
+        work: () => new Promise((r) => { finish = r }),
+        deliver: (_a, a, only) => delivered.push(`${only ?? "both"}: ${a}`),
+        latePauseMs: 0,
+        ...over,
+      })
+      return { ...t, asks, delivered, finish: (a: string) => finish(a) }
+    }
+
+    it("bridgeOf: a short name before | is the bridge; a pipe in a command or a long or odd one is not", () => {
+      expect(bridgeOf("About the deploy | check it")).toBe("About the deploy:")
+      expect(bridgeOf("À propos du déploiement | vérifie")).toBe("À propos du déploiement:")
+      expect(bridgeOf("ps aux | grep node")).toBeNull()
+      expect(bridgeOf("Check the logs | grep the errors")).toBe("Check the logs:")
+      expect(bridgeOf("Run ps; then | grep")).toBeNull()
+      expect(bridgeOf("About " + "x ".repeat(40) + "| y")).toBeNull()
+      expect(bridgeOf("Deploy | y")).toBeNull()
+      expect(bridgeOf("list the open PRs")).toBeNull()
+    })
+
+    it("the tap hides everything after HANDOFF: or TOLD:, read line by line in any order", () => {
+      const tap = new HandoffTap()
+      const said = tap.push("Three are open. TO") + tap.push("LD: 2\nHANDOFF: About X | do") + tap.push(" it\nmore of it") + tap.flush()
+      expect(said).toBe("Three are open. ")
+      expect(tap.told).toEqual([2])
+      expect(tap.work).toBe("About X | do it\nmore of it")
+      const none = new HandoffTap()
+      expect(none.push("TOLD is a word") + none.flush()).toBe("TOLD is a word")
+      expect(none.work).toBe("")
+      expect(none.told).toEqual([])
+    })
+
+    it("a result is written to the chat when it lands and held while a turn runs; then said after its bridge", async () => {
+      let release!: () => void
+      const t = late({
+        ask: async (_a, m, on) => {
+          t.asks.push(m)
+          if (t.asks.length === 1) { on.onText("On it. HANDOFF: About the PRs | list the open PRs"); return "" }
+          await new Promise<void>((r) => { release = r })
+          on.onText("The weather is fine."); return ""
+        },
+      })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      talk(t.orb)
+      await until(() => t.asks.length === 2)
+      t.finish("Three PRs are open.")
+      await until(() => t.delivered.length === 1)
+      expect(t.delivered).toEqual(["chat: Three PRs are open."])
+      await new Promise((r) => setTimeout(r, 60))
+      expect(t.said).toEqual(["On it."])
+      release()
+      await until(() => t.said.length === 4, 3_000)
+      expect(t.said).toEqual(["On it.", "The weather is fine.", "About the PRs:", "Three PRs are open."])
+      expect(t.logs.some((l) => /turn 1 late result said after \d+ ms held/.test(l))).toBe(true)
+      t.s.stop("close_requested")
+      expect(t.delivered).toHaveLength(1) // said in full: no push
+    })
+
+    it("no pause: the result waits; the next turn is told it by number and answers it with TOLD, so it is never said", async () => {
+      const t = late({ latePauseMs: 60_000, answers: ["On it. HANDOFF: About the PRs | list the open PRs", "Three PRs are open.\nTOLD: 1"] })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      t.finish("Three PRs are open.")
+      await until(() => t.logs.some((l) => l.includes("late result held for a pause")))
+      talk(t.orb)
+      await until(() => t.said.length === 2)
+      expect(t.asks[1]).toContain("[Hand-over 1 finished, not said yet: answer the person first; it will be said after. Its answer: Three PRs are open.. If your answer gives it, end with a line \"TOLD: 1\".]")
+      expect(t.said).toEqual(["On it.", "Three PRs are open."])
+      await until(() => t.logs.some((l) => l.includes("told hand-over 1")))
+      t.s.stop("close_requested")
+      expect(t.delivered).toEqual(["chat: Three PRs are open."])
+    })
+
+    it("the talk closed with a result held: it is pushed, not written to the chat twice", async () => {
+      const t = late({ latePauseMs: 60_000 })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      t.finish("Three PRs are open.")
+      await until(() => t.delivered.length === 1)
+      t.orb.say(JSON.stringify({ type: "stop" }))
+      expect(t.delivered).toEqual(["chat: Three PRs are open.", "push: Three PRs are open."])
+      expect(t.logs.some((l) => /turn 1 late result held when the talk ended: pushed/.test(l))).toBe(true)
+    })
+
+    it("no bridge from the talk model: the fallback is said first", async () => {
+      const t = late({ answers: ["On it. HANDOFF: ps aux | grep node"] })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      t.finish("Node runs.")
+      await until(() => t.said.length === 3, 3_000)
+      expect(t.said.slice(1)).toEqual(["About what you asked earlier:", "Node runs."])
+    })
+
+    const cutOn = (line: string) => {
+      let first = true
+      return late({
+        speak: async (text, sig, onPcm) => {
+          // The cut line plays a long while the first time; the rest is short.
+          if (text === line && first) { first = false; onPcm(Buffer.alloc(48_000 * 4)); await new Promise((r) => sig.addEventListener("abort", r)) } else onPcm(Buffer.alloc(4800))
+          t.said.push(text)
+        },
+      })
+    }
+    let t: ReturnType<typeof late>
+
+    it("cut in on its bridge, nothing of it heard: held again and said in full later", async () => {
+      t = cutOn("About the PRs:")
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      t.finish("Three PRs are open.")
+      await until(() => t.orb.audio.length === 2, 3_000)
+      talk(t.orb)
+      await until(() => t.logs.some((l) => l.includes("late result cut before it was heard: held again")), 3_000)
+      await until(() => t.said.filter((l) => l === "Three PRs are open.").length === 1, 3_000)
+      expect(t.said.slice(-2)).toEqual(["About the PRs:", "Three PRs are open."])
+    })
+
+    it("cut in partway: not said again, the next turn is told it was cut", async () => {
+      t = cutOn("Three PRs are open.")
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 1)
+      t.finish("Three PRs are open. All green.")
+      await until(() => t.orb.audio.length === 3, 3_000)
+      talk(t.orb)
+      await until(() => t.asks.length === 2, 3_000)
+      expect(t.asks[1]).toContain("[Hand-over 1 is done; its answer was cut off after \"About the PRs: Three PRs are open.\". Do not repeat it unless asked")
+      await new Promise((r) => setTimeout(r, 100))
+      expect(t.said).not.toContain("All green.")
+      t.s.stop("close_requested")
+      expect(t.delivered).toEqual(["chat: Three PRs are open. All green."])
     })
   })
 
@@ -1718,7 +1869,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     await until(() => said.length === 2)
     // Once it ends, the next turn is told its answer, not that it runs.
     finish("The PR is open.")
-    await until(() => said.length === 3)
+    await until(() => said.length === 4, 3_000)
     talk(orb)
     await until(() => asks.length === 3)
     expect(asks[2]).not.toContain("still running")

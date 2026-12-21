@@ -401,6 +401,8 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
       speak: async (text, _sig, onPcm) => { said.push(text); onPcm(Buffer.alloc(480)) },
       usage: usage(), log: (l) => logs.push(l), random: () => 0,
       endpointer: { endMs: 800 },
+      // The answer still waits for the voice to be quiet (#3346).
+      latePauseMs: 0,
       ...over,
     })
     return { s, orb, said, logs }
@@ -425,8 +427,8 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     progress({ kind: "done", doing: "Reading a web page", failed: true })
     await until(() => said.length === 5)
     finish("The game is open.")
-    await until(() => said.length === 6)
-    expect(said).toEqual(["On it.", "Opening the game now.", "Using the browser.", "Reading a web page.", "Reading a web page did not work.", "The game is open."])
+    await until(() => said.length === 7)
+    expect(said).toEqual(["On it.", "Opening the game now.", "Using the browser.", "Reading a web page.", "Reading a web page did not work.", "About what you asked earlier:", "The game is open."])
     expect(orb.events).toContainEqual({ type: "working", tasks: 1, doing: "Using the browser" })
     expect(logs.filter((l) => /turn \d+ work step \+\d+ ms: /.test(l))).toHaveLength(5)
     expect(logs.some((l) => /work step said \d+ ms after it landed/.test(l))).toBe(true)
@@ -479,8 +481,8 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     await until(() => said.length === 4)
     progress({ kind: "done", doing: "Running a command", failed: false })
     finish("The game is open.")
-    await until(() => said.length === 5)
-    expect(said).toEqual(["On it.", "Using the screen.", "Clicked New game.", "Running a command.", "The game is open."])
+    await until(() => said.length === 6)
+    expect(said).toEqual(["On it.", "Using the screen.", "Clicked New game.", "Running a command.", "About what you asked earlier:", "The game is open."])
     expect(logs.some((l) => l.includes('done "Using the screen" (result 16 chars)'))).toBe(true)
     expect(logs.join("\n")).not.toContain("Clicked New game")
     expect(progressLog({ kind: "done", doing: "Running a command", failed: false })).toBe('done "Running a command"')
@@ -510,8 +512,8 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     release()
     await until(() => said.length === 3)
     finish("Done.")
-    await until(() => said.length === 4)
-    expect(said).toEqual(["On it.", "Using the browser.", "Searching the web.", "Done."])
+    await until(() => said.length === 5)
+    expect(said).toEqual(["On it.", "Using the browser.", "Searching the web.", "About what you asked earlier:", "Done."])
   })
 
   it("the wiring feeds the work run's events and text to its steps", async () => {

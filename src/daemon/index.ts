@@ -391,7 +391,7 @@ import { presenceLook } from "@/voice/presence"
 import { agentPalette } from "@/voice/orb-palettes"
 import { previewLine, saveVoiceSettings, voiceSettingsView } from "@/daemon/voice-settings-api"
 import { attachVoiceLive, liveAllowedOrigins, type VoiceLiveRoute } from "@/daemon/voice-live-route"
-import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
+import { assistantChat, claudeVoiceRuns, claudeVoiceWorkChat, liveSessionFactory, liveSettingsChanged, otherRunLine, requestStateLine, testLive, voiceGuestOf, VOICE_WORK_HELD_QUESTION, VOICE_WORK_QUESTION } from "@/daemon/voice-live-wiring"
 import { handleGuests } from "@/daemon/voice-live-guests-api"
 import { providerOptions, ProviderOptionsError } from "@/daemon/voice-providers-api"
 import { LiveUsageStore } from "@/voice/live/usage-store"
@@ -6002,9 +6002,12 @@ export class AgentXDaemon {
         callOpener: (id) => this.calls?.liveOpener(id) ?? null,
         // The agent ended an idle talk and its work went on (#3076): the
         // answer goes to the agent's Hub chat and as a push to the owner.
-        deliver: (agent, answer) => {
+        // A late result in an open talk goes to the chat only; one not heard
+        // when the talk ended is pushed, never written twice (#3346).
+        deliver: (agent, answer, only) => {
           const store = this.assistantStore()
-          if (store) assistantChat(store, agent).record(VOICE_WORK_QUESTION, answer)
+          if (store && only !== "push") assistantChat(store, agent).record(only === "chat" ? VOICE_WORK_HELD_QUESTION : VOICE_WORK_QUESTION, answer)
+          if (only === "chat") return
           const name = this.config.agents[agent]?.name || agent
           this.notifyOwner(`${name}: work from your voice talk`, answer.slice(0, 1_000), "voice-live", 4)
             .catch((e) => this.log(`[voice-live] answer of ${agent} not pushed: ${e?.message ?? e}`))
