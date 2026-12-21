@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.476.1](https://github.com/anis-marrouchi/agentx/compare/v0.476.0...v0.476.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **voice:** no repeat frame on age jitter, dump dirs go right after compose ([#3687](https://github.com/anis-marrouchi/agentx/issues/3687)) ([#3688](https://github.com/anis-marrouchi/agentx/issues/3688)) ([b566a1f](https://github.com/anis-marrouchi/agentx/commit/b566a1ff92b6b4a8d710a770792110df76588eaf))
+
 ## [0.476.0](https://github.com/anis-marrouchi/agentx/compare/v0.475.0...v0.476.0) (2026-12-21)
 
 
