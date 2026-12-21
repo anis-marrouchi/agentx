@@ -17,7 +17,9 @@ export const TOLD = "TOLD:"
 export const REPLACES = "REPLACES:"
 /** Starts a line naming hand-overs the person no longer wants (#3346). */
 export const CANCELS = "CANCELS:"
-const MARKERS = [HANDOFF, TOLD, REPLACES, CANCELS]
+/** Starts a line passed to handed-over work still running (#3572). */
+export const TELL = "TELL:"
+const MARKERS = [HANDOFF, TOLD, REPLACES, CANCELS, TELL]
 /** Starts the first line of a work answer that must not wait for a pause. */
 export const URGENT = "URGENT:"
 
@@ -62,19 +64,24 @@ export interface Tail {
   told: number[]
   replaces: number[]
   cancels: number[]
+  /** The message for the running work (#3572). */
+  tell: string
 }
 
 /** The answer's hidden tail after its first marker, read line by line in
- *  any order: the brief (with the lines that follow it) and the numbers of
- *  each number line. A number line with no number is ignored. */
+ *  any order: the brief (with the lines that follow it), the numbers of
+ *  each number line and the message for the running work. A number line
+ *  with no number is ignored. */
 export function parseTail(tail: string): Tail {
   const brief: string[] = []
-  const out: Tail = { brief: "", told: [], replaces: [], cancels: [] }
+  const out: Tail = { brief: "", told: [], replaces: [], cancels: [], tell: "" }
+  const tell: string[] = []
   const lists: Array<[string, number[]]> = [[TOLD, out.told], [REPLACES, out.replaces], [CANCELS, out.cancels]]
   let inBrief = false
   for (const line of tail.split("\n")) {
     const l = line.trim()
     if (l.startsWith(HANDOFF)) { inBrief = true; brief.push(l.slice(HANDOFF.length)); continue }
+    if (l.startsWith(TELL)) { inBrief = false; tell.push(l.slice(TELL.length).trim()); continue }
     const list = lists.find(([m]) => l.startsWith(m))
     if (list) {
       inBrief = false
@@ -84,13 +91,14 @@ export function parseTail(tail: string): Tail {
     if (inBrief) brief.push(line)
   }
   out.brief = brief.join("\n").trim()
+  out.tell = tell.filter(Boolean).join(" ")
   return out
 }
 
 /**
  * Splits a talk model's streamed answer into what is said and its hidden
  * tail: everything after the first marker (`HANDOFF:`, `TOLD:`,
- * `REPLACES:`, `CANCELS:`) is never said.
+ * `REPLACES:`, `CANCELS:`, `TELL:`) is never said.
  * Text that may be the start of a marker is held back until the next
  * piece shows it is not.
  */
@@ -135,6 +143,9 @@ export class HandoffTap {
 
   /** Hand-overs the person no longer wants. */
   get cancels(): number[] { return this.tail === null ? [] : parseTail(this.tail).cancels }
+
+  /** The message for the running work (#3572); "" when there is none. */
+  get tell(): string { return this.tail === null ? "" : parseTail(this.tail).tell }
 }
 
 export interface LateResult {

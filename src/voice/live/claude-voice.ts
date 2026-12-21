@@ -62,7 +62,8 @@ import { isLiveNoise, NOISE_REPLY } from "../noise"
 import { guestCommand, MAX_PASSES, namedIn, OWNER, roomNote, TalkRoom, talkNote, type GuestCommand, type VoiceGuest } from "./guests"
 import type { Addressable } from "../address"
 import { progressLog, progressNews, progressSaid, type WorkProgress } from "./work-progress"
-import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
+import { BRIDGE_FALLBACK, bridgeOf, CANCELS, HANDOFF, HandoffTap, LateResults, REPLACES, TELL, TOLD, urgentOf, WORK_URGENT_RULE, type LateResult } from "./late-results"
+import type { RunOffer } from "./session"
 
 export const CLAUDE_VOICE_MODEL = "claude-voice"
 /** 24 kHz mono PCM16: bytes per ms of the voice the orb plays. */
@@ -101,7 +102,10 @@ export const FILLER_LINES: readonly string[] = [
 /** Most pieces of handed-over work's own text waiting to be said (#3476). */
 const PROGRESS_TEXTS_MAX = 3
 
-export { CANCELS, HANDOFF, HandoffTap, REPLACES, TOLD } from "./late-results"
+export { CANCELS, HANDOFF, HandoffTap, REPLACES, TELL, TOLD } from "./late-results"
+
+/** A turn's message passed to running work, not read yet (#3572). */
+interface RunTell { agent: string; offer: RunOffer; at: number; un?: () => void }
 
 /** What a talk model is told (#2902): talk short, hand real work over. */
 export const TALK_MODEL_RULE = [
@@ -112,6 +116,8 @@ export const TALK_MODEL_RULE = [
   `A note may say a hand-over finished but is not said yet. Answer the person first. If your answer gives that result, end with one line "${TOLD} <its number>", never spoken, so it is not said twice.`,
   `When new work you hand over makes an earlier hand-over out of date (the person changed what they asked), add one line "${REPLACES} <its number>" after the ${HANDOFF} line: the earlier answer is then not said. When the person no longer wants a hand-over and asks nothing new ("never mind"), end with one line "${CANCELS} <its number>". Its answer stays in the chat.`,
   // #3524 (Anis 12-18: "the agent is saying things not true").
+  // #3572 (Anis 12-19: "two-way, like a team").
+  `While handed-over work is still running, a question or change for it is not a new hand-over: end your answer with one line "${TELL}" and the message for the work, never spoken. It reads it after its current step; its answer comes with its next steps.`,
   "Say only what the work's own steps and answer have told you: never what it found, did or is about to finish before they say so. With no step yet, say it is still being worked on.",
 ].join(" ")
 
@@ -203,6 +209,10 @@ export interface ClaudeVoiceDeps {
    *  talk, one short line each (#3572, Gemini's feed of #3565); gives
    *  back the unsubscribe. */
   otherRuns?: (on: (line: string) => void) => () => void
+  /** Passes a turn's `TELL:` message to the agent's running hand-over
+   *  (#3572, Gemini's tell_run of #3565): read after its current step.
+   *  Null: it cannot take messages (another runtime, or mid-run messages off). */
+  tellRun?: (agent: string, message: string) => RunOffer | null
   /** Stops the agent's run of this talk (a cut-in). */
   cancel: (agent: string) => void
   /** Says one sentence: 24 kHz PCM16 chunks as they come. */
@@ -321,6 +331,10 @@ export class ClaudeVoiceSession {
   /** News of the owner's other work, for the next turn (#3572). */
   private otherNews: string[] = []
   private unOtherRuns?: () => void
+  /** Messages passed to running work, not yet read (#3572). */
+  private tells: RunTell[] = []
+  /** What became of them, for the next turn (#3572). */
+  private tellNotes: string[] = []
   /** Steps of handed-over work waiting for the voice to be free (#3476). */
   private progressLines: Array<{ n: number; agent: string; line: string; step: boolean; at: number }> = []
   private progressSaying = false
@@ -423,11 +437,55 @@ export class ClaudeVoiceSession {
     this.stop("agent_ended")
   }
 
+  /** A turn's `TELL:` message for the agent's running hand-over (#3572).
+   *  The next turn hears whether it was passed, read, or never read. */
+  private tellRun(agent: string, message: string): void {
+    const note = (s: string): void => { this.tellNotes.push(`[${s}]`) }
+    if (![...this.running.values()].some((w) => w.agent === agent)) {
+      this.d.log(`[voice-live] ${this.id} message for the run not passed: no work running`)
+      note(`No work was running, so your message did not reach it: "${message.slice(0, BRIEF_NOTE_MAX)}". Hand it over with a ${HANDOFF} line if it still matters.`)
+      return
+    }
+    const offer = this.d.tellRun?.(agent, message) ?? null
+    if (!offer) {
+      this.d.log(`[voice-live] ${this.id} message for the run not passed: the run cannot take messages`)
+      note(`The running work cannot take messages while it runs. Hand it over again with a ${HANDOFF} line once it is done.`)
+      return
+    }
+    this.d.log(`[voice-live] ${this.id} told the run (${message.length} chars)`)
+    const m: RunTell = { agent, offer, at: this.now() }
+    this.tells.push(m)
+    m.un = offer.onTaken?.(() => this.tellRead(m, "event"))
+  }
+
+  private tellRead(m: RunTell, by: string): void {
+    if (!this.tells.includes(m)) return
+    this.tells = this.tells.filter((x) => x !== m)
+    m.un?.()
+    this.d.log(`[voice-live] ${this.id} message to the run read ${this.now() - m.at}ms after it was passed (${by})`)
+    if (!this.ended) this.tellNotes.push("[The running work read your message; its answer comes with its next steps.]")
+  }
+
+  /** The agent's hand-over ended: its messages were read, or never will be. */
+  private settleTells(agent: string): void {
+    if ([...this.running.values()].some((w) => w.agent === agent)) return
+    for (const m of this.tells.filter((x) => x.agent === agent)) {
+      if (m.offer.taken()) { this.tellRead(m, "run end"); continue }
+      this.tells = this.tells.filter((x) => x !== m)
+      m.un?.()
+      m.offer.withdraw()
+      this.d.log(`[voice-live] ${this.id} message to the run never read: the run ended ${this.now() - m.at}ms after it was passed`)
+      if (!this.ended) this.tellNotes.push(`[The work ended before it read your message. Hand it over with a ${HANDOFF} line if it still matters.]`)
+    }
+  }
+
   stop(reason: string): void {
     if (this.ended) return
     this.ended = true
     if (this.idleTimer) clearInterval(this.idleTimer)
     this.unOtherRuns?.()
+    for (const m of this.tells) { m.un?.(); if (!m.offer.taken()) m.offer.withdraw() }
+    this.tells = []
     if (this.turn && this.turn !== this.kept) this.abort(this.turn)
     for (const h of this.hearing) h.ac.abort()
     this.early?.ac.abort()
@@ -1000,9 +1058,11 @@ export class ClaudeVoiceSession {
       ...this.late.notes(t.agent),
       ...[...this.running].filter(([, w]) => w.agent === t.agent).map(([n, w]) => runningNote(w.brief, this.now() - w.at, w.doing, n, w.news)),
       ...(this.otherNews.length ? [otherRunsNote(this.otherNews)] : []),
+      ...this.tellNotes,
       ...room.notes,
     ]
     this.otherNews = []
+    this.tellNotes = []
     const message = notes.length ? `${notes.join("\n")}\n${t.words}` : t.words
     const handWork = (): void => {
       if (!tap?.work || t.handed) return
@@ -1051,6 +1111,7 @@ export class ClaudeVoiceSession {
         for (const s of new SentenceCutter().push(said + "\n")) queue(s)
       }
       handWork()
+      if (tap?.tell) this.tellRun(t.agent, tap.tell)
       if (!streamed && !answer.trim()) queue("The agent finished but gave no answer.")
     } catch (e: any) {
       t.asking = false
@@ -1214,6 +1275,7 @@ export class ClaudeVoiceSession {
     } finally {
       clearTimeout(cap)
       this.running.delete(n)
+      this.settleTells(agent)
       // Steps not said yet are stale: the answer comes next.
       this.progressLines = this.progressLines.filter((l) => l.n !== n)
       this.d.log(`[voice-live] ${this.id} turn ${n} hand-off timings from ${speechEnd === undefined ? "the hand-off" : "end of speech"}: handed off ${ms(at - from)}, agent process ready ${ms(marks.ready)}, first tool call ${ms(marks.tool)}, first computer action ${ms(marks.computer)}, wheel turned ${ms(marks.wheel)}`)
