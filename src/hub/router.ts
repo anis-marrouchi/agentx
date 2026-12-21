@@ -38,13 +38,20 @@ export function navigate(params: Record<string, string | null | undefined>): voi
   location.hash = buildHash(params)
 }
 
+/** Calls `on` with the hash now and on every change; returns the stop.
+ *  The read comes after the listener: the old Hub script may move the hash
+ *  between React's first render and its effects (`#page=settings` to the new
+ *  Settings), and that one event would be lost (#3243). */
+export function watchHash(on: (hash: string) => void): () => void {
+  const read = () => on(location.hash)
+  window.addEventListener("hashchange", read)
+  read()
+  return () => window.removeEventListener("hashchange", read)
+}
+
 /** The current hash, kept up to date. */
 export function useHashParams(): URLSearchParams {
   const [hash, setHash] = useState(() => location.hash)
-  useEffect(() => {
-    const on = () => setHash(location.hash)
-    window.addEventListener("hashchange", on)
-    return () => window.removeEventListener("hashchange", on)
-  }, [])
+  useEffect(() => watchHash(setHash), [])
   return parseHash(hash)
 }
