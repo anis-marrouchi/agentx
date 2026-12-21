@@ -20,7 +20,6 @@ import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
-import type { SpeechOut } from "@/voice/speaking-queue"
 import type { LineModel } from "@/voice/talk-model"
 import { talkSpeaker, type VoiceSettings } from "@/voice/agent-voice"
 import { DEFAULT_LISTENER } from "@/voice/talk"
@@ -263,7 +262,7 @@ export class PresenceHost {
 
   /** A live lesson on this screen, in the agent's voice and cursor, about
    *  `app`; without one, about the app in front when the lesson starts. */
-  lesson(agentId: string, goal: string, mode: TeachMode, speech: SpeechOut, model: (system: string) => LineModel, app?: string): LiveTeach {
+  lesson(agentId: string, goal: string, mode: TeachMode, speech: TeachDeps["speech"], model: (system: string) => LineModel, app?: string): LiveTeach {
     const agents = this.agents()
     const settings = this.deps.voiceSettings?.()
     const speaker = talkSpeaker(agentId, agents, false, settings)

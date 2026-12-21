@@ -53,7 +53,8 @@ export interface ActResult { error: string | null; changed?: boolean | null; pre
 export interface TeachDeps {
   readScreen(): Promise<ScreenView>
   presence: Presence
-  speech: SpeechOut
+  /** Only say and cancel are used: caption mode (#3668) shows the lines instead. */
+  speech: Pick<SpeechOut, "say" | "cancel">
   /** The planner: a warm fast model holding this lesson's history. */
   model: LineModel
   /** Press, type or press keys for real. Only ever called in act mode with

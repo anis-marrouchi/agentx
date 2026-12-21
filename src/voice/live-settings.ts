@@ -3,7 +3,9 @@
 // `voice.live` in agentx.json picks the orb's engine: "classic" (turn by
 // turn, today's loop), "qwen" (Qwen Live, full duplex), "claude" (Claude
 // voice: hands-free, ElevenLabs hears and speaks, the agent answers;
-// src/voice/live/claude-voice.ts) or "gemini" (Gemini Live, #3449). The Qwen key is
+// src/voice/live/claude-voice.ts), "gemini" (Gemini Live, #3449) or
+// "caption" (no talking model: speech goes straight to screen actions,
+// shown on the text panel; src/voice/live/caption.ts, #3668). The Qwen key is
 // never written into agentx.json: it goes to .env through writeEnvSecret
 // (secrets-env.ts), and agentx.json refers to it as "${QWEN_LIVE_API_KEY}".
 // The reference is written only once .env holds the key (Hakim's N2), so
@@ -12,7 +14,7 @@
 // agentx.json refers to). The key is never sent back, logged or put in an
 // error.
 
-export const LIVE_ENGINES = ["classic", "qwen", "claude", "gemini"] as const
+export const LIVE_ENGINES = ["classic", "qwen", "claude", "gemini", "caption"] as const
 export type LiveEngine = (typeof LIVE_ENGINES)[number]
 /** Qwen Live's regions, from the model page (read 2026-11-30). */
 export const QWEN_LIVE_REGIONS = ["ap-southeast-1", "cn-beijing"] as const

@@ -36,7 +36,8 @@ export function liveJob(voice: VoiceConfig): JobChoice {
   const j = voice?.jobs?.live
   if (j) return choice("live", j.provider, j)
   const engine = voice?.live?.engine ?? "classic"
-  return choice("live", engine === "classic" ? "system" : engine, undefined, false)
+  // Caption mode (#3668) has no talking provider: like classic, this computer.
+  return choice("live", engine === "classic" || engine === "caption" ? "system" : engine, undefined, false)
 }
 
 /** Speech to text inside a live talk. */

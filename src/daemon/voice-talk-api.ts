@@ -36,7 +36,7 @@ import { stopAllSpeakers, type Utterance } from "@/voice/speaker"
 import { SpeechOut, type QueueView } from "@/voice/speaking-queue"
 import { createLineModel, type LineModel } from "@/voice/talk-model"
 import { resolveAgentVoice, talkSpeaker, voiceRef, type VoiceIntroTracker, type VoiceSettings } from "@/voice/agent-voice"
-import { LiveTeach, type TeachMode } from "@/voice/live-teach"
+import { LiveTeach, type TeachDeps, type TeachMode } from "@/voice/live-teach"
 import { CharacterPresence, GuideFeed } from "@/voice/guide"
 import { Floor, type FloorDeps, type FloorView } from "@/voice/floor"
 import { PresenceHost, type PresenceHostDeps } from "@/daemon/voice-presence"
@@ -348,9 +348,25 @@ export class VoiceTalkService {
     const held = this.floorHeld()
     if (held) return held
     const lesson = this.presence.lesson(agentId, goal, mode, this.speech, (system) => this.takeModel(system), app)
-    // The daemon log has no times of its own, and a lesson that shows
-    // nothing for 40 s needs them: each line is stamped, and a step says
-    // how long its screen read and its plan took.
+    const log = this.logLesson(lesson)
+    this.session = lesson
+    void lesson.run()
+    log(`${agentId} (${mode}): ${goal.slice(0, 100)}`)
+    return { status: 201, body: this.view(lesson) }
+  }
+
+  /** A caption talk's act loop (#3668): its lines go to `speech` (the
+   *  panel), not to the speaking queue. The talk runs it; the floor stays free. */
+  captionLesson(agentId: string, goal: string, speech: TeachDeps["speech"]): LiveTeach {
+    const lesson = this.presence.lesson(agentId, goal, "act", speech, (system) => this.takeModel(system))
+    this.logLesson(lesson)(`${agentId} (caption): ${goal.slice(0, 100)}`)
+    return lesson
+  }
+
+  /** The daemon log has no times of its own, and a lesson that shows
+   *  nothing for 40 s needs them: each line is stamped, and a step says
+   *  how long its screen read and its plan took. */
+  private logLesson(lesson: LiveTeach): (msg: string) => void {
     const log = (msg: string) => this.log(`[teach] ${new Date().toISOString()} ${msg}`)
     lesson.on((e) => {
       if (e.type === "step") {
@@ -363,10 +379,7 @@ export class VoiceTalkService {
       else if (e.type === "error") log(`error: ${e.error}`)
       else if (e.type === "end") log(`ended (${e.reason})`)
     })
-    this.session = lesson
-    void lesson.run()
-    log(`${agentId} (${mode}): ${goal.slice(0, 100)}`)
-    return { status: 201, body: this.view(lesson) }
+    return log
   }
 
   private start(body: Record<string, unknown>): Reply {
