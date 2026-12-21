@@ -2,6 +2,26 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.473.0](https://github.com/anis-marrouchi/agentx/compare/v0.472.0...v0.473.0) (2026-12-21)
+
+
+### Features
+
+* **computer-use:** change the web page while explaining it ([#3656](https://github.com/anis-marrouchi/agentx/issues/3656)) ([708fb27](https://github.com/anis-marrouchi/agentx/commit/708fb27c3f642fd83abb49780e277e941bb0be34)), closes [#3027](https://github.com/anis-marrouchi/agentx/issues/3027)
+* **hub:** hold Space in the agent Chat to talk, as Option-Space ([#2108](https://github.com/anis-marrouchi/agentx/issues/2108) PR B) ([#3655](https://github.com/anis-marrouchi/agentx/issues/3655)) ([d93f0a8](https://github.com/anis-marrouchi/agentx/commit/d93f0a8da343e2630d92dd42d845338197f727c8))
+* **hub:** show spoken turns in the agent chat ([#3654](https://github.com/anis-marrouchi/agentx/issues/3654)) ([128589f](https://github.com/anis-marrouchi/agentx/commit/128589f91c685da0662465b185c544041a19b56e)), closes [#2108](https://github.com/anis-marrouchi/agentx/issues/2108)
+* **voice:** Claude voice hears step detail and other runs ([#3572](https://github.com/anis-marrouchi/agentx/issues/3572)) ([#3646](https://github.com/anis-marrouchi/agentx/issues/3646)) ([771a7db](https://github.com/anis-marrouchi/agentx/commit/771a7db2193478e210fcff46c6b99ec8d790b5c4))
+* **voice:** Claude voice talks to its running hand-over ([#3572](https://github.com/anis-marrouchi/agentx/issues/3572), PR 2 of 2) ([#3660](https://github.com/anis-marrouchi/agentx/issues/3660)) ([fc2b89b](https://github.com/anis-marrouchi/agentx/commit/fc2b89b583f1d2d5ae25f6d23f65c2a5e134ddf6))
+* **voice:** count how fast agent voice answers, per week ([#2902](https://github.com/anis-marrouchi/agentx/issues/2902)) ([#3652](https://github.com/anis-marrouchi/agentx/issues/3652)) ([8ac4180](https://github.com/anis-marrouchi/agentx/commit/8ac41803a38309053064dcfdd240635babfb28a6))
+* **voice:** late and urgent answers on Qwen and Gemini Live ([#3346](https://github.com/anis-marrouchi/agentx/issues/3346) PR 3) ([#3650](https://github.com/anis-marrouchi/agentx/issues/3650)) ([2a5819a](https://github.com/anis-marrouchi/agentx/commit/2a5819af941168fd530d094ae05d6b688e415ac6))
+* **voice:** late results batch, replace, cancel, urgent and cap ([#3346](https://github.com/anis-marrouchi/agentx/issues/3346) PR 2) ([#3649](https://github.com/anis-marrouchi/agentx/issues/3649)) ([287f8f6](https://github.com/anis-marrouchi/agentx/commit/287f8f6ea0145b9793a794a66b8a519c6cd53fd9))
+
+
+### Bug Fixes
+
+* **calls:** wait after a missed call-back before the agent rings again ([#3653](https://github.com/anis-marrouchi/agentx/issues/3653)) ([d46c68e](https://github.com/anis-marrouchi/agentx/commit/d46c68e4ff57a6cbb17db218e52fd24787149942)), closes [#2854](https://github.com/anis-marrouchi/agentx/issues/2854)
+* **computer:** a click that selects a word counts as done ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3659](https://github.com/anis-marrouchi/agentx/issues/3659)) ([2f9722f](https://github.com/anis-marrouchi/agentx/commit/2f9722fd4fb55ff726948a83a363478e7b9cb0e0))
+
 ## [0.472.0](https://github.com/anis-marrouchi/agentx/compare/v0.471.0...v0.472.0) (2026-12-21)
 
 
