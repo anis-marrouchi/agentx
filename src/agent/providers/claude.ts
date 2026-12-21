@@ -11,6 +11,7 @@ import type {
   ContentBlock,
 } from "./types"
 import { resolveToken } from "@/utils/auth-store"
+import { usageFrom } from "@/usage/side-calls"
 import { getLegacyTools } from "../tools/definitions"
 
 // --- Claude provider (default) using Anthropic SDK ---
@@ -691,6 +692,7 @@ export class ClaudeProvider implements AgentProvider {
       files,
       followUp,
       tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
+      usage: usageFrom(response.usage),
     }
   }
 }
