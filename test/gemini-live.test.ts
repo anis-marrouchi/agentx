@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
-import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HAND_OVER_ANSWER_MS, HELD_NEWS, NOT_A_SCREEN_ACTION, STILL_RUNNING, STILL_RUNNING_NEWS } from "../src/voice/live/gemini-live"
+import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_SCREEN_RULE, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HAND_OVER_ANSWER_MS, HELD_NEWS, NOT_A_SCREEN_ACTION, STILL_RUNNING, STILL_RUNNING_NEWS } from "../src/voice/live/gemini-live"
 import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, GUARD_RESULT_PREFIX, LiveSession, onlyClaims, smallTalk, STOPPED_RESULT, STOPPED_SAID, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
@@ -344,6 +344,44 @@ describe("a Gemini live talk", () => {
     expect(open.system_instruction).toMatch(/Never say you cannot see or act on the screen\. Hand every screen request over/)
     const handOver = open.tools.find((t: any) => t.name === "hand_over")
     expect(handOver.description).toMatch(/sees and acts on the user's screen[^:]*play games\): hand every screen request over here/)
+    s.stop("close_requested")
+  })
+
+  // #3624: the voice sees the front window as frames, not screenshots.
+  it("#3624: with a screen feed the voice gets frames as input.video.append and is told not to screenshot to check", async () => {
+    let made!: FakeGemini
+    const feeds: Array<{ send: (j: Buffer) => void; started: boolean; stopped: boolean }> = []
+    const screenFeed = (send: (j: Buffer) => void) => {
+      const f = { send, started: false, stopped: false }
+      feeds.push(f)
+      return { start: () => { f.started = true }, stop: () => { f.stopped = true } }
+    }
+    const make = liveSessionFactory({ config: () => onGemini, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed })
+    const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    expect(made.sent[0].system_instruction).toContain(GEMINI_SCREEN_RULE)
+    expect(feeds).toHaveLength(1)
+    expect(feeds[0]!.started).toBe(true)
+    feeds[0]!.send(Buffer.from([0xff, 0xd8, 0xff]))
+    expect(made.of("input.video.append")).toEqual([{ event_type: "input.video.append", mime_type: "image/jpeg", data: b64([0xff, 0xd8, 0xff]) }])
+    s.stop("close_requested")
+    expect(feeds[0]!.stopped).toBe(true)
+    // After the talk ended nothing more is sent.
+    feeds[0]!.send(Buffer.from([1]))
+    expect(made.of("input.video.append")).toHaveLength(1)
+  })
+
+  it("#3624: voice.live.screen off means no feed and no screen line", async () => {
+    let made!: FakeGemini
+    let feeds = 0
+    const off = cfg({ jobs: { live: { provider: "gemini" } }, live: { screen: false } })
+    expect(off.voice.live.screen).toBe(false)
+    expect(onGemini.voice.live.screen).toBe(true)
+    const make = liveSessionFactory({ config: () => off, askUrl: "http://127.0.0.1:1/ask", usage: { record: () => {} } as any, log: () => {}, keyOf: () => KEY, ws: (u, h) => (made = new FakeGemini(u, h)), screenFeed: () => { feeds++; return { start() {}, stop() {} } } })
+    const s = make(new FakeOrb(), { url: "/voice/live" }) as LiveSession
+    expect(await s.start()).toBe(true)
+    expect(made.sent[0].system_instruction).not.toContain(GEMINI_SCREEN_RULE)
+    expect(feeds).toBe(0)
     s.stop("close_requested")
   })
 

@@ -108,6 +108,10 @@ export interface LiveSessionDeps {
   /** The owner's other runs and jobs finishing during the talk, one short
    *  line each (#3565); gives back the unsubscribe. */
   otherRuns?: (on: (line: string) => void) => () => void
+  /** Gemini only (#3624): streams the front window into the talk while it
+   *  is open. Given where to send each JPEG frame and the log; started once
+   *  the session is open, stopped when the talk ends. */
+  screenFeed?: (send: (jpeg: Buffer) => void, log: (line: string) => void) => { start(): void; stop(): void }
   now?: () => number
 }
 
@@ -429,6 +433,8 @@ export class LiveSession {
   private readonly now: () => number
   /** Stops hearing the owner's other runs (#3565). */
   private unOtherRuns: (() => void) | null = null
+  /** The front window streamed into a Gemini talk (#3624). */
+  private feed: { start(): void; stop(): void } | null = null
 
   constructor(private orb: OrbSocket, private d: LiveSessionDeps) {
     const now = this.now = d.now ?? Date.now
@@ -566,6 +572,7 @@ export class LiveSession {
       this.text({ type: "ready" })
       this.d.log(`[voice-live] ${this.id} open (agent ${this.d.agent}, ${this.d.gemini?.model ?? this.d.qwen?.region})`)
       this.watchIdle()
+      this.watchScreen()
       return true
     } catch (e) {
       const msg = e instanceof QwenLiveError || e instanceof GeminiLiveError ? e.message : `${this.engine} could not start.`
@@ -581,6 +588,17 @@ export class LiveSession {
     if (this.ended) return
     this.q.close()
     this.end(reason, false)
+  }
+
+  /** Gemini sees the front window while the talk is open (#3624). */
+  private watchScreen(): void {
+    const q = this.q
+    if (!this.d.screenFeed || !(q instanceof GeminiLive) || this.ended) return
+    this.feed = this.d.screenFeed(
+      (jpeg) => { if (!this.ended) q.sendVideo(jpeg) },
+      (line) => this.d.log(`[voice-live] ${this.id} ${line}`),
+    )
+    this.feed.start()
   }
 
   /** Checks now and then whether the owner left the talk open with work running. */
@@ -1384,6 +1402,8 @@ export class LiveSession {
     this.taskGone()
     this.unOtherRuns?.()
     this.unOtherRuns = null
+    this.feed?.stop()
+    this.feed = null
     this.keepExchange()
     // The owner's end, or a lost connection, stops the work; the agent's
     // own end leaves it running (#3076).

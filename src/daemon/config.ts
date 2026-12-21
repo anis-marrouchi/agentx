@@ -3391,6 +3391,10 @@ export const daemonConfigSchema = z.object({
       /** Claude voice: a short command is written down after this much quiet
        *  and done at once, before the normal pause (#3615). 0 = off. */
       quickPauseMs: z.number().int().min(0).max(400).default(0),
+      /** Gemini Live sees the front window (#3624): about once a second,
+       *  only when it changed, a picture of it goes into the talk. Notes,
+       *  Messages, Mail and excludedApps are never sent. Off: no picture. */
+      screen: z.boolean().default(true),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),
