@@ -48,10 +48,10 @@ export function renderSetupPage(state: WizardState, localToken?: string): string
     </div>
     <form id="m-key" class="sw-key" hidden autocomplete="off">
       ${field({ name: "key", label: "Or paste an Anthropic API key", hint: `(from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>; saved in .env on this computer only)`, type: "password", placeholder: "sk-ant-…", extraAttrs: `autocomplete="off"` })}
-      ${btn("Save key", { type: "submit", id: "m-key-save" })}
     </form>
     <div class="sw-actions">
       <button type="button" class="ax-btn ax-btn--primary" id="m-switch" hidden>Use this account for my agent</button>
+      ${btn("Save key", { type: "submit", id: "m-key-save", extraClass: "sw-key-save", extraAttrs: `form="m-key"` })}
       ${btn("Check again", { id: "m-check" })}
     </div>
     <p class="sw-err" id="m-err" role="alert" hidden></p>`)
@@ -129,8 +129,10 @@ const SETUP_PAGE_CSS = `
 .sw-accounts b { font-weight: 600; color: var(--ax-text); }
 .sw-accounts span { color: var(--ax-muted); }
 .sw-accounts li[data-state="failed"] span { color: var(--ax-err); }
-.sw-key { margin: 8px 0; }
-.sw-actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.sw-key { margin: 8px 0 0; }
+/* Save key sits in the actions row (form="m-key") and leaves with its form. */
+.sw-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.sw-key[hidden] + .sw-actions .sw-key-save { display: none; }
 .sw-err { margin: 10px 0 0; padding: 10px 14px; border-radius: var(--ax-radius); line-height: 1.5;
   background: color-mix(in oklch, var(--ax-err) 12%, transparent); color: var(--ax-err);
   border: 1px solid color-mix(in oklch, var(--ax-err) 40%, transparent); }

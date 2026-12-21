@@ -59,6 +59,14 @@ describe("step 1 lists every account found (#2743)", () => {
     expect(html).toContain("paintAccounts(m.accounts)")
     expect(html).toContain("'not-signed-in': 'not signed in'")
   })
+
+  it("Save key sits beside Check again, still submits the key form and leaves with it", () => {
+    const html = renderSetupPage({ configExists: false, agentCount: 0, channelCount: 0 })
+    const row = html.match(/<div class="sw-actions">[\s\S]*?<\/div>/)?.[0] || ""
+    expect(row).toMatch(/type="submit"[^>]*id="m-key-save"[^>]*form="m-key"/)
+    expect(row).toContain('id="m-check"')
+    expect(html).toContain(".sw-key[hidden] + .sw-actions .sw-key-save { display: none; }")
+  })
 })
 
 describe("the first task's failure (#2744)", () => {
