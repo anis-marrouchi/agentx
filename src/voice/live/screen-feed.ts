@@ -24,6 +24,10 @@ import type { RecentFrames, StreamSession } from "@/daemon/screen-buffer"
 export const FRAME_MAX_SIDE = 1280
 /** JPEG quality, 1–100 (the docs: 0.8). */
 export const FRAME_QUALITY = 80
+/** Slack on "is this frame newer than the last one sent": the age the helper
+ *  reports jitters with each IPC round trip, so the same frame can look a few
+ *  ms newer (#3687). Sends are one a second, so no real new frame is lost. */
+export const FRAME_SLACK_MS = 50
 /** At most one frame a second: Gemini drops faster ones. */
 export const FRAME_EVERY_MS = 1_000
 /** How often the frames and bytes sent are written to the log. */
@@ -44,6 +48,8 @@ export interface FeedStream {
   readonly stream: StreamSession | null
   startStream(app: string, opts: { fps?: number; limitSeconds?: number; keepSeconds?: number; maxPixels?: number; refuse?: string[] }): Promise<StreamSession>
   recent(seconds: number): Promise<RecentFrames>
+  /** Removes a dump once its frames were read (#3687). */
+  release?(dump: RecentFrames): void
   stop(): void
 }
 
@@ -154,12 +160,17 @@ export class ScreenFeed {
     const since = this.lastTickAt ? (askedAt - this.lastTickAt) / 1000 : 2
     this.lastTickAt = askedAt
     const dump = await this.d.stream.recent(Math.min(5, Math.max(1, since + 0.5)))
+    // The frames are read by compose only: the dump goes right after (#3687).
+    try { await this.sendFrom(dump, askedAt, front) } finally { this.d.stream.release?.(dump) }
+  }
+
+  private async sendFrom(dump: RecentFrames, askedAt: number, front: string): Promise<void> {
     if (this.stopped || this.app !== front) return
     const frames = dump.frames
     if (!frames.length) return
     // Only a frame newer than the last one sent: nothing changed otherwise.
     const newest = askedAt - Math.min(...frames.map((f) => f.ageMs))
-    if (newest <= this.lastFrameAt) return
+    if (newest <= this.lastFrameAt + FRAME_SLACK_MS) return
     const jpeg = await (this.d.compose ?? composeFrame)(frames)
     if (this.stopped || this.app !== front) return
     if (!jpeg) { this.usage.skipped++; return }

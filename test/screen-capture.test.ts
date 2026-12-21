@@ -381,6 +381,24 @@ describe("ScreenBuffer — recent frames, in memory, opt-in", () => {
     expect(readdirSync(tmp)).toHaveLength(0)
   })
 
+  it("removes a dump as soon as its reader releases it (#3687)", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "agentx-buffer-test-"))
+    const { spawn } = fakeHelper(({ stdin, stdout }) => {
+      stdin.on("data", () => stdout.write(JSON.stringify({ ok: true, frames: [], region: { x: 0, y: 0, w: 1, h: 1 } }) + "\n"))
+    })
+    const buf = new ScreenBuffer(() => helper, () => {}, { spawn, platform: "darwin", tmp })
+    buf.configure(on())
+    const dump = await buf.recent(1)
+    expect(readdirSync(tmp)).toHaveLength(1)
+    buf.release(dump)
+    expect(readdirSync(tmp)).toHaveLength(0)
+    // A path the buffer did not make is left alone.
+    mkdirSync(join(tmp, "other"))
+    buf.release({ dir: join(tmp, "other") })
+    expect(readdirSync(tmp)).toEqual(["other"])
+    buf.stop()
+  })
+
   it("keeps frames it wrote while they are still inside the limit", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "agentx-buffer-test-"))
     let now = Date.now()
