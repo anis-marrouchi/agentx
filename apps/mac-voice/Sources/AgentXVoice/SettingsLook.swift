@@ -128,7 +128,7 @@ struct AnswerCardSection: View {
                 Text("Until I close it").tag(0.0)
             }
             Stepper(value: $card.maxHeight, in: 120...800, step: 40) {
-                LabeledContent("Tallest answer", value: "\(Int(card.maxHeight)) points")
+                AXLabeled("Tallest answer", value: "\(Int(card.maxHeight)) points")
             }
         } header: {
             Text("Answer in the pill")

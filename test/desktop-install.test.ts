@@ -5,14 +5,21 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchdRespawn } from '../src/daemon/restart'
-import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper } from '../src/desktop/install'
+import { DESKTOP_APP, DESKTOP_LABEL, LAUNCHD_PATH, adoptLoginItem, desktopPath, isVoiceLoginItemFile, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, isNativeExecutable, plistPathEnv, selectDesktopAgent, shellQuote, resolveHelper, packageRoot, installedHelper } from '../src/desktop/install'
 
 describe('desktop installation', () => {
-  it('rejects unsupported systems and supports macOS 14 on Apple Silicon', () => {
-    expect(desktopPlatformError('linux', 'arm64', '6.8')).toBeTruthy()
-    expect(desktopPlatformError('darwin', 'x64', '24.1')).toBeTruthy()
-    expect(desktopPlatformError('darwin', 'arm64', '22.6')).toBeTruthy()
-    expect(desktopPlatformError('darwin', 'arm64', '23.0')).toBeNull()
+  it('supports Apple Silicon and Intel Macs on macOS 12.3 or newer (#3673)', () => {
+    expect(desktopPlatformError('linux', 'arm64', '6.8')).toMatch(/Mac only/)
+    expect(desktopPlatformError('darwin', 'x64', '21.3.0')).toMatch(/macOS 12\.3/)
+    expect(desktopPlatformError('darwin', 'x64', '20.6.0')).toMatch(/macOS 12\.3/)
+    expect(desktopPlatformError('darwin', 'x64', '21.6.0')).toBeNull()
+    expect(desktopPlatformError('darwin', 'arm64', '22.6.0')).toBeNull()
+    expect(desktopPlatformError('darwin', 'arm64', '24.1.0')).toBeNull()
+  })
+  it('keeps the Electron orb switch on Apple Silicon and macOS 14', () => {
+    expect(orbPlatformError('darwin', 'x64', '24.1.0')).toBeTruthy()
+    expect(orbPlatformError('darwin', 'arm64', '22.6.0')).toBeTruthy()
+    expect(orbPlatformError('darwin', 'arm64', '23.0.0')).toBeNull()
   })
   it('selects an existing agent and refuses missing agents', () => {
     expect(selectDesktopAgent({ coder: {} })).toBe('coder')

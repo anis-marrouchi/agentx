@@ -32,6 +32,7 @@
     "apps/mac-voice/Resources",
     "apps/mac-voice/Tools",
     "apps/mac-voice/build.sh",
+    "apps/mac-voice/Tools",
     "apps/mac-helper/Sources",
     "apps/mac-helper/Resources",
     "apps/mac-helper/build.sh",

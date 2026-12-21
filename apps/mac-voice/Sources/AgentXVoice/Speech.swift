@@ -59,8 +59,22 @@ enum Speech {
             do { return try await elevenLabsSTT(wav: wav, key: key) }
             catch { Log.warn("ElevenLabs STT failed (\(error.localizedDescription)); falling back to \(local)") }
         }
+        #if !arch(arm64)
+        // mlx-whisper runs on Apple Silicon only (#3673): an Intel Mac tries
+        // every cloud service it has a key for before the on-device Parakeet.
+        if engine != "local" {
+            for name in ["openai", "gemini", "google"] where name != engine {
+                guard let cloud = cloudSTT(name), let key = cloud.key else { continue }
+                do { return try await cloud.run(wav, key) }
+                catch { Log.warn("\(name) STT failed (\(error.localizedDescription)); trying the next engine") }
+            }
+        }
+        if let text = await LocalSTT.parakeet(wav: wav) { return text }
+        throw VoiceError.api("speech to text on an Intel Mac needs a cloud key (ElevenLabs, OpenAI or Gemini) or the Parakeet download; mlx-whisper runs on Apple Silicon only")
+        #else
         if local == "parakeet", let text = await LocalSTT.parakeet(wav: wav) { return text }
         return try await mlxWhisper(wav: wav)
+        #endif
     }
 
     private static func cloudSTT(_ engine: String) -> (key: String?, run: (Data, String) async throws -> String)? {

@@ -225,6 +225,9 @@ struct OrbBody: View {
 
     @ViewBuilder private var fill: some View {
         let shades = palette
+        // MeshGradient is in the macOS 15 SDK (Swift 6) only: an older
+        // compiler, as on macOS 12, always builds the stand-in.
+        #if compiler(>=6.0)
         if #available(macOS 15, *) {
             MeshGradient(width: 3, height: 3, points: meshPoints, colors: [
                 shades[0], shades[1], shades[2],
@@ -232,14 +235,21 @@ struct OrbBody: View {
                 shades[2], shades[3], shades[0],
             ])
         } else {
-            // macOS 14: two gradients stand in for the mesh.
-            ZStack {
-                AngularGradient(colors: [shades[0], shades[2], shades[3], shades[1], shades[0]],
-                                center: .center, angle: .radians(t * speed))
-                RadialGradient(colors: [shades[4], shades[4].opacity(0)],
-                               center: UnitPoint(x: 0.5 + 0.12 * cos(t * speed), y: 0.5 + 0.12 * sin(t * speed)),
-                               startRadius: 2, endRadius: 44)
-            }
+            gradients(shades)
+        }
+        #else
+        gradients(shades)
+        #endif
+    }
+
+    /// Before macOS 15: two gradients stand in for the mesh.
+    private func gradients(_ shades: [Color]) -> some View {
+        ZStack {
+            AngularGradient(colors: [shades[0], shades[2], shades[3], shades[1], shades[0]],
+                            center: .center, angle: .radians(t * speed))
+            RadialGradient(colors: [shades[4], shades[4].opacity(0)],
+                           center: UnitPoint(x: 0.5 + 0.12 * cos(t * speed), y: 0.5 + 0.12 * sin(t * speed)),
+                           startRadius: 2, endRadius: 44)
         }
     }
 
