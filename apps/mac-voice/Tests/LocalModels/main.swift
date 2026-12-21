@@ -25,6 +25,23 @@ for m in ModelStore.all {
 check(ModelStore.vad.totalBytes < 1_000_000, "the VAD download is under 1 MB")
 check((480_000_000..<490_000_000).contains(ModelStore.parakeet.totalBytes), "the Parakeet download is about 483 MB")
 
+// --- Oldest macOS (#3696) ---
+
+check(!ModelStore.parakeet.runs(onMacOS: 12) && !ModelStore.parakeet.runs(onMacOS: 13), "Parakeet does not run before macOS 14")
+check(ModelStore.parakeet.runs(onMacOS: 14) && ModelStore.parakeet.runs(onMacOS: 15), "Parakeet runs on macOS 14 and newer")
+check(ModelStore.vad.runs(onMacOS: 12), "the VAD runs on macOS 12")
+
+// A model this Mac is too old for, with its files and stamp in place.
+let tooNew = LocalModel(name: "future", repo: "test/future", revision: "r1", minMacOS: 999, files: [])
+let sameButOld = LocalModel(name: "future", repo: "test/future", revision: "r1", minMacOS: 12, files: [])
+try? FileManager.default.createDirectory(at: tooNew.directory, withIntermediateDirectories: true)
+try? "r1".write(to: tooNew.url(".verified"), atomically: true, encoding: .utf8)
+check(sameButOld.isInstalled, "files and stamp in place count as installed on a Mac that can load it")
+check(!tooNew.isInstalled, "the same files do not count as installed on a Mac that cannot")
+var refusal = ""
+do { try await ModelStore.install(tooNew) } catch { refusal = error.localizedDescription }
+check(refusal.contains("needs macOS 999 or newer") && refusal.contains("cloud speech key"), "install refuses it in one plain line, before any download")
+
 // --- Checksums ---
 
 let f = dir.appendingPathComponent("hello.txt")

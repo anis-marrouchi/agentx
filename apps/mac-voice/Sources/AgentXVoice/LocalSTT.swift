@@ -15,6 +15,10 @@ enum LocalSTT {
     private static let loader = ParakeetLoader()
 
     static func parakeet(wav: Data) async -> String? {
+        guard ModelStore.parakeet.isSupported else {
+            Log.warn("Parakeet needs macOS \(ModelStore.parakeet.minMacOS) or newer; not using it on this Mac")
+            return nil
+        }
         guard ModelStore.parakeet.isInstalled else {
             Log.warn("Parakeet is not downloaded yet; using mlx-whisper for now")
             ModelStore.installInBackground(ModelStore.parakeet) { Log.info($0) }

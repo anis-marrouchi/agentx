@@ -25,6 +25,12 @@ export function orbPlatformError(platform: string, arch: string, release: string
     return 'The desktop app with the orb needs Apple Silicon and macOS 14 or newer. Use agentx desktop install instead.'
   return null
 }
+/** What speech to text needs on an Intel Mac. Parakeet loads on macOS 14 (Darwin 23) or newer (#3696). */
+export function intelSpeechNote(release: string): string {
+  if (Number(release.split('.')[0]) < 23)
+    return 'Intel Mac before macOS 14: speech to text needs a cloud key, such as ElevenLabs (~/.agentx/elevenlabs-key.txt). The on-device Parakeet model needs macOS 14 or newer, and local Whisper needs Apple Silicon.'
+  return 'Intel Mac: speech to text uses ElevenLabs (key in ~/.agentx/elevenlabs-key.txt) or the on-device Parakeet model. Local Whisper needs Apple Silicon.'
+}
 export function selectDesktopAgent(agents: Record<string, unknown>, requested?: string): string {
   if (requested && !Object.hasOwn(agents, requested)) throw new Error(`Unknown agent: ${requested}. Run agentx agent list.`)
   const id = requested || Object.keys(agents)[0]

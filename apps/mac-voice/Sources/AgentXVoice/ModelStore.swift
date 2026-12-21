@@ -21,7 +21,14 @@ struct LocalModel: Sendable {
     let name: String
     let repo: String
     let revision: String
+    /// The oldest macOS that can load it: "availability" in the model's metadata.json.
+    let minMacOS: Int
     let files: [File]
+
+    func runs(onMacOS major: Int) -> Bool { major >= minMacOS }
+    /// This Mac's Core ML can load it. An older one downloads it fine, then
+    /// refuses the format (#3696).
+    var isSupported: Bool { runs(onMacOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion) }
 
     var totalBytes: Int64 { files.reduce(0) { $0 + $1.size } }
 
@@ -34,9 +41,9 @@ struct LocalModel: Sendable {
 
     private var stamp: URL { directory.appendingPathComponent(".verified") }
 
-    /// Every file is present and was verified for this revision.
+    /// This Mac can load it, and every file is present and was verified for this revision.
     var isInstalled: Bool {
-        guard let s = try? String(contentsOf: stamp, encoding: .utf8) else { return false }
+        guard isSupported, let s = try? String(contentsOf: stamp, encoding: .utf8) else { return false }
         return s.trimmingCharacters(in: .whitespacesAndNewlines) == revision
             && files.allSatisfy { FileManager.default.fileExists(atPath: url($0.path).path) }
     }
@@ -60,6 +67,7 @@ enum ModelStore {
         name: "vad",
         repo: "FluidInference/silero-vad-coreml",
         revision: "b419383c55c110e2c9271fa6ee0ea83d03c70d96",
+        minMacOS: 12,
         files: [
             .init(path: "silero-vad-unified-v6.0.0.mlmodelc/analytics/coremldata.bin", size: 243, sha256: "2141be60ea0adf7acb1232fbcfaffb2be308ae02e6672d3762aedf36611ea9fd"),
             .init(path: "silero-vad-unified-v6.0.0.mlmodelc/coremldata.bin", size: 593, sha256: "f460dcdf796b19c04bc38ab6e69601831f634e5e74d499487f0c8fe17ca12f0f"),
@@ -75,6 +83,7 @@ enum ModelStore {
         name: "parakeet",
         repo: "FluidInference/parakeet-tdt-0.6b-v3-coreml",
         revision: "7dd20fe6b1797d35f5e3307e8b1732d9a178edfe",
+        minMacOS: 14,
         files: [
             .init(path: "Preprocessor.mlmodelc/analytics/coremldata.bin", size: 243, sha256: "c9beeb989c8d66f8be11df59bc6df277ec76cee404f6865b46243835ef562f6d"),
             .init(path: "Preprocessor.mlmodelc/coremldata.bin", size: 486, sha256: "dbde3f2300842c1fd51ef3ff948a0bcffe65ffd2dca10707f2509f32c1d65b1d"),
@@ -104,8 +113,16 @@ enum ModelStore {
     enum StoreError: LocalizedError {
         case http(String, Int)
         case mismatch(String)
+        case needsMacOS(String, Int)
         var errorDescription: String? {
             switch self {
+            case .needsMacOS(let name, let major):
+                #if arch(arm64)
+                let instead = "a cloud speech key (ElevenLabs, OpenAI or Gemini) or local Whisper"
+                #else
+                let instead = "a cloud speech key (ElevenLabs, OpenAI or Gemini)"
+                #endif
+                return "\(name) needs macOS \(major) or newer; on this Mac, speech to text needs \(instead)"
             case .http(let path, let code): return "download of \(path) failed with HTTP \(code)"
             case .mismatch(let path): return "\(path) did not match its checksum and was deleted"
             }
@@ -115,6 +132,7 @@ enum ModelStore {
     /// Downloads whatever is missing or wrong, checks every file, then
     /// stamps the model installed. `progress` gets bytes done and total.
     static func install(_ model: LocalModel, progress: ((Int64, Int64) -> Void)? = nil) async throws {
+        guard model.isSupported else { throw StoreError.needsMacOS(model.name, model.minMacOS) }
         if model.isInstalled { return }
         let fm = FileManager.default
         try fm.createDirectory(at: model.directory, withIntermediateDirectories: true)
@@ -162,7 +180,7 @@ enum ModelStore {
     /// installed or already downloading. For first use: the turn that
     /// found it missing falls back, and a later one gets the model.
     static func installInBackground(_ model: LocalModel, log: @escaping @Sendable (String) -> Void) {
-        guard !model.isInstalled, background.begin(model.name) else { return }
+        guard model.isSupported, !model.isInstalled, background.begin(model.name) else { return }
         log("downloading the \(model.name) model (\(model.totalBytes / 1_000_000) MB) into \(model.directory.path)")
         Task.detached {
             do {

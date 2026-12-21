@@ -209,7 +209,8 @@ installed only after every file checked out.
 - **Parakeet TDT 0.6B v3** (`Parakeet.swift`, 483 MB, CC-BY-4.0):
   preprocessor, encoder, decoder and joint models from FluidInference's
   Core ML export, decoded greedily in Swift. 25 European languages; no
-  Arabic. `LocalSTT.swift` never makes a turn wait for the download or the
+  Arabic. The model needs macOS 14 (`minMacOS` in `ModelStore.swift`); an
+  older Mac never downloads it. `LocalSTT.swift` never makes a turn wait for the download or the
   first load (about 30 s, cached by Core ML); mlx-whisper answers meanwhile.
 
 `agentx-voice-local` (built next to the app from the same sources) fetches
