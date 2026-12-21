@@ -6,6 +6,7 @@ import { join } from "path"
 import type { AddressInfo } from "net"
 import { QwenLive, QwenLiveError, qwenLiveUrl, type WsLike } from "../src/voice/live/qwen-live"
 import { GUARD_RESULT_PREFIX, LiveSession, MORE_PREFIX, RESULT_MAX_CHARS, type LiveSessionDeps, type OrbSocket } from "../src/voice/live/session"
+import { WORK_URGENT_RULE } from "../src/voice/live/late-results"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
 import { attachVoiceLive, liveAllowedOrigins, liveUpgradeRefusal } from "../src/daemon/voice-live-route"
@@ -1219,4 +1220,66 @@ describe("#3476: a screen command in the person's words is done at once on Qwen 
     expect(JSON.stringify(t.qwen.sent)).toContain("Done: minimize the window.")
     t.s.stop("close_requested")
   })
+})
+
+describe("#3346 PR 3: late and urgent answers on Qwen and Gemini Live", () => {
+  const commentaries = (t: { qwen: FakeQwen }) => t.qwen.sent.filter((e) => e.type === "session.commentary.append")
+
+  it("the work is asked for the URGENT rule, and an answer on time has no late note", async () => {
+    const rules: Array<string | undefined> = []
+    const t = session({ askStream: async (_a, _m, on, _s, opts) => { rules.push(opts?.rule); on.onText("Two are open."); return "Two are open." } })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d1", summary: "Count open MRs" })
+    for (let i = 0; i < 20 && !commentaries(t).length; i++) await tick()
+    expect(rules).toEqual([WORK_URGENT_RULE])
+    expect(commentaries(t)[0]).toMatchObject({ delegation_id: "d1", content: "Two are open." })
+  })
+
+  it("an answer that lands after the person moved on is named first", async () => {
+    let finish!: () => void
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        await new Promise<void>((r) => (finish = r))
+        on.onText("Two are open.")
+        return "Two are open."
+      },
+    })
+    await t.s.start()
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d2", summary: "Count open MRs" })
+    t.qwen.emit({ type: "session.output_transcript.delta", delta: "On it." })
+    // The person speaks again: that exchange is over, the talk moved on.
+    t.qwen.emit({ type: "session.input_transcript.delta", delta: "And the deploy?" })
+    await tick()
+    finish()
+    for (let i = 0; i < 60 && !commentaries(t).length; i++) await new Promise((r) => setTimeout(r, 50))
+    const c = commentaries(t)[0]
+    expect(c.delegation_id).toBe("d2")
+    expect(c.content.startsWith("This answer comes late")).toBe(true)
+    expect(c.content).toContain("Count open MRs")
+    expect(c.content.endsWith("Two are open.")).toBe(true)
+    expect(t.logs.some((l) => /task d2 answer is late \(exchange 0 asked it, now 1\)/.test(l))).toBe(true)
+  }, 5000)
+
+  it("an URGENT answer drops the marker, says why, and goes ahead of a part waiting for the voice", async () => {
+    const t = session({
+      askStream: async (_a, _m, on) => {
+        on.onText("URGENT: production is down")
+        on.onText("\nThe deploy failed. ")
+        return "URGENT: production is down\nThe deploy failed."
+      },
+    })
+    await t.s.start()
+    // The voice is mid-sentence for 10 s: a call relayed now waits for it.
+    t.qwen.emit({ type: "session.output_audio.delta", delta: Buffer.alloc(48 * 10_000).toString("base64") })
+    t.s.relay("[Call during this talk] the build is green")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(commentaries(t)).toEqual([])
+    t.qwen.emit({ type: "session.delegation.created", delegation_id: "d4", summary: "check prod" })
+    for (let i = 0; i < 40 && !commentaries(t).length; i++) await new Promise((r) => setTimeout(r, 25))
+    const sent = commentaries(t)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ delegation_id: "d4", content: "Urgent (production is down): tell this now, before anything else. The deploy failed." })
+    expect(t.logs.some((l) => /task d4 answer is urgent \(production is down\)/.test(l))).toBe(true)
+    t.s.stop("close_requested")
+  }, 5000)
 })
