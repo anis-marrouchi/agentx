@@ -420,6 +420,8 @@ export const HUB_USAGE_CSS = `
 .hsu__k { color: var(--ax-muted); font-size: 10.5px; }
 .hsu__w b { font-weight: 600; color: var(--ax-text-2); }
 .hsu__rs { color: var(--ax-muted); font-size: 11px; white-space: nowrap; }
+/* Below 1440 px the "resets HH:MM" text drops out so the line fits at the default 1280 px window; the time stays in the item's tooltip and the drop-down (#1002). */
+@media (max-width: 1439px) { .hsu__rs { display: none; } }
 .hsu__m { position: relative; width: 26px; height: 4px; border-radius: 2px; background: var(--ax-border); overflow: hidden; }
 .hsu__m i, .hsu__bar i { display: block; width: 100%; height: 100%; background: var(--hsu-c); transform-origin: left; transition: transform 200ms cubic-bezier(.2, .8, .2, 1); }
 [data-tone="warn"] { --hsu-c: var(--ax-amber); }
