@@ -361,6 +361,8 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
   // The agent's spoken turns and "talk to" switches, between the typed ones by time (#2108 part 2).
   const said = useSpokenTurns(about ? undefined : agent?.id)
   const rows = useMemo(() => mergeByTime(messages, said.items), [messages, said.items])
+  // Hold Space in the empty box to talk (#2108 PR B); a turn shows in the spoken turns above.
+  const spaceTalk = useMemo(() => (about ? undefined : { onTurn: () => { void client.invalidateQueries({ queryKey: ["hub-voice-thread"] }) } }), [about, client])
   const nameOf = useCallback((id: string) => agents?.find((a) => a.id === id)?.name ?? id, [agents])
   // Who answers: the thread's own agent, so the label never names another
   // one (#2721); the agent in view until the thread is read.
@@ -444,7 +446,7 @@ export function ShellChat({ agent, agents, onSwitch, asks, phoneBar, onThread, a
         ) : null}
       </div>
       {/* The approved composer card (#2182), as on every other way into a chat (#2453). */}
-      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined}>
+      <Composer agent={agent} node={thread.data?.node} busy={send.isPending || stop.isPending} onSend={onSend} onStop={waiting ? onStop : undefined} spaceTalk={spaceTalk}>
         <p className="mt-1.5 flex items-center gap-1.5 px-1 text-xs text-muted-foreground" data-shell="machine">
           <Icon name="monitor" className="size-3.5" /> {machine}
         </p>

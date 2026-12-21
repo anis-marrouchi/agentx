@@ -46,17 +46,20 @@ export interface Recorder {
 /** Records from the mic. `onText` gets the written-down words; `onNote`
  *  gets the lines to show ("Recording…", "Writing it down…", errors). The
  *  latest callbacks are used, so they may read the box's current state. */
-export function useRecorder({ onText, onNote, stopHint = "Recording… press the mic again to stop." }: {
+export function useRecorder({ onText, onNote, onFail, stopHint = "Recording… press the mic again to stop." }: {
   onText: (text: string) => void | Promise<void>
   onNote: (note: RecorderNote | null) => void
+  /** Called when a recording ends with no words (nothing heard, not
+   *  written down, no microphone), after its note. */
+  onFail?: () => void
   stopHint?: string
 }): Recorder {
   const [canRecord, setCanRecord] = useState(false)
   const [recording, setRecording] = useState(false)
   const [lastUrl, setLastUrl] = useState("")
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; chunks: Blob[]; at: number; timer: ReturnType<typeof setTimeout> } | null>(null)
-  const cb = useRef({ onText, onNote })
-  cb.current = { onText, onNote }
+  const cb = useRef({ onText, onNote, onFail })
+  cb.current = { onText, onNote, onFail }
 
   // The browser's own parts are read after the first draw, so the server render matches.
   useEffect(() => {
@@ -80,7 +83,7 @@ export function useRecorder({ onText, onNote, stopHint = "Recording… press the
     c.stream.getTracks().forEach((t) => t.stop())
     const type = c.r.mimeType || "audio/webm"
     const blob = new Blob(c.chunks, { type })
-    if (!blob.size) { cb.current.onNote({ text: "Nothing was recorded.", err: true }); return }
+    if (!blob.size) { cb.current.onNote({ text: "Nothing was recorded.", err: true }); cb.current.onFail?.(); return }
     setLastUrl(URL.createObjectURL(blob))
     cb.current.onNote({ text: "Writing it down…" })
     let words: string
@@ -88,6 +91,7 @@ export function useRecorder({ onText, onNote, stopHint = "Recording… press the
       words = await transcribe(blob, type, Date.now() - c.at)
     } catch (e) {
       cb.current.onNote({ text: "Not written down: " + (e instanceof Error ? e.message : "failed"), err: true })
+      cb.current.onFail?.()
       return
     }
     await cb.current.onText(words)
@@ -102,7 +106,7 @@ export function useRecorder({ onText, onNote, stopHint = "Recording… press the
       r.start()
       setRecording(true)
       cb.current.onNote({ text: stopHint })
-    }).catch(() => cb.current.onNote({ text: "The browser did not give the microphone.", err: true }))
+    }).catch(() => { cb.current.onNote({ text: "The browser did not give the microphone.", err: true }); cb.current.onFail?.() })
   }
   const play = () => {
     if (!lastUrl) return
