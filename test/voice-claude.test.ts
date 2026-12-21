@@ -10,7 +10,7 @@ import type { OrbSocket } from "../src/voice/live/session"
 import { LiveUsageStore } from "../src/voice/live/usage-store"
 import { DROPPED } from "../src/voice/instant-queue"
 import { TalkRecordStore } from "../src/voice/live/talk-records"
-import { bridgeOf } from "../src/voice/live/late-results"
+import { bridgeOf, urgentOf } from "../src/voice/live/late-results"
 import { CALL_GONE, claudeVoiceChat, claudeVoiceRuns, claudeVoiceWorkChat, liveCallOf, liveSessionFactory, talkModelOf, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 import { InstantQueue } from "../src/voice/instant-queue"
@@ -1844,6 +1844,157 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
       t.s.stop("close_requested")
       expect(t.delivered).toEqual(["chat: Three PRs are open. All green."])
     })
+
+    // PR 2: batches, stale results, urgent results, the work cap.
+    /** A talk whose hand-overs each wait for their own finish. */
+    const many = (answers: string[], over: Partial<ClaudeVoiceDeps> = {}) => {
+      const works: Array<{ ok: (a: string) => void; no: (e: Error) => void }> = []
+      const t = late({ answers, work: () => new Promise((ok, no) => { works.push({ ok, no }) }), ...over })
+      return { ...t, works }
+    }
+
+    it("the tap reads REPLACES and CANCELS; a number line with no number is ignored; urgentOf takes the first line off", () => {
+      const tap = new HandoffTap()
+      expect(tap.push("Sure.\nHANDOFF: About the merged PRs | list them\nREPLACES: 1\nCANCELS: 2, 3\nTOLD: none") + tap.flush()).toBe("Sure.\n")
+      expect(tap.work).toBe("About the merged PRs | list them")
+      expect([tap.replaces, tap.cancels, tap.told]).toEqual([[1], [2, 3], []])
+      expect(urgentOf("URGENT: the deploy is failing\nRoll back now.")).toEqual({ why: "the deploy is failing", text: "Roll back now." })
+      expect(urgentOf("URGENT: the deploy is failing")).toEqual({ why: "the deploy is failing", text: "the deploy is failing" })
+      expect(urgentOf("All fine. URGENT: no")).toEqual({ why: null, text: "All fine. URGENT: no" })
+    })
+
+    it("two results land at once: said at one pause, back to back, oldest first, each after its own bridge", async () => {
+      const t = many(["On it. HANDOFF: About the PRs | list the open PRs", "Sure. HANDOFF: About the deploy | check the deploy"], {
+        // Each result line plays 2 s: without a batch the second would wait for it.
+        speak: async (text, _sig, onPcm) => { t.said.push(text); onPcm(Buffer.alloc(text.startsWith("About") || text.endsWith("open.") || text.endsWith("done.") ? 48_000 * 2 : 4800)) },
+      })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.works.length === 1)
+      talk(t.orb)
+      await until(() => t.works.length === 2 && t.said.length === 2)
+      t.works[0].ok("Three PRs are open.")
+      t.works[1].ok("The deploy is done.")
+      await until(() => t.said.length === 6, 3_000)
+      expect(t.said.slice(2)).toEqual(["About the PRs:", "Three PRs are open.", "About the deploy:", "The deploy is done."])
+    })
+
+    it("cut in during 1 of 3: 2 and 3 stay held and are said at the next pause; 1 is not said again", async () => {
+      let first = true
+      const t = many(["A. HANDOFF: About A | a", "B. HANDOFF: About B | b", "C. HANDOFF: About C | c", "Okay."], {
+        speak: async (text, sig, onPcm) => {
+          if (text === "A done." && first) { first = false; onPcm(Buffer.alloc(48_000 * 4)); await new Promise((r) => sig.addEventListener("abort", r)) } else onPcm(Buffer.alloc(4800))
+          t.said.push(text)
+        },
+        latePauseMs: 300,
+      })
+      await t.s.start()
+      for (let i = 1; i <= 3; i++) { talk(t.orb); await until(() => t.works.length === i) }
+      await until(() => t.said.length === 3)
+      t.works[0].ok("A done.")
+      t.works[1].ok("B done.")
+      t.works[2].ok("C done.")
+      await until(() => t.said.includes("About A:"), 3_000)
+      await until(() => t.orb.audio.length >= 5, 3_000)
+      talk(t.orb)
+      await until(() => t.logs.some((l) => l.includes("cut after part of it was heard")), 3_000)
+      await until(() => t.said.includes("C done."), 5_000)
+      expect(t.said.slice(3)).toEqual(["About A:", "A done.", "Okay.", "About B:", "B done.", "About C:", "C done."])
+      expect(t.asks[3]).toContain("[Hand-over 1 is done; its answer was cut off")
+    })
+
+    it("the person cancels running work: its result goes to the chat and is never said", async () => {
+      const t = many(["On it. HANDOFF: About the PRs | list the open PRs", "Okay, I will drop it.\nCANCELS: 1"])
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.works.length === 1)
+      talk(t.orb)
+      await until(() => t.logs.some((l) => l.includes("cancels hand-over 1: its result will not be said")))
+      expect(t.asks[1]).toContain(`If they no longer want it, end with a line "CANCELS: 1".`)
+      t.works[0].ok("Three PRs are open.")
+      await until(() => t.logs.some((l) => l.includes("late result not said: it was cancelled or replaced")))
+      await new Promise((r) => setTimeout(r, 50))
+      expect(t.said).toEqual(["On it.", "Okay, I will drop it."])
+      t.s.stop("close_requested")
+      expect(t.delivered).toEqual(["chat: Three PRs are open."])
+    })
+
+    it("the person cancels a held result: not said, not pushed when the talk ends", async () => {
+      const t = many(["On it. HANDOFF: About the PRs | list the open PRs", "Okay.\nCANCELS: 1"], { latePauseMs: 60_000 })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.works.length === 1)
+      t.works[0].ok("Three PRs are open.")
+      await until(() => t.logs.some((l) => l.includes("late result held for a pause")))
+      talk(t.orb)
+      await until(() => t.logs.some((l) => l.includes("cancels hand-over 1: its held result is not said")))
+      t.s.stop("close_requested")
+      expect(t.delivered).toEqual(["chat: Three PRs are open."])
+    })
+
+    it("a newer hand-over REPLACES a held one: the old is not said, and is dropped once the new one answers", async () => {
+      const t = many(["On it. HANDOFF: About the PRs | list the open PRs", "Sure. HANDOFF: About the merged PRs | list the merged PRs\nREPLACES: 1"])
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.works.length === 1)
+      talk(t.orb)
+      await until(() => t.works.length === 2)
+      t.works[0].ok("Three PRs are open.")
+      await until(() => t.delivered.length === 1)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(t.said).not.toContain("About the PRs:")
+      t.works[1].ok("Two PRs were merged.")
+      await until(() => t.said.includes("Two PRs were merged."), 3_000)
+      expect(t.said).toEqual(["On it.", "Sure.", "About the merged PRs:", "Two PRs were merged."])
+      expect(t.logs.some((l) => l.includes("turn 2 answered: hand-over 1 it replaces is not said"))).toBe(true)
+      t.s.stop("close_requested")
+      expect(t.delivered).toEqual(["chat: Three PRs are open.", "chat: Two PRs were merged."])
+    })
+
+    it("the replacing work fails: the old result is said after all, then the failure with its bridge", async () => {
+      const t = many(["On it. HANDOFF: About the PRs | list the open PRs", "Sure. HANDOFF: About the merged PRs | list the merged PRs\nREPLACES: 1"])
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.works.length === 1)
+      talk(t.orb)
+      await until(() => t.works.length === 2)
+      t.works[0].ok("Three PRs are open.")
+      await until(() => t.delivered.length === 1)
+      t.works[1].no(new Error("boom"))
+      await until(() => t.said.length === 7, 3_000)
+      expect(t.said.slice(2)).toEqual(["About the PRs:", "Three PRs are open.", "About the merged PRs:", "Sorry, the work I started failed.", "Ask me again."])
+    })
+
+    it("an URGENT result is said after the sentence being said, then the answer carries on", async () => {
+      let release!: () => void
+      const gate = new Promise<void>((r) => { release = r })
+      const t = many(["On it. HANDOFF: About the deploy | watch the deploy", "One. Two."], {
+        speak: async (text, _sig, onPcm) => { onPcm(Buffer.alloc(4800)); if (text === "One.") await gate; t.said.push(text) },
+      })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.works.length === 1 && t.said.length === 1)
+      talk(t.orb)
+      await until(() => t.asks.length === 2)
+      await new Promise((r) => setTimeout(r, 20))
+      t.works[0].ok("URGENT: the deploy is failing\nThe deploy is failing now.")
+      await until(() => t.logs.some((l) => l.includes("late result is urgent (the deploy is failing)")))
+      release()
+      await until(() => t.said.length === 5, 3_000)
+      expect(t.said).toEqual(["On it.", "One.", "About the deploy:", "The deploy is failing now.", "Two."])
+      expect(t.delivered).toEqual(["chat: The deploy is failing now."])
+    })
+
+    it("work that runs past the cap is stopped and said as failed, after its bridge", async () => {
+      let stopped = false
+      const t = late({ workCapMs: 30, work: (_a, _b, _s, _m, _p, signal) => new Promise(() => { signal!.addEventListener("abort", () => { stopped = true }) }) })
+      await t.s.start()
+      talk(t.orb)
+      await until(() => t.said.length === 4, 3_000)
+      expect(t.said.slice(1)).toEqual(["About the PRs:", "Sorry, the work I started ran over zero seconds, so I stopped it.", "Ask me again."])
+      expect(stopped).toBe(true)
+      expect(t.logs.some((l) => l.includes("handed-over work stopped at the cap"))).toBe(true)
+    })
   })
 
   it("a turn while handed-over work runs is told the work is still running, with its last step (step 5)", async () => {
@@ -1865,7 +2016,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     step("Checking CI")
     talk(orb)
     await until(() => asks.length === 2)
-    expect(asks[1]).toMatch(/^\[Work you handed over is still running \(\d+ s so far\): open the release PR\. Its last step: Checking CI\. .*do not hand it over again\.\]\nwhat is on my list$/)
+    expect(asks[1]).toMatch(/^\[Work you handed over \(hand-over 1\) is still running \(\d+ s so far\): open the release PR\. Its last step: Checking CI\. .*do not hand it over again\. If they no longer want it, end with a line "CANCELS: 1"\.\]\nwhat is on my list$/)
     await until(() => said.length === 2)
     // Once it ends, the next turn is told its answer, not that it runs.
     finish("The PR is open.")
@@ -1878,6 +2029,7 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
 
   it("runningNote: no step yet, and a long brief is cut", () => {
     expect(runningNote("list PRs", 4_400)).toBe("[Work you handed over is still running (4 s so far): list PRs. No step yet. If the person asks about it, say where it is; do not hand it over again.]")
+    expect(runningNote("list PRs", 4_400, undefined, 2)).toBe("[Work you handed over (hand-over 2) is still running (4 s so far): list PRs. No step yet. If the person asks about it, say where it is; do not hand it over again. If they no longer want it, end with a line \"CANCELS: 2\".]")
     expect(runningNote("x".repeat(900), 0).length).toBeLessThan(450)
   })
 

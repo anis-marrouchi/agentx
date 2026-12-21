@@ -4,12 +4,36 @@
 // held, said or cut, by hand-over number, so a turn can answer from a held
 // result and mark it told (`TOLD: <n>`). The queue is in memory: a daemon
 // restart loses it (each result is already in the agent's Hub chat).
+// PR 2: held results go out together at one pause, each after its own
+// bridge; a newer hand-over can replace an older one (`REPLACES: <n>`), the
+// person can cancel one (`CANCELS: <n>`), and work that must not wait says
+// so on its first line (`URGENT: <why>`).
 
 /** Starts the line a talk model writes to hand real work over (#2902). */
 export const HANDOFF = "HANDOFF:"
 /** Starts a line naming hand-overs this answer already gave (#3346). */
 export const TOLD = "TOLD:"
-const MARKERS = [HANDOFF, TOLD]
+/** Starts a line naming the hand-over the new one replaces (#3346). */
+export const REPLACES = "REPLACES:"
+/** Starts a line naming hand-overs the person no longer wants (#3346). */
+export const CANCELS = "CANCELS:"
+const MARKERS = [HANDOFF, TOLD, REPLACES, CANCELS]
+/** Starts the first line of a work answer that must not wait for a pause. */
+export const URGENT = "URGENT:"
+
+/** What a Claude talk's work run is told about urgent answers (#3346). */
+export const WORK_URGENT_RULE = `Your answer is said in a live voice talk at the next pause. Only when waiting for that pause would cause harm, or the person must say yes before a deadline, start your answer with one line "${URGENT} <why, in a few words>": it is then said at once, after the sentence being said. Never for news that can wait.`
+
+/** A work answer's first line `URGENT: <why>`, taken off: the reason and the rest. */
+export function urgentOf(answer: string): { why: string | null; text: string } {
+  const t = answer.trimStart()
+  if (!t.startsWith(URGENT)) return { why: null, text: answer }
+  const nl = t.indexOf("\n")
+  const why = (nl < 0 ? t : t.slice(0, nl)).slice(URGENT.length).trim()
+  const rest = nl < 0 ? "" : t.slice(nl + 1).trim()
+  // Only the marker line: its reason is the answer.
+  return { why: why || "no reason given", text: rest || why }
+}
 
 /** Said before a result whose hand-over gave no usable bridge. */
 export const BRIDGE_FALLBACK = "About what you asked earlier:"
@@ -33,28 +57,40 @@ export function bridgeOf(brief: string): string | null {
   return `${b}:`
 }
 
+export interface Tail {
+  brief: string
+  told: number[]
+  replaces: number[]
+  cancels: number[]
+}
+
 /** The answer's hidden tail after its first marker, read line by line in
- *  any order: the brief (with the lines that follow it) and the told numbers. */
-export function parseTail(tail: string): { brief: string; told: number[] } {
+ *  any order: the brief (with the lines that follow it) and the numbers of
+ *  each number line. A number line with no number is ignored. */
+export function parseTail(tail: string): Tail {
   const brief: string[] = []
-  const told: number[] = []
+  const out: Tail = { brief: "", told: [], replaces: [], cancels: [] }
+  const lists: Array<[string, number[]]> = [[TOLD, out.told], [REPLACES, out.replaces], [CANCELS, out.cancels]]
   let inBrief = false
   for (const line of tail.split("\n")) {
     const l = line.trim()
     if (l.startsWith(HANDOFF)) { inBrief = true; brief.push(l.slice(HANDOFF.length)); continue }
-    if (l.startsWith(TOLD)) {
+    const list = lists.find(([m]) => l.startsWith(m))
+    if (list) {
       inBrief = false
-      for (const m of l.slice(TOLD.length).matchAll(/\d+/g)) told.push(Number(m[0]))
+      for (const m of l.slice(list[0].length).matchAll(/\d+/g)) list[1].push(Number(m[0]))
       continue
     }
     if (inBrief) brief.push(line)
   }
-  return { brief: brief.join("\n").trim(), told }
+  out.brief = brief.join("\n").trim()
+  return out
 }
 
 /**
  * Splits a talk model's streamed answer into what is said and its hidden
- * tail: everything after the first `HANDOFF:` or `TOLD:` is never said.
+ * tail: everything after the first marker (`HANDOFF:`, `TOLD:`,
+ * `REPLACES:`, `CANCELS:`) is never said.
  * Text that may be the start of a marker is held back until the next
  * piece shows it is not.
  */
@@ -93,6 +129,12 @@ export class HandoffTap {
 
   /** Hand-over numbers this answer said it gave. */
   get told(): number[] { return this.tail === null ? [] : parseTail(this.tail).told }
+
+  /** Hand-overs the work of this answer replaces. */
+  get replaces(): number[] { return this.tail === null ? [] : parseTail(this.tail).replaces }
+
+  /** Hand-overs the person no longer wants. */
+  get cancels(): number[] { return this.tail === null ? [] : parseTail(this.tail).cancels }
 }
 
 export interface LateResult {
@@ -107,23 +149,77 @@ export interface LateResult {
   at: number
   /** What was heard of it, when cut. */
   heard?: string
+  /** Why it is said at once, not at a pause (`URGENT:` from the work). */
+  urgent?: string
 }
 
 /** Longest result told to a turn in its note. */
 const NOTE_MAX = 1_500
 
+const key = (n: number, agent: string): string => `${agent}:${n}`
+
 /** The one store of late results in a talk (#3346). */
 export class LateResults {
   private all: LateResult[] = []
+  /** Results dropped before they landed: not held when they do. */
+  private gone = new Set<string>()
+  /** Results parked while the hand-over replacing them runs: by the replacing one's number. */
+  private parked = new Map<string, number>()
 
-  add(r: Omit<LateResult, "state">): void { this.all.push({ ...r, state: "held" }) }
-
-  /** The oldest result waiting for a pause, of agents still in the talk. */
-  next(inTalk: (agent: string) => boolean): LateResult | undefined {
-    return this.all.find((r) => r.state === "held" && inTalk(r.agent))
+  /** A landed result, held; or null when it was dropped before it landed. */
+  add(r: Omit<LateResult, "state">): LateResult | null {
+    if (this.gone.delete(key(r.n, r.agent))) return null
+    const held: LateResult = { ...r, state: "held" }
+    this.all.push(held)
+    return held
   }
 
-  get waiting(): boolean { return this.all.some((r) => r.state === "held") }
+  /** The oldest result waiting for a pause, of agents still in the talk;
+   *  an urgent one first. Parked ones wait for their replacement. */
+  next(inTalk: (agent: string) => boolean): LateResult | undefined {
+    const ready = this.all.filter((r) => r.state === "held" && inTalk(r.agent) && !this.parked.has(key(r.n, r.agent)))
+    return ready.find((r) => r.urgent) ?? ready[0]
+  }
+
+  get waiting(): boolean { return this.all.some((r) => r.state === "held" && !this.parked.has(key(r.n, r.agent))) }
+
+  /** Whether `agent`'s result `n` is held, not said yet. */
+  waitingFor(n: number, agent: string): boolean {
+    return this.all.some((x) => x.n === n && x.agent === agent && x.state === "held")
+  }
+
+  /** Hand-over `by` replaces `old` (`REPLACES: old`), held or still
+   *  running: `old` is not said while `by` runs. */
+  replace(old: number, by: number, agent: string): void {
+    this.parked.set(key(old, agent), by)
+  }
+
+  /** Hand-over `by` ended: the results it replaces are dropped when it
+   *  gave an answer, said after all when it failed. The numbers dropped. */
+  replaced(by: number, agent: string, ok: boolean): number[] {
+    const out: number[] = []
+    for (const [k, v] of this.parked) {
+      if (v !== by || !k.startsWith(`${agent}:`)) continue
+      this.parked.delete(k)
+      const n = Number(k.slice(agent.length + 1))
+      if (ok) { this.drop(n, agent); out.push(n) }
+    }
+    return out
+  }
+
+  /** Not said, now or when it lands (`CANCELS: n`, or replaced): it stays
+   *  in the chat. "held" when it had landed, "running" when not yet. */
+  drop(n: number, agent: string): "held" | "running" | null {
+    this.parked.delete(key(n, agent))
+    const r = this.all.find((x) => x.n === n && x.agent === agent)
+    if (r) {
+      if (r.state !== "held") return null
+      this.all = this.all.filter((x) => x !== r)
+      return "held"
+    }
+    this.gone.add(key(n, agent))
+    return "running"
+  }
 
   /** A result cut before any of it was heard: back to the front, held again. */
   putBack(r: LateResult): void {
@@ -143,7 +239,8 @@ export class LateResults {
   /** The notes for `agent`'s next turn. Said and cut results are told
    *  once and leave the store; held ones stay until said. */
   notes(agent: string): string[] {
-    const mine = this.all.filter((r) => r.agent === agent && r.state !== "saying")
+    // Parked ones are not told: they are about to be dropped or said.
+    const mine = this.all.filter((r) => r.agent === agent && r.state !== "saying" && !this.parked.has(key(r.n, r.agent)))
     this.all = this.all.filter((r) => r.agent !== agent || r.state === "held" || r.state === "saying")
     return mine.map((r) => {
       const text = r.text.slice(0, NOTE_MAX)
