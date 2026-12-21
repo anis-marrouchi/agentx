@@ -306,13 +306,15 @@ describe("scrollDelta", () => {
 
 describe("scrollChecked (#3410)", () => {
   const WIN = { x: 0, y: 25, width: 1200, height: 800 }
-  // A fake helper capture: the window read, then a watch that sees `moved`.
-  const fake = (moved: boolean | "fails") => {
+  // A fake helper capture: a watch that sees `moved`, and says where it
+  // looks when armed (`says`), as helpers since #3457 do.
+  const fake = (moved: boolean | "fails", says = true) => {
     const regions: any[] = []
     const capture: any = async (region: any, opts: any) => {
       regions.push(region)
       if (moved === "fails") throw new Error("no Screen Recording")
-      if (opts.untilChanged) { opts.onArmed?.(); return { path: "/nope", region: WIN, bytes: 0, changed: moved, waitedMs: 1 } }
+      const watched = region.kind === "rect" ? { x: region.x, y: region.y, width: region.width, height: region.height } : WIN
+      if (opts.untilChanged) { opts.onArmed?.(says ? watched : undefined); return { path: "/nope", region: watched, bytes: 0, changed: moved, waitedMs: 1 } }
       return { path: "/nope", region: WIN, bytes: 0 }
     }
     return { capture, regions }
@@ -324,7 +326,16 @@ describe("scrollChecked (#3410)", () => {
     const err = await scrollChecked("down 5", null, { capture: f.capture, act: async (t, r) => { acted.push([t, r]); return null } })
     expect(err).toBeNull()
     expect(acted).toEqual([["down 5", WIN]])
-    expect(f.regions[1]).toEqual({ kind: "rect", ...WIN })
+    // One watch on the window, no screenshot before it (#3457).
+    expect(f.regions).toEqual([{ kind: "window" }])
+  })
+
+  it("asks an older helper for the window with a screenshot, as before", async () => {
+    const f = fake(true, false)
+    const acted: any[] = []
+    expect(await scrollChecked("down 5", null, { capture: f.capture, act: async (_t, r) => { acted.push(r); return null } })).toBeNull()
+    expect(acted).toEqual([WIN])
+    expect(f.regions).toEqual([{ kind: "window" }, { kind: "window" }])
   })
 
   it("tells the voice timings when the wheel turned, only for a turn that worked", async () => {
@@ -344,9 +355,11 @@ describe("scrollChecked (#3410)", () => {
 
   it("tries once more off the middle, then says so when nothing moved", async () => {
     const acted: any[] = []
-    const err = await scrollChecked("down 5", null, { capture: fake(false).capture, act: async (_t, r) => { acted.push(r); return null } })
+    const f = fake(false)
+    const err = await scrollChecked("down 5", null, { capture: f.capture, act: async (_t, r) => { acted.push(r); return null } })
     expect(err).toContain("nothing moved")
     expect(acted).toEqual([WIN, { x: 300, y: 505, width: 600, height: 240 }])
+    expect(f.regions).toEqual([{ kind: "window" }, { kind: "rect", ...WIN }])
   })
 
   it("retries in the middle column, never over a left sidebar (#3407)", async () => {

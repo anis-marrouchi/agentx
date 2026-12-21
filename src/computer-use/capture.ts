@@ -50,8 +50,9 @@ export interface CaptureOptions {
   untilStable?: boolean
   /** Where to write the PNG. Default: a fresh file in the temp directory. */
   out?: string
-  /** Called once the baseline is taken; an action may start from then. */
-  onArmed?: () => void
+  /** Called once the baseline is taken; an action may start from then.
+   *  With the region watched, when the helper says it (#3457). */
+  onArmed?: (region?: Shot["region"]) => void
 }
 
 type Spawn = typeof spawn
@@ -115,6 +116,14 @@ export function captureArgs(region: Region, out: string, opts: CaptureOptions, s
   return args
 }
 
+/** The region a helper names before it arms ("region x y w h"), else
+ *  undefined: a helper from before #3457 says only "armed". */
+export function armedRegion(stderr: string): Shot["region"] | undefined {
+  const m = /(?:^|\n)region (\S+) (\S+) (\S+) (\S+)\r?\n/.exec(stderr)
+  const [x, y, width, height] = (m?.slice(1) ?? []).map(Number)
+  return m && [x, y, width, height].every(Number.isFinite) ? { x, y, width, height } : undefined
+}
+
 /** Capture a region to a cropped, downscaled PNG, waiting first when asked. */
 export function captureShot(
   region: Region = { kind: "window" },
@@ -145,7 +154,7 @@ export function captureShot(
       if (armed) return
       // The line may arrive split across chunks.
       stderr += d
-      if (/(^|\n)armed\r?\n/.test(stderr)) { armed = true; opts.onArmed?.() }
+      if (/(^|\n)armed\r?\n/.test(stderr)) { armed = true; opts.onArmed?.(armedRegion(stderr)) }
     })
     child.on("error", (e) => { clearTimeout(deadline); reject(e) })
     child.on("close", () => {

@@ -5,7 +5,7 @@ import { execFileSync } from "child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { captureAround, captureArgs, captureShot, HelperOutdatedError, regionArgs, resolveRegion } from "../src/computer-use/capture"
+import { armedRegion, captureAround, captureArgs, captureShot, HelperOutdatedError, regionArgs, resolveRegion } from "../src/computer-use/capture"
 import { DEFAULT_SCREEN, patchScreen, readScreenSettings, screenSettings } from "../src/computer-use/capture-settings"
 import { capture } from "../src/computer-use/look"
 import { HELPER_MISSING } from "../src/computer-use/screen"
@@ -131,6 +131,24 @@ describe("captureShot", () => {
     })
     await captureShot({ kind: "screen" }, { untilChanged: true, onArmed }, { helper, spawn })
     expect(onArmed).toHaveBeenCalledOnce()
+    expect(onArmed).toHaveBeenCalledWith(undefined)
+  })
+
+  it("reads the region line only when it is whole (#3457)", () => {
+    expect(armedRegion("region 1 2 3 4\narmed\n")).toEqual({ x: 1, y: 2, width: 3, height: 4 })
+    expect(armedRegion("armed\n")).toBeUndefined()
+    expect(armedRegion("region 1 2 x 4\narmed\n")).toBeUndefined()
+  })
+
+  it("passes on the region the helper says it watches (#3457)", async () => {
+    const onArmed = vi.fn()
+    const { spawn } = fakeHelper(({ stdout, stderr, close }) => {
+      stderr.write("region 141.0 62.")
+      setTimeout(() => stderr.write("0 646.0 418.0\narmed\n"), 5)
+      setTimeout(() => { stdout.write(shotJson({ changed: true, stable: false, timedOut: false, waitedMs: 10 })); close() }, 15)
+    })
+    await captureShot({ kind: "window" }, { untilChanged: true, onArmed }, { helper, spawn })
+    expect(onArmed).toHaveBeenCalledWith({ x: 141, y: 62, width: 646, height: 418 })
   })
 })
 
