@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.476.0](https://github.com/anis-marrouchi/agentx/compare/v0.475.0...v0.476.0) (2026-12-21)
+
+
+### Features
+
+* **voice:** Gemini Live sees the front window as live frames ([#3624](https://github.com/anis-marrouchi/agentx/issues/3624)) ([#3686](https://github.com/anis-marrouchi/agentx/issues/3686)) ([dbe75ce](https://github.com/anis-marrouchi/agentx/commit/dbe75cea41abd968c605e70bae5e88976a5242cb))
+
+
+### Bug Fixes
+
+* **computer:** the tool's answer shows each press's effect ([#3612](https://github.com/anis-marrouchi/agentx/issues/3612)) ([#3685](https://github.com/anis-marrouchi/agentx/issues/3685)) ([e547b8a](https://github.com/anis-marrouchi/agentx/commit/e547b8a8515b9f53b337cec8a045465158d4f9fa))
+* **hub:** bottom bar usage line fits the default window (noqta[#1002](https://github.com/anis-marrouchi/agentx/issues/1002)) ([#3679](https://github.com/anis-marrouchi/agentx/issues/3679)) ([c275092](https://github.com/anis-marrouchi/agentx/commit/c2750927004160c1c065e476134ec460e54defd9))
+
 ## [0.475.0](https://github.com/anis-marrouchi/agentx/compare/v0.474.0...v0.475.0) (2026-12-21)
 
 
