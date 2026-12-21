@@ -114,13 +114,14 @@ export class HandoffTap {
 
   /** The spoken text a `SAY:` line in the tail holds so far: after the
    *  marker up to the next marker, less a possible start of one. */
-  private sayText(): string {
+  private sayText(final = false): string {
     const t = this.tail ?? ""
     const m = /(^|\n)[ \t]*SAY:/.exec(t)
     if (!m) return ""
     const rest = t.slice(m.index + m[0].length).replace(/^[ \t]+/, "")
     const at = MARKERS.map((k) => rest.indexOf(k)).filter((i) => i >= 0)
     if (at.length) return rest.slice(0, Math.min(...at))
+    if (final) return rest
     let keep = 0
     for (let k = Math.min(Math.max(...MARKERS.map((x) => x.length)) - 1, rest.length); k > 0 && !keep; k--) {
       if (MARKERS.some((x) => x.startsWith(rest.slice(-k)))) keep = k
@@ -160,6 +161,12 @@ export class HandoffTap {
 
   /** The end of the answer: what was held back, to say. */
   flush(): string {
+    if (this.tail !== null) {
+      const said = this.sayText(true)
+      const out = said.slice(this.saidLen)
+      this.saidLen = said.length
+      return out
+    }
     const h = this.held
     this.held = ""
     return h

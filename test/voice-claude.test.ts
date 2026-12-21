@@ -1545,6 +1545,14 @@ describe("a lighter talk model hands real work to the agent's model (#2902)", ()
     expect(t.work).toBe("")
   })
 
+  it("HandoffTap: flush says the end of a SAY: line that ends like a marker's start (#3623)", () => {
+    const t = new HandoffTap()
+    const said = t.push("HANDOFF: Check PR | Check PR 3684\nSAY: On it, checking the PR")
+    expect(said).toBe("On it, checking the P")
+    expect(said + t.flush()).toBe("On it, checking the PR")
+    expect(t.flush()).toBe("")
+  })
+
   it("starts the work when the brief's block ends, once, and logs the hand-off timings (#3410)", async () => {
     const briefs: string[] = []
     let endTalk: () => void = () => {}
