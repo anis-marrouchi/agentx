@@ -51,6 +51,7 @@ import {
 
 const TaskRuns = lazy(() => import("./TaskRuns"))
 const RunSide = lazy(() => import("./RunSide"))
+const RunFlow = lazy(() => import("./RunFlow"))
 
 const STATE_ICON: Record<string, { icon: string; tone: string }> = {
   in_progress: { icon: "loader-circle", tone: "text-primary" },
@@ -125,7 +126,7 @@ const usePanelWide = () => useSyncExternalStore(
   () => true,
 )
 
-const TAB_WORD: Record<TaskTab, string> = { run: "Run", plan: "Plan", result: "Result", facts: "Facts", links: "Links" }
+const TAB_WORD: Record<TaskTab, string> = { run: "Run", flow: "Flow", plan: "Plan", result: "Result", facts: "Facts", links: "Links" }
 
 function TaskBody({ read, live, now, run }: { read: TaskRead; live: LiveSnapshot | undefined; now: number; run: string | null }) {
   const { post: p, plan, events } = read
@@ -248,6 +249,11 @@ function TaskPanel({ read, live, now, run, nameOf, runs, links, watched, onWatch
         <TabsContent value="run">
           <Suspense fallback={<Skeleton aria-label="Loading the run" className="h-24 w-full rounded-xl" />}>
             <RunSide runs={runs} taskNode={p.node} live={live} run={run} now={now} nameOf={nameOf} watched={watched} onWatch={onWatch} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="flow">
+          <Suspense fallback={<Skeleton aria-label="Loading the flow" className="h-24 w-full rounded-xl" />}>
+            <RunFlow runs={runs} taskNode={p.node} live={live} run={run} watched={watched} />
           </Suspense>
         </TabsContent>
         <TabsContent value="plan"><AgentPlan steps={steps} /></TabsContent>
