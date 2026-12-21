@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { WsLike } from "../src/voice/live/qwen-live"
 import { GEMINI_LIVE_DUPLEX_MODEL, GEMINI_LIVE_URL, GEMINI_TOOL_RULES, GeminiLive, GeminiLiveError, HAND_OVER_ANSWER_MS, HELD_NEWS, NOT_A_SCREEN_ACTION, STILL_RUNNING, STILL_RUNNING_NEWS } from "../src/voice/live/gemini-live"
-import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, LiveSession, onlyClaims, STOPPED_RESULT, STOPPED_SAID, type OrbSocket } from "../src/voice/live/session"
+import { ALREADY_ANSWERED, ALREADY_RUNNING, answersUnchecked, GUARD_RESULT_PREFIX, LiveSession, onlyClaims, smallTalk, STOPPED_RESULT, STOPPED_SAID, type OrbSocket } from "../src/voice/live/session"
 import { geminiConfigOf, liveSessionFactory, testLive } from "../src/daemon/voice-live-wiring"
 import { daemonConfigSchema } from "../src/daemon/config"
 
@@ -968,5 +968,204 @@ describe("a Gemini live talk", () => {
     expect(runs[0].opts?.model).toBeUndefined()
     expect(made.of("function_result").find((e) => e.call_id === "c1")?.result).toContain("two PRs wait for review")
     s.stop("close_requested")
+  })
+})
+
+// #3666: Gemini spoke first ("Looking into that agent delay...") and handed
+// nothing over; the agent only started once the claim guard fired after its
+// speech (live-fa51d209). The session now hands the words over as the voice
+// starts answering, in parallel with it.
+describe("#3666: the person's words go to the agent as Gemini's voice starts answering", () => {
+  const ASK = "Look into why the background agent starts late in the live talk"
+  const says = (made: FakeGemini, id: string, source: "user" | "model", text: string) => {
+    made.emit({ event_type: "output.transcript.start", transcript_id: id, source })
+    made.emit({ event_type: "output.transcript.delta", transcript_id: id, transcription_type: "final", text })
+  }
+  const voiceStarts = (made: FakeGemini) => made.emit({ event_type: "output.audio.append", data: b64(new Array(480).fill(1)) })
+  const talk = (ask: (m: string) => Promise<string>, opts: Partial<ConstructorParameters<typeof LiveSession>[1]> = {}) => {
+    const t = { made: undefined as unknown as FakeGemini, logs: [] as string[], asked: [] as string[], s: undefined as unknown as LiveSession }
+    t.s = new LiveSession(new FakeOrb(), {
+      gemini: GCFG, agent: "coder", name: "Sam", usage: { record: () => {} } as any, log: (l) => t.logs.push(l),
+      ask: async (_a, m) => { t.asked.push(m); return ask(m) }, claimGuardMs: 10, claimEarlyMs: 10, earlyHandOverMs: 20,
+      ws: (u, h) => (t.made = new FakeGemini(u, h)),
+      ...opts,
+    })
+    return t
+  }
+  const result = (made: FakeGemini, id: string) => made.of("function_result").find((e) => e.call_id === id)?.result as string | undefined
+
+  it("hands the words over before the voice says a word, once, and a later hand_over is answered from that task", async () => {
+    let finish!: (v: string) => void
+    const t = talk(() => new Promise((r) => { finish = r }))
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    voiceStarts(t.made)
+    await wait(40)
+    // No words from the voice yet: the agent already runs.
+    expect(t.asked).toEqual([ASK])
+    expect(t.logs.some((l) => /task guard-1 handed over by the session as the voice answers, \d+ms after the last words: Look into why/.test(l))).toBe(true)
+    // The voice's "checking" line does not hand the words over again.
+    says(t.made, "m1", "model", "Looking into that agent delay...")
+    await wait(40)
+    expect(t.asked).toEqual([ASK])
+    expect(t.logs.join("\n")).not.toMatch(/handed nothing over/)
+    // #3568: Gemini's own hand_over for the same turn runs nothing more.
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
+    await wait(20)
+    expect(result(t.made, "c1")).toBe(ALREADY_RUNNING)
+    finish("The hand-over waited for the claim guard.")
+    await wait(20)
+    expect(t.asked).toEqual([ASK])
+    t.made.emit({ event_type: "function_call", call_id: "c2", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
+    await wait(20)
+    expect(result(t.made, "c2")).toBe(ALREADY_ANSWERED + "The hand-over waited for the claim guard.")
+    t.s.stop("close_requested")
+    expect(t.logs.join("\n")).toMatch(/turn 1: .*1 handed over/)
+  })
+
+  it("the result is told to the voice as the answer to the person's words", async () => {
+    const t = talk(async () => "The guard waited four seconds after the voice.")
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    voiceStarts(t.made)
+    says(t.made, "m1", "model", "Right, checking.")
+    // The person's floor ends once the voice is quiet; then the news call takes it.
+    let told: string | undefined
+    for (let i = 0; i < 40 && !told; i++) {
+      await wait(50)
+      t.made.emit({ event_type: "function_call", call_id: `n${i}`, name: "task_news", arguments: {} })
+      await wait(5)
+      const r = result(t.made, `n${i}`)
+      if (r?.includes("four seconds")) told = r
+    }
+    expect(told).toContain(GUARD_RESULT_PREFIX + "The guard waited four seconds after the voice.")
+    t.s.stop("close_requested")
+  })
+
+  it("Gemini's own hand_over before the voice starts runs once, as Gemini worded it", async () => {
+    const t = talk(async () => "ok")
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
+    voiceStarts(t.made)
+    says(t.made, "m1", "model", "On it.")
+    await wait(60)
+    expect(t.asked).toEqual(["Find why the agent starts late"])
+    t.s.stop("close_requested")
+  })
+
+  it("the previous answer goes with words that need it (\"yes, go ahead and do that\")", async () => {
+    const t = talk(async () => "Done.")
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "Hi Sam.")
+    says(t.made, "m1", "model", "Hi! Shall I restart the build on main?")
+    says(t.made, "u2", "user", "Yes, go ahead and restart it.")
+    voiceStarts(t.made)
+    await wait(40)
+    expect(t.asked).toEqual([`Yes, go ahead and restart it.\n\nWhat you said just before these words: "Hi! Shall I restart the build on main?"`])
+    t.s.stop("close_requested")
+  })
+
+  it("small talk and a question about the running work stay with the voice", async () => {
+    let finish!: (v: string) => void
+    const t = talk(() => new Promise((r) => { finish = r }))
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "Okay, Sam, good morning.")
+    voiceStarts(t.made)
+    says(t.made, "m1", "model", "Morning! What can I do?")
+    await wait(40)
+    expect(t.asked).toEqual([])
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Check the deploy" } })
+    await wait(20)
+    expect(t.asked).toEqual(["Check the deploy"])
+    await wait(800)
+    says(t.made, "u2", "user", "Which step is it on now?")
+    await wait(800)
+    voiceStarts(t.made)
+    await wait(40)
+    expect(t.asked).toEqual(["Check the deploy"])
+    finish("Deployed.")
+    t.s.stop("close_requested")
+  })
+
+  it("a screen command is the short path's, done with no agent run", async () => {
+    const t = talk(async () => "x", { instant: async (w) => /scroll down/i.test(w.join(" ")) ? "Scrolled down." : null })
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "scroll down a bit please")
+    await wait(600)
+    voiceStarts(t.made)
+    await wait(40)
+    expect(t.asked).toEqual([])
+    expect(t.logs.some((l) => /heard a screen command: task guard-1 handed over by the session/.test(l))).toBe(true)
+    expect(t.logs.join("\n")).not.toMatch(/as the voice answers/)
+    t.s.stop("close_requested")
+  })
+
+  it("review 1: a cut-in and the tail of the cut answer do not split the person's words into two runs", async () => {
+    // The quiet guard is out of the way: this is about the early hand-over only.
+    const t = talk(async () => "ok", { claimGuardMs: 5_000 })
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    voiceStarts(t.made)
+    // The person speaks on over the voice: their words are not whole yet.
+    t.made.emit({ event_type: "output.transcript.start", transcript_id: "u2", source: "user" })
+    t.made.emit({ event_type: "output.transcript.delta", transcript_id: "u2", transcription_type: "interim", text: "and on the" })
+    // The tail of the answer they cut into still comes in.
+    says(t.made, "m1", "model", "So the background")
+    await wait(40)
+    expect(t.asked).toEqual([])
+    t.made.emit({ event_type: "output.transcript.delta", transcript_id: "u2", transcription_type: "final", text: " and on the phone too." })
+    await wait(750)
+    voiceStarts(t.made)
+    await wait(40)
+    // One run, once their words are whole (the voice's real answer ended the first exchange).
+    expect(t.asked).toHaveLength(1)
+    expect(t.asked[0]).toMatch(/phone too/)
+    t.s.stop("close_requested")
+  })
+
+  it("review 2: a claim consumed for Gemini's hand_over does not stop the guard for the next words", async () => {
+    const t = talk(() => new Promise(() => {}))
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
+    says(t.made, "m1", "model", "Checking that now.")
+    await wait(40)
+    expect(t.asked).toEqual(["Find why the agent starts late"])
+    // Next words, not handed over early (no voice audio): the claim guard takes them.
+    says(t.made, "u2", "user", "Also open the release notes for the phone app")
+    says(t.made, "m2", "model", "Let me check on that.")
+    await wait(60)
+    // Queued behind the first task, which is still running.
+    expect(t.logs.join("\n")).toMatch(/handed nothing over: task guard-1 handed over by the session: Also open the release notes for the phone app/)
+    t.s.stop("close_requested")
+  })
+
+  it("review 3: a result held while the person speaks does not stop their words from going early", async () => {
+    const finish: Array<(v: string) => void> = []
+    const t = talk(() => new Promise((r) => { finish.push(r) }))
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "Check the deploy on the staging host")
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Check the deploy" } })
+    // The first hold ends (800 ms); its call is still open.
+    await wait(850)
+    // The person speaks again; the first result lands while it is held for them.
+    says(t.made, "u2", "user", ASK)
+    finish[0]("Deployed.")
+    await wait(20)
+    expect(t.made.of("function_result")).toEqual([])
+    voiceStarts(t.made)
+    await wait(40)
+    expect(t.asked).toHaveLength(2)
+    expect(t.asked[1]).toMatch(new RegExp(`^${ASK}`))
+    t.s.stop("close_requested")
+  })
+
+  it("smallTalk: greetings, thanks and the voice's name only", () => {
+    expect(smallTalk("Okay, Sam, good morning.", "Sam")).toBe(true)
+    expect(smallTalk("Thank you so much!", "Sam")).toBe(false)
+    expect(smallTalk("Thank you, that's", "Sam")).toBe(false)
+    expect(smallTalk("Yes, thanks, bye", "Sam")).toBe(true)
+    expect(smallTalk("Hi Sam, open the latest pull request", "Sam")).toBe(false)
   })
 })
