@@ -34,6 +34,8 @@ export interface GeminiLiveConfig {
   model: string
   instructions?: string
   voice?: string
+  /** The front window is streamed into the talk (#3624): the voice is told it sees it. */
+  screen?: boolean
 }
 
 export class GeminiLiveError extends Error {
@@ -55,6 +57,11 @@ export const GEMINI_TOOL_RULES =
   "Each update starts with the time it reached you. When the user asks what is going on, what the agent did or found, or what you received and when, " +
   "call received and answer only from it, with its times: never guess or invent a step, a result or a time it does not show. " +
   "To ask the running work a question or give it a new instruction while it works, call tell_run; its answer comes back as news."
+
+/** The line the voice gets when it sees the front window live (#3624). */
+export const GEMINI_SCREEN_RULE =
+  "You see the user's front window live: a new picture comes about once a second while it changes. " +
+  "After a screen action, say what you see now; never take or ask for an extra screenshot just to check that an action worked."
 
 /** The screen tool's answer for words that are no quick screen action (#3590). */
 export const NOT_A_SCREEN_ACTION = "Not a quick screen action: hand it over with hand_over."
@@ -184,7 +191,7 @@ export class GeminiLive {
         event_type: "interaction.create",
         model: this.cfg.model || GEMINI_LIVE_DUPLEX_MODEL,
         store: false,
-        system_instruction: `${this.cfg.instructions || LIVE_INSTRUCTIONS}\n\n${GEMINI_TOOL_RULES}`,
+        system_instruction: `${this.cfg.instructions || LIVE_INSTRUCTIONS}\n\n${GEMINI_TOOL_RULES}${this.cfg.screen ? `\n${GEMINI_SCREEN_RULE}` : ""}`,
         tools: TOOLS,
         generation_config: {
           thinking_level: "low",
@@ -231,6 +238,12 @@ export class GeminiLive {
   sendAudio(pcm16k: Buffer): void {
     this.lastAudioAt = this.now()
     this.send({ event_type: "input.audio.append", data: pcm16k.toString("base64") })
+  }
+
+  /** One whole JPEG frame of the front window (#3624). The docs' shape:
+   *  {event_type, mime_type, data} with the JPEG in base64. */
+  sendVideo(jpeg: Buffer): void {
+    this.send({ event_type: "input.video.append", mime_type: "image/jpeg", data: jpeg.toString("base64") })
   }
 
   /** A task's result: the answer of its hand_over call, else news. True

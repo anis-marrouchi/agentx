@@ -346,7 +346,8 @@ import { extractUiDirective, type UiDirective } from "@/channels/ui-directive"
 import { MISSING_REFRESH_MS, setMissingVoiceHook, setVoiceLog } from "@/voice/system-voices"
 import { elevenLabsKey, restoreSpokenVoice, siriSayScript } from "@/voice/speaker"
 import { VoiceHealth } from "@/voice/voice-health"
-import { DEFAULT_EXCLUDED_APPS } from "@/voice/safety"
+import { DEFAULT_EXCLUDED_APPS, isExcludedApp } from "@/voice/safety"
+import { ScreenFeed } from "@/voice/live/screen-feed"
 import { createTriageService } from "@/whatsapp-triage/daemon"
 import { handleWacliWebhook, WACLI_WEBHOOK_PATH } from "@/whatsapp-triage/http"
 import type { TriageService } from "@/whatsapp-triage/service"
@@ -6047,6 +6048,17 @@ export class AgentXDaemon {
           })
           return () => { bus.off("task:completed", fn); unJobs() }
         },
+        // A Gemini talk sees the front window (#3624): its own helper
+        // stream, never of a private app, stopped when the talk ends.
+        ...(process.platform === "darwin" ? {
+          screenFeed: (send: (jpeg: Buffer) => void, log: (line: string) => void) => {
+            const refuse = [...PRIVATE_SHOT_APPS, ...(this.config.voice?.excludedApps ?? DEFAULT_EXCLUDED_APPS)]
+            return new ScreenFeed({
+              frontApp: helperFrontmostApp, isPrivate: (app) => isExcludedApp(app, refuse), refuse,
+              stream: new ScreenBuffer(findHelper, log), send, log,
+            })
+          },
+        } : {}),
         // "Scroll down" in a live talk is pressed at once, as on the
         // turn-by-turn path, not handed to an agent run (#3410).
         instant: async (agent, words) => {

@@ -258,6 +258,8 @@ export function liveSessionFactory(o: {
   tellRun?: LiveSessionDeps["tellRun"]
   /** The owner's other runs ending, one line each (#3565). */
   otherRuns?: LiveSessionDeps["otherRuns"]
+  /** The front window streamed into a Gemini talk (#3624); none off macOS. */
+  screenFeed?: LiveSessionDeps["screenFeed"]
 }) {
   return (socket: OrbSocket, req: Pick<IncomingMessage, "url">): LiveTalk | { refuse: string } => {
     const cfg = o.config()
@@ -288,9 +290,11 @@ export function liveSessionFactory(o: {
       ? geminiInstructions({ ...who, prompt: a?.systemPrompt }, chat?.history, memoryOf(o, agent, chat?.history))
       : liveInstructions(who, chat?.history)
     const instructions = call ? callInstructions(base, call.opener) : base
+    // Gemini sees the front window (#3624), unless voice.live.screen is off.
+    const screenFeed = gemini && cfg.voice.live.screen !== false ? o.screenFeed : undefined
     return new LiveSession(socket, {
       ...(gemini
-        ? { gemini: { ...gemini, instructions } }
+        ? { gemini: { ...gemini, instructions, ...(screenFeed ? { screen: true } : {}) } }
         : { qwen: { ...qwen!, instructions, voice: qwen!.voice ?? liveVoiceOf(cfg, agent) } }),
       agent, via: liveViaOf(req.url), ask: askVia(o.askUrl), usage: o.usage, log: o.log, ws: o.ws,
       name, ...(o.records ? { records: o.records } : {}),
@@ -305,6 +309,7 @@ export function liveSessionFactory(o: {
       // Two-way with the running work, and the owner's other runs (#3565).
       ...(gemini && o.tellRun ? { tellRun: o.tellRun } : {}),
       ...(gemini && o.otherRuns ? { otherRuns: o.otherRuns } : {}),
+      ...(screenFeed ? { screenFeed } : {}),
       ...(chat ? { record: chat.record } : {}),
       hear: hearOf(cfg),
       ...(o.deliver ? { deliver: o.deliver } : {}),
