@@ -2,6 +2,18 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.474.0](https://github.com/anis-marrouchi/agentx/compare/v0.473.2...v0.474.0) (2026-12-21)
+
+
+### Features
+
+* **voice:** bare arrow words act at once, one front-app lookup per run of keys ([#3623](https://github.com/anis-marrouchi/agentx/issues/3623) slice 1) ([#3665](https://github.com/anis-marrouchi/agentx/issues/3665)) ([e2a6247](https://github.com/anis-marrouchi/agentx/commit/e2a6247a97ef044a5e51119f20e76006f4e4dfa4))
+
+
+### Bug Fixes
+
+* **voice:** Gemini Live hands the request over as its voice starts answering ([#3666](https://github.com/anis-marrouchi/agentx/issues/3666)) ([#3667](https://github.com/anis-marrouchi/agentx/issues/3667)) ([cb25c17](https://github.com/anis-marrouchi/agentx/commit/cb25c17e988deaaff384974d8df7f0a2b5fd4b2f))
+
 ## [0.473.2](https://github.com/anis-marrouchi/agentx/compare/v0.473.1...v0.473.2) (2026-12-21)
 
 
