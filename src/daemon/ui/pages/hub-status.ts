@@ -261,7 +261,7 @@ export const HUB_STATUS_HTML = `<footer class="hs" id="hub-status" aria-label="H
 ${HUB_USAGE_POP_HTML}`
 
 export const HUB_STATUS_CSS = `
-.hs { position: fixed; z-index: 9; bottom: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 18px; padding: 0 18px; border-top: 1px solid var(--ax-border); background: var(--ax-bg); color: var(--ax-muted); font-size: 11.5px; white-space: nowrap; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.hs { position: fixed; z-index: 9; bottom: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 18px; padding: 0 18px; border-top: 1px solid var(--ax-border); background: var(--ax-bg); color: var(--ax-muted); font-size: 11.5px; white-space: nowrap; overflow-x: hidden; font-variant-numeric: tabular-nums; }
 .hs__i, .hs__conn, .hs__btn { display: inline-flex; align-items: center; gap: 5px; }
 .hs svg { width: 14px; height: 14px; flex: none; }
 .hs__gap { margin-left: auto; }
