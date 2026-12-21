@@ -4,7 +4,7 @@
 // each section names when it was checked, so an answer can quote it.
 
 import type { NodeReport } from "./index"
-import type { EngineUse, RunSensor } from "./run-sensor"
+import type { EngineUse, RunSensor, SensorWindow } from "./run-sensor"
 
 function ago(fromIso: string | null, now: number): string {
   if (!fromIso) return "never"
@@ -103,6 +103,14 @@ export function formatNode(r: NodeReport, now = Date.now()): string {
   return out.join("\n")
 }
 
+/** " burning 12 pts/h, full in 2.5 h (before the reset)", or why there is no burn (#3137). */
+function forecastText(f: SensorWindow["forecast"]): string {
+  if (!f) return ""
+  if (f.status !== "ok") return f.status === "reset" ? "" : `, no burn yet (${f.status})`
+  if (!f.burnPerHour || f.hoursToLimit === null) return ", not burning"
+  return `, burning ${f.burnPerHour} pts/h, full in ${f.hoursToLimit} h${f.runsOutBeforeReset ? " (BEFORE the reset)" : ""}`
+}
+
 function engineLine(e: EngineUse, now: number): string {
   const facts = [
     e.account ? `account ${e.account}` : "",
@@ -110,7 +118,7 @@ function engineLine(e: EngineUse, now: number): string {
     e.signedIn === false ? "signed out" : e.signedIn === true ? "signed in" : "",
   ].filter(Boolean)
   const use = e.reading === "ok"
-    ? e.windows.map((w) => `${w.window.replace(/_/g, " ")} ${w.usedPercent}% used${w.resetSinceReading ? " (reset since the reading)" : w.resetsAt ? `, ${until(w.resetsAt, now)}` : ""}`).join("; ") +
+    ? e.windows.map((w) => `${w.window.replace(/_/g, " ")} ${w.usedPercent}% used${w.resetSinceReading ? " (reset since the reading)" : w.resetsAt ? `, ${until(w.resetsAt, now)}` : ""}${forecastText(w.forecast)}`).join("; ") +
       ` — read ${at(e.readAt, now)}`
     : `no reading: ${e.why ?? "unknown"}`
   return `${e.label}${facts.length ? ` (${facts.join(", ")})` : ""}: ${use}`
