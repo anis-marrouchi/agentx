@@ -28,6 +28,25 @@ describe("AgentNotices", () => {
     expect(n.overdue()).toEqual(["coo"])
   })
 
+  it("a quiet notice starts no run, also after a restart, and goes with the next one (#3706)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentx-quiet-"))
+    try {
+      let t = 0
+      const opts = { now: () => t, maxHoldMs: 1000, file: join(dir, "notices.json") }
+      new AgentNotices(opts).add("coo", "the job ledger", "quiet one", { quiet: true })
+      t = 5000
+      const n = new AgentNotices(opts)
+      expect(n.overdue()).toEqual([])
+      n.add("coo", "devops", "news")
+      expect(n.overdue()).toEqual([])
+      t = 6000
+      expect(n.overdue()).toEqual(["coo"])
+      expect(n.take("coo")).toContain("quiet one")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("drops the oldest past the cap", () => {
     const n = new AgentNotices()
     for (let i = 0; i < MAX_NOTICES + 3; i++) n.add("coo", "devops", `n${i}`)

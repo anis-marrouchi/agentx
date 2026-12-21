@@ -224,9 +224,9 @@ import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
-import { NOTICES_RUN_MESSAGE } from "@/jobs/headline"
+import { HELD_WORK_RUN_MESSAGE, NOTICES_RUN_MESSAGE } from "@/jobs/headline"
 import { dbFacts } from "@/jobs/facts"
-import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
+import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, tellJobNotice, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
 import { toDeclaration } from "@/jobs/run-state-ledger"
 import { MAX_NOTICES, NOTICE_FANOUT_WARN, NOTICE_FANOUT_WINDOW_MS, NOTICE_IDLE_DAYS, NoticeFanout, sweepSkip } from "@/agents/notices"
@@ -1102,14 +1102,6 @@ export class AgentXDaemon {
           this.registry.setOpenRequestOnIssue((provider, project, n, agentId) => requestStore.openOnIssue(provider, project, n, agentId))
           // The daemon owns the wake-up of a job (#1861, phase 3).
           const requests = this.requests
-          // A job's notice (stalled, blocked on another node): read at the
-          // head of the agent's next run, no run of its own. Left for the
-          // next pass while the agent's notices are full.
-          const tellJobNotice = (agentId: string, text: string): boolean => {
-            if (this.registry.notices.count(agentId) >= MAX_NOTICES) return false
-            this.registry.notices.add(agentId, "the job ledger", text)
-            return true
-          }
           const jobWake = new JobWake({
             jobs: requests.jobs,
             settings: () => (jobsOn(this.config.requests)
@@ -1160,7 +1152,7 @@ export class AgentXDaemon {
             // A stalled job is told as a notice: read at the head of the
             // agent's next run, no run of its own. Left for the next pass
             // while the agent's notices are full, so none pushes another out.
-            tell: (agentId, text) => tellJobNotice(agentId, text),
+            tell: (agentId, text, job) => tellJobNotice(this.registry.notices, agentId, text, job),
             resumeNow: () => this.config.events.jobResume !== false,
             log: this.log,
           })
@@ -1181,7 +1173,7 @@ export class AgentXDaemon {
             // it is back, the other node's end is the job's end.
             handOffOut: (job) => job.id.startsWith("job-dlg-") && !!this.delegations?.isPending(job.id.slice("job-".length)),
             hasAgent: (id) => !!this.registry.getAgent(id),
-            tell: (agentId, text) => tellJobNotice(agentId, text),
+            tell: (agentId, text) => tellJobNotice(this.registry.notices, agentId, text),
             log: this.log,
           })
           requests.doors.setLeftBackground((job, end) => jobWake.runLeftBackground(
@@ -6231,7 +6223,7 @@ export class AgentXDaemon {
         this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
-          message: NOTICES_RUN_MESSAGE,
+          message: work ? HELD_WORK_RUN_MESSAGE : NOTICES_RUN_MESSAGE,
           notices: notes,
           context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,

@@ -1,6 +1,8 @@
+import { MAX_NOTICES, type AgentNotices } from "@/agents/notices"
 import { isQueued } from "@/agents/queued"
 import type { JobState as RunJobState } from "@/agents/run-state"
 import { ledgerFacts } from "./api"
+import { endsUnstated, isNoticesJob, NOTICES_ENDED_PROOF } from "./headline"
 import { fullRunHandOver, wantsFullRun, withoutFullRun, type FullRunKind } from "./lean-wake"
 import { toDeclaration } from "./run-state-ledger"
 import { isOwned, stallReason, type JobFacts } from "./status"
@@ -235,6 +237,16 @@ export function stalledText(job: JobRecord, as: "requester" | "schedule" | "assi
   if (job.home) lines.push(`Where the work lives: ${job.home.link}`)
   lines.push(next)
   return lines.join("\n")
+}
+
+/** Give an agent a job's line (stalled, blocked on another node) as a
+ *  notice, read at the head of its next run. False while its notices are
+ *  full, so none pushes another out. The line about a notices job starts
+ *  no run of its own, however long it waits (#3706). */
+export function tellJobNotice(notices: AgentNotices, agentId: string, text: string, job?: JobRecord): boolean {
+  if (notices.count(agentId) >= MAX_NOTICES) return false
+  notices.add(agentId, "the job ledger", text, { quiet: !!job && isNoticesJob(job) })
+  return true
 }
 
 export class JobWake {
@@ -489,6 +501,12 @@ export class JobWake {
       const facts = this.factsOf(job)
       if (isOwned(job, facts, now)) continue
       if (this.deps.held?.(job)) continue
+      // A run that only handed over notices owes no state. Stalled, its
+      // line would be a notice that starts the next such run (#3706).
+      if (endsUnstated(job) && facts.lastRunEndedAt) {
+        if (jobs.declare(job.id, { state: "done", proof: NOTICES_ENDED_PROOF }, { now })) log(`[jobs] ${job.id} done: ${NOTICES_ENDED_PROOF}`)
+        continue
+      }
       const reason = stallReason(job, facts, now)
       if (jobs.markStalled(job.id, reason, now)) {
         result.stalled++

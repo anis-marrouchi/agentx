@@ -32,8 +32,25 @@ export const MARKERS = {
 
 /** The whole message of a run that only hands an agent its waiting
  *  notices (daemon notice sweep). It still opens a job: agents act on
- *  notices and declare real waits and blocks on that job (#3007, W4). */
+ *  notices and declare real waits and blocks on that job (#3007, W4). But
+ *  nobody asked for anything, so the run owes no state (#3706). */
 export const NOTICES_RUN_MESSAGE = "Notices that waited for your next run are above."
+/** The same run when work is held in it too (#2891): it owes a state. */
+export const HELD_WORK_RUN_MESSAGE = "Work and notices that waited for your next run are above."
+
+/** Is this the job of a run that only handed over notices? */
+export function isNoticesJob(job: { text: string }): boolean {
+  return job.text === NOTICES_RUN_MESSAGE
+}
+
+/** The proof on a notices job whose run stated nothing. */
+export const NOTICES_ENDED_PROOF = "notices handed over; the run named nothing left to do"
+
+/** Does the end of this job's run close it, though it stated nothing? Only
+ *  while no run declared a state on it: work one said was left can stall. */
+export function endsUnstated(job: { text: string; declaredAt: number | null }): boolean {
+  return isNoticesJob(job) && job.declaredAt === null
+}
 const NOTICE_MARKER = MARKERS.notices
 const SAME_WORK_MARKER = MARKERS.sameWork
 const SAME_HOME_MARKER = MARKERS.sameHome
