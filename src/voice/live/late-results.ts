@@ -19,7 +19,10 @@ export const REPLACES = "REPLACES:"
 export const CANCELS = "CANCELS:"
 /** Starts a line passed to handed-over work still running (#3572). */
 export const TELL = "TELL:"
-const MARKERS = [HANDOFF, TOLD, REPLACES, CANCELS, TELL]
+/** Starts the line a talk model says after its hidden lines, when it wrote
+ *  the hand-over first, so the work starts before the lead-in is spoken (#3623). */
+export const SAY = "SAY:"
+const MARKERS = [HANDOFF, TOLD, REPLACES, CANCELS, TELL, SAY]
 /** Starts the first line of a work answer that must not wait for a pause. */
 export const URGENT = "URGENT:"
 
@@ -81,6 +84,7 @@ export function parseTail(tail: string): Tail {
   for (const line of tail.split("\n")) {
     const l = line.trim()
     if (l.startsWith(HANDOFF)) { inBrief = true; brief.push(l.slice(HANDOFF.length)); continue }
+    if (l.startsWith(SAY)) { inBrief = false; continue }
     if (l.startsWith(TELL)) { inBrief = false; tell.push(l.slice(TELL.length).trim()); continue }
     const list = lists.find(([m]) => l.startsWith(m))
     if (list) {
@@ -105,17 +109,46 @@ export function parseTail(tail: string): Tail {
 export class HandoffTap {
   private held = ""
   private tail: string | null = null
+  /** How much of the `SAY:` text was given out already. */
+  private saidLen = 0
+
+  /** The spoken text a `SAY:` line in the tail holds so far: after the
+   *  marker up to the next marker, less a possible start of one. */
+  private sayText(): string {
+    const t = this.tail ?? ""
+    const m = /(^|\n)[ \t]*SAY:/.exec(t)
+    if (!m) return ""
+    const rest = t.slice(m.index + m[0].length).replace(/^[ \t]+/, "")
+    const at = MARKERS.map((k) => rest.indexOf(k)).filter((i) => i >= 0)
+    if (at.length) return rest.slice(0, Math.min(...at))
+    let keep = 0
+    for (let k = Math.min(Math.max(...MARKERS.map((x) => x.length)) - 1, rest.length); k > 0 && !keep; k--) {
+      if (MARKERS.some((x) => x.startsWith(rest.slice(-k)))) keep = k
+    }
+    return rest.slice(0, rest.length - keep)
+  }
+
+  /** The hidden lines are all in: the brief is whole before the lead-in is said. */
+  get briefDone(): boolean { return this.tail !== null && /(^|\n)[ \t]*SAY:/.test(this.tail) }
 
   /** One piece of the answer in; the part to say out. */
   push(delta: string): string {
-    if (this.tail !== null) { this.tail += delta; return "" }
+    if (this.tail !== null) {
+      this.tail += delta
+      const said = this.sayText()
+      const out = said.slice(this.saidLen)
+      this.saidLen = said.length
+      return out
+    }
     const s = this.held + delta
     const at = MARKERS.map((m) => s.indexOf(m)).filter((i) => i >= 0)
     if (at.length) {
       const i = Math.min(...at)
       this.tail = s.slice(i)
       this.held = ""
-      return s.slice(0, i)
+      const said = this.sayText()
+      this.saidLen = said.length
+      return s.slice(0, i) + said
     }
     let keep = 0
     for (let k = Math.min(Math.max(...MARKERS.map((m) => m.length)) - 1, s.length); k > 0 && !keep; k--) {
