@@ -8,6 +8,11 @@
 // It starts with the talk, so the model is ready by the first word. A
 // worker that fails to start or dies is not retried for this talk; the
 // caller falls back to the command, which still works.
+//
+// It ends after a few idle minutes, and starts afresh when it grows past a
+// size limit (#3694); never while a turn waits. The next turn starts it
+// again. Its size is the macOS memory footprint: idle, its RSS reads 5 MB
+// while it still holds 1.8 GB, most of it in swap.
 
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process"
 import { readFileSync } from "fs"
@@ -36,9 +41,28 @@ export function scriptPython(bin: string, read: (p: string) => string = (p) => r
   } catch { return null }
 }
 
+/** When the loaded Whisper ends (#3694). 0 turns a limit off. */
+export interface WorkerLimits { idleMs: number; maxMb: number }
+
+/** AGENTX_MLX_WORKER_IDLE_MIN (minutes) and AGENTX_MLX_WORKER_MAX_MB. */
+export function workerLimits(env: NodeJS.ProcessEnv = process.env): WorkerLimits {
+  const num = (v: string | undefined, or: number): number => (v?.trim() && Number(v) >= 0 ? Number(v) : or)
+  return { idleMs: num(env.AGENTX_MLX_WORKER_IDLE_MIN, 5) * 60_000, maxMb: num(env.AGENTX_MLX_WORKER_MAX_MB, 4096) }
+}
+
 // Any print from the library goes to stderr; stdout carries only answers.
+// MLX keeps freed buffers for reuse, more with each new clip length, so the
+// cache is cleared after each answer.
 const WORKER_PY = `
-import sys, os, json
+import sys, os, json, ctypes
+def footprint_mb():
+    try:
+        info = (ctypes.c_uint64 * 32)()
+        if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pid_rusage(os.getpid(), 0, ctypes.byref(info)) == 0:
+            return info[9] >> 20  # rusage_info_v0.ri_phys_footprint
+    except Exception:
+        pass  # not macOS: no size, so no size limit
+    return 0
 out = os.fdopen(os.dup(1), "w")
 os.dup2(2, 1)
 import mlx.core as mx
@@ -55,6 +79,8 @@ for line in sys.stdin:
         res = {"id": req["id"], "text": str(r.get("text", "")).strip()}
     except Exception as e:
         res = {"id": req.get("id"), "error": str(e)[:160]}
+    mx.clear_cache()
+    res["mb"] = footprint_mb()
     out.write(json.dumps(res) + "\\n"); out.flush()
 `
 
@@ -69,7 +95,12 @@ export class WhisperWorker {
   failedAt = 0
   private pending = new Map<number, Pending>()
   private nextId = 1
-  private buf = ""
+  /** Turns being written down, those waiting for the model included. */
+  private busy = 0
+  private loaded = false
+  /** Its size at the last answer, in MB. */
+  private mb = 0
+  private idle: NodeJS.Timeout | undefined
 
   constructor(
     readonly python: string,
@@ -77,11 +108,13 @@ export class WhisperWorker {
     private readonly ffmpeg: string,
     private readonly spawner: Spawner = (cmd, args, env) => spawn(cmd, args, { env, stdio: ["pipe", "pipe", "pipe"] }),
     private readonly loadMs = 120_000,
+    private readonly limits: WorkerLimits = workerLimits(),
   ) {}
 
-  /** Starts the process and loads the model; at most once. */
+  /** Starts the process and loads the model, unless it is running. */
   start(): Promise<void> {
-    if (this.ready) return this.ready
+    if (this.dead) return Promise.reject(this.dead)
+    if (this.ready) { this.rest(); return this.ready }
     this.ready = new Promise<void>((resolve, reject) => {
       const env = { ...process.env, PATH: `${dirname(this.ffmpeg)}${delimiter}${process.env.PATH ?? ""}` }
       let child: ChildProcessWithoutNullStreams
@@ -90,17 +123,21 @@ export class WhisperWorker {
       const limit = setTimeout(() => { reject(this.fail(new Error(`Whisper took over ${this.loadMs / 1000} s to load`))); child.kill("SIGKILL") }, this.loadMs)
       limit.unref?.()
       let err = ""
+      let buf = ""
       child.stderr.on("data", (d) => { err = (err + d).slice(-2048) })
       child.stdout.on("data", (d) => {
-        this.buf += d
-        for (let i = this.buf.indexOf("\n"); i >= 0; i = this.buf.indexOf("\n")) {
-          const line = this.buf.slice(0, i)
-          this.buf = this.buf.slice(i + 1)
+        if (this.child !== child) return // ended by rest()
+        buf += d
+        for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+          const line = buf.slice(0, i)
+          buf = buf.slice(i + 1)
           let msg: any
           try { msg = JSON.parse(line) } catch { continue }
-          if (msg.ready) { clearTimeout(limit); resolve(); continue }
+          if (msg.ready) { clearTimeout(limit); this.loaded = true; resolve(); this.rest(); continue }
+          if (typeof msg.mb === "number") this.mb = msg.mb
           const p = this.pending.get(msg.id)
-          if (!p) continue
+          // A stopped turn's late answer still tells the size.
+          if (!p) { this.rest(); if (this.child !== child) return; continue }
           this.pending.delete(msg.id)
           if (typeof msg.text === "string") p.resolve(msg.text)
           else p.reject(new Error(`Whisper: ${String(msg.error ?? "no words")}`))
@@ -108,6 +145,7 @@ export class WhisperWorker {
       })
       const gone = (why: string): void => {
         clearTimeout(limit)
+        if (this.child !== child) return // ended by rest()
         const e = this.fail(new Error(`${why}: ${err.trim().split("\n").pop()?.slice(0, 160) ?? ""}`))
         reject(e)
       }
@@ -130,6 +168,11 @@ export class WhisperWorker {
   /** Writes one file down. A stopped turn drops its answer; the worker
    *  carries on with the next. */
   async transcribe(path: string, signal?: AbortSignal): Promise<string> {
+    this.busy++
+    try { return await this.ask(path, signal) } finally { this.busy--; this.rest() }
+  }
+
+  private async ask(path: string, signal?: AbortSignal): Promise<string> {
     await this.start()
     if (this.dead) throw this.dead
     if (signal?.aborted) throw new Error("stopped")
@@ -143,7 +186,30 @@ export class WhisperWorker {
     })
   }
 
+  /** With no turn waiting: too big, it starts afresh now, so the next turn
+   *  finds the model loaded; else it ends after the idle time. */
+  private rest(): void {
+    clearTimeout(this.idle)
+    if (this.busy || !this.loaded || this.dead) return
+    const { idleMs, maxMb } = this.limits
+    if (maxMb && this.mb > maxMb) {
+      this.end()
+      this.start().catch(() => {}) // the next turn sees the failure
+    } else if (idleMs) {
+      this.idle = setTimeout(() => this.end(), idleMs)
+      this.idle.unref?.()
+    }
+  }
+
+  /** Ends the process; not a failure, start() runs a new one. */
+  private end(): void {
+    const child = this.child
+    this.child = null; this.ready = null; this.loaded = false; this.mb = 0
+    child?.kill()
+  }
+
   stop(): void {
+    clearTimeout(this.idle)
     this.child?.kill()
     this.fail(new Error("Whisper was stopped"))
   }
@@ -179,9 +245,10 @@ export function whisperWorker(bin: string, ffmpeg: string, model?: string, env: 
   if (!w) {
     // One model loaded at a time: a model switch frees the old one.
     for (const [k, old] of workers) { old.stop(); workers.delete(k) }
-    w = new WhisperWorker(python, repo, ffmpeg)
+    w = new WhisperWorker(python, repo, ffmpeg, undefined, undefined, workerLimits(env))
     workers.set(key, w)
-    w.start().catch(() => {})
   }
+  // Also after an idle end: a new talk finds the model loading.
+  w.start().catch(() => {})
   return w
 }

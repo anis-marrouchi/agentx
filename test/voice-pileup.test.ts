@@ -5,7 +5,7 @@ import { PassThrough } from "stream"
 import { correction, instantCommand } from "../src/voice/instant"
 import { InstantQueue, queueLine } from "../src/voice/instant-queue"
 import { barOf, timingLine } from "../src/voice/live/command-timing"
-import { mlxRepo, scriptPython, whisperWorker, WhisperWorker, type Spawner } from "../src/voice/whisper-worker"
+import { mlxRepo, scriptPython, whisperWorker, WhisperWorker, workerLimits, type Spawner } from "../src/voice/whisper-worker"
 
 describe("instantCommand: cancel all, what's queued, corrections (#3612)", () => {
   it.each([
@@ -189,5 +189,90 @@ describe("Whisper that stays loaded (#3612)", () => {
     await expect(a).rejects.toThrow(/Whisper stopped/)
     expect(w.failed).toBe(true)
     expect(w.waiting).toBe(0)
+  })
+
+  // #3694: each start is a new fake process, ready at once; kill() makes it exit.
+  function fakes(limits: { idleMs: number; maxMb: number }) {
+    const runs: (ReturnType<typeof fake> & { killed: boolean })[] = []
+    const w = new WhisperWorker("/py", "repo", "/bin/ffmpeg", () => {
+      const f = Object.assign(fake(), { killed: false })
+      f.child.kill = () => { f.killed = true; setImmediate(() => f.child.emit("exit", null)); return true }
+      runs.push(f)
+      f.say({ ready: true })
+      return f.child as any
+    }, undefined, limits)
+    return { w, runs }
+  }
+  const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms))
+
+  it("ends when idle, and the next turn starts it again with its words kept", async () => {
+    const { w, runs } = fakes({ idleMs: 40, maxMb: 0 })
+    await w.start()
+    const a = w.transcribe("/a.wav")
+    await tick(80)
+    expect(runs[0].killed).toBe(false) // a turn waits: longer than the idle time, still up
+    runs[0].say({ id: runs[0].reqs[0].id, text: "one", mb: 9999 })
+    expect(await a).toBe("one")
+    await tick(80)
+    expect(runs[0].killed).toBe(true)
+    expect(w.failed).toBe(false)
+    expect(runs).toHaveLength(1)
+    const b = w.transcribe("/b.wav")
+    await tick()
+    expect(runs).toHaveLength(2)
+    expect(runs[1].reqs[0].path).toBe("/b.wav")
+    runs[1].say({ id: runs[1].reqs[0].id, text: "two" })
+    expect(await b).toBe("two")
+    w.stop()
+  })
+
+  it("starts afresh over the size limit, once no turn waits", async () => {
+    const { w, runs } = fakes({ idleMs: 0, maxMb: 1000 })
+    const a = w.transcribe("/a.wav")
+    const b = w.transcribe("/b.wav")
+    await tick()
+    runs[0].say({ id: runs[0].reqs[0].id, text: "one", mb: 1200 })
+    expect(await a).toBe("one")
+    await tick()
+    expect(runs[0].killed).toBe(false)
+    runs[0].say({ id: runs[0].reqs[1].id, text: "two", mb: 1200 })
+    expect(await b).toBe("two")
+    await tick()
+    expect(runs[0].killed).toBe(true)
+    expect(runs).toHaveLength(2)
+    const c = w.transcribe("/c.wav")
+    await tick()
+    runs[1].say({ id: runs[1].reqs[0].id, text: "three", mb: 500 })
+    expect(await c).toBe("three")
+    await tick()
+    expect(runs[1].killed).toBe(false)
+    expect(w.failed).toBe(false)
+  })
+
+  it("a stopped turn's late answer still counts for the size", async () => {
+    const { w, runs } = fakes({ idleMs: 0, maxMb: 1000 })
+    const ac = new AbortController()
+    const a = w.transcribe("/a.wav", ac.signal)
+    await tick()
+    ac.abort()
+    await expect(a).rejects.toThrow("stopped")
+    runs[0].say({ id: runs[0].reqs[0].id, text: "late", mb: 1200 })
+    await tick()
+    expect(runs[0].killed).toBe(true)
+    expect(runs).toHaveLength(2)
+  })
+
+  it("a stopped worker does not start again", async () => {
+    const { w, runs } = fakes({ idleMs: 0, maxMb: 0 })
+    await w.start()
+    w.stop()
+    await expect(w.transcribe("/a.wav")).rejects.toThrow("Whisper was stopped")
+    expect(runs).toHaveLength(1)
+  })
+
+  it("reads the limits; 0 turns one off, nonsense keeps the default", () => {
+    expect(workerLimits({})).toEqual({ idleMs: 300_000, maxMb: 4096 })
+    expect(workerLimits({ AGENTX_MLX_WORKER_IDLE_MIN: "2", AGENTX_MLX_WORKER_MAX_MB: "0" })).toEqual({ idleMs: 120_000, maxMb: 0 })
+    expect(workerLimits({ AGENTX_MLX_WORKER_IDLE_MIN: "soon", AGENTX_MLX_WORKER_MAX_MB: "" })).toEqual({ idleMs: 300_000, maxMb: 4096 })
   })
 })
