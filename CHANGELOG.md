@@ -2,6 +2,26 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.471.0](https://github.com/anis-marrouchi/agentx/compare/v0.470.0...v0.471.0) (2026-12-20)
+
+
+### Features
+
+* **computer:** the tool's answer says where a target was found ([#3625](https://github.com/anis-marrouchi/agentx/issues/3625)) ([#3643](https://github.com/anis-marrouchi/agentx/issues/3643)) ([c79e62a](https://github.com/anis-marrouchi/agentx/commit/c79e62aceb965301dd2abcd46b3f1c99e4434ef1))
+* **voice:** put misheard names back in their written form in live hand-overs ([#2996](https://github.com/anis-marrouchi/agentx/issues/2996)) ([#2997](https://github.com/anis-marrouchi/agentx/issues/2997)) ([66e1f15](https://github.com/anis-marrouchi/agentx/commit/66e1f1516b1e88c4b57c321482cae08ffe1a5083))
+* **voice:** save each live talk with speakers and times, open it later in the Hub ([#2979](https://github.com/anis-marrouchi/agentx/issues/2979)) ([#3156](https://github.com/anis-marrouchi/agentx/issues/3156)) ([a248b86](https://github.com/anis-marrouchi/agentx/commit/a248b866070268ac61d887cb59e3598e33cec710))
+
+
+### Bug Fixes
+
+* **voice:** ask again after two dropped turns in a quiet room ([#2848](https://github.com/anis-marrouchi/agentx/issues/2848)) ([#3639](https://github.com/anis-marrouchi/agentx/issues/3639)) ([ea854cf](https://github.com/anis-marrouchi/agentx/commit/ea854cf3fa4fbf2b9bc78f177e4fc2cb073d3974))
+
+
+### Performance Improvements
+
+* **computer-use:** serve the tree read and scroll from the warm helper ([#3635](https://github.com/anis-marrouchi/agentx/issues/3635)) ([#3640](https://github.com/anis-marrouchi/agentx/issues/3640)) ([a1948a2](https://github.com/anis-marrouchi/agentx/commit/a1948a2004208e8ef736b6bc83cbc4bb575fa9ee))
+* **voice:** a cloud speech-to-text try gives up after 4 s on a normal turn ([#3410](https://github.com/anis-marrouchi/agentx/issues/3410)) ([#3644](https://github.com/anis-marrouchi/agentx/issues/3644)) ([9c7f3d0](https://github.com/anis-marrouchi/agentx/commit/9c7f3d0c5dd9426edbe7df141b484f3c8f92e640))
+
 ## [0.470.0](https://github.com/anis-marrouchi/agentx/compare/v0.469.0...v0.470.0) (2026-12-20)
 
 
