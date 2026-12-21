@@ -103,7 +103,7 @@ For a first setup, the browser wizard's **Anthropic API (BYO key)** option is a 
 
 ## Desktop assistant
 
-**Required:** Apple Silicon Mac, macOS **14 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version. For the whole path from a new Mac to the first spoken question, in order, follow [Orbit on your Mac](guides/orbit.md).
+**Required:** a Mac with Apple Silicon or an Intel chip, macOS **12.3 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version. For the whole path from a new Mac to the first spoken question, in order, follow [Orbit on your Mac](guides/orbit.md).
 
 If you started AgentX with `npx agentix-cli start`, there is no `agentx` command: type `npx agentix-cli` in its place in the steps below, or install it with `npm install -g agentix-cli@latest`.
 
@@ -158,7 +158,7 @@ Choose **one** transcription option. You can later configure both for fallback.
 
 ### Option B: local Whisper
 
-This is an optional local transcription setup for Apple Silicon. It needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
+This is an optional local transcription setup for Apple Silicon only. On an Intel Mac, use Option A, or let AgentX Voice download its on-device Parakeet model. It needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
 
 1. **Terminal:** install Python and FFmpeg (an audio converter). If you use [Homebrew](https://brew.sh/):
 
@@ -212,7 +212,7 @@ This is an optional local transcription setup for Apple Silicon. It needs Python
 
 ### Option C: Parakeet, built into the app
 
-AgentX Voice can also transcribe with Parakeet, which needs no account, no key, no Python and no FFmpeg. It downloads a 483 MB model the first time and has no Arabic. Whisper answers while Parakeet downloads or loads; to go without Whisper, download Parakeet first, as in [Orbit on your Mac](guides/orbit.md#step-4-get-the-speech-model-with-no-account). Parakeet runs only in AgentX Voice: the orb in the desktop app and the phone app use Option A or B. If you speak Arabic, stay on Whisper. See [Speech to text on this Mac](./dashboard/voice.md#speech-to-text-on-this-mac) to switch it on.
+AgentX Voice can also transcribe with Parakeet, which needs no account, no key, no Python and no FFmpeg. It downloads a 483 MB model the first time and has no Arabic. Whisper answers while Parakeet downloads or loads; to go without Whisper, download Parakeet first, as in [Orbit on your Mac](guides/orbit.md#step-4-get-the-speech-model-with-no-account). Parakeet runs only in AgentX Voice: the phone app uses Option A or B. If you speak Arabic, stay on Whisper. See [Speech to text on this Mac](./dashboard/voice.md#speech-to-text-on-this-mac) to switch it on.
 
 ## macOS permissions
 

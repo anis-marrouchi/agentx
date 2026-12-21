@@ -5,7 +5,7 @@
 - **AgentX Voice**, the small assistant in the menu bar. Hold **Option–Space**, speak, let go, and an agent answers out loud. See the [AgentX Voice guide](./agentx-voice.md).
 - **Computer use** through **AgentX Helper**, which lets an agent point at, click and type in the apps on your screen. See [Computer use](../requirements.md#computer-use).
 
-The orb in the [desktop app](./desktop-app.md#the-orb) is a newer way to talk to the same agents. Start with AgentX Voice: it is the one that needs no extra account (see [Optional: switch to the orb](#optional-switch-to-the-orb)).
+The **orb** is the glowing ball at the left end of AgentX Voice's floating pill. It shows who is answering and what they are doing. You install it with `desktop install` below, on an Intel Mac or a Mac with Apple Silicon.
 
 This page takes you from a new Mac to your first spoken question, in order. Do the steps in the order shown.
 
@@ -13,7 +13,7 @@ This page takes you from a new Mac to your first spoken question, in order. Do t
 
 You need:
 
-- a Mac with Apple Silicon (M1 or newer) and macOS 14 or newer. Check **Apple menu → About This Mac**;
+- a Mac with Apple Silicon (M1 or newer) or an Intel chip, and macOS 12.3 or newer. Check **Apple menu → About This Mac**;
 - Node.js 22.19 or newer, up to 26 (see [Install Node.js](../requirements.md#install-node-js-for-the-demo));
 - a connection to an AI model for your agent: a signed-in Claude Code, or a model API key. This is the only account you need. Voice itself needs no account and no key on this page;
 - about 500 MB of free disk space for the speech model, on top of Apple's tools.
@@ -67,7 +67,7 @@ Run every following Terminal step **from this same folder** (`cd ~/agentx`). The
    npx agentix-cli desktop install
    ```
 
-   It builds **AgentX Voice** and **AgentX Helper** and puts them in the Applications folder of your home folder (`~/Applications`). AgentX Voice then starts every time you log in. You don't need to name an agent here: you pick it from the menu-bar icon in Step 6.
+   It builds **AgentX Voice** and **AgentX Helper** and puts them in the Applications folder of your home folder (`~/Applications`). AgentX Voice then starts every time you log in. It builds for your Mac's own chip, Intel or Apple Silicon; on an Intel Mac this takes a few minutes. You don't need to name an agent here: you pick it from the menu-bar icon in Step 6.
 
 2. **Mac:** look for the AgentX icon (a small waveform) in the menu bar at the top of the screen.
 
@@ -77,7 +77,7 @@ If the install prints `ffmpeg was not found`, you can ignore it on this page: Pa
 
 ## Step 4: Get the speech model, with no account
 
-AgentX Voice can turn your speech into text on the Mac itself with **Parakeet**, which is built into the app. It needs no account, no key, no Python and no FFmpeg. It understands 25 European languages, including English and French, but **not Arabic**. If you speak Arabic, follow [local Whisper](../requirements.md#option-b-local-whisper) instead.
+AgentX Voice can turn your speech into text on the Mac itself with **Parakeet**, which is built into the app. It needs no account, no key, no Python and no FFmpeg. It understands 25 European languages, including English and French, but **not Arabic**. If you speak Arabic, use [ElevenLabs](../requirements.md#option-a-elevenlabs) (any Mac) or [local Whisper](../requirements.md#option-b-local-whisper) (Apple Silicon only) instead.
 
 1. **Terminal:** download Parakeet now (483 MB), so your first question does not wait for it:
 
@@ -148,15 +148,6 @@ macOS asks before an app may use the microphone or control the screen. An app sh
 
 That is Orbit's first example. From now on, hold **Option–Space** from any app to ask again. The [AgentX Voice guide](./agentx-voice.md) shows the rest: the pill, the menu, History, and asking another agent by name.
 
-## Optional: switch to the orb
-
-The orb in the [desktop app](./desktop-app.md#the-orb) sends your recording to the AgentX daemon (the background service that runs your agents), which turns it into text. Today the daemon cannot use Parakeet, so the orb needs one of these:
-
-- an ElevenLabs key ([Option A](../requirements.md#option-a-elevenlabs)) **and** FFmpeg, or
-- local Whisper and FFmpeg ([Option B](../requirements.md#option-b-local-whisper)), which needs Homebrew.
-
-When one of them works, follow [Switch a Mac from AgentX Voice to the orb](./desktop-app.md#switch-a-mac-from-agentx-voice-to-the-orb), with `npx agentix-cli desktop orb`.
-
 ## Check it worked
 
 1. **Terminal:** run `npx agentix-cli desktop status`. It shows the login service and a line `AgentX Voice <version> → …/AgentX Voice.app`.
@@ -180,6 +171,7 @@ When one of them works, follow [Switch a Mac from AgentX Voice to the orb](./des
 
 - **`command not found: agentx`:** you started AgentX with `npx`. Type `npx agentix-cli` in place of `agentx`, or install it globally with `npm install -g agentix-cli@latest`.
 - **`No agents` or `agentx.json` not found:** you are not in the folder where you ran `npx agentix-cli start`. Run `cd ~/agentx` (or your folder) and try again.
+- **The install says `AgentX Voice needs macOS 12.3 or newer`:** update macOS, or talk to your agents from the [phone app](../dashboard/mobile-app.md).
 - **The install says Apple's tools are missing:** finish [Step 1](#step-1-install-the-apple-command-line-tools), then run the install again.
 - **Nothing happens on Option–Space:** check the AgentX icon is in the menu bar. If not, run `npx agentix-cli desktop start`.
 - **The pill shows an error that mentions `mlx_whisper`:** Parakeet is not chosen or not downloaded yet, so the app fell back to Whisper, which is not installed. Repeat [Step 4](#step-4-get-the-speech-model-with-no-account) and check `agentx-voice-local status`.

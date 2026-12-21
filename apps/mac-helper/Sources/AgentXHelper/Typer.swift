@@ -217,12 +217,12 @@ enum Typer {
 
     static func button(_ name: String) -> Button? {
         switch name.lowercased() {
-        case "left": Button(number: 0, down: .leftMouseDown, up: .leftMouseUp, dragged: .leftMouseDragged)
-        case "right": Button(number: 1, down: .rightMouseDown, up: .rightMouseUp, dragged: .rightMouseDragged)
-        case "middle": Button(number: 2, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
-        case "back": Button(number: 3, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
-        case "forward": Button(number: 4, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
-        default: nil
+        case "left": return Button(number: 0, down: .leftMouseDown, up: .leftMouseUp, dragged: .leftMouseDragged)
+        case "right": return Button(number: 1, down: .rightMouseDown, up: .rightMouseUp, dragged: .rightMouseDragged)
+        case "middle": return Button(number: 2, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
+        case "back": return Button(number: 3, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
+        case "forward": return Button(number: 4, down: .otherMouseDown, up: .otherMouseUp, dragged: .otherMouseDragged)
+        default: return nil
         }
     }
 

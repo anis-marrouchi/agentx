@@ -59,6 +59,27 @@ describe("the API-key test", () => {
       expect(calls).toBe(3)
     } finally { if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved }
   })
+
+  it("a second ask during a slow test joins it, and the pass can be read without a request (#2143 step 1)", async () => {
+    const d = tmp()
+    writeFileSync(join(d, ".env"), "ANTHROPIC_API_KEY=sk-ant-x\n")
+    const saved = process.env.ANTHROPIC_API_KEY
+    delete process.env.ANTHROPIC_API_KEY
+    try {
+      let calls = 0, answer!: () => void
+      const fake = (() => { calls++; return new Promise<Response>((ok) => { answer = () => ok(new Response("{}", { status: 200 })) }) }) as unknown as typeof fetch
+      const t = setupTestCall(d, { fetch: fake })
+      const first = t.testCall("api-key")
+      const second = t.testCall("api-key")
+      await new Promise((r) => setTimeout(r, 0))
+      expect(t.passedTest("api-key")).toBeUndefined()
+      answer()
+      expect(await first).toEqual({ ok: true, account: "Anthropic API key" })
+      expect(await second).toEqual({ ok: true, account: "Anthropic API key" })
+      expect(calls).toBe(1)
+      expect(t.passedTest("api-key")).toEqual({ ok: true, account: "Anthropic API key" })
+    } finally { if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved }
+  })
 })
 
 describe("errors the Hub and the wizard show (CX: [object Object], raw 401 + cf-ray)", () => {

@@ -134,7 +134,7 @@ If none of these is set up, the triage still runs and the log still shows the it
 A rule can send short acknowledgements ("Thanks, we got it") without asking. It needs two switches, so it can't be turned on by accident:
 
 1. Set `"autoAck": true` on the rule (or add `--auto-ack` to `rule add`).
-2. Set `whatsappTriage.allowAutoAck` to `true` in **Settings › Advanced**.
+2. Set `whatsappTriage.allowAutoAck` to `true` in **Settings › Machine**, under **agentx.json**.
 
 Even then, only messages the agent marks **ack** get an automatic reply. Everything else still waits for you.
 

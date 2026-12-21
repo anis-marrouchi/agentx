@@ -34,13 +34,21 @@ enum AudioOutput {
     /// audio. Core Audio's per-process view; another process's speech is
     /// not visible to NSSpeechSynthesizer.isAnyApplicationSpeaking.
     static func playing(pid: pid_t) -> Bool {
+        // The per-process audio objects are in the macOS 14 SDK (Swift 5.9)
+        // only. Without them nothing is ever heard, so the line simply ends
+        // when `say` exits.
+        #if compiler(>=5.9)
         let pids = Set([pid] + children(of: pid))
         return processObjects().contains { obj in
             value(obj, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0
                 && pids.contains(value(obj, kAudioProcessPropertyPID, pid_t(0)))
         }
+        #else
+        return false
+        #endif
     }
 
+    #if compiler(>=5.9)
     private static func children(of pid: pid_t) -> [pid_t] {
         var buf = [pid_t](repeating: 0, count: 16)
         let n = proc_listchildpids(pid, &buf, Int32(buf.count * MemoryLayout<pid_t>.size))
@@ -56,6 +64,8 @@ enum AudioOutput {
         guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [] }
         return ids
     }
+
+    #endif
 
     private static func value<T: FixedWidthInteger>(_ obj: AudioObjectID, _ selector: AudioObjectPropertySelector, _ fallback: T) -> T {
         var addr = address(selector)

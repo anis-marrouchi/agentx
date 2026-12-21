@@ -541,7 +541,7 @@ final class App: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self] in
             while true {
                 await self?.syncRequests()
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(seconds: 5)
             }
         }
         panel.onOpenList = { [weak self] in self?.openList(keyboard: false) }
@@ -617,13 +617,13 @@ final class App: NSObject, NSApplicationDelegate {
                 guard let saved = await AgentClient.settings() else {
                     failures += 1
                     if failures == 1 { Log.warn("settings: the daemon did not answer, asking again") }
-                    try? await Task.sleep(for: .seconds(VoiceSettings.retryDelay(after: failures)))
+                    try? await Task.sleep(seconds: VoiceSettings.retryDelay(after: failures))
                     continue
                 }
                 failures = 0
                 if !play.running, !recorder.isRecording,
                    VoiceSettings.replaces(saved, held: settings, heldWhenAsked: asked) { apply(saved) }
-                try? await Task.sleep(for: .seconds(VoiceSettings.rereadDelay))
+                try? await Task.sleep(seconds: VoiceSettings.rereadDelay)
             }
         }
 
@@ -1555,8 +1555,14 @@ final class App: NSObject, NSApplicationDelegate {
         let generation = stopGeneration
         openAsides += 1
         Log.info("aside → \(agent): \(heard)")
+        // No defer in the task: Swift 5.7 (macOS 12) runs it off the main actor.
         Task { @MainActor in
-            defer { openAsides -= 1 }
+            await answerAside(heard, agent: agent, generation: generation)
+            openAsides -= 1
+        }
+    }
+
+    private func answerAside(_ heard: String, agent: String, generation: Int) async {
             let result: Result<AgentClient.Answer, Error>
             do { result = .success(try await ask(heard, agent: agent)) }
             catch { result = .failure(error) }
@@ -1587,7 +1593,6 @@ final class App: NSObject, NSApplicationDelegate {
                 Log.warn("aside failed (\(agent)): \(error.localizedDescription)")
                 await apologise("Sorry, \(statusMenu.name(of: agent)) couldn't answer that.", voice: nil)
             }
-        }
     }
 
     /// Send the oldest question waiting for `agent`, if any.
@@ -1717,8 +1722,8 @@ final class App: NSObject, NSApplicationDelegate {
         progress?.start()
 
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.busy else { return }
+            Task { @MainActor [weak self] in
+                guard let self = self, self.busy else { return }
                 self.panel.render(.working(self.lastStep, Int(Date().timeIntervalSince(self.startedAt))))
             }
         }

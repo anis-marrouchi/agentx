@@ -189,6 +189,22 @@ describe("a live talk", () => {
       expect(t.qwen.sent.some((e) => e.type === "session.commentary.append")).toBe(false)
     })
 
+    // #3666 hands the words over as Gemini's voice starts; Qwen hands over
+    // itself (1.9 s, live-8620e9b0), so it keeps the guard after its speech.
+    it("#3666: on Qwen the voice starting hands nothing over; the guard still does after its claim", async () => {
+      const asked: string[] = []
+      const t = session({ ask: async (_a, m) => { asked.push(m); return "x" }, claimGuardMs: 300 })
+      await t.s.start()
+      heard(t, Q)
+      t.qwen.emit({ type: "session.output_audio.delta", delta: "AAAA" })
+      await wait(100)
+      expect(asked).toEqual([])
+      said(t, "On it, checking the count now.")
+      await wait(400); await tick()
+      expect(asked).toEqual([Q])
+      expect(t.logs.join("\n")).not.toMatch(/as the voice answers/)
+    })
+
     it("waits for words heard after the claim (pm-agent's live-7cf14eb4: Qwen spoke before the transcript)", async () => {
       const asked: string[] = []
       const t = session({ ask: async (_a, m) => { asked.push(m); return "x" } })
@@ -676,7 +692,8 @@ describe("a live talk", () => {
     const line = logs.find((l) => l.startsWith("[voice-timing]"))!
     const [, word, mic, quiet] = /: (\d+) ms word to action, (\d+) ms mic to action .*mic quiet to words (\d+) ms/.exec(line)!.map(Number)
     expect(quiet).toBeGreaterThanOrEqual(280)
-    expect(mic - word).toBe(quiet)
+    // word and mic are read from separate clock reads and rounded: allow 1 ms.
+    expect(Math.abs(mic - word - quiet)).toBeLessThanOrEqual(1)
     s.stop("close_requested")
   })
 

@@ -233,22 +233,24 @@ export class GeminiLive {
     this.send({ event_type: "input.audio.append", data: pcm16k.toString("base64") })
   }
 
-  /** A task's result: the answer of its hand_over call, else news. */
-  sendResult(callId: string, content: string): void {
+  /** A task's result: the answer of its hand_over call, else news. True
+   *  when it went to the voice now, as that call's answer (#3666). */
+  sendResult(callId: string, content: string): boolean {
     const task = this.running.get(callId)
     if (task != null) {
       // Its call was answered "still running": the result is news, and a
       // waiting task_news call takes it now (#3620).
       this.running.delete(callId)
       this.addNews(`Result of "${task}": ${content}`)
-      return
+      return false
     }
-    if (!this.calls.has(callId)) { this.addNews(content); return }
-    if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content }); return }
+    if (!this.calls.has(callId)) { this.addNews(content); return false }
+    if (this.held && this.heldCalls.has(callId)) { this.heldResults.push({ callId, content }); return false }
     this.calls.delete(callId)
     this.clearCallTimer(callId)
     this.keep(`Result of the work: ${content}`)
     this.send({ event_type: "function_result", call_id: callId, name: "hand_over", is_error: false, result: content })
+    return true
   }
 
   /** Words with no call to answer: Duplex takes no text turns, so they wait for task_news. */

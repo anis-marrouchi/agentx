@@ -20,11 +20,11 @@ The agents do the work on the AgentX daemon (the background service that runs yo
 
 You need:
 
-- a Mac with Apple Silicon (M1 or newer) and macOS 14 or newer;
+- a Mac with Apple Silicon or an Intel chip, and macOS 12.3 or newer;
 - AgentX installed, with the daemon running and at least one agent (see [Install AgentX](../install.md) and [Create your first agent](../first-agent.md));
 - a microphone (the one built into your Mac is fine).
 
-Speech to text (turning your voice into words) runs through ElevenLabs if you have a key, or on your Mac otherwise. See [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies) to set one up. Answers use the free Mac voices unless you choose ElevenLabs.
+Speech to text (turning your voice into words) runs through ElevenLabs if you have a key, or on your Mac otherwise. On an Intel Mac, "on your Mac" means the Parakeet model, which AgentX Voice downloads the first time; local Whisper needs Apple Silicon. See [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies) to set one up. Answers use the free Mac voices unless you choose ElevenLabs.
 
 ## Install and first run
 
@@ -554,6 +554,9 @@ An app started at login doesn't see variables set in your terminal. Keep keys in
 - **The windows show the Mac's system font, not Geist:** the app was built without its font files. **Terminal:** run `agentx desktop install` to rebuild it.
 - **`agentx desktop status` says the app is older than the CLI:** the copy that starts at login was built before your AgentX update, so recent fixes are missing. **Terminal:** run `agentx desktop install`.
 - **`agentx desktop status` says two or more copies are installed:** only the copy it names starts at login. Move the others to the Bin, so Spotlight and the permission settings show one AgentX Voice.
+- **`agentx desktop install` says "AgentX Voice needs macOS 12.3 or newer":** this Mac runs an older macOS. Update macOS in **System Preferences › Software Update**, or talk to your agents from the AgentX phone app.
+- **`agentx desktop install` says "Building AgentX Voice failed":** the lines above it show the compiler error. **Terminal:** run `xcode-select --install` to update Apple's command-line tools, then run the install again.
+- **Intel Mac: "speech to text on an Intel Mac needs a cloud key":** add an ElevenLabs key (see [Voice input and spoken replies](../requirements.md#voice-input-and-spoken-replies)), or wait for the Parakeet model to finish downloading, then ask again.
 - **No AgentX icon in the menu bar:** **Terminal:** run `agentx desktop status`. If it says it isn't running, run `agentx desktop start`. If it isn't installed, follow [Install and first run](#install-and-first-run).
 - **The app opens again right after you quit it:** it was installed before Quit kept it closed, and its login item still restarts it after every exit. `agentx desktop status` and `agentx doctor` warn about this. **Terminal:** run `agentx desktop install` again once. To close it for now, run `agentx desktop stop`.
 - **The menu says the daemon isn't reachable:** **Terminal:** run `agentx daemon status` and start the daemon, then choose **Retry** in the menu.

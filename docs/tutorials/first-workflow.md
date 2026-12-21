@@ -27,7 +27,7 @@ You need a source checkout of AgentX that has been built with `pnpm build` (see 
    pnpm docs:seed
    ```
 3. **Browser:** open `http://127.0.0.1:18931`. The Hub opens.
-4. Select **Workflows** in the Hub's nav, under **Automation**.
+4. In **Search agents and pages** at the top of the Hub's side menu, type **Workflows** and open it.
 5. Select **Draft the demo shop report** in the list.
 
    ![The Hub's Workflows page in the demo: one row per workflow, one opened on its last run](/screenshots/wall/workflows.png)

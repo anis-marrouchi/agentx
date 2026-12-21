@@ -18,7 +18,8 @@ final class SileroVAD {
     static var frameDuration: TimeInterval { Double(chunk) / sampleRate }
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var cached: MLModel?
+    // Guarded by `lock`. No nonisolated(unsafe): Swift 5.7 (the newest on macOS 12) cannot parse it.
+    private static var cached: MLModel?
 
     /// The shared model, loaded once. Nil when it is not installed or will
     /// not load; the caller then falls back to the volume threshold.

@@ -2,6 +2,35 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.475.0](https://github.com/anis-marrouchi/agentx/compare/v0.474.0...v0.475.0) (2026-12-21)
+
+
+### Features
+
+* **voice:** AgentX Voice builds and runs on Intel Macs and macOS 12.3+ ([#3673](https://github.com/anis-marrouchi/agentx/issues/3673) step 1) ([#3678](https://github.com/anis-marrouchi/agentx/issues/3678)) ([584fe5e](https://github.com/anis-marrouchi/agentx/commit/584fe5e29b54407de0d774566355e7732325a987))
+* **voice:** caption mode, speech straight to screen actions ([#3668](https://github.com/anis-marrouchi/agentx/issues/3668)) ([#3669](https://github.com/anis-marrouchi/agentx/issues/3669)) ([2302bb0](https://github.com/anis-marrouchi/agentx/commit/2302bb0bbe8db4fdf7b74a5e7a658a602bb46fa6))
+
+
+### Bug Fixes
+
+* **a2a:** reach check skips negated merges and non-host words after ssh ([#2467](https://github.com/anis-marrouchi/agentx/issues/2467) item 4 follow-up) ([#3037](https://github.com/anis-marrouchi/agentx/issues/3037)) ([043c458](https://github.com/anis-marrouchi/agentx/commit/043c4581ca7e5e6c3444bee755bdb90791477e4c))
+* **desktop:** ship apps/mac-voice/Tools in the npm package ([#3670](https://github.com/anis-marrouchi/agentx/issues/3670)) ([#3674](https://github.com/anis-marrouchi/agentx/issues/3674)) ([4892209](https://github.com/anis-marrouchi/agentx/commit/48922092ff2c33fabed6741f59e8b20e6d1b9ae6))
+* **hub:** open sent and attached files from the run side panel ([#3186](https://github.com/anis-marrouchi/agentx/issues/3186)) ([#3207](https://github.com/anis-marrouchi/agentx/issues/3207)) ([829e1b1](https://github.com/anis-marrouchi/agentx/commit/829e1b1427205ac7f3a946d413c4519affa5c32e))
+* **setup:** put Save key beside Check again, with space under the key field ([#3675](https://github.com/anis-marrouchi/agentx/issues/3675)) ([ab5cad9](https://github.com/anis-marrouchi/agentx/commit/ab5cad9482ab58ba97d43f7a3241c0bca260595d))
+* **setup:** step 1 shows a passed test, step 2 opens the agents list, step 3 says why it waits ([#2143](https://github.com/anis-marrouchi/agentx/issues/2143)) ([#3175](https://github.com/anis-marrouchi/agentx/issues/3175)) ([08297b8](https://github.com/anis-marrouchi/agentx/commit/08297b856aec1ba5ff7a7224963d40a98ac07c85))
+
+## [0.474.0](https://github.com/anis-marrouchi/agentx/compare/v0.473.2...v0.474.0) (2026-12-21)
+
+
+### Features
+
+* **voice:** bare arrow words act at once, one front-app lookup per run of keys ([#3623](https://github.com/anis-marrouchi/agentx/issues/3623) slice 1) ([#3665](https://github.com/anis-marrouchi/agentx/issues/3665)) ([e2a6247](https://github.com/anis-marrouchi/agentx/commit/e2a6247a97ef044a5e51119f20e76006f4e4dfa4))
+
+
+### Bug Fixes
+
+* **voice:** Gemini Live hands the request over as its voice starts answering ([#3666](https://github.com/anis-marrouchi/agentx/issues/3666)) ([#3667](https://github.com/anis-marrouchi/agentx/issues/3667)) ([cb25c17](https://github.com/anis-marrouchi/agentx/commit/cb25c17e988deaaff384974d8df7f0a2b5fd4b2f))
+
 ## [0.473.2](https://github.com/anis-marrouchi/agentx/compare/v0.473.1...v0.473.2) (2026-12-21)
 
 

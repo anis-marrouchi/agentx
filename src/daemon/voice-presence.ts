@@ -20,7 +20,6 @@ import type { InstantCommand, WindowVerb } from "@/voice/instant"
 import type { PanelHost } from "@/computer-use/panel"
 import { isExcludedApp } from "@/voice/safety"
 import { IDLE_SECONDS, NO_POINTER, PresenceOverlay, presenceLook, reapPresence, withControls, type Presence, type PresenceLook, type StopGesture } from "@/voice/presence"
-import type { SpeechOut } from "@/voice/speaking-queue"
 import type { LineModel } from "@/voice/talk-model"
 import { talkSpeaker, type VoiceSettings } from "@/voice/agent-voice"
 import { DEFAULT_LISTENER } from "@/voice/talk"
@@ -100,7 +99,22 @@ export function wantsScreen(message: string): boolean {
   return asksToBeShown(message) || DO_ON_SCREEN.test(message) || ABOUT_SCREEN.test(message)
 }
 
+/** A held answer lives this long: a run of spoken keys ("left", "left", "down")
+ *  asks once, not once per key, and a switch of app is seen within a second (#3623). */
+export const FRONT_TTL_MS = 800
+let frontCache: { app: string; at: number } | null = null
+
 export async function helperFrontmostApp(): Promise<string | null> {
+  if (frontCache && Date.now() - frontCache.at < FRONT_TTL_MS) return frontCache.app
+  const app = await askFrontmostApp()
+  frontCache = app ? { app, at: Date.now() } : null
+  return app
+}
+
+/** Forget the held answer (tests, and any caller that just changed the front app). */
+export function forgetFrontmostApp(): void { frontCache = null }
+
+async function askFrontmostApp(): Promise<string | null> {
   try {
     const { stdout } = await run(HELPER, ["focused"], { timeout: 1500 })
     const app = (JSON.parse(stdout).app as string) || null
@@ -263,7 +277,7 @@ export class PresenceHost {
 
   /** A live lesson on this screen, in the agent's voice and cursor, about
    *  `app`; without one, about the app in front when the lesson starts. */
-  lesson(agentId: string, goal: string, mode: TeachMode, speech: SpeechOut, model: (system: string) => LineModel, app?: string): LiveTeach {
+  lesson(agentId: string, goal: string, mode: TeachMode, speech: TeachDeps["speech"], model: (system: string) => LineModel, app?: string): LiveTeach {
     const agents = this.agents()
     const settings = this.deps.voiceSettings?.()
     const speaker = talkSpeaker(agentId, agents, false, settings)

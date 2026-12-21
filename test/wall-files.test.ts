@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { attachedOf, fileOpOf, filesTabHtml, mergeRunFiles, runFileHtml, runFilesOf, wflIcon, WALL_FILES_CSS, workspaceFileHtml, workspaceHtml, workspaceRel } from "../src/daemon/ui/pages/wall-files"
+import { attachedOf, attachedPathsOf, fileOpOf, filesTabHtml, mergeRunFiles, runFileHtml, runFilesOf, wflIcon, WALL_FILES_CSS, workspaceFileHtml, workspaceHtml, workspaceRel } from "../src/daemon/ui/pages/wall-files"
 import { readWorkspace, WORKSPACE_FILE_MAX } from "../src/daemon/workspace-files-api"
 import { isGhHosts, isHiddenName, workspaceParts } from "../src/daemon/workspace-path-guard"
 
@@ -170,6 +170,72 @@ describe("Files tab: what it draws (#2101 R17)", () => {
 })
 
 // #2101 R17: the agent's workspace, read only, never outside it.
+describe("Files tab: every side asset opens on click (#3186)", () => {
+  const open = { node: "http://mac.local:7171", agent: "coder" }
+  const art = (file: string, ws = open) => "/api/task/artifact?" + new URLSearchParams({ node: ws.node, agent: ws.agent, file }).toString().replace(/&/g, "&amp;")
+  const sent = (filename: string, mime = "") => filesTabHtml({ files: [], artifacts: [{ filename, mime }], attached: [] }, { key: "k", open })
+  const linkTo = (href: string) => `<a class="wfl__i" href="${href}" target="_blank" rel="noopener noreferrer"`
+
+  it("opens a sent image, PDF, video and text file through the dashboard, in a new tab", () => {
+    for (const [file, mime] of [["out/chart.png", "image/png"], ["report.pdf", "application/pdf"], ["clips/demo.mp4", "video/mp4"], ["notes.md", "text/markdown"]]) {
+      const html = sent(file, mime)
+      expect(html).toContain(linkTo(art(file)))
+      expect(html).toContain(`<b>${file}</b><small>${mime} · sent with the answer</small></a>`)
+      expect(html).not.toContain('<span class="wfl__i">')
+    }
+  })
+
+  it("opens a sent http or https link as itself", () => {
+    expect(sent("https://github.com/acme/shop/pull/12")).toContain(linkTo("https://github.com/acme/shop/pull/12"))
+    expect(sent("http://example.com/a?b=1&c=2")).toContain(linkTo("http://example.com/a?b=1&amp;c=2"))
+  })
+
+  it("never makes a link of another scheme", () => {
+    const html = sent("javascript:alert(1)")
+    expect(html).toContain(linkTo(art("javascript:alert(1)")))
+    expect(html).not.toContain('href="javascript:')
+  })
+
+  it("opens an attached file from the path its prompt names, and by its own path", () => {
+    const byName = filesTabHtml({ files: [], artifacts: [], attached: ["shot.png"], attachedPaths: { "shot.png": "/ws/uploads/2026-12-09-ab12cd34-shot.png" } }, { key: "k", open })
+    expect(byName).toContain(linkTo(art("/ws/uploads/2026-12-09-ab12cd34-shot.png")))
+    expect(byName).toContain("<b>shot.png</b><small>you attached it</small></a>")
+    const byPath = filesTabHtml({ files: [], artifacts: [], attached: ["/ws/uploads/x-brief.pdf"] }, { key: "k", open })
+    expect(byPath).toContain(linkTo(art("/ws/uploads/x-brief.pdf")))
+    expect(byPath).toContain("<b>x-brief.pdf</b>")
+  })
+
+  it("lists an attached file whose path is not known, without a dead link", () => {
+    const html = filesTabHtml({ files: [], artifacts: [], attached: ["shot.png"] }, { key: "k", open })
+    expect(html).toContain('<li><span class="wfl__i"><span class="wfl__op is-att">')
+    expect(html).not.toContain("<a ")
+  })
+
+  it("lists sent files only when it does not know their machine (the wall page), links still open", () => {
+    expect(filesTabHtml({ files: [], artifacts: [{ filename: "report.pdf", mime: "" }], attached: [] }, { key: "k" })).toContain('<li><span class="wfl__i">')
+    expect(filesTabHtml({ files: [], artifacts: [{ filename: "https://x.test/a", mime: "" }], attached: [] }, { key: "k" })).toContain(linkTo("https://x.test/a"))
+  })
+
+  it("escapes a file name in the link and the row", () => {
+    const html = sent('a"<b>.png')
+    expect(html).toContain("<b>a&quot;&lt;b&gt;.png</b>")
+    expect(html).not.toContain('a"<b>')
+  })
+
+  it("reads where attached files were saved from the prompt, and keeps them across runs", () => {
+    const prompt = "Look\n\nAttached: shot.png, brief.pdf\n(saved on this computer; open them with your tools when they matter)\n- shot.png: /ws/uploads/1-shot.png\n- brief.pdf: /ws/uploads/2-brief.pdf\n- not a path: here"
+    expect(attachedPathsOf([prompt])).toEqual({ "shot.png": "/ws/uploads/1-shot.png", "brief.pdf": "/ws/uploads/2-brief.pdf" })
+    expect(attachedPathsOf(["FILES THEY ATTACHED (saved on this computer):\n- a b.png: /ws/uploads/3-a b.png\n"])).toEqual({ "a b.png": "/ws/uploads/3-a b.png" })
+    expect(attachedPathsOf([])).toEqual({})
+    const merged = mergeRunFiles([
+      { files: [], artifacts: [], attached: ["shot.png"], attachedPaths: { "shot.png": "/ws/uploads/1-shot.png" } },
+      { files: [], artifacts: [], attached: ["brief.pdf"], attachedPaths: { "brief.pdf": "/ws/uploads/2-brief.pdf" } },
+    ])
+    expect(merged.attachedPaths).toEqual({ "shot.png": "/ws/uploads/1-shot.png", "brief.pdf": "/ws/uploads/2-brief.pdf" })
+    expect(mergeRunFiles([{ files: [], artifacts: [], attached: [] }])).not.toHaveProperty("attachedPaths")
+  })
+})
+
 describe("Workspace files: reading inside the workspace only (#2101 R17)", () => {
   let base: string, ws: string
   beforeEach(() => {

@@ -92,10 +92,11 @@ const KEYS: Array<{ re: RegExp; keys: string; what: string }> = [
   { re: whole("undo( (it|this|that|the last (change|thing)))?", "annule (ça|la dernière action)", "تراجع"), keys: "cmd+z", what: "undo" },
   { re: whole("redo( (it|this|that))?", "rétablis", "refais"), keys: "cmd+shift+z", what: "redo" },
   // Game moves (Skydive 2048, #3476): a whole "press left" is one arrow key at once, with no agent turn per move.
-  // A bare "left" is not one: the verb or the word "arrow" says it is a key.
+  // A bare "left", "up" or "down" is a key (#3623: no agent turn per move). A bare "right" is not: "Right." is an
+  // acknowledgement, so it needs a verb or the word "arrow".
   // "move up" and "move down" stay scrolls (SCROLL below), so "move" is a key verb only sideways.
   ...ARROWS.map(({ dir, words }) => ({
-    re: whole(`(press|hit|tap|swipe|push${dir === "left" || dir === "right" ? "|move" : ""}) (the )?${dir}( arrow)?( key)?`, `(the )?${dir} arrow( key)?`, ...words),
+    re: whole(`(press|hit|tap|swipe|push${dir === "left" || dir === "right" ? "|move|go" : ""}) (the )?${dir}( arrow)?( key)?`, `(the )?${dir} arrow( key)?`, ...(dir === "right" ? [] : [`${dir}[.!]?`]), ...words),
     keys: dir, what: `${dir} arrow`,
   })),
 ]

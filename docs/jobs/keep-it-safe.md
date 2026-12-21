@@ -62,20 +62,20 @@ Whichever way you pick, the person or machine reaches you over your private netw
 A **token** is a password for software. Anything that talks to AgentX from outside (a script, a chat bridge, another AgentX machine) should use its own token, limited to what it needs, so you can cut it off without affecting anything else.
 
 1. **Browser:** open the Hub and select **Settings**.
-2. Select **Tokens**.
-3. Under **Make a token**, in **Name**, say who or what the token is for.
+2. Select **Mesh**, then **Make token** next to **Tokens**.
+3. In **Name**, say who or what the token is for.
 4. Under **Scopes**, tick only what it needs. For example, **dashboard:read** only lets it read the dashboard.
 5. Optional: under **Expires after (days)**, enter a number of days.
 6. Select **Make token**.
-7. Select **Copy** straight away and store the token in the tool that needs it. You can't see it again after you select **Done** or leave the page.
+7. Select **Copy token** straight away and store the token in the tool that needs it. You can't see it again after you select **Done** or leave the page.
 
-![Settings › Tokens with the Make a token form](/screenshots/settings-tokens.png)
+![Settings › Mesh with the Make token form](/screenshots/settings-tokens.png)
 
 From the terminal, `agentx token create --name "<label>" --scope dashboard:read` does the same, and `agentx token list` shows existing tokens without their secrets.
 
 ## Replace a token that leaked
 
-1. **Browser:** in **Settings › Tokens**, select **Revoke** next to the leaked token. Anything using it stops working at once.
+1. **Browser:** in **Settings › Mesh**, under **Tokens**, select **Revoke** next to the leaked token. Anything using it stops working at once.
 2. Create a new token as above.
 3. Put the new token in the tool that used the old one.
 
@@ -83,7 +83,7 @@ For a bot token or API key that leaked, create a new one with the service that i
 
 ## Check it worked
 
-1. **Browser:** **Settings › Tokens** lists each token by name. A revoked token no longer has a **Revoke** button.
+1. **Browser:** **Settings › Mesh**, under **Tokens**, lists each token by name. A revoked token no longer has a **Revoke** button.
 2. **Terminal:** `grep -n "token" agentx.json` shows only references such as `${GITLAB_TOKEN}`, never a real secret.
 3. **Terminal:** `agentx mesh list` and `agentx app devices` name only machines and phones of your own, and `agentx people devices` names only people you invited on purpose.
 

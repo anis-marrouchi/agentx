@@ -22,11 +22,20 @@ APP="build/AgentX Helper.app"
 BIN="$APP/Contents/MacOS"
 rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 
-swiftc -O -o "$BIN/agentx-mac-helper" \
-  Sources/AgentXHelper/*.swift \
-  -framework AppKit -framework ApplicationServices -framework Vision -framework UserNotifications \
-  -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage -framework AVFoundation \
-  -target arm64-apple-macosx14.0
+# Apple Silicon and Intel, macOS 12.3 or newer (ScreenCaptureKit's first
+# release), with Swift 5.7 as on macOS 12 (#3673). AGENTX_VOICE_ARCHS narrows it.
+mkdir -p build/slices
+SLICES=()
+for arch in ${AGENTX_VOICE_ARCHS:-arm64 x86_64}; do
+  swiftc -O -o "build/slices/agentx-mac-helper-$arch" \
+    Sources/AgentXHelper/*.swift \
+    -framework AppKit -framework ApplicationServices -framework Vision -framework UserNotifications \
+    -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage -framework AVFoundation \
+    -target "$arch-apple-macosx12.3"
+  SLICES+=("build/slices/agentx-mac-helper-$arch")
+done
+lipo -create "${SLICES[@]}" -output "$BIN/agentx-mac-helper"
+rm -rf build/slices
 
 case "$ICON" in
   *.icns) cp "$ICON" "$APP/Contents/Resources/AppIcon.icns" ;;

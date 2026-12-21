@@ -16,6 +16,7 @@ import type { TalkRecordStore } from "@/voice/live/talk-records"
 import { callInstructions, geminiInstructions, liveInstructions, personaOf, LIVE_HISTORY_TURNS, NO_ANSWER, type LiveTurn } from "@/voice/live/context"
 import type { AssistantStore } from "./assistant-store"
 import { ClaudeVoiceSession, TALK_MODEL_RULE, type ClaudeVoiceDeps } from "@/voice/live/claude-voice"
+import { CaptionSession, type CaptionDeps } from "@/voice/live/caption"
 import type { VoiceGuest } from "@/voice/live/guests"
 import { AGENT_MODEL } from "@/voice/providers/claude"
 import { VOICE_PROVIDERS, voiceProvider } from "@/voice/providers"
@@ -32,7 +33,11 @@ import { DEFAULT_VOICE_ID, resolveAgentVoice } from "@/voice/agent-voice"
 import { hearingRules, unhear } from "@/voice/pronounce"
 
 /** A talk on /voice/live, whichever engine runs it. */
-export type LiveTalk = LiveSession | ClaudeVoiceSession
+export type LiveTalk = LiveSession | ClaudeVoiceSession | CaptionSession
+
+/** What caption mode needs from the daemon (#3668): the act loop, its warm
+ *  planner, and the text panel. */
+export type CaptionRuns = Pick<CaptionDeps, "lesson" | "warm" | "show">
 
 /** What the Claude voice engine needs from the daemon: the agent run, and its stop. */
 export type ClaudeVoiceRuns = Pick<ClaudeVoiceDeps, "ask" | "cancel" | "work">
@@ -237,6 +242,8 @@ export function liveSessionFactory(o: {
   ws?: WsFactory
   /** The Claude voice engine's agent runs; without them that engine is refused. */
   claude?: ClaudeVoiceRuns
+  /** Caption mode's act loop and panel (#3668); without them it is refused. */
+  caption?: CaptionRuns
   /** Each provider's key; tests swap it. */
   keyOf?: KeyOf
   /** An agent's call the talk answers (?call=): its agent and opener. */
@@ -261,6 +268,9 @@ export function liveSessionFactory(o: {
     if (callId && (!call || !cfg.agents[call.agentId])) return { refuse: CALL_GONE }
     const agent = call ? call.agentId : liveAgentOf(cfg, req.url)
     if (call) o.log(`[voice-live] answering call ${callId} live (agent ${agent})`)
+    // Caption mode is a way of working, not a talk provider: it wins over
+    // voice.jobs.live, which picks among the talking engines (#3668).
+    if (cfg.voice.live.engine === "caption") return captionSession(socket, cfg, agent, o)
     if (liveJob(cfg.voice).provider === "claude") return claudeSession(socket, cfg, agent, liveViaOf(req.url), o, call?.opener)
     const gemini = liveJob(cfg.voice).provider === "gemini" ? geminiConfigOf(cfg, o.keyOf) : null
     const qwen = gemini ? null : liveConfigOf(cfg)
@@ -523,15 +533,25 @@ export function sturdyTranscriber(first: Ears, other: Ears | null, log: (line: s
  *  and text-to-speech jobs' providers, ElevenLabs when none is picked.
  *  Hearing retries once, then falls back to the other provider (#2902). */
 export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, log: (line: string) => void = () => {}): Pick<ClaudeVoiceDeps, "transcribe" | "speak"> | { refuse: string } {
-  const stt = liveSttJob(cfg.voice)
   const tts = liveTtsJob(cfg.voice)
-  const ears = voiceProvider(stt.provider)
   const mouth = voiceProvider(tts.provider)
-  if (!ears?.transcriber) return { refuse: `Agent voice cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs, OpenAI or This computer for speech to text.` }
+  const ears = liveEars(cfg, keyOf, log, "Agent voice")
+  if ("refuse" in ears) return ears
   if (!mouth?.pcmSpeaker) return { refuse: `Agent voice cannot speak through ${mouth?.label ?? tts.provider}: pick ElevenLabs, OpenAI or This computer for text to speech.` }
-  for (const p of [ears, mouth]) {
-    if (p.keyEnv && !keyOf(p.id)) return { refuse: `Agent voice needs the ${p.label} key (${p.keyEnv}).` }
+  if (mouth.keyEnv && !keyOf(mouth.id)) return { refuse: `Agent voice needs the ${mouth.label} key (${mouth.keyEnv}).` }
+  return {
+    transcribe: ears.transcribe,
+    speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
   }
+}
+
+/** A live talk's ears: the speech-to-text job's provider, retried once,
+ *  then the other cloud ear (#2902). Shared by Agent voice and caption mode. */
+export function liveEars(cfg: DaemonConfig, keyOf: KeyOf, log: (line: string) => void, engine: string): { transcribe: Transcriber } | { refuse: string } {
+  const stt = liveSttJob(cfg.voice)
+  const ears = voiceProvider(stt.provider)
+  if (!ears?.transcriber) return { refuse: `${engine} cannot hear through ${ears?.label ?? stt.provider}: pick ElevenLabs, OpenAI or This computer for speech to text.` }
+  if (ears.keyEnv && !keyOf(ears.id)) return { refuse: `${engine} needs the ${ears.label} key (${ears.keyEnv}).` }
   // The spare is the other cloud ear. Hearing on this computer keeps the
   // words here (no cloud spare), and a slow local Whisper is never a hidden
   // spare for a cloud turn (#3396).
@@ -545,8 +565,33 @@ export function claudeVoiceIo(cfg: DaemonConfig, agent: string, keyOf: KeyOf, lo
       // A local Whisper on a long turn may rightly be slow: no cap there.
       ears.id === "system" ? undefined : cloudEarsCap,
     ),
-    speak: mouth.pcmSpeaker({ key: keyOf(mouth.id) }, tts.model, claudeVoiceOf(cfg, agent, tts)),
   }
+}
+
+/** Caption mode (#3668): no talking model; speech goes to the act loop and
+ *  its lines to the text panel. Needs only ears and the daemon's loop. */
+function captionSession(socket: OrbSocket, cfg: DaemonConfig, agent: string, o: {
+  log: (line: string) => void; keyOf?: KeyOf
+  caption?: CaptionRuns
+  instant?: (agent: string, words: string[]) => Promise<{ what: string; error: string | null } | null>
+}): CaptionSession | { refuse: string } {
+  if (!o.caption) return { refuse: "Caption mode is not available on this daemon." }
+  const ears = liveEars(cfg, o.keyOf ?? ((id) => providerKey(cfg.voice, id)), o.log, "Caption mode")
+  if ("refuse" in ears) return ears
+  const hear = hearOf(cfg)
+  return new CaptionSession(socket, {
+    agent, ...o.caption,
+    transcribe: hear ? async (wav, signal) => hear(await ears.transcribe(wav, signal)) : ears.transcribe,
+    log: o.log,
+    endpointer: { endMs: cfg.voice.live.turnPauseMs, quickPauseMs: cfg.voice.live.quickPauseMs },
+    // One at a time, in the order said (#3612), as the other engines.
+    ...(o.instant ? { instant: queuedCaptionInstant(o.instant, agent, o.log) } : {}),
+  })
+}
+
+const queuedCaptionInstant = (instant: NonNullable<CaptionDeps["instant"]>, agent: string, log: (line: string) => void): CaptionDeps["instant"] => {
+  const run = queuedInstant(new InstantQueue({ onLimit: limitLog(log, agent) }), instant, agent)
+  return (_agent, words) => run(words)
 }
 
 /** The Claude voice engine: the jobs' providers hear and speak, the agent answers. */
@@ -605,6 +650,10 @@ export function voiceGuestOf(cfg: DaemonConfig, agent: string, keyOf: KeyOf = (i
 /** Settings › Voice › Test: opens a session and closes it at once. */
 export async function testLive(config: DaemonConfig, ws?: WsFactory, keyOf: KeyOf = (id) => providerKey(config.voice, id)): Promise<{ ok: true } | { ok: false; error: string }> {
   const job = liveJob(config.voice)
+  if (config.voice.live.engine === "caption") {
+    const ears = liveEars(config, keyOf, () => {}, "Caption mode")
+    return "refuse" in ears ? { ok: false, error: ears.refuse } : { ok: true }
+  }
   if (job.provider === "claude") {
     const agent = config.node.defaultAgent || Object.keys(config.agents)[0] || ""
     const io = claudeVoiceIo(config, agent, keyOf)

@@ -72,6 +72,11 @@ test("live is on for engine gemini once its key is set (#3463)", () => {
   assert.equal(flow.liveTitle("gemini"), "Gemini Live")
 })
 
+test("live is on for caption mode, which needs no talk key (#3668)", () => {
+  assert.equal(flow.liveEngineOf({ general: { engine: "claude", liveEngine: "caption" } }), "caption")
+  assert.equal(flow.liveTitle("caption"), "Caption mode")
+})
+
 test("open: audio both ways, cut-in flush, agent runs shown", async () => {
   const { l, ws, seen } = link()
   const started = l.start("ws://x/voice/live", TOKEN)

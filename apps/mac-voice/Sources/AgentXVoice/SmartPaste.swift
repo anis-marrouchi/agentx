@@ -58,7 +58,7 @@ enum SmartPaste {
         return Result(
             applied: object["applied"] as? String ?? "asIs",
             reason: object["reason"] as? String ?? "",
-            changed: object["changed"] as? Bool ?? false,
+            changed: object["changed"] as? Bool ?? false
         )
     }
 
