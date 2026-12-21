@@ -565,6 +565,77 @@ describe("Claude voice says each step of handed-over work (#3476)", () => {
     expect(unsubscribed).toBe(true)
   })
 
+  it("#3572: a TELL line passes the message to the running work, unsaid, and the next turn hears that it was read", async () => {
+    let finish: (a: string) => void = () => {}
+    let heard = "check the deploy"
+    const asked: string[] = []
+    const told: Array<[string, string]> = []
+    let taken = false
+    let onTaken: () => void = () => {}
+    const { s, orb, said } = session({
+      transcribe: async () => heard,
+      ask: async (_a, m, on) => {
+        asked.push(m)
+        on.onText(asked.length === 1 ? "On it.\nHANDOFF: About the deploy | Check the deploy" : asked.length === 2 ? "I will tell it.\nTELL: Also check the staging deploy." : "Fine.")
+        return ""
+      },
+      work: () => new Promise((r) => { finish = r }),
+      tellRun: (agent, message) => { told.push([agent, message]); return { taken: () => taken, withdraw: () => {}, onTaken: (fn) => { onTaken = fn; return () => {} } } },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => said.length === 1)
+    heard = "and staging too"
+    talk(orb)
+    await until(() => told.length === 1)
+    expect(told[0]).toEqual(["pm-agent", "Also check the staging deploy."])
+    await until(() => said.length === 2)
+    expect(said.join(" ")).not.toContain("staging")
+    taken = true
+    onTaken()
+    heard = "is it done"
+    talk(orb)
+    await until(() => asked.length === 3)
+    expect(asked[2]).toContain("[The running work read your message; its answer comes with its next steps.]")
+    finish("Done.")
+  })
+
+  it("#3572: a TELL the run never read is withdrawn when the run ends, and one with no work running is not passed", async () => {
+    let finish: (a: string) => void = () => {}
+    const asked: string[] = []
+    let withdrawn = 0
+    let passed = 0
+    const { s, orb } = session({
+      ask: async (_a, m, on) => {
+        asked.push(m)
+        on.onText(asked.length === 1 ? "On it.\nHANDOFF: About the deploy | Check the deploy" : asked.length === 2 ? "Sure.\nTELL: Skip staging." : asked.length === 3 ? "Ok." : "Ok.\nTELL: One more thing.")
+        return ""
+      },
+      work: () => new Promise((r) => { finish = r }),
+      tellRun: () => { passed++; return { taken: () => false, withdraw: () => { withdrawn++ } } },
+    })
+    await s.start()
+    talk(orb)
+    await until(() => asked.length === 1)
+    await wait(20)
+    talk(orb)
+    await until(() => passed === 1)
+    finish("Deployed.")
+    await until(() => withdrawn === 1)
+    await wait(20)
+    talk(orb)
+    await until(() => asked.length === 3)
+    expect(asked[2]).toContain("[The work ended before it read your message.")
+    await wait(20)
+    talk(orb)
+    await until(() => asked.length === 4)
+    await wait(20)
+    talk(orb)
+    await until(() => asked.length === 5)
+    expect(passed).toBe(1)
+    expect(asked[4]).toContain("No work was running, so your message did not reach it: \"One more thing.\"")
+  })
+
   it("the wiring feeds the work run's events and text to its steps", async () => {
     const r = claudeVoiceRuns({
       registry: {
