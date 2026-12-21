@@ -9,7 +9,9 @@
 export const HANDOFF = "HANDOFF:"
 /** Starts a line naming hand-overs this answer already gave (#3346). */
 export const TOLD = "TOLD:"
-const MARKERS = [HANDOFF, TOLD]
+/** Starts a line passed to handed-over work still running (#3572). */
+export const TELL = "TELL:"
+const MARKERS = [HANDOFF, TOLD, TELL]
 
 /** Said before a result whose hand-over gave no usable bridge. */
 export const BRIDGE_FALLBACK = "About what you asked earlier:"
@@ -34,14 +36,17 @@ export function bridgeOf(brief: string): string | null {
 }
 
 /** The answer's hidden tail after its first marker, read line by line in
- *  any order: the brief (with the lines that follow it) and the told numbers. */
-export function parseTail(tail: string): { brief: string; told: number[] } {
+ *  any order: the brief (with the lines that follow it), the told numbers
+ *  and the message for the running work. */
+export function parseTail(tail: string): { brief: string; told: number[]; tell: string } {
   const brief: string[] = []
   const told: number[] = []
+  const tell: string[] = []
   let inBrief = false
   for (const line of tail.split("\n")) {
     const l = line.trim()
     if (l.startsWith(HANDOFF)) { inBrief = true; brief.push(l.slice(HANDOFF.length)); continue }
+    if (l.startsWith(TELL)) { inBrief = false; tell.push(l.slice(TELL.length).trim()); continue }
     if (l.startsWith(TOLD)) {
       inBrief = false
       for (const m of l.slice(TOLD.length).matchAll(/\d+/g)) told.push(Number(m[0]))
@@ -49,12 +54,12 @@ export function parseTail(tail: string): { brief: string; told: number[] } {
     }
     if (inBrief) brief.push(line)
   }
-  return { brief: brief.join("\n").trim(), told }
+  return { brief: brief.join("\n").trim(), told, tell: tell.filter(Boolean).join(" ") }
 }
 
 /**
  * Splits a talk model's streamed answer into what is said and its hidden
- * tail: everything after the first `HANDOFF:` or `TOLD:` is never said.
+ * tail: everything after the first `HANDOFF:`, `TOLD:` or `TELL:` is never said.
  * Text that may be the start of a marker is held back until the next
  * piece shows it is not.
  */
@@ -93,6 +98,9 @@ export class HandoffTap {
 
   /** Hand-over numbers this answer said it gave. */
   get told(): number[] { return this.tail === null ? [] : parseTail(this.tail).told }
+
+  /** The message for the running work (#3572); "" when there is none. */
+  get tell(): string { return this.tail === null ? "" : parseTail(this.tail).tell }
 }
 
 export interface LateResult {
