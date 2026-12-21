@@ -2,6 +2,13 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.473.1](https://github.com/anis-marrouchi/agentx/compare/v0.473.0...v0.473.1) (2026-12-21)
+
+
+### Performance Improvements
+
+* **computer:** scroll and double-click waits keep their length ([#3457](https://github.com/anis-marrouchi/agentx/issues/3457)) ([#3661](https://github.com/anis-marrouchi/agentx/issues/3661)) ([75b59fc](https://github.com/anis-marrouchi/agentx/commit/75b59fc42503b27c47534b511941b1dc2b825b90))
+
 ## [0.473.0](https://github.com/anis-marrouchi/agentx/compare/v0.472.0...v0.473.0) (2026-12-21)
 
 
