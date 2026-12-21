@@ -2,6 +2,19 @@
 
 Notable changes per release. Older releases are summarized; see `git log` for the full record.
 
+## [0.477.0](https://github.com/anis-marrouchi/agentx/compare/v0.476.1...v0.477.0) (2026-12-21)
+
+
+### Features
+
+* **hub:** plain words for run names, source filter, blocked line and badges (noqta[#1001](https://github.com/anis-marrouchi/agentx/issues/1001)) ([#3683](https://github.com/anis-marrouchi/agentx/issues/3683)) ([0268bb1](https://github.com/anis-marrouchi/agentx/commit/0268bb1eaec6d413336e624c7a8b829c4409b7f3))
+* **voice:** Claude voice hands work over before its lead-in is said ([#3623](https://github.com/anis-marrouchi/agentx/issues/3623) R1, part 1) ([#3684](https://github.com/anis-marrouchi/agentx/issues/3684)) ([e310bd9](https://github.com/anis-marrouchi/agentx/commit/e310bd9be8846cba09374f1f47c99bb858a966fc))
+
+
+### Bug Fixes
+
+* **hub:** bottom status bar fits the window, version always visible ([#3690](https://github.com/anis-marrouchi/agentx/issues/3690)) ([#3692](https://github.com/anis-marrouchi/agentx/issues/3692)) ([2a53f4a](https://github.com/anis-marrouchi/agentx/commit/2a53f4a1c1b668cc812a1765e921eb4c36de6d1b))
+
 ## [0.476.1](https://github.com/anis-marrouchi/agentx/compare/v0.476.0...v0.476.1) (2026-12-21)
 
 
