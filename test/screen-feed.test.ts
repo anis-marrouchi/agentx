@@ -24,7 +24,10 @@ class FakeStream implements FeedStream {
     this.active = true
     return {} as any
   }
-  async recent(_s: number) { return { frames: this.frames, region: { x: 0, y: 0, width: 1600, height: 1000 } } }
+  dumps = 0
+  released: string[] = []
+  async recent(_s: number) { return { frames: this.frames, region: { x: 0, y: 0, width: 1600, height: 1000 }, dir: `/tmp/dump-${++this.dumps}` } }
+  release(d: RecentFrames) { this.released.push(d.dir!) }
   stop() { this.stops++; this.active = false }
 }
 
@@ -78,6 +81,34 @@ describe("ScreenFeed (#3624)", () => {
     r.stream.frames = [frame(1800), frame(100, { area: { x: 0, y: 0, w: 10, h: 10 }, full: { w: 1600, h: 1000 } } as any)]
     r.advance(1000); await r.feed.tick()
     expect(r.sent).toHaveLength(2)
+  })
+
+  it("does not send the same frame again when its age jitters a few ms (#3687)", async () => {
+    const r = rig({ app: "Safari" })
+    await r.feed.tick()
+    r.stream.frames = [frame(200)]
+    r.advance(1000); await r.feed.tick()
+    expect(r.sent).toHaveLength(1)
+    // The same frame, but this round trip was faster: it looks 10 ms newer.
+    r.stream.frames = [frame(1190)]
+    r.advance(1000); await r.feed.tick()
+    expect(r.sent).toHaveLength(1)
+    // A frame taken well after the last one sent still goes.
+    r.stream.frames = [frame(100)]
+    r.advance(1000); await r.feed.tick()
+    expect(r.sent).toHaveLength(2)
+  })
+
+  it("releases each dump right after reading it, sent or not (#3687)", async () => {
+    const r = rig({ app: "Safari" })
+    await r.feed.tick()
+    r.stream.frames = [frame(200)]
+    r.advance(1000); await r.feed.tick()
+    // The same frame again: not sent, but its dump goes too.
+    r.stream.frames = [frame(1200)]
+    r.advance(1000); await r.feed.tick()
+    expect(r.sent).toHaveLength(1)
+    expect(r.stream.released).toEqual(["/tmp/dump-1", "/tmp/dump-2"])
   })
 
   it("sends at most one frame a second", async () => {

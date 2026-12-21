@@ -27,6 +27,8 @@ export interface RecentFrames {
     full?: { w: number; h: number }
   }>
   region: { x: number; y: number; width: number; height: number }
+  /** The private temp directory the frames were written to. */
+  dir?: string
 }
 
 export interface StreamOptions {
@@ -217,11 +219,20 @@ export class ScreenBuffer {
         let res: any
         try { res = JSON.parse(line) } catch { return reject(new Error("screen buffer sent an unreadable reply")) }
         if (!res.ok) return reject(new Error(res.error ?? "screen buffer failed"))
-        resolve({ frames: res.frames, region: { x: res.region.x, y: res.region.y, width: res.region.w, height: res.region.h } })
+        resolve({ frames: res.frames, region: { x: res.region.x, y: res.region.y, width: res.region.w, height: res.region.h }, dir })
       }
       this.waiting.push(answer)
       child.stdin!.write(`dump ${seconds} ${dir}\n`)
     })
+  }
+
+  /** Remove a dump once its frames were read (#3687): a reader that is done
+   *  with it does not leave it to the TTL sweep. */
+  release(dump: Pick<RecentFrames, "dir">): void {
+    const dir = dump.dir
+    if (!dir || !this.dumps.includes(dir)) return
+    this.dumps = this.dumps.filter((d) => d !== dir)
+    rmSync(dir, { recursive: true, force: true })
   }
 
   /** Remove dumps older than DUMP_TTL_MS: frames leave memory only for as
