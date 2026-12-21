@@ -6,7 +6,7 @@ import { EventEmitter } from "events"
 import { ensureDaemon, handleSetupFlowApi, type DaemonState, type SetupApiDeps } from "../src/daemon/setup-flow-api"
 import { runWizard, wizardState } from "../src/daemon/setup-wizard"
 import { firstAgentPayload, startOpenUrl } from "../src/commands/start-plan"
-import { renderSetupPage, FIRST_TASK } from "../src/daemon/ui/pages/setup"
+import { renderSetupPage, FIRST_TASK, SETTINGS_AGENTS_HREF, firstTaskWait, testWait } from "../src/daemon/ui/pages/setup"
 import { readDotenv } from "../src/utils/dotenv"
 import { isLocalDaemon, sameNode } from "../src/daemon/setup-flow-daemon"
 import { HUB_PATH } from "../src/daemon/ui/hub-name"
@@ -387,5 +387,70 @@ describe("step 1 is tested for real before the ✓ (CX first-run test, #2640)", 
     expect(html).toContain("Three steps")
     expect(html).toContain("m.tested")
     expect(html).toContain("d.reconnect")
+  })
+})
+
+// Live check of v0.400.0 (Hakim, 2026-12-09, #2106 comment 7549269021):
+// three gaps in the first run, one test group each.
+describe("live check 2026-12-09: the three first-run gaps (#2143)", () => {
+  const fresh = (state: DaemonState = "down"): Fake => ({ state, loaded: [], restartRequired: [], calls: [], thread: [], startOk: true })
+  const scriptOf = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n")
+
+  it("1. step 1: /state shows a test that passed while the page waited, the page checks it, counts up and stops at 150 s", async () => {
+    const deps = makeDeps(fresh(), () => ({}), { passedTest: (e) => e === "claude-code" ? { ok: true, account: "signed in, max plan" } : undefined })
+    const r = await call(deps, "GET", "/api/setup/state")
+    expect(r.body.model).toMatchObject({ ready: true, tested: true, engine: "claude-code", account: "signed in, max plan" })
+    expect(r.body.model.message).toMatch(/answered a test request\. It is connected\./)
+    expect(r.body.model.accounts.find((a: any) => a.engine === "claude-code")).toMatchObject({ state: "answered" })
+    // No pass kept: /state still makes no claim and no call.
+    const none = await call(makeDeps(fresh(), () => ({}), { passedTest: () => undefined }), "GET", "/api/setup/state")
+    expect(none.body.model.tested).toBeUndefined()
+
+    expect(testWait(0)).toEqual({ line: "Found an account. Sending it a short test request… (0 s, up to 90 seconds)", stop: false })
+    expect(testWait(42_300).line).toContain("(42 s, up to 90 seconds)")
+    expect(testWait(149_999).stop).toBe(false)
+    const end = testWait(150_000)
+    expect(end.stop).toBe(true)
+    expect(end.line).toMatch(/not come back after 150 seconds\. Press Check again/)
+
+    const script = scriptOf(renderSetupPage({ configExists: false, agentCount: 0, channelCount: 0 }))
+    expect(() => new Function(script)).not.toThrow()
+    const testFn = script.slice(script.indexOf("function test(fresh)"), script.indexOf("function reopenModel"))
+    expect(testFn).toContain("'/api/setup/state'")
+    expect(testFn).toContain("testWait(")
+  })
+
+  it("2. step 2's Settings link opens the new Settings' agents list, not the Hub feed", () => {
+    expect(SETTINGS_AGENTS_HREF).toBe(`${HUB_PATH}#page=settings-preview&section=general&row=agents`)
+    const html = renderSetupPage({ configExists: false, agentCount: 0, channelCount: 0 })
+    expect(html).toContain(`href="${HUB_PATH}#page=settings-preview&amp;section=general&amp;row=agents"`)
+    expect(html).not.toContain("page=settings&amp;section=agents")
+  })
+
+  it("3. step 3 says why the answer has not come: the queue line, the step, then the Hub chat, then a stop", async () => {
+    runWizard(firstAgentPayload("box", true), dir)
+    const f = fresh("ours")
+    f.thread = [{ role: "user", status: "done", content: "hi" },
+      { role: "assistant", status: "pending", taskId: null, notice: "Not started yet: I am working on another request. It starts on its own when there is room." }]
+    const deps = makeDeps(f, () => ({}))
+    let r = await call(deps, "GET", "/api/setup/first-task?thread=t1")
+    expect(r.body).toEqual({ status: "pending", taskId: null, notice: "Not started yet: I am working on another request. It starts on its own when there is room." })
+    f.thread[1] = { role: "assistant", status: "pending", taskId: "tk1", doing: "Reading README.md" }
+    r = await call(deps, "GET", "/api/setup/first-task?thread=t1")
+    expect(r.body).toEqual({ status: "pending", taskId: "tk1", doing: "Reading README.md" })
+
+    expect(firstTaskWait({ taskId: null }, 5_000)).toEqual({ line: "Sent. Waiting for your agent to start… (5 s)", late: false, stop: false })
+    expect(firstTaskWait({ taskId: null }, 30_000).line).toMatch(/^Not started yet: your agent is still on earlier work\..*\(30 s so far\)$/)
+    const queued = firstTaskWait({ taskId: null, notice: "Not started yet: I am working on another request." }, 125_000)
+    expect(queued).toEqual({ line: "Not started yet: I am working on another request. (2 min 5 s so far)", late: true, stop: false })
+    expect(firstTaskWait({ taskId: "tk1", doing: "Reading README.md" }, 400_000)).toEqual({ line: "Working: Reading README.md (6 min 40 s)", late: false, stop: false })
+    const gaveUp = firstTaskWait({ taskId: null, notice: "x" }, 15 * 60_000)
+    expect(gaveUp.stop).toBe(true)
+    expect(gaveUp.line).toMatch(/has not started this task after 15 min 0 s.*answer will be in the Hub's chat/)
+
+    const html = renderSetupPage({ configExists: true, agentCount: 1, channelCount: 0 })
+    expect(html).toContain('id="t-wait"')
+    expect(html).toContain(`<a href="${HUB_PATH}#chat=open" id="t-late-chat">`)
+    expect(scriptOf(html)).toContain("firstTaskWait(d, Date.now() - sentAt)")
   })
 })

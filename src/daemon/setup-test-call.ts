@@ -25,12 +25,14 @@ import type { SetupEngine, TestResult } from "./setup-flow"
 const PROMPT = "Reply with the single word OK."
 const CLI_TIMEOUT_MS = 90_000
 const OK_TTL_MS = 10 * 60_000
+// Only names the account after the test passed: never worth a second 90 s.
+const AUTH_STATUS_TIMEOUT_MS = 15_000
 
-function run(bin: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number; stdout: string; stderr: string }> {
+function run(bin: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs = CLI_TIMEOUT_MS): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    const child = execFile(bin, args, { cwd: tmpdir(), env, timeout: CLI_TIMEOUT_MS, maxBuffer: 1 << 20, encoding: "utf-8" }, (err: any, stdout, stderr) => {
+    const child = execFile(bin, args, { cwd: tmpdir(), env, timeout: timeoutMs, maxBuffer: 1 << 20, encoding: "utf-8" }, (err: any, stdout, stderr) => {
       const code = err ? (typeof err.code === "number" ? err.code : 1) : 0
-      const timedOut = err?.killed ? `It did not answer within ${CLI_TIMEOUT_MS / 1000} s.` : ""
+      const timedOut = err?.killed ? `It did not answer within ${timeoutMs / 1000} s.` : ""
       done({ code, stdout: String(stdout || ""), stderr: timedOut || String(stderr || "") })
     })
     // Nothing is typed into the CLI: an open stdin can keep it waiting.
@@ -83,7 +85,7 @@ export function setupTestCall(dir: string, deps: { fetch?: typeof fetch; now?: (
       const t = await run(bin, ["-p", PROMPT, "--output-format", "json"], env)
       const r = parseClaudeTest(t.code, t.stdout, t.stderr)
       if (!r.ok) return r
-      const status = await run(bin, ["auth", "status"], env)
+      const status = await run(bin, ["auth", "status"], env, AUTH_STATUS_TIMEOUT_MS)
       return { ok: true, account: claudeAccountName(status.stdout) }
     }
     if (engine === "codex-cli") {
@@ -109,16 +111,32 @@ export function setupTestCall(dir: string, deps: { fetch?: typeof fetch; now?: (
     return { ok: false, error: "This engine cannot be tested from setup." }
   }
 
+  // One request per account at a time: a reload, a second tab or the
+  // page's own check during a slow test joins the one already running
+  // instead of starting another CLI (#2143, step 1 waited for minutes).
+  const running = new Map<SetupEngine, Promise<TestResult>>()
+  const fresh = (engine: SetupEngine): TestResult | undefined => {
+    const hit = passed.get(engine)
+    return hit && now() - hit.at < OK_TTL_MS ? hit.result : undefined
+  }
+
   return {
-    testCall: async (engine: SetupEngine): Promise<TestResult> => {
-      const hit = passed.get(engine)
-      if (hit && now() - hit.at < OK_TTL_MS) return hit.result
-      const result = await once(engine)
-      if (result.ok) passed.set(engine, { at: now(), result })
-      else passed.delete(engine)
-      return result
+    testCall: (engine: SetupEngine): Promise<TestResult> => {
+      const hit = fresh(engine)
+      if (hit) return Promise.resolve(hit)
+      const inFlight = running.get(engine)
+      if (inFlight) return inFlight
+      const p = once(engine).then((result) => {
+        if (result.ok) passed.set(engine, { at: now(), result })
+        else passed.delete(engine)
+        return result
+      }).finally(() => { if (running.get(engine) === p) running.delete(engine) })
+      running.set(engine, p)
+      return p
     },
-    forgetTests: () => passed.clear(),
+    /** A pass still kept, without sending anything (GET /api/setup/state). */
+    passedTest: fresh,
+    forgetTests: () => { passed.clear(); running.clear() },
   }
 }
 
