@@ -30,7 +30,7 @@ const parse = (raw: any) => daemonConfigSchema.parse(raw)
 describe("voice.live in agentx.json", () => {
   it("defaults to the classic engine, so nothing changes for anyone who does not pick Qwen", () => {
     const v = parse(rawConfig()).voice
-    expect(v.live).toEqual({ engine: "classic", turnPauseMs: 2000, quickPauseMs: 0, screen: true, qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
+    expect(v.live).toEqual({ engine: "classic", turnPauseMs: 2000, quickPauseMs: 0, screen: false, qwen: { region: "ap-southeast-1", model: "qwen-audio-3.1-live" } })
     expect(v.provider).toBe("system")
   })
 
@@ -189,6 +189,16 @@ describe("Settings › Voice pane", () => {
     expect(html).not.toContain("Agent voice listens hands-free")
     expect(render(gemini, { keys: { gemini: true } })).not.toContain("Gemini Live needs its key")
     expect(render(base)).not.toContain("Gemini Live needs its key")
+  })
+
+  it("shows the screen sharing switch on Gemini Live only, as saved (#3693)", () => {
+    const gemini = { ...base, engine: "claude", liveEngine: "gemini", liveScreen: false, jobs: { ...jobs, live: unset("gemini", "gemini-live-duplex-1") } }
+    const switchOf = (html: string) => html.match(/<button[^>]*aria-label="Share my screen with Gemini"[^>]*>/)?.[0]
+    expect(render(gemini)).toContain("uses more paid tokens")
+    expect(switchOf(render(gemini))).toContain('aria-checked="false"')
+    expect(switchOf(render({ ...gemini, liveScreen: true }))).toContain('aria-checked="true"')
+    expect(switchOf(render({ ...base, liveScreen: false }))).toBeUndefined()
+    expect(searchSettings(buildSettingsIndex(), "share my screen").some((h) => h.row === "vo-live-screen")).toBe(true)
   })
 
   it("draws only rows search knows, under Connections, found by 'integrations'", () => {

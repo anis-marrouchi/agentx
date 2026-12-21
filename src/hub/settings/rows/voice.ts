@@ -7,6 +7,7 @@ export const VOICE_ROWS = [
   { id: "vo-engine", label: "Talk engine", help: "This computer waits for your turn. Qwen Live, Gemini Live and Agent voice listen while they speak.", words: "voice engine duplex qwen gemini google live classic agent claude provider integrations switch" },
   { id: "vo-live-model", label: "Engine model", words: "voice live model qwen realtime claude talk model sonnet haiku lighter" },
   { id: "vo-live-voice", label: "Engine voice", words: "voice live speaker qwen" },
+  { id: "vo-live-screen", label: "Share my screen with Gemini", help: "Gemini sees the window in front during a talk. It uses more paid tokens.", words: "voice gemini live screen share video picture window cost tokens" },
   { id: "vo-classic-stt", label: "Speech to text", help: "Automatic tries ElevenLabs when a key is set, then uses the local engine. OpenAI, Gemini and Google Cloud are picked by name.", words: "whisper mlx local install mac parakeet transcription stt elevenlabs openai gemini google cloud" },
   { id: "vo-stt", label: "Hears with", help: "Writes down what you say in an Agent voice talk.", words: "voice speech to text stt transcribe scribe whisper mlx local this computer openai elevenlabs provider" },
   { id: "vo-stt-model", label: "Hearing model", words: "voice stt model scribe transcribe" },

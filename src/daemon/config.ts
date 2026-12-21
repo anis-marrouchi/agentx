@@ -3407,8 +3407,9 @@ export const daemonConfigSchema = z.object({
       quickPauseMs: z.number().int().min(0).max(400).default(0),
       /** Gemini Live sees the front window (#3624): about once a second,
        *  only when it changed, a picture of it goes into the talk. Notes,
-       *  Messages, Mail and excludedApps are never sent. Off: no picture. */
-      screen: z.boolean().default(true),
+       *  Messages, Mail and excludedApps are never sent. Off by default:
+       *  the pictures use more paid tokens (#3693). */
+      screen: z.boolean().default(false),
       qwen: z.object({
         /** Only as "${VAR}", the value in .env (literalSecretProblems). */
         apiKey: z.string().optional(),
