@@ -98,6 +98,9 @@ export interface LiveSessionDeps {
   /** After the voice's first claim with no hand-over, before we hand the
    *  words over however long it talks on (CLAIM_EARLY_MS). */
   claimEarlyMs?: number
+  /** Gemini: after its voice starts answering, before we hand the person's
+   *  words over in parallel (EARLY_MS, #3666). */
+  earlyHandOverMs?: number
   /** Passes the voice's words to the agent's running hand-over (Gemini's
    *  tell_run, #3565): read after its current step. Null: it cannot take
    *  them (another runtime, or mid-run messages are off). */
@@ -195,6 +198,24 @@ const QUIET_MS = 300
 const CAREFUL_QUICK_MS = 1_000
 /** Fewer words heard than this are not a question ("thanks", "ok"). */
 const GUARD_MIN_WORDS = 3
+/** Gemini (#3666): after its voice starts answering the person, before the
+ *  session hands their words over itself. Gemini's own hand_over in that
+ *  time takes them; later it is answered from the session's task (#3568).
+ *  Gemini's voice starts a median 383 ms after the last words (63 turns in
+ *  the Mac's daemon log, 12-21); the claim guard came seconds after it spoke. */
+const EARLY_MS = 250
+/** Words that only greet, thank or agree: not a request for the agent. */
+const SMALL_TALK = new Set(("ok okay yes yeah yep yup no nope sure right alright fine cool great nice perfect good " +
+  "thanks thank you hi hello hey morning afternoon evening night bye goodbye see later got it uh um so well and " +
+  "how are doing today the oh ah wow").split(" "))
+
+/** The person only greets, thanks or agrees ("Okay, Sam, good morning."):
+ *  the voice answers it by itself, nothing goes to the agent (#3666). */
+export function smallTalk(words: string, name = ""): boolean {
+  const own = new Set(name.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [])
+  const all = words.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
+  return all.every((w) => SMALL_TALK.has(w) || own.has(w))
+}
 /** Ids of the tasks we hand over ourselves: Qwen never made them, so their
  *  result goes as a message (QwenLive.sendText), not under a delegation id. */
 const GUARD_TASK = "guard-"
@@ -355,6 +376,11 @@ export class LiveSession {
   private quickReset = false
   private quickTimer: ReturnType<typeof setTimeout> | null = null
   private claimTimer: ReturnType<typeof setTimeout> | null = null
+  /** Gemini (#3666): hands the person's words over once its voice answers. */
+  private earlyTimer: ReturnType<typeof setTimeout> | null = null
+  /** What the voice said in the exchange before, as the context of words
+   *  the session hands over itself ("yes, go ahead"). */
+  private lastAnswer = ""
   /** The task the guard handed over for the person's last words, and its
    *  answer once told (#3568: Gemini handed the same words over 44 s
    *  later). Cleared when the person speaks again or the task fails. */
@@ -422,7 +448,7 @@ export class LiveSession {
       cutIn,
       audio: (pcm) => {
         const at = now()
-        if (at - this.lastAudioAt > TALKING_MS) this.voiceStarts(at)
+        if (at - this.lastAudioAt > TALKING_MS) { this.voiceStarts(at); this.armEarly() }
         this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
         if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyStarts(at)
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
@@ -465,6 +491,7 @@ export class LiveSession {
         this.voicedCheck(words)
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
+        this.armEarly()
         this.armGuard()
         if (!this.claimTimer && !this.delegated && this.ask.trim() && claimed(this.reply)) {
           this.claimTimer = setTimeout(() => {
@@ -482,6 +509,7 @@ export class LiveSession {
         this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = true
         this.clearGuard()
         this.clearClaim()
+        this.clearEarly()
         // The voice took the words: the short path must not do them again.
         this.dropQuick()
         // "Stop" handed over: the running work is cancelled now, never queued behind it.
@@ -599,6 +627,44 @@ export class LiveSession {
   private clearClaim(): void {
     if (this.claimTimer) clearTimeout(this.claimTimer)
     this.claimTimer = null
+  }
+
+  /** Gemini's voice starts answering the person's words (#3666): they go to
+   *  the agent EARLY_MS later, while it talks, not once a "checking" line
+   *  has ended and the claim guard waited 4 s after it. */
+  private armEarly(): void {
+    if (!this.d.gemini || this.earlyTimer || this.ended || !this.ask.trim()) return
+    this.earlyTimer = setTimeout(() => { this.earlyTimer = null; this.earlyHandOver() }, this.d.earlyHandOverMs ?? EARLY_MS)
+  }
+
+  private clearEarly(): void {
+    if (this.earlyTimer) clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
+  }
+
+  /** Hands the person's words over in parallel with the voice's answer; its
+   *  result is told as the answer once ready, and a later hand_over of the
+   *  same words is answered from it (#3568). Left to the voice: small talk,
+   *  "stop", screen commands (the short path), a question about the running
+   *  work, and words while the voice tells a result. */
+  private earlyHandOver(): void {
+    const words = this.ask.replace(/\s+/g, " ").trim()
+    if (this.ended || this.guarded || this.told || !words) return
+    if (words.split(" ").length < GUARD_MIN_WORDS || smallTalk(words, this.d.name || this.d.agent)) return
+    if (instantCommand(words) || (this.liveTasks() && asksAboutRun(words))) return
+    this.ask = ""; this.delegated = true
+    this.clearClaim()
+    this.dropQuick()
+    const id = `${GUARD_TASK}${++this.guardNo}`
+    this.guarded = { id }
+    this.handed++
+    this.d.log(`[voice-live] ${this.id} task ${id} handed over by the session as the voice answers, ${this.now() - this.lastHeardAt}ms after the last words: ${clipLog(words)}`)
+    const before = this.lastAnswer ? `\n\nWhat you said just before these words: "${clipLog(this.lastAnswer)}"` : ""
+    const brief = words + before
+    const message = this.d.hear ? this.d.hear(brief) : brief
+    // Words the short path did not take can still be a screen action (#3476).
+    if (this.d.instant) void this.instantOr(id, [words], message)
+    else this.queueTask(id, message)
   }
 
   /** The voice went quiet after its answer. When that answer only said it
@@ -1273,6 +1339,7 @@ export class LiveSession {
     this.heard = ""
     this.said = ""
     this.handed = 0
+    if (answer) this.lastAnswer = answer
     if (!said && !answer) return
     this.talk.add(TALK_OWNER, "You", said, this.heardAt)
     this.talk.add(this.d.agent, this.d.name || this.d.agent, answer, this.saidAt)
@@ -1299,6 +1366,7 @@ export class LiveSession {
     this.ended = true
     this.clearGuard()
     this.clearClaim()
+    this.clearEarly()
     this.dropQuick()
     if (this.idleTimer) clearInterval(this.idleTimer)
     if (this.holdTimer) clearTimeout(this.holdTimer)
