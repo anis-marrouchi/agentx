@@ -23,7 +23,7 @@ The **door** is how the work came in:
 | Workflow | A workflow reached a step that an agent runs. |
 | API | A script or another program started the work through the daemon. |
 
-The daemon's own messages are not jobs: an answer coming back from a hand-off, a digest of notices, a run that only hands an agent the notices waiting for it, a wake-up, or the question asking a run for its job state. The daemon adds no row for them. The rule and notice lines it puts in front of a message are not kept in the job's text either. On its first start after the update, the daemon drops the open jobs that were only such a message, with the note "a message from the daemon, not work".
+The daemon's own messages are not jobs: an answer coming back from a hand-off, a digest of notices, a wake-up, or the question asking a run for its job state. The daemon adds no row for them. The rule and notice lines it puts in front of a message are not kept in the job's text either. On its first start after the update, the daemon drops the open jobs that were only such a message, with the note "a message from the daemon, not work".
 
 ## Open the page
 
