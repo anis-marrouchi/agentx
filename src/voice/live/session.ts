@@ -416,6 +416,8 @@ export class LiveSession {
    *  and results are held, when the person's last words were heard (interim
    *  ones too), and when the voice started answering them. */
   private holdFrom = 0
+  /** Interim words came and no final ones yet, nor a new answer of the voice (#3666). */
+  private personOn = false
   private personAt = 0
   private replyAt = 0
   private holdTimer: ReturnType<typeof setTimeout> | null = null
@@ -439,16 +441,19 @@ export class LiveSession {
     // The person spoke over the voice: the orb drops what it has queued.
     const cutIn = () => {
       this.personSpeaks()
+      // Their words are not whole yet: no early hand-over of a part of them.
+      this.clearEarly()
       // Audio still playing counts too: Gemini sends it faster than it plays.
       if (!this.flushed && (now() - this.lastAudioAt < TALKING_MS || now() < this.playsUntil)) {
         this.flushed = true; this.playsUntil = now(); this.text({ type: "flush" })
       }
     }
     const events: ConstructorParameters<typeof QwenLive>[1] = {
-      cutIn,
+      // Interim words: the person is speaking until their final words come.
+      cutIn: () => { this.personOn = true; cutIn() },
       audio: (pcm) => {
         const at = now()
-        if (at - this.lastAudioAt > TALKING_MS) { this.voiceStarts(at); this.armEarly() }
+        if (at - this.lastAudioAt > TALKING_MS) { this.voiceStarts(at); this.personOn = false; this.armEarly() }
         this.lastAudioAt = at; this.flushed = false; this.orb.send(pcm)
         if (this.holdFrom && !this.replyAt && at - this.personAt >= HEARING_MS) this.replyStarts(at)
         this.playsUntil = Math.max(this.playsUntil, at) + pcm.length / PCM_BYTES_PER_MS
@@ -472,7 +477,7 @@ export class LiveSession {
         // An unchecked answer waits for its question, as a claim does. Read
         // before `told` resets: a told result is checked (live-75e994f9).
         if (this.reply && !claimed(this.reply) && !this.uncheckedReply()) { this.ask = ""; this.reply = ""; this.replyOpen = false; this.delegated = false }
-        if (!standIn) { this.told = false; this.guarded = null; this.clearClaim() }
+        if (!standIn) { this.told = false; this.guarded = null; this.clearClaim(); this.personOn = false }
         this.ask += part
         // Words first (#3590): a whole screen command is done as soon as the
         // person is quiet, on Qwen too (it has no screen tool in client mode).
@@ -491,7 +496,8 @@ export class LiveSession {
         this.voicedCheck(words)
         if (!this.replyOpen) { this.reply = ""; this.replyOpen = true }
         this.reply += words
-        this.armEarly()
+        // The tail of an answer the person cut into does not answer their new words.
+        if (!this.personOn) this.armEarly()
         this.armGuard()
         if (!this.claimTimer && !this.delegated && this.ask.trim() && claimed(this.reply)) {
           this.claimTimer = setTimeout(() => {
@@ -682,7 +688,8 @@ export class LiveSession {
       return
     }
     // The claim is about the task Qwen handed over.
-    if (this.delegated) { this.ask = ""; this.reply = ""; return }
+    // Consumed: the next words' claim is guarded again (#3666).
+    if (this.delegated) { this.ask = ""; this.reply = ""; this.delegated = false; return }
     const words = this.ask.replace(/\s+/g, " ").trim()
     // No words heard yet: they may still come, and re-arm the guard.
     if (!words) return
@@ -854,6 +861,7 @@ export class LiveSession {
     this.holdFrom = 0
     if (!("hold" in this.q)) return
     const n = this.q.hold(false)
+    if (n.steps || n.other) this.told = true
     for (const done of this.heldDone.splice(0)) done(true)
     if (n.steps || n.other || n.dropped) this.d.log(`[voice-live] ${this.id} held ${n.steps} step(s) and ${n.other} other update(s) ${held}ms while the person spoke (${answered}), now sent; ${n.dropped} older step(s) dropped`)
   }
@@ -1255,12 +1263,15 @@ export class LiveSession {
           sent.push(next.done)
           content += " " + (more.startsWith(MORE_PREFIX) ? more.slice(MORE_PREFIX.length) : more)
         }
+        let answered = false
         if (p.task.startsWith(GUARD_TASK)) this.q.sendText(p.asResult ? GUARD_RESULT_PREFIX + content : content)
-        else if (p.asResult) this.q.sendResult(p.task, content)
+        else if (p.asResult) answered = this.q.sendResult(p.task, content) === true
         else this.q.sendCommentary(content)
         // While the person has the floor Gemini holds it: not said yet.
         for (const done of sent) if (done) { if (this.holdFrom) this.heldDone.push(done); else done(true) }
-        this.told = true
+        // Held is not told: the voice has not got it yet (#3666). The
+        // answer of a call made after the hold began is not held.
+        if (!this.holdFrom || answered) this.told = true
         this.partSentAt = this.now()
         this.unvoiced.push({ task: p.task, sentAt: this.partSentAt, words: keyWords(content), said: "" })
         if (this.unvoiced.length > UNVOICED_KEPT) this.unvoiced.splice(0, this.unvoiced.length - UNVOICED_KEPT)

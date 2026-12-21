@@ -982,7 +982,7 @@ describe("#3666: the person's words go to the agent as Gemini's voice starts ans
     made.emit({ event_type: "output.transcript.delta", transcript_id: id, transcription_type: "final", text })
   }
   const voiceStarts = (made: FakeGemini) => made.emit({ event_type: "output.audio.append", data: b64(new Array(480).fill(1)) })
-  const talk = (ask: (m: string) => Promise<string>, opts: { instant?: (w: string[]) => Promise<string | null> } = {}) => {
+  const talk = (ask: (m: string) => Promise<string>, opts: Partial<ConstructorParameters<typeof LiveSession>[1]> = {}) => {
     const t = { made: undefined as unknown as FakeGemini, logs: [] as string[], asked: [] as string[], s: undefined as unknown as LiveSession }
     t.s = new LiveSession(new FakeOrb(), {
       gemini: GCFG, agent: "coder", name: "Sam", usage: { record: () => {} } as any, log: (l) => t.logs.push(l),
@@ -1098,6 +1098,66 @@ describe("#3666: the person's words go to the agent as Gemini's voice starts ans
     expect(t.asked).toEqual([])
     expect(t.logs.some((l) => /heard a screen command: task guard-1 handed over by the session/.test(l))).toBe(true)
     expect(t.logs.join("\n")).not.toMatch(/as the voice answers/)
+    t.s.stop("close_requested")
+  })
+
+  it("review 1: a cut-in and the tail of the cut answer do not split the person's words into two runs", async () => {
+    // The quiet guard is out of the way: this is about the early hand-over only.
+    const t = talk(async () => "ok", { claimGuardMs: 5_000 })
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    voiceStarts(t.made)
+    // The person speaks on over the voice: their words are not whole yet.
+    t.made.emit({ event_type: "output.transcript.start", transcript_id: "u2", source: "user" })
+    t.made.emit({ event_type: "output.transcript.delta", transcript_id: "u2", transcription_type: "interim", text: "and on the" })
+    // The tail of the answer they cut into still comes in.
+    says(t.made, "m1", "model", "So the background")
+    await wait(40)
+    expect(t.asked).toEqual([])
+    t.made.emit({ event_type: "output.transcript.delta", transcript_id: "u2", transcription_type: "final", text: " and on the phone too." })
+    await wait(750)
+    voiceStarts(t.made)
+    await wait(40)
+    // One run, once their words are whole (the voice's real answer ended the first exchange).
+    expect(t.asked).toHaveLength(1)
+    expect(t.asked[0]).toMatch(/phone too/)
+    t.s.stop("close_requested")
+  })
+
+  it("review 2: a claim consumed for Gemini's hand_over does not stop the guard for the next words", async () => {
+    const t = talk(() => new Promise(() => {}))
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", ASK)
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Find why the agent starts late" } })
+    says(t.made, "m1", "model", "Checking that now.")
+    await wait(40)
+    expect(t.asked).toEqual(["Find why the agent starts late"])
+    // Next words, not handed over early (no voice audio): the claim guard takes them.
+    says(t.made, "u2", "user", "Also open the release notes for the phone app")
+    says(t.made, "m2", "model", "Let me check on that.")
+    await wait(60)
+    // Queued behind the first task, which is still running.
+    expect(t.logs.join("\n")).toMatch(/handed nothing over: task guard-1 handed over by the session: Also open the release notes for the phone app/)
+    t.s.stop("close_requested")
+  })
+
+  it("review 3: a result held while the person speaks does not stop their words from going early", async () => {
+    const finish: Array<(v: string) => void> = []
+    const t = talk(() => new Promise((r) => { finish.push(r) }))
+    expect(await t.s.start()).toBe(true)
+    says(t.made, "u1", "user", "Check the deploy on the staging host")
+    t.made.emit({ event_type: "function_call", call_id: "c1", name: "hand_over", arguments: { task: "Check the deploy" } })
+    // The first hold ends (800 ms); its call is still open.
+    await wait(850)
+    // The person speaks again; the first result lands while it is held for them.
+    says(t.made, "u2", "user", ASK)
+    finish[0]("Deployed.")
+    await wait(20)
+    expect(t.made.of("function_result")).toEqual([])
+    voiceStarts(t.made)
+    await wait(40)
+    expect(t.asked).toHaveLength(2)
+    expect(t.asked[1]).toMatch(new RegExp(`^${ASK}`))
     t.s.stop("close_requested")
   })
 
