@@ -254,7 +254,7 @@ To read it on a Mac:
 - **The microphone does nothing on macOS**: open **System Settings › Privacy & Security › Microphone** and turn on **AgentX**, then quit and reopen the app.
 - **macOS says the app is damaged, cannot be opened, or could not be checked for malware**: the build is not signed by Apple. Click **Cancel**, then do the [first open on a Mac](#first-open-on-a-mac).
 - **`agentx desktop orb` says "apps/desktop is missing from this installation"**: your AgentX release is older than this fix. Run `agentx daemon upgrade`, then try again.
-- **`agentx desktop orb` says "AgentX Voice currently requires Apple Silicon and macOS 14 or newer."**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, install the `.dmg` instead (see [Install](#install)).
+- **`agentx desktop orb` says "The desktop app with the orb needs Apple Silicon and macOS 14 or newer."**: the switch builds the app on your Mac for Apple silicon only. On an Intel Mac or an older macOS, run `agentx desktop install` for AgentX Voice instead, or install the `.dmg` (see [Install](#install)).
 - **Start is off and says "kept by launchd …" or "kept by systemd …"**: the service runs the daemon and starts it again by itself. Wait a minute, or check it with `agentx daemon status` in a terminal.
 - **Start is off and says "set AGENTX_CONFIG"**: set `AGENTX_CONFIG` to your `agentx.json` before you start the app, or start the daemon in a terminal.
 - **Restart stays on "restarting when idle…"**: tasks are still running. The daemon restarts when they finish. After 30 minutes it gives up and says so.

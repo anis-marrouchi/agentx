@@ -40,7 +40,8 @@ final class Parakeet: @unchecked Sendable {
     private let vocabulary: [Int: String]
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var shared: Parakeet?
+    // Guarded by `lock`. No nonisolated(unsafe): Swift 5.7 (the newest on macOS 12) cannot parse it.
+    private static var shared: Parakeet?
 
     /// The loaded engine, kept for the life of the app: loading costs
     /// seconds (Core ML prepares the encoder for the Neural Engine), a
@@ -63,10 +64,13 @@ final class Parakeet: @unchecked Sendable {
         }
         // The same placement FluidAudio uses: the mel front end on the CPU,
         // the rest wherever Core ML runs it best (the Neural Engine).
+        // Before macOS 13 there is no Neural-Engine-only choice: .all lets Core ML pick.
+        let best: MLComputeUnits
+        if #available(macOS 13.0, *) { best = .cpuAndNeuralEngine } else { best = .all }
         preprocessor = try load("Preprocessor.mlmodelc", .cpuOnly)
-        encoder = try load("Encoder.mlmodelc", .cpuAndNeuralEngine)
-        decoder = try load("Decoder.mlmodelc", .cpuAndNeuralEngine)
-        joint = try load("JointDecisionv3.mlmodelc", .cpuAndNeuralEngine)
+        encoder = try load("Encoder.mlmodelc", best)
+        decoder = try load("Decoder.mlmodelc", best)
+        joint = try load("JointDecisionv3.mlmodelc", best)
 
         let data = try Data(contentsOf: store.url("parakeet_vocab.json"))
         let raw = try JSONSerialization.jsonObject(with: data) as? [String: String] ?? [:]
@@ -189,7 +193,7 @@ final class Parakeet: @unchecked Sendable {
         let audio = try MLMultiArray(shape: [1, NSNumber(value: Self.window)], dataType: .float32)
         let ptr = audio.dataPointer.bindMemory(to: Float.self, capacity: Self.window)
         ptr.initialize(repeating: 0, count: Self.window)
-        chunk.withUnsafeBufferPointer { src in ptr.update(from: src.baseAddress!, count: min(chunk.count, Self.window)) }
+        chunk.withUnsafeBufferPointer { src in ptr.assign(from: src.baseAddress!, count: min(chunk.count, Self.window)) }  // assign: Swift 5.7 has no update
         let length = try MLMultiArray(shape: [1], dataType: .int32)
         length[0] = NSNumber(value: chunk.count)
 
@@ -218,8 +222,13 @@ final class Parakeet: @unchecked Sendable {
         func load(frame t: Int) {
             switch frames.dataType {
             case .float16:
+                #if arch(arm64)
                 let src = frames.dataPointer.bindMemory(to: Float16.self, capacity: frames.count)
                 for h in 0..<hiddenSize { encDest[h * encStride] = Float(src[h * hStride + t * tStride]) }
+                #else
+                // Swift has no Float16 on Intel Macs: read through NSNumber (slower, same values).
+                for h in 0..<hiddenSize { encDest[h * encStride] = frames[[0, NSNumber(value: h), NSNumber(value: t)]].floatValue }
+                #endif
             default:
                 let src = frames.dataPointer.bindMemory(to: Float.self, capacity: frames.count)
                 for h in 0..<hiddenSize { encDest[h * encStride] = src[h * hStride + t * tStride] }

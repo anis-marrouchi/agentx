@@ -36,15 +36,17 @@ enum Stream {
         // Detached: top-level code runs on the main actor, which the
         // semaphore below blocks.
         let ready = DispatchSemaphore(value: 0)
-        var started: Result<(SCStream, CGRect), Error> = .failure(StreamError("not started"))
+        // A box, not a var: Swift 5.7 (macOS 12) will not let the task change a captured var.
+        final class Started { var result: Result<(SCStream, CGRect), Error> = .failure(StreamError("not started")) }
+        let started = Started()
         Task.detached {
-            do { started = .success(try await open(app: app, refuse: refuse, fps: fps, output: output)) }
-            catch { started = .failure(error) }
+            do { started.result = .success(try await open(app: app, refuse: refuse, fps: fps, output: output)) }
+            catch { started.result = .failure(error) }
             ready.signal()
         }
         ready.wait()
         let stream: SCStream, region: CGRect
-        switch started {
+        switch started.result {
         case .success(let s): (stream, region) = s
         case .failure(let e): fail("stream not started: \(e.localizedDescription)", code: 2)
         }

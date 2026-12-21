@@ -6,14 +6,18 @@ import { homedir, release, tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { loadDaemonConfig } from '@/daemon/config'
 import { type VoiceWarning, appVersion, macVoiceWarnings, startedApp } from '@/desktop/voice-checks'
-import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
+import { DESKTOP_APP, HELPER_APP, OLD_DESKTOP_APP, type LoginItem, adoptLoginItem, desktopPath, desktopPlatformError, desktopPlist, orbPlatformError, findOnPath, helperBuildArgs, installedHelper, isNativeExecutable, isVoiceLoginItemFile, packageRoot, selectDesktopAgent } from '@/desktop/install'
 import { bundleId, buildOrbApp, quitOrbApp } from '@/desktop/app-refresh'
 import { copyAppBundle } from '@/desktop/app-build'
 import { ORB_APP, ORB_BUNDLE_ID, orbSettings, orbSettingsFile, otherOrbApps, restoredLoginItem, retiredLoginItem, retiredOrbApp, undoOrbSettings } from '@/desktop/orb-switch'
 
-function checkPlatform() {
-  const error = desktopPlatformError(process.platform, process.arch, release())
-  if (error) throw new Error(error)
+/** A plain line and exit code 1 on a Mac (or computer) that cannot run
+ *  it: a thrown error would print a stack trace (#3673). */
+function checkPlatform(check = desktopPlatformError) {
+  const error = check(process.platform, process.arch, release())
+  if (!error) return
+  console.error(error)
+  process.exit(1)
 }
 /** The voice app's login item, adopting one an older install left under
  *  another label, and any duplicates of it. */
@@ -87,10 +91,12 @@ desktop.command('install').description('build, install, and start voice and comp
     console.log(`${replacesOld ? `Replaces ${oldApp}\n` : ''}AgentX Voice → ${join(apps, DESKTOP_APP)}\nComputer-use helper → ${join(apps, HELPER_APP)}\nAgent → ${pinned ? `${agent} (pinned)` : 'picked from the menu-bar icon'}\nDaemon → ${url}\nStarts at login → ${keep.file}${remove.map(r => `\nRemoves duplicate login item → ${r.file}`).join('')}`)
     if (opts.dryRun) return
     try { execFileSync('xcrun', ['--find', 'swiftc'], { stdio: 'pipe' }) }
-    catch { throw new Error('Apple command-line tools are required. Run xcode-select --install, finish installation, then retry.') }
+    catch { console.error('Apple command-line tools are required. Run xcode-select --install, finish installation, then retry.'); process.exit(1) }
     // A login item gets launchd's bare PATH, where local Whisper cannot find ffmpeg.
     const ffmpeg = findOnPath('ffmpeg', process.env.PATH || '', isNativeExecutable)
-    if (!ffmpeg && !process.env.AGENTX_VOICE_PATH) console.warn('ffmpeg was not found. Local Whisper transcription needs it: install ffmpeg (for example brew install ffmpeg), then rerun this install.')
+    // Local Whisper (MLX) runs on Apple Silicon only; an Intel Mac transcribes in the cloud (#3673).
+    if (process.arch !== 'arm64') console.warn('Intel Mac: speech to text uses ElevenLabs (key in ~/.agentx/elevenlabs-key.txt) or the on-device Parakeet model. Local Whisper needs Apple Silicon.')
+    else if (!ffmpeg && !process.env.AGENTX_VOICE_PATH) console.warn('ffmpeg was not found. Local Whisper transcription needs it: install ffmpeg (for example brew install ffmpeg), then rerun this install.')
     // Compile in a temporary directory: npm installations may be read-only.
     const stage = mkdtempSync(join(tmpdir(), 'agentx-desktop-'))
     try {
@@ -98,8 +104,16 @@ desktop.command('install').description('build, install, and start voice and comp
         cpSync(join(root, 'apps', name), join(stage, name), { recursive: true, filter: source => !source.split('/').includes('build') })
         const args = name === 'mac-helper' ? helperBuildArgs(config.notifications.local.icon) : []
         // The staged copy has no package.json or git: build.sh stamps these into the app.
-        const env = { ...process.env, AGENTX_VERSION: version, AGENTX_COMMIT: gitCommit(root) }
-        execFileSync('/bin/bash', [join(stage, name, 'build.sh'), ...args], { stdio: 'inherit', env })
+        // Only this Mac's chip: build.sh makes both by default, which doubles
+        // the build on an older Intel Mac (#3673).
+        const env = { AGENTX_VOICE_ARCHS: process.arch === 'arm64' ? 'arm64' : 'x86_64', ...process.env, AGENTX_VERSION: version, AGENTX_COMMIT: gitCommit(root) }
+        try { execFileSync('/bin/bash', [join(stage, name, 'build.sh'), ...args], { stdio: 'inherit', env }) }
+        catch {
+          // The compiler output above says what broke; a Node stack trace adds nothing (#3673).
+          console.error(`Building ${name === 'mac-voice' ? 'AgentX Voice' : 'the computer-use helper'} failed (see the lines above). Nothing was installed.`)
+          process.exitCode = 1
+          return
+        }
       }
       const log = join(homedir(), 'Library/Logs/agentx-desktop.err.log')
       const plist = desktopPlist({ label: keep.label, executable: join(apps, DESKTOP_APP, 'Contents/MacOS/AgentXVoice'), cwd: process.cwd(), agent: pinned, url,
@@ -179,7 +193,7 @@ desktop.command('orb').description('switch this Mac from the AgentX Voice widget
   .option('--dry-run', 'show what changes without building or moving anything')
   .option('--undo', 'go back: AgentX Voice starts at login again and the orb app does not')
   .action(async opts => {
-    checkPlatform()
+    checkPlatform(orbPlatformError)
     if (opts.undo) return undoOrb(homedir(), join(homedir(), 'Applications', ORB_APP), !!opts.dryRun)
     const root = packageRoot()
     if (!root || !existsSync(join(root, 'apps/desktop/package.json'))) throw new Error('apps/desktop is missing from this installation. Update AgentX to a release containing it.')

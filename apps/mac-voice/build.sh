@@ -15,20 +15,35 @@ APP="build/AgentX Voice.app"
 BIN="$APP/Contents/MacOS"
 rm -rf build && mkdir -p "$BIN" "$APP/Contents/Resources"
 
-swiftc -O \
-  -o "$BIN/AgentXVoice" \
-  Sources/AgentXVoice/*.swift \
-  -framework AppKit -framework AVFoundation -framework Carbon -framework CoreML -framework SwiftUI -framework Vision \
-  -target arm64-apple-macosx14.0
+# One app for Apple Silicon and Intel Macs, macOS 12 or newer (#3673).
+# macOS 12 is the oldest that compiles: it is also the newest an older
+# Intel Mac runs, with Swift 5.7, so the sources keep to that compiler
+# (Sources/AgentXVoice/Compat.swift). AGENTX_VOICE_ARCHS narrows it.
+MIN_MACOS=12.0
+ARCHS="${AGENTX_VOICE_ARCHS:-arm64 x86_64}"
+FRAMEWORKS=(-framework AppKit -framework AVFoundation -framework Carbon -framework CoreML -framework SwiftUI -framework Vision)
+mkdir -p build/slices
+# Builds one executable for every arch in ARCHS and joins them with lipo.
+universal() {
+  local out="$1"; shift
+  local slices=()
+  for arch in $ARCHS; do
+    swiftc -O -o "build/slices/$(basename "$out")-$arch" "$@" -target "$arch-apple-macosx$MIN_MACOS"
+    slices+=("build/slices/$(basename "$out")-$arch")
+  done
+  lipo -create "${slices[@]}" -output "$out"
+}
+
+universal "$BIN/AgentXVoice" Sources/AgentXVoice/*.swift "${FRAMEWORKS[@]}"
 
 # The on-device models from a terminal: fetch them, transcribe a file, see
 # where a turn would end. Same sources as the app; the models themselves
 # are downloaded on first use into ~/.agentx/models, never bundled.
-swiftc -O \
-  -o "$BIN/agentx-voice-local" \
+universal "$BIN/agentx-voice-local" \
   Sources/AgentXVoice/ModelStore.swift Sources/AgentXVoice/SileroVAD.swift \
   Sources/AgentXVoice/Parakeet.swift Sources/AgentXVoice/TurnEnd.swift Tools/LocalSTT/main.swift \
-  -framework CoreML -target arm64-apple-macosx14.0
+  -framework CoreML
+rm -rf build/slices
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
@@ -67,6 +82,9 @@ rm -rf "$SET"
 # code-signing certificate in the keychain (a self-signed one is enough)
 # whose permissions carry over to the next build.
 IDENTITY="${AGENTX_SIGN_IDENTITY:--}"
+# The helper tool first: an Intel slice comes out of the linker unsigned,
+# and a bundle will not sign over an unsigned executable inside it.
+codesign --force --sign "$IDENTITY" "$BIN/agentx-voice-local" 2>/dev/null || true
 if [ "$IDENTITY" = "-" ]; then
   codesign --force --sign - --identifier tn.acme.agentx.voice "$APP" 2>/dev/null \
     || echo "warning: codesign failed; expect repeated microphone prompts"

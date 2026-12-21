@@ -103,7 +103,7 @@ For a first setup, the browser wizard's **Anthropic API (BYO key)** option is a 
 
 ## Desktop assistant
 
-**Required:** Apple Silicon Mac, macOS **14 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version.
+**Required:** a Mac with Apple Silicon or an Intel chip, macOS **12.3 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version.
 
 1. **Terminal:** install Apple's tools if needed:
 
@@ -156,7 +156,7 @@ Choose **one** transcription option. You can later configure both for fallback.
 
 ### Option B: local Whisper
 
-This is an optional local transcription setup for Apple Silicon. It needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
+This is an optional local transcription setup for Apple Silicon only. On an Intel Mac, use Option A, or let AgentX Voice download its on-device Parakeet model. It needs Python, FFmpeg, and the `mlx-whisper` package. The [MLX Whisper project](https://github.com/ml-explore/mlx-examples/tree/main/whisper) documents installation and model downloads.
 
 1. **Terminal:** install Python and FFmpeg (an audio converter). If you use [Homebrew](https://brew.sh/):
 

@@ -501,7 +501,7 @@ struct RequestsView: View {
                         .padding(.horizontal, 6)
                         .padding(.bottom, 8)
                     }
-                    .onChange(of: model.selected) { _, id in
+                    .onChange(of: model.selected) { id in  // the one-value form: macOS 12 has no other
                         if let id { scroller.scrollTo(id) }
                     }
                 }
@@ -717,12 +717,7 @@ struct RequestRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.voiceOver)
         .accessibilityAddTraits(row.action == nil ? [] : .isButton)
-        .accessibilityActions {
-            if let action = row.action {
-                Button(action, action: pick)
-            }
-            if row.agent == nil { Button("Close", action: close) }
-        }
+        .modifier(RowActions(action: row.action, closable: row.agent == nil, pick: pick, close: close))
     }
 
     /// The words carry colour only where the side menu's icon does: waiting
@@ -785,5 +780,27 @@ struct HubStateIcon: View {
         .foregroundStyle(Self.color(state))
         .frame(width: 12, height: 12)
         .accessibilityHidden(true)
+    }
+}
+
+/// A row's VoiceOver actions. Before macOS 13 there is no action builder:
+/// the row keeps its main action, and Close stays on the row's own button.
+private struct RowActions: ViewModifier {
+    let action: String?
+    let closable: Bool
+    let pick: () -> Void
+    let close: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 13.0, *) {
+            content.accessibilityActions {
+                if let action { Button(action, action: pick) }
+                if closable { Button("Close", action: close) }
+            }
+        } else if let action {
+            content.accessibilityAction(named: Text(action), pick)
+        } else {
+            content
+        }
     }
 }
