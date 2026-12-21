@@ -33,6 +33,7 @@ const groups = [
     { text: "Agent components", link: "/dashboard/components" },
   ] },
   { text: "Voice and desktop", collapsed: true, items: [
+    { text: "Orbit on your Mac", link: "/guides/orbit" },
     { text: "Desktop app", link: "/guides/desktop-app" },
     { text: "AgentX Voice guide", link: "/guides/agentx-voice" },
     { text: "AgentX Voice reference", link: "/dashboard/voice" },

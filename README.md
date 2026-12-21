@@ -35,6 +35,7 @@ In three steps:
 - **Not technical:** [try it in your browser](https://agentx-docs.pages.dev/try), then read [what AgentX is](docs/what-it-is.md). You don't install anything: a technical teammate installs AgentX once, and you then work in the browser dashboard.
 - **A bit technical:** read [Before you start](docs/requirements.md). It lists what you need and how to check each part works, then takes you to the install.
 - **Developer:** go to [Install](#install). One command: `npx agentix-cli start`.
+- **Talk to your agents on a Mac (Orbit):** follow [Orbit on your Mac](docs/guides/orbit.md), from a new Mac to your first spoken question, with no extra account for voice.
 
 The [desktop app](docs/guides/desktop-app.md) (an unsigned preview build) and the [phone app](docs/dashboard/mobile-app.md) (pairing over Tailscale) are **advanced**. Set them up after AgentX runs in the browser.
 

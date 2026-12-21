@@ -10,7 +10,7 @@
 | Run agents and use the browser dashboard | Node.js; a model connection | [Core setup](#core-setup) |
 | Chat inside the dashboard | Running dashboard, daemon, and configured agent | [In-page chat](dashboard/chat.md) |
 | Use the OpenCode terminal interface | Core setup + OpenCode v2 or newer | [Terminal setup](#terminal-interface) |
-| Talk to agents on my Mac | Core setup + compatible Mac + speech setup | [Desktop setup](#desktop-assistant) |
+| Talk to agents on my Mac (Orbit) | Apple's command-line tools (`xcode-select --install`, a large download) + core setup + compatible Mac + speech setup | [Orbit on your Mac](guides/orbit.md), step by step |
 | Point at controls or inspect my screen | Desktop helper + permissions + relevant model credentials | [Computer use](#computer-use) |
 | Connect agents on two machines | Core setup on both + private network + pairing the machines | [Networking](#two-machines-and-a2a) |
 
@@ -103,7 +103,9 @@ For a first setup, the browser wizard's **Anthropic API (BYO key)** option is a 
 
 ## Desktop assistant
 
-**Required:** a Mac with Apple Silicon or an Intel chip, macOS **12.3 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version.
+**Required:** a Mac with Apple Silicon or an Intel chip, macOS **12.3 or newer**, Node.js 22.19 or newer (up to 26), configured AgentX agent, and Apple's command-line tools. Check **Apple menu → About This Mac** for your chip and macOS version. For the whole path from a new Mac to the first spoken question, in order, follow [Orbit on your Mac](guides/orbit.md).
+
+If you started AgentX with `npx agentix-cli start`, there is no `agentx` command: type `npx agentix-cli` in its place in the steps below, or install it with `npm install -g agentix-cli@latest`.
 
 1. **Terminal:** install Apple's tools if needed:
 
@@ -116,10 +118,10 @@ For a first setup, the browser wizard's **Anthropic API (BYO key)** option is a 
 2. **Terminal:** from the folder that holds your `agentx.json`, install and start the assistant:
 
    ```sh
-   agentx desktop install --agent support
+   agentx desktop install
    ```
 
-   Replace `support` with an ID from `agentx agent list`.
+   You pick the agent from the menu-bar icon afterwards. To pin one instead, add `--agent <id>`: the agent that `npx agentix-cli start` creates is `assistant`, and `agentx agent list` lists the others.
 
 3. Complete [speech setup](#voice-input-and-spoken-replies) if you want voice, and [permissions](#macos-permissions) for the features you use.
 4. **Terminal:** run `agentx desktop status` to check that the assistant is set to start at login.
@@ -210,7 +212,7 @@ This is an optional local transcription setup for Apple Silicon only. On an Inte
 
 ### Option C: Parakeet, built into the app
 
-The desktop app can also transcribe with Parakeet, which needs no Python and no FFmpeg. It downloads a 483 MB model the first time and has no Arabic. Keep Option B installed as well: Whisper answers while Parakeet downloads or loads. If you speak Arabic, stay on Whisper. See [Speech to text on this Mac](./dashboard/voice.md#speech-to-text-on-this-mac) to switch it on.
+AgentX Voice can also transcribe with Parakeet, which needs no account, no key, no Python and no FFmpeg. It downloads a 483 MB model the first time and has no Arabic. Whisper answers while Parakeet downloads or loads; to go without Whisper, download Parakeet first, as in [Orbit on your Mac](guides/orbit.md#step-4-get-the-speech-model-with-no-account). Parakeet runs only in AgentX Voice: the phone app uses Option A or B. If you speak Arabic, stay on Whisper. See [Speech to text on this Mac](./dashboard/voice.md#speech-to-text-on-this-mac) to switch it on.
 
 ## macOS permissions
 
