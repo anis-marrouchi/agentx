@@ -113,10 +113,10 @@ This command works with launchd only. On Linux, point the systemd unit at the ne
 
 The dashboard can ask a node to restart itself as soon as no task is running. This needs launchd or systemd, because a service manager has to start AgentX again after it exits. On a daemon started by hand, use the terminal command above.
 
-1. **Browser:** open the dashboard and select **Live** in the Hub's nav (under **More** on a phone).
+1. **Browser:** open the dashboard. In **Search agents and pages** at the top of the side menu, type **Sessions** and open it. You can also open `/hub#page=home&pane=sessions`.
 2. **Browser:** under **Machines**, find the node's card, then select **Restart when idle**.
 
-   ![Machine cards on Live: Restart when idle, the Claude Code sessions attached with their agent and start time, and Connect a CLI session](/screenshots/wall/live-machines.png)
+   ![Machine cards on Sessions: Restart when idle, the Claude Code sessions attached with their agent and start time, and Connect a CLI session](/screenshots/wall/live-machines.png)
 3. **Browser:** the button reads **Restart once idle?**. Select it again within a few seconds to confirm.
 4. The card shows **Restart waiting · 2 running · until 14:30** while it waits. To call it off, select **Cancel restart**.
 5. When no task is running, it shows **Restarting…**, is unreachable for a few seconds, then comes back **up**.
@@ -326,7 +326,7 @@ To check the restart command:
 
 To check the dashboard button:
 
-1. **Browser:** on the Hub's **Live** page, select **Restart when idle** on a machine's card, then **Restart once idle?**.
+1. **Browser:** on the Hub's **Sessions** page, select **Restart when idle** on a machine's card, then **Restart once idle?**.
 2. The card shows **Restart waiting**, then **Restarting…**, then **up** again.
 3. **Terminal:** on that node, `agentx daemon logs` shows `Restart when idle: no tasks running`, then `Shutdown: restart requested by restart-when-idle from the dashboard (…)`.
 
@@ -370,7 +370,7 @@ To check that work past its time limit is picked up:
 1. **Terminal:** on a test agent, set `maxExecutionMinutes` to `1` in `agentx.json`.
 2. **Browser or chat:** ask that agent for something that takes a few minutes.
 3. **Terminal:** after a minute, `agentx daemon logs` shows `[resume] … stopped at its 1m time limit; its job <id> continues it`, then `[jobs] <id>: stopped at its time limit, wake armed`.
-4. **Browser:** the Jobs page shows the job as `continue`, then a new run on it within a minute.
+4. **Browser:** the [Jobs page](../dashboard/jobs.md) (`/hub#page=jobledger`) shows the job as `continue`, then a new run on it within a minute.
 5. **Terminal:** set `maxExecutionMinutes` back.
 
 To check an upgrade on a Mac:

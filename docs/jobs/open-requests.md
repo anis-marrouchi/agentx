@@ -33,7 +33,7 @@ A request is work you asked for. Agents also get work from other agents, issue m
 
 ## Turn it on
 
-In the dashboard: on the [Hub](../dashboard/hub.md#choose-approvals-and-requests), open **Settings** › **Requests**, tick **Record and follow my requests** and select **Save**. Or from the terminal:
+In the dashboard: on the [Hub](../dashboard/hub.md#choose-approvals-and-requests), open **Settings** › **Approvals** and, under **Requests**, turn on **Record and follow my requests**. It saves at once. Or from the terminal:
 
 1. **Terminal:** go to the folder that holds `agentx.json`.
 2. **Terminal:** run `agentx requests settings --enabled on`.
@@ -775,11 +775,10 @@ When a request takes two or more steps (build, deploy, check it is live, tell th
 | `agentx requests settings --resend-hold-hours 6` | Hours your notice waits for the resend before you are told anyway. Default 12. |
 | `agentx requests settings --flow-zone Europe/Paris` | The time zone whose day the [flow rate](#how-many-requests-get-closed-the-flow-rate) counts by. Default `Africa/Tunis`. |
 
-In the dashboard, the same settings are on the Hub, in **Settings** › **Requests**. The box **Write a headline when the agent gave none** is the `--headlines` switch:
+In the dashboard, the same settings are on the Hub, in **Settings** › **Approvals**, under **Requests**. The switch **Write a headline when the agent gave none** is the `--headlines` switch:
 
-1. **Browser:** on the Hub, select **Settings** in the nav, then **Requests**.
-2. **Browser:** tick or untick **Write a headline when the agent gave none**.
-3. **Browser:** select **Save**.
+1. **Browser:** on the Hub, select **Settings** at the foot of the side menu, then **Approvals**.
+2. **Browser:** under **Requests**, open **Advanced** and turn **Write a headline when the agent gave none** on or off. It saves at once.
 
 ![Settings, the Requests section: open requests, plans and loop checks, with one Save](/screenshots/wall/settings-requests.png)
 

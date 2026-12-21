@@ -138,11 +138,10 @@ A blocked step stays where it is until the agent reports it done or you stop the
 
 **In the dashboard:**
 
-1. **Browser:** open the dashboard. On the Hub, select **Workflows** in the nav, under **Automation**.
-2. **Browser:** the **Follow-ups** box on the right counts the runs being followed. Select **Show them**. The list opens on the classic Workflows page, where it still lives.
-3. **Browser:** look at **Follow-ups**, at the top of the left column. There is one group per tag; a run without tags is under `untagged`. The first three groups are open, and so is every group with a blocked run.
-4. **Browser:** click a group's name to open or close it.
-5. **Browser:** click a run to open it: its steps, what each produced, and what it waits on.
+1. **Browser:** open `/workflows` on the dashboard's address, for example `http://localhost:18800/workflows`. The list of followed runs is on this classic Workflows page; the Hub's **Workflows** page does not show it.
+2. **Browser:** look at **Follow-ups**, at the top of the left column. There is one group per tag; a run without tags is under `untagged`. The first three groups are open, and so is every group with a blocked run.
+3. **Browser:** click a group's name to open or close it.
+4. **Browser:** click a run to open it: its steps, what each produced, and what it waits on.
 
 The dashboard collects runs from every computer it is connected to. If one cannot be reached, the heading says how many.
 

@@ -134,7 +134,7 @@ The next new item goes where the settings now say. Items that were already waiti
 ## If something is wrong
 
 - **"With agents" and "No news" stay empty, or hold only old cards** — open requests are off, so nothing new is tracked and nothing old moves. Turn them on as described in [Open requests](../jobs/open-requests.md).
-- **"Requests are off, so nothing would tell the agent…"** when you send an answer — the same cause. The settings it mentions are on the dashboard's Hub, in **Settings** › **Requests**, not on the phone. Turn open requests on there, then send it again.
+- **"Requests are off, so nothing would tell the agent…"** when you send an answer — the same cause. The settings it mentions are on the dashboard's Hub, in **Settings** › **Approvals**, under **Requests**, not on the phone. Turn open requests on there, then send it again.
 - **"What waits on … could not be read"** — the dashboard cannot reach that computer, so its decisions are missing from **Your turn**. The rest of the board is still right. Start AgentX there, or check the mesh with `agentx mesh list`.
 - **"… failed: nothing waiting for …"** — the card was answered somewhere else, or its time ran out. Tap **Refresh**.
 - **A card has no "Write an answer" button** — it belongs to another computer. Answer it with **Yes** or **No**, or open that computer's dashboard.

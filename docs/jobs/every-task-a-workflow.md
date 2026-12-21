@@ -1,6 +1,6 @@
 # Run every task through a workflow
 
-![You turn the setting on and ask an agent as usual. AgentX picks the workflow: a saved one that fits, else a plan the agent writes, else one step. The agent reports each step and may change the steps it has left. You see the step on the Live page, and every run is recorded with its steps, times and where it failed. A plain question that changed nothing leaves no run.](/diagrams/every-task-a-workflow.svg)
+![You turn the setting on and ask an agent as usual. AgentX picks the workflow: a saved one that fits, else a plan the agent writes, else one step. The agent reports each step and may change the steps it has left. You see the step on the Sessions page, and every run is recorded with its steps, times and where it failed. A plain question that changed nothing leaves no run.](/diagrams/every-task-a-workflow.svg)
 
 Normally an agent just does what you ask. With this setting on, every task an agent gets runs inside a **workflow run**: a record of the steps the work went through, kept by AgentX. You see the plan before the work is done, the step each agent is on while it works, and afterwards how long each step took and where it failed. Those records are what you study later to find the shortest way to a goal.
 
@@ -48,15 +48,14 @@ If the engine was already on, step 3 is not needed: the daemon picks the change 
 
 ### From the dashboard
 
-The Hub shows whether the setting is on; the card that changes it is still on the classic Workflows page.
+The card that shows and changes the setting is on the classic Workflows page, at `/workflows`. The Hub's **Workflows** page does not show it.
 
 ![The Every task in a workflow card on the classic Workflows page, open, with the setting on, plain questions exempt and the list of agents](/screenshots/workflows/required-settings.png)
 
-1. **Browser:** open the dashboard. On the Hub, select **Workflows** in the nav, under **Automation**.
-2. **Browser:** the **Every task in a workflow** box on the right says **On** or **Off**. Select **Change**. The classic Workflows page opens. (On a narrow screen the box is hidden: open `/workflows` on the dashboard's address instead.)
-3. **Browser:** in the left column, click **Every task in a workflow** to open the card.
-4. **Browser:** tick **Run every task through a workflow**. The card says `Saved.`
-5. If the card says the workflow engine was off, **Terminal:** run `agentx daemon restart`.
+1. **Browser:** open `/workflows` on the dashboard's address, for example `http://localhost:18800/workflows`. The classic Workflows page opens.
+2. **Browser:** in the left column, click **Every task in a workflow** to open the card.
+3. **Browser:** tick **Run every task through a workflow**. The card says `Saved.`
+4. If the card says the workflow engine was off, **Terminal:** run `agentx daemon restart`.
 
 The card changes the setting of the computer chosen in the page's **Managing** menu.
 
@@ -92,12 +91,12 @@ In `agentx.json`:
 
 ## See the step each agent is on
 
-![A run on the Hub's Live page, with the workflow step it is on under the request](/screenshots/live/running-task-workflow.png)
+![A run on the Hub's Sessions page, with the workflow step it is on under the request](/screenshots/live/running-task-workflow.png)
 
-1. **Browser:** open the dashboard and select **Live** in the Hub's nav (under **More** on a phone).
-2. **Browser:** look at a card under **Running now**. A line starting with **Workflow** names the step it is on. For a task that wrote a plan it shows the step's title and its place, for example `step Rename the report (2/3)`. A task of one step shows `step reply`. A step of a saved workflow also shows the workflow's name first.
+1. **Browser:** open the dashboard. In **Search agents and pages** at the top of the side menu, type **Sessions** and open it. You can also open `/hub#page=home&pane=sessions`.
+2. **Browser:** look at a row under **Running now**. A line starting with **Workflow** names the step it is on. For a task that wrote a plan it shows the step's title and its place, for example `step Rename the report (2/3)`. A task of one step shows `step reply`. A step of a saved workflow also shows the workflow's name first.
 
-Live shows every computer of your mesh. A computer that cannot be reached says **unreachable** on its card under **Machines**, and the others still show.
+Sessions shows every computer of your mesh. A computer that cannot be reached says **unreachable** on its card under **Machines**, and the others still show.
 
 ## Read the records
 
@@ -129,7 +128,7 @@ Copy the records out with `agentx workflow records` before they are removed if y
 
 1. **Terminal:** run `agentx workflow required`. It says `Every task in a workflow  on`, and no line says the engine is off.
 2. Ask an agent for something that changes a file, for example: "Rename the March report to Q1."
-3. **Browser:** while it works, select **Live** in the Hub's nav. On its running task's card you see a line starting with **Workflow** and the step.
+3. **Browser:** while it works, open the Hub's **Sessions** page. On its row under **Running now** you see a line starting with **Workflow** and the step.
 4. **Terminal:** when it is done, run `agentx workflow records --agent <agent-id> --days 1`. The first line is that task, with `"status":"completed"` and its steps.
 5. Ask the same agent a plain question, for example "What day is it?". With plain questions exempt, no new line appears in `agentx workflow records`.
 6. **Terminal:** run `agentx workflow required`. The line `Task runs kept` says how many days ended task runs are kept.

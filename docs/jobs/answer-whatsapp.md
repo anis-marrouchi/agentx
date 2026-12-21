@@ -77,9 +77,9 @@ A number matches when it contains an entry, so always write the full number. A s
 
 With either option, the chat you have with yourself on the paired phone ("message yourself") is answered too, so you can test from there.
 
-Or in the browser: **Settings › Advanced**, find `"whatsapp"` under `"channels"`, add `"allowFrom": ["*"]` (or your list of numbers), and select **Save**.
+Or in the browser: **Settings › Machine**, under **agentx.json** select **Edit file**, find `"whatsapp"` under `"channels"`, add `"allowFrom": ["*"]` (or your list of numbers), and select **Save**.
 
-![Settings › Advanced, showing agentx.json in the editor with a Save button](/screenshots/settings/advanced.png)
+![Settings › Machine, showing agentx.json in the editor with a Save button](/screenshots/settings/advanced.png)
 
 ## 4. Start the daemon
 
