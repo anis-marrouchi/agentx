@@ -47,6 +47,8 @@ export interface AgentExecuteResponse {
    *  the friendly message. The full taxonomy lives in
    *  src/agents/error-map.ts → FriendlyError.kind. */
   errorKind?: string
+  /** The node queue closed for a restart before the turn started (#2436). */
+  queueClosed?: boolean
   taskId?: string
   /** The turn's running-task id (what a stop signal names), when known. */
   runTaskId?: string

@@ -292,9 +292,10 @@ export interface UpgradeOutcome {
     /** When starts were reopened on this daemon (refused or rolled back). */
     reopenedAt?: string
     /** What the old daemon's queue did at the switch: chat messages kept
-     *  for replay, other waiting runs refused. Only chat messages are held,
-     *  so refused counts runs other limits (memory, cap) held. */
+     *  for replay, agent-to-agent and mesh runs carried across to the new
+     *  daemon (#2436), other waiting runs refused. */
     keptAtSwitch?: number
+    carriedAtSwitch?: number
     refusedAtSwitch?: number
     /** Widget messages the old daemon kept during the drain, and those the
      *  new daemon found to send at boot (#2502). */
