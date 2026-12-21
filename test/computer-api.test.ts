@@ -8,6 +8,7 @@ import { wantsScreen } from "../src/daemon/voice-presence"
 import { onWheelTurned } from "../src/computer-use/wheel"
 import { wheelTimings } from "../src/voice/live/session"
 import { AGENTX_TOOL_NAMES } from "../src/mcp/tool-names"
+import { safeResult } from "../src/voice/live/work-progress"
 import type { Presence } from "../src/voice/presence"
 
 const TREE: ComputerScreen = {
@@ -284,6 +285,25 @@ describe("POST /computer (#2955)", () => {
     expect(describeComputer({ ok: true, action: "point", pointed: { label: "People" }, ms: { readMs: 80, overlayMs: 1 } }, 200))
       .toBe('Pointing at "People" (read 80 ms, overlay 1 ms).')
     expect(describeComputer({ ok: false, error: "nope" }, 403)).toBe("Not done (403): nope")
+  })
+
+  it("a press's answer carries its effect on a second line, so the agent reads it (#3612)", () => {
+    expect(describeComputer({ ok: true, action: "key", pressed: "up", effect: "changed", ms: { keyMs: 90 } }, 200))
+      .toBe("Pressed up (key 90 ms).\nEffect: changed.")
+    expect(describeComputer({ ok: true, action: "key", pressed: "cmd+c", effect: "no change", note: "Pressed cmd+c, but nothing in the window changed." }, 200))
+      .toBe("Pressed cmd+c.\nEffect: no change. Pressed cmd+c, but nothing in the window changed.")
+    expect(describeComputer({ ok: true, action: "key", pressed: 498, effect: "changed" }, 200)).toBe("Pressed 498 keys.\nEffect: changed.")
+    expect(describeComputer({ ok: true, action: "click", clicked: { label: "Play Again" }, effect: "unknown" }, 200))
+      .toBe('Clicked "Play Again".\nEffect: unknown.')
+    expect(describeComputer({ ok: true, action: "hold", held: { keys: "shift", seconds: 1 }, effect: "changed" }, 200))
+      .toBe("Held shift for 1 s.\nEffect: changed.")
+    // No effect field (a scroll, an older daemon): nothing added.
+    expect(describeComputer({ ok: true, action: "key", pressed: "up" }, 200)).toBe("Pressed up.")
+  })
+
+  it("the line a voice talk says stays the first line, without the effect (#3612)", () => {
+    const text = describeComputer({ ok: true, action: "click", clicked: { label: "Play Again" }, effect: "changed", ms: { actMs: 300 } }, 200)
+    expect(safeResult("mcp__agentx__agentx_computer", text)).toBe("Clicked Play Again")
   })
 })
 

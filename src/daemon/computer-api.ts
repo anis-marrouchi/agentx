@@ -1560,6 +1560,9 @@ export function describeComputer(data: any, status: number): string {
   const parts = [...via, ...Object.entries(data.ms ?? {}).map(([k, v]) => `${k.replace(/Ms$/, "")} ${v} ms`)]
   const ms = parts.length ? ` (${parts.join(", ")})` : ""
   const r = (x: Rect) => `${x.x},${x.y} ${x.width}x${x.height}`
+  // A press's effect (#3612) on its own line: the agent reads it, while
+  // the first line, the one a voice talk says, stays as it was.
+  const effect = data.effect ? `\nEffect: ${data.effect}.${data.note ? ` ${data.note}` : ""}` : ""
   switch (data.action) {
     case "look": {
       const items = (data.items ?? []) as ComputerItem[]
@@ -1580,14 +1583,14 @@ export function describeComputer(data: any, status: number): string {
       return `Screenshot of the ${data.of} at ${r(data.region)}${data.masked ? `, ${data.masked} private window${data.masked === 1 ? "" : "s"} covered` : ""}${ms}:\n${data.path}\nOpen it with your Read tool.`
     case "click": {
       const kind = [data.modifiers?.join("+"), data.button, data.clicks === 2 ? "double" : data.clicks === 3 ? "triple" : ""].filter(Boolean).join(" ")
-      return `Clicked${kind ? ` (${kind})` : ""} ${data.clicked?.label ? `"${data.clicked.label}"` : `at ${data.clicked?.at}`}${ms}.`
+      return `Clicked${kind ? ` (${kind})` : ""} ${data.clicked?.label ? `"${data.clicked.label}"` : `at ${data.clicked?.at}`}${ms}.${effect}`
     }
     case "hover": return data.hovered?.by
       ? `Moved the mouse by ${data.hovered.by.dx},${data.hovered.by.dy}${ms}.`
       : `Mouse over ${data.hovered?.label ? `"${data.hovered.label}"` : r(data.hovered.rect)}${ms}.`
     case "type": return data.typed?.here ? `Typed ${data.typed.chars} characters where the cursor is${ms}.` : `Typed into "${data.typed?.label}"${ms}.`
-    case "hold": return `Held ${data.held?.keys ?? (data.held?.label ? `the mouse on "${data.held.label}"` : "the mouse")} for ${data.held?.seconds} s${ms}.`
-    case "key": return `Pressed ${data.pressed}${ms}.`
+    case "hold": return `Held ${data.held?.keys ?? (data.held?.label ? `the mouse on "${data.held.label}"` : "the mouse")} for ${data.held?.seconds} s${ms}.${effect}`
+    case "key": return `Pressed ${data.pressed}${typeof data.pressed === "number" ? " keys" : ""}${ms}.${effect}`
     case "draw": return `Drew ${data.drawn.length} mark${data.drawn.length === 1 ? "" : "s"} (${data.drawn.join(", ")})${data.at ? ` around ${r(data.at)}` : ""}${ms}. They stay until clear, their fade, or 10 minutes with no draw; hidden from your screenshots unless marks: true.`
     case "app": return `${data.app}: ${DONE_WORD[data.did as AppVerb] ?? data.did}${data.opened ? ` with ${data.opened}` : ""}${data.profile ? ` in profile ${data.profile}` : ""}${ms}.`
     case "down": case "move": case "up": if (data.keyStep) return `${data.keyStep.step === "down" ? "Holding" : "Let go of"} ${data.keyStep.keys}${ms}.`
