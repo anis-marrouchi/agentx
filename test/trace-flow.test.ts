@@ -8,6 +8,7 @@ import { buildFlow, flowRun, readRunFlow } from "../src/traces/flow/build"
 import { promptBlocks } from "../src/traces/flow/prompt-blocks"
 import { clearLogCache, logCacheSize, readLogLines } from "../src/traces/flow/log-cache"
 import { flowParts } from "../src/hub/ui/views/adapt"
+import { SOURCES_READ_MARK, SOURCES_READ_REDACTED } from "../src/situations/sources/redact"
 import type { TraceRecord, TraceStepRecord } from "../src/storage/traces"
 
 // Made-up session log: one run of two calls and one tool, between an earlier
@@ -59,6 +60,22 @@ describe("readClaudeRun", () => {
     expect(log.calls[1].start).toBe(T0 + 2700)
     expect(log.tools).toEqual([expect.objectContaining({ name: "Bash", callId: "msg_a", start: T0 + 2000, end: T0 + 2600, resultChars: 11, error: false })])
     expect(log.cliCostUsd).toBe(0.5)
+  })
+
+  it("leaves credentials and per-request reads out of a tool's input", () => {
+    const inputOf = (command: string) => readClaudeRun(
+      [{ type: "assistant", timestamp: iso(2000), message: { id: "m", content: [{ type: "tool_use", id: "t", name: "Bash", input: { command } }] } }],
+      { startedAt: T0, finishedAt: T0 + 4000 },
+    ).tools[0].input
+    const url = "https://bob:hunter2hunter2@example.com"
+    expect(inputOf(`curl ${url}`)).toContain("[redacted]")
+    expect(inputOf(`curl ${url}`)).not.toContain("hunter2")
+    // a credential that straddles the 160-character cut
+    expect(inputOf(`${"x".repeat(125)} ${url}`)).not.toContain("hunter2")
+    const read = inputOf(`echo ${SOURCES_READ_MARK} Bank tab`)
+    expect(read).toContain(SOURCES_READ_REDACTED)
+    expect(read).not.toContain("Bank tab")
+    expect(inputOf("ls")).toBe('{"command":"ls"}')
   })
 
   it("builds a run still working: its window runs to now, so later calls show as they land", () => {

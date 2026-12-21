@@ -12,7 +12,16 @@
 // time window count, and a call that ended before the run started is the
 // answer to the previous run.
 
+import { redactSecrets } from "@/agents/memory-trust"
+import { redactSourcesRead } from "@/situations/sources/redact"
 import type { FlowCall, FlowTool } from "./types"
+
+/** The start of a tool's input. The log is the CLI's own and unredacted, so
+ *  this leaves out what trace steps leave out, and credentials. Redacted
+ *  before the final cut, so a credential on the cut is not half shown. */
+function inputPreview(input: unknown): string {
+  return redactSecrets(redactSourcesRead(JSON.stringify(input ?? null)).slice(0, 4000)).slice(0, 160)
+}
 
 /** Lines this far outside the run row's start and end still count: the
  *  row's times are taken by the daemon, the log's by the CLI. */
@@ -101,7 +110,7 @@ export function readClaudeRun(lines: Line[], run: RunWindow, now = Date.now()): 
         if (c?.type !== "tool_use" || tools.has(c.id)) continue
         tools.set(c.id, {
           id: c.id, name: String(c.name), callId: m.id, start: t, end: null,
-          resultChars: null, error: false, input: JSON.stringify(c.input ?? null).slice(0, 160),
+          resultChars: null, error: false, input: inputPreview(c.input),
         })
       }
     } else if (r.type === "user" && !r.isSidechain) {
