@@ -222,6 +222,7 @@ import { EstimateCache } from "@/requests/estimates"
 import { handleJobsApi, type JobView } from "@/jobs/api"
 import { JobMesh } from "@/jobs/mesh"
 import { jobsOn } from "@/jobs/doors"
+import { NOTICES_RUN_MESSAGE } from "@/jobs/headline"
 import { dbFacts } from "@/jobs/facts"
 import { DEFAULT_WAKE_SETTINGS, JobWake, jobHandOver, jobWakeKind,markWake, markWakeKind, wakeContext, type WakeKind } from "@/jobs/wake"
 import { requestHandOver } from "@/jobs/lean-wake"
@@ -6223,7 +6224,7 @@ export class AgentXDaemon {
         this.requestGate().noteWake(agentId)
         void this.registry.execute({
           agentId,
-          message: "Notices that waited for your next run are above.",
+          message: NOTICES_RUN_MESSAGE,
           notices: notes,
           context: work ? markWakeKind({ channel: "a2a", sender: "agent", chatId: "notices" }, "request-batch") : { channel: "a2a", sender: "agent", chatId: "notices" },
           slotWaitMs: SEND_AGENT_SLOT_WAIT_MS,
